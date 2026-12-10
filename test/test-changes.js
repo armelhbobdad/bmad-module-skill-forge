@@ -62,7 +62,16 @@
  *   their Overrides row (review, not hard), no other pair of stable tags up to
  *   v2.2.0 has a hard item, and v2.2.0 to the pinned commit finds
  *   `write_failure` and five additions; the last stable tag against HEAD is a
- *   smoke test.
+ *   smoke test;
+ * - the SKF 13 layout (tools/layout.js and test/fixtures/v13-layout/): the
+ *   TOML reader, layout detection and the paths of each layout; the
+ *   extractors read a v13 tree under skills/ (config keys from the record's
+ *   bmod.toml, a schema owned by its workflow's new name through
+ *   retired.toml); a v12 tree against the same tree moved to v13 finds only
+ *   the recorded workflow rename (hard) and the config keys that changed
+ *   (review), from memory, from git and from the working tree; skills/ is
+ *   shipped code, its template scope mirrors src/'s, and pr compares a v13
+ *   branch's surfaces.
  *
  * The backtests need the release tags. A CI run without them fails; a local
  * run skips them and says to run `git fetch --tags`. Every em dash here is
@@ -2825,6 +2834,445 @@ test('smoke: the last stable tag compares with HEAD', () => {
   }
   const report = surfaces.compareRefs(ROOT, tag, 'HEAD');
   for (const group of surfaces.GROUPS) assert.ok(Array.isArray(report[group]), group);
+});
+
+// --- tools/layout.js and the SKF 13 layout ---
+
+const layout = require(path.join(ROOT, 'tools', 'layout.js'));
+const V13_FIXTURE = path.join(__dirname, 'fixtures', 'v13-layout');
+
+/** Every file under `dir`, by its path relative to it written with /, as text. */
+function readFolder(dir) {
+  const files = {};
+  const walk = (rel) => {
+    for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const child = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(child);
+      else files[child] = fs.readFileSync(path.join(dir, child), 'utf8');
+    }
+  };
+  walk('');
+  return files;
+}
+
+const V13_FILES = readFolder(V13_FIXTURE);
+const V12_MODULE_YAML = [
+  'code: skf',
+  'skills_output_folder:',
+  '  prompt: x',
+  'forge_data_folder:',
+  '  prompt: x',
+  'sidecar_path:',
+  '  prompt: false',
+  'health_check_repo:',
+  '  prompt: false',
+  'agents:',
+  '  - code: skf-forger',
+  '',
+].join('\n');
+
+/**
+ * The SKF 12 tree the v13 fixture moves from: the record's scripts/ back to
+ * src/ (its helpers and schemas to src/shared/scripts/), skf-init-forge back
+ * to skf-setup, and the install config keys in src/module.yaml (with the
+ * agents roster, which v13 moves to roster.toml).
+ */
+function v12Twin(files) {
+  const twin = { 'src/module.yaml': V12_MODULE_YAML };
+  for (const [file, text] of Object.entries(files)) {
+    if (/^skills\/[^/]+\/bmod\.toml$/.test(file) || file === 'skills/bmod-skf/retired.toml' || file === 'skills/bmod-skf/SKILL.md')
+      continue;
+    const moved = file
+      .replace(/^skills\/bmod-skf\/scripts\/(schemas\/|[^/]+\.py$)/, 'src/shared/scripts/$1')
+      .replace(/^skills\/bmod-skf\/scripts\//, 'src/')
+      .replace(/^skills\/skf-init-forge\//, 'src/skf-setup/')
+      .replace(/^skills\//, 'src/');
+    twin[moved] = text.replaceAll('skf-init-forge', 'skf-setup');
+  }
+  return twin;
+}
+
+function tomlError(pattern) {
+  return (error) => error instanceof layout.TomlError && pattern.test(error.message);
+}
+
+test('parseToml: tables, arrays of tables, dotted and quoted keys, the four string forms, numbers, arrays and inline tables', () => {
+  const doc = layout.parseToml(
+    [
+      '# a comment',
+      String.raw`title = "a \"quoted\" \u0041 word\t" # a trailing comment`,
+      String.raw`literal = 'C:\path\no escape'`,
+      'multi = """',
+      'first line',
+      String.raw`joined \ `,
+      '   here"""',
+      "raw = '''",
+      '[not a table]',
+      "'''",
+      'ends = """two "quotes"""""',
+      'ints = [1, +2, -3, 1_000, 0x1F, 0o17, 0b101]',
+      'floats = [1.5, -2e3, inf, -inf]',
+      'flags = [true, false]',
+      'nested = [',
+      '  [1, 2], # a comment in an array',
+      '  ["a"],',
+      '  [],',
+      ']',
+      'site."quoted key".deep = 1',
+      '',
+      '[bmod]',
+      'code = "skf"',
+      'required = [{ skill = "bmad", version = "7.2.1" }, { skill = "x", nested = { a = 1 } }]',
+      '',
+      '[[bmod.items]]',
+      'key = "a"',
+      '[[bmod.items]]',
+      'key = "b"',
+      '[bmod.items.sub]',
+      'deep = true',
+      '',
+      '[bmod.defaults]',
+      'empty = ""',
+      "'odd key' = 2",
+      '',
+    ].join('\r\n'),
+  );
+  assert.strictEqual(doc.title, 'a "quoted" A word\t');
+  assert.strictEqual(doc.literal, String.raw`C:\path\no escape`);
+  assert.strictEqual(doc.multi, 'first line\r\njoined here');
+  assert.strictEqual(doc.raw, '[not a table]\r\n');
+  assert.strictEqual(doc.ends, 'two "quotes""');
+  assert.deepStrictEqual(doc.ints, [1, 2, -3, 1000, 31, 15, 5]);
+  assert.deepStrictEqual(doc.floats, [1.5, -2000, Infinity, -Infinity]);
+  assert.deepStrictEqual(doc.flags, [true, false]);
+  assert.deepStrictEqual(doc.nested, [[1, 2], ['a'], []]);
+  assert.deepStrictEqual(doc.site, { 'quoted key': { deep: 1 } });
+  assert.deepStrictEqual(doc.bmod, {
+    code: 'skf',
+    required: [
+      { skill: 'bmad', version: '7.2.1' },
+      { skill: 'x', nested: { a: 1 } },
+    ],
+    items: [{ key: 'a' }, { key: 'b', sub: { deep: true } }],
+    defaults: { empty: '', 'odd key': 2 },
+  });
+});
+
+test('parseToml: what it cannot read is refused with its line, and tryParseToml gives null', () => {
+  for (const [text, pattern] of [
+    ['a = 1\na = 2', /^line 2: a is defined twice/],
+    ['[t]\nx = 1\n[t]', /^line 3: \[t] is defined twice/],
+    ['d = 1979-05-27', /dates and times are not supported/],
+    ['t = 07:32:00', /dates and times are not supported/],
+    ['s = "open\nnext = 1', /^line 1: a "\.\.\." string is not closed on its line/],
+    ['m = """never closed', /a """ string is not closed/],
+    ['x = [1, 2', /expected , or ] in an array/],
+    ['k = value', /expected a value/],
+    ['__proto__ = 1', /__proto__ is not supported/],
+    ['a = 1 b = 2', /unexpected "b" after a value/],
+    ['i = { a = 1 }\ni.b = 2', /^line 2: i\.b: i is already a value/],
+    ['[[a]]\n[a.b]\nx = 1\n[a]', /^line 4: \[a] is defined twice/],
+    [String.raw`e = "\q"`, /unknown escape \\q/],
+    ['= 1', /expected a key/],
+  ]) {
+    assert.throws(() => layout.parseToml(text), tomlError(pattern), text);
+    assert.strictEqual(layout.tryParseToml(text), null, text);
+  }
+  assert.strictEqual(layout.tryParseToml(null), null);
+  assert.deepStrictEqual(layout.parseToml('\uFEFF\n# only a comment\n'), {});
+});
+
+test("layout readers: the fixture record's code, config keys and renames, and nothing from what is missing", () => {
+  const manifest = layout.parseToml(V13_FILES['skills/bmod-skf/bmod.toml']);
+  assert.strictEqual(layout.recordCode(manifest), 'skf');
+  assert.deepStrictEqual(layout.configKeys(manifest), [
+    'skills_output_folder',
+    'forge_data_folder',
+    'sidecar_path',
+    'health_check_repo',
+    'health_check_autosubmit',
+  ]);
+  assert.strictEqual(manifest.bmod.post_install_message, 'Skill Forge is ready.\n[not_a_table]\nkey = "not a key either"\n');
+  assert.strictEqual(manifest.bmod.scripts.length, 2);
+  assert.deepStrictEqual(layout.retiredRenames(layout.parseToml(V13_FILES['skills/bmod-skf/retired.toml'])), [
+    { from: 'skf-setup', to: 'skf-init-forge' },
+  ]);
+  assert.deepStrictEqual(layout.configKeys(null), []);
+  assert.deepStrictEqual(layout.configKeys({ bmod: { config_questions: [{ prompt: 'no key' }, 'x'], config_defaults: [] } }), []);
+  assert.deepStrictEqual(layout.retiredRenames({ renamed: [{ from: 'a' }, 'x', { from: 'b', to: 'c', extra: 1 }] }), [
+    { from: 'b', to: 'c' },
+  ]);
+  assert.strictEqual(layout.recordCode({ skill: { bmod: 'bmod-skf' } }), null);
+  assert.strictEqual(layout.recordCode({ bmod: { code: '' } }), null);
+});
+
+test('detectLayout: the record marks v13, module.yaml v12, and a tree with neither reads as v12', () => {
+  const make = (files) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-layout-'));
+    tmpRoots.push(root);
+    write(root, files);
+    return root;
+  };
+  const empty = make({});
+  const v12 = make({ 'src/module.yaml': 'code: skf\n', 'skills/compiled/SKILL.md': '# dogfood output\n' });
+  const both = make({ 'src/module.yaml': 'code: skf\n', 'skills/bmod-skf/bmod.toml': '[bmod]\n' });
+  const name = (found) => (found ? found.name : null);
+  assert.deepStrictEqual(
+    [empty, v12, V13_FIXTURE, both].map((root) => name(layout.detectLayout(root))),
+    [null, 'v12', 'v13', 'v13'],
+  );
+  assert.strictEqual(layout.layoutOf(empty).name, 'v12');
+  assert.deepStrictEqual(
+    [empty, v12, V13_FIXTURE, both].map((root) => layout.skillRoots(root)),
+    [['src'], ['src'], ['skills'], ['src', 'skills']],
+  );
+  assert.deepStrictEqual(
+    [['src/module.yaml'], ['skills/bmod-skf/bmod.toml', 'src/module.yaml'], ['skills/skf-x/SKILL.md'], []].map((files) =>
+      name(layout.detectLayoutFromFiles(files)),
+    ),
+    ['v12', 'v13', null, null],
+  );
+  assert.strictEqual(layout.layoutOfFiles([]).name, 'v12');
+});
+
+test('the layout paths: each v13 path is in the fixture, and _bmad/skf/ maps to src/ or the record', () => {
+  const { v12, v13 } = layout.LAYOUTS;
+  assert.deepStrictEqual(
+    [v12.toolRequirements, v12.schemasDir, v12.pipelineContracts, v12.preferences, v12.forgerSkill, v12.moduleConfig],
+    [
+      'src/shared/tool-requirements.yaml',
+      'src/shared/scripts/schemas',
+      'src/shared/references/pipeline-contracts.md',
+      'src/forger/preferences.yaml',
+      'src/skf-forger/SKILL.md',
+      'src/module.yaml',
+    ],
+  );
+  for (const rel of [
+    v13.marker,
+    v13.toolRequirements,
+    v13.schemasDir,
+    v13.pipelineContracts,
+    v13.preferences,
+    v13.forgerSkill,
+    v13.moduleConfig,
+    v13.retiredFile,
+    v13.moduleRoot,
+    v13.helpersDir,
+    `${v13.recordDir}/SKILL.md`,
+  ]) {
+    assert.ok(fs.existsSync(path.join(V13_FIXTURE, rel)), rel);
+  }
+  assert.strictEqual(v13.recordName, 'bmod-skf');
+  assert.deepStrictEqual([v12.installedModuleRoot, v13.installedModuleRoot], ['_bmad/skf', '_bmad/skf/scripts']);
+  assert.strictEqual(layout.installedToRepo(v12, 'shared/x.md'), 'src/shared/x.md');
+  assert.strictEqual(layout.installedToRepo(v13, 'scripts/shared/x.md'), 'skills/bmod-skf/scripts/shared/x.md');
+  assert.strictEqual(layout.installedToRepo(v13, ''), 'skills/bmod-skf');
+});
+
+test('covered surfaces: a v13 tree is read in its own layout, on disk and in memory', () => {
+  const tree = surfaces.workingTree(V13_FIXTURE);
+  assert.strictEqual(tree.layout.name, 'v13');
+  assert.ok(
+    tree.files.every((file) => file.startsWith('skills/')),
+    tree.files.join(', '),
+  );
+  for (const found of [surfaces.extractSurfaces(tree), surfaces.extractSurfaces(memoryTree(V13_FILES))]) {
+    const list = (kind) =>
+      [...found.items.values()]
+        .filter((item) => item.kind === kind)
+        .map((item) => `${item.workflow} ${item.token}`)
+        .sort();
+    assert.strictEqual(found.layout, 'v13');
+    assert.deepStrictEqual(list('menu-code'), ['skf-forger KI', 'skf-forger SF']);
+    assert.deepStrictEqual(list('pipeline-alias'), ['skf-forger forge']);
+    assert.deepStrictEqual(list('flag'), ['skf-init-forge --headless', 'skf-init-forge --tier', 'skf-init-forge -H']);
+    assert.deepStrictEqual(list('exit-code'), ['skf-init-forge 0', 'skf-init-forge 3']);
+    assert.deepStrictEqual(list('halt-reason'), ['skf-init-forge tier-missing']);
+    assert.deepStrictEqual(list('error-phase'), ['skf-init-forge step 1:detect-tools']);
+    assert.deepStrictEqual(list('preference'), ['preferences headless_mode', 'preferences tier_override']);
+    assert.deepStrictEqual(list('config'), [
+      'module config forge_data_folder',
+      'module config health_check_autosubmit',
+      'module config health_check_repo',
+      'module config sidecar_path',
+      'module config skills_output_folder',
+    ]);
+    // The schema keeps its skf-setup name; retired.toml gives the workflow's new one.
+    assert.deepStrictEqual(list('schema-enum'), [
+      'skf-init-forge Forge',
+      'skf-init-forge Quick',
+      'skf-init-forge blocked',
+      'skf-init-forge success',
+    ]);
+    assert.deepStrictEqual(list('tool-minimum'), ['requirements Node.js', 'requirements ast-grep']);
+    assert.deepStrictEqual(found.skillFiles, ['skills/skf-forger/SKILL.md', 'skills/skf-init-forge/SKILL.md']);
+    assert.deepStrictEqual(found.renames, [{ from: 'skf-setup', to: 'skf-init-forge' }]);
+  }
+  const { v12, v13 } = layout.LAYOUTS;
+  assert.deepStrictEqual(
+    ['skills/bmod-skf/bmod.toml', 'skills/bmod-skf/retired.toml', 'skills/bmod-skf/roster.toml', 'src/module.yaml'].map((file) =>
+      surfaces.isSurfaceFile(file),
+    ),
+    [true, true, false, true],
+  );
+  assert.strictEqual(surfaces.isSurfaceFile('skills/bmod-skf/bmod.toml', v12), false);
+  assert.strictEqual(surfaces.isSurfaceFile('src/module.yaml', v13), false);
+  assert.strictEqual(surfaces.isSurfaceFile('skills/bmod-skf/scripts/schemas/x.json', v13), true);
+});
+
+const V12_TO_V13_HARD = ['skf-setup: workflow `skf-setup` renamed to `skf-init-forge`'];
+const V12_TO_V13_REVIEW = [
+  'module config: install config key `agents` removed',
+  'module config: install config key `health_check_autosubmit` added',
+];
+
+function assertV12ToV13(result) {
+  const context = describeFindings([...result.hard, ...result.additive, ...result.review]);
+  assert.deepStrictEqual(
+    result.hard.map((finding) => finding.text),
+    V12_TO_V13_HARD,
+    context,
+  );
+  assert.deepStrictEqual(
+    result.hard.map((finding) => [finding.kind, finding.change, finding.token, finding.where]),
+    [['workflow', 'renamed', 'skf-setup', 'skills/bmod-skf/retired.toml']],
+  );
+  assert.deepStrictEqual(result.additive, [], context);
+  assert.deepStrictEqual(result.review.map((finding) => finding.text).sort(), V12_TO_V13_REVIEW, context);
+}
+
+test('diffSurfaces: a v12 tree against the same tree moved to v13 finds only the rename and the config keys that changed', () => {
+  const twin = v12Twin(V13_FILES);
+  assert.strictEqual(surfaces.extractSurfaces(memoryTree(twin)).layout, 'v12');
+  assert.ok(
+    twin['src/shared/scripts/schemas/skf-setup-result-envelope.v1.json'] && twin['src/skf-setup/SKILL.md'],
+    Object.keys(twin).join(', '),
+  );
+  assertV12ToV13(diffTrees(twin, V13_FILES));
+});
+
+test('diffSurfaces: a rename needs a record of it and both folders to agree', () => {
+  const twin = v12Twin(V13_FILES);
+  // retired.toml names no rename: skf-setup's items are removed, skf-init-forge's added.
+  const unrecorded = diffTrees(twin, { ...V13_FILES, 'skills/bmod-skf/retired.toml': 'renamed = []\n' });
+  assert.ok(!unrecorded.hard.some((finding) => finding.kind === 'workflow'), describeFindings(unrecorded.hard));
+  assert.ok(
+    unrecorded.hard.some((finding) => finding.text === 'skf-setup: flag `--headless` removed'),
+    describeFindings(unrecorded.hard),
+  );
+  assert.ok(unrecorded.additive.some((finding) => finding.text === 'skf-init-forge: flag `--headless` added'));
+  // No retired.toml: KNOWN_RENAMES stands in for it, in a v13 head and in a v12 one.
+  const withoutRetired = { ...V13_FILES, 'skills/bmod-skf/retired.toml': null };
+  delete withoutRetired['skills/bmod-skf/retired.toml'];
+  const fallback = diffTrees(twin, withoutRetired);
+  assert.deepStrictEqual(
+    fallback.hard.map((finding) => [finding.text, finding.where]),
+    [[V12_TO_V13_HARD[0], '']],
+  );
+  assert.deepStrictEqual(surfaces.KNOWN_RENAMES, [{ from: 'skf-setup', to: 'skf-init-forge' }]);
+  const v12Renamed = Object.fromEntries(
+    Object.entries(twin).map(([file, text]) => [file.replace('src/skf-setup/', 'src/skf-init-forge/'), text]),
+  );
+  assert.deepStrictEqual(
+    diffTrees(twin, v12Renamed).hard.map((finding) => finding.text),
+    V12_TO_V13_HARD,
+  );
+  // The head keeps the old folder too, or the base already had the new one: no rename.
+  const kept = { ...V13_FILES, 'skills/skf-setup/SKILL.md': V13_FILES['skills/skf-init-forge/SKILL.md'] };
+  assert.ok(!diffTrees(twin, kept).hard.some((finding) => finding.kind === 'workflow'));
+  assert.deepStrictEqual(diffTrees(V13_FILES, V13_FILES), { hard: [], additive: [], review: [] });
+  assert.deepStrictEqual(
+    surfaces.appliedRenames({ workflows: ['skf-a'] }, { workflows: ['skf-b'], renames: [{ from: 'skf-a', to: 'skf-c' }] }).size,
+    0,
+  );
+});
+
+test('compareRefs: a v12 tag against the v13 commit that moves it, from git and from the working tree', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-layout-'));
+  tmpRoots.push(root);
+  git(root, ['init', '-q', '-b', 'main']);
+  write(root, v12Twin(V13_FILES));
+  git(root, ['add', '-A', '-f']);
+  git(root, ['commit', '-q', '-m', 'v12']);
+  git(root, ['tag', '-a', 'v1.0.0', '-m', 'v1.0.0']);
+  git(root, ['rm', '-r', '-q', 'src']);
+  write(root, V13_FILES);
+  git(root, ['add', '-A', '-f']);
+  git(root, ['commit', '-q', '-m', 'move src/ to skills/']);
+  assert.deepStrictEqual([surfaces.refTree(root, 'v1.0.0').layout.name, surfaces.refTree(root, 'HEAD').layout.name], ['v12', 'v13']);
+  assert.ok(surfaces.refTree(root, 'HEAD').files.every((file) => file.startsWith('skills/')));
+  assertV12ToV13(surfaces.compareRefs(root, 'v1.0.0', 'HEAD'));
+  assertV12ToV13(surfaces.compareRefs(root, 'v1.0.0', null));
+  const { status, out } = runTool(SURFACES_TOOL, ['--root', root, '--base', 'v1.0.0', '--head', 'HEAD']);
+  assert.strictEqual(status, 0, out);
+  assert.match(
+    out,
+    /hard \(minimum major; a breaking fragment must name each one\): 1\n {2}- skf-setup: workflow `skf-setup` renamed to `skf-init-forge`/,
+  );
+});
+
+test('isShipped and the template scope: skills/ is the module in the SKF 13 layout, as src/ is in SKF 12', () => {
+  for (const file of ['skills/bmod-skf/bmod.toml', 'skills/skf-init-forge/SKILL.md', 'skills/README.md', 'src/module.yaml']) {
+    assert.strictEqual(changes.isShipped(file), true, file);
+  }
+  for (const file of ['skillsx/a', 'test/fixtures/v13-layout/skills/README.md', 'a/skills/b.md']) {
+    assert.strictEqual(changes.isShipped(file), false, file);
+  }
+  const scope = (touched) => changes.parseFragment('changes/t.yaml', changes.fragmentTemplate({ touched })).data.scope;
+  assert.strictEqual(scope(['skills/skf-init-forge/SKILL.md']), 'skf-init-forge');
+  assert.strictEqual(scope(['skills/bmod-skf/scripts/forger/preferences.yaml']), 'skf-forger');
+  assert.strictEqual(scope(['skills/bmod-skf/bmod.toml']), 'all workflows');
+  assert.strictEqual(scope(['skills/README.md']), 'all workflows');
+  assert.strictEqual(scope(['src/skf-setup/SKILL.md']), 'skf-setup');
+  assert.strictEqual(scope(['src/forger/preferences.yaml']), 'skf-forger');
+});
+
+/** makeRepo() in the SKF 13 layout: the v13 fixture tree, tagged v1.0.0, with a branch off main. */
+function makeV13Branch(files, { message = 'change', name = 'feat/topic' } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-changes-v13-'));
+  tmpRoots.push(root);
+  git(root, ['init', '-q', '-b', 'main']);
+  write(root, {
+    'package.json': JSON.stringify({ name: 'example-tool', version: '1.0.0' }, null, 2),
+    'CHANGELOG.md': TEMP_CHANGELOG,
+    'changes/README.md': '# Change fragments\n',
+    ...V13_FILES,
+  });
+  git(root, ['add', '-A', '-f']);
+  git(root, ['commit', '-q', '-m', 'base']);
+  git(root, ['tag', '-a', 'v1.0.0', '-m', 'v1.0.0']);
+  git(root, ['checkout', '-q', '-b', name]);
+  write(root, files);
+  git(root, ['add', '-A', '-f']);
+  git(root, ['commit', '-q', '-m', message]);
+  return root;
+}
+
+const V13_SKILL = 'skills/skf-init-forge/SKILL.md';
+const V13_WITHOUT_TIER = V13_FILES[V13_SKILL].replace('; `--tier=<Quick\\|Forge>` (pick a tier)', '');
+
+test('pr: a change under skills/ needs a fragment, and its covered surfaces are compared in the v13 layout', () => {
+  assert.notStrictEqual(V13_WITHOUT_TIER, V13_FILES[V13_SKILL], 'the fixture has a --tier flag to remove');
+  const reworded = runPr(makeV13Branch({ 'skills/README.md': '# Skills\n\nReworded.\n' }));
+  assert.strictEqual(reworded.status, 1, reworded.out);
+  assert.match(reworded.out, /changes the code the package ships \(skills\/README\.md\) and adds no change fragment/);
+  assert.match(reworded.out, /Covered surfaces, [0-9a-f]{8} -> HEAD:\n {2}hard: 0\n {2}additive: 0\n {2}review: 0/);
+  const removed = runPr(makeV13Branch({ [V13_SKILL]: V13_WITHOUT_TIER }, { message: 'fix: drop --tier\n\nChangelog: none (test)' }));
+  assert.strictEqual(removed.status, 1, removed.out);
+  assert.match(removed.out, /skf-init-forge: flag `--tier` removed {2}\[NOT NAMED in a breaking fragment on this branch]/);
+  const template = printedTemplate(removed.out);
+  assertOnlyTemplateText(template, removed.out);
+  assert.deepStrictEqual([template.data.type, template.data.scope], ['breaking', 'skf-init-forge']);
+  const named = runPr(
+    makeV13Branch({
+      [V13_SKILL]: V13_WITHOUT_TIER,
+      'changes/drop-tier.yaml':
+        'type: breaking\nscope: skf-init-forge\nsummary: The `--tier` flag is gone.\nmigration: Pick the tier at the prompt.\n',
+    }),
+  );
+  assert.strictEqual(named.status, 0, named.out);
+  assert.match(named.out, /skf-init-forge: flag `--tier` removed {2}\[named in changes\/drop-tier\.yaml]/);
 });
 
 for (const root of tmpRoots) fs.rmSync(root, { recursive: true, force: true });

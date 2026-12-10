@@ -1,0 +1,3 @@
+# Team overrides: {project-root}/_bmad/custom/skf-init-forge.toml
+[workflow]
+activation_steps_prepend = []

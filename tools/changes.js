@@ -57,8 +57,8 @@
  *              to HEAD (commits only: the working tree is not read). The
  *              base is --base <ref>, else origin/$GITHUB_BASE_REF on a pull
  *              request, else origin/main. The branch fails (exit 1) when:
- *              it changes the code the package ships (src/, tools/cli/,
- *              tools/skf-npx-wrapper.js) or .npmignore with no fragment of
+ *              it changes the code the package ships (src/, skills/,
+ *              tools/cli/, tools/skf-npx-wrapper.js) or .npmignore with no fragment of
  *              its own and no "Changelog: none (<reason>)" line in one of its
  *              commit messages, merge commits included; a covered item it
  *              removes is not named in backticks by a breaking fragment on
@@ -1303,13 +1303,18 @@ function runLint(root, argv, env) {
 
 // --- Pull request check ---
 
-// The code the npm package ships, and .npmignore, which decides what ships: a
-// branch that changes one of these needs a change fragment, or a
+// The code SKF ships, and .npmignore, which decides what the npm package
+// ships: a branch that changes one of these needs a change fragment, or a
 // "Changelog: none (<reason>)" line in one of its commit messages. The
-// package also ships package.json, README.md and docs/, which are not
-// checked: a change a user notices there still takes a fragment.
-const SHIPPED_PATHS = [/^src\//, /^tools\/cli\//, /^tools\/skf-npx-wrapper\.js$/, /^\.npmignore$/];
-const SHIPPED_PATHSPECS = ['src', 'tools/cli', 'tools/skf-npx-wrapper.js', '.npmignore'];
+// module is src/ in the SKF 12 layout and skills/ in the SKF 13 one (the
+// record and member skills the skills CLI installs); both are listed while
+// either tree can be the base of a branch. The package also ships
+// package.json, README.md and docs/, which are not checked: a change a user
+// notices there still takes a fragment.
+const SHIPPED_PATHS = [/^src\//, /^skills\//, /^tools\/cli\//, /^tools\/skf-npx-wrapper\.js$/, /^\.npmignore$/];
+const SHIPPED_PATHSPECS = ['src', 'skills', 'tools/cli', 'tools/skf-npx-wrapper.js', '.npmignore'];
+// The folders whose changes can move a covered surface (tools/covered-surfaces.js).
+const SURFACE_ROOTS = /^(?:src|skills)\//;
 // release.yaml pushes its release commit to release/bot/vX.Y.Z-<run id>-<run attempt>.
 const BOT_BRANCH = /^release\/bot\//;
 const TRAILER_LINE = /^changelog\s*:(.*)$/i;
@@ -1456,12 +1461,18 @@ function evaluatePullRequest({ touched, fragments, problems = [], surfaces = nul
   };
 }
 
-/** The scope a template names for a file the branch changes. */
+/**
+ * The scope a template names for a file the branch changes. A workflow
+ * folder (src/skf-<name>/, or skills/skf-<name>/ in the SKF 13 layout) names
+ * its workflow, the forger sidecar seeds (src/forger/, or the record's
+ * scripts/forger/) name skf-forger, and the rest of the module (the shared
+ * files, the record skills/bmod-skf/) is every workflow's.
+ */
 function scopeOfPath(file) {
-  const workflow = /^src\/(skf-[^/]+)\//.exec(file);
+  const workflow = /^(?:src|skills)\/(skf-[^/]+)\//.exec(file);
   if (workflow) return workflow[1];
-  if (file.startsWith('src/forger/')) return 'skf-forger';
-  if (file.startsWith('src/')) return 'all workflows';
+  if (file.startsWith('src/forger/') || file.startsWith('skills/bmod-skf/scripts/forger/')) return 'skf-forger';
+  if (SURFACE_ROOTS.test(file)) return 'all workflows';
   if (file.startsWith('tools/cli/')) return 'installer';
   return 'packaging';
 }
@@ -1729,7 +1740,7 @@ function runPr(root, argv, env) {
   const changed = branchChanges(root, base.mergeBase);
   const touched = changed.map((entry) => entry.file).filter((file) => isShipped(file));
   const { fragments, problems, deleted } = branchFragments(root, changed, tag);
-  const surfaces = changed.some((entry) => entry.file.startsWith('src/')) ? compareRefs(root, base.mergeBase, 'HEAD') : null;
+  const surfaces = changed.some((entry) => SURFACE_ROOTS.test(entry.file)) ? compareRefs(root, base.mergeBase, 'HEAD') : null;
   const trailers = changelogTrailers(branchCommits(root, base.mergeBase));
   const result = evaluatePullRequest({ touched, fragments, problems, surfaces, trailers });
   const typed = typedFragments(fragments);
@@ -1759,7 +1770,7 @@ function runPr(root, argv, env) {
       }
     }
   } else {
-    out.push('Covered surfaces: not compared (the branch changes nothing under src/).');
+    out.push('Covered surfaces: not compared (the branch changes nothing under src/ or skills/).');
   }
   const file = result.template ? suggestedFile(root, env) : null;
   if (result.failures.length === 0) {
@@ -1800,7 +1811,7 @@ function runPr(root, argv, env) {
       summary.push(`${PR_GROUP_TITLES[group]}:`, '', ...(items.length > 0 ? items : ['- none']), '');
     }
   } else {
-    summary.push('Covered surfaces: not compared (the branch changes nothing under `src/`).', '');
+    summary.push('Covered surfaces: not compared (the branch changes nothing under `src/` or `skills/`).', '');
   }
   if (result.template)
     summary.push(`**A fragment to fill in**; save it as \`${file}\`:`, '', '```yaml', result.template.trimEnd(), '```', '');

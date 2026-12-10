@@ -26,11 +26,25 @@
  * - {config_source}:key dynamic YAML dereferences
  * - Bare src/<path> mentions written without {project-root}
  *
+ * The SKF 13 layout (tools/layout.js), when the scanned folder is skills/
+ * (it holds the record bmod-skf/bmod.toml):
+ * - {project-root}/_bmad/skf/scripts/<p> resolves to
+ *   skills/bmod-skf/scripts/<p>, the module root `bmad setup` installs. Any
+ *   other _bmad/skf/<p> resolves to skills/bmod-skf/<p>, where only
+ *   scripts/ installs, so it is reported unless the record holds it.
+ * - {project-root}/_bmad/<p> outside skf/ (BMAD's own config.toml, scripts/
+ *   and custom/) is no file of this module and is not checked.
+ * - A bare path (a knowledge index row) resolves from the module root.
+ * - {skill-root}/<p> resolves from the folder of the skill that names it
+ *   (a path holding a {placeholder} or a * is not checked).
+ * - The src/ twin rule is dropped: SKF 13 has no src/ fallback.
+ * A v12 tree (src/) is checked as before.
+ *
  * Usage:
  *   node tools/validate-file-refs.js            # Warn on broken references (exit 0)
  *   node tools/validate-file-refs.js --strict    # Fail on broken references (exit 1)
  *   node tools/validate-file-refs.js --verbose   # Show all checked references
- *   node tools/validate-file-refs.js --src-dir <dir>   # Scan <dir> instead of src/ (exit 2 if not a directory)
+ *   node tools/validate-file-refs.js --src-dir <dir>   # Scan <dir> instead of src/ or skills/ (exit 2 if not a directory)
  *
  * Default mode is warning-only (exit 0) so adoption is non-disruptive.
  * Use --strict when you want CI or pre-commit to enforce valid references.
@@ -41,13 +55,27 @@ const path = require('node:path');
 // Dev-only tool — yaml and csv-parse are in devDependencies (runs via npm run quality / CI only)
 const yaml = require('yaml');
 const { parse: parseCsv } = require('csv-parse/sync');
+const { LAYOUTS, layoutOf } = require('./layout.js');
 
 // --src-dir points the tool at another tree (its own tests use fixture trees);
-// the parent of that directory becomes the root for displayed paths.
+// the parent of that directory becomes the root for displayed paths. The
+// scanned folder (SRC_DIR) is src/ in the v12 layout and skills/ in the v13
+// one; a --src-dir that holds the record (bmod-skf/bmod.toml) is a v13 tree.
 const SRC_DIR_FLAG = process.argv.indexOf('--src-dir');
 const SRC_DIR_ARG = SRC_DIR_FLAG === -1 ? null : process.argv[SRC_DIR_FLAG + 1];
-const SRC_DIR = SRC_DIR_ARG ? path.resolve(SRC_DIR_ARG) : path.resolve(__dirname, '..', 'src');
+const LAYOUT = SRC_DIR_ARG
+  ? fs.existsSync(path.join(path.resolve(SRC_DIR_ARG), LAYOUTS.v13.recordName, 'bmod.toml'))
+    ? LAYOUTS.v13
+    : LAYOUTS.v12
+  : layoutOf(path.resolve(__dirname, '..'));
+const V13 = LAYOUT === LAYOUTS.v13;
+const SRC_DIR = SRC_DIR_ARG ? path.resolve(SRC_DIR_ARG) : path.resolve(__dirname, '..', LAYOUT.skillsRoot);
 const PROJECT_ROOT = path.dirname(SRC_DIR);
+// A layout path (relative to the repository root) inside the scanned folder.
+const inScanDir = (rel) => path.join(SRC_DIR, rel.slice(LAYOUT.skillsRoot.length + 1));
+// v13: the record folder (what _bmad/skf/ maps to) and the module root (its scripts/).
+const INSTALLED_PREFIX_DIR = inScanDir(LAYOUT.installedPrefixRepo);
+const MODULE_ROOT_DIR = inScanDir(LAYOUT.moduleRoot);
 const VERBOSE = process.argv.includes('--verbose');
 const STRICT = process.argv.includes('--strict');
 
@@ -73,6 +101,11 @@ const INSTALLED_PATH_REF = /\{project-root\}\/_bmad\/skf\/([^\s'"<>})\]`]+)/g;
 
 // Pattern: {_bmad}/ shorthand references
 const BMAD_SHORTHAND_REF = /\{_bmad\}\/([^\s'"<>})\]`]+)/g;
+
+// Pattern: {skill-root}/ references (v13 only), resolved from the naming skill's folder
+const SKILL_ROOT_REF = /\{skill-root\}\/([^\s'"<>})\]`]+)/g;
+// A path built at runtime: {name} or a glob
+const RUNTIME_PART = /[{*]/;
 
 // Pattern: exec="..." attributes
 const EXEC_ATTR = /exec="([^"]+)"/g;
@@ -189,7 +222,14 @@ function stripJsonExampleBlocks(content) {
 
 // --- Path Mapping ---
 
-function mapInstalledToSource(refPath) {
+/**
+ * The source file an installed path names. `underBmad` says the path was
+ * found after a `{project-root}/_bmad/` or `{_bmad}/` prefix that the pattern
+ * did not capture (a CSV row's path is bare instead).
+ */
+function mapInstalledToSource(refPath, underBmad = false) {
+  const installed = underBmad || /^(?:\{project-root\}\/_bmad\/|\{_bmad\}\/|_bmad\/)/.test(refPath);
+
   // Strip {project-root}/_bmad/ or {_bmad}/ prefix
   let cleaned = refPath.replace(/^\{project-root\}\/_bmad\//, '').replace(/^\{_bmad\}\//, '');
 
@@ -200,13 +240,28 @@ function mapInstalledToSource(refPath) {
   if (isInstallOnly(cleaned)) return null;
 
   // Map installed module names to their source directory names
-  // _bmad/skf/ → src/ (SKF module)
+  // _bmad/skf/ → src/ (SKF module); v13: → skills/bmod-skf/ (only scripts/ installs)
   if (cleaned.startsWith('skf/')) {
-    return path.join(SRC_DIR, cleaned.slice('skf/'.length));
+    return path.join(V13 ? INSTALLED_PREFIX_DIR : SRC_DIR, cleaned.slice('skf/'.length));
   }
+
+  // v13: another _bmad/ folder is BMAD's own or another module's; a bare
+  // path (a knowledge index row) is relative to the module root.
+  if (V13) return installed ? null : path.join(MODULE_ROOT_DIR, cleaned);
 
   // Fallback: map directly under src/
   return path.join(SRC_DIR, cleaned);
+}
+
+/** v13: the folder of the skill a scanned file belongs to (skills/<skill>/). */
+function skillDirOf(filePath) {
+  const [skill] = path.relative(SRC_DIR, filePath).split(path.sep);
+  return path.join(SRC_DIR, skill);
+}
+
+/** v13: a path's trailing sentence or list punctuation is not part of it. */
+function trimRef(raw) {
+  return V13 ? raw.replace(/[.,;:]+$/, '') : raw;
 }
 
 // --- Reference Extraction ---
@@ -263,6 +318,12 @@ function extractYamlRefs(filePath, content) {
       refs.push({ file: filePath, raw: bmMatch[0], type: 'project-root', line, key: keyPath });
     }
 
+    // v13: {skill-root}/ refs
+    const srMatch = V13 ? value.match(/\{skill-root\}\/([^\s'"<>})\]`]+)/) : null;
+    if (srMatch && !RUNTIME_PART.test(srMatch[1])) {
+      refs.push({ file: filePath, raw: trimRef(srMatch[1]), type: 'skill-root', line, key: keyPath });
+    }
+
     // Check for relative paths
     const relMatch = value.match(/^\.\.?\/[^\s'"<>})\]`]+\.(?:md|yaml|yml|xml|json|csv|txt)$/);
     if (relMatch) {
@@ -304,21 +365,25 @@ function extractMarkdownRefs(filePath, content) {
   const refs = [];
   const stripped = stripJsonExampleBlocks(stripCodeBlocks(content));
 
-  function runPattern(regex, type) {
+  function runPattern(regex, type, underBmad = false) {
     regex.lastIndex = 0;
     let match;
     while ((match = regex.exec(stripped)) !== null) {
-      const raw = match[1];
+      const raw = type === 'skill-root' || type === 'project-root' ? trimRef(match[1]) : match[1];
       if (!isResolvable(raw)) continue;
-      refs.push({ file: filePath, raw, type, line: offsetToLine(stripped, match.index) });
+      if (type === 'skill-root' && RUNTIME_PART.test(raw)) continue;
+      refs.push({ file: filePath, raw, type, line: offsetToLine(stripped, match.index), ...(underBmad && { underBmad }) });
     }
   }
 
-  // {project-root}/_bmad/ refs
-  runPattern(PROJECT_ROOT_REF, 'project-root');
+  // {project-root}/_bmad/ refs (the capture leaves the prefix out)
+  runPattern(PROJECT_ROOT_REF, 'project-root', true);
 
   // {_bmad}/ shorthand
-  runPattern(BMAD_SHORTHAND_REF, 'project-root');
+  runPattern(BMAD_SHORTHAND_REF, 'project-root', true);
+
+  // v13: {skill-root}/ refs
+  if (V13) runPattern(SKILL_ROOT_REF, 'skill-root');
 
   // exec="..." attributes
   runPattern(EXEC_ATTR, 'exec-attr');
@@ -402,11 +467,15 @@ function extractCsvRefs(filePath, content) {
 
 function resolveRef(ref) {
   if (ref.type === 'project-root') {
-    return mapInstalledToSource(ref.raw);
+    return mapInstalledToSource(ref.raw, ref.underBmad);
   }
 
   if (ref.type === 'relative') {
     return path.resolve(path.dirname(ref.file), ref.raw);
+  }
+
+  if (ref.type === 'skill-root') {
+    return path.resolve(skillDirOf(ref.file), ref.raw);
   }
 
   if (ref.type === 'workflow-data') {
@@ -525,10 +594,11 @@ if (require.main === module) {
     process.exit(2);
   }
 
-  console.log(`\nValidating file references in: ${SRC_DIR}`);
+  console.log(`\nValidating file references in: ${SRC_DIR}${V13 ? ' (SKF 13 layout: the src/ twin rule does not apply)' : ''}`);
   console.log(`Mode: ${STRICT ? 'STRICT (exit 1 on issues)' : 'WARNING (exit 0)'}${VERBOSE ? ' + VERBOSE' : ''}\n`);
 
-  const files = getSourceFiles(SRC_DIR, PAIR_SCAN_EXTENSIONS);
+  // The .py, .toml and .json files are read only for the src/ twin rule, which v13 drops
+  const files = getSourceFiles(SRC_DIR, V13 ? SCAN_EXTENSIONS : PAIR_SCAN_EXTENSIONS);
   console.log(`Found ${files.length} source files\n`);
 
   let totalRefs = 0;
@@ -590,8 +660,8 @@ if (require.main === module) {
     const leaks = refScanned ? checkAbsolutePathLeaks(filePath, content) : [];
     totalLeaks += leaks.length;
 
-    // Check {project-root}/src/ paths for their installed twin (raw text)
-    const unpaired = findSrcPathRefs(content).filter((ref) => !ref.paired);
+    // Check {project-root}/src/ paths for their installed twin (raw text; v12 only)
+    const unpaired = V13 ? [] : findSrcPathRefs(content).filter((ref) => !ref.paired);
     totalUnpaired += unpaired.length;
 
     // Print results — file header appears once, in one place
@@ -659,7 +729,7 @@ if (require.main === module) {
   console.log(`   References checked: ${totalRefs}`);
   console.log(`   Broken references: ${brokenRefs}`);
   console.log(`   Absolute path leaks: ${totalLeaks}`);
-  console.log(`   Unpaired src/ paths: ${totalUnpaired}`);
+  if (!V13) console.log(`   Unpaired src/ paths: ${totalUnpaired}`);
 
   const hasIssues = brokenRefs > 0 || totalLeaks > 0 || totalUnpaired > 0;
 

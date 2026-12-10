@@ -11,6 +11,12 @@
  * Each case copies the files the tool reads into a throwaway folder, changes
  * one thing and runs the tool there through --root. Expected line numbers are
  * looked up in the copy, so an unrelated docs edit does not break a test.
+ *
+ * The SKF 13 layout (a copy with skills/bmod-skf/bmod.toml): the list is read
+ * at skills/bmod-skf/scripts/shared/tool-requirements.yaml (or at src/shared/
+ * while it is still there), each message and the table's generated note name
+ * that path, a workflows entry needs a skills/skf-<name> folder, and the
+ * requires-python headers are read under skills/.
  */
 
 const assert = require('node:assert');
@@ -31,7 +37,10 @@ const {
   REQUIREMENTS,
   PREREQUISITES_DOC,
   START,
+  requirementsFile,
 } = require(TOOL);
+
+const V13_REQUIREMENTS = 'skills/bmod-skf/scripts/shared/tool-requirements.yaml';
 
 const FIXTURE_FILES = [
   REQUIREMENTS,
@@ -603,6 +612,98 @@ test('every requires-python header under src/ declares the Python minimum', () =
   const minimum = loadRequirements(REPO).data.tools.python.minimum;
   const below = checkAll(REPO, loadRequirements(REPO)).filter((finding) => /requires-python/.test(finding.message));
   assert.deepStrictEqual(below, [], `headers below ">=${minimum}"`);
+});
+
+// --- The SKF 13 layout ---
+
+/**
+ * makeRoot() in the SKF 13 layout: the list moved under the record's
+ * scripts/shared/, the record's bmod.toml, and a skills/skf-<name> folder
+ * for each src/skf-<name> one.
+ */
+function makeV13Root() {
+  const root = makeRoot();
+  write(root, V13_REQUIREMENTS, read(root, REQUIREMENTS));
+  write(root, 'skills/bmod-skf/bmod.toml', '[bmod]\ncode = "skf"\n');
+  fs.renameSync(path.join(root, 'src'), path.join(root, 'skills-src'));
+  for (const name of fs.readdirSync(path.join(root, 'skills-src'))) {
+    if (name.startsWith('skf-')) fs.mkdirSync(path.join(root, 'skills', name), { recursive: true });
+  }
+  fs.rmSync(path.join(root, 'skills-src'), { recursive: true });
+  return root;
+}
+
+test('v13: the list is read under the record, and --write moves the table note to it', () => {
+  const root = makeV13Root();
+  assert.strictEqual(requirementsFile(root), V13_REQUIREMENTS);
+  assert.strictEqual(requirementsFile(makeRoot()), REQUIREMENTS);
+  expectFinding(
+    root,
+    PREREQUISITES_DOC,
+    lineOf(root, PREREQUISITES_DOC, START),
+    /the prerequisites table differs from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml: run node tools\/tool-requirements\.js --write/,
+  );
+  const wrote = run(root, ['--write']);
+  assert.strictEqual(wrote.status, 0, wrote.out);
+  assert.match(
+    read(root, PREREQUISITES_DOC),
+    /<!-- Generated from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml by `node tools\/tool-requirements\.js --write`/,
+  );
+  const checked = run(root);
+  assert.strictEqual(checked.status, 0, checked.out);
+  assert.match(checked.out, /Tool versions agree with skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml\./);
+});
+
+test('v13: a finding in a copy names the list under the record', () => {
+  const root = makeV13Root();
+  run(root, ['--write']);
+  write(root, '.nvmrc', '23\n');
+  expectFinding(root, '.nvmrc', 1, /not a Node\.js tested version in skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml/);
+  edit(root, V13_REQUIREMENTS, 'kind: optional', 'kind: required');
+  expectFinding(root, V13_REQUIREMENTS, lineOf(root, V13_REQUIREMENTS, 'kind: required'), /tools\.tessl\.kind must be one of/);
+});
+
+test('v13: a workflows entry needs a skills/skf-<name> folder', () => {
+  const root = makeV13Root();
+  edit(root, V13_REQUIREMENTS, 'workflows: [create-skill, test-skill]', 'workflows: [create-skill, test-skills]');
+  const { status, out } = run(root);
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /tools\.tessl\.workflows names no skills\/skf-<name> folder: test-skills/);
+  // A renamed workflow folder needs its new name in the list.
+  fs.renameSync(path.join(root, 'skills', 'skf-setup'), path.join(root, 'skills', 'skf-init-forge'));
+  assert.match(run(root).out, /names no skills\/skf-<name> folder: setup/);
+});
+
+test('v13: requires-python headers are read under skills/, not under a src/ folder left beside it', () => {
+  const root = makeV13Root();
+  run(root, ['--write']);
+  const header = (spec) => `# /// script\n# requires-python = "${spec}"\n# dependencies = []\n# ///\n`;
+  write(root, 'skills/bmod-skf/scripts/old.py', `${header('>=3.9')}print("old")\n`);
+  write(root, 'skills/skf-setup/scripts/ok.py', `${header('>=3.11')}print("ok")\n`);
+  write(root, 'src/shared/scripts/left.py', `${header('>=3.8')}print("left")\n`);
+  assert.deepStrictEqual(
+    checkAll(root, loadRequirements(root)).map((finding) => `${finding.file}:${finding.line}`),
+    ['skills/bmod-skf/scripts/old.py:2'],
+  );
+  expectFinding(
+    root,
+    'skills/bmod-skf/scripts/old.py',
+    2,
+    /below the Python minimum in skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml/,
+  );
+});
+
+test('v13: a list still at src/shared/ is read there; with neither, the v13 path is named and the tool exits 2', () => {
+  const root = makeV13Root();
+  fs.renameSync(path.join(root, V13_REQUIREMENTS), path.join(root, 'kept.yaml'));
+  write(root, REQUIREMENTS, read(root, 'kept.yaml'));
+  assert.strictEqual(requirementsFile(root), REQUIREMENTS);
+  assert.strictEqual(run(root).status, 0);
+  fs.rmSync(path.join(root, REQUIREMENTS));
+  assert.strictEqual(requirementsFile(root), V13_REQUIREMENTS);
+  const missing = run(root);
+  assert.strictEqual(missing.status, 2, missing.out);
+  assert.match(missing.out, /skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml not found/);
 });
 
 for (const root of tmpRoots) fs.rmSync(root, { recursive: true, force: true });
