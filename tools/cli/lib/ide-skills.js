@@ -271,6 +271,59 @@ class IdeFolderInUseError extends Error {
 }
 
 /**
+ * The record file the skills CLI writes for Skill Forge 13 and later (a BMAD
+ * v7 module), beside the skill folders in an IDE skills folder.
+ */
+const SKILLS_CLI_RECORD = path.join('bmod-skf', 'bmod.toml');
+
+/** What to run instead, by the command refused. */
+const SKILLS_CLI_ADVICE = {
+  install:
+    'Update it with "npx skills update" and "bmad setup", not with this installer, which would write the Skill Forge 12 layout over it.',
+  uninstall:
+    'Remove it with "npx skills remove" and by asking the bmad skill to remove module skf, not with this uninstaller, ' +
+    'which would delete its skf-* skill folders.',
+};
+
+/**
+ * Thrown when the project already has Skill Forge 13 or later, installed
+ * through the skills CLI: this package's commands work on the Skill Forge 12
+ * layout, and must neither write it over that install nor remove that
+ * install's skill folders, which carry the same skf-* names.
+ */
+class SkillsCliInstallError extends Error {
+  constructor(records, command = 'install') {
+    super(
+      `This project has Skill Forge 13 or later installed through the skills CLI:\n${records.map((record) => `  ${record}`).join('\n')}\n` +
+        `${SKILLS_CLI_ADVICE[command] ?? SKILLS_CLI_ADVICE.install} Nothing was changed.`,
+    );
+    this.name = 'SkillsCliInstallError';
+    this.records = records;
+  }
+}
+
+/**
+ * Throw SkillsCliInstallError, naming each record found, when the skills
+ * folder of any platform holds the skills CLI's Skill Forge record. Install,
+ * update and uninstall call it before they prompt, write or remove anything.
+ *
+ * @param {string} projectDir - Project root directory
+ * @param {'install'|'uninstall'} command - the advice the refusal gives: update (install and update) or remove (uninstall)
+ */
+async function assertNoSkillsCliInstall(projectDir, command = 'install') {
+  const records = [];
+  const seen = new Set();
+  for (const platform of Object.values(loadPlatforms().platforms)) {
+    const targetRel = platform.installer?.target_dir;
+    if (!targetRel || seen.has(targetRel)) continue;
+    seen.add(targetRel);
+    const record = path.join(targetRel, SKILLS_CLI_RECORD);
+    if (await fs.pathExists(path.join(projectDir, record))) records.push(record.replaceAll('\\', '/'));
+  }
+  if (records.length > 0) throw new SkillsCliInstallError(records, command);
+}
+
+/**
  * Classify the skills folder of each selected IDE, before the install writes
  * anything. Throws IdeFolderInUseError naming each shared/ folder that holds
  * an entry SKF did not install, with every such entry, and rethrows the read
@@ -488,6 +541,7 @@ async function removeAllSkfSkills(projectDir, { moduleDir, manifest } = {}) {
 }
 
 module.exports = {
+  assertNoSkillsCliInstall,
   installSkillsToIdes,
   getAvailablePlatforms,
   getDetectionMarkers,
@@ -495,6 +549,7 @@ module.exports = {
   classifyIdeTargets,
   ideTargetEntryCount,
   IdeFolderInUseError,
+  SkillsCliInstallError,
   removeAllSkfSkills,
   loadPlatforms,
 };

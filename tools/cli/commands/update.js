@@ -8,6 +8,7 @@ const chalk = require('chalk');
 const path = require('node:path');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
+const { assertNoSkillsCliInstall } = require('../lib/ide-skills');
 const { Installer } = require('../lib/installer');
 const { startToolCheck } = require('../lib/tool-check');
 const { UI } = require('../lib/ui');
@@ -26,6 +27,9 @@ module.exports = {
     try {
       const projectDir = process.cwd();
       const skfDir = path.join(projectDir, SKF_FOLDER);
+
+      // Before anything else: Skill Forge 13 or later, installed through the skills CLI, is updated there.
+      await assertNoSkillsCliInstall(projectDir);
 
       if (!(await fs.pathExists(skfDir))) {
         console.log(chalk.yellow('\n  SKF is not installed in this directory.'));
