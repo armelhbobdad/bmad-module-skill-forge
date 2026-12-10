@@ -1,0 +1,192 @@
+# The SKF 13 layout move: old path -> new path, read by codemod.py.
+#
+# Stage 3 runs `uv run tools/v13-layout/codemod.py --apply` once from the
+# repository root. A second run changes nothing. Nothing here ships.
+
+[layout]
+# The member skills sit beside the record in skills/; the record's scripts/
+# folder is what `bmad setup skf` installs to _bmad/skf/scripts/, the module
+# root at runtime.
+record = "skills/bmod-skf"
+module_scripts = "skills/bmod-skf/scripts"
+# Where `bmad setup skf` installs the module root, whatever --module-root says.
+install_root = "_bmad/skf/scripts"
+# The old module root, in a checkout (src/) and in an SKF 12 install.
+old_repo_root = "src"
+old_install_root = "_bmad/skf"
+# The default of --module-root: how shipped skill text names the module root.
+# The TEA-pattern fallback (design A3) is "{skill-root}/../bmod-skf/scripts".
+module_root = "{project-root}/_bmad/skf/scripts"
+
+# Repository paths, old -> new, longest first. A rule matches a whole path
+# segment run: `old` followed by `/` or by a character that cannot continue a
+# path. `*` stands for the rest of one segment. Every tracked file under src/
+# must match one rule, or the run stops before it changes anything.
+[[repo]]
+old = "src/shared/scripts"
+new = "skills/bmod-skf/scripts"
+
+[[repo]]
+old = "src/shared"
+new = "skills/bmod-skf/scripts/shared"
+
+[[repo]]
+old = "src/knowledge"
+new = "skills/bmod-skf/scripts/knowledge"
+
+[[repo]]
+old = "src/forger"
+new = "skills/bmod-skf/scripts/forger"
+
+[[repo]]
+old = "src/skf-setup"
+new = "skills/skf-init-forge"
+
+[[repo]]
+old = "src/skf-*"
+new = "skills/skf-*"
+
+# Smithy deletes these two in stage 4 (design B, pre-step 3).
+[[repo]]
+old = "src/module.yaml"
+new = "skills/module.yaml"
+
+[[repo]]
+old = "src/module-help.csv"
+new = "skills/module-help.csv"
+
+[[repo]]
+old = "src/README.md"
+new = "skills/README.md"
+
+# Installed paths, relative to the old install root (_bmad/skf/) -> relative to
+# the new module root. Written `{project-root}/_bmad/skf/<old>` inside skills/
+# they become `<module-root>/<new>`; anywhere else, and without the
+# {project-root} prefix, `<install_root>/<new>`. An old path no rule names
+# (`config.yaml`, a skill folder under _bmad/skf/) is left as it is and counted.
+[[install]]
+old = "shared/scripts"
+new = ""
+
+[[install]]
+old = "shared"
+new = "shared"
+
+[[install]]
+old = "knowledge"
+new = "knowledge"
+
+[[install]]
+old = "forger"
+new = "forger"
+
+# Text rewrites (path tokens, the rename, Python patches) apply to tracked
+# text files whose post-move path matches `include` and no `exclude`. The run
+# reports the old tokens left in every other file as residue for stage 3's
+# hand edits (configs, workflows, the dual-layout tools).
+[scope]
+include = [
+  "skills/**",
+  "tests/**",
+  "conftest.py",
+  "test/**",
+  "docs/**",
+  "README.md",
+  "CONTRIBUTING.md",
+  ".claude-plugin/marketplace.json",
+]
+exclude = [
+  "CHANGELOG.md",
+  "changes/**",
+  "memory/**",
+  "MEMORY.md",
+  ".iwe/**",
+  "release-audits/**",
+  # Lane T keeps these working on both layouts; lane K owns the CLI.
+  "tools/**",
+  "test/*.js",
+  "test/schema/**",
+  "test/fixtures/changes/**",
+  "test/fixtures/agent-schema/**",
+  # The v12 covered surface stays on record; lane D amends it for 13.
+  "docs/_internal/STABILITY.md",
+  # This lane's own test describes the old layout on purpose.
+  "test/test-v13-layout.py",
+]
+# Records of the past: never rewritten, and not residue either.
+history = [
+  "CHANGELOG.md",
+  "changes/**",
+  "memory/**",
+  "MEMORY.md",
+  ".iwe/**",
+  "release-audits/**",
+  "tools/v13-layout/**",
+  "test/test-v13-layout.py",
+]
+
+# Preflight's --helpers reader takes `<stem>ProbeOrder` lists; reading the
+# collapsed `<stem>Helper` scalars is a hand change to its code, so the
+# reader and its test keep the old token until then (reported as residue).
+[probes]
+keep_in = [
+  "skills/bmod-skf/scripts/skf-preflight.py",
+  "tests/bmod-skf/test_skf_preflight.py",
+]
+
+# Spans no rewrite touches. `files` limits a pattern to those globs.
+[[frozen]]
+# A schema's $id is an identifier, not a location, and stays unchanged (A7).
+pattern = 'https://github\.com/armelhbobdad/bmad-module-skill-forge/src/shared/scripts/schemas/[\w.-]+\.json'
+# A file the pattern can match holds one of these (a fast pre-check).
+needles = ["bmad-module-skill-forge/src/"]
+
+[[frozen]]
+# A health-check fingerprint hashes the step file in its checkout form,
+# src/<workflow>/references/<file>.md or src/shared/health-check.md, and an
+# issue body cites SKF's files by that module path, so a finding filed before
+# 13 keeps its fingerprint. The health check family keeps every src/ path.
+pattern = '(?<![\w.-])src/[\w.<>{}*-]+(?:/[\w.<>{}*:-]+)*'
+needles = ["src/"]
+files = [
+  "skills/bmod-skf/scripts/shared/health-check.md",
+  "skills/bmod-skf/scripts/skf-health-check-seen.py",
+  "tests/bmod-skf/test_skf_health_check_seen.py",
+  "test/test-skf-health-check-fingerprint.py",
+  "test/test-skf-health-check-shared-fixture.py",
+  "test/fixtures/health-check-shared.json",
+]
+
+# The envelope identifiers keep their names (A4). The boundary regex already
+# leaves these alone; they are listed so a looser rule never reaches them.
+[[frozen]]
+pattern = 'skf-setup-result-envelope\.v1\.json|skf-setup-args\.py|\bskf_setup\b|SKF_SETUP_RESULT_JSON'
+needles = ["skf-setup-", "skf_setup", "SKF_SETUP"]
+
+[rename]
+from = "skf-setup"
+to = "skf-init-forge"
+# (?<![\w-])skf-setup(?![\w-]), as scan_paths matches retired names.
+pattern = '(?<![\w-])skf-setup(?![\w-])'
+
+# Exact replacements in one file, applied once (the run counts a rule whose
+# `old` it cannot find, and whose `new` is not there either, as stale).
+[[literal]]
+# Design A3: the health check's module root is the scripts folder's parent.
+file = "skills/bmod-skf/scripts/skf-health-check-seen.py"
+old = "MODULE_ROOT = HERE.parent.parent"
+new = "MODULE_ROOT = HERE.parent"
+
+[[literal]]
+# Same-named test files (two test_build_result_context.py) need importlib mode.
+file = "package.json"
+old = "pytest test -o"
+new = "pytest test tests --import-mode=importlib -o"
+
+# How the 14 per-skill scripts that load shared helpers find them.
+# "sibling-record": `<skill>/scripts/x.py` reads `parent.parent.parent /
+# "bmod-skf" / "scripts"`, the record beside the skill (skills/bmod-skf/ in a
+# checkout, the agent's skills folder when installed). "manual": leave them
+# for a hand edit to the design's required --project-root.
+[per_skill_shared]
+mode = "sibling-record"
