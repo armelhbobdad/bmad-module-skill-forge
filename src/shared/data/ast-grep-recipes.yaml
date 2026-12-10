@@ -1,6 +1,6 @@
 # The ast-grep recipes that find the exports create-skill extracts. Each
-# item of `recipes` is one recipe: the same rule as its copy in create-skill's
-# references/extraction-patterns.md, which holds the forms it does not cover
+# item of `recipes` is one recipe: the same rule as its copy in
+# shared/references/extraction-patterns.md, which holds the forms it does not cover
 # (its notes are in extraction-patterns-by-hand.md beside it;
 # test/test-skf-create-skill-recipes.py keeps the two copies identical). skf-extract-public-api.py --mode full runs these,
 # and skf-verify-provenance-completeness.py kind-at reads them as well as the

@@ -252,7 +252,7 @@ async function runTests() {
   // ============================================================
   console.log(`${colors.yellow}Test Suite 3: Compose-Mode Confidence Tier Consistency${colors.reset}\n`);
 
-  const composeModeRules = await readFile(path.join(srcDir, 'skf-create-stack-skill/references/compose-mode-rules.md'));
+  const composeModeRules = await readFile(path.join(srcDir, 'shared/references/compose-mode-rules.md'));
   const cssStep05 = await readFile(path.join(srcDir, 'skf-create-stack-skill/references/detect-integrations.md'));
 
   // One pair-tier rule: compose-mode-rules points at the helper that holds it

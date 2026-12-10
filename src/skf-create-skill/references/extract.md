@@ -1,12 +1,12 @@
 ---
 nextStepFile: 'fetch-temporal.md'
 componentExtractionStepFile: 'component-extraction.md'
-extractionPatternsTracingData: 'references/extraction-patterns-tracing.md'
-tierDegradationRulesData: 'references/tier-degradation-rules.md'
-sourceResolutionData: 'references/source-resolution-protocols.md'
+extractionPatternsTracingData: 'shared/references/extraction-patterns-tracing.md'
+tierDegradationRulesData: 'shared/references/tier-degradation-rules.md'
+sourceResolutionData: 'shared/references/source-resolution-protocols.md'
 authoritativeFilesProtocol: 'references/authoritative-files-protocol.md'
 cccIndexCheckData: 'references/ccc-index-check.md'
-entryPointsByHandData: 'references/entry-points-by-hand.md'
+entryPointsByHandData: 'shared/references/entry-points-by-hand.md'
 remoteSourceAccessData: 'references/remote-source-access.md'
 detectScriptsAssetsProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-detect-scripts-assets.py'
@@ -36,8 +36,8 @@ pairIntersectProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-pair-intersect.py'
   - '{project-root}/src/shared/scripts/skf-pair-intersect.py'
 extractionPatternsDataProbeOrder:
-  - '{project-root}/_bmad/skf/skf-create-skill/references/extraction-patterns.md'
-  - '{project-root}/src/skf-create-skill/references/extraction-patterns.md'
+  - '{project-root}/_bmad/skf/shared/references/extraction-patterns.md'
+  - '{project-root}/src/shared/references/extraction-patterns.md'
 extractionInventoryProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-extraction-inventory.py'
   - '{project-root}/src/shared/scripts/skf-extraction-inventory.py'

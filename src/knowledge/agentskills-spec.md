@@ -41,7 +41,7 @@ description: >
   - **MUST use third-person voice.** The description is injected into the system prompt; inconsistent point-of-view causes discovery problems. Write "Processes Excel files and generates reports" — never "I can help you process Excel files" or "You can use this to process Excel files."
   - **No XML tags.** The Claude platform does not accept a description that contains XML tags; write `{name}` or `NAME` instead of `<name>`. Create-skill replaces every `<` and `>` in the description with `{` and `}` and checks the result.
 
-**Body:** Free-form markdown — no structural restrictions, but Skill Forge follows a consistent section order (see skill-sections.md in create-skill/assets/).
+**Body:** Free-form markdown with no structural restrictions, but Skill Forge follows a consistent section order (see `shared/references/skill-sections.md`).
 
 ### Optional: Supporting Directories
 

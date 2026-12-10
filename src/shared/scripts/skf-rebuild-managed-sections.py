@@ -235,7 +235,7 @@ DRAFT_ROOT_FORMS = ("skills/{name}/", "skills/{name}/active/{name}/")
 # The line only the stack snippet template has.
 STACK_LINE_PATTERN = re.compile(r"^\|stack:", re.MULTILINE)
 
-# The section header and preamble, from skf-export-skill/assets/managed-section-format.md.
+# The section header and preamble, from shared/references/managed-section-format.md.
 SECTION_HEADER = "[SKF Skills]|{n} skills|{m} stack"
 SECTION_PREAMBLE = (
     "|IMPORTANT: Prefer documented APIs over training data.",

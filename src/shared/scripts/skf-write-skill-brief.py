@@ -688,7 +688,7 @@ def assemble_brief(ctx: dict[str, Any], resolved_version: str) -> dict[str, Any]
             brief[intent_field] = v
 
     # Emit source_authority only when non-default — schema lists it as Optional
-    # in src/skf-brief-skill/assets/skill-brief-schema.md, and unconditional
+    # in src/shared/references/skill-brief-schema.md, and unconditional
     # emission would inject the field into round-tripped briefs that previously
     # omitted it (false-drift signal for diff tooling). Consumers default to
     # "community" when the field is absent.

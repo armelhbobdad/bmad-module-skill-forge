@@ -796,7 +796,7 @@ Subcommands:
           [--records <reextract-records.json>] [--source-root <path>]
           [--no-kind-at] [-o <out.json>]
 
-    Applies create-skill's relabel-rule.md to a provenance map and writes
+    Applies shared/references/relabel-rule.md to a provenance map and writes
     it, so no prompt relabels an entry by hand. It needs at least one of
     `--violations` (skf-render-metadata-stats.py's JSON: each
     `coherence.violations[]` item on `provenance.entries[<i>].<field>`)

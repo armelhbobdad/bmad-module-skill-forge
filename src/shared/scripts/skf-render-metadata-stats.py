@@ -164,7 +164,7 @@ the tool that produced the entry, never the forge tier:
     source_reading, qmd_bridge, compose-from-skill.
   - ast-grep and ast_bridge need confidence T1; ast-grep also needs a
     non-null `ast_node_type` (the `kind` the matching ast-grep recipe declares
-    in create-skill's extraction-patterns.md).
+    in shared/references/extraction-patterns.md).
   - source-read and source_reading need confidence T1-low and a
     `signature_source` other than T1; source-read also needs `ast_node_type`
     null (an absent key counts as null).

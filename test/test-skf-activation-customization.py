@@ -123,9 +123,11 @@ DEFAULT_FACT = "file:{project-root}/**/project-context.md"
 
 MODULE_RULE = ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve "
                "from the SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root")
-SIBLING_RULE = ("- **Sibling skills:** a path that names another SKF skill's folder (`skf-<name>/...`) resolves "
-                "from the SKF module root, and that skill must be installed with this one.")
-SIBLING_PATH = re.compile(r"(?<![\w/.-])(skf-[a-z-]+)/(?:references|assets|scripts|templates)/")
+SIBLING_RULE = ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
+                "`shared/references/`.")
+# A path into an SKF skill's folder: bare, under the installed module root or under src/.
+SIBLING_PATH = re.compile(r"(?:(?<![\w/.-])|_bmad/skf/|(?<![\w.-])src/)(skf-[a-z-]+)/"
+                          r"(?:references|assets|scripts|templates)/")
 
 POSIX_BASH = os.name != "nt" and shutil.which("bash") is not None
 
@@ -412,7 +414,7 @@ def test_the_refine_architecture_header_says_when_overrides_apply():
 
 
 # --------------------------------------------------------------------------
-# #601: Conventions say how module-level and sibling-skill paths resolve
+# #601: Conventions say how module-level paths resolve, and that no skill reads another's folder
 # --------------------------------------------------------------------------
 
 
@@ -436,8 +438,19 @@ def test_conventions_state_the_module_level_exception(skill):
 
 @pytest.mark.parametrize("skill", WORKFLOWS)
 def test_conventions_state_the_sibling_rule(skill):
-    """Every workflow's Conventions state the sibling-skill rule once (#601), as the module-level exception."""
-    assert _conventions(skill).count(SIBLING_RULE) == 1, (skill, _sibling_paths(skill))
+    """Every workflow's Conventions state once that it reads no file in another skill's folder, as the
+    module-level exception (#601), and none of its files names one: a file several skills read sits in
+    shared/references/, so each skill installs and moves on its own."""
+    assert _conventions(skill).count(SIBLING_RULE) == 1, skill
+    assert _sibling_paths(skill) == set(), skill
+
+
+def test_no_shared_script_reaches_into_a_skill_folder():
+    """The shared scripts find what they read in shared/ or through a path the caller passes: none climbs from its
+    own folder into an SKF skill's folder."""
+    climb = re.compile(r"\.parent\b[^\n]*/\s*[\"']skf-[a-z-]+[\"']")
+    for path in sorted((SRC / "shared" / "scripts").glob("*.py")):
+        assert not climb.search(_read(path)), path.name
 
 
 def test_create_skill_keeps_every_stage_in_references():

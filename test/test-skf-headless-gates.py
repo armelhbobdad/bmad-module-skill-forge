@@ -411,20 +411,30 @@ EXPORT_RUN_LOG_RULE = (
 EXPORT_STEP_FILES = ("load-skill", "generate-snippet", "update-context")
 # "(code `x`)", "under code `x`" and "the codes `x`, `y` and `z`" at a display site.
 CODE_RE = re.compile(r"\bcodes? ((?:`[a-z_]+`(?:, | and )?)+)")
-EXPORT_SECTION_RE = re.compile(r"^###+ (\d+(?:\.\d+)?[a-z]?)\.", re.M)
+EXPORT_SECTION_RE = re.compile(r"^##+ (\d+(?:\.\d+)?[a-z]?)\.", re.M)
+# The snippet step runs §2.5 and §3 from the shared content rules, which keep its section numbers.
+SNIPPET_RULES = SRC / "shared" / "references" / "snippet-content-rules.md"
 
 
 def _export_named_codes() -> dict[str, str]:
     """Each code a step file names, with its site: `<step file> §<section>`."""
     named = {}
     for stem in EXPORT_STEP_FILES:
-        text = _read(EXPORT / "references" / f"{stem}.md")
-        for m in CODE_RE.finditer(text):
-            section = EXPORT_SECTION_RE.findall(text[:m.start()])[-1]
-            for code in re.findall(r"`([a-z_]+)`", m.group(1)):
-                assert code not in named, f"{code} is named twice"
-                named[code] = f"{stem} §{section}"
+        texts = [_read(EXPORT / "references" / f"{stem}.md")]
+        if stem == "generate-snippet":
+            texts.append(_read(SNIPPET_RULES))
+        for text in texts:
+            _name_codes(named, stem, text)
     return named
+
+
+def _name_codes(named: dict[str, str], stem: str, text: str) -> None:
+    """Add each code `text` names, with its site, to `named`."""
+    for m in CODE_RE.finditer(text):
+        section = EXPORT_SECTION_RE.findall(text[:m.start()])[-1]
+        for code in re.findall(r"`([a-z_]+)`", m.group(1)):
+            assert code not in named, f"{code} is named twice"
+            named[code] = f"{stem} §{section}"
 
 
 def _export_listed_codes() -> dict[str, str]:
@@ -466,7 +476,7 @@ def test_each_export_step_names_a_code_at_its_display_site():
             '"**Note:** This skill\'s last test report records no verdict.') in load
     snippet = _read(EXPORT / "references" / "generate-snippet.md")
     assert ("In the run log, these warnings take the codes `gotchas_left_off`, `gotchas_carried` and "
-            "`gotchas_dropped_stale`, in the order of the bullets.") in snippet
+            "`gotchas_dropped_stale`, in the order of the bullets.") in _read(SNIPPET_RULES)
     assert 'emit warning (code `snippet_trimmed`): "**{skill-name}: snippet trimmed to 300 tokens:**' in snippet
     update = _read(EXPORT / "references" / "update-context.md")
     assert ('- each `skipped_integrity[]` entry (code `managed_section_skipped_integrity`): "**Manifest integrity '

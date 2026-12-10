@@ -2016,7 +2016,7 @@ def test_emit_reads_every_value_from_the_staged_files(tmp_path):
 # ─── skf-setup: FORGE STATUS banner (render-report) ─────────────────────────
 
 
-TIER_RULES = ROOT / "src" / "skf-setup" / "references" / "tier-rules.md"
+TIER_RULES = ROOT / "src" / "shared" / "references" / "tier-rules.md"
 MERGE_HELPER = ROOT / "src" / "shared" / "scripts" / "skf-merge-ccc-exclusions.py"
 # The banner template render_report follows. report.md no longer holds it:
 # the step displays what the script prints, and these tests keep the two in step.
@@ -2683,12 +2683,12 @@ def test_cli_render_report_reads_the_run_folder(tmp_path):
 
 
 def test_cli_render_report_finds_the_tier_copy_in_an_installed_project(tmp_path):
-    """Installed under _bmad/skf/, with skf-setup/ beside shared/."""
+    """Installed under _bmad/skf/, with references/ beside scripts/ in shared/."""
     import shutil
     scripts = tmp_path / "_bmad" / "skf" / "shared" / "scripts"
     shutil.copytree(SCHEMA_PATH.parent, scripts / "schemas")
     shutil.copy2(SCRIPT_PATH, scripts / SCRIPT_PATH.name)
-    references = tmp_path / "_bmad" / "skf" / "skf-setup" / "references"
+    references = tmp_path / "_bmad" / "skf" / "shared" / "references"
     references.mkdir(parents=True)
     shutil.copy2(TIER_RULES, references / TIER_RULES.name)
     proc = subprocess.run([sys.executable, str(scripts / SCRIPT_PATH.name), "render-report"],

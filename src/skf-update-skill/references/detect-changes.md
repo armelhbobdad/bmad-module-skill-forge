@@ -1,7 +1,7 @@
 ---
 nextStepFile: 're-extract.md'
 noChangeReportFile: 'report.md'
-extractionPatternsData: 'skf-create-skill/references/extraction-patterns.md'
+extractionPatternsData: 'shared/references/extraction-patterns.md'
 # `{hashContentHelper}`: Category D's hash comparison. HALT if neither exists.
 hashContentProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-hash-content.py'

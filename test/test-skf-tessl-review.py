@@ -32,6 +32,7 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
+SHARED_REFS = REPO / "src" / "shared" / "references"  # the files several skills read
 SCRIPTS = REPO / "src" / "shared" / "scripts"
 HELPER = SCRIPTS / "skf-tessl-review.py"
 VALIDATOR = SCRIPTS / "skf-validate-frontmatter.py"
@@ -1040,7 +1041,7 @@ class TestWorkflowWiring:
         assert ('`uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" '
                 '--target stderr < "{run_dir}/halt.json"`') in rules
         # the rule and its reason live once, in compile-assembly-rules.md's Frontmatter rules
-        assert "by the Frontmatter rules of `assets/compile-assembly-rules.md`" in check
+        assert "by the Frontmatter rules of `shared/references/compile-assembly-rules.md`" in check
         assert "--captured-description" not in check, "the description never goes through the shell"
         hook = _section(text, "**This skill's post-restore re-validation hook:**", "### 1. Check Tool Availability")
         assert "--forbid-angle-brackets" not in hook, "§6 owns the check; the §0 hook must not flip Schema to FAIL"
@@ -1092,7 +1093,7 @@ class TestWorkflowWiring:
 
     def test_evidence_rows_match_the_template(self):
         """#1147: validate §8 fills skill-sections.md's blocks by name and keeps no copy of them."""
-        sections = _read(CS / "assets" / "skill-sections.md")
+        sections = _read(SHARED_REFS / "skill-sections.md")
         rows = _section(sections, "## Validation Results\n", "\n\n## Quality Score Breakdown")
         assert "## Validation Results\n" not in _read(VALIDATE)
         eight = _section(_read(VALIDATE), "### 8. Update Evidence Report", "### 9. Auto-Proceed")
@@ -1125,7 +1126,7 @@ class TestWorkflowWiring:
         sanitize = _section(compile_md, "### 2a. Description Sanitization Pass", "### 3. Build context-snippet.md Content")
         # #1147: the reason lives once, in the Frontmatter rules compile §1 loads
         assert "Claude platform" not in sanitize and "step 6 §6" in sanitize
-        rules = _read(CS / "assets" / "compile-assembly-rules.md")
+        rules = _read(SHARED_REFS / "compile-assembly-rules.md")
         assert "Claude platform" in rules
         for text in (compile_md, rules):
             assert "description_field" not in text

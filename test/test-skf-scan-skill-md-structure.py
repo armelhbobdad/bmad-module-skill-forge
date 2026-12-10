@@ -70,7 +70,7 @@ FIND_CYCLES_PATH = REPO_ROOT / "src" / "shared" / "scripts" / "skf-find-cycles.p
 ENUMERATE_PATH = (
     REPO_ROOT / "src" / "shared" / "scripts" / "skf-enumerate-stack-skills.py"
 )
-ASSEMBLY_RULES = REPO_ROOT / "src" / "skf-create-skill" / "assets" / "compile-assembly-rules.md"
+ASSEMBLY_RULES = REPO_ROOT / "src" / "shared" / "references" / "compile-assembly-rules.md"
 # The per-shape override files compile.md §2 loads one of (#1147).
 ASSEMBLY_OVERRIDES = sorted((REPO_ROOT / "src" / "skf-create-skill" / "references").glob("assembly-*.md"))
 QUICK_TEMPLATE = REPO_ROOT / "src" / "skf-quick-skill" / "assets" / "skill-template.md"

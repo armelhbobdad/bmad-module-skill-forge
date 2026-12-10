@@ -6,7 +6,7 @@
 
 Scans a source tree and identifies script and asset files per the detection
 heuristics documented in
-`src/skf-create-skill/references/extraction-patterns-tracing.md` (Script/Asset
+`src/shared/references/extraction-patterns-tracing.md` (Script/Asset
 Extraction Patterns section). The output feeds `scripts_inventory[]` and
 `assets_inventory[]` in the create-skill workflow's extraction inventory
 (see step 3 §4c).

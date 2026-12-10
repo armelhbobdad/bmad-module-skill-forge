@@ -22,7 +22,7 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 CS = REPO / "src" / "skf-create-skill"
 REFS = CS / "references"
-ASSETS = CS / "assets"
+SHARED_REFS = REPO / "src" / "shared" / "references"  # the files several skills read
 STAGE_FILES = sorted(p for p in REFS.rglob("*.md") if p.read_text(encoding="utf-8").startswith("---\n"))
 CREATE_SKILL_FILES = sorted(CS.rglob("*.md"))
 
@@ -150,13 +150,13 @@ def test_compile_loads_at_most_one_override_file():
     # the snippet takes the component-library format only when §2 loaded that file
     three = _section(body, "### 3. Build context-snippet.md Content", "### 4.")
     assert "(when §2 loaded `{assemblyComponentLibraryData}`: that file's)" in three
-    rules = _read(ASSETS / "compile-assembly-rules.md")
+    rules = _read(SHARED_REFS / "compile-assembly-rules.md")
     for heading in ("Component Library Assembly Overrides", "Reference-App Assembly Overrides",
                     "Whole-Language Reference Assembly Overrides"):
         assert heading not in rules, heading
     whole = _read(REFS / "assembly-whole-language.md")
     assert "**Empty-guide guard (check first):**" in whole
-    assert "follows rule 7 (Signature fidelity) of `assets/compile-assembly-rules.md`'s Assembly Rules" in whole
+    assert "follows rule 7 (Signature fidelity) of `shared/references/compile-assembly-rules.md`'s Assembly Rules" in whole
 
 
 # --------------------------------------------------------------------------
@@ -186,25 +186,28 @@ def test_each_halting_file_states_the_emit_command_once():
 def test_validate_fills_the_evidence_report_blocks_by_name():
     text = _read(REFS / "validate.md")
     assert not re.search(r"^## (Validation Results|Remaining Warnings|Tessl Review)$", text, re.M)
-    sections = _read(ASSETS / "skill-sections.md")
+    sections = _read(SHARED_REFS / "skill-sections.md")
     assert sections.count("\n## Remaining Warnings\n") == 1
     assert ('## Remaining Warnings\n- {each warning from extraction and validation, the security findings among them, '
             'then each entry of {tessl_warnings}; "none" when there is none}\n') in sections
 
 
 @pytest.mark.parametrize("token, home", [
-    ("Signature conflict for `{export_name}`", ASSETS / "compile-assembly-rules.md"),
-    ("keep their angle brackets", ASSETS / "compile-assembly-rules.md"),
+    ("Signature conflict for `{export_name}`", SHARED_REFS / "compile-assembly-rules.md"),
+    ("keep their angle brackets", SHARED_REFS / "compile-assembly-rules.md"),
     ("80 characters", REFS / "ccc-discover.md"),
-    ("(`form_validation_rules.md`, not `doc2.md`)", ASSETS / "skill-sections.md"),
+    ("(`form_validation_rules.md`, not `doc2.md`)", SHARED_REFS / "skill-sections.md"),
 ])
 def test_a_shared_rule_has_one_home(token, home):
-    holders = [p.relative_to(CS).as_posix() for p in CREATE_SKILL_FILES if token in _read(p)]
-    assert holders == [home.relative_to(CS).as_posix()], holders
+    """One home among create-skill's files and the shared references it reads."""
+    src = REPO / "src"
+    files = [*CREATE_SKILL_FILES, *sorted(SHARED_REFS.glob("*.md"))]
+    holders = [p.relative_to(src).as_posix() for p in files if token in _read(p)]
+    assert holders == [home.relative_to(src).as_posix()], holders
 
 
 def test_public_false_is_stated_once_in_compile():
-    assert "public: false" not in _read(ASSETS / "compile-assembly-rules.md")
+    assert "public: false" not in _read(SHARED_REFS / "compile-assembly-rules.md")
     _, body = _split(REFS / "compile.md")
     holders = [m.start() for m in re.finditer(r"public: false", body)]
     one = body.index("### 1. Load Data Files")

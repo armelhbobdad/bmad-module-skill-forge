@@ -10,7 +10,7 @@ renderMetadataStatsProbeOrder:
 extractPublicApiProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-extract-public-api.py'
   - '{project-root}/src/shared/scripts/skf-extract-public-api.py'
-entryPointsByHandData: 'skf-create-skill/references/entry-points-by-hand.md'
+entryPointsByHandData: 'shared/references/entry-points-by-hand.md'
 # `{verifyProvenanceCompletenessHelper}`: the label relabel. Advisory: if
 # neither exists, each label violation is a WARN.
 verifyProvenanceCompletenessProbeOrder:
@@ -19,8 +19,8 @@ verifyProvenanceCompletenessProbeOrder:
 # `{extractionPatternsData}`: the Relabel Rule. If neither exists, relabel
 # nothing: list each label violation as a WARN.
 extractionPatternsDataProbeOrder:
-  - '{project-root}/_bmad/skf/skf-create-skill/references/extraction-patterns.md'
-  - '{project-root}/src/skf-create-skill/references/extraction-patterns.md'
+  - '{project-root}/_bmad/skf/shared/references/extraction-patterns.md'
+  - '{project-root}/src/shared/references/extraction-patterns.md'
 # `{buildChangeManifestHelper}`: the `metadata` call. HALT if neither resolves:
 # metadata.json is never written by hand.
 buildChangeManifestProbeOrder:

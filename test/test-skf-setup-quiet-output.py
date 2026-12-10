@@ -217,19 +217,20 @@ def test_skill_md_routes_unresolved_helpers_through_halt_contract():
 
 def test_conventions_say_where_each_path_resolves():
     """#601: the installed helper folder carries {project-root}; module-level
-    and sibling-skill paths resolve from the SKF module root; tier-rules.md,
-    which no stage chains to, is named with the step that reads it."""
+    paths resolve from the SKF module root and no stage reads another skill's
+    folder; tier-rules.md, which no stage chains to, is named in the shared
+    folder the emitter reads it from."""
     conventions = _section(_read(SKILL_MD), "## Conventions")
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
             "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root") in conventions
-    assert ("- **Sibling skills:** a path that names another SKF skill's folder (`skf-<name>/...`) resolves from the "
-            "SKF module root, and that skill must be installed with this one.") in conventions
+    assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
+            "`shared/references/`.") in conventions
     probe = next(line for line in conventions.splitlines() if "ProbeOrder" in line)
     assert ("installed path (`{project-root}/_bmad/skf/shared/scripts/<name>`) then its dev path "
             "(`{project-root}/src/shared/scripts/<name>`)") in probe
     assert "installed as `_bmad/" not in conventions
-    assert ("`tier-rules.md`, the tier table `report.md` passes to the emitter's banner") in conventions
-    assert '--tier-rules "{skill-root}/references/tier-rules.md"' in _read(REFS / "report.md")
+    assert "The tier table the emitter's banner reads is `shared/references/tier-rules.md`." in conventions
+    assert "--tier-rules" not in _read(REFS / "report.md")
     assert "\u2014" not in conventions
     toml = _read(CUSTOMIZE)
     assert "# Team overrides:     {project-root}/_bmad/custom/skf-setup.toml" in toml
@@ -1538,9 +1539,10 @@ def test_report_passes_options_and_no_payload_to_the_banner_and_the_envelope():
     # The folders On Activation bound from preflight: the emitter reads no config.
     paths = '--project-root "{project-root}" --sidecar-path "{sidecar_path}" --forge-data-folder "{forge_data_folder}"'
     banner = _joined(_section(report, "### 2."))
-    assert (f'render-report --run-dir "{{run_dir}}" {paths} --tier-rules "{{skill-root}}/references/tier-rules.md" '
+    # The emitter reads the tier table from shared/references/ beside its own folder, so the call names none.
+    assert (f'render-report --run-dir "{{run_dir}}" {paths} '
             f"{REPORT_GROUP}{NO_STDIN}\n") in banner
-    assert (REFS / "tier-rules.md").is_file()
+    assert (SRC / "shared" / "references" / "tier-rules.md").is_file()
     # The script owns the banner's lines: no template of them is left to drift from it.
     assert "kept for reference only" not in report and "{if " not in report
     emit = _joined(_section(report, "### 4."))
@@ -1894,8 +1896,8 @@ def test_on_activation_loads_the_halt_contract_only_on_a_halt():
     assert "SKF_TEXT" not in activation and "Halt contract" not in activation
     assert "follows this contract" not in activation
     conventions = _section(_read(SKILL_MD), "## Conventions")
-    assert ("the invocation contract, `halt-contract.md`, which a halt that names a phase loads, and "
-            "`tier-rules.md`") in conventions
+    assert ("the invocation contract, and `halt-contract.md`, which a halt that names a phase loads. The tier "
+            "table the emitter's banner reads is `shared/references/tier-rules.md`.") in conventions
     assert _read(HALT_CONTRACT).startswith("# Halt Contract\n\n")
     for path in [SKILL_MD, *sorted(REFS.glob("*.md"))]:
         assert "SKILL.md halt contract" not in _read(path), path.name

@@ -717,8 +717,8 @@ def test_skill_md_names_every_stage_and_folder_it_uses():
     conventions = _slice(skill, "## Conventions", "## Role")
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
             "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root") in conventions
-    assert ("- **Sibling skills:** a path that names another SKF skill's folder (`skf-<name>/...`) resolves from the "
-            "SKF module root, and that skill must be installed with this one.") in conventions
+    assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
+            "`shared/references/`.") in conventions
     assert "`scripts/` holds `render-drift-tables.py`" in conventions
     assert (AUDIT / "scripts" / "render-drift-tables.py").is_file()
     # The Outputs row points at the reference that names each file.

@@ -25,7 +25,7 @@ results by hand:
     with `--target-ref <upstream_ref>` when it found upstream moved, and
     names its severity as `drift`; an older, CLEAN, untimed or unreadable
     audit leaves the verdict's code. An unfinished campaign, tallied by
-    skf-campaign's campaign-status.py, is printed as `campaign` and gives
+    the shared skf-campaign-status.py, is printed as `campaign` and gives
     its members `CA` (a stopped chain's offer still wins), a finished one
     gives nothing, a status script that fails is named by its `error` or
     its last stderr line, and `--campaign-only` reads it alone, as the On
@@ -52,7 +52,7 @@ SRC = REPO / "src"
 SCRIPT = SRC / "skf-forger" / "scripts" / "forge-status.py"
 JOURNAL = SRC / "skf-forger" / "scripts" / "pipeline-journal.py"
 INVENTORY = SRC / "shared" / "scripts" / "skf-skill-inventory.py"
-CAMPAIGN_STATUS = SRC / "skf-campaign" / "scripts" / "campaign-status.py"
+CAMPAIGN_STATUS = SRC / "shared" / "scripts" / "skf-campaign-status.py"
 CAMPAIGN_STATE_SCRIPT = SRC / "skf-campaign" / "scripts" / "campaign-state.py"
 FORGER_SKILL = SRC / "skf-forger" / "SKILL.md"
 
@@ -503,7 +503,7 @@ def _install_campaign_status(project_root: Path, probe: str = mod.CAMPAIGN_STATU
 
 
 def campaign_state(workspace: Path, stage: int, skills: list[dict], name: str = "acme-stack") -> None:
-    """A campaign state, as campaign-state.py keeps it, with the fields campaign-status.py tallies."""
+    """A campaign state, as campaign-state.py keeps it, with the fields skf-campaign-status.py tallies."""
     workspace.mkdir(parents=True, exist_ok=True)
     state = {"campaign": {"name": name, "current_stage": stage, "last_updated": "2026-03-01T12:00:00Z"},
              "skills": skills}
@@ -516,7 +516,7 @@ def _member(name: str, status: str, skill_path: str | None = None) -> dict:
 
 @pytest.fixture()
 def campaign_tree(forge_tree):
-    """forge_tree with campaign-status.py under the project root and an unfinished campaign at stage 4."""
+    """forge_tree with skf-campaign-status.py under the project root and an unfinished campaign at stage 4."""
     _install_campaign_status(forge_tree)
     campaign_state(forge_tree / "forge" / "_campaign", 4, [_member("gamma", "completed"), _member("zeta", "pending")])
     return forge_tree
@@ -594,7 +594,7 @@ def test_a_state_campaign_status_cannot_read_is_a_warning(campaign_tree):
 def test_no_campaign_status_script_is_a_warning(forge_tree):
     campaign_state(forge_tree / "forge" / "_campaign", 4, [_member("gamma", "pending")])
     result = run(forge_tree)
-    assert (result["campaign"], result["warnings"]) == (None, ["campaign_unavailable: campaign-status.py not found"])
+    assert (result["campaign"], result["warnings"]) == (None, ["campaign_unavailable: skf-campaign-status.py not found"])
 
 
 def test_a_campaign_status_that_fails_names_its_last_stderr_line(campaign_tree):
@@ -617,8 +617,9 @@ def test_the_installed_campaign_status_comes_before_the_dev_one(tmp_path):
     for probe in mod.CAMPAIGN_STATUS_PROBES:
         _install_campaign_status(tmp_path, probe)
     assert mod.find_campaign_status(tmp_path).as_posix() == (tmp_path / mod.CAMPAIGN_STATUS_PROBES[0]).as_posix()
-    assert mod.CAMPAIGN_STATUS_PROBES[0].startswith("_bmad/skf/skf-campaign/")
-    assert mod.CAMPAIGN_STATUS_PROBES[1].startswith("src/skf-campaign/")
+    # The status script sits with the shared scripts, so forge-status reads no file of skf-campaign's folder.
+    assert mod.CAMPAIGN_STATUS_PROBES == ("_bmad/skf/shared/scripts/skf-campaign-status.py",
+                                          "src/shared/scripts/skf-campaign-status.py")
 
 
 def test_no_campaign_state_is_no_campaign_and_no_warning(forge_tree):
@@ -751,7 +752,7 @@ def test_header_and_help():
     assert p.returncode == 0 and "--project-root" in p.stdout and "--inventory" in p.stdout
     for flag in ("--campaign-only", "--campaign-workspace"):
         assert flag in p.stdout, flag
-    # campaign-status.py, which it runs with its own interpreter, imports yaml.
+    # skf-campaign-status.py, which it runs with its own interpreter, imports yaml.
     assert re.search(r'^# dependencies = \["pyyaml"\]$', text, re.M)
 
 
@@ -840,7 +841,7 @@ def test_the_activation_campaign_call_runs_as_written(campaign_tree):
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
 def test_the_activation_campaign_call_runs_under_uv_with_the_dependencies_it_declares(campaign_tree):
-    """`uv run` gives the script only the dependencies its header declares, and campaign-status.py, which it runs
+    """`uv run` gives the script only the dependencies its header declares, and skf-campaign-status.py, which it runs
     with its own interpreter, imports yaml: without pyyaml there the campaign is a `campaign_unavailable` warning."""
     [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/forge-status\.py\" .+)$", _journal_step(), re.M)
     values = {"{project-root}": str(campaign_tree), "{forge_data_folder}": str(campaign_tree / "forge")}

@@ -6,7 +6,11 @@ resultContextFile: '{campaignWorkspacePath}/_result-context.json'
 decisionLogFile: '{campaignWorkspacePath}/_campaign-decision-log.md'
 stateScript: 'scripts/campaign-state.py'
 validateScript: 'scripts/campaign-validate-state.py'
-statusScript: 'scripts/campaign-status.py'
+# `{campaignStatusHelper}`: the shared campaign status script (forge-status runs
+# it too), resolved to the first path that exists.
+campaignStatusProbeOrder:
+  - '{project-root}/_bmad/skf/shared/scripts/skf-campaign-status.py'
+  - '{project-root}/src/shared/scripts/skf-campaign-status.py'
 ---
 
 # Resume
@@ -51,7 +55,7 @@ uv run {stateScript} resume --state-file {stateFile} [--from <skill>]
 
 It returns the stage to resume, its `step_file` and a `reason`. Then:
 
-- **`complete: true`:** nothing is left to resume, which is no error halt: stop with exit code 0 and display "Campaign has reached its final stage. All skills have been processed." (after `--next`: "All remaining skills are complete. Run `campaign` to start a new campaign.") In headless mode, end with the campaign's success line instead of an error envelope. When `reason` is `complete` and `{resultContextFile}` exists (step-11 §2 wrote it), run `uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}` (the shared emitter: Result Contract in `references/campaign-contracts.md`); otherwise give the same command `{"status": "success", "skills_completed": <completed>, "skills_failed": <failed>, "decision_log": "{decisionLogFile}"}` on stdin, with the counts `uv run {statusScript} --state-file {stateFile}` returns. Display the line it prints verbatim as the run's last line, with nothing after it.
+- **`complete: true`:** nothing is left to resume, which is no error halt: stop with exit code 0 and display "Campaign has reached its final stage. All skills have been processed." (after `--next`: "All remaining skills are complete. Run `campaign` to start a new campaign.") In headless mode, end with the campaign's success line instead of an error envelope. When `reason` is `complete` and `{resultContextFile}` exists (step-11 §2 wrote it), run `uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}` (the shared emitter: Result Contract in `references/campaign-contracts.md`); otherwise give the same command `{"status": "success", "skills_completed": <completed>, "skills_failed": <failed>, "decision_log": "{decisionLogFile}"}` on stdin, with the counts `uv run {campaignStatusHelper} --state-file {stateFile}` returns. Display the line it prints verbatim as the run's last line, with nothing after it.
 - **`stage` 1 with no `{briefFile}`:** Setup stopped after it wrote the state but before the brief, which every later stage reads: HALT (exit code 8, `missing-brief`): "Setup did not finish. Run `campaign` and choose overwrite to start the campaign again."
 - **Exit 2** (an unknown `--from` skill): HALT (exit code 2, `invalid-input`) with its `error`, which lists the known skills.
 - **`needs_choice: true`:** the `--from` skill is already `completed`, `failed` or `skipped` (`from_status`), and the operator may have meant to re-run it (e.g. it passed with a low score) rather than skip past it. Present a choice:
@@ -66,7 +70,7 @@ It returns the stage to resume, its `step_file` and a `reason`. Then:
 
 When the invocation passed `--unattended`, run `uv run {stateScript} set-campaign --state-file {stateFile} --unattended` and log it with `uv run {stateScript} log --log-file {decisionLogFile} --type decision --text 'unattended: set by campaign resume --unattended'`: from here on the skill loop takes each blocked skill's headless default, and Export still asks.
 
-Before chaining, show the campaign name, the stage and `step_file` it resumes, the `--from` skill when one was named, the `completed` and `total` skills and the `pending`, `active`, `failed` and `skipped` counts that `uv run {statusScript} --state-file {stateFile}` returns (never a hand count of `skills[]`), and `campaign.last_updated`.
+Before chaining, show the campaign name, the stage and `step_file` it resumes, the `--from` skill when one was named, the `completed` and `total` skills and the `pending`, `active`, `failed` and `skipped` counts that `uv run {campaignStatusHelper} --state-file {stateFile}` returns (never a hand count of `skills[]`), and `campaign.last_updated`.
 
 ## OUTPUT
 

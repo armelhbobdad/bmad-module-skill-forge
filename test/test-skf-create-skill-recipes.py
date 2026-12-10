@@ -45,9 +45,10 @@ import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 REFS = REPO / "src" / "skf-create-skill" / "references"
-PATTERNS = REFS / "extraction-patterns.md"
+SHARED_REFS = REPO / "src" / "shared" / "references"  # the files several skills read
+PATTERNS = SHARED_REFS / "extraction-patterns.md"
 # Each recipe's notes and the find_code_by_rule example, loaded only when the runner cannot run
-BY_HAND = REFS / "extraction-patterns-by-hand.md"
+BY_HAND = SHARED_REFS / "extraction-patterns-by-hand.md"
 COMPONENT_EXTRACTION = REFS / "component-extraction.md"
 DATA_FILE = REPO / "src" / "shared" / "data" / "ast-grep-recipes.yaml"
 RUNNER = REPO / "src" / "shared" / "scripts" / "skf-extract-public-api.py"
@@ -1457,9 +1458,10 @@ EXPECTED: dict[tuple[str, str], list[tuple[str, int, str]]] = {
 
 
 def _recipes() -> list[tuple[str, str, dict]]:
-    """(file relative to REFS, fenced text, parsed recipe) for every recipe."""
+    """(file name, fenced text, parsed recipe) for every recipe of create-skill's stages and the shared
+    references they read."""
     found = []
-    for md in sorted(REFS.rglob("*.md")):
+    for md in sorted([*REFS.rglob("*.md"), *SHARED_REFS.glob("*.md")]):
         for block in FENCE_RE.findall(md.read_text(encoding="utf-8")):
             # A recipe starts with `id:` after any comment lines; other yaml
             # blocks in the step files are templates, not always valid YAML.
@@ -1468,7 +1470,7 @@ def _recipes() -> list[tuple[str, str, dict]]:
                 continue
             doc = yaml.safe_load(block)
             assert isinstance(doc, dict) and {"id", "language", "rule"} <= set(doc), block
-            found.append((md.relative_to(REFS).as_posix(), block, doc))
+            found.append((md.name, block, doc))
     return found
 
 

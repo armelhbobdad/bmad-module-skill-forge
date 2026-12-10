@@ -801,7 +801,7 @@ def test_compile_2a_runs_the_guard_sanitize() -> None:
     # #1147: the rule, its reason and its scope live once, in the Frontmatter rules of compile-assembly-rules.md
     assert "**Why unconditional?**" not in section and "**Scope:**" not in section
     assert "step 6 §6 checks the final description" in section
-    rules = _read(REPO_ROOT / "src" / "skf-create-skill" / "assets" / "compile-assembly-rules.md")
+    rules = _read(REPO_ROOT / "src" / "shared" / "references" / "compile-assembly-rules.md")
     bullet = _slice(rules, "- **The `description` cannot contain angle brackets**", "\n- Only `name` and `description`")
     assert "The Claude platform does not accept a skill description that contains XML tags" in bullet
     assert ("The rule holds only for the `description`: the body, code examples and reference files keep their angle "

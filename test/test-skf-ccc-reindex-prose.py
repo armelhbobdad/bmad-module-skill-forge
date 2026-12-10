@@ -66,8 +66,8 @@ GENERATE = SRC / "skf-create-skill" / "references" / "generate-artifacts.md"
 CCC_CHECK = SRC / "skf-create-skill" / "references" / "ccc-index-check.md"
 CCC_DISCOVER = SRC / "skf-create-skill" / "references" / "ccc-discover.md"
 CCC_BRIDGE = SRC / "knowledge" / "ccc-bridge.md"
-SOURCE_RESOLUTION = SRC / "skf-create-skill" / "references" / "source-resolution-protocols.md"
-TIER_DEGRADATION = SRC / "skf-create-skill" / "references" / "tier-degradation-rules.md"
+SOURCE_RESOLUTION = SRC / "shared" / "references" / "source-resolution-protocols.md"
+TIER_DEGRADATION = SRC / "shared" / "references" / "tier-degradation-rules.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "verify-publish.md"  # §9, split out of write.md (#1196)
 AUDIT_INIT = SRC / "skf-audit-skill" / "references" / "init.md"
 # The upstream-moved gate step 1 §5b loads, whose [C] reads the private tree.
@@ -404,7 +404,7 @@ OTHER_STATUS = "*"
 # route away from the refresh search.
 NO_INDEX = {"none", "failed"}
 DETECT_INTEGRATIONS = SRC / "skf-create-stack-skill" / "references" / "detect-integrations.md"
-EXTRACTION_PATTERNS = SRC / "skf-create-skill" / "references" / "extraction-patterns.md"
+EXTRACTION_PATTERNS = SRC / "shared" / "references" / "extraction-patterns.md"
 
 
 def _discover_state_branches() -> dict[str, str]:

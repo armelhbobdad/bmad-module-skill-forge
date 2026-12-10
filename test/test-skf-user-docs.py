@@ -997,7 +997,7 @@ def test_verifying_example_entry_carries_the_labels_its_tool_implies():
                   "A source read is `T1-low` with an `[SRC:]` citation, and its line is 27, the `def` line",
                   "[line, label and citation checks](#workflow-time-enforcement)"):
         assert token in step, token
-    relabel = _read(SRC / "skf-create-skill" / "references" / "relabel-rule.md")
+    relabel = _read(SRC / "shared" / "references" / "relabel-rule.md")
     assert ("Set the entry's `confidence`, `signature_source` and `ast_node_type` to the violation's `expected`"
             in relabel)
     bullet = "- **Line, label and citation checks.**"
@@ -1043,7 +1043,7 @@ def test_docs_say_labels_follow_the_tool_and_t1_counts_drop():
 
 def test_tier_text_promises_t1_only_for_an_ast_grep_match():
     """No tier makes every signature T1 and `[AST:]`: an export ast-grep cannot match stays T1-low at any tier."""
-    rule = _read(SRC / "skf-create-skill" / "references" / "tier-degradation-rules.md")
+    rule = _read(SRC / "shared" / "references" / "tier-degradation-rules.md")
     assert "Label the export by the tool that produced it, not by the tier" in rule
     model, examples, trouble, concepts = (_read(p) for p in (SKILL_MODEL, EXAMPLES, TROUBLESHOOTING, CONCEPTS))
     [forge] = [line for line in model.splitlines() if line.startswith("| **Forge** |")]

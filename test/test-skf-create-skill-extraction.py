@@ -85,12 +85,13 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC = REPO_ROOT / "src"
 REFS = SRC / "skf-create-skill" / "references"
+SHARED_REFS = SRC / "shared" / "references"  # the files several skills read
 EXTRACT = REFS / "extract.md"
 COMPONENT = REFS / "component-extraction.md"
 COMPILE = REFS / "compile.md"
 VALIDATE = REFS / "validate.md"
-PATTERNS = REFS / "extraction-patterns.md"
-RELABEL = REFS / "relabel-rule.md"
+PATTERNS = SHARED_REFS / "extraction-patterns.md"
+RELABEL = SHARED_REFS / "relabel-rule.md"
 KNOWLEDGE = SRC / "knowledge"
 SCRIPTS = SRC / "shared" / "scripts"
 RUNNER = SCRIPTS / "skf-extract-public-api.py"
@@ -99,8 +100,8 @@ INVENTORY = SCRIPTS / "skf-extraction-inventory.py"
 
 # every step that binds the patterns file binds it to a path that resolves
 # from {project-root}, where `kind-at` reads it, as update-skill's write.md does
-PATTERNS_PROBE = ["{project-root}/_bmad/skf/skf-create-skill/references/extraction-patterns.md",
-                  "{project-root}/src/skf-create-skill/references/extraction-patterns.md"]
+PATTERNS_PROBE = ["{project-root}/_bmad/skf/shared/references/extraction-patterns.md",
+                  "{project-root}/src/shared/references/extraction-patterns.md"]
 RUNNER_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-extract-public-api.py",
                 "{project-root}/src/shared/scripts/skf-extract-public-api.py"]
 VERIFIER_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-verify-provenance-completeness.py",
@@ -471,7 +472,7 @@ def test_filtered_list_is_built_by_the_runner_where_a_step_reads_it() -> None:
     assert "decision tree" not in two
     # the call and its remote form are the hand-count file's, which update-skill loads too
     assert "```bash" not in two
-    by_hand = " ".join(_read(REFS / "entry-points-by-hand.md").split())
+    by_hand = " ".join(_read(SHARED_REFS / "entry-points-by-hand.md").split())
     assert ("with `--tree-file -` in place of `--source-root`. The filtered file list is its `files_in_scope_list` "
             "(the files a recipe reads) and `files_without_recipes_list` (those in a language no recipe reads)") \
         in by_hand
@@ -507,8 +508,8 @@ def test_entry_point_check_reads_the_runner_diff() -> None:
             "protocol's fallback") in by_eye
     assert ("find the entry points' public names and count them by steps 2 to 4 of `{entryPointsByHandData}`, and "
             "send the `counts` and `arms` its call writes with §5's `set`.") in by_eye
-    assert _frontmatter(_read(EXTRACT))["entryPointsByHandData"] == "references/entry-points-by-hand.md"
-    by_hand = _read(EXTRACT.parent / "entry-points-by-hand.md")
+    assert _frontmatter(_read(EXTRACT))["entryPointsByHandData"] == "shared/references/entry-points-by-hand.md"
+    by_hand = _read(SHARED_REFS / "entry-points-by-hand.md")
     assert "**Python:** `__init__.py`, its imports." in by_hand
     assert ("1. **The files in scope and the entry points**, unless a runner JSON gives them (its `no-ast-grep` "
             "result too):") in by_hand
@@ -739,7 +740,7 @@ def test_protocol_runs_the_recipes_through_the_runner() -> None:
             f"run the recipes as **{CUT.removeprefix('## ')}** below says, on the filtered file list: read this "
             "file on from that heading (a run the runner serves stops there)") in fallback
     assert "`tier-degradation-rules.md` \"AST Tool Unavailable\"" in fallback
-    assert "## AST Tool Unavailable" in _read(REFS / "tier-degradation-rules.md")
+    assert "## AST Tool Unavailable" in _read(SHARED_REFS / "tier-degradation-rules.md")
     strategy = _slice(patterns, "## Forge Tier (AST Available)", "### Confidence")
     assert "1. Run the AST Extraction Protocol below: the recipe runner finds every export" in strategy
 
@@ -860,7 +861,7 @@ def test_a_hand_count_counts_each_name_once_in_effective_denominator() -> None:
     assert "each member by its own file" not in bullet and "count it by the same unit" not in bullet
     # v4.0.0 quality gate run 1 (create-skill determinism-2): a hand count is the runner's too. The hand-count
     # file finds the names and sends them to `--mode denominator`, and §4b's by-eye names join the runner's there
-    by_hand = " ".join(_read(REFS / "entry-points-by-hand.md").split())
+    by_hand = " ".join(_read(SHARED_REFS / "entry-points-by-hand.md").split())
     assert ("`{extractPublicApiHelper}`'s `--mode denominator` lists the files in scope, counts the public names "
             "you find, diffs them with the exports extraction found and decides whether to store "
             "`effective_denominator`, by the runner's own rules: no list, count or diff is made by hand.") in by_hand
@@ -903,8 +904,7 @@ def test_compile_stores_the_count_the_script_decides_to_store() -> None:
     assert "\u2014" not in bullet and "\u2013" not in bullet
     # the files that cited the conditions by number cite the decision
     # #1147: the reference-app carve-out moved into the override file compile §2 loads for that shape
-    assets = SRC / "skf-create-skill" / "assets"
-    for path in (REFS / "assembly-reference-app.md", assets / "skill-sections.md"):
+    for path in (REFS / "assembly-reference-app.md", SHARED_REFS / "skill-sections.md"):
         text = _read(path)
         assert "condition 1" not in text and "emit-conditions" not in text, path.name
         assert "effective_denominator_decision" in text, path.name
@@ -994,7 +994,8 @@ def test_an_incomplete_run_count_is_left_out() -> None:
 
 def test_relabel_rule_is_written_once() -> None:
     for sentence in RELABEL_RULE:
-        homes = [path.name for path in sorted(REFS.rglob("*.md")) if sentence in _read(path)]
+        homes = [path.name for path in sorted([*REFS.rglob("*.md"), *SHARED_REFS.glob("*.md")])
+                 if sentence in _read(path)]
         assert homes == ["relabel-rule.md"], (sentence, homes)
     # extraction-patterns.md keeps the section every pointer names, and it names the rule's file
     pointer_section = _slice(_read(PATTERNS), "\n## Relabel Rule\n", "\n---\n")
@@ -1006,7 +1007,7 @@ def test_relabel_rule_is_written_once() -> None:
     assert pointer in _section(COMPILE, "4") and pointer in _section(VALIDATE, "7")
     assert "the Relabel Rule in `{relabelRuleData}` gives" in _section(VALIDATE, "7a")
     for path in (COMPILE, VALIDATE):
-        assert _frontmatter(_read(path))["relabelRuleData"] == "references/relabel-rule.md", path.name
+        assert _frontmatter(_read(path))["relabelRuleData"] == "shared/references/relabel-rule.md", path.name
         assert "Relabel Rule in `{extractionPatternsData}`" not in _read(path), path.name
     for path in (EXTRACT, COMPILE, VALIDATE):
         text = _read(path)
@@ -1018,17 +1019,18 @@ def test_relabel_rule_is_written_once() -> None:
         assert "run the ast-grep recipes for its language" not in text, path.name
 
 
-BY_HAND = REFS / "extraction-patterns-by-hand.md"
+BY_HAND = SHARED_REFS / "extraction-patterns-by-hand.md"
 # #600: extract §1 reads extraction-patterns.md on every source run, up to this
 # heading; what follows serves only a run without the recipe runner.
 CUT = "## Running the Recipes Without the Runner"
 # The whole file stays under the 9,000-token budget of a single-purpose
 # reference (tiktoken cl100k_base) and what every run reads under the 4,500 of
-# a multi-branch one: about 4 characters a token, so 36,000 and 18,600
+# a multi-branch one: about 4 characters a token, so 36,000 and 18,650
 # characters stand in for them here (#1146's two co-import lines, which name
-# the helper that counts, added the last 100).
+# the helper that counts, added 100, and naming create-skill's steps as the
+# relabel rule's readers, once the file moved to shared/references/, 50).
 PATTERNS_CHAR_BUDGET = 36_000
-EVERY_RUN_CHAR_BUDGET = 18_600
+EVERY_RUN_CHAR_BUDGET = 18_650
 
 
 def test_the_patterns_file_keeps_only_what_every_run_reads() -> None:
@@ -1073,7 +1075,7 @@ def test_the_patterns_file_keeps_only_what_every_run_reads() -> None:
     assert "forms below" not in hand and "form below" not in hand and "Limitation #4 is in" not in hand
     assert hand.count("never reports the kind") == 1
     relabel = _slice(patterns, "\n## Relabel Rule\n", "\n---\n")
-    assert "which compile.md §4 and validate.md §7 and §7a load themselves" in relabel
+    assert "which create-skill's compile.md §4 and validate.md §7 and §7a load themselves" in relabel
     assert "load it when another reader, such as update-skill's write.md, meets a" in relabel
     # the qmd CLI forms enrich.md runs, never a subcommand qmd lacks
     assert "`qmd search` / `qmd vsearch`" in patterns and "vector-search" not in patterns + hand
@@ -1311,7 +1313,7 @@ def _scope_facts(tmp_path: Path, root: Path, brief: str | None = "brief/skill-br
                  flags: tuple[str, ...] = ()) -> subprocess.CompletedProcess:
     """Run step 1 of entry-points-by-hand.md as written, with create-skill's bindings, into a stage folder that
     does not exist yet (the call creates it): `brief` None runs it with no --brief, `flags` in its place."""
-    by_hand = _read(REFS / "entry-points-by-hand.md")
+    by_hand = _read(SHARED_REFS / "entry-points-by-hand.md")
     assert ("`<the brief>` and `<the JSON>` are create-skill's `{brief_path}` and `{scope_json}` "
             "(`{project-root}/_bmad-output/.skf-stage/{skill-name}.scope.json`)") in " ".join(by_hand.split())
     out = tmp_path / "_bmad-output" / ".skf-stage" / "demo.scope.json"
@@ -1386,7 +1388,7 @@ def test_a_failed_scope_or_count_call_runs_once_more_then_halts(tmp_path: Path) 
     assert again.returncode == 0, again.stderr
     facts = json.loads((tmp_path / "_bmad-output" / ".skf-stage" / "demo.scope.json").read_text(encoding="utf-8"))
     assert facts["files_in_scope_list"] == ["src/pkg/__init__.py", "src/pkg/core.py"]
-    step = _slice(" ".join(_read(REFS / "entry-points-by-hand.md").split()), "4. **When a call fails:**",
+    step = _slice(" ".join(_read(SHARED_REFS / "entry-points-by-hand.md").split()), "4. **When a call fails:**",
                   "**A remote source with no local tree**")
     for token in ("on exit 2, show the stderr line that holds `error:` and run the call once more",
                   "with the brief's scope as `--include`, `--exclude`, `--tier-a-include`, `--scope-type` and "
@@ -1414,7 +1416,7 @@ def test_the_documented_hand_count_calls_run(tmp_path: Path) -> None:
     with the names read by eye (the submodule `sub` as its member `s`) and decides, as the runner would: `s`
     is public but its file is excluded, so the count is 1 and the excluded file makes it a curated subset."""
     root = _tree_at(tmp_path / "source", HAND_COUNT_TREE)
-    by_hand = " ".join(_read(REFS / "entry-points-by-hand.md").split())
+    by_hand = " ".join(_read(SHARED_REFS / "entry-points-by-hand.md").split())
     quick = re.search(r"`(uv run \{extractPublicApiHelper\} --mode quick [^`]*)`", by_hand).group(1)
     words = _fill(quick, {"extractPublicApiHelper": "runner.py", "language": "python",
                           "source_root": root.as_posix(), "entry-file": "pkg/__init__.py"})
@@ -1422,7 +1424,7 @@ def test_the_documented_hand_count_calls_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     quick_json = tmp_path / "quick-1.json"
     quick_json.write_text(result.stdout, encoding="utf-8")
-    call = _call(_read(REFS / "entry-points-by-hand.md"), "uv run {extractPublicApiHelper} --mode denominator")
+    call = _call(_read(SHARED_REFS / "entry-points-by-hand.md"), "uv run {extractPublicApiHelper} --mode denominator")
     call = call.partition(" <<")[0]
     out = tmp_path / "denominator.json"
     for synopsis, value in (('[--brief "<the brief>"]', f'--brief "{(root / "brief" / "skill-brief.yaml").as_posix()}"'),
@@ -1519,7 +1521,7 @@ def test_every_runner_field_the_prose_reads_is_in_its_json(tmp_path: Path) -> No
     patterns = _read(PATTERNS)
     passages.append(_slice(patterns, "### Recipe Runner", "### Known ast-grep Limitations"))
     # §2's list and the entry points of a run without the runner (its `no-ast-grep` JSON's too)
-    passages.append(_read(REFS / "entry-points-by-hand.md"))
+    passages.append(_read(SHARED_REFS / "entry-points-by-hand.md"))
     # `scope.*` names brief fields too (`scope.notes`), so the runner's `scope` is checked on its own
     named = {token for text in passages for token in TOKEN_RE.findall(text)
              if token.split(".")[0].removesuffix("[]") in out and not token.startswith("scope")}

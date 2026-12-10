@@ -1,7 +1,7 @@
 ---
 nextStepFile: 'report.md'
 outputFile: '{report_file}'
-sourceAccessProtocol: 'references/source-access-protocol.md'
+sourceAccessProtocol: 'shared/references/source-access-protocol.md'
 scoringScript: 'scripts/compute-score.py'
 # §6 writes the verdict fields and the Completeness Score section through it.
 resultContextScript: 'scripts/build-result-context.py'

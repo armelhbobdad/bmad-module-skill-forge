@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/armelhbobdad/bmad-module-skill-forge/src/shared/scripts/schemas/skill-brief.v1.json",
   "title": "skill-brief.yaml (v1)",
-  "description": "Canonical schema for the skill-brief.yaml artifact written by skf-brief-skill step 5 and consumed by skf-create-skill, skf-update-skill, skf-audit-skill. Mirrors src/skf-brief-skill/assets/skill-brief-schema.md.",
+  "description": "Canonical schema for the skill-brief.yaml artifact written by skf-brief-skill step 5 and consumed by skf-create-skill, skf-update-skill, skf-audit-skill. Mirrors src/shared/references/skill-brief-schema.md.",
   "type": "object",
   "required": ["name", "version", "source_repo", "language", "description", "forge_tier", "created", "created_by", "scope"],
   "properties": {
@@ -86,7 +86,7 @@
         "include": { "type": "array", "items": { "type": "string" } },
         "tier_a_include": {
           "type": "array",
-          "description": "Optional narrower tier-A include list. When present it becomes the coverage-denominator basis instead of the coarse scope.include, and the denominator deflation guard in skf-test-skill references/source-access-protocol.md measures the stored effective_denominator against it, in either direction, instead of against scope.include. An empty or blank-item list must not be accepted: it would narrow nothing.",
+          "description": "Optional narrower tier-A include list. When present it becomes the coverage-denominator basis instead of the coarse scope.include, and the denominator deflation guard in shared/references/source-access-protocol.md measures the stored effective_denominator against it, in either direction, instead of against scope.include. An empty or blank-item list must not be accepted: it would narrow nothing.",
           "minItems": 1,
           "items": { "type": "string", "minLength": 1 }
         },
@@ -114,7 +114,7 @@
         },
         "amendments": {
           "type": "array",
-          "description": "Optional additive audit log of scope decisions workflows made after the brief was authored (skf-brief-skill assets/skill-brief-schema.md, Scope Amendments). An entry without category is an auth-doc decision.",
+          "description": "Optional additive audit log of scope decisions workflows made after the brief was authored (shared/references/skill-brief-schema.md, Scope Amendments). An entry without category is an auth-doc decision.",
           "items": {
             "type": "object",
             "properties": {

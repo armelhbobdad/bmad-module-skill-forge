@@ -27,10 +27,10 @@ Sources, read again on every call:
               `summary.upstream_moved` and `summary.upstream_ref`
   campaign    an unfinished campaign: _campaign-state.yaml in the campaign
               workspace (--campaign-workspace, default
-              {forge_data_folder}/_campaign), tallied by skf-campaign's
-              campaign-status.py, the first existing of
-              {project-root}/_bmad/skf/skf-campaign/scripts/ (installed) and
-              {project-root}/src/skf-campaign/scripts/ (dev), run through its
+              {forge_data_folder}/_campaign), tallied by the shared
+              skf-campaign-status.py, the first existing of
+              {project-root}/_bmad/skf/shared/scripts/ (installed) and
+              {project-root}/src/shared/scripts/ (dev), run through its
               CLI; the state itself is read for its members' names only
   pipeline    the resume or repair offer a stopped chain left: the `resume`
               of pipeline-journal.py (beside this script), as On Activation
@@ -89,7 +89,7 @@ When the inventory cannot run, each brief is listed by name with no stage
 and no next code, and a warning says why: the briefs alone cannot tell a
 compiled skill from a briefed one. A skills folder that does not exist yet
 holds no skill, with no warning. No campaign state gives no campaign and no
-warning; a state campaign-status.py cannot tally, or no campaign-status.py,
+warning; a state skf-campaign-status.py cannot tally, or no skf-campaign-status.py,
 is a `campaign_unavailable` warning, which gives the `error` it printed on
 stderr, else its last stderr line (a crash's traceback ends with the cause).
 
@@ -167,9 +167,9 @@ SHARED_INVENTORY = Path(__file__).resolve().parent.parent.parent / "shared" / "s
 CAMPAIGN_WORKSPACE = "_campaign"  # under the forge data folder: skf-campaign's default workspace
 CAMPAIGN_STATE = "_campaign-state.yaml"
 CAMPAIGN_TIMEOUT = 60
-# Where skf-campaign's status script sits under the project root, in probe order.
-CAMPAIGN_STATUS_PROBES = ("_bmad/skf/skf-campaign/scripts/campaign-status.py",
-                          "src/skf-campaign/scripts/campaign-status.py")
+# Where the shared campaign status script sits under the project root, in probe order.
+CAMPAIGN_STATUS_PROBES = ("_bmad/skf/shared/scripts/skf-campaign-status.py",
+                          "src/shared/scripts/skf-campaign-status.py")
 CAMPAIGN_FINAL_STAGE = 10  # campaign-state.py's FINAL_STAGE: the report stage
 
 # `summary.result` spellings, as the next-code table names them.
@@ -375,16 +375,16 @@ def pipeline_offer(run_root: Path, result_dir: Path, forge_data_folder: Path, sk
 
 
 def find_campaign_status(project_root: Path | None) -> Path | None:
-    """The first campaign-status.py of CAMPAIGN_STATUS_PROBES under the project root, or None."""
+    """The first skf-campaign-status.py of CAMPAIGN_STATUS_PROBES under the project root, or None."""
     if project_root is None:
         return None
     return next((project_root / p for p in CAMPAIGN_STATUS_PROBES if (project_root / p).is_file()), None)
 
 
 def run_campaign_status(script: Path | None, state: Path) -> dict:
-    """campaign-status.py's tally of the state, through its CLI; ValueError when it cannot give one."""
+    """skf-campaign-status.py's tally of the state, through its CLI; ValueError when it cannot give one."""
     if script is None:
-        raise ValueError("campaign-status.py not found")
+        raise ValueError("skf-campaign-status.py not found")
     try:
         done = subprocess.run([sys.executable, str(script), "--state-file", str(state)],
                               capture_output=True, text=True, encoding="utf-8", timeout=CAMPAIGN_TIMEOUT)
@@ -557,8 +557,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skills-output-folder", help="The skills output folder (required without --campaign-only).")
     parser.add_argument("--forge-data-folder", required=True, help="The forge data folder (briefs, test results).")
     parser.add_argument("--project-root", required=True,
-                        help="The project root, under which the shared skf-skill-inventory.py and skf-campaign's "
-                             "campaign-status.py are found.")
+                        help="The project root, under which the shared skf-skill-inventory.py and "
+                             "skf-campaign-status.py are found.")
     parser.add_argument("--inventory",
                         help="The path of skf-skill-inventory.py, in place of the one found under the project root.")
     parser.add_argument("--run-root",

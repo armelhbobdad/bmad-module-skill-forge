@@ -1,10 +1,10 @@
 # Compose Mode Rules
 
-The labels and the evidence format of a compose-mode integration: step 5 (`references/compose-pairs.md`) builds each pair's evidence in this format, and step 6 renders it.
+The labels and the evidence format of a compose-mode integration: create-stack-skill's step 5 (`compose-pairs.md`) builds each pair's evidence in this format, and its step 6 renders it.
 
 ## Confidence Tier Inheritance
 
-- All compose-mode evidence inherits confidence tiers from the source individual skills. Each constituent's tier is its `per_library_extractions[].confidence`, which step 4 (`references/compose-extract.md`) takes from the constituent's `evidence_tier`.
+- All compose-mode evidence inherits confidence tiers from the source individual skills. Each constituent's tier is its `per_library_extractions[].confidence`, which its step 4 (`compose-extract.md`) takes from the constituent's `evidence_tier`.
 - An integration's tier is the pair tier `skf-render-stack-metadata.py` gives it (`combine_pair_tier`, the one rule both modes use, stated in its `--help`); step 5 §3 runs it for every pair.
 - Compose-mode integrations add suffix: `[composed]`, e.g. `T1 [composed]` or `T2 [composed]`, except one inferred from shared domain keywords, which takes `[inferred from shared domain]` instead.
 
@@ -26,4 +26,4 @@ A pair found with no architecture document cites its own evidence in place of th
 
 ## Feasibility Report Integration
 
-Step 5 (`references/compose-pairs.md` §2) reads the [VS] report (`shared/references/feasibility-report-schema.md`) through `skf-validate-feasibility-report.py --locate`. An architecture pair it rates (its bundle entry's `vs`) adds `VS overall: {overallVerdict}` and `VS pair: {verdict}` lines after its Architecture reference, and its Confidence line ends with a `[VS: Risky]` or `[VS: Blocked]` annotation for those verdicts. Pairs found without an architecture document carry no verdict: the report covers architecture-described interactions only.
+Its step 5 (`compose-pairs.md` §2) reads the [VS] report (`shared/references/feasibility-report-schema.md`) through `skf-validate-feasibility-report.py --locate`. An architecture pair it rates (its bundle entry's `vs`) adds `VS overall: {overallVerdict}` and `VS pair: {verdict}` lines after its Architecture reference, and its Confidence line ends with a `[VS: Risky]` or `[VS: Blocked]` annotation for those verdicts. Pairs found without an architecture document carry no verdict: the report covers architecture-described interactions only.

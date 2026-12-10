@@ -11,7 +11,7 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 bundleFile: '{run_dir}/extraction-bundle.json'
 # A fixed path: the compose rules are not a customization surface.
-composeModeRulesPath: 'references/compose-mode-rules.md'
+composeModeRulesPath: 'shared/references/compose-mode-rules.md'
 ---
 
 # Step 5: Find the Compose Pairs

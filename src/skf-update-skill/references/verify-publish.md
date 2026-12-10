@@ -20,8 +20,8 @@ verifyProvenanceCompletenessProbeOrder:
 # `{extractionPatternsData}`: §6's node-kind relabel. If neither exists, §6
 # fixes no node kind.
 extractionPatternsDataProbeOrder:
-  - '{project-root}/_bmad/skf/skf-create-skill/references/extraction-patterns.md'
-  - '{project-root}/src/skf-create-skill/references/extraction-patterns.md'
+  - '{project-root}/_bmad/skf/shared/references/extraction-patterns.md'
+  - '{project-root}/src/shared/references/extraction-patterns.md'
 # `{hashContentHelper}`: §7 also runs its `hash` subcommand around `skill-check
 # --fix`, besides its [MANUAL] re-check. HALT if neither resolves.
 hashContentProbeOrder:

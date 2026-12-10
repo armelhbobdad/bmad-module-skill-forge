@@ -114,10 +114,11 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -494,13 +495,23 @@ def record(skill: str, text: str) -> dict[str, Any]:
     return out
 
 
+# The shared campaign status script owns export_name (forge-status runs that
+# script too); it is loaded once, on the first call.
+CAMPAIGN_STATUS_SCRIPT = Path(__file__).resolve().parent.parent.parent / "shared" / "scripts" / "skf-campaign-status.py"
+_campaign_status = None
+
+
 def export_name(skill: dict[str, Any]) -> Any:
-    """The skill folder skf-export-skill resolves for a completed skill: the
-    last part of the package path its build recorded, else its campaign name."""
-    path = skill.get("skill_path")
-    if isinstance(path, str) and path.strip():
-        return PurePosixPath(path.strip().replace("\\", "/")).name or skill.get("name")
-    return skill.get("name")
+    """skf-campaign-status.py's export_name: the skill folder skf-export-skill
+    resolves for a completed skill, the last part of the package path its build
+    recorded, else its campaign name."""
+    global _campaign_status
+    if _campaign_status is None:
+        spec = importlib.util.spec_from_file_location("skf_campaign_status", CAMPAIGN_STATUS_SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _campaign_status = module
+    return _campaign_status.export_name(skill)
 
 
 def classify(state: dict[str, Any], directive: dict[str, Any]) -> dict[str, Any]:

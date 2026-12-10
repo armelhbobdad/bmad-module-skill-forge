@@ -69,7 +69,7 @@ REPORT_STEP = REPO_ROOT / "src" / "skf-setup" / "references" / "report.md"
 # Setup's FORGE STATUS banner is what skf-emit-result-envelope.py's
 # render-report prints, so the banner pins below read its output.
 EMIT_HELPER = REPO_ROOT / "src" / "shared" / "scripts" / "skf-emit-result-envelope.py"
-TIER_RULES = REPO_ROOT / "src" / "skf-setup" / "references" / "tier-rules.md"
+TIER_RULES = REPO_ROOT / "src" / "shared" / "references" / "tier-rules.md"
 
 spec = importlib.util.spec_from_file_location("skf_merge_ccc_exclusions", SCRIPT_PATH)
 mod = importlib.util.module_from_spec(spec)

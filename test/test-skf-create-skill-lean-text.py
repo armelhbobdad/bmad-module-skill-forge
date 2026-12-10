@@ -53,12 +53,12 @@ CUT_TEXT = {
     "references/step-auto-shard.md": ("The script counts the body",),
     "references/fetch-temporal.md": ("only BM25", "poisons subsequent cache-hit checks"),
     "references/ccc-discover.md": ("the daemon already has loaded", "the daemon finishes the pass"),
-    "references/source-resolution-protocols.md": ("- **Exact match:**", "With package scope"),
-    "references/entry-points-by-hand.md": ("Multi-entry packages", "authoritative source for `metadata.json`"),
+    "shared/references/source-resolution-protocols.md": ("- **Exact match:**", "With package scope"),
+    "shared/references/entry-points-by-hand.md": ("Multi-entry packages", "authoritative source for `metadata.json`"),
     "references/fetch-docs.md": ("`xargs -P 4`", "the `xargs` pattern", "in a single message", "Language-Guide carve-out",
                                  "behaves exactly as before"),
-    "assets/skill-sections.md": ("does not restate",),
-    "assets/compile-assembly-rules.md": ("Authors should not rely", "conciseness scorers", "not re-taught"),
+    "shared/references/skill-sections.md": ("does not restate",),
+    "shared/references/compile-assembly-rules.md": ("Authors should not rely", "conciseness scorers", "not re-taught"),
     "references/assembly-whole-language.md": ("tracked separately", "all fail the gate"),
     "references/component-extraction.md": ("needs no special handling", "rather than `[P]` because"),
     "references/authoritative-files-protocol.md": ("Skip this protocol entirely", "Skip it too when"),
@@ -145,7 +145,8 @@ def test_the_run_chain_stays_in_references():
 
 @pytest.mark.parametrize("rel, phrase", [(rel, phrase) for rel, phrases in CUT_TEXT.items() for phrase in phrases])
 def test_cut_text_is_gone(rel, phrase):
-    assert phrase not in _read(CS / rel), (rel, phrase)
+    # A shared/ path names a file create-skill reads from the module's shared/references/.
+    assert phrase not in _read((CS.parent if rel.startswith("shared/") else CS) / rel), (rel, phrase)
 
 
 def test_compile_7_renders_the_sink_and_names_no_gate():

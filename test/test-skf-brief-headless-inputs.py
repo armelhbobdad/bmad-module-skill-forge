@@ -770,7 +770,7 @@ def test_customize_toml_offers_only_settings_that_take_effect():
         assert "brief_schema_path" not in text and "briefSchemaPath" not in text, path.name
     # The brief contract's prose copy is loaded directly, never through an override.
     for path in (CONFIRM_BRIEF, REFERENCES / "write-brief.md"):
-        assert "`assets/skill-brief-schema.md`" in _read(path), path.name
+        assert "`shared/references/skill-brief-schema.md`" in _read(path), path.name
 
 
 def test_every_path_scalar_names_its_real_default_and_reaches_a_stage():

@@ -1354,6 +1354,7 @@ EXPORT_SKILL = "src/skf-export-skill/SKILL.md"
 EXPORT_LOAD = "src/skf-export-skill/references/load-skill.md"
 EXPORT_UPDATE = "src/skf-export-skill/references/update-context.md"
 EXPORT_SNIPPET = "src/skf-export-skill/references/generate-snippet.md"
+SNIPPET_RULES = "src/shared/references/snippet-content-rules.md"
 RENAME_SKILL = "src/skf-rename-skill/SKILL.md"
 REBUILD_PY = SRC / "shared" / "scripts" / "skf-rebuild-managed-sections.py"
 OVERRIDE_GROUP = '[--skill-root-override "{snippet_skill_root_override}"]'
@@ -1464,7 +1465,8 @@ def test_export_reads_the_manifest_only_through_the_helper():
             '"**Export manifest is corrupt**') in parse
     # #1164: step 2 reads the manifest through the rebuild helper's `gotchas prior`, which reads it as
     # skf-manifest-ops.py does.
-    snippet = _read(EXPORT_SNIPPET)
+    # The call sits in the shared snippet content rules, whose §2.5 the snippet step runs.
+    snippet = _read(EXPORT_SNIPPET) + _read(SNIPPET_RULES)
     assert ('uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
             '--skills-folder "{skills_output_folder}" --skill {skill-name}') in snippet
     assert "{manifestOpsHelper}" not in snippet

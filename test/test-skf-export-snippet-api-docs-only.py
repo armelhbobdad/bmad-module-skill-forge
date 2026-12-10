@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The api ranking of a docs-only skill and of a reference app.
 
-- #1251: Export Skill's api ranking (generate-snippet.md §3b item 2) took a
+- #1251: Export Skill's api ranking (snippet-content-rules.md §3b item 2) took a
   name only when metadata.json `exports` listed it, and took `exports` as its
   third source. A docs-only skill's `exports` names its documented items,
   often by an id such as `page#concept-0`, and a reference app's is empty by
@@ -25,7 +25,8 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 FRAGMENT = REPO / "changes" / "export-snippet-api-docs-only.yaml"
-SNIPPET = SRC / "skf-export-skill" / "references" / "generate-snippet.md"
+# The snippet's content rules: export's snippet step and update-skill's write.md §5 both follow them.
+SNIPPET = SRC / "shared" / "references" / "snippet-content-rules.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "write.md"
 BRIEF_SCHEMA = SRC / "shared" / "scripts" / "schemas" / "skill-brief.v1.json"
 
@@ -36,7 +37,7 @@ SCOPED = ("A skill whose metadata.json `scope_type` is `docs-only` or `reference
           "skill reads a row's name as the next sentence says, but matches none to `exports`.")
 TAKE = ("Take each name once, only when metadata.json `exports` lists it (any name, for a `docs-only` or "
         "`reference-app` skill), and never one the current SKILL.md marks deprecated or removed")
-TRIGGER = ("No name of a `docs-only` or `reference-app` skill leaves `exports`, since `generate-snippet.md` §3b does not "
+TRIGGER = ("No name of a `docs-only` or `reference-app` skill leaves `exports`, since `snippet-content-rules.md` §3b does not "
            "check such a skill's names against it.")
 
 
@@ -57,7 +58,7 @@ def _line(text: str, start: str) -> str:
 
 
 def _single() -> str:
-    return _section(SNIPPET.read_text(encoding="utf-8"), "#### 3b. Single Skills", "#### 3c. ")
+    return _section(SNIPPET.read_text(encoding="utf-8"), "### 3b. Single Skills", "### 3c. ")
 
 
 def test_item_1_reads_the_scope_type():

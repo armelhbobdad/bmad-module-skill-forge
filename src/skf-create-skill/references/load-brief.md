@@ -97,7 +97,7 @@ uv run {validateBriefSchemaHelper} "{brief_path}"
 
 **If `valid` is true:** continue with `brief` (the parsed object) for downstream sections. Surface any `warnings[]` to the user but do not halt.
 
-The brief's fields and rules: `shared/scripts/schemas/skill-brief.v1.json` and `skf-brief-skill/assets/skill-brief-schema.md`.
+The brief's fields and rules: `shared/scripts/schemas/skill-brief.v1.json` and `shared/references/skill-brief-schema.md`.
 
 ### 4. Resolve Source Code Location
 
@@ -107,7 +107,7 @@ The brief's fields and rules: `shared/scripts/schemas/skill-brief.v1.json` and `
 - Verify repository exists via `gh_bridge.list_tree(owner, repo, branch)` — **Tool resolution:** `gh api repos/{owner}/{repo}/git/trees/{branch}?recursive=1` or direct file listing if local; see `knowledge/tool-resolution.md`
 - If branch not specified, detect default branch
 - Store resolved: owner, repo, branch, file tree. Note: `source_root` for remote repos is initially set to the remote URL (for detection and API access purposes), and step 3 source resolution then sets it to the private tree it reads the source into, at Forge tier and above
-- **Version-to-tag pinning intent:** If `brief.target_version` is absent but `brief.version` is present, record the intent to apply **implicit tag resolution** from `brief.version` when step 3 resolves the source. Do not resolve the tag here — tag resolution runs in step 3 alongside the clone. This step only notes the pinning intent so step 3 knows to attempt it. See `references/source-resolution-protocols.md` → "Implicit Tag Resolution".
+- **Version-to-tag pinning intent:** If `brief.target_version` is absent but `brief.version` is present, record the intent to apply **implicit tag resolution** from `brief.version` when step 3 resolves the source. Do not resolve the tag here: tag resolution runs in step 3 alongside the clone. This step only notes the pinning intent so step 3 knows to attempt it. See `shared/references/source-resolution-protocols.md`, "Implicit Tag Resolution".
 
 **If source_repo is a local path:**
 - Verify path exists and contains source files
