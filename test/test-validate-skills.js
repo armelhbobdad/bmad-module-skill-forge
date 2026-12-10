@@ -13,6 +13,14 @@
  *
  * The rule is called on throwaway skill folders, and the CLI is run on them
  * and on the repository's own skills.
+ *
+ * The SKF 13 layout (test/fixtures/v13-layout/): skills are found under
+ * skills/ (and under src/ only in an SKF 12 tree, so a gitignored skills/
+ * beside src/ is not read); the record skills/bmod-skf/, marked by the
+ * [bmod] table of its bmod.toml, is named bmod-<code> instead of matching
+ * the workflow name pattern, needs no "Use when" clause, and skips the rules
+ * for a workflow's files (its scripts/ holds the shared files); a member
+ * skill keeps every rule.
  */
 
 const assert = require('node:assert');
@@ -22,9 +30,11 @@ const os = require('node:os');
 const path = require('node:path');
 
 const TOOL = path.join(__dirname, '..', 'tools', 'validate-skills.js');
-const { validateSkill, discoverSkillDirs, bareVerbTriggers } = require(TOOL);
+const { validateSkill, discoverSkillDirs, bareVerbTriggers, recordOf } = require(TOOL);
 
 const SRC = path.join(__dirname, '..', 'src');
+const V13_FIXTURE = path.join(__dirname, 'fixtures', 'v13-layout');
+const RECORD_DIR = path.join('skills', 'bmod-skf');
 
 let passed = 0;
 let failed = 0;
@@ -173,6 +183,132 @@ test('every skill under src/ passes SKILL-06', () => {
     const findings = validateSkill(dir).filter((f) => f.rule === 'SKILL-06');
     assert.deepStrictEqual(findings, [], path.relative(SRC, dir));
   }
+});
+
+// --- The SKF 13 layout: the record and the skills/ folder ---
+
+/** Copy the folder `from` into `to` (fs.cpSync is experimental before Node.js 22.3). */
+function copyTree(from, to) {
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) {
+      fs.mkdirSync(target, { recursive: true });
+      copyTree(source, target);
+    } else {
+      fs.copyFileSync(source, target);
+    }
+  }
+}
+
+/** A copy of a tree (the v13 fixture by default) with `edits` written over it; null deletes a file. */
+function treeCopy(edits = {}, from = V13_FIXTURE) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vskills-v13-'));
+  tmpRoots.push(root);
+  if (from) copyTree(from, root);
+  for (const [rel, body] of Object.entries(edits)) {
+    const full = path.join(root, rel);
+    if (body === null) {
+      fs.rmSync(full, { force: true });
+      continue;
+    }
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, body);
+  }
+  return root;
+}
+
+function runRoot(root, extra = ['--strict']) {
+  const result = spawnSync(process.execPath, [TOOL, '--root', root, ...extra], { encoding: 'utf8' });
+  return { status: result.status, out: result.stdout + result.stderr };
+}
+
+function recordSkill(name, description = 'Required bmod metadata. Never invoke this skill.') {
+  return `---\nname: ${name}\ndescription: ${description}\n---\nThis folder is a module record, not something to run.\n`;
+}
+
+const rulesOf = (findings) => findings.map((f) => `${f.rule} ${f.severity}`);
+
+test('--root on a v13 tree: the record and the member skills under skills/ are found, and they pass', () => {
+  const { status, out } = runRoot(V13_FIXTURE);
+  assert.strictEqual(status, 0, out);
+  assert.ok(out.includes(`Validating skills in: ${path.join(V13_FIXTURE, 'skills')}\n`), out);
+  assert.match(out, /Skills scanned: 3\n/);
+  assert.match(out, /All skills passed validation!/);
+  assert.deepStrictEqual(
+    discoverSkillDirs([path.join(V13_FIXTURE, 'skills')]).map((dir) => path.basename(dir)),
+    ['bmod-skf', 'skf-forger', 'skf-init-forge'],
+  );
+});
+
+test('--root on a v12 tree reads src/, not a skills/ folder beside it (compiled output there is no module skill)', () => {
+  const root = treeCopy(
+    {
+      'src/module.yaml': 'code: skf\n',
+      'src/skf-demo/SKILL.md': '---\nname: skf-demo\ndescription: Demo. Use when the user asks to "run the demo".\n---\n\n# Demo\n',
+      'skills/compiled-skill/SKILL.md': '---\nname: compiled-skill\ndescription: no clause\n---\n\n# Output\n',
+    },
+    null,
+  );
+  const { status, out } = runRoot(root);
+  assert.strictEqual(status, 0, out);
+  assert.ok(out.includes(`Validating skills in: ${path.join(root, 'src')}\n`), out);
+  assert.match(out, /Skills scanned: 1\n/);
+});
+
+test('recordOf: a bmod.toml with a [bmod] table makes a record; a member bmod.toml, none or one that is not TOML does not', () => {
+  assert.deepStrictEqual(recordOf(path.join(V13_FIXTURE, RECORD_DIR)), { code: 'skf' });
+  assert.strictEqual(recordOf(path.join(V13_FIXTURE, 'skills', 'skf-init-forge')), null);
+  const root = treeCopy({ 'skills/bmod-skf/bmod.toml': '[bmod\ncode = "skf"\n' });
+  assert.strictEqual(recordOf(path.join(root, RECORD_DIR)), null);
+  assert.strictEqual(recordOf(path.join(treeCopy({ 'skills/bmod-skf/bmod.toml': null }), RECORD_DIR)), null);
+  assert.deepStrictEqual(recordOf(path.join(treeCopy({ 'skills/bmod-skf/bmod.toml': '[bmod]\n' }), RECORD_DIR)), { code: null });
+});
+
+test("the record is exempt from the workflow name pattern, the trigger clause and the rules for a workflow's files", () => {
+  const record = path.join(V13_FIXTURE, RECORD_DIR);
+  assert.match(fs.readFileSync(path.join(record, 'scripts', 'shared', 'health-check.md'), 'utf8'), /^name: 'health-check'$/m);
+  assert.deepStrictEqual(validateSkill(record), []);
+  // The same folder with no bmod.toml is read as a workflow skill, and fails each of those rules.
+  const plain = rulesOf(validateSkill(path.join(treeCopy({ 'skills/bmod-skf/bmod.toml': null }), RECORD_DIR)));
+  for (const rule of ['SKILL-04 HIGH', 'SKILL-06 HIGH', 'WF-01 HIGH', 'WF-02 HIGH'])
+    assert.ok(plain.includes(rule), `${rule}: ${plain.join(', ')}`);
+});
+
+test('a record is named bmod-<code>: another name is a HIGH finding, and with no code any bmod-<name> passes', () => {
+  const other = treeCopy({ 'skills/bmod-skf/SKILL.md': recordSkill('bmod-other') });
+  const findings = validateSkill(path.join(other, RECORD_DIR));
+  assert.deepStrictEqual(rulesOf(findings), ['SKILL-04 HIGH', 'SKILL-05 HIGH']);
+  assert.strictEqual(findings[0].detail, 'name "bmod-other" is not "bmod-skf", the record name its bmod.toml code "skf" gives.');
+  const { status, out } = runRoot(other);
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /\[HIGH\] SKILL-04/);
+  const noCode = path.join(treeCopy({ 'skills/bmod-skf/bmod.toml': '[bmod]\nversion = "1.0.0"\n' }), RECORD_DIR);
+  assert.deepStrictEqual(validateSkill(noCode), []);
+  const notBmod = treeCopy({ 'skills/bmod-skf/bmod.toml': '[bmod]\n', 'skills/bmod-skf/SKILL.md': recordSkill('skf-record') });
+  const shape = validateSkill(path.join(notBmod, RECORD_DIR));
+  assert.deepStrictEqual(rulesOf(shape), ['SKILL-04 HIGH', 'SKILL-05 HIGH']);
+  assert.match(shape[0].detail, /does not match pattern: \/\^bmod-/);
+});
+
+test('a record description: only its length is checked, a MEDIUM finding over 1024 characters', () => {
+  const long = treeCopy({ 'skills/bmod-skf/SKILL.md': recordSkill('bmod-skf', 'x'.repeat(1025)) });
+  assert.deepStrictEqual(rulesOf(validateSkill(path.join(long, RECORD_DIR))), ['SKILL-06 MEDIUM']);
+  assert.strictEqual(runRoot(long).status, 0);
+});
+
+test('a member skill under skills/ keeps every rule: a description with no clause fails --strict', () => {
+  const member = path.join('skills', 'skf-init-forge', 'SKILL.md');
+  const text = fs.readFileSync(path.join(V13_FIXTURE, member), 'utf8').replace(/ Use when [^\n]*/, '');
+  const { status, out } = runRoot(treeCopy({ [member]: text }));
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /skills[\\/]skf-init-forge\n {2}\[HIGH\] SKILL-06/);
+});
+
+test('--root without an existing directory exits 2', () => {
+  const { status, out } = runRoot(path.join(os.tmpdir(), 'vskills-does-not-exist-zz'));
+  assert.strictEqual(status, 2, out);
+  assert.match(out, /--root needs an existing directory/);
 });
 
 for (const root of tmpRoots) fs.rmSync(root, { recursive: true, force: true });

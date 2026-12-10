@@ -7,11 +7,19 @@
  * version bump of a release and to refuse a release whose change fragments
  * do not name a removal.
  *
+ * Each tree is read in its own layout (tools/layout.js), so the base can be
+ * an SKF 12 tree and the head an SKF 13 one. The paths below are the v12
+ * ones; in v13 the workflows are skills/skf-<name>/ and the module files sit
+ * under the record's scripts/ folder (skills/bmod-skf/scripts/: schemas/,
+ * shared/, forger/), and the install config keys come from
+ * skills/bmod-skf/bmod.toml.
+ *
  * What it reads, each item keyed by the workflow that owns it:
  * - Schema enum values, properties and required fields in the JSON schemas
- *   directly under src/shared/scripts/schemas/, keyed by file and JSON
- *   pointer (the owning workflow is only a label, so adding or removing a
- *   workflow folder never moves a schema item)
+ *   directly under src/shared/scripts/schemas/, keyed by the schema's file
+ *   name and JSON pointer (the owning workflow is only a label, so adding or
+ *   removing a workflow folder never moves a schema item, and neither does
+ *   moving the schemas folder to its v13 place)
  * - Ferris menu codes: the Code column of the Capabilities table in
  *   src/skf-forger/SKILL.md
  * - Pipeline aliases: the Alias table in
@@ -39,7 +47,15 @@
  * - Exit codes: the numbered rows of the Code (or Exit code) tables in each
  *   workflow's SKILL.md and references/*.md, with their meaning
  * - Preference keys (src/forger/preferences.yaml) and install config keys
- *   (src/module.yaml)
+ *   (src/module.yaml; in v13 the key of each [[bmod.config_questions]] entry
+ *   and each key of [bmod.config_defaults] in bmod.toml, so a key that moved
+ *   from one file to the other is no change)
+ * - Workflow renames: a workflow folder the base has and the head lacks,
+ *   whose new name the head has, as the `renamed` entries of the head's
+ *   skills/bmod-skf/retired.toml list it (KNOWN_RENAMES when the head has no
+ *   retired.toml). The base's items of that workflow are read under the new
+ *   name, so the rename itself is the one finding, not each flag and exit
+ *   code of the workflow removed and added again.
  * - halt_reason and error.phase values written in the Markdown under src/,
  *   a halt_reason also as the value of an emitter's `--halt-reason` option.
  *   An error.phase is `<step>:<check>`, its step one or more words joined
@@ -52,9 +68,10 @@
  * Groups:
  * - hard: a removed schema enum value or property, menu code, pipeline alias
  *   or flag (a flag no Markdown file of its workflow names any more, or a
- *   possible rename), and a tool minimum raised or given to a tool that had
- *   none. The release needs a major bump, and a breaking change fragment
- *   must name the item (a tool by its name).
+ *   possible rename), a renamed workflow, and a tool minimum raised or given
+ *   to a tool that had none. The release needs a major bump, and a breaking
+ *   change fragment must name the item (a tool by its name, a renamed
+ *   workflow by its old name).
  * - additive: one of those surfaces added, a new preference key or exit
  *   code, or a tool minimum lowered or removed. The release needs at least a
  *   minor bump. A flag that enters a flag row is added even when the
@@ -90,18 +107,47 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const YAML = require('yaml');
-const { REQUIREMENTS: TOOL_REQUIREMENTS, compareVersions } = require('./tool-requirements.js');
+const { LAYOUTS, configKeys, layoutOf, layoutOfFiles, retiredRenames, tryParseToml } = require('./layout.js');
+const { compareVersions } = require('./tool-requirements.js');
 
-const SCHEMA_FILE = /^src\/shared\/scripts\/schemas\/[^/]+\.json$/;
-const FORGER_SKILL = 'src/skf-forger/SKILL.md';
-const PIPELINE_CONTRACTS = 'src/shared/references/pipeline-contracts.md';
-const PREFERENCES = 'src/forger/preferences.yaml';
-const MODULE_CONFIG = 'src/module.yaml';
-const WORKFLOW_SKILL = /^src\/(skf-[^/]+)\/SKILL\.md$/;
-const WORKFLOW_CONTRACT = /^src\/(skf-[^/]+)\/references\/invocation-contract\.md$/;
-const WORKFLOW_REFERENCE = /^src\/(skf-[^/]+)\/references\/[^/]+\.md$/;
-const WORKFLOW_MARKDOWN = /^src\/(skf-[^/]+)\/.+\.md$/;
 const EM_DASH = String.fromCodePoint(0x20_14);
+
+// Renames made before a retired.toml listed them, used when the head tree
+// has none: SKF 13 renames skf-setup (a BMAD v7 setup would delete any
+// *-setup skill). A rename counts only when the base has the old folder and
+// the head has the new one and not the old.
+const KNOWN_RENAMES = Object.freeze([{ from: 'skf-setup', to: 'skf-init-forge' }]);
+
+function escapeRegExp(text) {
+  return text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+/** The files and patterns the extractors read in one layout. */
+function surfacePaths(target) {
+  const root = escapeRegExp(target.skillsRoot);
+  return Object.freeze({
+    layout: target,
+    schemaFile: new RegExp(`^${escapeRegExp(target.schemasDir)}/[^/]+\\.json$`),
+    forgerSkill: target.forgerSkill,
+    pipelineContracts: target.pipelineContracts,
+    preferences: target.preferences,
+    moduleConfig: target.moduleConfig,
+    retired: target.retiredFile,
+    toolRequirements: target.toolRequirements,
+    workflowDir: new RegExp(`^${root}/(skf-[^/]+)/`),
+    workflowSkill: new RegExp(`^${root}/(skf-[^/]+)/SKILL\\.md$`),
+    workflowContract: new RegExp(`^${root}/(skf-[^/]+)/references/invocation-contract\\.md$`),
+    workflowReference: new RegExp(`^${root}/(skf-[^/]+)/references/[^/]+\\.md$`),
+    workflowMarkdown: new RegExp(`^${root}/(skf-[^/]+)/.+\\.md$`),
+  });
+}
+
+const SURFACE_PATHS = new Map(Object.values(LAYOUTS).map((target) => [target.name, surfacePaths(target)]));
+
+/** The surface paths of a tree: its own layout, else the one its files show. */
+function pathsOf(tree) {
+  return SURFACE_PATHS.get((tree.layout || layoutOfFiles(tree.files)).name);
+}
 
 /**
  * How each kind of item is grouped when it is removed, added or changed.
@@ -128,6 +174,8 @@ const KINDS = {
   'error-phase': { label: 'error.phase value', removed: 'review', added: 'review' },
   // A new minimum, or a raised one, turns away users the release before accepted.
   'tool-minimum': { label: 'tool minimum', added: 'hard', raised: 'hard', removed: 'additive', lowered: 'additive' },
+  // A user who calls the old name finds no skill: a fragment names the old name.
+  workflow: { label: 'workflow', renamed: 'hard' },
 };
 const GROUPS = ['hard', 'additive', 'review'];
 const KIND_ORDER = Object.keys(KINDS);
@@ -167,10 +215,23 @@ function lastStableTag(root, from = 'HEAD') {
   }
 }
 
-/** True for the files the extractors read. */
-function isSurfaceFile(file) {
-  if (!file.startsWith('src/')) return false;
-  return file.endsWith('.md') || SCHEMA_FILE.test(file) || file === PREFERENCES || file === MODULE_CONFIG || file === TOOL_REQUIREMENTS;
+/**
+ * True for the files the extractors read: in `target`'s layout, or in
+ * either layout when no layout is given.
+ */
+function isSurfaceFile(file, target = null) {
+  const candidates = target ? [SURFACE_PATHS.get(target.name)] : [...SURFACE_PATHS.values()];
+  return candidates.some((paths) => {
+    if (!file.startsWith(`${paths.layout.skillsRoot}/`)) return false;
+    return (
+      file.endsWith('.md') ||
+      paths.schemaFile.test(file) ||
+      file === paths.preferences ||
+      file === paths.moduleConfig ||
+      file === paths.retired ||
+      file === paths.toolRequirements
+    );
+  });
 }
 
 function normalizeNewlines(text) {
@@ -197,19 +258,25 @@ function parseCatFileBatch(buffer) {
   return contents;
 }
 
-/** A tree read from a git ref: every surface file is read in one git call. */
+/**
+ * A tree read from a git ref: every surface file is read in one git call.
+ * The ref's layout decides which of src/ and skills/ is read.
+ */
 function refTree(root, ref) {
   const commit = resolveCommit(root, ref);
   if (!commit) throw new Error(`ref ${ref} not found`);
   const git = makeGit(root);
-  const blobs = new Map();
-  for (const entry of git(['ls-tree', '-r', '-z', '--full-tree', commit, '--', 'src']).split('\0')) {
+  const tracked = new Map();
+  const roots = [...new Set(Object.values(LAYOUTS).map((target) => target.skillsRoot))];
+  for (const entry of git(['ls-tree', '-r', '-z', '--full-tree', commit, '--', ...roots]).split('\0')) {
     const tab = entry.indexOf('\t');
     if (tab === -1) continue;
     const [, type, sha] = entry.slice(0, tab).split(' ');
-    if (type === 'blob') blobs.set(entry.slice(tab + 1), sha);
+    if (type === 'blob') tracked.set(entry.slice(tab + 1), sha);
   }
-  const wanted = [...blobs.keys()].filter((file) => isSurfaceFile(file));
+  const target = layoutOfFiles([...tracked.keys()]);
+  const blobs = new Map([...tracked].filter(([file]) => file.startsWith(`${target.skillsRoot}/`)));
+  const wanted = [...blobs.keys()].filter((file) => isSurfaceFile(file, target));
   const contents = new Map();
   if (wanted.length > 0) {
     const output = execFileSync('git', ['cat-file', '--batch'], {
@@ -220,11 +287,15 @@ function refTree(root, ref) {
     });
     for (const [index, text] of parseCatFileBatch(output).entries()) contents.set(wanted[index], normalizeNewlines(text));
   }
-  return { label: ref, files: [...blobs.keys()].sort(), read: (file) => contents.get(file) ?? null };
+  return { label: ref, layout: target, files: [...blobs.keys()].sort(), read: (file) => contents.get(file) ?? null };
 }
 
-/** The working tree of a checkout, read from disk. */
+/**
+ * The working tree of a checkout, read from disk: src/ in a v12 checkout,
+ * skills/ in a v13 one (a gitignored skills/ beside a v12 src/ is not read).
+ */
 function workingTree(root) {
+  const target = layoutOf(root);
   const files = [];
   const walk = (dir, rel) => {
     let entries;
@@ -240,7 +311,7 @@ function workingTree(root) {
       else if (entry.isFile()) files.push(childRel);
     }
   };
-  walk(path.join(root, 'src'), 'src');
+  walk(path.join(root, target.skillsRoot), target.skillsRoot);
   files.sort();
   // Several extractors read each Markdown file: read it from disk once.
   const cache = new Map();
@@ -253,6 +324,7 @@ function workingTree(root) {
   };
   return {
     label: 'working tree',
+    layout: target,
     files,
     read: (file) => {
       if (!cache.has(file)) cache.set(file, readFromDisk(file));
@@ -268,19 +340,25 @@ function openTree(root, ref) {
 
 // --- Extractors ---
 
-function workflowOf(file) {
-  const match = /^src\/(skf-[^/]+)\//.exec(file);
+function workflowOf(file, paths) {
+  const match = paths.workflowDir.exec(file);
   return match ? match[1] : 'shared';
 }
 
-/** The workflow a schema belongs to: skf-setup-result-envelope.v1.json is skf-setup's. */
-function schemaWorkflow(file, workflows) {
+/**
+ * The workflow a schema belongs to: skf-setup-result-envelope.v1.json is
+ * skf-setup's, and in a tree where `renames` gives skf-setup a new name that
+ * is a workflow folder, the new name's.
+ */
+function schemaWorkflow(file, workflows, renames = []) {
   const stem = path.posix
     .basename(file)
     .replace(/\.v\d+\.json$/, '')
     .replace(/\.json$/, '')
     .replace(/-result-envelope$/, '');
   if (workflows.includes(stem)) return stem;
+  const renamed = renames.find((rename) => rename.from === stem && workflows.includes(rename.to));
+  if (renamed) return renamed.to;
   const matches = workflows.filter((name) => name.startsWith(`${stem}-`));
   return matches.length === 1 ? matches[0] : 'shared';
 }
@@ -289,9 +367,9 @@ function pointerToken(key) {
   return String(key).replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
-function schemaItems(tree, workflows, add) {
+function schemaItems(tree, paths, workflows, renames, add) {
   const files = [];
-  for (const file of tree.files.filter((name) => SCHEMA_FILE.test(name))) {
+  for (const file of tree.files.filter((name) => paths.schemaFile.test(name))) {
     let json;
     try {
       json = JSON.parse(tree.read(file));
@@ -299,7 +377,12 @@ function schemaItems(tree, workflows, add) {
       continue;
     }
     files.push(file);
-    const workflow = schemaWorkflow(file, workflows);
+    const workflow = schemaWorkflow(file, workflows, renames);
+    // The schema's file name keys its items, so a schemas folder that moves
+    // (src/shared/scripts/schemas/ to skills/bmod-skf/scripts/schemas/) moves none.
+    const schema = path.posix.basename(file);
+    const item = (fields, pointer) =>
+      add({ workflow, file, schema, where: `${file}#${pointer}`, anchor: `${schema}#${pointer}`, ...fields });
     const walk = (node, pointer) => {
       if (Array.isArray(node)) {
         for (const [index, child] of node.entries()) walk(child, `${pointer}/${index}`);
@@ -307,19 +390,15 @@ function schemaItems(tree, workflows, add) {
       }
       if (!node || typeof node !== 'object') return;
       if (Array.isArray(node.enum)) {
-        for (const value of node.enum) {
-          add({ kind: 'schema-enum', workflow, token: String(value), file, where: `${file}#${pointer}`, id: JSON.stringify(value) });
-        }
+        for (const value of node.enum) item({ kind: 'schema-enum', token: String(value), id: JSON.stringify(value) }, pointer);
       }
       if (node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)) {
         for (const name of Object.keys(node.properties)) {
-          add({ kind: 'schema-property', workflow, token: name, file, where: `${file}#${pointer}/properties/${pointerToken(name)}` });
+          item({ kind: 'schema-property', token: name }, `${pointer}/properties/${pointerToken(name)}`);
         }
       }
       if (Array.isArray(node.required)) {
-        for (const name of node.required) {
-          add({ kind: 'schema-required', workflow, token: String(name), file, where: `${file}#${pointer}` });
-        }
+        for (const name of node.required) item({ kind: 'schema-required', token: String(name) }, pointer);
       }
       for (const [key, child] of Object.entries(node)) {
         if (key !== 'enum' && key !== 'required') walk(child, `${pointer}/${pointerToken(key)}`);
@@ -360,20 +439,20 @@ function tableRows(text, header) {
   return rows;
 }
 
-function menuItems(tree, add) {
-  const text = tree.read(FORGER_SKILL);
+function menuItems(tree, paths, add) {
+  const text = tree.read(paths.forgerSkill);
   if (text === null) return;
   const capabilities = text.split(/^## Capabilities\s*$/m)[1];
   if (capabilities === undefined) return;
   const section = capabilities.split(/^## /m)[0];
   for (const row of tableRows(section, /^\|\s*#\s*\|\s*Code\s*\|/)) {
     const code = (row[1] || '').replaceAll('`', '').trim();
-    if (/^[A-Z]{2,3}$/.test(code)) add({ kind: 'menu-code', workflow: 'skf-forger', token: code, where: FORGER_SKILL });
+    if (/^[A-Z]{2,3}$/.test(code)) add({ kind: 'menu-code', workflow: 'skf-forger', token: code, where: paths.forgerSkill });
   }
 }
 
-function aliasItems(tree, add) {
-  const text = tree.read(PIPELINE_CONTRACTS);
+function aliasItems(tree, paths, add) {
+  const text = tree.read(paths.pipelineContracts);
   if (text === null) return;
   const aliases = new Map();
   for (const row of tableRows(text, /^\|\s*Alias\s*\|/)) {
@@ -384,7 +463,7 @@ function aliasItems(tree, add) {
     for (const name of match[1].matchAll(/`([\w-]+)`/g)) if (!aliases.has(name[1])) aliases.set(name[1], 'deprecated');
   }
   for (const [alias, state] of aliases) {
-    add({ kind: 'pipeline-alias', workflow: 'skf-forger', token: alias, where: PIPELINE_CONTRACTS, detail: state });
+    add({ kind: 'pipeline-alias', workflow: 'skf-forger', token: alias, where: paths.pipelineContracts, detail: state });
   }
 }
 
@@ -444,13 +523,13 @@ function flagsInRow(row) {
  *
  * @returns {{skillFiles: string[], contractFiles: string[]}} the files read
  */
-function flagItems(tree, add) {
+function flagItems(tree, paths, add) {
   const readable = (pattern) => tree.files.filter((file) => pattern.test(file) && tree.read(file) !== null);
-  const skillFiles = readable(WORKFLOW_SKILL);
-  const contractFiles = readable(WORKFLOW_CONTRACT);
+  const skillFiles = readable(paths.workflowSkill);
+  const contractFiles = readable(paths.workflowContract);
   const workflows = new Map();
   for (const file of [...skillFiles, ...contractFiles]) {
-    const workflow = workflowOf(file);
+    const workflow = workflowOf(file, paths);
     if (!workflows.has(workflow)) workflows.set(workflow, new Map());
     const flags = workflows.get(workflow);
     for (const line of tree.read(file).split('\n')) {
@@ -542,7 +621,7 @@ function mentionText(text) {
  *
  * @returns {Map<string, string[]>} "workflow flag" -> the files that name it, sorted
  */
-function flagMentions(tree) {
+function flagMentions(tree, paths) {
   const mentions = new Map();
   const note = (workflow, flag, file) => {
     const key = flagKey(workflow, flag);
@@ -551,7 +630,7 @@ function flagMentions(tree) {
     if (files.at(-1) !== file) files.push(file);
   };
   for (const file of tree.files) {
-    const match = WORKFLOW_MARKDOWN.exec(file);
+    const match = paths.workflowMarkdown.exec(file);
     if (!match) continue;
     const text = tree.read(file);
     if (!text) continue;
@@ -565,10 +644,10 @@ function flagMentions(tree) {
   return mentions;
 }
 
-function exitCodeItems(tree, add) {
+function exitCodeItems(tree, paths, add) {
   const codes = new Map();
   for (const file of tree.files) {
-    const match = WORKFLOW_SKILL.exec(file) || WORKFLOW_REFERENCE.exec(file);
+    const match = paths.workflowSkill.exec(file) || paths.workflowReference.exec(file);
     if (!match) continue;
     const workflow = match[1];
     for (const row of tableRows(tree.read(file), /^\|\s*(Exit code|Exit|Code)\s*\|/i)) {
@@ -592,35 +671,60 @@ const HALT_REASON_OPTION = /--halt-reason[ =]['"]?([a-z0-9][a-z0-9-]*)(?![\w-])/
 // a space or a hyphen, so a step with a leading or trailing hyphen is no value and no prose outside the quotes is taken.
 const ERROR_PHASE = /phase[`"]?\s*:?\s*[`"]([a-z0-9]+(?:[ -][a-z0-9]+)*:[a-z0-9][a-z0-9-]*)[`"]/g;
 
-function haltItems(tree, add) {
+function haltItems(tree, paths, add) {
+  const root = `${paths.layout.skillsRoot}/`;
   for (const file of tree.files) {
-    if (!file.endsWith('.md')) continue;
+    if (!file.endsWith('.md') || !file.startsWith(root)) continue;
     const text = tree.read(file);
     if (!text || (!text.includes('halt_reason') && !text.includes('--halt-reason') && !text.includes('phase'))) continue;
-    const workflow = workflowOf(file);
+    const workflow = workflowOf(file, paths);
     for (const match of text.matchAll(HALT_REASON)) add({ kind: 'halt-reason', workflow, token: match[1] });
     for (const match of text.matchAll(HALT_REASON_OPTION)) add({ kind: 'halt-reason', workflow, token: match[1] });
     for (const match of text.matchAll(ERROR_PHASE)) add({ kind: 'error-phase', workflow, token: match[1] });
   }
 }
 
-function keyItems(tree, add) {
-  for (const match of (tree.read(PREFERENCES) || '').matchAll(/^([a-z_][a-z0-9_]*):/gm)) {
-    add({ kind: 'preference', workflow: 'preferences', token: match[1], where: PREFERENCES });
+/**
+ * The keys a tree's module config declares: the top-level keys of
+ * module.yaml that hold a mapping (v12), or the config question and default
+ * keys of the record's bmod.toml (v13; none when it is not TOML).
+ */
+function moduleConfigKeys(tree, paths) {
+  const text = tree.read(paths.moduleConfig) || '';
+  if (paths.layout.name === 'v13') return configKeys(tryParseToml(text));
+  return [...text.matchAll(/^([a-z_][a-z0-9_]*):\s*$/gm)].map((match) => match[1]);
+}
+
+function keyItems(tree, paths, add) {
+  for (const match of (tree.read(paths.preferences) || '').matchAll(/^([a-z_][a-z0-9_]*):/gm)) {
+    add({ kind: 'preference', workflow: 'preferences', token: match[1], where: paths.preferences });
   }
-  for (const match of (tree.read(MODULE_CONFIG) || '').matchAll(/^([a-z_][a-z0-9_]*):\s*$/gm)) {
-    add({ kind: 'config', workflow: 'module config', token: match[1], where: MODULE_CONFIG });
+  for (const key of moduleConfigKeys(tree, paths)) {
+    add({ kind: 'config', workflow: 'module config', token: key, where: paths.moduleConfig });
   }
+}
+
+/**
+ * The workflow renames a tree records, and the file they come from: the
+ * `renamed` entries of its retired.toml, else KNOWN_RENAMES and no file (a
+ * v12 tree, or a retired.toml that is missing or not TOML).
+ *
+ * @returns {{renames: {from: string, to: string}[], source: string|null}}
+ */
+function treeRenames(tree, paths) {
+  const text = paths.retired ? tree.read(paths.retired) : null;
+  const retired = text === null ? null : tryParseToml(text);
+  return retired ? { renames: retiredRenames(retired), source: paths.retired } : { renames: [...KNOWN_RENAMES], source: null };
 }
 
 /**
  * The minimum of each tool in the tool list, keyed by the tool: a fragment
  * names it by its `name`. A tree whose list is missing or not YAML has none.
  */
-function toolMinimumItems(tree, add) {
+function toolMinimumItems(tree, paths, add) {
   let tools;
   try {
-    tools = YAML.parse(tree.read(TOOL_REQUIREMENTS) || '')?.tools;
+    tools = YAML.parse(tree.read(paths.toolRequirements) || '')?.tools;
   } catch {
     return;
   }
@@ -632,7 +736,7 @@ function toolMinimumItems(tree, add) {
       kind: 'tool-minimum',
       workflow: 'requirements',
       token: String(tool.name || key),
-      where: TOOL_REQUIREMENTS,
+      where: paths.toolRequirements,
       detail: minimum,
       id: key,
     });
@@ -640,35 +744,53 @@ function toolMinimumItems(tree, add) {
 }
 
 /**
+ * The key of an item. A schema item is keyed by schema file name#pointer and
+ * value alone: its workflow is worked out from the workflow folders in the
+ * tree, so adding one such as skf-update-stack-skill would otherwise re-key
+ * every item of an unchanged skf-update schema and report each as removed.
+ */
+function itemKey(item) {
+  const owner = item.kind.startsWith('schema-') ? item.anchor || item.where : item.workflow;
+  return [item.kind, owner, item.token, item.id || ''].join('|');
+}
+
+/**
  * Every covered item of one tree.
  *
  * @returns {{items: Map<string, object>, skillFiles: string[], contractFiles: string[], schemaFiles: string[],
- *   workflows: string[], flagMentions: Map<string, string[]>}}
+ *   workflows: string[], flagMentions: Map<string, string[]>, renames: {from: string, to: string}[], layout: string}}
  */
 function extractSurfaces(tree) {
+  const paths = pathsOf(tree);
   const items = new Map();
   const add = (item) => {
-    // A schema item is keyed by file#pointer and value alone: its workflow is
-    // worked out from the workflow folders in the tree, so adding one such as
-    // skf-update-stack-skill would otherwise re-key every item of an
-    // unchanged skf-update schema and report each as removed.
-    const owner = item.kind.startsWith('schema-') ? item.where : item.workflow;
-    const key = [item.kind, owner, item.token, item.id || ''].join('|');
+    const key = itemKey(item);
     if (!items.has(key)) items.set(key, { key, where: '', detail: '', ...item });
   };
   const workflows = tree.files
-    .map((file) => WORKFLOW_SKILL.exec(file))
+    .map((file) => paths.workflowSkill.exec(file))
     .filter(Boolean)
     .map((match) => match[1]);
-  const schemaFiles = schemaItems(tree, workflows, add);
-  menuItems(tree, add);
-  aliasItems(tree, add);
-  const { skillFiles, contractFiles } = flagItems(tree, add);
-  exitCodeItems(tree, add);
-  haltItems(tree, add);
-  keyItems(tree, add);
-  toolMinimumItems(tree, add);
-  return { items, skillFiles, contractFiles, schemaFiles, workflows, flagMentions: flagMentions(tree) };
+  const { renames, source: retiredFile } = treeRenames(tree, paths);
+  const schemaFiles = schemaItems(tree, paths, workflows, renames, add);
+  menuItems(tree, paths, add);
+  aliasItems(tree, paths, add);
+  const { skillFiles, contractFiles } = flagItems(tree, paths, add);
+  exitCodeItems(tree, paths, add);
+  haltItems(tree, paths, add);
+  keyItems(tree, paths, add);
+  toolMinimumItems(tree, paths, add);
+  return {
+    items,
+    skillFiles,
+    contractFiles,
+    schemaFiles,
+    workflows,
+    flagMentions: flagMentions(tree, paths),
+    renames,
+    retiredFile,
+    layout: paths.layout.name,
+  };
 }
 
 // --- Diff ---
@@ -682,6 +804,7 @@ function fileList(files, shown = 3) {
 
 function describe(item, change, before) {
   const kind = KINDS[item.kind];
+  if (change === 'renamed') return `${item.workflow}: ${kind.label} \`${item.token}\` renamed to \`${item.detail}\``;
   if (change === 'moved-out') {
     return (
       `${item.workflow}: ${kind.label} \`${item.token}\` left every flag row but is still named in ${fileList(before)}: ` +
@@ -714,9 +837,44 @@ function describe(item, change, before) {
   return text;
 }
 
-/** Same kind, file, value: an item that may have moved to another pointer. */
+/** Same kind, schema file, value: an item that may have moved to another pointer. */
 function moveKey(item) {
-  return [item.kind, item.file, item.token, item.id || ''].join('|');
+  return [item.kind, item.schema || item.file, item.token, item.id || ''].join('|');
+}
+
+/**
+ * The renames the head records that this diff shows: the base has the old
+ * workflow folder, the head has the new one, and neither has both.
+ *
+ * @returns {Map<string, string>} old name -> new name
+ */
+function appliedRenames(base, head) {
+  const applied = new Map();
+  const before = new Set(base.workflows || []);
+  const after = new Set(head.workflows || []);
+  for (const { from, to } of head.renames || []) {
+    if (before.has(from) && !before.has(to) && after.has(to) && !after.has(from) && !applied.has(from)) applied.set(from, to);
+  }
+  return applied;
+}
+
+/** The base's items and flag mentions with each renamed workflow under its new name. */
+function underNewNames(base, renames) {
+  if (renames.size === 0) return { items: base.items, flagMentions: base.flagMentions };
+  const items = new Map();
+  for (const item of base.items.values()) {
+    const workflow = renames.get(item.workflow);
+    const moved = workflow ? { ...item, workflow } : item;
+    const key = workflow ? itemKey(moved) : item.key;
+    if (!items.has(key)) items.set(key, { ...moved, key });
+  }
+  const flagMentions = new Map();
+  for (const [key, files] of base.flagMentions || []) {
+    const space = key.indexOf(' ');
+    const workflow = renames.get(key.slice(0, space));
+    flagMentions.set(workflow ? flagKey(workflow, key.slice(space + 1)) : key, files);
+  }
+  return { items, flagMentions };
 }
 
 /**
@@ -753,12 +911,16 @@ function pairMoves(removed, added) {
 }
 
 /**
- * Compare two extractions.
+ * Compare two extractions. A workflow the head renamed (appliedRenames) is
+ * one hard finding, and the base's items of it are compared under the new
+ * name.
  *
  * @returns {{hard: object[], additive: object[], review: object[]}} findings per group
  */
-function diffSurfaces(base, head) {
+function diffSurfaces(extractedBase, head) {
   const findings = [];
+  const renames = appliedRenames(extractedBase, head);
+  const base = { ...extractedBase, ...underNewNames(extractedBase, renames) };
   const push = (item, change, before) => {
     const group = KINDS[item.kind][change];
     if (!group) return;
@@ -806,6 +968,9 @@ function diffSurfaces(base, head) {
   }
   for (const item of added) push(item, 'added');
   for (const { from, to } of moves) push(to, 'moved', from.where);
+  for (const [from, to] of renames) {
+    push({ kind: 'workflow', workflow: from, token: from, where: head.retiredFile || '', detail: to }, 'renamed');
+  }
   // A moved-out flag comes first in the review group: it may be a silent breaking change.
   const movedOutFirst = (finding) => (finding.change === 'moved-out' ? 0 : 1);
   findings.sort(
@@ -889,6 +1054,8 @@ if (require.main === module) {
 module.exports = {
   GROUPS,
   KINDS,
+  KNOWN_RENAMES,
+  appliedRenames,
   compareRefs,
   diffSurfaces,
   extractSurfaces,
