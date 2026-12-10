@@ -154,7 +154,8 @@ def test_quick_skill_documents_the_skills_module_shape():
     # #1173: the sniff reads the skills-module helper's answer, so the signals are the helper's rules.
     assert "Read its answer; do not re-derive it from the listing." in sniff
     rules = " ".join(_read(SRC / "shared" / "scripts" / "skf-skills-module.py").split())
-    for signal in ("directly holds module.yaml or module-help.csv", "With --scope-hint, that folder is the only"):
+    for signal in ("module.yaml or module-help.csv, which makes it a BMAD v6 module",
+                   "a BMAD v7 record folder and a member skill folder", "With --scope-hint, that folder is the only"):
         assert signal in rules, signal
 
 
