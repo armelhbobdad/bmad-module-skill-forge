@@ -2,3 +2,4 @@ type: added
 scope: skf-quick-skill
 summary: |
   Quick Skill now recognises a BMAD v7 module as a skills module, as it does a BMAD v6 one: a folder that holds a `bmod-<code>/` record folder (with its `bmod.toml`) beside member skill folders that each hold a `bmod.toml` is the skills root, even beside a package that ships code. The record folder is no longer listed as a skill, and the skills-module sniff names the kind of module in a new `module_kind` field (`bmad-v6`, `bmad-v7` or null).
+prs: [1293]
