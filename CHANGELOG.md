@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [12.0.1](https://github.com/armelhbobdad/bmad-module-skill-forge/compare/v12.0.0...v12.0.1) (2026-12-10)
+
+### Fixed
+
+- **all workflows, skf-forger:** When SKF is not installed in a project, the stops of Ferris, Setup Forge and the shared config check (`CONFIG_MISSING`) now name installers that work: `npx bmad-module-skill-forge install` from the project root, or on a BMAD v6 project `npx bmad-method@6 install` with SKF added as a custom module. They named `npx bmad-method install`, which on BMAD v7 cannot install SKF. Ferris's greeting now names BMAD's advisor as `bmad` (`bmad-help` on BMAD v6), and Quick Skill's redirect for a described skill points to `bmad-toolsmith`, which replaces the retired BMad Builder skills. ([#1287](https://github.com/armelhbobdad/bmad-module-skill-forge/pull/1287))
+- **installer:** `install`, `update` and `uninstall` now stop with exit code 1, before they prompt, write or remove anything, in a project that already has Skill Forge 13 or later installed through the skills CLI (a `bmod-skf/bmod.toml` record in an IDE skills folder such as `.claude/skills/`). They name each record found. `install` and `update` say to update that install with `npx skills update` and `bmad setup` instead of writing the Skill Forge 12 layout over it, and `uninstall` says to remove it with `npx skills remove` and by asking the bmad skill to remove module skf, instead of deleting its `skf-*` skill folders. ([#1286](https://github.com/armelhbobdad/bmad-module-skill-forge/pull/1286))
+- **packaging:** `.claude-plugin/marketplace.json` now lists all 16 SKF skills: its skills list had left out `skf-campaign`. ([#1286](https://github.com/armelhbobdad/bmad-module-skill-forge/pull/1286))
+
+### Documentation
+
+- The docs now cover BMAD v7. Getting Started and the README say SKF 12 installs with its own installer, `npx bmad-module-skill-forge install`, which also adds it to an existing BMAD v6 or v7 project; the custom-module path through BMAD's installer is for BMAD v6 only (`npx bmad-method@6 install`), and installing SKF with `npx skills add` or as a Claude Code plugin is not supported in 12.x. BMAD Synergy now maps SKF's entry points onto the BMAD v7 Method's agents and skills and onto the TEA, Toolsmith, Core Tools and Creative modules, with Game Dev Studio marked as a BMAD v6 module. Help pointers name BMAD's advisor for each version: `bmad-help` on v6, and `bmad` on v7, which does not know SKF's workflows. ([#1287](https://github.com/armelhbobdad/bmad-module-skill-forge/pull/1287))
+
 ## [12.0.0](https://github.com/armelhbobdad/bmad-module-skill-forge/compare/v11.1.0...v12.0.0) (2026-11-20)
 
 SKF 12.0.0 has three breaking changes. The health check now searches with `gh issue list`: with `health_check_autosubmit: true`, allow it where your rules allowed `gh search issues`, or headless runs queue findings locally instead of filing them. `install` and `update` now exit 1, changing nothing, when a selected IDE's skills folder has a `shared` entry holding anything SKF cannot tell it installed: move or rename your own `shared` skill, or delete the leftover files listed. A docs-only update that could compare none of its documents now stops `blocked`, not `no-changes`: re-run once they are reachable, or re-create the skill. Expect a one-time new version from a docs-only skill's first update after an unhashed document becomes reachable, and from an update that, with the source unchanged, restates in SKILL.md the pitfalls of a joined `|gotchas:` value a later export would drop.
