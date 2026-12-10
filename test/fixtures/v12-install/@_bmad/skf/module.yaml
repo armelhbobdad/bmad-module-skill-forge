@@ -1,0 +1,23 @@
+# Fixture stand-in for the SKF 12.0.1 src/module.yaml.
+code: skf
+name: "SKF: Skill Forge"
+default_selected: false
+
+skills_output_folder:
+  prompt: "Where should generated skills be saved?"
+  default: "skills"
+  result: "{project-root}/{value}"
+
+forge_data_folder:
+  prompt: "Where should forge workspace artifacts be stored?"
+  default: "forge-data"
+  result: "{project-root}/{value}"
+
+sidecar_path:
+  prompt: false
+  default: "_bmad/_memory/forger-sidecar"
+  result: "{project-root}/{value}"
+
+health_check_repo:
+  prompt: false
+  default: "armelhbobdad/bmad-module-skill-forge"

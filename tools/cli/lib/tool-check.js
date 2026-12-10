@@ -1,7 +1,8 @@
 /**
  * SKF Tool Check
- * Probes the tools SKF runs (the list in src/shared/tool-requirements.yaml)
- * in parallel when a command starts, and prints one line per tool once the
+ * Probes the tools SKF runs (the tool-requirements.yaml of the SKF install
+ * in the project: _bmad/skf/scripts/shared/ for Skill Forge 13, _bmad/skf/
+ * shared/ for Skill Forge 12) in parallel when a command starts, and prints one line per tool once the
  * command's own work is done: the version found, its status against the
  * tool's minimum and, when it is not ok, how to upgrade or install it.
  *
@@ -24,9 +25,14 @@ const chalk = require('chalk');
 const yaml = require('js-yaml');
 const { TIMEOUT_MS, compareVersions, findVersion } = require('./version-check');
 
-const PACKAGE_REQUIREMENTS = path.join(__dirname, '..', '..', '..', 'src', 'shared', 'tool-requirements.yaml');
-// The copy the installer writes: the minimums of the SKF version the workflows run.
-const PROJECT_REQUIREMENTS = path.join('_bmad', 'skf', 'shared', 'tool-requirements.yaml');
+// The installed copies, newest layout first: `bmad setup skf` installs SKF 13's
+// under _bmad/skf/scripts/, and the 12.x installer wrote _bmad/skf/shared/.
+// Each holds the minimums of the SKF version the workflows run. The package
+// ships no list of its own.
+const PROJECT_REQUIREMENTS = [
+  path.join('_bmad', 'skf', 'scripts', 'shared', 'tool-requirements.yaml'),
+  path.join('_bmad', 'skf', 'shared', 'tool-requirements.yaml'),
+];
 const MINIMUM = /^\d+(?:\.\d+)*$/;
 // SKF runs these through npx when they are not installed, so a probe reads a
 // binary on PATH only, and a missing one is no gap.
@@ -358,12 +364,26 @@ async function probe(key, tool, context) {
   return { found: true, version: args.length > 0 ? await versionOf(file, args, context) : null };
 }
 
+/** The project's installed tool-requirements.yaml (see PROJECT_REQUIREMENTS), or null when it has none. */
+function installedRequirements(projectDir) {
+  for (const rel of PROJECT_REQUIREMENTS) {
+    const file = path.join(projectDir, rel);
+    try {
+      if (fs.statSync(file).isFile()) return file;
+    } catch {
+      // Not there: try the next layout.
+    }
+  }
+  return null;
+}
+
 /**
  * The minimum of each tool, from the project's copy of the list when there is
- * one (the SKF version its workflows run), else from the package's own.
+ * one (the SKF version its workflows run), else from `tools`.
  */
 function minimums(projectDir, tools) {
-  const source = readTools(path.join(projectDir, PROJECT_REQUIREMENTS)) || tools;
+  const found = installedRequirements(projectDir);
+  const source = (found && readTools(found)) || tools;
   return Object.fromEntries(
     Object.keys(tools).map((key) => {
       const value = source[key]?.minimum;
@@ -417,11 +437,12 @@ function formatReport(rows) {
 /**
  * Start every probe now. The returned rows() waits for them at most
  * `timeoutMs` more, stops any still running and resolves the report rows,
- * or null when the package's tool list cannot be read. rows.stop() stops
+ * or null when there is no tool list or it cannot be read. rows.stop() stops
  * the probes still running and starts no more, without a report.
  */
-function beginCheck({ projectDir = process.cwd(), env = process.env, timeoutMs = TIMEOUT_MS, requirements = PACKAGE_REQUIREMENTS } = {}) {
-  const tools = readTools(requirements);
+function beginCheck({ projectDir = process.cwd(), env = process.env, timeoutMs = TIMEOUT_MS, requirements } = {}) {
+  const list = requirements ?? installedRequirements(projectDir);
+  const tools = list ? readTools(list) : null;
   // Probes run from the filesystem root, so no tool reads the project's own
   // configuration or runs its virtual environment.
   const context = { env, projectDir, timeoutMs, cwd: path.parse(path.resolve(projectDir)).root, running: new Set(), stopped: false };
@@ -472,7 +493,11 @@ function startToolCheck(options) {
   async function printIfReady() {
     try {
       const found = await rows();
-      console.log(found ? `${formatReport(found).join('\n')}\n` : chalk.dim('  Tools: not checked, the tool list could not be read\n'));
+      console.log(
+        found
+          ? `${formatReport(found).join('\n')}\n`
+          : chalk.dim('  Tools: not checked, no installed SKF tool list (tool-requirements.yaml) could be read\n'),
+      );
     } catch {
       // Never block or fail the CLI for a tool check
     }
@@ -480,4 +505,4 @@ function startToolCheck(options) {
   return Object.assign(printIfReady, { stop: rows.stop });
 }
 
-module.exports = { startToolCheck, checkTools, commandFor, formatReport, resolveOutsideProject };
+module.exports = { startToolCheck, checkTools, commandFor, formatReport, installedRequirements, resolveOutsideProject };

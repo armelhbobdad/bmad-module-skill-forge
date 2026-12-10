@@ -1,5 +1,6 @@
 const { program } = require('commander');
 const installCommand = require('./commands/install');
+const migrateCommand = require('./commands/migrate');
 const statusCommand = require('./commands/status');
 const uninstallCommand = require('./commands/uninstall');
 const updateCommand = require('./commands/update');
@@ -23,9 +24,13 @@ const packageJson = require('../../package.json');
 // Start async version check (non-blocking)
 const printUpdateNotice = startVersionCheck(packageJson.version);
 
-program.version(packageJson.version).description('Skill Forge — Evidence-Based Agent Skills Compiler');
+program
+  .version(packageJson.version)
+  .description(
+    'Skill Forge helper CLI. Skill Forge 13 installs through the skills CLI and bmad setup: install and update print the steps, migrate converts a Skill Forge 12 install, status reports.',
+  );
 
-for (const command of [installCommand, updateCommand, statusCommand, uninstallCommand]) {
+for (const command of [installCommand, updateCommand, migrateCommand, statusCommand, uninstallCommand]) {
   const cmd = program.command(command.command).description(command.description);
   for (const option of command.options || []) {
     cmd.option(...option);

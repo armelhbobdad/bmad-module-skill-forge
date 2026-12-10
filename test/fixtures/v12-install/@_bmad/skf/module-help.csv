@@ -1,0 +1,4 @@
+module,skill,display-name,menu-code,description,action,args,phase,preceded-by,followed-by,required,output-location,outputs
+skf,skf-forger,Ferris: Skill Forge Agent,FF,"Fixture stand-in row",,,anytime,,,false,,
+skf,skf-setup,Setup Forge,SF,"Fixture stand-in row",,,anytime,,,false,,forge-tier.yaml
+skf,skf-create-skill,Create Skill,CS,"Fixture stand-in row",,,implement,skf-setup,,false,skills_output_folder,SKILL.md
