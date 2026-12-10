@@ -18,6 +18,10 @@
  * A new file the package must ship outside ALLOWED goes into ALLOWED, and
  * into REQUIRED when the package cannot do without it. A new maintainer-only
  * file takes an .npmignore rule instead.
+ *
+ * The plugin's skills list in .claude-plugin/marketplace.json, which the
+ * skills CLI also reads as an install source, must name each src/skf-*
+ * folder that holds a SKILL.md, once, and nothing else.
  */
 
 const assert = require('node:assert');
@@ -299,6 +303,26 @@ test('stray files .npmignore misses, and required files too broad a rule drops, 
     'missing from the pack, and the package needs it: src/shared/tool-requirements.yaml',
     'missing from the pack, and the package needs it: docs/_internal/STABILITY.md',
   ]);
+});
+
+// --- The marketplace skills list ---
+
+test('the marketplace skills list names each src/skf-* skill folder once, and nothing else', () => {
+  const marketplace = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'marketplace.json'), 'utf8'));
+  const listed = marketplace.plugins[0].skills;
+  const skills = fs
+    .readdirSync(path.join(REPO, 'src'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith('skf-'))
+    .filter((entry) => fs.existsSync(path.join(REPO, 'src', entry.name, 'SKILL.md')))
+    .map((entry) => `./src/${entry.name}`);
+  const duplicated = listed.filter((entry, index) => listed.indexOf(entry) !== index);
+  assert.deepStrictEqual(duplicated, [], `listed more than once in .claude-plugin/marketplace.json: ${duplicated.join(', ')}`);
+  const missing = skills.filter((entry) => !listed.includes(entry));
+  const extra = listed.filter((entry) => !skills.includes(entry));
+  assert.ok(
+    missing.length === 0 && extra.length === 0,
+    `.claude-plugin/marketplace.json plugins[0].skills is out of step with src/: missing ${missing.join(', ') || 'none'}; not a src/skf-* folder with a SKILL.md: ${extra.join(', ') || 'none'}`,
+  );
 });
 
 for (const root of tmpRoots) fs.rmSync(root, { recursive: true, force: true });

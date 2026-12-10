@@ -1,5 +1,5 @@
 const chalk = require('chalk');
-const { IdeFolderInUseError } = require('../lib/ide-skills');
+const { IdeFolderInUseError, SkillsCliInstallError, assertNoSkillsCliInstall } = require('../lib/ide-skills');
 const { Installer } = require('../lib/installer');
 const { startToolCheck } = require('../lib/tool-check');
 const { UI } = require('../lib/ui');
@@ -14,6 +14,8 @@ module.exports = {
     // The tool probes run while the user answers the prompts and the files copy.
     const printToolReport = startToolCheck();
     try {
+      // Before the banner and the prompts: Skill Forge 13 or later, installed through the skills CLI, is updated there.
+      await assertNoSkillsCliInstall(process.cwd());
       const ui = new UI();
       const config = await ui.promptInstall();
 
@@ -34,8 +36,8 @@ module.exports = {
       }
     } catch (error) {
       console.error(chalk.red('\nInstallation failed:'), error.message);
-      // A shared/ folder SKF needs is a refusal, not a crash: its message says what to do.
-      if (!(error instanceof IdeFolderInUseError)) console.error(chalk.dim(error.stack));
+      // A shared/ folder SKF needs, or a newer SKF from the skills CLI, is a refusal, not a crash: its message says what to do.
+      if (!(error instanceof IdeFolderInUseError || error instanceof SkillsCliInstallError)) console.error(chalk.dim(error.stack));
       process.exitCode = 1;
     } finally {
       // A cancelled or failed install prints no report: stop the probes still running.

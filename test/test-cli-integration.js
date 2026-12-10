@@ -39,6 +39,11 @@
  *   holds anything else; no IDE folder gets a knowledge/ copy any more; and
  *   uninstall still removes the command files earlier releases left in a
  *   platform's legacy folders
+ * - Skill Forge 13 or later, installed through the skills CLI (a
+ *   bmod-skf/bmod.toml record in any platform's skills folder): the real
+ *   install, update and uninstall commands exit 1, name each record, say
+ *   what to run instead, and change nothing, an SKF 12 install beside the
+ *   record and the SKF 13 skf-* folders an uninstall would delete included
  *
  * Usage: node test/test-cli-integration.js
  */
@@ -3282,6 +3287,180 @@ async function testIdeSkillFoldersKeepUserFiles() {
 }
 
 // ============================================================
+// Skill Forge 13 or later, installed through the skills CLI
+// ============================================================
+
+/**
+ * Every file and folder under `dir`, keyed by its path from `dir` with
+ * forward slashes: a file maps to its bytes as base64, a folder to '/'.
+ */
+async function projectSnapshot(dir, prefix = '') {
+  const snapshot = {};
+  for (const entry of await fs.readdir(path.join(dir, prefix), { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      snapshot[`${rel}/`] = '/';
+      Object.assign(snapshot, await projectSnapshot(dir, rel));
+    } else {
+      snapshot[rel] = (await fs.readFile(path.join(dir, rel))).toString('base64');
+    }
+  }
+  return snapshot;
+}
+
+async function testRefusesOverSkillsCliInstall() {
+  console.log(
+    `${colors.yellow}Test Suite 22: Install, Update and Uninstall Refuse a Project With Skill Forge 13 From the Skills CLI${colors.reset}\n`,
+  );
+
+  const root = await makeTempDir('skills-cli');
+  try {
+    const { assertNoSkillsCliInstall, SkillsCliInstallError } = require('../tools/cli/lib/ide-skills');
+    // No tools on PATH, and the registry check answered with no network.
+    const noTools = path.join(root, 'no-tools');
+    await fs.ensureDir(noTools);
+    const preload = path.join(root, 'fake-registry.js');
+    await writeCliPreload(preload, '0.0.1');
+    const cli = path.join(__dirname, '..', 'tools', 'cli', 'skf-cli.js');
+    const runCli = (command, cwd) => {
+      const run = spawnSync(process.execPath, ['--require', preload, cli, command], {
+        cwd,
+        env: envWithPath(noTools),
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      return { status: run.status, error: run.error, output: `${run.stdout || ''}${run.stderr || ''}`.replaceAll(ANSI, '') };
+    };
+    const advice = {
+      install: 'Update it with "npx skills update" and "bmad setup", not with this installer',
+      update: 'Update it with "npx skills update" and "bmad setup", not with this installer',
+      uninstall: 'Remove it with "npx skills remove" and by asking the bmad skill to remove module skf, not with this uninstaller',
+    };
+    const refusal = (output, record, command) =>
+      output.includes('This project has Skill Forge 13 or later installed through the skills CLI:') &&
+      output.includes(`  ${record}`) &&
+      output.includes(advice[command]) &&
+      output.includes('Nothing was changed.');
+
+    // A project the skills CLI installed Skill Forge 13 into, for Claude Code.
+    const v7 = path.join(root, 'v7');
+    await fs.outputFile(path.join(v7, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), '[module]\ncode = "skf"\nversion = "13.0.0"\n');
+    await fs.outputFile(path.join(v7, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+    const before = await projectSnapshot(v7);
+    for (const command of ['install', 'update', 'uninstall']) {
+      const run = runCli(command, v7);
+      assert(
+        run.status === 1,
+        `${command} exits 1 when .claude/skills/bmod-skf/bmod.toml is there`,
+        `${run.status} ${run.error || ''} ${run.output}`,
+      );
+      assert(
+        refusal(run.output, '.claude/skills/bmod-skf/bmod.toml', command),
+        `${command} says why, what to run instead, and names the record it found`,
+        run.output,
+      );
+      assert(!/\n\s+at /.test(run.output), `${command} prints the refusal without a stack trace`, run.output);
+      assert(!(await fs.pathExists(path.join(v7, '_bmad'))), `${command} writes no _bmad/skf/`);
+      assert(
+        JSON.stringify(await projectSnapshot(v7)) === JSON.stringify(before),
+        `${command} changes nothing in the project`,
+        JSON.stringify(Object.keys(await projectSnapshot(v7))),
+      );
+    }
+
+    // A Skill Forge 12 install (its manifest included) with a Skill Forge 13
+    // install in another platform's skills folder, whose skf-* folder the
+    // uninstall's IDE step would otherwise delete.
+    const both = path.join(root, 'both');
+    await fs.ensureDir(both);
+    await runInstall({
+      projectDir: both,
+      skfFolder: '_bmad/skf',
+      project_name: 'both-test',
+      skills_output_folder: 'skills',
+      forge_data_folder: 'forge-data',
+      ides: ['claude-code'],
+      install_learning: false,
+      _action: 'fresh',
+    });
+    await fs.outputFile(path.join(both, '.agents', 'skills', 'bmod-skf', 'bmod.toml'), '[module]\ncode = "skf"\n');
+    await fs.outputFile(path.join(both, '.agents', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+    assert(await fs.pathExists(path.join(both, '_bmad', '_config', 'skf-manifest.yaml')), 'the SKF 12 install wrote its manifest');
+    const bothBefore = await projectSnapshot(both);
+    for (const command of ['update', 'uninstall']) {
+      const run = runCli(command, both);
+      assert(
+        run.status === 1,
+        `${command} exits 1 over an SKF 12 install when .agents/skills/bmod-skf/bmod.toml is there`,
+        `${run.status} ${run.error || ''} ${run.output}`,
+      );
+      assert(
+        refusal(run.output, '.agents/skills/bmod-skf/bmod.toml', command),
+        `${command} names the record in .agents/skills/`,
+        run.output,
+      );
+      assert(
+        JSON.stringify(await projectSnapshot(both)) === JSON.stringify(bothBefore),
+        `${command} leaves the SKF 12 install, the SKF 13 skill folders and every IDE folder as they were`,
+      );
+    }
+    // Run in process with its confirm prompt answered yes, as a user would: the
+    // refusal comes before the prompt, and the SKF 13 skf-forger/ stays.
+    const accepted = await runUninstallAction(both, { answer: true });
+    assert(
+      accepted.exits.length === 1 && accepted.exits[0] === 1 && accepted.confirmCalls.length === 0,
+      'uninstall answered yes still exits 1, before its confirm prompt',
+      `exits ${accepted.exits} prompts ${accepted.confirmCalls.length} ${accepted.output}`,
+    );
+    assert(
+      JSON.stringify(await projectSnapshot(both)) === JSON.stringify(bothBefore),
+      'uninstall answered yes deletes no SKF 13 skill folder and changes nothing',
+      JSON.stringify(Object.keys(await projectSnapshot(both))),
+    );
+
+    // Only bmod.toml marks the install: a bmod-skf/ folder without it is not refused.
+    const noRecord = path.join(root, 'no-record');
+    await fs.outputFile(path.join(noRecord, '.claude', 'skills', 'bmod-skf', 'notes.md'), 'not a record\n');
+    await assertNoSkillsCliInstall(noRecord);
+    const bare = runCli('update', noRecord);
+    assert(
+      bare.status === 0 && bare.output.includes('SKF is not installed in this directory.'),
+      'a bmod-skf/ folder without bmod.toml is not refused',
+      `${bare.status} ${bare.output}`,
+    );
+
+    // Every record found is named, with forward slashes, in a message with no em dash.
+    const many = path.join(root, 'many');
+    await fs.outputFile(path.join(many, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), '');
+    await fs.outputFile(path.join(many, '.cursor', 'skills', 'bmod-skf', 'bmod.toml'), '');
+    for (const command of ['install', 'uninstall']) {
+      let thrown = null;
+      try {
+        await assertNoSkillsCliInstall(many, command);
+      } catch (error) {
+        thrown = error;
+      }
+      assert(thrown instanceof SkillsCliInstallError, `the ${command} check throws SkillsCliInstallError`);
+      assert(
+        thrown !== null &&
+          thrown.records.toSorted().join(',') === '.claude/skills/bmod-skf/bmod.toml,.cursor/skills/bmod-skf/bmod.toml' &&
+          thrown.records.every((record) => thrown.message.includes(`  ${record}\n`)) &&
+          thrown.message.includes(advice[command]),
+        `the ${command} refusal names every record found and what to run instead`,
+        thrown && thrown.message,
+      );
+      assert(thrown !== null && !thrown.message.includes('\u2014'), `the ${command} refusal holds no em dash`);
+    }
+  } catch (error) {
+    assert(false, 'skills CLI install refusal test completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+// ============================================================
 // Runner
 // ============================================================
 
@@ -3311,6 +3490,7 @@ async function runTests() {
   await testLeftoverProjectRootFolder();
   await testUninstallGuardedRemoval();
   await testIdeSkillFoldersKeepUserFiles();
+  await testRefusesOverSkillsCliInstall();
 
   console.log(`${colors.cyan}========================================`);
   console.log('Test Results:');

@@ -13,7 +13,7 @@ const path = require('node:path');
 const fs = require('fs-extra');
 const { confirm, isCancel, spinner, log, outro } = require('@clack/prompts');
 const { readManifest, MANIFEST_DIR, MANIFEST_FILE } = require('../lib/manifest');
-const { classifyIdeTargets, ideTargetEntryCount, removeAllSkfSkills } = require('../lib/ide-skills');
+const { assertNoSkillsCliInstall, classifyIdeTargets, ideTargetEntryCount, removeAllSkfSkills } = require('../lib/ide-skills');
 const { GITKEEP, resolveProjectFolder } = require('../lib/project-folders');
 
 // The SKF module folder the installer writes, whatever the manifest's skf_folder says.
@@ -228,6 +228,10 @@ module.exports = {
   action: async () => {
     try {
       const projectDir = process.cwd();
+      // Before anything else: the IDE step removes every skf-* entry in every
+      // platform's skills folder, so it would delete the skill folders of Skill
+      // Forge 13 or later, installed through the skills CLI, which is removed there.
+      await assertNoSkillsCliInstall(projectDir, 'uninstall');
       const manifest = await readManifest(projectDir);
 
       if (!manifest) {
