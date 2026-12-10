@@ -5,8 +5,6 @@ cccGitHygieneProbeOrder:
   - '{project-root}/src/shared/scripts/skf-ccc-git-hygiene.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 2b: CCC Semantic Discovery
 
 ## STEP GOAL:

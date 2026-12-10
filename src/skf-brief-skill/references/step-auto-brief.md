@@ -14,8 +14,6 @@ detectDocsProbeOrder:
   - '{project-root}/src/shared/scripts/skf-detect-docs.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1a: Auto-Brief Generation
 
 ## Goal

@@ -337,21 +337,27 @@ def test_skill_model_says_where_an_update_records_itself():
 
 
 def test_troubleshooting_names_ferris_install_halts_and_the_installer():
-    """#608: Ferris stops on a missing config, or on missing scripts, as setup does, and all name the installer."""
+    """#608: Ferris stops on missing scripts, as setup does. SKF 13 reads its config only through the preflight,
+    so Ferris's first step checks the helpers without a halt of its own, and the missing-scripts halt and KI name
+    `bmad setup skf`, never an installer. The troubleshooting entry (docs/, another lane's) is checked as it
+    still stands."""
     forger = _read(FORGER_SKILL)
-    guard = _slice(forger, "1. **Config guard.**", "\n").replace("**", "")
+    guard = _slice(forger, "1. **Helper check.**", "\n").replace("**", "")
     scripts = _slice(forger, "2. **Preflight.**", "Otherwise run it once").replace("**", "")
     ki = _slice(forger, "- **KI**:", "\n")
+    assert "HALT" not in guard and "config.yaml" not in guard
+    assert "Cannot initialize. SKF is not set up in this project" in scripts
+    for name, text in (("missing scripts", scripts), ("KI", ki)):
+        assert "bmad setup skf" in text, name
+        for command in INSTALLERS:
+            assert command not in text, (name, command)
     entry = _slice(_read(TROUBLESHOOTING), '### "Setup cannot proceed: the SKF config file was not found"',
                    "\n### ")
-    for halt, source in (("Cannot initialize. SKF is not installed in this project", guard),
-                         ("Cannot initialize. SKF's scripts are missing from this project", scripts)):
-        assert halt in source, halt
+    for halt in ("Cannot initialize. SKF is not installed in this project",
+                 "Cannot initialize. SKF's scripts are missing from this project"):
         assert f'"{halt}"' in entry, halt
     for command in INSTALLERS:
-        for name, text in (("config guard", guard), ("missing scripts", scripts), ("KI", ki),
-                           ("troubleshooting", entry)):
-            assert command in text, (name, command)
+        assert command in entry, ("troubleshooting", command)
     for token in ("setup reads the file and never writes it, and only the installer does",
                   "start Ferris again and give him SF", "KI says so when the knowledge index is missing",
                   "Ferris names the file and the parser error"):
@@ -1537,7 +1543,7 @@ def test_pipeline_docs_say_a_resume_comes_from_the_journal():
     routes = _slice(contracts, "### Repair Routes", "## Anti-Patterns")
     assert "`US <skill> --from-test-report` joins the plan" in routes
     forger = _read(FORGER_SKILL)
-    for token in ("runs at once", "**Nothing to run.**", "pipeline-journal.py discard"):
+    for token in ("runs at once", "**Nothing to run.**", 'pipeline-journal.py" discard'):
         assert token in forger, token
     [resume] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith("- **Resume:**")]
     for token in ("`pipeline-journal.json`", "`_bmad-output/.skf-run/`", "rerun the step it stopped on with the "
@@ -1584,7 +1590,7 @@ def test_the_resume_pick_takes_a_stopped_chains_offer_headless_too():
     dropped = _slice(forger, "- **An offer the user wants dropped**", "\n")
     confirm = ("when the offer is `interrupted`, first confirm once that the user wants it dropped, "
                "naming its `updated_at`")
-    assert confirm in dropped and dropped.index(confirm) < dropped.index("pipeline-journal.py discard")
+    assert confirm in dropped and dropped.index(confirm) < dropped.index('pipeline-journal.py" discard')
     resume = _read(SRC / "skf-forger" / "references" / "pipeline-mode.md").split("## Resume", 1)[1]
     resume = resume.split("\n## ", 1)[0]
     for token in ("or picks `resume`", 'HALT with "**Nothing to resume.**"', "`nothing-to-resume: <message>`",

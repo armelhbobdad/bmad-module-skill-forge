@@ -1173,7 +1173,7 @@ def test_no_brief_file_keeps_a_rule_another_file_or_helper_owns():
     assert "§2 shows the fields the user reviews, and step 5 §3 names every key the writer takes." in assemble
     # The bindings the cut list alone stated: §2 shows these before step 5 runs.
     assert ("On a derive run, `forge_tier` is the `tier` step 0 §1 bound, `created` is today's date and `created_by` "
-            "is `{user_name}`; an unset `scripts_intent` or `assets_intent` is `detect`.") in assemble
+            "is `{author_name}`; an unset `scripts_intent` or `assets_intent` is `detect`.") in assemble
     assert ("Version:    {version; a derive run's is the detected version when it is full X.Y.Z, else 1.0.0 "
             "(default)}\n") in confirm
     # Step 5 passes the payload and branches on the result; the writer's internals are its own.
@@ -1709,9 +1709,9 @@ def _auto_brief_bound_names() -> set[str]:
     assert "Bind `{run_dir}` \u2190 the path the last command prints." in preflight
     assert "read `brief_path` from the pipeline data context" in _section(preflight, "### 1b. Route by Mode")
     assert "`{emitEnvelopeHelper}` \u2190 `{project-root}/_bmad/skf/shared/scripts/" in skill
-    [config] = [line for line in skill.splitlines() if line.strip().startswith("- `project_name`")]
-    assert "`forge_data_folder`" in config and "`communication_language`" in config
-    return bound | {"run_dir", "brief_path", "emitEnvelopeHelper", "forge_data_folder", "communication_language"}
+    [config] = [line for line in skill.splitlines() if "bind `project_name` and `author_name` from `config`" in line]
+    assert "`forge_data_folder`" in config and "language" not in config
+    return bound | {"run_dir", "brief_path", "emitEnvelopeHelper", "forge_data_folder"}
 
 
 def test_every_placeholder_the_auto_brief_uses_is_bound():

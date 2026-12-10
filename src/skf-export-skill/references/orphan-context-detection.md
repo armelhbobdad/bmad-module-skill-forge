@@ -1,8 +1,6 @@
-<!-- Config: communicate in {communication_language}. Render the orphan list and gate prompt in {document_output_language}. -->
-
 # Orphan Context-File Detection — Gate Protocol
 
-update-context.md §3b loads this gate when `orphaned_context_files` lists a known context file (`CLAUDE.md`, `.cursorrules`, `AGENTS.md`) that holds an SKF managed section while no IDE in `config.yaml` targets it.
+update-context.md §3b loads this gate when `orphaned_context_files` lists a known context file (`CLAUDE.md`, `.cursorrules`, `AGENTS.md`) that holds an SKF managed section while no IDE in the `ides` of SKF's config targets it.
 
 ## Gate Protocol
 
@@ -36,4 +34,4 @@ Add each file's `{context_file, file_path}` to `orphans_to_clear` and run nothin
 
 ### (b) keep
 
-Leave the files untouched, and display for each: "`{context_file}` stays as it is. To refresh it, add its IDE back to `ides` in `config.yaml` and re-run, or re-run with `--context-file {context_file}`, which writes that file alone with the skill root the IDE mapping gives it."
+Leave the files untouched, and display for each: "`{context_file}` stays as it is. To refresh it, add its IDE back to `ides` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` and re-run, or re-run with `--context-file {context_file}`, which writes that file alone with the skill root the IDE mapping gives it."

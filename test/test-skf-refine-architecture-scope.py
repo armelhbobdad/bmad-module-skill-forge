@@ -918,7 +918,7 @@ def test_feasibility_helper_calls_fit_its_cli():
 HELPER_CALL_RE = re.compile(r"^uv run \{[A-Za-z]+Helper\} (.+)$", re.M)
 # The customization resolver call report.md binds a lost `{onCompleteCommand}` with: the words every workflow's
 # activation and report steps share, which test-skf-resolver-block.py pins and runs, so it is not checked here.
-RESOLVER_CALL = "--skill {skill-root} --project-root {project-root} --key workflow.on_complete"
+RESOLVER_CALL = '--skill "{skill-root}" --project-root "{project-root}" --key workflow.on_complete'
 
 
 def test_helper_calls_quote_every_placeholder():

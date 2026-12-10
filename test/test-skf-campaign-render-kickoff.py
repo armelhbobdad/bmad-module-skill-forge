@@ -787,8 +787,8 @@ class TestStep05Call:
     def test_the_resolver_pipes_the_facts(self):
         resolver, kickoff = _step05_pipeline()
         assert resolver == (
-            "uv run {resolveCustomizationHelper} --skill {skill-root} "
-            "--project-root {project-root} --key workflow.persistent_facts"
+            'uv run {resolveCustomizationHelper} --skill "{skill-root}" '
+            '--project-root "{project-root}" --key workflow.persistent_facts'
         )
         assert mod.RESOLVER_KEY == "workflow.persistent_facts"
         tokens = shlex.split(kickoff)
@@ -811,7 +811,7 @@ class TestStep05Call:
         assert "--facts-json '" not in text
         # #1106: the fallback hands the script the bundled customize.toml; no list is retyped as JSON.
         assert ("When the resolver is missing or fails, run the call without the pipe, with "
-                "`--facts-toml {skill-root}/customize.toml` in place of `--facts-json -`: the script reads the "
+                '`--facts-toml "{skill-root}/customize.toml"` in place of `--facts-json -`: the script reads the '
                 "bundled list itself, so no fact or workaround ever passes through shell quoting.") in text
         for gone in ("{factsFile}", "_facts.json", "factsFile:", "as a JSON list with your file-writing tool"):
             assert gone not in text, gone

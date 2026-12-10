@@ -19,8 +19,6 @@ resolveCustomizationProbeOrder:
   - '{project-root}/src/shared/scripts/skf-resolve-customization.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 6: Report
 
 ## STEP GOAL:
@@ -310,7 +308,7 @@ Leave `files_written` out when the emitter's message names it (the line then hol
 **Post-finalization hook.** When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, or to the one in `{skill-root}/customize.toml` when the resolver cannot run:
 
 ```bash
-uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} --key workflow.on_complete
+uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" --key workflow.on_complete
 ```
 
 A finished run, this one or §1's no-change exit, fires the hook; `--detect-only`, `--dry-run` and a halt never do (customize.toml says so). If `{onCompleteCommand}` is non-empty, the emitter exited 0 and the line's `warnings[]` hold no entry that starts with `result_file_write_failed` (the emitter wrote both result files), invoke it:

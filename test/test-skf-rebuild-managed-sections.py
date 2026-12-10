@@ -815,10 +815,10 @@ def _helper_calls(text: str) -> list[str]:
 def _rebuild_calls(flag: str) -> list[str]:
     """The check, assemble and replace calls rename §7 makes, in that order, each target with its own skill root."""
     return [
-        'python3 {rebuildManagedSectionsHelper} "{context_path}" check',
-        'python3 {rebuildManagedSectionsHelper} assemble "{context_path}" --skills-folder "{skills_output_folder}" '
+        'uv run {rebuildManagedSectionsHelper} "{context_path}" check',
+        'uv run {rebuildManagedSectionsHelper} assemble "{context_path}" --skills-folder "{skills_output_folder}" '
         f'--skill-root "{{target_skill_root}}" {flag} --orphan-sources {{target_paths}} {OVERRIDE_GROUP}',
-        'python3 {rebuildManagedSectionsHelper} "{context_path}" replace < "{context_path}.skf-content"',
+        'uv run {rebuildManagedSectionsHelper} "{context_path}" replace < "{context_path}.skf-content"',
     ]
 
 
@@ -846,7 +846,7 @@ class TestCallersPassTheBody:
                       "Sort skills alphabetically", "{managedSectionLogic}", "{unknownIdeDefault",
                       "with your file-write tool", "<!-- SKF:BEGIN -->` marker"):
             assert stale not in section, stale
-        assert "Add `--skill-root-override` only when `snippet_skill_root_override` is set in `config.yaml`." in section
+        assert "Add `--skill-root-override` only when `snippet_skill_root_override` is set in SKF's config." in section
         assert "orphan rows) kept verbatim" in section
         assert "It refuses a body that holds a marker of its own" in section
         assert "bind `{context_error}` ← `error`" in section
@@ -879,7 +879,7 @@ class TestCallersPassTheBody:
             "target_skill": "gone",
         }
         for call in _helper_calls(_part(_md(rel), start, end))[-2:]:  # assemble, then replace
-            command = re.sub(r"^python3 ", shlex.quote(sys.executable) + " ", call.replace(OVERRIDE_GROUP, ""))
+            command = re.sub(r"^uv run ", shlex.quote(sys.executable) + " ", call.replace(OVERRIDE_GROUP, ""))
             command = re.sub(r"\{(\w+)\}", lambda m: values[m.group(1)], command)
             proc = subprocess.run(["bash", "-c", command], capture_output=True, encoding="utf-8",
                                   cwd=tmp_path, env={**os.environ, "COGNEE_HOME": "/expanded"})
@@ -894,9 +894,9 @@ class TestCallersPassTheBody:
         writes = _part(text, "### 9. Write and Verify", "### 9b. ")
         calls = _helper_calls(writes)
         # #1165: an orphaned file orphan-context (a) listed is cleared here, after [C] and after the targets.
-        assert calls == ['python3 {rebuildManagedSectionsHelper} "{context_path}" insert < "{content_file}"',
-                         'python3 {rebuildManagedSectionsHelper} "{context_path}" replace < "{content_file}"',
-                         'python3 {rebuildManagedSectionsHelper} "{context_path}" clear']
+        assert calls == ['uv run {rebuildManagedSectionsHelper} "{context_path}" insert < "{content_file}"',
+                         'uv run {rebuildManagedSectionsHelper} "{context_path}" replace < "{content_file}"',
+                         'uv run {rebuildManagedSectionsHelper} "{context_path}" clear']
         clear = writes[writes.index("Once every target is written, clear each file in `orphans_to_clear`"):]
         assert "with `{context_path}` ← its `file_path`" in clear
         assert ('On `action: "cleared"`, report "**{context_file} cleared.**" and add it to `context_files_updated` '
@@ -911,7 +911,7 @@ class TestCallersPassTheBody:
         assert "double-wraps" not in text and "{managed_section_full}" not in text
         assert "(inclusive)" not in text, "the helper writes the markers: a caller never replaces them"
         check = _part(text, "### 5. Check Each Target File", "### 6. ")
-        assert _helper_calls(check) == ['python3 {rebuildManagedSectionsHelper} "{context_path}" check']
+        assert _helper_calls(check) == ['uv run {rebuildManagedSectionsHelper} "{context_path}" check']
         for case, write in (("`create`", "`insert`"), ("`append`", "`insert`"), ("`regenerate`", "`replace`")):
             row = next(line for line in check.split("\n") if line.startswith(f"| {case} "))
             assert row.endswith(write + (", which creates it with the section |" if case == "`create`"
@@ -925,7 +925,7 @@ class TestCallersPassTheBody:
         text = _md(EXPORT_UPDATE)
         compare = _part(text, "### 6. ", "### 7. ")
         assert _helper_calls(compare) == [
-            'python3 {rebuildManagedSectionsHelper} "{context_path}" diff --content-file "{content_file}"']
+            'uv run {rebuildManagedSectionsHelper} "{context_path}" diff --content-file "{content_file}"']
         assert "Bind `{section_diff}` ← its result for that target" in compare
         assert ('On a non-zero exit, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase '
                 "`update-context §6`) and report `{context_file}: {error}`") in compare
@@ -947,8 +947,8 @@ class TestCallersPassTheBody:
         values = {"{rebuildManagedSectionsHelper}": str(SCRIPT), "{context_path}": str(claude),
                   "{content_file}": str(content)}
         words = [values.get(word, word) for word in shlex.split(call)]
-        assert words[0] == "python3"
-        proc = subprocess.run([sys.executable, *words[1:]], stdin=subprocess.DEVNULL, capture_output=True,
+        assert words[:2] == ["uv", "run"]
+        proc = subprocess.run([sys.executable, *words[2:]], stdin=subprocess.DEVNULL, capture_output=True,
                               encoding="utf-8")
         assert proc.returncode == 0, proc.stdout + proc.stderr
         out = json.loads(proc.stdout)
@@ -959,7 +959,7 @@ class TestCallersPassTheBody:
         text = _md(EXPORT_UPDATE)
         [call] = _helper_calls(_part(text, "#### 4b. Assemble One Body per Target", "#### 4c. "))
         assert call == (
-            'python3 {rebuildManagedSectionsHelper} assemble "{context_path}" --skills-folder "{skills_output_folder}" '
+            'uv run {rebuildManagedSectionsHelper} assemble "{context_path}" --skills-folder "{skills_output_folder}" '
             '--skill-root "{target_skill_root}" --include {batch_includes} --snippet-dir "{export_stage_dir}/drafts" '
             '--orphan-sources {target_paths} --orphans {orphan_mode} '
             '--out "{export_stage_dir}/previews/{context_file}.skf-content" ' + OVERRIDE_GROUP)
@@ -2375,7 +2375,7 @@ class TestGotchasResolve:
 
 # Drop §3's documented call, with the override group as its last word.
 DROP_REBUILD = (
-    'python3 {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" '
+    'uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" '
     f'--skills-folder "{{skills_output_folder}}" --dropped {{target_skill}} {OVERRIDE_GROUP}'
 )
 
@@ -2563,8 +2563,8 @@ class TestRebuild:
         values["project_root"] = str(tmp_path)
         argv = [re.sub(r"@@(\w+)@@", lambda m: values[m.group(1)], word)
                 for word in shlex.split(re.sub(r"\{(\w+)\}", r"@@\1@@", call))]
-        assert argv[:2] == ["python3", str(SCRIPT)]
-        proc = subprocess.run([sys.executable, *argv[1:]], capture_output=True, timeout=60)
+        assert argv[:3] == ["uv", "run", str(SCRIPT)]
+        proc = subprocess.run([sys.executable, *argv[2:]], capture_output=True, timeout=60)
         assert proc.returncode == 0, proc.stdout + proc.stderr
         out = json.loads(proc.stdout.decode("utf-8"))
         assert out["updated"] == [str(tmp_path / "CLAUDE.md"), str(tmp_path / "AGENTS.md")]

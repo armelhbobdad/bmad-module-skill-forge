@@ -11,8 +11,6 @@ detectWorkspacesProbeOrder:
   - '{project-root}/src/shared/scripts/skf-detect-workspaces.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 2: Scan Project
 
 ## STEP GOAL:

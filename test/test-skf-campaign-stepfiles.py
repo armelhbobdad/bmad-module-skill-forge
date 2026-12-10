@@ -696,7 +696,8 @@ def _contract(heading: str) -> str:
 def test_halt_payload_comes_from_the_helper() -> None:
     result = _contract("Result Contract on HARD HALT")
     assert (
-        "uv run scripts/campaign-state.py halt-payload --state-file {campaignWorkspacePath}/_campaign-state.yaml "
+        'uv run "{skill-root}/scripts/campaign-state.py" halt-payload --state-file '
+        "{campaignWorkspacePath}/_campaign-state.yaml "
         "--phase <step slug> --halt-reason <class> <<'SKF_CAMPAIGN_HALT' | "
         "uv run {emitEnvelopeHelper} emit-halt --workflow skf-campaign --target stderr"
     ) in result

@@ -2,8 +2,6 @@
 nextStepFile: 'token-report.md'
 ---
 
-<!-- Config: communicate in {communication_language}. Render the change preview and managed section in {document_output_language}. -->
-
 # Step 3: Update Context
 
 ## STEP GOAL:
@@ -40,12 +38,12 @@ Step 1 resolved `target_context_files` through `resolve-targets`: one `{context_
 
 #### 3b. Detect Orphaned Platform Files (Stale Managed Sections)
 
-A context file becomes orphaned when its IDE is removed from `config.yaml` after a prior export: it still holds an SKF managed section that lists stale skill versions, but no later export rewrites it.
+A context file becomes orphaned when its IDE is removed from the `ides` of SKF's config after a prior export: it still holds an SKF managed section that lists stale skill versions, but no later export rewrites it.
 
 Run `check` on each file of step 1's `{other_context_files}`, the known context files no configured IDE maps to:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} "{context_path}" check
+uv run {rebuildManagedSectionsHelper} "{context_path}" check
 ```
 
 A file whose `case` is `regenerate` holds a managed section: add `{context_file, file_path}` to `orphaned_context_files`, with its `{context_path}` as `file_path`. A `malformed` one is left as it is, with the warning (code `orphan_context_malformed`) "`{context_file}` has malformed SKF markers, so it was left as it is: {error}". Any other case is not orphaned.
@@ -65,7 +63,7 @@ A file whose `case` is `regenerate` holds a managed section: add `{context_file,
 For each target, run:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} assemble "{context_path}" \
+uv run {rebuildManagedSectionsHelper} assemble "{context_path}" \
   --skills-folder "{skills_output_folder}" --skill-root "{target_skill_root}" \
   --include {batch_includes} --snippet-dir "{export_stage_dir}/drafts" \
   --orphan-sources {target_paths} --orphans {orphan_mode} \
@@ -73,7 +71,7 @@ python3 {rebuildManagedSectionsHelper} assemble "{context_path}" \
   [--skill-root-override "{snippet_skill_root_override}"]
 ```
 
-Add `--skill-root-override` only when `{snippet_skill_root_override}` is set (by `config.yaml`, or for this run by step 1's snippet-root option (d)). `{orphan_mode}` is `keep` unless §4c.1 drops the orphan rows. The helper writes the body to the `--out` file, with no marker and no trailing newline, and prints its result as JSON. From each target's result bind `{content_file}` ← `content_file`. A non-zero exit writes nothing: HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §4b`) and report `{context_file}: {error}` (for example a context file that is not UTF-8 text: the error says how to fix it).
+Add `--skill-root-override` only when `{snippet_skill_root_override}` is set (by SKF's config, or for this run by step 1's snippet-root option (d)). `{orphan_mode}` is `keep` unless §4c.1 drops the orphan rows. The helper writes the body to the `--out` file, with no marker and no trailing newline, and prints its result as JSON. From each target's result bind `{content_file}` ← `content_file`. A non-zero exit writes nothing: HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §4b`) and report `{context_file}: {error}` (for example a context file that is not UTF-8 text: the error says how to fix it).
 
 When the first result's `malformed_context_files` is not empty, run the §5 `check` on those files now and take its `malformed` HALT, before §4c.1 asks anything: a target whose `<!-- SKF:BEGIN` marker no `<!-- SKF:END -->` closes is never written.
 
@@ -106,7 +104,7 @@ A managed-section row is orphaned when the export manifest has no entry for its 
 Run `check` on each target:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} "{context_path}" check
+uv run {rebuildManagedSectionsHelper} "{context_path}" check
 ```
 
 Bind `{case}` ← `case` for that target. The case picks the §9 write:
@@ -125,7 +123,7 @@ Bind `{case}` ← `case` for that target. The case picks the §9 write:
 For each target, compare the section §9 writes over with the body §4b staged:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} "{context_path}" diff --content-file "{content_file}"
+uv run {rebuildManagedSectionsHelper} "{context_path}" diff --content-file "{content_file}"
 ```
 
 Bind `{section_diff}` ← its result for that target: `case` (the §5 case), `header` (`old` and `new`, the `[SKF Skills]` line of the current section and of the new body, `old` null when the current section has none, as for `create` and `append`), `rows` (`added` and `removed`, each `{skill_name, version, root}`, and `changed`, each `{skill_name, old_version, new_version, old_root, new_root}`) and `unified`, a unified diff of the two bodies that is `""` when they are equal. On a non-zero exit, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §6`) and report `{context_file}: {error}`: the change preview cannot be built, and nothing was written.
@@ -190,13 +188,13 @@ For each target, in order, feed the body §4b staged at `{content_file}` to the 
 **Create and Append:**
 
 ```bash
-python3 {rebuildManagedSectionsHelper} "{context_path}" insert < "{content_file}"
+uv run {rebuildManagedSectionsHelper} "{context_path}" insert < "{content_file}"
 ```
 
 **Regenerate:**
 
 ```bash
-python3 {rebuildManagedSectionsHelper} "{context_path}" replace < "{content_file}"
+uv run {rebuildManagedSectionsHelper} "{context_path}" replace < "{content_file}"
 ```
 
 Both write the `<!-- SKF:BEGIN updated:{date} -->` and `<!-- SKF:END -->` markers around the body themselves (the date from the clock), write the file atomically (temp file + rename) and read it back to check the markers and the bytes outside them. They refuse (exit 1) a body that holds a marker of its own, and a file whose markers became malformed after §5, and leave that file unchanged. They print their result as JSON on stdout and exit 0 only when `status` is `"ok"`.
@@ -208,7 +206,7 @@ On success per file, report "**{context_file} updated successfully.** Verified b
 Once every target is written, clear each file in `orphans_to_clear`, in order, with `{context_path}` ← its `file_path`:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} "{context_path}" clear
+uv run {rebuildManagedSectionsHelper} "{context_path}" clear
 ```
 
 `clear` removes the managed section and both markers, keeps the content outside them, writes the file atomically and reads it back to check the section is gone. On `action: "cleared"`, report "**{context_file} cleared.**" and add it to `context_files_updated` and `orphans_cleared`; on `action: "no_change"`, report "`{context_file}` holds no managed section any more, so nothing was cleared." and add it to neither. On a non-zero exit, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §9`) and report `{context_file}: {error}`. The files already written or cleared stay so, and the export manifest and the snippets are not written: re-run `[EX] Export Skill` on the batch, which writes the same sections again, records the manifest and writes the snippets.
@@ -217,7 +215,7 @@ python3 {rebuildManagedSectionsHelper} "{context_path}" clear
 
 **This section runs once, after every target is written** (§1 sends a run with passive context off straight here; a dry run runs no `set`, as the dry-run paragraph below says). It records each skill in `skill_batch` at the version in its `{resolved_skill_package}/metadata.json`.
 
-**`ides_written`** is the list of IDE identifiers from `config.yaml` `ides` (e.g. `claude-code`, `cursor`, `github-copilot`) whose context file §9 wrote: the `ides` of each `target_context_files` entry §9 wrote, joined, deduplicated and sorted. It is never a context file name (`CLAUDE.md`) or a skill root (`.claude/skills/`). A file §9 cleared adds no IDE, and with passive context off `ides_written` is empty.
+**`ides_written`** is the list of IDE identifiers from SKF's config `ides` (e.g. `claude-code`, `cursor`, `github-copilot`) whose context file §9 wrote: the `ides` of each `target_context_files` entry §9 wrote, joined, deduplicated and sorted. It is never a context file name (`CLAUDE.md`) or a skill root (`.claude/skills/`). A file §9 cleared adds no IDE, and with passive context off `ides_written` is empty.
 
 **With `--version`** (§1 bound `{requested_version}`, so the batch is one skill), and not in a dry run, first point the skill's `active` link at that version through the `{atomicWriteHelper}` step 1 §1 resolved:
 
@@ -230,7 +228,7 @@ It exits 0 and prints `points_to` once the link names the version: report "**`ac
 For each skill, run `set`, with `--ides` only when `ides_written` is not empty:
 
 ```bash
-python3 {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} [--ides {ides_written}]
+uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} [--ides {ides_written}]
 ```
 
 `{ides_written}` is comma-joined. `set` does the whole update, migrating a v1 manifest first, and writes the manifest atomically (the v2 shape is in `references/manifest-rebuild.md`). It exits 0 with `status: "ok"` only once the manifest is written, so that result confirms the write. Once every `set` has exited 0, bind `{manifest_path}` ← `{skills_output_folder}/.export-manifest.json`, which step 5 reports; it stays null on a dry run and after a failed write.

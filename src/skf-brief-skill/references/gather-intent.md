@@ -23,8 +23,6 @@ qmdPortfolioSimilarityProbeOrder:
   - '{project-root}/src/shared/scripts/skf-qmd-portfolio-similarity.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1: Gather Intent
 
 ## Rules
@@ -32,7 +30,6 @@ qmdPortfolioSimilarityProbeOrder:
 - Focus only on gathering intent — do not analyze the repo yet (Step 02)
 - Do not examine source code or list exports in this step
 - Open-ended discovery facilitation — collect target repo, user intent, scope hints, skill name
-- All user-facing output in `{communication_language}`
 
 ## Sequence
 
@@ -272,7 +269,7 @@ Compose the §7b description first, then show this summary, the description and 
 
 ### 7b. Synthesize Skill Description
 
-The schema's `description` field is 1-3 sentences and surfaces in skill registries, so compose it here, while the intent is fresh. Load `{descriptionVoiceExamplesPath}` and compose a candidate in that spirit from the target repo, the user's intent, the version if set and any scope hints, in `{document_output_language}`, the language of the text the brief persists.
+The schema's `description` field is 1-3 sentences and surfaces in skill registries, so compose it here, while the intent is fresh. Load `{descriptionVoiceExamplesPath}` and compose a candidate in that spirit from the target repo, the user's intent, the version if set and any scope hints.
 
 **Whatever lead you choose, the description must contain a literal `Use when` clause somewhere** — validators test for that exact phrase, so alternatives like "Triggers on…" or "Reach for this when…" do not satisfy it on their own. The clause need not lead: a descriptive opener followed by `Use when …` is both good voice and validator-clean.
 

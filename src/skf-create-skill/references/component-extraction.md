@@ -12,8 +12,6 @@ writeSkillBriefProbeOrder:
   - '{project-root}/src/shared/scripts/skf-write-skill-brief.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3d: Component Library Extraction
 
 ## STEP GOAL:

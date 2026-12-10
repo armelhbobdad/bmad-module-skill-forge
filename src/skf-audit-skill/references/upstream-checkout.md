@@ -5,8 +5,6 @@ sourceTreeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-source-tree.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Upstream Checkout
 
 ## STEP GOAL:

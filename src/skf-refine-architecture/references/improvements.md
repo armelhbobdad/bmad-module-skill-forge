@@ -4,8 +4,6 @@ refinementRulesData: '{refinementRulesPath}'
 findingStorageData: 'references/finding-storage.md'
 ---
 
-<!-- Config: communicate in {communication_language}. Append improvement findings to the RA state file in {document_output_language}. -->
-
 # Step 4: Improvement Detection
 
 ## STEP GOAL:

@@ -13,8 +13,6 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Halt-on-write-failure messages render in the user's language. -->
-
 # Step 2: Write Configuration
 
 ## STEP GOAL:

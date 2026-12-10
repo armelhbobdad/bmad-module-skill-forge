@@ -356,8 +356,10 @@ class TestStepFileStructure:
     def test_step_title_format(self, text: str) -> None:
         assert re.search(r"^# Step 4c: Hard Gate$", text, re.MULTILINE)
 
-    def test_communication_language_config(self, text: str) -> None:
-        assert "{communication_language}" in text
+    def test_no_communication_language_config(self, text: str) -> None:
+        """BMAD v7 binds no communication_language: the step names neither language key nor a Config line."""
+        assert "{communication_language}" not in text and "{document_output_language}" not in text
+        assert "<!-- Config:" not in text
 
     @pytest.mark.parametrize("section", ["### §1. Run the Gate", "### §2. Evaluate Gate",
                                          "### §3. Block: Critical or High Gaps",
@@ -2139,7 +2141,8 @@ class TestOutputFormats:
     def test_the_gap_report_format_is_the_scripts_alone(self, text: str, tmp_path: pathlib.Path) -> None:
         """The asset names the render and keeps no copy of its format or effort strings to drift."""
         pointer = _flow(_slice(text, "## Gap Report", "## Discovery Quality Subsection"))
-        assert "`uv run scripts/gap-ledger.py render --ledger <ledger> --heading` prints the Gap Report" in pointer
+        assert ('`uv run "{skill-root}/scripts/gap-ledger.py" render --ledger <ledger> --heading` prints the Gap '
+                "Report") in pointer
         for gone in ("## Gap Entry Format", "## Effort Estimation Guidelines", "**Total Gaps:**", "### GAP-{NNN}"):
             assert gone not in text, gone
         ledger = tmp_path / f"test-findings-{RUN_ID}.json"

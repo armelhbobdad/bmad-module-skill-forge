@@ -7,8 +7,6 @@ statusScript: 'scripts/campaign-status.py'
 validateScript: 'scripts/campaign-validate-state.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Refine
 
 ## STEP GOAL:

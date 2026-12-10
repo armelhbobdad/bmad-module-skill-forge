@@ -3,8 +3,6 @@ nextStepFile: 'summary.md'
 # SKILL.md's On Activation resolved {countTokensHelper}.
 ---
 
-<!-- Config: communicate in {communication_language}. Render the token report in {document_output_language}. -->
-
 # Step 4: Token Report
 
 ## STEP GOAL:
@@ -24,7 +22,7 @@ To calculate approximate token counts for all exported artifacts and present a c
 Run `{countTokensHelper}` against the resolved skill package, passing every target context file so the shared managed section is measured:
 
 ```bash
-python3 {countTokensHelper} {resolved_skill_package} --target-file {context_file_1} --target-file {context_file_2}
+uv run {countTokensHelper} {resolved_skill_package} --target-file {context_file_1} --target-file {context_file_2}
 ```
 
 Pass one `--target-file` per entry in `target_context_files` (resolved in step 1). The helper measures the managed section from the first target file that contains a `<!-- SKF:BEGIN -->…<!-- SKF:END -->` block.
@@ -32,12 +30,12 @@ Pass one `--target-file` per entry in `target_context_files` (resolved in step 1
 **On a dry run with passive context on**, nothing was written, so measure what this run staged: the skill's draft, and the body step 3 §4b staged for the first entry of `target_context_files` (`{context_file_1}`), which the helper wraps in markers as §9 would write it:
 
 ```bash
-python3 {countTokensHelper} {resolved_skill_package} --snippet "{export_stage_dir}/drafts/{skill-name}/context-snippet.md" --section-file "{export_stage_dir}/previews/{context_file_1}.skf-content" --target-file {context_file_1} --target-file {context_file_2}
+uv run {countTokensHelper} {resolved_skill_package} --snippet "{export_stage_dir}/drafts/{skill-name}/context-snippet.md" --section-file "{export_stage_dir}/previews/{context_file_1}.skf-content" --target-file {context_file_1} --target-file {context_file_2}
 ```
 
 Each `tokens` value is a char-over-four estimate (`len(text)//4`, the SKF-wide convention shared with `skf-validate-output.py`); each `words` value is the whitespace-split count for the report's Words column.
 
-**If `passive_context` was disabled:** run `python3 {countTokensHelper} {resolved_skill_package} --no-snippet`, with no `--target-file`, so it reports no `context-snippet.md` row and no managed section whatever is on disk, and render the context-snippet.md and Managed section rows, the always-on cost and the benchmark as "N/A (disabled)", since `{passive_context}` is false.
+**If `passive_context` was disabled:** run `uv run {countTokensHelper} {resolved_skill_package} --no-snippet`, with no `--target-file`, so it reports no `context-snippet.md` row and no managed section whatever is on disk, and render the context-snippet.md and Managed section rows, the always-on cost and the benchmark as "N/A (disabled)", since `{passive_context}` is false.
 
 ### 2. Present Token Report
 

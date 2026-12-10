@@ -278,7 +278,7 @@ The run's paths come from options, not the payload. With --project-root,
 sidecar_path_resolved and forge_data_folder_resolved), `emit` and
 `render-report` derive `project_root`, `config_path` (the forge-tier.yaml
 in the sidecar folder) and `forge_data_folder`, each written with `/`.
-The emitter reads no config.yaml value itself, so preflight stays the one
+The emitter reads no config value itself, so preflight stays the one
 place that resolves them. The derived values replace the payload's own.
 
 Context payload shape (consumed by `emit` for skf-setup):
@@ -1025,7 +1025,7 @@ def setup_paths(project_root: str | None, sidecar_path: str | None, forge_data_f
 
     --sidecar-path and --forge-data-folder take the folders setup's On
     Activation bound from skf-preflight.py (its sidecar_path_resolved and
-    forge_data_folder_resolved), so the emitter resolves no config.yaml
+    forge_data_folder_resolved), so the emitter resolves no config
     value itself and cannot drift from preflight's rules. Each path is
     written with `/`: the project root resolved, the forge-tier.yaml in the
     sidecar folder, and the forge data folder (left out when empty). A
@@ -2435,7 +2435,7 @@ def blocked_payload(phase: str | None, reason: str | None, path: str | None,
 def cmd_emit_blocked(args) -> None:
     """Emit skf-setup's blocked envelope: `emit-halt --workflow skf-setup`.
 
-    Designed for the halts (uv missing, config.yaml missing, a failed write,
+    Designed for the halts (uv missing, SKF not set up, a failed write,
     etc.) where the regular `emit` subcommand can't run because the run has
     no complete tier/tools/config_path to report. The payload comes from
     the options when --phase is given, else from stdin.

@@ -12,8 +12,6 @@ sourceTreeProbeOrder:
 renderDriftTablesScript: 'scripts/render-drift-tables.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5: Severity Classification
 
 ## STEP GOAL:

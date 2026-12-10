@@ -41,7 +41,7 @@ summary the schema defines (step 5's validation counts in the schema's
 shape), and under --batch every target's end (step 6, and every halt
 through its stage's Rules) returns to batch-mode.md, which runs the health
 check once. The one halt that emits nothing is activation's check for
-python3 and uv, which the emitter itself needs.
+uv, which the emitter itself needs.
 
 customize.toml offers only settings a step reads: each path scalar ships the
 default SKILL.md binds, the template comment names the headings the validator
@@ -111,6 +111,9 @@ RESOLVER = REPO / "src" / "shared" / "scripts" / "skf-resolve-package.py"
 GITHUB_PROBE = REPO / "src" / "shared" / "scripts" / "skf-github-probe.py"
 EMITTER = REPO / "src" / "shared" / "scripts" / "skf-emit-result-envelope.py"
 ENVELOPE_SCHEMA = REPO / "src" / "shared" / "scripts" / "schemas" / "skf-quick-skill-result-envelope.v1.json"
+_V7_SPEC = importlib.util.spec_from_file_location("v7_project", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+v7 = importlib.util.module_from_spec(_V7_SPEC)
+_V7_SPEC.loader.exec_module(v7)
 
 
 def _read(path: Path) -> str:
@@ -1425,7 +1428,7 @@ def test_the_scan_finds_every_hard_halt():
         per_file[name] = per_file.get(name, 0) + 1
     # resolve-target.md gained the step 1 §4 halt for a file listing no probe could read, and the
     # halts for a missing resolver (§1b) and language detector (§4) in place of a by-hand walk;
-    # SKILL.md gained the runtime halt for a missing python3 or uv, then the halts for a config the
+    # SKILL.md gained the runtime halt for a missing uv, then the halts for a config the
     # preflight cannot load and for a missing helper of any stage (#1117).
     # quick-extract.md and write-and-validate.md gained the halts for a missing shipped helper (#599), and
     # write-and-validate.md the one for a missing validation summarizer (#1120).
@@ -1439,16 +1442,17 @@ def test_the_scan_finds_every_hard_halt():
 
 
 def _runtime_halt(segment: str) -> bool:
-    """SKILL.md On Activation's halt for a missing python3 or uv, which the emitter cannot run for."""
+    """SKILL.md On Activation's halt for a missing uv, which the emitter cannot run for."""
     return "No envelope is printed: the emitter needs `uv` too." in segment[:600]
 
 
 def test_a_missing_runtime_halts_before_the_run_folder():
     """W4 hand-off (W3 re-check enhancement-4): without uv no helper and no emitter can run,
-    so activation checks for python3 and uv before anything else and halts with exit 3."""
+    so activation checks for uv before anything else and halts with exit 3; Python is never called directly."""
     text = _read(SKILL)
     step1 = _section(text, STEP_1, "\n2. ")
-    for needle in ("`command -v python3` and `command -v uv`", "HARD HALT with **exit code 3 (resolution-failure)**",
+    assert "python3" not in step1
+    for needle in ("confirm that `uv` is on `$PATH` (`command -v uv`)", "HARD HALT with **exit code 3 (resolution-failure)**",
                    "<https://docs.astral.sh/uv/getting-started/installation/>",
                    "No envelope is printed: the emitter needs `uv` too."):
         assert needle in step1, needle
@@ -1456,10 +1460,10 @@ def test_a_missing_runtime_halts_before_the_run_folder():
     [site] = [s for s in _halt_sites() if s[0] == "SKILL.md" and _runtime_halt(s[3])]
     assert site[1:3] == (3, "resolution-failure")
     assert EMIT_HALT not in site[3][:site[3].index("Then resolve `{emitEnvelopeHelper}`")]
-    assert ("except SKILL.md On Activation's halt for a missing `python3` or `uv`, which the emitter needs"
+    assert ("except SKILL.md On Activation's halt for a missing `uv`, which the emitter needs"
             in _read(HALT_CONTRACT))
     [exit_row] = [line for line in _read(INVOCATION_CONTRACT).splitlines() if line.startswith("| **Exit codes** |")]
-    assert "except SKILL.md On Activation step 1's check for `python3` and `uv`, which prints none" in exit_row
+    assert "except SKILL.md On Activation step 1's check for `uv`, which prints none" in exit_row
 
 
 def test_no_stage_halts_without_an_exit_code():
@@ -1562,7 +1566,7 @@ def test_the_activation_halts_name_their_codes_in_order():
     step1 = _section(_read(SKILL), STEP_1, "\n2. ")
     activation = [(code, reason, segment) for name, code, reason, segment in _halt_sites()
                   if name == "SKILL.md" and segment[:200] in step1]
-    expected = [(3, "**Quick Skill needs `{the missing tool}`"), (3, "**Quick Skill cannot load its config.**"),
+    expected = [(3, "**Quick Skill needs `uv`, which is not on your PATH.**"), (3, "**Quick Skill cannot load its config.**"),
                 (4, "**Quick Skill cannot start: the run folder could not be created.**"),
                 (3, "**Quick Skill cannot start: SKF helpers are missing.**")]
     assert [code for code, _, _ in activation] == [code for code, _ in expected]
@@ -1596,9 +1600,9 @@ def test_the_emitter_is_resolved_and_the_run_folder_made_before_the_first_halt()
 # --------------------------------------------------------------------------
 
 PREFLIGHT = SCRIPTS / "skf-preflight.py"
-CONFIG_CALL = 'uv run {preflightHelper} "{project-root}" --allow-missing-sidecar\n'
-HELPERS_CALL = ('uv run {preflightHelper} "{project-root}" --allow-missing-sidecar --helpers "{skill-root}" '
-                '> "{run_dir}/helpers.json"\n')
+CONFIG_CALL = 'uv run "{preflightHelper}" --project-root "{project-root}" --allow-missing-sidecar\n'
+HELPERS_CALL = ('uv run "{preflightHelper}" --project-root "{project-root}" --allow-missing-sidecar --helpers '
+                '"{skill-root}" > "{run_dir}/helpers.json"\n')
 HELPERS_RULE = ("- Bind each `{<stem>}` or `{<stem>Helper}` this step runs ← `helpers.<stem>` in the `helpers.json` "
                 "SKILL.md On Activation step 1 wrote: in `{run_dir}`, or under `--batch` in the batch folder that holds "
                 "it, the parent folder of `{run_dir}`. Take the first existing path in the `<stem>ProbeOrder` array "
@@ -1614,13 +1618,23 @@ def _probe_stems() -> dict[str, set[str]]:
             for md in sorted((QS / "references").glob("*.md"))}
 
 
-def _run_call(block: str, project: Path, run_dir: Path, config: Path) -> subprocess.CompletedProcess:
-    """A documented preflight call, run by bash with this repository's script and a config path."""
-    command = (block.strip().replace("uv run {preflightHelper}", f'"{sys.executable}" "{PREFLIGHT.as_posix()}"')
+def _run_call(block: str, project: Path, run_dir: Path, home: Path) -> subprocess.CompletedProcess:
+    """A documented preflight call, run by bash with this repository's script against a BMAD v7 project.
+
+    `home` stands in for HOME, so BMAD's resolver reads no skill record and git no user name of the machine's."""
+    command = (block.strip().replace('uv run "{preflightHelper}"', f'"{sys.executable}" "{PREFLIGHT.as_posix()}"')
                .replace("{project-root}", project.as_posix()).replace("{skill-root}", QS.as_posix())
                .replace("{run_dir}", run_dir.as_posix()))
-    command = command.replace(" --allow-missing-sidecar", f' --allow-missing-sidecar --config-path "{config.as_posix()}"')
-    return subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=60)
+    home.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    env.pop("GIT_CONFIG_GLOBAL", None)
+    return subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=60, env=env)
+
+
+def _v7(project: Path, **skf: str) -> Path:
+    """A BMAD v7 project whose [modules.skf] holds `skf` over setup's defaults."""
+    return v7.make_v7_project(project, core={"project_name": "demo", "output_folder": "out"},
+                              skf={**v7.SKF, **skf})
 
 
 def test_activation_runs_both_pre_passes_before_a_stage_loads():
@@ -1637,27 +1651,28 @@ def test_activation_runs_both_pre_passes_before_a_stage_loads():
     assert helpers < text.index("5. **If `--batch` is set**") < text.index("6. Load, read the full file, and then "
                                                                            "execute `references/resolve-target.md`")
     assert "Read `{project-root}/_bmad/skf/config.yaml`" not in text
-    assert ("bind `project_name`, `user_name`, `communication_language` and `document_output_language` from its "
-            "`config`, and `output_folder`, `skills_output_folder`, `forge_data_folder` and `sidecar_path` from "
-            "`config.<name>_resolved`") in step1
+    assert ("bind `project_name` and `author_name` from its `config`, and `output_folder`, `skills_output_folder`, "
+            "`forge_data_folder` and `sidecar_path` from `config.<name>_resolved`") in step1
+    assert "Display each `warnings` entry on one line." in step1
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
 def test_the_config_pre_pass_gives_every_value_step_1_and_2_bind(tmp_path):
     step1 = _section(_read(SKILL), STEP_1, "\n2. ")
-    config = tmp_path / "config.yaml"
-    config.write_text("project_name: demo\nuser_name: Ada\nskills_output_folder: skills\nforge_data_folder: fd\n"
-                      "output_folder: out\nsidecar_path: sc\n", encoding="utf-8")
-    (tmp_path / "sc").mkdir()
-    (tmp_path / "sc" / "preferences.yaml").write_text("headless_mode: true\n", encoding="utf-8")
-    done = _run_call(_nested_bash_block(step1, "--allow-missing-sidecar\n"), tmp_path, tmp_path, config)
+    project = _v7(tmp_path / "project", skills_output_folder="skills", forge_data_folder="fd", sidecar_path="sc")
+    (project / "sc").mkdir()
+    (project / "sc" / "preferences.yaml").write_text("headless_mode: true\n", encoding="utf-8")
+    done = _run_call(_nested_bash_block(step1, "--allow-missing-sidecar\n"), project, tmp_path, tmp_path / "home")
     assert done.returncode == 0, done.stdout + done.stderr
     out = json.loads(done.stdout)
-    for name in ("project_name", "user_name", "communication_language", "document_output_language"):
+    for name in ("project_name", "author_name"):
         assert f"`{name}`" in step1 and name in out["config"], name
+    assert out["config"]["project_name"] == "demo"
+    for gone in ("user_name", "communication_language", "document_output_language"):
+        assert gone not in step1 and gone not in out["config"], gone
     for name in ("output_folder", "skills_output_folder", "forge_data_folder", "sidecar_path"):
         assert Path(out["config"][f"{name}_resolved"]).is_absolute(), name
-    assert out["config"]["skills_output_folder_resolved"] == str(tmp_path.resolve() / "skills")
+    assert out["config"]["skills_output_folder_resolved"] == str(project.resolve() / "skills")
     assert out["derived"]["headless_mode"] is True
     step2 = _section(_read(SKILL), "2. **Resolve `{headless_mode}`**", "\n\n3. ")
     assert "`derived.headless_mode`" in step2 and "`--headless` or `-H`" in step2
@@ -1675,11 +1690,10 @@ def test_a_preferences_file_that_does_not_load_is_named_and_the_run_goes_on(tmp_
     # The sentence sits with the config bindings, before the config halt and the run folder.
     assert (step1.index("from `config.<name>_resolved`") < step1.index("`sidecar.preferences_error`")
             < step1.index("**Quick Skill cannot load its config.**") < step1.index("mktemp -d"))
-    config = tmp_path / "config.yaml"
-    config.write_text("project_name: demo\nsidecar_path: sc\n", encoding="utf-8")
-    (tmp_path / "sc").mkdir()
-    (tmp_path / "sc" / "preferences.yaml").write_text("headless_mode: [true\n", encoding="utf-8")
-    done = _run_call(_nested_bash_block(step1, "--allow-missing-sidecar\n"), tmp_path, tmp_path, config)
+    project = _v7(tmp_path / "project", sidecar_path="sc")
+    (project / "sc").mkdir()
+    (project / "sc" / "preferences.yaml").write_text("headless_mode: [true\n", encoding="utf-8")
+    done = _run_call(_nested_bash_block(step1, "--allow-missing-sidecar\n"), project, tmp_path, tmp_path / "home")
     assert done.returncode == 0, done.stdout + done.stderr
     out = json.loads(done.stdout)
     assert out["status"] == "ok"
@@ -1704,10 +1718,11 @@ def test_a_missing_batch_helper_stops_at_activation_with_exit_3():
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
 def test_the_helpers_pre_pass_maps_every_stage_helper(tmp_path):
     """Run as written against this repository, the pre-pass writes one key for every stem the stages
-    declare, plus the customization resolver step 3 runs, each an existing file."""
-    config = tmp_path / "config.yaml"
-    config.write_text(f"sidecar_path: {(tmp_path / 'sc').as_posix()}\n", encoding="utf-8")
-    done = _run_call(HELPERS_CALL, REPO, tmp_path, config)
+    declare, plus the customization resolver step 3 runs, each an existing file. The project links this
+    repository's src/, so the development paths resolve."""
+    project = _v7(tmp_path / "project")
+    (project / "src").symlink_to(REPO / "src", target_is_directory=True)
+    done = _run_call(HELPERS_CALL, project, tmp_path, tmp_path / "home")
     assert done.returncode == 0, done.stderr
     helpers = json.loads(_read(tmp_path / "helpers.json"))["helpers"]
     stems = set().union(*_probe_stems().values())
@@ -1735,10 +1750,9 @@ def test_a_missing_helper_halts_at_activation_with_exit_3(tmp_path):
     assert payload == {"phase": "on-activation", "halt_reason": "resolution-failure",
                        "reason": "Quick Skill cannot start: SKF helpers are missing.", "skill_package": None,
                        "details": {"cause": "helpers-missing", "missing": []}}
-    # A project with no SKF scripts: every helper is missing.
-    config = tmp_path / "config.yaml"
-    config.write_text(f"sidecar_path: {(tmp_path / 'sc').as_posix()}\n", encoding="utf-8")
-    done = _run_call(HELPERS_CALL, tmp_path, tmp_path, config)
+    # A project set up for SKF but with no SKF scripts: every helper is missing.
+    project = _v7(tmp_path / "project")
+    done = _run_call(HELPERS_CALL, project, tmp_path, tmp_path / "home")
     assert done.returncode == 1
     out = json.loads(_read(tmp_path / "helpers.json"))
     assert out["code"] == "HELPERS_MISSING" and "skf-resolve-package.py" in out["helpers_missing"]

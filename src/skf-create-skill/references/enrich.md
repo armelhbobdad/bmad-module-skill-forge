@@ -9,8 +9,6 @@ extractionInventoryProbeOrder:
   - '{project-root}/src/shared/scripts/skf-extraction-inventory.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 4: Enrich
 
 ## STEP GOAL:

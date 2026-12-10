@@ -20,8 +20,6 @@ structuralDiffProbeOrder:
 renderDriftTablesScript: 'scripts/render-drift-tables.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3: Structural Diff
 
 ## STEP GOAL:

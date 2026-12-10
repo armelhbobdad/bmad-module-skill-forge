@@ -10,14 +10,15 @@ back after it. A quiet run runs no health check, and the `headless_mode`
 preference only resolves the gates: the orphan gate resolves under it or
 quiet to a listed default, and the shared health check keeps a listed
 headless default for its review gate. The docs promise no more than that
-final message. The activation halts name a runner chain the stdlib-only
-envelope helper runs under, and every status list agrees with the schema.
+final message. The activation halts run the stdlib-only envelope helper
+through one `uv run` command, and every status list agrees with the schema.
 """
 
 from __future__ import annotations
 
 import ast
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -48,6 +49,22 @@ WORKFLOWS_DOC = REPO_ROOT / "docs" / "workflows.md"
 CAMPAIGN_RELAY = SRC / "skf-campaign" / "references" / "health-check.md"
 PIPELINE_MODE = SRC / "skf-forger" / "references" / "pipeline-mode.md"
 HEADLESS_CONVENTION = SRC / "shared" / "references" / "headless-gate-convention.md"
+# SKF 13 reads [modules.skf] of a BMAD v7 project through BMAD's resolver (test/fixtures/bmad-v7/).
+_v7_spec = importlib.util.spec_from_file_location(
+    "v7_project", REPO_ROOT / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+v7 = importlib.util.module_from_spec(_v7_spec)
+_v7_spec.loader.exec_module(v7)
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path_factory, monkeypatch):
+    """BMAD's resolver also reads the skill records under HOME, and git reads HOME's config for user.name."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    return home
 
 # Step file -> the step label its phases use (`step <label>:...`).
 STEP_LABELS = {
@@ -229,20 +246,19 @@ def test_the_preference_sets_headless_mode_alone():
     assert "set `{quiet_mode}` to true" not in reconcile
     # Only item 1 sets {quiet_mode}: no later activation item turns it on.
     activation = _on_activation(text)
-    later = activation[activation.index("2. **Check for the config.**"):]
+    later = activation[activation.index("2. **Probe `uv` runtime.**"):]
     setters = [line.strip()[:60] for line in later.splitlines()
                if re.search(r"set `\{quiet_mode\}`|`\{quiet_mode\}` (?:is|to) true when", line)]
     assert setters == [], setters
 
 
 def test_activation_checks_uv_before_a_helper_parses_the_config():
-    """config.yaml and preferences.yaml are parsed by skf-preflight.py (#592),
-    which needs uv: the config check runs no script, so it still comes first,
-    and headless_mode from preferences.yaml is folded in only once it is read
-    (it sets no quiet mode, #1183)."""
+    """SKF's config and preferences.yaml are read by skf-preflight.py (#592), which needs uv, and so does the
+    flag parser: the uv probe comes right after item 1, the check that the flags were read follows it, and
+    headless_mode from preferences.yaml is folded in only once it is read (it sets no quiet mode, #1183)."""
     items = re.findall(r"^(\d+)\. \*\*(.+?)\*\*", _on_activation(_read(SKILL_MD)), re.MULTILINE)
     order = [title for _, title in items]
-    expected = ["Parse invocation flags first", "Check for the config.", "Probe `uv` runtime.",
+    expected = ["Parse invocation flags first", "Probe `uv` runtime.", "Check the flags were read.",
                 "Load config and preferences.", "Reconcile `{headless_mode}`", "Resolve workflow customization."]
     assert [t for t in order if t in expected] == expected
     assert [int(n) for n, _ in items] == list(range(1, len(items) + 1))
@@ -262,34 +278,35 @@ def test_halts_display_only_the_blocked_envelope():
 def test_halt_contract_falls_back_to_the_reason_when_the_helper_fails():
     """A payload emit-blocked rejects must not leave a quiet run with no line at all."""
     halt_contract = _halt_contract()
-    assert ("If neither path exists, or no runner exits 0 and prints that line, "
+    assert ("If neither path exists, `uv` is missing, or the command does not exit 0 and print that line, "
             "display the reason alone as that one line.") in halt_contract
     fallback = _section(_read(REFS / "write-config.md"), "### 1.")
     assert "If the helper exits non-zero or prints no line, display the reason alone." in fallback
 
 
-def _runner_loop() -> str:
-    """The fenced runner loop right after the halt-contract paragraph (#1117), in its own file (#1184)."""
+def _halt_command() -> str:
+    """The fenced command right after the halt-contract paragraph (#1117), in its own file (#1184)."""
     text = _read(HALT_CONTRACT)
     halt_contract = _halt_contract()
     m = re.match(r"\n\n```bash\n(.*?\n)```\n", text[text.index(halt_contract) + len(halt_contract):], re.S)
-    assert m, "no runner loop right after the halt contract"
+    assert m, "no command right after the halt contract"
     return m.group(1)
 
 
-def test_halt_contract_names_a_runner_chain_for_the_activation_halts():
-    """The activation halts can fire before uv is proven present, and Windows
-    often has `python` or `py` but only a store alias for `python3`; by the
-    time a step file runs, activation has proven uv present. The chain is one
-    loop the halts run as written (#1117)."""
+def test_halt_contract_runs_one_uv_command_for_the_activation_halts():
+    """The activation halts can fire before uv is proven present. SKF 13 runs every script through
+    `uv run`, with no chain of bare interpreters: the halts run one guarded command as written (#1117),
+    and without uv the reason alone is the run's one line."""
     halt_contract = _halt_contract()
-    assert "`<runner>` is `uv run` in the step files" in halt_contract
-    assert ("so they run the loop below as written, dropping `--path` or the `--stderr-from -` heredoc as the "
+    assert ("run `uv run <helper> emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"`"
+            in halt_contract)
+    assert "<runner>" not in halt_contract and "runner" not in halt_contract
+    assert ("so they run the command below as written, dropping `--path` or the `--stderr-from -` heredoc as the "
             "halt needs") in halt_contract
-    # Every halt the loop serves comes before item 6, which binds the resolver reason (#1119).
+    # Every halt the command serves comes before item 6, which binds the resolver reason (#1119).
     assert "or adding `--customization-resolver-unavailable`" not in halt_contract
     prefix = re.search(r'^ENVELOPE_PREFIX = "(.+)"$', _read(EMIT_HELPER), re.M).group(1)
-    assert f"it stops at the first runner that exits 0 and prints a line starting `{prefix.strip()}`" in halt_contract
+    assert f"it prints the line the helper prints when that line starts `{prefix.strip()}`" in halt_contract
     assert ("`<helper>` is `{emitEnvelopeHelper}` once item 4 bound it, and for the halts of items 1 to 4 "
             "`skf-emit-result-envelope.py` at its installed path, else its dev path "
             "(`{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py`, else "
@@ -298,20 +315,17 @@ def test_halt_contract_names_a_runner_chain_for_the_activation_halts():
     assert "(Conventions)" not in halt_contract
     assert "Item numbers name SKILL.md On Activation items." in halt_contract
     assert "The halts of items 1 to 4 can fire before `uv` is proven present" in halt_contract
-    assert "try the runners" not in halt_contract and "`python3` for the halts in this list" not in halt_contract
-    loop = _runner_loop()
-    assert f'case "$line" in "{prefix}"*) printf' in loop
-    assert loop.count("<<'SKF_TEXT'") == 1 and "\nSKF_TEXT\n) && " in loop
-    assert loop.endswith("done\n")
+    assert "try the runners" not in halt_contract and "python3" not in halt_contract
+    command = _halt_command()
+    assert command.startswith('line=$(uv run "<helper>" emit-blocked ')
+    assert f'case "$line" in "{prefix}"*) printf' in command
+    assert command.count("<<'SKF_TEXT'") == 1 and "\nSKF_TEXT\n) && " in command
+    for gone in ("for r in", "python3", "py -3", "break", "done\n"):
+        assert gone not in command, gone
 
 
-ACTIVATION_RUNNERS = re.compile(r"^for r in (.+); do$", re.M)
 UV_MISSING = {"phase": "on-activation:uv-missing",
               "reason": "Setup cannot proceed: uv is not installed."}
-# Every module the envelope helper may import. Each is in the standard library
-# of Python 3.9, the oldest `python3` a runner may be (macOS Command Line
-# Tools); add one only after checking that it is.
-PY39_STDLIB_IMPORTS = frozenset({"__future__", "argparse", "json", "os", "pathlib", "sys", "time"})
 
 
 def _emit_blocked(payload: dict, *flags: str, env=None) -> subprocess.CompletedProcess:
@@ -320,25 +334,19 @@ def _emit_blocked(payload: dict, *flags: str, env=None) -> subprocess.CompletedP
                           timeout=10, env=env)
 
 
-def test_activation_halt_runners_can_run_the_envelope_helper():
-    """Every runner the halt contract names for the activation halts is a bare
-    interpreter except `uv run`, so the helper must stay stdlib-only."""
-    halt_contract = _halt_contract()
-    chain = ACTIVATION_RUNNERS.search(_runner_loop())
-    assert chain, "no runner chain for the activation halts"
-    assert shlex.split(chain.group(1)) == ["uv run", "python3", "python", "py -3"]
-    assert "stdlib-only" in halt_contract
+def test_activation_halts_run_the_envelope_helper_through_uv():
+    """The activation halts run the helper through `uv run` alone, before setup has proven anything else:
+    it declares no dependency, so `uv run` builds no environment to download, and imports only the
+    standard library."""
+    assert "for r in" not in _halt_command()
     src = _read(EMIT_HELPER)
     header = re.search(r"^# /// script$(.*?)^# ///$", src, re.M | re.S)
     assert header and re.search(r"^# dependencies = \[\]$", header.group(1), re.M)
-    # Syntax only: a system python3 older than the requires-python uv enforces
-    # may be the first runner that works (macOS Command Line Tools ship 3.9).
-    tree = ast.parse(src, feature_version=(3, 9))
+    tree = ast.parse(src)
     roots = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     roots |= {n.module.split(".")[0] for n in ast.walk(tree)
               if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module}
-    # The test interpreter's own stdlib would let a newer module (tomllib) through.
-    assert roots <= PY39_STDLIB_IMPORTS, roots - PY39_STDLIB_IMPORTS
+    assert roots <= set(sys.stdlib_module_names) | {"__future__"}, roots - set(sys.stdlib_module_names)
     sentinel = "<unknown \u2014 halt before config_path resolved>"
     # No uv, no environment variables, no site-packages.
     bare = _emit_blocked(UV_MISSING, "-I", "-S")
@@ -349,7 +357,7 @@ def test_activation_halt_runners_can_run_the_envelope_helper():
     assert envelope["status"] == "blocked"
     assert envelope["error"] == {**UV_MISSING, "path": "<n/a>"}
     assert envelope["config_path"] == sentinel
-    # A cp1252 console (Windows `python` or `py -3`) still carries the dash.
+    # A cp1252 console (Windows) still carries the dash.
     cp1252 = _emit_blocked(UV_MISSING, env={**os.environ, "PYTHONIOENCODING": "cp1252"})
     assert cp1252.returncode == 0
     assert sentinel in cp1252.stdout.decode("utf-8")
@@ -358,57 +366,55 @@ def test_activation_halt_runners_can_run_the_envelope_helper():
     assert rejected.returncode == 1 and rejected.stdout == b""
 
 
-def _filled_loop(phase: str, reason: str, path: str | None, text: str | None) -> str:
-    """The runner loop as an activation halt runs it: no `--path` for a halt
+def _filled_command(phase: str, reason: str, path: str | None, text: str | None) -> str:
+    """The halt command as an activation halt runs it: no `--path` for a halt
     without one, and no heredoc for a halt with no text from the user or a helper."""
-    loop = _runner_loop()
+    command = _halt_command()
     if path is None:
-        loop = loop.replace(' --path "<path>"', "", 1)
+        command = command.replace(' --path "<path>"', "", 1)
     if text is None:
-        loop = loop.replace(" --stderr-from - <<'SKF_TEXT'\n<text>\nSKF_TEXT\n", "\n", 1)
-        assert "SKF_TEXT" not in loop
-    return (loop.replace("<helper>", EMIT_HELPER.as_posix()).replace("<phase>", phase)
+        command = command.replace(" --stderr-from - <<'SKF_TEXT'\n<text>\nSKF_TEXT\n", "\n", 1)
+        assert "SKF_TEXT" not in command
+    return (command.replace("<helper>", EMIT_HELPER.as_posix()).replace("<phase>", phase)
             .replace("<reason>", reason).replace("<path>", path or "").replace("<text>", text or ""))
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
-def test_the_runner_loop_prints_one_envelope_with_only_python3_on_path(tmp_path):
-    """#1117: before uv is proven, the first runner that works prints the line;
-    the quoted heredoc keeps every quote, `$( )`, backtick and backslash literal.
-    A `uv` that exits 0 but prints no envelope line is skipped, not displayed."""
+def test_the_halt_command_prints_one_envelope_through_uv(tmp_path):
+    """#1117: `uv run` (a stub that runs this interpreter; no python3 on PATH) prints the line; the quoted
+    heredoc keeps every quote, `$( )`, backtick and backslash literal. A `uv` that exits 0 but prints no
+    envelope line, or none at all, leaves nothing printed, so the contract displays the reason alone."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    (bindir / "python3").symlink_to(sys.executable)
+    uv = bindir / "uv"
+    uv.write_text(f'#!/bin/sh\n[ "$1" = run ] && shift\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    uv.chmod(0o755)
     env = {"PATH": str(bindir), "HOME": str(tmp_path)}
+    bash = shutil.which("bash")
     message = "it's \"read-only\" $(touch pwned) `touch pwned2` C:\\x ( unbalanced"
-    loop = _filled_loop("on-activation:helper-missing", "Setup cannot proceed: <message>",
-                        "/project/_bmad/skf/shared/scripts", message)
+    command = _filled_command("on-activation:helper-missing", "Setup cannot proceed: <message>",
+                              "/project/_bmad/skf/shared/scripts", message)
     expected = {"phase": "on-activation:helper-missing", "reason": "Setup cannot proceed: " + message,
                 "path": "/project/_bmad/skf/shared/scripts"}
-    # Only python3 on PATH: `uv run` is not found, and python3 prints the line.
-    done = subprocess.run([shutil.which("bash"), "-c", loop], capture_output=True, timeout=30, cwd=tmp_path, env=env)
+    done = subprocess.run([bash, "-c", command], capture_output=True, timeout=30, cwd=tmp_path, env=env)
     assert _blocked_error(done) == expected
-    # A `uv` that exits 0 with a line that is no envelope: the guard skips it and python3 still prints.
-    uv = bindir / "uv"
-    uv.write_text("#!/bin/sh\n: > \"$HOME/uv-ran\"\nprintf '%s\\n' 'uv: not an envelope line'\nexit 0\n",
-                  encoding="utf-8")
-    uv.chmod(0o755)
-    done = subprocess.run([shutil.which("bash"), "-c", loop], capture_output=True, timeout=30, cwd=tmp_path, env=env)
-    assert _blocked_error(done) == expected
-    assert (tmp_path / "uv-ran").exists(), "the uv stub never ran, so the prefix guard was not exercised"
-    assert b"not an envelope line" not in done.stdout
     assert not (tmp_path / "pwned").exists() and not (tmp_path / "pwned2").exists()
     # A halt with no path and no text drops both, and still prints one line.
-    error = _blocked_error(subprocess.run([shutil.which("bash"), "-c", _filled_loop(
-        UV_MISSING["phase"], UV_MISSING["reason"], None, None)], capture_output=True, timeout=30, cwd=tmp_path,
-        env=env))
+    bare = _filled_command(UV_MISSING["phase"], UV_MISSING["reason"], None, None)
+    error = _blocked_error(subprocess.run([bash, "-c", bare], capture_output=True, timeout=30, cwd=tmp_path,
+                                          env=env))
     assert error == {**UV_MISSING, "path": "<n/a>"}
-    # No runner prints the line (only the stray uv is left): nothing is printed, so the
-    # contract displays the reason alone.
-    (bindir / "python3").unlink()
-    nothing = subprocess.run([shutil.which("bash"), "-c", _filled_loop(
-        UV_MISSING["phase"], UV_MISSING["reason"], None, None)], capture_output=True, timeout=30, cwd=tmp_path,
-        env=env)
+    # A `uv` that exits 0 with a line that is no envelope: the guard prints nothing.
+    uv.write_text("#!/bin/sh\nprintf '%s\\n' 'uv: not an envelope line'\nexit 0\n", encoding="utf-8")
+    stray = subprocess.run([bash, "-c", command], capture_output=True, timeout=30, cwd=tmp_path, env=env)
+    assert stray.stdout == b""
+    # An envelope line from a run that exits non-zero is not displayed either.
+    uv.write_text("#!/bin/sh\nprintf '%s\\n' 'SKF_SETUP_RESULT_JSON: {}'\nexit 1\n", encoding="utf-8")
+    failed = subprocess.run([bash, "-c", command], capture_output=True, timeout=30, cwd=tmp_path, env=env)
+    assert failed.stdout == b""
+    # No uv at all: nothing is printed, and the contract displays the reason alone.
+    uv.unlink()
+    nothing = subprocess.run([bash, "-c", bare], capture_output=True, timeout=30, cwd=tmp_path, env=env)
     assert nothing.stdout == b""
 
 
@@ -442,9 +448,11 @@ def test_blocked_reason_rules_stated():
     headings = re.findall(r'^### "(Setup cannot proceed: .+)"$', _read(TROUBLESHOOTING), re.MULTILINE)
     assert len(headings) >= 2
     halts = _activation_halts()
-    for heading in headings:
-        rendered = heading.replace("`", "")
-        assert f"reason `{rendered}" in halts, rendered
+    unmatched = {heading for heading in headings if f"reason `{heading.replace('`', '')}" not in halts}
+    # docs/ is another lane's: its config heading still names SKF 12's config file, which SKF 13 no
+    # longer reads (its halts say `SKF is not set up in this project`). No other heading may drift.
+    assert unmatched <= DOCS_DRIFT_HEADINGS, unmatched
+    assert "reason `Setup cannot proceed: uv is not installed" in halts
     reasons = re.findall(r"reason `([^`]+)`", halts)
     assert len(reasons) >= 3
     assert all("'" not in r and "\\" not in r for r in reasons), reasons
@@ -459,35 +467,44 @@ def test_blocked_reason_rules_stated():
     assert "sanitized per the halt contract" not in load + malformed
 
 
-def test_config_missing_reason_names_the_installer():
-    """Setup never writes config.yaml, only the installer does, so the halt
-    names it (#608). The reason keeps the troubleshooting heading as its
-    prefix and leaves the file's path to the envelope's `path` (#601: no bare
-    `_bmad/` path), and it travels in a single-quoted `--reason` from a code
-    span, so it holds no quote, backslash or backtick and the helper carries
-    it through unchanged."""
-    assert "halt with phase `on-activation:config-missing`." in _on_activation(_read(SKILL_MD))
-    m = re.search(r"`on-activation:config-missing` \(item 2\)[^\n]*?reason `([^`]+)`", _activation_halts())
-    assert m, "config-missing halt not found"
-    reason = m.group(1)
-    assert reason.startswith("Setup cannot proceed: the SKF config file was not found. ")
-    assert "_bmad/" not in reason
-    assert '### "Setup cannot proceed: the SKF config file was not found"' in _read(TROUBLESHOOTING)
-    for command in ("npx bmad-module-skill-forge install", "npx bmad-method@6 install"):
+@pytest.mark.parametrize("phase,code,start,commands", [
+    ("on-activation:config-missing", "CONFIG_MISSING", "Setup cannot proceed: SKF is not set up in this project. ",
+     ("bmad setup skf",)),
+    ("on-activation:config-legacy", "CONFIG_LEGACY",
+     "Setup cannot proceed: this project holds the SKF 12 config",
+     ("bmad setup skf", "bmad migrate skf")),
+], ids=["not-set-up", "skf-12-only"])
+def test_config_halts_name_bmad_setup(phase, code, start, commands):
+    """Setup never writes SKF's config: `bmad setup skf` does (and `bmad migrate skf` moves an SKF 12
+    install aside), so each halt names it (#608). The reason leaves the folder to the envelope's `path`
+    (#601: no bare `_bmad/` path), and it travels in a single-quoted `--reason` from a code span, so it
+    holds no quote, backslash or backtick, and the helper carries it through unchanged."""
+    assert f"`code` `{code}`: halt with phase `{phase}`." in _on_activation(_read(SKILL_MD))
+    m = re.search(rf"`{phase}` \(item 4, code `{code}`\): `path` `([^`]+)`, reason `([^`]+)`", _activation_halts())
+    assert m, f"{phase} halt not found"
+    path, reason = m.groups()
+    assert path == "{project-root}/_bmad"
+    assert reason.startswith(start)
+    assert reason.endswith(", then re-run /skf-setup.")
+    assert "_bmad/" not in reason and "npx" not in reason and "config.yaml" not in reason
+    for command in commands:
         assert command in reason, command
     assert not set(reason) & set("'\"\\`"), reason
-    done = _emit_blocked({"phase": "on-activation:config-missing", "reason": reason,
-                          "path": "/project/_bmad/skf/config.yaml"})
+    # docs/ is another lane's: this heading is SKF 12's wording (see DOCS_DRIFT_HEADINGS).
+    assert '### "Setup cannot proceed: the SKF config file was not found"' in _read(TROUBLESHOOTING)
+    done = _emit_blocked({"phase": phase, "reason": reason, "path": "/project/_bmad"})
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
     [line] = done.stdout.decode("utf-8").splitlines()
     assert json.loads(line[len("SKF_SETUP_RESULT_JSON: "):])["skf_setup"]["error"]["reason"] == reason
 
 
+# Troubleshooting headings still worded for SKF 12, which the docs lane rewrites.
+DOCS_DRIFT_HEADINGS = {"Setup cannot proceed: the SKF config file was not found"}
 # The halt contract's rule for text from the user or a helper, in place of the
 # hand-typed JSON payload: it goes on stdin, and `--reason` holds `<message>`.
 QUOTE_RULE = ("Text from the user or a helper never goes into the single-quoted `--reason`: write `<message>` "
               "there and pass the text on stdin with `--stderr-from -` and a quoted `<<'SKF_TEXT'` heredoc, "
-              "one per runner tried, for the emitter to fold to one line and escape.")
+              "for the emitter to fold to one line and escape.")
 # The resolver reason every halt passes once On Activation item 6 bound it (#595): the file
 # item 6 saved its stderr in, which the emitter reads, so no step escapes the reason (#1119).
 RESOLVER_FILE = '--customization-resolver-unavailable-from "{run_dir}/resolver.err"'
@@ -511,13 +528,13 @@ def _contract_call(text: str, run_dir: pathlib.Path | None = None) -> str:
     bash command: single-quoted phase and reason, the text in a quoted heredoc,
     and, with `run_dir`, the file option that names item 6's saved reason."""
     halt_contract = _halt_contract()
-    call = re.search(r"run `(<runner> <helper> emit-blocked [^`]+)`", halt_contract).group(1)
-    assert call == "<runner> <helper> emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"", call
+    call = re.search(r"run `(uv run <helper> emit-blocked [^`]+)`", halt_contract).group(1)
+    assert call == "uv run <helper> emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"", call
     runner = f"{shlex.quote(sys.executable)} {shlex.quote(EMIT_HELPER.as_posix())}"
-    command = (call.replace("<runner> <helper>", runner)
+    command = (call.replace("uv run <helper>", runner)
                .replace("<phase>", "on-activation:config-malformed")
                .replace("<reason>", "Setup cannot proceed: <message>")
-               .replace("<path>", "/project/_bmad/skf/config.yaml"))
+               .replace("<path>", "/project/_bmad"))
     if run_dir is not None:
         command += " " + RESOLVER_FILE.replace("{run_dir}", run_dir.as_posix())
     return f"{command} --stderr-from - <<'SKF_TEXT'\n{text}\nSKF_TEXT\n"
@@ -533,24 +550,24 @@ def _blocked_error(done: subprocess.CompletedProcess) -> dict:
 
 
 def test_a_malformed_config_halt_still_emits_its_blocked_envelope(tmp_path):
-    """skf-preflight.py's YAML parse error names the file between double
-    quotes. Passed on stdin, as the halt contract says, never typed into an
-    argument, it reaches a quiet run's blocked envelope whole."""
+    """BMAD's resolver names the file and quotes the character it expected
+    (`Expected ']'`), which skf-preflight.py passes on. Passed on stdin, as the
+    halt contract says, never typed into an argument, it reaches a quiet run's
+    blocked envelope whole."""
     assert QUOTE_RULE in _halt_contract()
-    config = tmp_path / "_bmad" / "skf" / "config.yaml"
-    config.parent.mkdir(parents=True)
-    config.write_bytes(b"project_name: demo\nbad: key: here\n")
-    proc = subprocess.run([sys.executable, str(PREFLIGHT), str(tmp_path), "--allow-missing-sidecar"],
+    v7.make_v7_project(tmp_path, raw_config="[core\n")
+    proc = subprocess.run([sys.executable, str(PREFLIGHT), "--project-root", str(tmp_path), "--allow-missing-sidecar"],
                           capture_output=True, timeout=60)
     assert proc.returncode == 1, proc.stderr.decode("utf-8", "replace")
     result = json.loads(proc.stdout)
     assert result["code"] == "CONFIG_MALFORMED"
-    assert '"' in result["error"], result["error"]
+    assert "'" in result["error"] and "config.toml" in result["error"], result["error"]
     message = result["error"].removeprefix("Cannot initialize. ")
+    path = (tmp_path / "_bmad").as_posix()
     error = _blocked_error(_stdin_blocked("on-activation:config-malformed", "Setup cannot proceed: <message>",
-                                          message, config.as_posix()))
+                                          message, path))
     assert error == {"phase": "on-activation:config-malformed", "reason": "Setup cannot proceed: " + message,
-                     "path": config.as_posix()}
+                     "path": path}
     # preflight's whole JSON would put the JSON line in the reason: it carries `error`, not `message`.
     whole = _blocked_error(_stdin_blocked("on-activation:config-malformed", "Setup cannot proceed: <message>",
                                           proc.stdout.decode("utf-8")))
@@ -638,8 +655,8 @@ def test_item_6_runs_the_resolver_through_uv_and_binds_its_reason():
     prints one warning (never under --quiet: setup's envelope carries it) and
     keeps the reason for report.md and every later halt."""
     item = _section(_on_activation(_read(SKILL_MD)), "6. **Resolve workflow customization.**")
-    assert ("uv run {resolveCustomizationHelper} --skill {skill-root} "
-            "--project-root {project-root} --key workflow --facts 2> \"{run_dir}/resolver.err\"") in item
+    assert ("uv run {resolveCustomizationHelper} --skill \"{skill-root}\" "
+            "--project-root \"{project-root}\" --key workflow --facts 2> \"{run_dir}/resolver.err\"") in item
     assert "{project-root}/_bmad/scripts/resolve_customization.py" not in item
     flat = " ".join(item.split())
     assert ("It merges the bundled `{skill-root}/customize.toml` with `{project-root}/_bmad/custom/skf-setup.toml` "
@@ -1197,10 +1214,10 @@ DETECT_HELPER = SRC / "shared" / "scripts" / "skf-detect-tools.py"
 
 
 def _parse_flags_item() -> str:
-    """On Activation item 1, its runner loop and binding paragraph included (to item 2)."""
+    """On Activation item 1, its parser command and binding paragraph included (to item 2)."""
     activation = _on_activation(_read(SKILL_MD))
     start = activation.index("1. **Parse invocation flags first**")
-    return activation[start:activation.index("\n2. **Check for the config.**", start)]
+    return activation[start:activation.index("\n2. **Probe `uv` runtime.**", start)]
 
 
 ARGS_HELPER = SRC / "shared" / "scripts" / "skf-setup-args.py"
@@ -1278,8 +1295,8 @@ def test_orphan_action_other_than_keep_or_remove_halts_at_activation():
 def test_quiet_is_an_alias_of_headless_and_a_pipeline_implies_it():
     parse = _parse_flags_item()
     assert "set both modes true when `{pipeline_mode}` is true" in parse
-    assert ("When no runner prints an object, `{quiet_mode}` is true when the arguments hold `--headless`, `-H` "
-            "or `--quiet`, or `{pipeline_mode}` is true.") in parse
+    assert ("When it prints no object (as when `uv` is missing), `{quiet_mode}` is true when the arguments hold "
+            "`--headless`, `-H` or `--quiet`, or `{pipeline_mode}` is true.") in parse
     for arguments in ("--headless", "-H", "--quiet"):
         assert _parsed_flags(arguments)["quiet"] is True, arguments
     assert _parsed_flags("--quiet")["headless"] is False
@@ -1518,7 +1535,7 @@ def test_report_passes_options_and_no_payload_to_the_banner_and_the_envelope():
     doc = ast.get_docstring(ast.parse(_read(EMIT_HELPER)))
     for option in ("--orphan-action", "--headless", "--quiet", "--customization-resolver-unavailable-from"):
         assert option in doc, option
-    # The folders On Activation bound from preflight: the emitter reads no config.yaml.
+    # The folders On Activation bound from preflight: the emitter reads no config.
     paths = '--project-root "{project-root}" --sidecar-path "{sidecar_path}" --forge-data-folder "{forge_data_folder}"'
     banner = _joined(_section(report, "### 2."))
     assert (f'render-report --run-dir "{{run_dir}}" {paths} --tier-rules "{{skill-root}}/references/tier-rules.md" '
@@ -1597,16 +1614,14 @@ def test_both_report_calls_run_as_documented_with_no_payload(tmp_path, orphan_ac
     decision from the flags and the staged classification, and the resolver reason from
     item 6's file, shell characters and all. The emit writes its line to the run folder,
     and prints nothing (#1183)."""
-    project = tmp_path / "project"
-    (project / "_bmad" / "skf").mkdir(parents=True)
-    (project / "_bmad" / "skf" / "config.yaml").write_bytes(
-        b"# SKF Configuration\nforge_data_folder: '{project-root}/forge-data'\n"
-        b"sidecar_path: _bmad/_memory/forger-sidecar\nides:\n  - claude-code\n")
+    project = v7.make_v7_project(tmp_path / "project", skf={
+        **v7.SKF, "forge_data_folder": "{project-root}/forge-data", "sidecar_path": "_bmad/_memory/forger-sidecar",
+        "ides": ["claude-code"]})
     run_dir = project / "_bmad-output" / ".skf-run" / "skf-setup-abcd1234"
     run_dir.mkdir(parents=True)
     # What SKILL.md On Activation binds from skf-preflight.py's config.
-    preflight = subprocess.run([sys.executable, str(PREFLIGHT), str(project), "--allow-missing-sidecar"],
-                               capture_output=True, timeout=60)
+    preflight = subprocess.run([sys.executable, str(PREFLIGHT), "--project-root", str(project),
+                                "--allow-missing-sidecar"], capture_output=True, timeout=60)
     assert preflight.returncode == 0, preflight.stderr.decode("utf-8", "replace")
     bound = json.loads(preflight.stdout)["config"]
     detect = {"tools": {"ast_grep": {"available": True, "version": "ast-grep 0.45.3"}},
@@ -1749,8 +1764,11 @@ def test_docs_state_when_no_envelope_arrives():
     contract = _section(_read(INVOCATION_CONTRACT), "## Invocation Contract")
     failure = next(line for line in contract.splitlines() if line.startswith("| **Failure modes**"))
     assert "bare halt reason with no envelope" in failure
-    # A machine where no runner in the halt contract can run the helper.
-    assert "none of `uv`, `python3`, `python` and `py -3` can run it" in failure
+    # A machine without uv, which every script runs through: no envelope from an activation halt.
+    assert "or an On Activation halt on a machine without `uv`" in failure
+    assert "python3" not in failure and "py -3" not in failure
+    # docs/ is another lane's: the rest of this test pins docs/ wording that still describes SKF 12's
+    # bare-interpreter fallback and its npx installer, which src no longer has.
     assert "Two cases have no envelope" in exception
     assert "neither `uv` nor a Python interpreter (`python3`, `python` or `py -3`)" in exception
     uv_entry = _section(_read(TROUBLESHOOTING), '### "Setup cannot proceed: `uv` is not installed"')
@@ -1858,7 +1876,7 @@ def test_every_activation_halt_has_its_path_and_reason_in_the_halt_contract():
                        _on_activation(_read(SKILL_MD)))
     listed = re.findall(r"^- `(on-activation:[a-z-]+)`(?: for (the parser|preflight|the helpers))? \(item \d+b?[,)]",
                         _activation_halts(), re.M)
-    assert len(listed) == len(set(listed)) == 7, listed
+    assert len(listed) == len(set(listed)) == 8, listed
     assert sorted(set(named) - {("on-activation:orphan-action-invalid", "")}) == sorted(listed)
     for line in _activation_halts().splitlines():
         if line.startswith("- `on-activation:"):
@@ -1984,8 +2002,9 @@ def test_step_1b_stages_the_helper_result_and_binds_nothing():
     """#592: the merge helper builds the index, stamps it and writes its result
     for steps 2 and 4, so no step reads ccc status or types a timestamp."""
     text = _read(REFS / "ccc-index.md")
-    for flag in ("--config", "--build-index", '--result-to "{run_dir}/ccc-exclusions.json"'):
+    for flag in ("--from-config", "--build-index", '--result-to "{run_dir}/ccc-exclusions.json"'):
         assert flag in text, flag
+    assert "config.yaml" not in text
     assert "←" not in text and "{current ISO timestamp}" not in text
     assert "ccc index\n" not in text and "cd \"{project-root}\" && ccc" not in text
     write = _section(_read(REFS / "write-config.md"), "### 1.")
@@ -1994,9 +2013,9 @@ def test_step_1b_stages_the_helper_result_and_binds_nothing():
     assert "echo '" not in write
 
 
-def _project(tmp_path: pathlib.Path, config: str, preferences: str | None = None) -> pathlib.Path:
-    (tmp_path / "_bmad" / "skf").mkdir(parents=True)
-    (tmp_path / "_bmad" / "skf" / "config.yaml").write_text(config, encoding="utf-8")
+def _project(tmp_path: pathlib.Path, preferences: str | None = None, **options) -> pathlib.Path:
+    """A BMAD v7 project (`options` go to make_v7_project), with `preferences` in its custom-sidecar folder."""
+    v7.make_v7_project(tmp_path, **options)
     if preferences is not None:
         sidecar = tmp_path / "custom-sidecar"
         sidecar.mkdir()
@@ -2005,7 +2024,7 @@ def _project(tmp_path: pathlib.Path, config: str, preferences: str | None = None
 
 
 def _preflight(project: pathlib.Path) -> tuple[int, dict]:
-    done = subprocess.run([sys.executable, str(PREFLIGHT), str(project), "--allow-missing-sidecar"],
+    done = subprocess.run([sys.executable, str(PREFLIGHT), "--project-root", str(project), "--allow-missing-sidecar"],
                           capture_output=True, text=True, timeout=30)
     return done.returncode, json.loads(done.stdout)
 
@@ -2013,12 +2032,14 @@ def _preflight(project: pathlib.Path) -> tuple[int, dict]:
 def test_preflight_gives_every_value_activation_binds(tmp_path):
     """Item 4 binds these fields of skf-preflight.py's output, a custom
     sidecar_path included, and the tier override exactly as stored."""
-    project = _project(tmp_path, "skills_output_folder: skills\nforge_data_folder: forge-data\n"
-                                 "sidecar_path: custom-sidecar\nproject_name: demo\n",
-                       "tier_override: ~\nheadless_mode: true\n")
+    project = _project(tmp_path, "tier_override: ~\nheadless_mode: true\n", core={**v7.CORE, "project_name": "demo"},
+                       skf={**v7.SKF, "skills_output_folder": "skills", "forge_data_folder": "forge-data",
+                            "sidecar_path": "custom-sidecar"})
     code, out = _preflight(project)
     assert code == 0 and out["status"] == "ok", out
     load = next(line for line in _on_activation(_read(SKILL_MD)).splitlines() if "`status` `ok`" in line)
+    assert "bind `{project_name}` and `{author_name}` from `config`" in load
+    assert out["config"]["project_name"] == "demo" and "author_name" in out["config"]
     for name in ("output_folder", "skills_output_folder", "forge_data_folder", "sidecar_path"):
         assert f"`{{{name}}}`" in load, name
         assert f"{name}_resolved" in out["config"], name
@@ -2034,17 +2055,19 @@ def _item_4() -> str:
 
 
 def test_item_4_resolves_every_helper_the_step_files_run(tmp_path):
-    """#1117: item 4's one preflight call, run as written against this repository,
-    binds every `{...Helper}` the step files and item 6 run, none of them null."""
+    """#1117: item 4's one preflight call, run as written against a v7 project whose dev path holds this
+    repository's scripts, binds every `{...Helper}` the step files and item 6 run, none of them null."""
     item = _item_4()
     [call] = re.findall(r'Run `(uv run "<preflight>" [^`]+)`', item)
-    assert call == 'uv run "<preflight>" "{project-root}" --allow-missing-sidecar --helpers "{skill-root}"'
-    argv = shlex.split(call.replace('uv run "<preflight>"', "").replace("{project-root}", REPO_ROOT.as_posix())
+    assert call == 'uv run "<preflight>" --project-root "{project-root}" --allow-missing-sidecar --helpers "{skill-root}"'
+    project = v7.make_v7_project(tmp_path / "project")
+    try:
+        (project / "src").symlink_to(SRC, target_is_directory=True)
+    except OSError:
+        pytest.skip("this platform cannot create the symlink to src/")
+    argv = shlex.split(call.replace('uv run "<preflight>"', "").replace("{project-root}", project.as_posix())
                        .replace("{skill-root}", SETUP_DIR.as_posix()))
-    config = tmp_path / "config.yaml"
-    config.write_text(f"sidecar_path: {(tmp_path / 'sidecar').as_posix()}\n", encoding="utf-8")
-    done = subprocess.run([sys.executable, str(PREFLIGHT), *argv, "--config-path", str(config)],
-                          capture_output=True, text=True, timeout=30)
+    done = subprocess.run([sys.executable, str(PREFLIGHT), *argv], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stdout + done.stderr
     helpers = json.loads(done.stdout)["helpers"]
     ok = next(line for line in item.splitlines() if "`status` `ok`" in line)
@@ -2073,9 +2096,9 @@ def test_a_missing_helper_halts_at_item_4_naming_it(tmp_path):
                    "reason `Setup cannot proceed: <message>`: its `error` without the leading `Cannot initialize. `"):
         assert needle in halt, needle
     assert item.index(bullet) < item.index("`code` `CONFIG_MISSING`")
-    project = _project(tmp_path, f"sidecar_path: {(tmp_path / 'sidecar').as_posix()}\n")
-    proc = subprocess.run([sys.executable, str(PREFLIGHT), str(project), "--allow-missing-sidecar", "--helpers",
-                           str(SETUP_DIR)], capture_output=True, text=True, timeout=30)
+    project = _project(tmp_path)
+    proc = subprocess.run([sys.executable, str(PREFLIGHT), "--project-root", str(project), "--allow-missing-sidecar",
+                           "--helpers", str(SETUP_DIR)], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 1
     out = json.loads(proc.stdout)
     assert out["code"] == "HELPERS_MISSING" and out["code"].startswith("HELPERS_")
@@ -2089,15 +2112,17 @@ def test_a_missing_helper_halts_at_item_4_naming_it(tmp_path):
                      "path": path}
 
 
-@pytest.mark.parametrize("config,code", [
-    ("skills_output_folder: [unclosed\n", "CONFIG_MALFORMED"),
-    ("skills_output_folder: skills\n", "SIDECAR_UNDEFINED"),
-    ("sidecar_path: '{project-root}/{sidecar_path}'\n", "SIDECAR_UNDEFINED"),
-], ids=["malformed", "no-sidecar-path", "placeholder"])
-def test_preflight_errors_carry_the_prefix_the_halt_drops(tmp_path, config, code):
+@pytest.mark.parametrize("options,code", [
+    ({"raw_config": "[core\n"}, "CONFIG_MALFORMED"),
+    ({"skf": {k: v for k, v in v7.SKF.items() if k != "sidecar_path"}}, "SIDECAR_UNDEFINED"),
+    ({"skf": {**v7.SKF, "sidecar_path": "{project-root}/{sidecar_path}"}}, "SIDECAR_UNDEFINED"),
+    ({"config_toml": False}, "CONFIG_MISSING"),
+    ({"resolver": False, "config_toml": False, "legacy": True}, "CONFIG_LEGACY"),
+], ids=["malformed", "no-sidecar-path", "placeholder", "not-set-up", "skf-12-only"])
+def test_preflight_errors_carry_the_prefix_the_halt_drops(tmp_path, options, code):
     """The config-malformed reason is the helper's error without its leading
-    `Cannot initialize. `, which every hard halt but CONFIG_MISSING starts with."""
-    rc, out = _preflight(_project(tmp_path, config))
+    `Cannot initialize. `, which every hard halt starts with."""
+    rc, out = _preflight(_project(tmp_path, **options))
     assert rc == 1 and out["status"] == "hard-halt" and out["code"] == code
     assert out["error"].startswith("Cannot initialize. ")
 
@@ -2107,7 +2132,7 @@ def test_customize_toml_hook_comments_match_the_activation_order():
     setup's on_complete is an instruction, not a shell command."""
     text = _read(CUSTOMIZE)
     prepend = text[:text.index("activation_steps_prepend = []")]
-    assert "after flag parsing, the config check, the uv\n# probe and the config load" in prepend
-    assert "cannot install uv or create\n# config.yaml" in prepend
+    assert "after flag parsing, the uv probe and the\n# config load" in prepend
+    assert "cannot install uv or set SKF up" in prepend and "config.yaml" not in prepend
     on_complete = text[text.index("persistent_facts = []"):text.index('on_complete = ""')]
     assert "An instruction the agent carries out (not a shell command" in on_complete

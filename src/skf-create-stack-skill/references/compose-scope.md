@@ -13,8 +13,6 @@ runFile: '{run_dir}/run.json'
 scopeFile: '{run_dir}/scope.json'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3: Set the Compose Scope
 
 ## STEP GOAL:

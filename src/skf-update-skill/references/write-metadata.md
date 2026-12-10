@@ -34,8 +34,6 @@ compareDocHashesProbeOrder:
   - '{project-root}/src/shared/scripts/skf-detect-docs.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5 §3b: Write Updated metadata.json
 
 write.md §3b loads this file, then goes on to write.md §4. Every HALT below runs write.md's **Halt procedure**, and every warning follows write.md's **Warnings go to the run log** rule.

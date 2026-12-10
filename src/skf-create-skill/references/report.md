@@ -14,8 +14,6 @@ extractionInventoryProbeOrder:
   - '{project-root}/src/shared/scripts/skf-extraction-inventory.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 8: Report
 
 ## STEP GOAL:
@@ -135,7 +133,7 @@ The evidence report in `outputs` carries the `## Auto-Decisions` audit table: a 
 **Post-completion hook.** When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, or to the one in `{skill-root}/customize.toml` when the resolver cannot run:
 
 ```bash
-uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} --key workflow.on_complete
+uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" --key workflow.on_complete
 ```
 
 When `{onCompleteCommand}` is non-empty and the emitter wrote this brief's result contract (its `emit` exited 0, the line's `result_path` is not null and its `warnings` hold no `result_file_write_failed` entry naming `create-skill-result-latest.json`), run it as a shell command from `{project-root}`, for this brief:

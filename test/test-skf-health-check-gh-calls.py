@@ -409,42 +409,48 @@ def test_an_empty_repository_turns_the_check_off_before_anything_else():
     text = _read(SHARED_HEALTH_CHECK)
     arrival = _section(text, "### 0. Announce Arrival")
     # Before the announcement, and so before the reflection.
-    assert arrival.index("**Off switch.**") < arrival.index("**Display in `{communication_language}`:**")
+    assert arrival.index("**Off switch.**") < arrival.index("**Display:**")
     flow = _flow(arrival[arrival.index("**Off switch.**"):])
-    # The model reads the one key itself: a switched-off run makes no helper call (round 1, determinism-1).
-    assert ("**Off switch.** Before anything else, read `health_check_repo` in `{project-root}/_bmad/skf/config.yaml` "
-            "yourself: a workflow binds only its own config keys. When the key is there and empty (`''`, `\"\"`, "
-            "nothing or only a comment after its colon, or a YAML null such as `~` or `null`), the health check is "
-            "off") in flow
+    # A workflow binds only its own config keys, so the helper reads the two health-check keys under [modules.skf]
+    # through SKF's preflight: the model never reads the config by eye (round 1, determinism-1).
+    assert ("**Off switch.** Before anything else, resolve `{seenCacheHelper}` from `{seenCacheProbeOrder}`; first "
+            "existing path wins.") in flow
+    assert ("With a helper, run once (a workflow binds only its own config keys, so this call reads "
+            "`health_check_repo` and `health_check_autosubmit` under `[modules.skf]` through SKF's preflight): "
+            '``` uv run "{seenCacheHelper}" settings --project-root "{project-root}" ```') in flow
+    assert ("When its `repo_state` is `off` (`health_check_repo` is the empty string), the health check is off") in flow
     # One off line and the completion line, then the envelope line last, and nothing reflected on.
-    assert ('"**Health Check: off.** `health_check_repo` is empty in `_bmad/skf/config.yaml`, so nothing was reviewed '
-            'or sent. Workflow complete."') in flow
+    assert ('"**Health Check: off.** `health_check_repo` is empty under `[modules.skf]`, so nothing was reviewed or '
+            'sent. Workflow complete."') in flow
     assert ("then, when `{result_envelope_line}` is bound, that line verbatim, as the last line, and STOP: announce "
             "nothing and reflect on nothing.") in flow
-    # Absent (every BMAD Method install) or no file: the default, until the helper reads the file.
-    assert (f"Otherwise `{{healthCheckRepo}}` is that value, or `{DEFAULT_REPO}` when the key or the file is absent, "
-            "until §3's `settings` call checks it.") in flow
+    # No helper, or a call that printed nothing usable: the default, and §3 treats the helper as missing.
+    assert ("Otherwise §3 reads the rest of what it printed. Without a helper, or when the call fails or prints no "
+            f"JSON, `{{healthCheckRepo}}` is `{DEFAULT_REPO}` and §3 treats the helper as missing.") in flow
     assert "wherever this step stops (the off switch below, the clean-run stop in §2," in _flow(arrival)
     assert f'default: "{DEFAULT_REPO}"' in _read(REPO / "src" / "module.yaml")
-    # The helper's settings call decides the rest, and an off state it finds stops the check as §0's does.
+    # §3 reads what the one settings call printed: it makes no second one, and an off state stopped the check in §0.
     settings = _flow(_slice(text, "**Read the settings.**", "**A refused call.**"))
-    assert 'uv run {seenCacheHelper} settings --config "{project-root}/_bmad/skf/config.yaml"' in settings
-    assert ("and `{healthCheckAutosubmit}` its `autosubmit`, which is off without a helper. On `off`, display §0's two "
-            "off lines, then the bound `{result_envelope_line}`, and STOP, drafting nothing.") in settings
+    assert "**Read the settings.** §0's `settings` call printed" in settings
+    assert ("and `{healthCheckAutosubmit}` its `autosubmit`, which is off without a helper. On `invalid`,") in settings
+    assert "On `off`" not in settings
     assert helper().DEFAULT_REPO == DEFAULT_REPO
 
 
-def test_a_clean_or_switched_off_run_makes_no_helper_call():
-    """Zero overhead: the settings call runs once §3 resolves the helper, never before a finding exists."""
+def test_a_clean_or_switched_off_run_makes_only_the_settings_call():
+    """Zero overhead: a clean or switched-off run makes the one settings call of §0, which reads the off switch, and
+    every other helper call waits until a finding exists (§3)."""
     text = _read(SHARED_HEALTH_CHECK)
     before = text[:text.index("### 3. Draft Each Finding")]
-    assert "{seenCacheHelper}" not in before
+    assert re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)', before, re.MULTILINE) == ["settings"]
+    assert before.index("uv run \"{seenCacheHelper}\" settings") < before.index("### 1. Reflect on the Run")
     # A run with findings skips the clean-run close that sits between them.
     reflect = _flow(_section(text, "### 1. Reflect on the Run"))
     assert "If there is none, close the clean run (§2); otherwise go on to §3." in reflect
     draft = text[text.index("### 3. Draft Each Finding"):]
-    assert draft.index("**Resolve the helper.**") < draft.index("uv run {seenCacheHelper} settings") < draft.index(
-        "uv run {seenCacheHelper} fingerprint")
+    assert "settings" not in re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)', draft, re.MULTILINE)
+    assert draft.index("**The helper.** `{seenCacheHelper}` is the helper §0 resolved.") < draft.index(
+        "**Read the settings.**") < draft.index("uv run {seenCacheHelper} fingerprint")
 
 
 def test_a_later_check_in_one_session_reviews_only_what_came_after_the_last():
@@ -471,9 +477,12 @@ def test_the_issue_text_is_english_and_the_displays_are_the_users_language():
     """Round 2: a non-English session filed issues the maintainers read in that language."""
     rules = _flow(_slice(_read(SHARED_HEALTH_CHECK), WRITING_RULES, "**Issue body format:**"))
     # What the user approves is what is posted: a draft, a title or a comment is never shown translated.
+    # BMAD v7 binds no communication_language: the conversation's language is the one a rules file may set.
     assert ("- **Write it in English.** The short description, the issue body and a **C** comment are in English "
-            "whatever `{communication_language}`; the gate and every other display stay in `{communication_language}`, "
-            "and a title, a draft or a comment is shown exactly as written.") in rules
+            "whatever language the conversation is in (BMAD's `_bmad/custom/rules.toml` can set one); the gate and "
+            "every other display stay in the conversation's language, and a title, a draft or a comment is shown "
+            "exactly as written.") in rules
+    assert "{communication_language}" not in _read(SHARED_HEALTH_CHECK)
     docs = _flow(_slice(_read(WORKFLOWS_DOC), "### What gets sent", "### The review gate"))
     assert "It is written in English, whatever language Ferris speaks with you." in docs
 
@@ -498,12 +507,12 @@ def test_the_step_stays_within_its_token_budget():
 
 def test_a_value_that_is_no_repository_queues_every_finding_and_runs_no_gh_call():
     """A URL or a value with shell characters is never handed to `gh` or to the helper's `--repo`: the helper's
-    `settings` checks it against REPO_RE, which test-skf-health-check-seen.py pins with every YAML form."""
+    `settings` checks it against REPO_RE, which test-skf-health-check-seen.py pins with every typed value."""
     text = _read(SHARED_HEALTH_CHECK)
     settings = _flow(_slice(text, "**Read the settings.**", "**A refused call.**"))
     # The line names the value as `settings` printed it, so the user sees what to fix.
     assert ("On `invalid`, `{healthCheckRepo}` is no repository: display \"**Health Check:** `health_check_repo` is "
-            "`{repo}` in `_bmad/skf/config.yaml`, which is not OWNER/REPO or HOST/OWNER/REPO, so no finding will be "
+            "`{repo}` under `[modules.skf]`, which is not OWNER/REPO or HOST/OWNER/REPO, so no finding will be "
             "submitted.\", run no `gh` call, and send every finding to the local queue (§5c) with the no-repository "
             "reason.") in settings
     # The step no longer sorts the value by eye.
@@ -518,7 +527,7 @@ def test_a_value_that_is_no_repository_queues_every_finding_and_runs_no_gh_call(
     queue = _flow(text[text.index("### 5c."):])
     assert "and nor does any finding when `{healthCheckRepo}` is no repository (§3)" in queue
     reasons = _flow(_slice(text, "`{reason}` is the sentence", "When `{result_envelope_line}` is bound"))
-    assert ('"health_check_repo in _bmad/skf/config.yaml is not a repository; fix it, then submit these." (the '
+    assert ('"health_check_repo under [modules.skf] is not a repository; fix it, then submit these." (the '
             'no-repository reason)') in reasons
 
 
@@ -556,7 +565,7 @@ def test_a_headless_run_queues_or_submits_its_bug_findings_only():
     gate = _section(text, "### 4. User Review Gate")
     (annotation,) = [block for block in gate.split("\n\n") if block.startswith("**GATE [default: Q]**")]
     flow = _flow(annotation)
-    # The helper's `settings` reads autosubmit: on only for a plain `true` (test-skf-health-check-seen.py).
+    # The helper's `settings` reads autosubmit: on only for the TOML boolean true (test-skf-health-check-seen.py).
     assert ("**GATE [default: Q]**: if `{headless_mode}` is true, skip the question below and choose by "
             "`{healthCheckAutosubmit}` (§3)") in flow
     assert ('while it is off, choose **[Q]**, with the reason "Headless runs queue every finding while '
@@ -573,7 +582,8 @@ def test_a_headless_run_queues_or_submits_its_bug_findings_only():
     assert "healthCheckAutosubmit: '{health_check_autosubmit}'" in frontmatter
     assert "liveSubmitSeverities: ['bug']" in frontmatter
     module = helper()
-    assert module.config_values("health_check_autosubmit: true\n")["health_check_autosubmit"] == (module.PLAIN, "true")
+    assert module.settings_from(None, True)["autosubmit"] is True
+    assert module.settings_from(None, "true")["autosubmit"] is False
 
 
 def test_a_refused_gh_call_stops_every_later_one_and_queues_what_is_left():
@@ -668,7 +678,7 @@ def test_a_refused_helper_call_or_write_is_no_missing_helper():
 
 def test_a_finding_about_the_health_check_itself_is_only_ever_queued():
     text = _read(SHARED_HEALTH_CHECK)
-    defect = _flow(_slice(text, "**A defect in this step.**", "**Resolve the helper.**"))
+    defect = _flow(_slice(text, "**A defect in this step.**", "**The helper.**"))
     assert ("its workflow is `health-check` and its step file `shared/health-check.md`. It is never posted (§4)."
             in defect)
     assert "Take at most one per check" in defect and "Display any further one only as a one-line note" in defect
@@ -758,8 +768,9 @@ def test_the_queue_links_the_issue_form_on_the_repositorys_host_and_a_block_of_d
     a finding's first two commands."""
     text = _read(SHARED_HEALTH_CHECK)
     settings = _flow(_slice(text, "**Read the settings.**", "**A refused call.**"))
-    assert ('It prints `{"repo_state", "repo", "host", "owner_repo", "host_flag", "is_default", "autosubmit"}`. From '
-            "here on `{healthCheckRepo}` is its `repo`, `{healthCheckHost}` its `host`, `{healthCheckOwnerRepo}` its "
+    assert ('§0\'s `settings` call printed `{"repo_state", "repo", "host", "owner_repo", "host_flag", "is_default", '
+            '"autosubmit"}`. From here on `{healthCheckRepo}` is its `repo`, `{healthCheckHost}` its `host`, '
+            "`{healthCheckOwnerRepo}` its "
             "`owner_repo`, `{healthCheckHostFlag}` its `host_flag` (empty for OWNER/REPO) and `{healthCheckAutosubmit}` "
             "its `autosubmit`, which is off without a helper.") in settings
     # Named apart from another step's `{host}` or `{owner}`, and only ever as the helper printed them.

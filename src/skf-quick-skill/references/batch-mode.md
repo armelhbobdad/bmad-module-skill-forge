@@ -6,8 +6,6 @@ quickBatchProbeOrder:
   - '{project-root}/src/shared/scripts/skf-quick-batch.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Batch Mode
 
 When `--batch <file>` is supplied, quick-skill processes a list of targets from a text file in sequence rather than a single target from arguments. Designed for unattended bulk runs: CI pipelines, mass-rebuilds, and batch meta-workflows. The batch's place in the file and every target's outcome live in the batch run folder, kept by `skf-quick-batch.py`, never only in context, so a context compaction mid-batch loses neither, and the helper computes the counts, the status and the exit code.

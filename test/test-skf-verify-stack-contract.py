@@ -628,7 +628,7 @@ def test_stages_1_to_5_write_only_the_timestamped_report(name):
 
 def test_report_publishes_the_latest_copy_after_the_check():
     report = _read(REFERENCES / "report.md")
-    copy = 'python3 {atomicWriteHelper} write --target "{outputFileLatest}" < "{outputFile}"'
+    copy = 'uv run {atomicWriteHelper} write --target "{outputFileLatest}" < "{outputFile}"'
     assert report.count(copy) == 1
     check = report.index('uv run {validateFeasibilityReportHelper} "{outputFile}" -o "{run_dir}/report-check.json"')
     violation = report.index('(exit code 5, `halt_reason: "schema-violation"`) at phase `report:check`')
@@ -1462,7 +1462,7 @@ def test_init_checks_the_template_and_the_report_it_creates():
         'test -f "{reportTemplatePath}" && test -r "{reportTemplatePath}"',
         missing,
         "**Load** `{reportTemplatePath}`",
-        "python3 {atomicWriteHelper} write --target {outputFile}",
+        "uv run {atomicWriteHelper} write --target {outputFile}",
         'uv run {validateFeasibilityReportHelper} "{outputFile}" -o "{run_dir}/template-check.json"',
         broken,
         "**Check the Evidence Sources table**",

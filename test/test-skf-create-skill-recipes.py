@@ -69,7 +69,7 @@ FENCE_RE = re.compile(r"^```yaml\n(.*?)^```", re.M | re.S)
 # The inline example is a JSON string: `\n` a line break, `\"` a quote, `\\` a backslash.
 INLINE_RULE_RE = re.compile(r'^\s*yaml="(id: (?:[^"\\]|\\.)*)",?$', re.M)
 CLI_TEMPLATE_RE = re.compile(
-    r'^ast-grep scan -r \{recipe_file\} --json=stream \{path\} \| python3 -c "\n(.*?)^" \| head -\{HEAD_CAP\}$',
+    r'^ast-grep scan -r \{recipe_file\} --json=stream \{path\} \| uv run python -c "\n(.*?)^" \| head -\{HEAD_CAP\}$',
     re.M | re.S,
 )
 

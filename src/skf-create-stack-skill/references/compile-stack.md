@@ -13,8 +13,6 @@ draftFolder: '{run_dir}/draft'
 composeModeRulesPath: 'references/compose-mode-rules.md'
 ---
 
-<!-- Config: communicate in {communication_language}. Artifact text in {document_output_language}. -->
-
 # Step 6: Compile Stack Skill
 
 ## STEP GOAL:

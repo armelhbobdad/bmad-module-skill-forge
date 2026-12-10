@@ -17,18 +17,20 @@ helper itself:
   skf-resolve-customization.py every activation runs): the same check,
   so a missing positional or required flag, an unknown flag or a value
   outside a flag's choices fails the test.
-- skf-manifest-ops.py reads sys.argv by hand, the skills folder first: the
-  call must name, second, a command its main() dispatches, with at least as
-  many arguments as main() requires for it.
+- skf-manifest-ops.py takes the skills folder first and answers a command
+  line its parser refuses in its own way (exit 1, a JSON error): the call
+  must name, second, a command its `_build_parser()` defines, with at least
+  the arguments that command requires.
 - skf-check-workspace-drift.py dispatches a first argument `upstream` before
   argparse: an `upstream` call runs through the parser that command builds
   (`_build_upstream_parser()`), audit-skill's upstream-drift check included.
 
 What counts as a call. Inside fenced code or an inline code span, in the
 body of a src/**/*.md file (never the YAML frontmatter, whose comments use
-shorthand such as `{manifestOpsHelper} read`): a helper placeholder followed
-by at least one argument. A placeholder alone (`{atomicWriteHelper}`) names
-the helper and is not a call. Fenced lines continued with a backslash are
+shorthand such as `{manifestOpsHelper} read`): a helper placeholder, bare
+or, right after `uv run`, in double quotes (`uv run "{seenCacheHelper}"
+settings`), followed by at least one argument. A placeholder alone (`{atomicWriteHelper}`) names the helper
+and is not a call. Fenced lines continued with a backslash are
 joined, and a call ends at the first shell operator (`|`, `&&`, `;`, `>`,
 `<`, `)` ...).
 
@@ -54,7 +56,6 @@ twice: dropped (the required arguments must still be there) and kept once
 from __future__ import annotations
 
 import argparse
-import ast
 import contextlib
 import functools
 import importlib.util
@@ -212,6 +213,8 @@ def _collect() -> tuple[list[Call], list[str]]:
         for line, text in _code(body, first):
             for m in PLACEHOLDER_RE.finditer(text):
                 rest = text[m.end():]
+                if text[:m.start()].endswith('uv run "') and rest[:1] == '"':
+                    rest = rest[1:]  # a quoted helper path: uv run "{seenCacheHelper}" settings
                 if rest[:1] in (" ", "\t") and rest.strip():
                     found.append((rel, line, m.group(1), rest))
     agreed: dict[str, set[Path]] = {}
@@ -357,30 +360,17 @@ def _parse_error(parser: argparse.ArgumentParser, words: list[str]) -> str | Non
 
 @functools.lru_cache(maxsize=None)
 def manifest_ops_commands() -> dict[str, int]:
-    """Command -> the fewest arguments skf-manifest-ops.py's main() accepts for it.
+    """Command -> the fewest arguments skf-manifest-ops.py accepts for it, the skills folder and the command included.
 
-    Read from main()'s `command == "..."` tests and the `len(sys.argv) >= N`
-    test beside each one; argv[0] is the script, so N - 1 arguments.
+    Read from the subcommands its `_build_parser()` defines: each required
+    positional a command takes (not a `*` list) is one argument more.
     """
-    tree = ast.parse(MANIFEST_OPS.read_text(encoding="utf-8"))
-    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
-    out: dict[str, int] = {}
-    for node in ast.walk(main):
-        tests = node.values if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And) else [node]
-        command, least = None, 2
-        for test in tests:
-            if not isinstance(test, ast.Compare) or len(test.comparators) != 1:
-                continue
-            right = test.comparators[0]
-            if (isinstance(test.left, ast.Name) and test.left.id == "command"
-                    and isinstance(test.ops[0], ast.Eq) and isinstance(right, ast.Constant)):
-                command = right.value
-            elif (isinstance(test.left, ast.Call) and getattr(test.left.func, "id", None) == "len"
-                  and isinstance(test.ops[0], ast.GtE) and isinstance(right, ast.Constant)):
-                least = right.value - 1
-        if command is not None:
-            out[command] = max(out.get(command, 0), least)
-    return out
+    spec = importlib.util.spec_from_file_location("skf_call_contract_manifest_ops_commands", MANIFEST_OPS)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    [sub] = [a for a in module._build_parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    return {command: 2 + sum(1 for a in parser._actions if not a.option_strings and a.nargs is None)
+            for command, parser in sub.choices.items()}
 
 
 def call_error(script: Path, rest: str) -> str | None:
@@ -608,7 +598,7 @@ def test_the_extractor_sees_many_calls():
     assert sum(c.script == MANIFEST_OPS for c in CALLS) >= 8
 
 
-def test_manifest_ops_commands_are_read_from_its_main():
+def test_manifest_ops_commands_are_read_from_its_parser():
     commands = manifest_ops_commands()
     expected = {"read": 2, "get": 3, "set": 4, "remove": 3, "deprecate": 3, "rename": 4, "affected-versions": 3}
     for command, least in expected.items():

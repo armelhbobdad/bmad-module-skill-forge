@@ -1381,7 +1381,7 @@ def test_the_retired_settings_are_gone():
 ])
 def test_context_files_resolve_through_the_shared_mapping(rel, start, end):
     section = _section(_read(rel), start, end)
-    assert 'python3 {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"' in section
+    assert 'uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"' in section
     assert "Store `targets` as `target_context_files`" in section
     assert "each `warnings[]` and `notes[]` line" in section, "the note for an empty `ides` list is shown too"
     assert "IDE → Context File Mapping" not in section and "mapping table" not in section
@@ -1390,7 +1390,7 @@ def test_context_files_resolve_through_the_shared_mapping(rel, start, end):
 def test_a_known_context_file_that_no_ide_names_is_checked_with_the_helper():
     """export §3b: a stale section is found by `check`, never by grepping for a closed marker literal."""
     orphaned = _section(_read(EXPORT_UPDATE), "#### 3b. Detect Orphaned Platform Files", "### 4. ")
-    assert 'python3 {rebuildManagedSectionsHelper} "{context_path}" check' in orphaned
+    assert 'uv run {rebuildManagedSectionsHelper} "{context_path}" check' in orphaned
     assert "with its `{context_path}` as `file_path`" in orphaned
     assert "`{other_context_files}`" in orphaned and "`case` is `regenerate`" in orphaned
     assert "`{other_context_files}` ← `other_context_files`" in _read(EXPORT_LOAD)
@@ -1404,13 +1404,13 @@ def test_a_known_context_file_that_no_ide_names_is_checked_with_the_helper():
         assert not clear_call.search(text), "nothing is cleared before the §8 gate"
         assert "skills/" not in text, "the IDE mapping gives a refreshed file its skill root"
     assert "`orphans_to_clear`" in orphaned and "`orphans_to_clear`" in gate
-    assert "`--context-file {context_file}`" in gate and "add its IDE back to `ides` in `config.yaml`" in gate
+    assert "`--context-file {context_file}`" in gate and "add its IDE back to `ides` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml`" in gate
     update = _read(EXPORT_UPDATE)
     writes = _section(update, "### 9. Write and Verify", "### 9b. ")
     assert [m.start() for m in clear_call.finditer(update)] == [update.index(writes) + m.start()
                                                                 for m in clear_call.finditer(writes)]
-    clear = 'python3 {rebuildManagedSectionsHelper} "{context_path}" clear'
-    assert writes.index(clear) > writes.index('python3 {rebuildManagedSectionsHelper} "{context_path}" replace')
+    clear = 'uv run {rebuildManagedSectionsHelper} "{context_path}" clear'
+    assert writes.index(clear) > writes.index('uv run {rebuildManagedSectionsHelper} "{context_path}" replace')
     # A failed clear halts before §9b and §9c: its halt says how to finish the export.
     assert "the export manifest and the snippets are not written: re-run `[EX] Export Skill` on the batch" in \
         writes[writes.index(clear):]
@@ -1429,7 +1429,7 @@ def test_export_records_the_manifest_with_passive_context_off():
     passive = _section(text, "### 1. Check Passive Context Setting", "### 2. ")
     assert "Run §9b, then auto-proceed to {nextStepFile}." in passive
     manifest = _section(text, "### 9b. Update Export Manifest", "**Dry-run mode:**")
-    assert ("python3 {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} "
+    assert ("uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} "
             "[--ides {ides_written}]") in manifest
     assert "with passive context off `ides_written` is empty" in manifest
     assert "It exits 0 with `status: \"ok\"` only once the manifest is written, so that result confirms the write." \
@@ -1452,7 +1452,7 @@ def test_export_reads_the_manifest_only_through_the_helper():
             assert not re.search(r"\b(?:[Rr]ead|[Ll]oad) `\{skills_output_folder\}/\.export-manifest\.json`", line), (
                 f"{path.relative_to(REPO).as_posix()}: {line[:120]}")
     load = _read(EXPORT_LOAD)
-    assert "python3 {manifestOpsHelper} {skills_output_folder} read" in load
+    assert "uv run {manifestOpsHelper} {skills_output_folder} read" in load
     assert ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill-name} '
             '--forge-data-folder "{forge_data_folder}"') in load, "§2 chooses the version through the helper"
     # A run that names its skill reads the manifest first too, so a file that does not parse halts
@@ -1465,7 +1465,7 @@ def test_export_reads_the_manifest_only_through_the_helper():
     # #1164: step 2 reads the manifest through the rebuild helper's `gotchas prior`, which reads it as
     # skf-manifest-ops.py does.
     snippet = _read(EXPORT_SNIPPET)
-    assert ('python3 {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
+    assert ('uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
             '--skills-folder "{skills_output_folder}" --skill {skill-name}') in snippet
     assert "{manifestOpsHelper}" not in snippet
     assert "uv run {skillRosterHelper} skills " in _section(
@@ -1481,7 +1481,7 @@ def test_export_measures_the_snippet_ceiling_on_a_staged_draft():
     text = _read(EXPORT_SNIPPET)
     count = _section(text, "### 4. Verify Token Count", "### 5. ")
     assert "`{export_stage_dir}/drafts/{skill-name}/context-snippet.md`" in count
-    assert 'python3 {countTokensHelper} "{export_stage_dir}/drafts/{skill-name}"' in count
+    assert 'uv run {countTokensHelper} "{export_stage_dir}/drafts/{skill-name}"' in count
     assert "until `{count}` is 300 or below" in count
     assert "stays in-prompt" not in text
     assert "by hand" not in count, "no count in the prompt: §2.8 already needs Python for the stage folder"
@@ -1623,8 +1623,8 @@ def _run_documented(call: str, values: dict, override: str | None) -> dict:
             argv.extend(values[whole.group(1)])
         else:
             argv.append(re.sub(r"@@(\w+)@@", lambda m: values[m.group(1)], word))
-    assert argv[:2] == ["python3", str(REBUILD_PY)], argv
-    argv[0] = sys.executable
+    assert argv[:3] == ["uv", "run", str(REBUILD_PY)], argv
+    argv = [sys.executable, *argv[2:]]
     if stdin:
         source = re.sub(r"\{(\w+)\}", lambda m: values[m.group(1)], stdin.strip().strip('"'))
         with open(source, "rb") as handle:

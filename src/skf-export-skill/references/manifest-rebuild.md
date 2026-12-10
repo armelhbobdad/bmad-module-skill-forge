@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. -->
-
 # Export Manifest v2 — Schema Reference
 
 The v2 shape of `{skills_output_folder}/.export-manifest.json`, which `skf-manifest-ops.py` reads, migrates and writes for export-skill, drop-skill and rename-skill: no step edits the manifest in the prompt or loads this file.

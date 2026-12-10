@@ -16,9 +16,9 @@
 
 `skf-rebuild-managed-sections.py` writes this section for export-skill, drop-skill and rename-skill. Its `assemble` action builds the body between the markers, and its `insert` and `replace` actions write both markers and the `updated:` date around that body, so the three skills write the same bytes for the same manifest and snippets.
 
-## IDE → Context File Mapping (config.yaml `ides` list)
+## IDE → Context File Mapping (the `ides` list of SKF's config)
 
-The installer writes IDE identifiers to `config.yaml` under the `ides` key. The helper's `resolve-targets` action maps each one to its context file and skill root from `shared/data/ide-context-files.json`, the one mapping export-skill, drop-skill and rename-skill read. The tables below show that file for readers, and a test keeps them equal to it.
+SKF's config lists IDE identifiers under the `ides` key of `[modules.skf]`, which preflight returns as `config.ides`. The helper's `resolve-targets` action maps each one to its context file and skill root from `shared/data/ide-context-files.json`, the one mapping export-skill, drop-skill and rename-skill read. The tables below show that file for readers, and a test keeps them equal to it.
 
 Each IDE has two independent properties:
 
@@ -27,7 +27,7 @@ Each IDE has two independent properties:
 
 ### Dedicated context file IDEs
 
-| config.yaml IDE value | Context File | Skill Root         |
+| `ides` value          | Context File | Skill Root         |
 |-----------------------|--------------|--------------------|
 | `claude-code`         | CLAUDE.md    | `.claude/skills/`  |
 | `cursor`              | .cursorrules | `.cursor/skills/`  |
@@ -36,7 +36,7 @@ Each IDE has two independent properties:
 
 All other IDEs use AGENTS.md as the context file, each with its own skill directory:
 
-| config.yaml IDE value | Context File | Skill Root           |
+| `ides` value          | Context File | Skill Root           |
 |-----------------------|--------------|----------------------|
 | `github-copilot`      | AGENTS.md    | `.github/skills/`    |
 | `codex`               | AGENTS.md    | `.agents/skills/`    |
@@ -66,7 +66,7 @@ All other IDEs use AGENTS.md as the context file, each with its own skill direct
 
 `resolve-targets` returns one target per context file, with the warnings and notes to show: IDEs that share a context file take the first configured IDE's skill root, and an absent, empty or unknown IDE resolves to AGENTS.md with `.agents/skills/`. To add an IDE, add it to the shared mapping; no workflow setting changes the mapping.
 
-**`snippet_skill_root_override` (optional):** Authoring repos where all skills live under one shared on-disk directory (e.g. `skills/`) that does not match any per-IDE skill root may set `snippet_skill_root_override: skills/` in `config.yaml`. When set:
+**`snippet_skill_root_override` (optional):** Authoring repos where all skills live under one shared on-disk directory (e.g. `skills/`) that does not match any per-IDE skill root may set `snippet_skill_root_override = "skills/"` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml`. When set:
 
 - `export-skill/step 2` §2.7 uses the override as `{skill_root}` for snippet generation instead of the IDE-mapped value
 - export-skill, drop-skill and rename-skill pass it to `assemble` as `--skill-root-override`, which makes it the `root:` prefix of every row it writes: a snippet whose prefix already matches passes through unchanged, and any other prefix (a per-IDE prefix on a snippet exported before the override was adopted, or a legacy `skills/` draft) is rewritten to it, so the section uniformly references the real on-disk location

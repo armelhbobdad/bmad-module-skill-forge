@@ -16,8 +16,6 @@ resolveCustomizationProbeOrder:
   - '{project-root}/src/shared/scripts/skf-resolve-customization.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Render the report block in {document_output_language}. -->
-
 # Step 3: Report Rename Results
 
 ## STEP GOAL:
@@ -80,7 +78,7 @@ When `{headless_mode}` is true, bind `{result_envelope_line}` ← `{result_line}
 When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, or to the one in `{skill-root}/customize.toml` when the resolver cannot run:
 
 ```bash
-uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} --key workflow.on_complete
+uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" --key workflow.on_complete
 ```
 
 If `{onCompleteCommand}` is non-empty and `{result_path}` is not null, run it as a shell command from `{project-root}` with the per-run result file §1 wrote:

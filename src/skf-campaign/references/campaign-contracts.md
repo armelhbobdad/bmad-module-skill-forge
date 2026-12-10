@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. -->
-
 # Campaign Contracts
 
 The self-contained contracts consulted at a specific moment: when a step HALTs, writes state or the decision log, or emits a headless progress event. Each stands alone so it survives context compaction.
@@ -29,7 +27,7 @@ Every HARD HALT exits with one of these codes:
 `shared/scripts/schemas/skf-campaign-result-envelope.v1.json` (in the SKF module: `{project-root}/_bmad/skf/` when installed, `{project-root}/src/` during development) is the one definition of the `SKF_CAMPAIGN_RESULT_JSON` envelope, and the shared emitter, `{emitEnvelopeHelper}`, is the only thing that prints it. That helper is `{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py` when installed, `{project-root}/src/shared/scripts/skf-emit-result-envelope.py` during development. Exit code 0 is never an error halt: step-11 builds the success line, and step-resume prints it again for a campaign already complete. Every HARD HALT in headless mode emits the error variant, so automators don't silently break:
 
 ```bash
-uv run scripts/campaign-state.py halt-payload --state-file {campaignWorkspacePath}/_campaign-state.yaml --phase <step slug> --halt-reason <class> <<'SKF_CAMPAIGN_HALT' | uv run {emitEnvelopeHelper} emit-halt --workflow skf-campaign --target stderr
+uv run "{skill-root}/scripts/campaign-state.py" halt-payload --state-file {campaignWorkspacePath}/_campaign-state.yaml --phase <step slug> --halt-reason <class> <<'SKF_CAMPAIGN_HALT' | uv run {emitEnvelopeHelper} emit-halt --workflow skf-campaign --target stderr
 <the halt message>
 SKF_CAMPAIGN_HALT
 ```
@@ -62,7 +60,7 @@ Its exit codes are the campaign's: 2 for invalid input (an unknown skill, an inp
 
 ## Decision Log
 
-`_campaign-decision-log.md` is append-only, one typed and timestamped line per entry, written with `uv run scripts/campaign-state.py log --log-file {campaignWorkspacePath}/_campaign-decision-log.md --type <decision|auto|event> --text '<entry>'` (single-quote the entry, so the shell expands no `$` or backtick in it, and write an apostrophe inside it as `'\''`; a `set-skill --halt-reason` or `--pin` value is quoted the same way). With `--once` it appends nothing when the log already holds a line of the same type and text stamped at or after the campaign's `started_at` (read from the `_campaign-state.yaml` beside the log, since an overwrite archives the state but leaves the log), and returns `skipped` `true`, so a notice several calls report is logged once per campaign. Its types:
+`_campaign-decision-log.md` is append-only, one typed and timestamped line per entry, written with `uv run "{skill-root}/scripts/campaign-state.py" log --log-file {campaignWorkspacePath}/_campaign-decision-log.md --type <decision|auto|event> --text '<entry>'` (single-quote the entry, so the shell expands no `$` or backtick in it, and write an apostrophe inside it as `'\''`; a `set-skill --halt-reason` or `--pin` value is quoted the same way). With `--once` it appends nothing when the log already holds a line of the same type and text stamped at or after the campaign's `started_at` (read from the `_campaign-state.yaml` beside the log, since an overwrite archives the state but leaves the log), and returns `skipped` `true`, so a notice several calls report is logged once per campaign. Its types:
 
 - `decision`: the operator's choice at a gate (skip or force, overwrite, export or cancel, re-run or next, a cancel, a corrected pin, an unattended run)
 - `auto`: the default a headless or unattended run took at a gate

@@ -11,7 +11,7 @@ the SKF version a report names.
 src/shared/health-check.md, the last step of every SKF workflow, files a
 finding as a GitHub issue once per defect on a machine and reports a fixed
 defect that comes back as a regression. This helper owns the deterministic
-part of that: the repository and autosubmit setting read from config.yaml,
+part of that: the repository and autosubmit setting read through preflight,
 the workflow and step file in one form whatever the install,
 the section slug from its heading and the defect key from a name, the two
 hashes, the issue title and the machine-read top of the issue body, the
@@ -26,7 +26,7 @@ and at a matching issue, and the rest of the issue's wording.
 
 CLI:
 
-  uv run skf-health-check-seen.py settings --config <config.yaml>
+  uv run skf-health-check-seen.py settings --project-root <project-root>
   uv run skf-health-check-seen.py fingerprint --severity <bug|friction|gap> \\
       --workflow <skf-name|health-check> --step-file <path> \\
       (--stdin | --section <slug> --defect-key <key>)
@@ -50,23 +50,17 @@ plugin, _bmad/skf/ when installed), never {project-root}.
 
 settings
 --------
-Reads health_check_repo and health_check_autosubmit from --config (the step
-passes {project-root}/_bmad/skf/config.yaml) with no YAML library: only a
-top-level `key: value` line counts, the key bare or in a matching pair of
-quotes, the last of a key winning. A value drops its single or double quotes
-('' and the double-quoted escapes decoded) and a trailing comment, whose `#`
-follows whitespace. Nothing after the colon, a comment
-alone, '', "" and a plain ~, null, Null or NULL are empty. A block or flow
-value, an anchor, alias or tag, a quoted value that does not close on its
-line and a value that goes on below its line are invalid. A missing file
-holds neither key; one that cannot be read or is not UTF-8 makes the
-repository invalid.
+Reads health_check_repo and health_check_autosubmit from SKF's config, the
+`[modules.skf]` table of BMAD's config, through skf-preflight.py beside this
+script (its --config-only read; it needs no YAML library). A project that is
+not set up for SKF 13 (a CONFIG_MISSING or CONFIG_LEGACY halt) holds neither
+key; a config the resolver cannot read makes the repository invalid.
 
   repo_state  off      health_check_repo is empty: the check is off
               default  no health_check_repo: repo is DEFAULT_REPO
-              set      a [HOST/]OWNER/REPO value (REPO_RE): repo is it
+              set      a [HOST/]OWNER/REPO string (REPO_RE): repo is it
               invalid  anything else: repo is the value as written, or
-                       null for a file that cannot be read
+                       null for a config that cannot be read
   host        repo_state is default or set: the HOST a HOST/OWNER/REPO
               value names, normalised as gh normalises the host of a --repo
               value (one leading lower-case `www.` dropped, so
@@ -88,8 +82,8 @@ repository invalid.
               knows without it
   is_default  repo_state is default or set, and host and owner_repo are
               DEFAULT_HOST and DEFAULT_REPO, owner_repo in any letter case
-  autosubmit  true only for a plain `true`; True, "true", yes and an
-              absent key are false
+  autosubmit  true only for the TOML boolean true; the string "true"
+              and an absent key are false
 
   Output: {"repo_state": ..., "repo": ... | null, "host": ... | null,
            "owner_repo": ... | null, "host_flag": ... | null,
@@ -1328,119 +1322,30 @@ def queue(queue_dir: Path, body_file: Path, title: str, repo: str) -> dict:
 # settings
 # --------------------------------------------------------------------------
 
-# The repository a health check files on when config.yaml names none, as src/module.yaml's default.
+# The repository a health check files on when the config names none, as the SKF record's default.
 DEFAULT_REPO = "armelhbobdad/bmad-module-skill-forge"
-REPO_KEY = "health_check_repo"
-AUTOSUBMIT_KEY = "health_check_autosubmit"
-# The YAML spellings of null: a key holding one, or nothing, is empty.
-_YAML_NULLS = ("~", "null", "Null", "NULL")
-# A top-level `key:` line: the key at column 0, bare or in a matching pair of quotes, then whitespace or the end of
-# the line after the colon.
-_CONFIG_LINE_RE = re.compile(
-    r"(?P<quote>[\"']?)(?P<key>[A-Za-z_][A-Za-z0-9_-]*)(?P=quote)[ \t]*:(?=[ \t]|$)(?P<rest>.*)")
-# What a plain scalar may not start with: a block scalar, a flow collection, an anchor, an alias, a tag or a
-# reserved indicator.
-_NOT_PLAIN_START = "|>[]{}&*!%@`"
-# A plain scalar's comment: a `#` after whitespace.
-_PLAIN_COMMENT_RE = re.compile(r"[ \t]#.*$")
-PLAIN, QUOTED, EMPTY, INVALID = "plain", "quoted", "empty", "invalid"
+# SKF's config reader, beside this script: settings reads the two keys through it.
+PREFLIGHT_HELPER = HERE / "skf-preflight.py"
+# Preflight halts that mean the project holds no SKF 13 config, so neither key is set.
+_NOT_SET_UP = ("CONFIG_MISSING", "CONFIG_LEGACY")
 
 
-def _quoted(rest: str) -> str | None:
-    """The value of a quoted scalar that opens rest, or None when it does not close on the line, cannot be decoded or
-    is followed by anything but a comment."""
-    quote = rest[0]
-    i, chars = 1, []
-    while i < len(rest):
-        ch = rest[i]
-        if quote == "'" and ch == "'":
-            if rest[i + 1:i + 2] == "'":  # '' is one quote
-                chars.append("'")
-                i += 2
-                continue
-            break
-        if quote == '"' and ch == "\\":
-            chars.append(rest[i:i + 2])
-            i += 2
-            continue
-        if quote == '"' and ch == '"':
-            break
-        chars.append(ch)
-        i += 1
-    else:
-        return None
-    after = rest[i + 1:]
-    if after.strip() and not (after[0] in " \t" and after.strip().startswith("#")):
-        return None
-    if quote == "'":
-        return "".join(chars)
-    try:
-        return json.loads('"' + "".join(chars) + '"')  # YAML's double-quoted escapes, as far as a repository needs
-    except ValueError:
-        return None
+def settings_from(repo: object, autosubmit: object, *, readable: bool = True) -> dict:
+    """The health check's two settings from their config values, as {"repo_state", "repo", "host", "owner_repo",
+    "host_flag", "is_default", "autosubmit"}.
 
-
-def _continues(lines: list[str], i: int) -> bool:
-    """Whether the value of the key on line i goes on below it: an indented line or a block sequence entry follows,
-    blank and comment lines aside."""
-    for line in lines[i + 1:]:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        return line[0] in " \t" or stripped == "-" or stripped.startswith("- ")
-    return False
-
-
-def config_values(text: str) -> dict:
-    """{key: (kind, text)} for each top-level `key:` line of a YAML text, the last line of a key winning.
-
-    kind is PLAIN or QUOTED for a scalar, whose text drops its quotes (decoding `''` and the double-quoted escapes),
-    a trailing ` #` comment and the whitespace around it; EMPTY for nothing after the colon, a comment alone, `''`,
-    `""` or a YAML null (`~`, `null`, `Null`, `NULL`); INVALID, with the text after the colon, for a block or flow
-    value, an anchor, alias or tag, a quoted scalar that does not close on its line, or a value that goes on below
-    its line.
+    repo is health_check_repo: None when no layer sets it, else the value as the config holds it. autosubmit is on
+    only for the boolean True. readable False is a config that cannot be read: the repository is invalid.
     """
-    values: dict = {}
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        match = _CONFIG_LINE_RE.fullmatch(line)
-        if not match:
-            continue
-        rest = match.group("rest").strip()
-        value, kind = None, INVALID
-        if rest[:1] in ("'", '"'):
-            value = _quoted(rest)
-            kind = QUOTED
-        elif rest and rest[0] not in _NOT_PLAIN_START and not rest.startswith("#"):
-            value = _PLAIN_COMMENT_RE.sub("", rest).strip()
-            kind = PLAIN
-        elif not rest or rest.startswith("#"):
-            value, kind = "", EMPTY
-        if value is None or (kind != QUOTED and _continues(lines, i)):
-            values[match.group("key")] = (INVALID, rest)
-        elif value == "" or (kind == PLAIN and value in _YAML_NULLS):
-            values[match.group("key")] = (EMPTY, "")
-        else:
-            values[match.group("key")] = (kind, value)
-    return values
-
-
-def settings(config: Path) -> dict:
-    """The health check's two settings in config, as {"repo_state", "repo", "host", "owner_repo", "host_flag",
-    "is_default", "autosubmit"}."""
-    try:
-        values = config_values(config.read_bytes().decode("utf-8-sig"))
-    except FileNotFoundError:
-        values = {}
-    except (OSError, UnicodeDecodeError):
-        values = {REPO_KEY: (INVALID, None)}
-    kind, repo = values.get(REPO_KEY, (None, DEFAULT_REPO))
-    if kind is None:
-        state = "default"
-    elif kind == EMPTY:
+    if not readable:
+        state, repo = "invalid", None
+    elif repo is None:
+        state, repo = "default", DEFAULT_REPO
+    elif repo == "":
         state, repo = "off", None
-    elif kind == INVALID or not REPO_RE.fullmatch(repo):
+    elif not isinstance(repo, str) or not REPO_RE.fullmatch(repo):
         state = "invalid"
+        repo = repo if isinstance(repo, str) else json.dumps(repo)
     else:
         state = "set"
     host, owner_repo = split_repo(repo) if state in ("default", "set") else (None, None)
@@ -1449,7 +1354,21 @@ def settings(config: Path) -> dict:
     host_flag = None if host is None else f"--hostname {host}" if _named_host(repo) else ""
     return {"repo_state": state, "repo": repo, "host": host, "owner_repo": owner_repo, "host_flag": host_flag,
             "is_default": host == DEFAULT_HOST and owner_repo.lower() == DEFAULT_REPO.lower(),
-            "autosubmit": values.get(AUTOSUBMIT_KEY) == (PLAIN, "true")}
+            "autosubmit": autosubmit is True}
+
+
+def settings(project_root: Path) -> dict:
+    """The health check's two settings in the project's config, read through preflight: see settings_from."""
+    try:
+        loaded = _load(PREFLIGHT_HELPER).load_config(project_root)
+    except (ImportError, OSError, SyntaxError):
+        return settings_from(None, False, readable=False)
+    config = loaded.get("config")
+    if isinstance(config, dict):  # ok, or a sidecar halt that still read the config
+        return settings_from(config.get("health_check_repo"), config.get("health_check_autosubmit"))
+    if loaded.get("code") in _NOT_SET_UP:
+        return settings_from(None, False)
+    return settings_from(None, False, readable=False)
 
 
 # --------------------------------------------------------------------------
@@ -1630,9 +1549,9 @@ def _build_parser() -> argparse.ArgumentParser:
                                 metavar="{settings,fingerprint,check-draft,lookup,record,queue,version}")
 
     p_settings = sub.add_parser("settings", help="the health check's repository, with its host and OWNER/REPO, and "
-                                                 "autosubmit setting, read from the config file")
-    p_settings.add_argument("--config", required=True, help="the module's config.yaml; a missing one gives the "
-                                                            "defaults")
+                                                 "autosubmit setting, read from SKF's config through preflight")
+    p_settings.add_argument("--project-root", required=True, dest="project_root",
+                            help="the project root: a project not set up for SKF 13 gives the defaults")
 
     p_fp = sub.add_parser("fingerprint", help="print the fingerprint, the section (legacy) fingerprint and the "
                                               "fields they hash, and with a short_description the title, the "
@@ -1709,7 +1628,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.cmd == "settings":
-            out = settings(Path(args.config).expanduser())
+            out = settings(Path(args.project_root).expanduser())
         elif args.cmd == "check-draft":
             out = check_draft(Path(args.body_file).expanduser(), args.project_dir, args.title)
         elif args.cmd == "fingerprint":

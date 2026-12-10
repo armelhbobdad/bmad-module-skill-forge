@@ -8,8 +8,6 @@ skillInventoryProbeOrder:
   - '{project-root}/src/shared/scripts/skf-skill-inventory.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1: Initialize Analysis
 
 ## STEP GOAL:
@@ -84,7 +82,7 @@ and use the path it prints as `<name>`. If the rename fails, HARD HALT (exit cod
    lastContinued: ''
    run_dir: '{run_dir}'
    date: '{current_date}'
-   user_name: '{user_name}'
+   author_name: '{author_name}'
    project_name: '{project_name}'
    project_paths: ['{provided_project_path}']
    forge_tier: '{detected_tier}'
@@ -158,7 +156,7 @@ lastStep: 'init'
 lastContinued: ''
 run_dir: '{run_dir}'
 date: '{current_date}'
-user_name: '{user_name}'
+author_name: '{author_name}'
 project_name: '{project_name}'
 project_paths: ['{provided_project_path}']
 target_ref: '{target_ref, or empty}'

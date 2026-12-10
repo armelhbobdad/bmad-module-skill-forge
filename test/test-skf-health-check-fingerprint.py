@@ -230,7 +230,8 @@ def test_the_defect_key_examples_name_real_things():
     """The examples are the step files' and the code's own names, not invented ones."""
     src = REPO / "src"
     assert "def floor_check(" in _read(src / "skf-test-skill" / "scripts" / "validate-inventory.py")
-    assert "`--orphan-action`" in _read(src / "skf-setup" / "references" / "auto-index.md")
+    assert "`--orphan-action=remove`" in _read(src / "skf-setup" / "references" / "auto-index.md")
+    assert "`--orphan-action`" in _read(src / "skf-setup" / "references" / "invocation-contract.md")
     contract = _read(src / "skf-test-skill" / "references" / "inventory-contract.md")
     # The missing-rule example names its case in the step file's own words: the rule for a `const` holding a
     # component exists. Whether the contract later adds the function case (#970) does not matter here: the example
@@ -247,10 +248,10 @@ def test_the_step_hashes_nothing_and_works_no_cache_by_hand():
     for gone in ("sha1sum", "shasum", "python -c", "timeout 10", "Read `{seenCachePath}`", "append to `{seenCachePath}`",
                  "Read the existing file", "**Legacy records.**"):
         assert gone not in text, gone
-    calls = re.findall(r"^uv run \{seenCacheHelper\} ([\w-]+)(?: |$)", text, re.MULTILINE)
-    # §3 reads the settings once, fingerprints and checks each finding and takes the version for its draft's
-    # Environment; §5a-i and §5b each have a plain record call and one with --regression; §5c queues each finding
-    # that stays local.
+    calls = re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)(?: |$)', text, re.MULTILINE)
+    # §0 reads the settings once (its off switch); §3 fingerprints and checks each finding and takes the version for
+    # its draft's Environment; §5a-i and §5b each have a plain record call and one with --regression; §5c queues each
+    # finding that stays local.
     assert calls == ["settings", "fingerprint", "check-draft", "version", "lookup", "record", "record", "record",
                      "record", "queue"], calls
     frontmatter = text.split("\n---\n", 1)[0]
@@ -260,10 +261,13 @@ def test_the_step_hashes_nothing_and_works_no_cache_by_hand():
             "  - '{project-root}/src/shared/scripts/skf-health-check-seen.py'\n"
             "  - 'shared/scripts/skf-health-check-seen.py'\n") in frontmatter + "\n"
     assert "seenCachePath: '$HOME/.skf/health-check-seen.json'" in frontmatter
-    step = _flow(_slice(text, DRAFT, WRITE_DRAFT))
-    assert "Resolve `{seenCacheHelper}` from `{seenCacheProbeOrder}`; first existing path wins." in step
+    # §0 resolves the helper for its settings call, and §3 uses the one it resolved.
+    off_switch = _flow(_slice(text, "**Off switch.**", "### 1."))
+    assert "resolve `{seenCacheHelper}` from `{seenCacheProbeOrder}`; first existing path wins." in off_switch
     assert ("Its last entry resolves from the SKF module root (the path convention above), where a plugin install "
-            "keeps it.") in step
+            "keeps it.") in off_switch
+    step = _flow(_slice(text, DRAFT, WRITE_DRAFT))
+    assert "**The helper.** `{seenCacheHelper}` is the helper §0 resolved." in step
     assert "> **Path convention:** This file is referenced as `shared/health-check.md`" in text
     # No helper, no hand-rolled fallback: the findings stay local, with their own reason.
     assert ("If no candidate exists, give each finding the fingerprint `N/A`, write its draft by hand as **Write the "

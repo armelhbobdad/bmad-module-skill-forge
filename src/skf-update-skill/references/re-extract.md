@@ -19,8 +19,6 @@ runStateProbeOrder:
   - '{project-root}/src/shared/scripts/skf-update-run-state.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3: Re-Extract Changed Exports
 
 ## STEP GOAL:

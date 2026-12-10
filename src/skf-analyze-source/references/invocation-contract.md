@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. -->
-
 # Invocation Contract: skf-analyze-source
 
 The inputs, flags, gates, outputs and exit codes of `skf-analyze-source`, for headless callers and pipelines; interactive runs do not need this file.

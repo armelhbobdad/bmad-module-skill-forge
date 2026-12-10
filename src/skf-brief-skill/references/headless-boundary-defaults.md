@@ -2,8 +2,6 @@
 tierASurfaceFile: 'references/tier-a-surface.md'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Headless Boundary Defaults
 
 Loaded by scope-definition.md §3's GATE (step 3) only, when `{headless_mode}` is true and no `include` argument was supplied: each scope type's boundary default, which that GATE takes and records.

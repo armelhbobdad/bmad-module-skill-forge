@@ -666,8 +666,8 @@ def test_activation_runs_the_resolver_through_uv_and_records_its_failure():
     #596: a `!` entry drops the project-context default, and customize.toml
     says how; the prepend comment says when SKILL.md runs it (customization-2)."""
     activation = " ".join(_section(_read(SKILL_MD), "## On Activation", None).split())
-    assert ("uv run {resolveCustomizationHelper} --skill {skill-root} "
-            "--project-root {project-root} --key workflow") in activation
+    assert ('uv run {resolveCustomizationHelper} --skill "{skill-root}" '
+            '--project-root "{project-root}" --key workflow') in activation
     assert "{project-root}/_bmad/scripts/resolve_customization.py" not in activation
     for token in ("It merges the bundled `{skill-root}/customize.toml` with "
                   "`{project-root}/_bmad/custom/skf-export-skill.toml` (team overrides, committed) and `.user.toml` "
@@ -935,11 +935,12 @@ def test_the_step_frontmatters_hold_no_comment(rel, keys):
 
 @pytest.mark.parametrize("rel", sorted(GATED))
 def test_the_gated_references_hold_what_a_run_needs(rel):
-    """leanness-9: one purpose sentence opens each, with no load comment, Purpose, Inputs or closing recap."""
+    """leanness-9: one purpose sentence opens each, with no load comment, Purpose, Inputs or closing recap.
+    SKF 13 dropped the language comment that opened each, so the title comes first."""
     purpose, headings = GATED[rel]
     text = _read(rel)
-    assert text.startswith("<!-- Config: ")
-    after_title = text.split("\n# ", 1)[1].split("\n\n")
+    assert text.startswith("# ")
+    after_title = text[len("# "):].split("\n\n")
     assert after_title[1].startswith(purpose) and after_title[1].count(". ") == 0, after_title[1]
     assert re.findall(r"^## .+$", text, re.M) == headings
     for stale in ("Static reference", "## Purpose", "## Inputs", "## Downstream contract", "## Scope note",
@@ -1202,9 +1203,9 @@ def test_a_version_run_whose_flip_fails_leaves_the_manifest_alone(tmp_path):
 # --------------------------------------------------------------------------
 
 # #1164: the two documented calls of the rebuild helper's `gotchas` action.
-PRIOR_CALL = ('python3 {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
+PRIOR_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
               '--skills-folder "{skills_output_folder}" --skill {skill-name}')
-RESOLVE_CALL = ('python3 {rebuildManagedSectionsHelper} gotchas resolve "{resolved_skill_package}/context-snippet.md" '
+RESOLVE_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas resolve "{resolved_skill_package}/context-snippet.md" '
                 '--skills-folder "{skills_output_folder}" --skill {skill-name} '
                 '--judgments "{export_stage_dir}/gotchas/{skill-name}.json"')
 FILL_GOTCHAS = "`gotchas` from `{gotchas_line}` (omit the line when it is null)"

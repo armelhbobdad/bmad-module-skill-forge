@@ -5,8 +5,6 @@ analyzeStepFile: 'analyze-target.md'
 draftCheckpointFile: 'references/draft-checkpoint.md'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 4: Confirm Brief
 
 ## Rules
@@ -17,7 +15,7 @@ draftCheckpointFile: 'references/draft-checkpoint.md'
 
 ### 1. Assemble Complete Brief
 
-Use the values steps 1 to 3 accepted, all in conversation, without loading `assets/skill-brief-schema.md` (§4 loads it only to cite a field's rule): §2 shows the fields the user reviews, and step 5 §3 names every key the writer takes. On a derive run, `forge_tier` is the `tier` step 0 §1 bound, `created` is today's date and `created_by` is `{user_name}`; an unset `scripts_intent` or `assets_intent` is `detect`. A headless run takes both from `normalized`, the arguments step 1's input gate validated.
+Use the values steps 1 to 3 accepted, all in conversation, without loading `assets/skill-brief-schema.md` (§4 loads it only to cite a field's rule): §2 shows the fields the user reviews, and step 5 §3 names every key the writer takes. On a derive run, `forge_tier` is the `tier` step 0 §1 bound, `created` is today's date and `created_by` is `{author_name}`; an unset `scripts_intent` or `assets_intent` is `detect`. A headless run takes both from `normalized`, the arguments step 1's input gate validated.
 
 **Ratify run (`ratify_mode: true`):** steps 2-3 were skipped (step 1 ratified a brief through `references/gather-intent-ratify.md`: a brief path when invoking the skill or at the first prompt, step 1's `[U] Revise`, or a headless `from_brief`), so there is no fresh steps 01-03 output to compile. Use the brief context variables **hydrated from the parsed brief** at step 1 in place of that output: the hydrated variable names match the field references below one-for-one. `detected_version` is absent on this path; rely on the hydrated `version` (step 5 writes from the ratified file, which keeps it).
 

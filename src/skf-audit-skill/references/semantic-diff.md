@@ -5,8 +5,6 @@ auditDataFolder: '{forge_version}/.skf-audit/{timestamp}'
 renderDriftTablesScript: 'scripts/render-drift-tables.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 4: Semantic Diff
 
 ## STEP GOAL:

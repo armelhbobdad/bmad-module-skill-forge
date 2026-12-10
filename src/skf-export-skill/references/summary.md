@@ -2,8 +2,6 @@
 nextStepFile: 'health-check.md'
 ---
 
-<!-- Config: communicate in {communication_language}. Render the user-facing summary in {document_output_language}. -->
-
 # Step 5: Summary
 
 ## STEP GOAL:

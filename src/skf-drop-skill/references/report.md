@@ -12,8 +12,6 @@ resolveCustomizationProbeOrder:
   - '{project-root}/src/shared/scripts/skf-resolve-customization.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Render the report block in {document_output_language}. -->
-
 # Step 3: Report Drop Results
 
 ## STEP GOAL:
@@ -97,7 +95,7 @@ Bind `{result_json_path}` ← the `result_path` of the `SKF_DROP_SKILL_RESULT_JS
 When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, or to the one in `{skill-root}/customize.toml` when the resolver cannot run:
 
 ```bash
-uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} --key workflow.on_complete
+uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" --key workflow.on_complete
 ```
 
 If `{onCompleteCommand}` is non-empty and `{result_json_path}` is not null, invoke it once the emitter has written the record:

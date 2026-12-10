@@ -55,8 +55,6 @@ runStateProbeOrder:
   - '{project-root}/src/shared/scripts/skf-update-run-state.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 2: Detect Changes
 
 ## STEP GOAL:

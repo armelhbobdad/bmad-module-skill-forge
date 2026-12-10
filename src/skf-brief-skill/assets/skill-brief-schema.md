@@ -12,7 +12,7 @@
 | description | string | 1-3 sentences                                    | What the skill covers. Must contain a literal `Use when` clause — validators test for that exact phrase. |
 | forge_tier  | string | `Quick` / `Forge` / `Forge+` / `Deep`            | Inherited from forge-tier.yaml (Title Case)                                 |
 | created     | string | ISO date `YYYY-MM-DD`                            | Generation date                                                             |
-| created_by  | string | user_name from config                            | Who generated the brief                                                     |
+| created_by  | string | author_name (`git config user.name`)             | Who generated the brief                                                     |
 
 ## Optional Fields
 
@@ -191,7 +191,7 @@ language: "{detected-language}"
 description: "{brief-description}"
 forge_tier: "{Quick|Forge|Forge+|Deep}"
 created: "{date}"
-created_by: "{user_name}"
+created_by: "{author_name}"
 scope:
   type: "{full-library|specific-modules|public-api|component-library|reference-app|docs-only}"
   include:

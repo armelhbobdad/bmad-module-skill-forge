@@ -1,13 +1,13 @@
 # Pipeline Mode Execution
 
-Paths here resolve as the skf-forger SKILL.md **Conventions** say: each `uv run scripts/...` call runs from the skf-forger skill root (`{skill-root}`).
+Paths here resolve as the skf-forger SKILL.md **Conventions** say: each script call names its script from the skf-forger skill root, as `uv run "{skill-root}/scripts/..."`.
 
 ## Activation
 
 1. **Parse the invocation**: hand the parser the user's whole pipeline invocation, everything typed after `@Ferris` or `/skf-forger`: the codes, or the alias with the arguments after it (for example `forge-auto https://github.com/honojs/hono --pin v4.6.0` or `forge-quick cognee`), from the skf-forger skill root:
 
    ```bash
-   uv run scripts/parse-pipeline.py --stdin --forge-data-folder "{forge_data_folder}" --skills-output-folder "{skills_output_folder}" <<'SKF_PIPELINE'
+   uv run "{skill-root}/scripts/parse-pipeline.py" --stdin --forge-data-folder "{forge_data_folder}" --skills-output-folder "{skills_output_folder}" <<'SKF_PIPELINE'
    <the whole invocation>
    SKF_PIPELINE
    ```
@@ -23,7 +23,7 @@ Paths here resolve as the skf-forger SKILL.md **Conventions** say: each `uv run 
    A HALT in this step runs no workflow. In `{headless_mode}` it still writes the pipeline result, with `summary.status` `failed`, the halt reason in `summary.halt_reason` and no workflow in it, from the skf-forger skill root:
 
    ```bash
-   uv run scripts/pipeline-journal.py finish --result-dir "{sidecar_path}" --halt-reason - <<'SKF_REASON'
+   uv run "{skill-root}/scripts/pipeline-journal.py" finish --result-dir "{sidecar_path}" --halt-reason - <<'SKF_REASON'
    <the halt reason>
    SKF_REASON
    ```
@@ -37,7 +37,7 @@ Paths here resolve as the skf-forger SKILL.md **Conventions** say: each `uv run 
 4. **Execute left to right.** First start the run's journal, which keeps the chain's state on disk, with the invocation step 1 parsed, from the skf-forger skill root:
 
    ```bash
-   uv run scripts/pipeline-journal.py start --run-root "{project-root}/_bmad-output/.skf-run" <<'SKF_PIPELINE'
+   uv run "{skill-root}/scripts/pipeline-journal.py" start --run-root "{project-root}/_bmad-output/.skf-run" <<'SKF_PIPELINE'
    <the whole invocation>
    SKF_PIPELINE
    ```
@@ -49,7 +49,7 @@ Paths here resolve as the skf-forger SKILL.md **Conventions** say: each `uv run 
    - d. **Record the step** in the journal before anything else, so a chain stopped from here on loses nothing. Hand it the result envelope line the workflow just printed (`SKF_TEST_RESULT_JSON: {...}` and the like), from the skf-forger skill root:
 
      ```bash
-     uv run scripts/pipeline-journal.py step --journal "<journal>" --code <code> --forge-data-folder "{forge_data_folder}" --skills-output-folder "{skills_output_folder}" --sidecar "{sidecar_path}" --envelope <<'SKF_RESULT'
+     uv run "{skill-root}/scripts/pipeline-journal.py" step --journal "<journal>" --code <code> --forge-data-folder "{forge_data_folder}" --skills-output-folder "{skills_output_folder}" --sidecar "{sidecar_path}" --envelope <<'SKF_RESULT'
      <the envelope line the workflow printed>
      SKF_RESULT
      ```
@@ -57,7 +57,7 @@ Paths here resolve as the skf-forger SKILL.md **Conventions** say: each `uv run 
      Hand it that line only, never a `-latest.json` result file: a workflow can halt after writing its file, or abort before writing one, so the file may not describe this run. After a CS `--batch` run (a `batch` in its `inputs`), hand it every `SKF_CREATE_SKILL_RESULT_JSON` line the batch printed, one per brief: the step completes only when every brief compiled, else it halts with the first failed brief's reason, and it records each brief's `skill_name` for the next step. A workflow that printed no envelope line has no result to read, whatever the process exit code: it was cut off, or could not write its result, so leave the heredoc empty: the step is recorded `halted` with `no-result`. The call is the circuit breaker. After AN, TS, AS or VS it runs the gate on the line, with the next code in the plan and AN's plan `min` (after AS, also with the forge data folder, the skills folder, the sidecar and the skill AS audited: its bracket, else the journal's skill), and records the gate's `decision`: `continue` goes on, `skip` passes over the workflows the gate names and records each `skipped` (a CLEAN AS passes over US, and over TS and EX too where they come right after it when the skill is current: its active version passed its test and is exported, with no drift on record, and neither `forge-tier.yaml` nor `preferences.yaml` has changed since that test; a step whose bracket names another skill is never passed over), and `halt` stops the pipeline with the gate's `reason` as the halt reason (for TS, the verdict: `FAIL`, `INCONCLUSIVE` or `pass-with-drift`). Compare no score with a threshold here: TS took `[min:N]` as `--threshold` in c and settled its own verdict. After any other workflow it reads the line's `status` and records the step `completed`, or `halted` with the workflow's halt reason. Whatever the step's status, it records the value each workflow hands on: CS, QS, SS and US hand on `skill_name=<name>`, AN and BS `brief_path=<path>`, and RA `architecture_doc_path=<path>`, and a completed step whose line names none halts with `handoff-missing`. AS's `target_ref` is the gate's: when upstream moved, the gate names it in its `handoff`, and `step --envelope` records it. The result and report paths the line names are recorded too. SF follows its entry under Special behaviors, and when SF displayed a line that is no envelope line, record that line as its halt reason instead:
 
      ```bash
-     uv run scripts/pipeline-journal.py step --journal "<journal>" --code SF --status halted --reason - <<'SKF_REASON'
+     uv run "{skill-root}/scripts/pipeline-journal.py" step --journal "<journal>" --code SF --status halted --reason - <<'SKF_REASON'
      <the line SF displayed>
      SKF_REASON
      ```
@@ -68,7 +68,7 @@ Paths here resolve as the skf-forger SKILL.md **Conventions** say: each `uv run 
 5. **Result contract**: write the pipeline result from the journal, from the skf-forger skill root:
 
    ```bash
-   uv run scripts/pipeline-journal.py finish --journal "<journal>" --result-dir "{sidecar_path}" --halt-reason - <<'SKF_REASON'
+   uv run "{skill-root}/scripts/pipeline-journal.py" finish --journal "<journal>" --result-dir "{sidecar_path}" --halt-reason - <<'SKF_REASON'
    <the reason the chain stopped with>
    SKF_REASON
    ```
@@ -82,7 +82,7 @@ Paths here resolve as the skf-forger SKILL.md **Conventions** say: each `uv run 
 When the user accepts the offer On Activation step 5 made, or picks `resume`, run the chain from its journal instead of a new invocation: steps 1 and 2 are skipped, since the journal holds the plan the first parse produced. With no offer from On Activation step 5, HALT with "**Nothing to resume.**" and that call's `message` (or what it printed, when that is no JSON object); in `{headless_mode}`, first write the failed pipeline result as step 1 does, with the halt reason `nothing-to-resume: <message>`. When the offer has a `user_action`, first confirm the user did it; in `{headless_mode}`, ask nothing: write the failed pipeline result as step 1 does, with the halt reason `user-action-required: <user_action>`, then HALT with that reason. That record holds no step, so it supersedes no journal and the next start offers the chain again. A headless offer whose `user_action` is null goes on. Then, from the skf-forger skill root:
 
 ```bash
-uv run scripts/pipeline-journal.py reopen --journal "<journal>"
+uv run "{skill-root}/scripts/pipeline-journal.py" reopen --journal "<journal>"
 ```
 
 `<journal>` is the path the offer named. The call prints the plan entries still to `run`, the `next` entry, the first of them, with its `inputs`, the `alias`, the first workflow's `args` and the handoff `data`. If it prints no JSON object, or its `status` is not `ok`, HALT with what it printed; in `{headless_mode}`, first write the failed pipeline result as step 1 does, with its `message` (or what it printed, when that is no JSON object) as the halt reason, as step 4 does for a `start` that failed. Otherwise go on with step 3, then step 4 from that `next` entry, without step 4's `start` call (every `step` call names this `journal`): `{pipeline_alias}` is `alias`, and each entry runs with its `inputs`, as the `next` entry prints them.

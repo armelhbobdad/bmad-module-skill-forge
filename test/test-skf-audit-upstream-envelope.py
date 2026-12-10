@@ -242,7 +242,7 @@ def test_the_upstream_gate_is_loaded_only_when_upstream_moved():
     back = _flow(_read(CHECKOUT).split("### 3. Go Back to Step 1", 1)[1])
     assert ("load and read the full file `{resumeStepFile}`, and continue it at §5b's **Record for report**, then "
             "§6 (Create Drift Report): do not run its §1 to §5b again") in back
-    assert "<!-- Config: communicate in {communication_language}. -->" in _read(CHECKOUT)
+    assert "communication_language" not in _read(CHECKOUT)
     halt = _flow(_slice(_read(CHECKOUT), "**Halt envelope.**", "```bash"))
     assert 'It exits 6 with `halt_reason: "user-cancelled"` at phase `init:upstream-drift`' in halt
 
@@ -604,7 +604,7 @@ def test_activation_checks_uv_and_the_shared_helpers():
         assert "If no candidate exists" not in resolve, path.name
     assert ('If `uv --version` fails, or a helper is in neither folder, HALT (exit code 3, '
             '`halt_reason: "helper-missing"`) at phase `on-activation:helpers`') in activation
-    assert "through `python3` in place of `uv run` when `uv` is what is missing" in activation
+    assert "python3" not in activation
     # The customize.toml comment names the order On Activation runs in.
     toml = _flow(re.sub(r"(?m)^# ?", "", _read(AUDIT / "customize.toml")))
     assert "uv probe, config load" not in toml
@@ -650,8 +650,8 @@ def test_the_customize_surface_reaches_what_it_overrides():
 
 # The shared #595 resolver block every workflow's On Activation carries, and
 # the #596 `!` persistent_facts clause (W6 handoffs), which the helper applies since #1106.
-RESOLVER_CALL = ("uv run {resolveCustomizationHelper} --skill {skill-root} "
-                 "--project-root {project-root} --key workflow --facts")
+RESOLVER_CALL = ('uv run {resolveCustomizationHelper} --skill "{skill-root}" '
+                 '--project-root "{project-root}" --key workflow --facts')
 RESOLVER_LAYERS = ("It merges the bundled `{skill-root}/customize.toml` with "
                    "`{project-root}/_bmad/custom/skf-audit-skill.toml` (team overrides, committed) and `.user.toml` "
                    "(personal overrides, gitignored).")
@@ -755,16 +755,29 @@ def test_a_halt_before_the_run_folder_prints_a_valid_envelope(reason, phase):
 
 PREFLIGHT = SCRIPTS / "skf-preflight.py"
 # Each preflight halt code, with the exit-3 class On Activation step 1 files it under (#1132).
-PREFLIGHT_CLASSES = {"CONFIG_MISSING": "helper-missing", "CONFIG_MALFORMED": "helper-missing",
-                     "SIDECAR_UNDEFINED": "forge-tier-missing", "SIDECAR_MISSING": "forge-tier-missing"}
+PREFLIGHT_CLASSES = {"CONFIG_MISSING": "helper-missing", "CONFIG_LEGACY": "helper-missing",
+                     "CONFIG_MALFORMED": "helper-missing", "SIDECAR_UNDEFINED": "forge-tier-missing",
+                     "SIDECAR_MISSING": "forge-tier-missing"}
+_V7_SPEC = importlib.util.spec_from_file_location("v7_project", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+v7 = importlib.util.module_from_spec(_V7_SPEC)
+_V7_SPEC.loader.exec_module(v7)
 
 
-def _preflight_project(tmp_path: Path, config: str | None, sidecar: bool = True,
-                       preferences: str | None = None) -> Path:
-    root = tmp_path / "project"
-    (root / "_bmad" / "skf").mkdir(parents=True)
-    if config is not None:
-        (root / "_bmad" / "skf" / "config.yaml").write_bytes(config.encode("utf-8"))
+@pytest.fixture
+def isolated_home(tmp_path_factory, monkeypatch):
+    """BMAD's resolver also reads the skill records under HOME, and git reads HOME's config for user.name."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    return home
+
+
+def _preflight_project(tmp_path: Path, sidecar: bool = True, preferences: str | None = None,
+                       **v7_options) -> Path:
+    """A BMAD v7 project (setup's [modules.skf] by default) with the forger sidecar folder."""
+    root = v7.make_v7_project(tmp_path / "project", **v7_options)
     if sidecar:
         (root / "_bmad" / "_memory" / "forger-sidecar").mkdir(parents=True)
         if preferences is not None:
@@ -773,12 +786,12 @@ def _preflight_project(tmp_path: Path, config: str | None, sidecar: bool = True,
     return root
 
 
-CONFIG = ("project_name: demo\nuser_name: Ada\ncommunication_language: English\n"
-          "document_output_language: English\noutput_folder: _bmad-output\nskills_output_folder: skills\n"
-          "forge_data_folder: forge-data\nsidecar_path: _bmad/_memory/forger-sidecar\n")
+def _preflight(root: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(PREFLIGHT), "--project-root", str(root)], capture_output=True,
+                          text=True, encoding="utf-8", check=False)
 
 
-def test_activation_loads_the_config_through_preflight(tmp_path):
+def test_activation_loads_the_config_through_preflight(tmp_path, isolated_home):
     """#1132 (BMad Builder determinism-4): On Activation runs skf-preflight.py
     for the config and the headless flag, binds each folder from its
     `_resolved` path, and files each preflight halt code under an exit-3
@@ -787,12 +800,14 @@ def test_activation_loads_the_config_through_preflight(tmp_path):
     skill = _read(SKILL)
     first = _flow(_slice(skill, "1. **Load the config.**", "2. **Resolve `{headless_mode}`**"))
     second = _flow(_slice(skill, "2. **Resolve `{headless_mode}`**", "\n"))
-    assert _fenced(skill, "{preflightHelper}") == 'uv run {preflightHelper} "{project-root}"'
+    assert _fenced(skill, "{preflightHelper}") == 'uv run "{preflightHelper}" --project-root "{project-root}"'
     assert ("`{preflightHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-preflight.py`, else "
             "`{project-root}/src/shared/scripts/skf-preflight.py`") in first
-    assert ("bind `project_name`, `user_name`, `communication_language` and `document_output_language` from its "
-            "`config`, and `output_folder`, `skills_output_folder`, `forge_data_folder` and `sidecar_path` from "
-            "`config.<name>_resolved`") in first
+    assert ("bind `project_name` and `author_name` from its `config`, and `output_folder`, `skills_output_folder`, "
+            "`forge_data_folder` and `sidecar_path` from `config.<name>_resolved`") in first
+    assert "Display each `warnings` entry on one line." in first
+    for gone in ("user_name", "communication_language", "document_output_language", "python3"):
+        assert gone not in first, gone
     assert "With `sidecar.preferences_error`" in first and "display that error in one line and go on" in first
     assert "if step 1's preflight gave `derived.headless_mode` true" in second
     assert "Load config from" not in skill
@@ -800,31 +815,36 @@ def test_activation_loads_the_config_through_preflight(tmp_path):
     for code, reason in PREFLIGHT_CLASSES.items():
         clause = re.search(rf"`{code}`[^;]*?take `halt_reason: \"([a-z-]+)\"`", first)
         assert clause and clause.group(1) == reason, code
-    assert ("`CONFIG_MISSING`, `CONFIG_MALFORMED`, any other code, no JSON and no preflight path take "
-            "`halt_reason: \"helper-missing\"`") in first
+    assert ("`CONFIG_MISSING`, `CONFIG_LEGACY`, `CONFIG_MALFORMED`, any other code, no JSON and no preflight path "
+            "take `halt_reason: \"helper-missing\"`") in first
+    assert "ask the bmad skill to run `bmad setup skf`" in first
     assert set(PREFLIGHT_CLASSES.values()) <= set(_settings()["exit_codes"])
     # The fields the step binds are the ones preflight prints.
-    root = _preflight_project(tmp_path / "ok", CONFIG, preferences="headless_mode: true\ntier_override: [\n")
-    done = subprocess.run([sys.executable, str(PREFLIGHT), str(root)], capture_output=True, text=True,
-                          encoding="utf-8", check=False)
+    root = _preflight_project(tmp_path / "ok", preferences="headless_mode: true\ntier_override: [\n")
+    done = _preflight(root)
     assert done.returncode == 0, done.stdout + done.stderr
     result = json.loads(done.stdout)
-    for name in ("project_name", "user_name", "communication_language", "document_output_language"):
+    for name in ("project_name", "author_name"):
         assert name in result["config"], name
+    for gone in ("user_name", "communication_language", "document_output_language"):
+        assert gone not in result["config"], gone
+    assert result["warnings"] == []
     for name in ("output_folder", "skills_output_folder", "forge_data_folder", "sidecar_path"):
         assert Path(result["config"][f"{name}_resolved"]).is_absolute(), name
     assert "preferences_error" in result["sidecar"]
-    root = _preflight_project(tmp_path / "headless", CONFIG, preferences="headless_mode: true\n")
-    done = subprocess.run([sys.executable, str(PREFLIGHT), str(root)], capture_output=True, text=True,
-                          encoding="utf-8", check=False)
-    assert json.loads(done.stdout)["derived"]["headless_mode"] is True
+    root = _preflight_project(tmp_path / "headless", preferences="headless_mode: true\n")
+    assert json.loads(_preflight(root).stdout)["derived"]["headless_mode"] is True
     # Each halt the step names is the code preflight prints for that project.
-    for case, project in {"CONFIG_MISSING": _preflight_project(tmp_path / "none", None),
-                          "CONFIG_MALFORMED": _preflight_project(tmp_path / "bad", "- a list\n"),
-                          "SIDECAR_UNDEFINED": _preflight_project(tmp_path / "undefined", "project_name: x\n"),
-                          "SIDECAR_MISSING": _preflight_project(tmp_path / "missing", CONFIG, sidecar=False)}.items():
-        done = subprocess.run([sys.executable, str(PREFLIGHT), str(project)], capture_output=True, text=True,
-                              encoding="utf-8", check=False)
+    no_sidecar = {key: value for key, value in v7.SKF.items() if key != "sidecar_path"}
+    projects = {"CONFIG_MISSING": _preflight_project(tmp_path / "none", config_toml=False),
+                "CONFIG_LEGACY": _preflight_project(tmp_path / "legacy", resolver=False, config_toml=False,
+                                                    legacy=True),
+                "CONFIG_MALFORMED": _preflight_project(tmp_path / "bad", raw_config="[core\n"),
+                "SIDECAR_UNDEFINED": _preflight_project(tmp_path / "undefined", skf=no_sidecar),
+                "SIDECAR_MISSING": _preflight_project(tmp_path / "missing", sidecar=False)}
+    assert set(projects) == set(PREFLIGHT_CLASSES)
+    for case, project in projects.items():
+        done = _preflight(project)
         assert done.returncode == 1 and json.loads(done.stdout)["code"] == case, (case, done.stdout)
     # The halt command, run as written, for the forge-tier-missing class.
     command = _fenced(skill, "--phase on-activation:config")

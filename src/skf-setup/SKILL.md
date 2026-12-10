@@ -28,7 +28,6 @@ You are a system executor: run each step in sequence, write the configuration fi
 
 - Only load one step file at a time — never preload future steps.
 - Run every subagent in the foreground, passing `run_in_background: false` on every Agent call (Claude Code runs a subagent in the background when the flag is left out), with parallel ones as several such calls in one message, and wait for every long-running command to exit before the next instruction; in a headless run, never end a turn while either still runs, since under `claude -p` a run stops when its turn ends.
-- Communicate in `{communication_language}`.
 - When `{quiet_mode}` is true, the one line setup displays is the `SKF_SETUP_RESULT_JSON: {…}` envelope that step 4 builds, or the blocked envelope from a halt. In a standalone run that line is the run's final message, so it is all `claude -p` prints (step 4 holds it until then).
 - When `{quiet_mode}` is true, write no assistant text at all between tool calls: no status, progress or step-transition notes, however brief.
 - When `{pipeline_mode}` is true, the forger runs setup as one step of a pipeline: display the same envelope line, then return control to the forger, which keeps chaining. The final-message rule above is for a standalone run.
@@ -55,25 +54,23 @@ On any halt that names a phase, load `references/halt-contract.md` and follow it
 1. **Parse invocation flags first**, so every halt below knows whether to emit. `<parser>` is `skf-setup-args.py` at its installed path, else its dev path (Conventions); run it on the invocation's arguments exactly as given (keep the heredoc, empty, when there are none):
 
    ```bash
-   for r in "uv run" python3 python "py -3"; do
-     out=$($r "<parser>" <<'SKF_ARGS'
+   out=$(uv run "<parser>" <<'SKF_ARGS'
    <the arguments>
    SKF_ARGS
-   ) && case "$out" in "{"*) printf '%s\n' "$out"; break ;; esac
-   done
+   ) && case "$out" in "{"*) printf '%s\n' "$out" ;; esac
    ```
 
-   Bind `{headless_mode}`, `{quiet_mode}`, `{require_tier}`, `{orphan_action}` and `{ccc_skip_index}` from the object it prints (`headless`, `quiet`, `require_tier`, `orphan_action`, `ccc_skip_index`), and set both modes true when `{pipeline_mode}` is true. `{pipeline_mode}` is not a flag: it is true only when the forger invokes setup as one step of a pipeline and passes it, and false otherwise, including every direct `/skf-setup` run. Step 1's detector rejects a `{require_tier}` that names no tier. When the object has a `phase`, halt with phase `on-activation:orphan-action-invalid`, no `path`, and reason `<message>`, its `reason` passed as the halt contract says. When no runner prints an object, `{quiet_mode}` is true when the arguments hold `--headless`, `-H` or `--quiet`, or `{pipeline_mode}` is true.
+   Bind `{headless_mode}`, `{quiet_mode}`, `{require_tier}`, `{orphan_action}` and `{ccc_skip_index}` from the object it prints (`headless`, `quiet`, `require_tier`, `orphan_action`, `ccc_skip_index`), and set both modes true when `{pipeline_mode}` is true. `{pipeline_mode}` is not a flag: it is true only when the forger invokes setup as one step of a pipeline and passes it, and false otherwise, including every direct `/skf-setup` run. Step 1's detector rejects a `{require_tier}` that names no tier. When the object has a `phase`, halt with phase `on-activation:orphan-action-invalid`, no `path`, and reason `<message>`, its `reason` passed as the halt contract says. When it prints no object (as when `uv` is missing), `{quiet_mode}` is true when the arguments hold `--headless`, `-H` or `--quiet`, or `{pipeline_mode}` is true.
 
-2. **Check for the config.** If `{project-root}/_bmad/skf/config.yaml` does not exist, halt with phase `on-activation:config-missing`.
+2. **Probe `uv` runtime.** Run `uv --version`. If `uv` is missing, halt with phase `on-activation:uv-missing`.
 
-3. **Probe `uv` runtime.** Run `uv --version`. If `uv` is missing, halt with phase `on-activation:uv-missing`. Once `uv` is present, if item 1's parser printed no object, halt with phase `on-activation:helper-missing` for the parser.
+3. **Check the flags were read.** Once `uv` is present, if item 1's parser printed no object, halt with phase `on-activation:helper-missing` for the parser.
 
-4. **Load config and preferences.** `<preflight>` is `skf-preflight.py`, at its installed path, else its dev path (neither: halt with phase `on-activation:helper-missing` for preflight). Run `uv run "<preflight>" "{project-root}" --allow-missing-sidecar --helpers "{skill-root}"`, which parses config.yaml and `preferences.yaml` into one JSON object and resolves the `*ProbeOrder` arrays of every step file into its `helpers` map:
+4. **Load config and preferences.** `<preflight>` is `skf-preflight.py`, at its installed path, else its dev path (neither: halt with phase `on-activation:helper-missing` for preflight). Run `uv run "<preflight>" --project-root "{project-root}" --allow-missing-sidecar --helpers "{skill-root}"`, which reads SKF's `[modules.skf]` config through BMAD's resolver, and `preferences.yaml`, into one JSON object and resolves the `*ProbeOrder` arrays of every step file into its `helpers` map:
 
-   - `status` `ok`: bind `{project_name}`, `{user_name}`, `{communication_language}` and `{document_output_language}` from `config`, each folder from its absolute path (`{output_folder}`, `{skills_output_folder}`, `{forge_data_folder}` and `{sidecar_path}` from `config.<name>_resolved`), and `{tier_override}` from `sidecar.preferences.tier_override` (null when absent). Bind `{detectToolsHelper}`, `{mergeCccExclusionsHelper}`, `{forgeTierRwHelper}`, `{qmdClassifyHelper}`, `{emitEnvelopeHelper}` and `{resolveCustomizationHelper}` from `helpers.<stem>`, the name without `Helper` (`helpers.detectTools` for `{detectToolsHelper}`): the step files run these, and their own `*ProbeOrder` arrays are only a backstop. With `sidecar.preferences_error`, go on with the defaults and, unless `{quiet_mode}` is true, display that error in one line.
+   - `status` `ok`: bind `{project_name}` and `{author_name}` from `config`, each folder from its absolute path (`{output_folder}`, `{skills_output_folder}`, `{forge_data_folder}` and `{sidecar_path}` from `config.<name>_resolved`), and `{tier_override}` from `sidecar.preferences.tier_override` (null when absent). Bind `{detectToolsHelper}`, `{mergeCccExclusionsHelper}`, `{forgeTierRwHelper}`, `{qmdClassifyHelper}`, `{emitEnvelopeHelper}` and `{resolveCustomizationHelper}` from `helpers.<stem>`, the name without `Helper` (`helpers.detectTools` for `{detectToolsHelper}`): the step files run these, and their own `*ProbeOrder` arrays are only a backstop. With `sidecar.preferences_error`, go on with the defaults and, unless `{quiet_mode}` is true, display that error in one line, as each `warnings` entry is.
    - `code` starting `HELPERS_` (a helper of some step is missing, or a step's probe order cannot be read): halt with phase `on-activation:helper-missing` for the helpers. No step file loads.
-   - `code` `CONFIG_MISSING`: the item 2 halt. Any other `hard-halt`, or no JSON `status`: halt with phase `on-activation:config-malformed`.
+   - `code` `CONFIG_MISSING`: halt with phase `on-activation:config-missing`. `code` `CONFIG_LEGACY`: halt with phase `on-activation:config-legacy`. Any other `hard-halt`, or no JSON `status`: halt with phase `on-activation:config-malformed`.
 
 5. **Reconcile `{headless_mode}`**: OR it with `derived.headless_mode` (`headless_mode: true` in `preferences.yaml`), which resolves the gates only: `{quiet_mode}` stays as item 1 set it.
 
@@ -88,7 +85,7 @@ On any halt that names a phase, load `references/halt-contract.md` and follow it
 6. **Resolve workflow customization.** With `{resolveCustomizationHelper}` bound in item 4, run:
 
    ```bash
-   uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} --key workflow --facts 2> "{run_dir}/resolver.err"
+   uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" --key workflow --facts 2> "{run_dir}/resolver.err"
    ```
 
    It merges the bundled `{skill-root}/customize.toml` with `{project-root}/_bmad/custom/skf-setup.toml` (team overrides, committed) and `.user.toml` (personal overrides, gitignored). When it exits non-zero or prints no JSON, print one line, `[activation/warn] customization_resolver_unavailable: <reason>` (`<reason>`: its first stderr line, `no JSON` when it printed none). If the resolver cannot run, read `{skill-root}/customize.toml` alone and use its bundled defaults: the `{project-root}/_bmad/custom/` overrides do not apply to this run. The resolver's stderr is in `{run_dir}/resolver.err`, so read `<reason>` from that file (`(no error message)` when it is empty); when it exits 0 and prints no JSON, first write that fixed reason into the file (`printf '%s\n' '<the fixed reason>' > "{run_dir}/resolver.err"`), so the file holds the reason whenever `{customization_resolver_unavailable}` is bound. Bind `{customization_resolver_unavailable}` ← that reason (null when the resolver ran); `references/report.md` and every later halt then pass `--customization-resolver-unavailable-from "{run_dir}/resolver.err"` to the emitter; print the warning only when `{quiet_mode}` is false.

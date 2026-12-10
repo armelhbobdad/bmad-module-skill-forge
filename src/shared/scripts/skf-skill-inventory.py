@@ -246,6 +246,7 @@ by hand (identical (target, inventory) always yields the same match set).
 
 from __future__ import annotations
 
+import argparse
 import difflib
 import importlib.util
 import json
@@ -3223,7 +3224,26 @@ CHECK_FLAGS = ("--write-check", "--purge-check", "--rename-check")
 CHECK_KEYS = {"--write-check": "write_check", "--purge-check": "purge_check", "--rename-check": "rename_check"}
 
 
+class UsageExit1Parser(argparse.ArgumentParser):
+    """argparse with this script's documented usage exit: a usage error prints the usage and exits 1, not 2."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
+def _build_parser():
+    """The front door: --help and the usage line. Every mode parses its own flags, so a flag used wrongly is a JSON
+    USAGE error the caller branches on, never argparse's exit 2."""
+    return UsageExit1Parser(
+        prog="skf-skill-inventory.py", usage=USAGE.removeprefix("Usage: "), allow_abbrev=False,
+        description="Inventory the compiled skills of a skills output folder, and run the version, name and "
+                    "guarded-delete checks the workflows share.",
+    )
+
+
 def main(argv):
+    _, argv = _build_parser().parse_known_args(argv)
     if len(argv) < 1:
         print(USAGE, file=sys.stderr)
         return 1

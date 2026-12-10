@@ -2,8 +2,6 @@
 nextStepFile: 'quick-extract.md'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 2: Ecosystem Check
 
 ## Rules

@@ -7,8 +7,6 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 ---
 
-<!-- Config: communicate in {communication_language}; emit user-visible report text (FORGE STATUS banner, climb hint, REQUIRED TIER NOT MET block, breadcrumb) in {document_output_language}. The JSON envelope from section 4 is a machine contract — its keys and enum values stay English regardless. -->
-
 # Step 4: Forge Status Report
 
 ## STEP GOAL:
@@ -45,7 +43,7 @@ uv run {emitEnvelopeHelper} render-report --run-dir "{run_dir}" --project-root "
     [--orphan-action {orphan_action}] [--headless] [--quiet] [--customization-resolver-unavailable-from "{run_dir}/resolver.err"] < /dev/null
 ```
 
-Display its stdout as one code block, so its alignment holds, keeping every line in its order. When `{document_output_language}` is not English, translate the prose and keep paths, commands, flags, tool names and tier names as they are. If the script exits non-zero, or no path in `emitEnvelopeProbeOrder` exists, display one line instead, `FORGE STATUS could not be rendered: <message>`, where `<message>` is the `message` of its stderr JSON, or `skf-emit-result-envelope.py was not found`, and continue: the forge is configured either way.
+Display its stdout as one code block, so its alignment holds, keeping every line in its order. When the conversation is in a language other than English (BMAD's `_bmad/custom/rules.toml` can set one), translate only the prose and keep paths, commands, flags, tool names and tier names as they are. If the script exits non-zero, or no path in `emitEnvelopeProbeOrder` exists, display one line instead, `FORGE STATUS could not be rendered: <message>`, where `<message>` is the `message` of its stderr JSON, or `skf-emit-result-envelope.py was not found`, and continue: the forge is configured either way.
 
 ### 3. Required-Tier Failure Block (skip when `{quiet_mode}` is true)
 

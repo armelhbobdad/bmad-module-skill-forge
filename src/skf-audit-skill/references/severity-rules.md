@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. -->
-
 # Severity Classification Rules
 
 ## Severity Levels

@@ -8,8 +8,6 @@ compareConstituentHashesProbeOrder:
 renderDriftTablesScript: 'scripts/render-drift-tables.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1c: Constituent Freshness
 
 ## STEP GOAL:

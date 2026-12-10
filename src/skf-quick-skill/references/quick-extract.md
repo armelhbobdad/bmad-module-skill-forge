@@ -11,8 +11,6 @@ publicApiExtractorProbeOrder:
   - '{project-root}/src/shared/scripts/skf-extract-public-api.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3: Quick Extract
 
 ## STEP GOAL:

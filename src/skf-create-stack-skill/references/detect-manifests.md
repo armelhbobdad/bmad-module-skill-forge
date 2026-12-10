@@ -12,8 +12,6 @@ atomicWriteProbeOrder:
 runFile: '{run_dir}/run.json'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 2: Detect Manifests
 
 ## STEP GOAL:

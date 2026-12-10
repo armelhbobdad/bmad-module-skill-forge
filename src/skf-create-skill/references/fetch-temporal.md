@@ -9,8 +9,6 @@ fetchTemporalProbeOrder:
   - '{project-root}/src/shared/scripts/skf-fetch-temporal.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3b: Fetch Temporal Context
 
 ## STEP GOAL:

@@ -11,8 +11,6 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5a: Doc Sources
 
 ## STEP GOAL:

@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. -->
-
 # Map Each Unit's Exports
 
 The per-unit export analysis, stated once for the two files that run it: map-and-detect section 2, for every qualifying unit, and discover-additional-source section 4, for the units it adds. The file that loads this one has resolved `{extractPublicApiHelper}` and `{checkUnitRecordsHelper}` and gives each unit its name (`{unit_name}`), its scope type (`{unit_scope_type}`), its language (`{language}`), its folder (`{unit_root}`: its path under the scan root of its project path) and its file count (`{files_count}`: the `files_count` of its disqualification record, which the Files column of Identified Units shows); `{forge_tier}` is the report's. This file returns to it with the checked records.

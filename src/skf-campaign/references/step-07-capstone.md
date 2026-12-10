@@ -8,8 +8,6 @@ stateScript: 'scripts/campaign-state.py'
 validateScript: 'scripts/campaign-validate-state.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Capstone
 
 ## STEP GOAL:

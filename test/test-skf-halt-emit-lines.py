@@ -90,12 +90,17 @@ WORKFLOW_WIDE_RULES = {
 }
 
 # The halt rule a workflow states for an install fault that emits nothing,
-# and the HALT that takes it. Brief's schema lists no `helper-missing`
-# value: a helper with no installed path HALTs with no halt_reason.
+# and the HALTs that take it. Brief's schema lists no `helper-missing`
+# value: a helper with no installed path, or On Activation's config halt
+# (before the run folder exists), HALTs with no halt_reason.
 EMITS_NOTHING = {
     "skf-brief-skill": ("A HALT that names no `halt_reason`, such as a helper with no installed path",
-                        re.compile(r"HALT if (?:no candidate|neither) exists")),
+                        re.compile(r"HALT if (?:no candidate|neither) exists|SKF cannot load its config")),
 }
+
+# A HALT that fires before the emitter is resolved names its reason and
+# says it shows its message alone: no emit rule covers it.
+MESSAGE_ALONE_RE = re.compile(r"shows its message alone, in every mode")
 
 LIST_ITEM_RE = re.compile(r"^(\s*)(?:[-*]|\d+[a-z]?\.)\s")
 # HALT used as an instruction: at the start of a sentence, list item or
@@ -307,7 +312,8 @@ def test_each_file_that_halts_states_or_names_its_emit_rule(workflow):
     rules = _rule_files(workflow)
     bare = sorted({path.relative_to(SRC).as_posix()
                    for path, _, _, text in _halt_sites(workflow)
-                   if _names_its_halt(workflow, text) and not _covered(workflow, path, rules)})
+                   if _names_its_halt(workflow, text) and not MESSAGE_ALONE_RE.search(text)
+                   and not _covered(workflow, path, rules)})
     assert not bare, (
         f"{workflow}: these files HALT but neither write {EMIT[workflow]} nor name the file that does, "
         f"and no step that loads them does: {bare}")

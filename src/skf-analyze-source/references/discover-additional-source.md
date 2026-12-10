@@ -33,8 +33,6 @@ pairIntersectProbeOrder:
   - '{project-root}/src/shared/scripts/skf-pair-intersect.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Discover Additional Source
 
 ## STEP GOAL:

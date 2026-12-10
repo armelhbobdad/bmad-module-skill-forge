@@ -5,8 +5,6 @@
 nextStepFile: 'shared/health-check.md'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5: Workflow Health Check
 
 Load `{nextStepFile}`, read it fully, then execute it; setup is done when it returns.

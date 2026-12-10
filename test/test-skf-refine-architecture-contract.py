@@ -262,8 +262,10 @@ def test_skill_md_stays_under_its_token_budget():
     rule names the `nextStepFile` exception and a `references/` line names the files the stages load, so the
     ceiling was 11,155. #1179 moved section 5's config, write-probe and run-folder halts, the resolver-warning
     record and the `activation_steps_append` run into init.md §0, which brings SKILL.md back under the 2,500-token
-    guideline (2,331 cl100k tokens at 9,564 characters), so the ceiling is 9,600."""
-    assert len(_read(SKILL_MD)) < 9_600, len(_read(SKILL_MD))
+    guideline (2,331 cl100k tokens at 9,564 characters), so the ceiling was 9,600. SKF 13 reads the config
+    through skf-preflight.py --config-only, whose step names the halts and binds each folder's resolved path:
+    2,516 cl100k tokens at 10,232 characters, so the ceiling is 10,250."""
+    assert len(_read(SKILL_MD)) < 10_250, len(_read(SKILL_MD))
 
 # --- Every HALT names a known reason, its code and its phase ------------------------------
 
@@ -898,8 +900,8 @@ def test_the_run_block_saves_no_hook_and_the_report_resolves_it_again():
         "When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, or to the "
         "one in `{skill-root}/customize.toml` when the resolver cannot run (resolve `{resolveCustomizationHelper}` "
         "from `{resolveCustomizationProbeOrder}` when it is not bound, first existing path wins):")
-    assert hook.split("\n\n")[2] == ("```bash\nuv run {resolveCustomizationHelper} --skill {skill-root} "
-                                     "--project-root {project-root} --key workflow.on_complete\n```")
+    assert hook.split("\n\n")[2] == ('```bash\nuv run {resolveCustomizationHelper} --skill "{skill-root}" '
+                                     '--project-root "{project-root}" --key workflow.on_complete\n```')
     assert "[RA-RUN]" not in hook and "RA state file" not in hook
     assert "onCompleteCommand" not in _section(_read(REPORT), "### 1. Load the Run's Numbers", "### 2.")
 

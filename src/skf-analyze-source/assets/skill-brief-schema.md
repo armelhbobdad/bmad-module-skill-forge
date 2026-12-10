@@ -12,7 +12,7 @@
 | description | string | 1-3 sentences                                    | What the skill covers. Must contain a literal `Use when` clause — validators test for that exact phrase. |
 | forge_tier  | string | `Quick` / `Forge` / `Forge+` / `Deep`            | The analysis report's `forge_tier` (Title Case)                             |
 | created     | string | ISO date `YYYY-MM-DD`                            | Generation date                                                             |
-| created_by  | string | user_name from config                            | Who generated the brief                                                     |
+| created_by  | string | author_name (`git config user.name`)             | Who generated the brief                                                     |
 
 ## Version Detection
 

@@ -17,8 +17,6 @@ scanManifestsProbeOrder:
 nextStepFile: 'health-check.md'
 ---
 
-<!-- Config: communicate in {communication_language}. Artifact text in {document_output_language}. -->
-
 # Step 6: Generate Briefs
 
 ## STEP GOAL:
@@ -47,7 +45,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 
 Read {outputFile} completely to obtain:
 - `confirmed_units` from frontmatter (names of units approved in step 05)
-- `project_paths`, `scan_roots` (each project path's scan root), `refs`, `forge_tier`, `existing_skills`, `user_name`, `forge_data_folder` from frontmatter
+- `project_paths`, `scan_roots` (each project path's scan root), `refs`, `forge_tier`, `existing_skills`, `author_name`, `forge_data_folder` from frontmatter
 - Recommendation cards from "## Recommendations" section (proposed brief fields and the project path of each unit)
 - Export map and integration data from prior sections
 
@@ -81,7 +79,7 @@ The brief writer renders, checks and writes each brief, and applies the version 
 | description | Description from step 05 recommendation card |
 | forge_tier | `{forge_tier}` from frontmatter |
 | created | Current date, `YYYY-MM-DD` |
-| created_by | `{user_name}` from frontmatter |
+| created_by | `{author_name}` from frontmatter |
 
 Write each unit's context as `{run_dir}/brief-{unit-name}.json`, a file and never an echo'd string:
 
@@ -97,7 +95,7 @@ Write each unit's context as `{run_dir}/brief-{unit-name}.json`, a file and neve
   "description": "{description}",
   "forge_tier": "{forge_tier}",
   "created": "{current_date}",
-  "created_by": "{user_name}",
+  "created_by": "{author_name}",
   "scope_type": "{scope.type}",
   "scope_include": ["{scope.include}"],
   "scope_exclude": ["{scope.exclude}"],

@@ -645,8 +645,8 @@ def test_activation_runs_the_resolver_through_uv_and_records_its_failure():
     its comment shows the two-line override that loads those files anyway."""
     activation = _section(_read(SKILL), "## On Activation", None)
     resolve = " ".join(_section(activation, "3. **Resolve workflow customization.**", "4. **Pre-flight").split())
-    assert ("uv run {resolveCustomizationHelper} --skill {skill-root} "
-            "--project-root {project-root} --key workflow") in resolve
+    assert ('uv run {resolveCustomizationHelper} --skill "{skill-root}" '
+            '--project-root "{project-root}" --key workflow') in resolve
     assert "{project-root}/_bmad/scripts/resolve_customization.py" not in activation
     for token in ("It merges the bundled `{skill-root}/customize.toml` with "
                   "`{project-root}/_bmad/custom/skf-drop-skill.toml` (team overrides, committed) and `.user.toml` "
@@ -1666,11 +1666,11 @@ def test_no_step_decides_what_a_helper_computes():
             assert gone not in text, f"{rel}: {gone}"
     rebuild = _section(_read(EXECUTE), "### 3. Rebuild Context Files", "### 4. ")
     assert _one_command(rebuild, "{rebuildManagedSectionsHelper}") == (
-        'python3 {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" '
+        'uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" '
         '--skills-folder "{skills_output_folder}" --dropped {target_skill} '
         '[--skill-root-override "{snippet_skill_root_override}"]')
     assert ("`rebuild` resolves `target_context_files` again from the same `{ides}` (the comma-joined `ides` list of "
-            "`config.yaml`, as select.md §9b passed it), so it rebuilds the files §10 counted") in rebuild
+            "SKF's config, as select.md §9b passed it), so it rebuilds the files §10 counted") in rebuild
     assert ("Bind `context_files_updated` ← `updated` and `context_files_failed` ← the `file` of each `failed` entry, "
             "show each `warnings[]` line") in rebuild
     for gone in ("{context_path}", ".skf-content", "skipped_deprecated", "`case`"):
@@ -1701,15 +1701,18 @@ def test_the_workflow_rules_name_no_hand_fallback():
     for gone in ("nothing is deleted silently", "Shared context-file rebuild", "the three skills that write the section",
                  "every row's `root:` takes it", "A draft skill cannot be deprecated"):
         assert gone not in skill, gone
-    assert "   - `snippet_skill_root_override`\n" in skill, "the key alone: execute.md §3 says how it is passed"
+    assert "and `snippet_skill_root_override` (empty when unset) from `config`, " in skill, \
+        "the key alone: execute.md §3 says how it is passed"
     assert ("- `skf-export-skill/assets/managed-section-format.md` documents the managed section step 2 rebuilds, "
             "`snippet_skill_root_override` included.") in _section(skill, "## Conventions", "## Role")
 
 
 def test_skill_md_stays_under_its_token_budget():
     """architecture-4: SKILL.md loads on every run; #1159 brought it from 2,737 cl100k tokens (11,318 characters)
-    to about 2,390 (9,713). 10,100 characters holds it under the 2,500-token budget without a tokenizer."""
-    assert len(_read(SKILL)) < 10_100, len(_read(SKILL))
+    to about 2,390 (9,713). 10,100 characters held it under the 2,500-token budget without a tokenizer. SKF 13
+    reads the config through skf-preflight.py --config-only and binds `ides` and the override from it, which
+    brings it to 2,629 cl100k tokens at 10,609 characters, so the ceiling is 10,650."""
+    assert len(_read(SKILL)) < 10_650, len(_read(SKILL))
 
 
 def test_a_purge_whose_sizing_helper_fails_shows_disk_freed_as_unknown():

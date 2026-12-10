@@ -8,8 +8,6 @@ forgeTierRwProbeOrder:
   - '{project-root}/src/shared/scripts/skf-forge-tier-rw.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 0: Preflight
 
 Every run starts here, whatever its mode: §1 creates the run folder and reads the forge tier, and §1b sends the run on to the stage its mode takes.

@@ -29,8 +29,6 @@ checkUnitRecordsProbeOrder:
   - '{project-root}/src/shared/scripts/skf-check-unit-records.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 4: Map Exports and Detect Integrations
 
 ## STEP GOAL:

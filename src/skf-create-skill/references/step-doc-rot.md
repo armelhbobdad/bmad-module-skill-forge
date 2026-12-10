@@ -3,8 +3,6 @@ nextStepFile: 'validate.md'
 scanDocRotHelper: 'scripts/scan-doc-rot.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5c: Doc-Rot
 
 ## STEP GOAL:

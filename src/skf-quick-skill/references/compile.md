@@ -6,8 +6,6 @@ quickMetadataRendererProbeOrder:
   - '{project-root}/src/shared/scripts/skf-render-quick-metadata.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Generated SKILL.md text in {document_output_language}. -->
-
 # Step 4: Compile
 
 ## STEP GOAL:

@@ -25,8 +25,6 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3c: Fetch Remote Documentation
 
 ## STEP GOAL:
@@ -185,7 +183,7 @@ SKF_T3
 **If tier is Deep and at least one URL was fetched successfully:**
 
 1. The fetched pages are already in `{docs_staging}` (section 3), which this section indexes.
-2. Index into QMD with atomic replace + rollback: if a `{skill-name}-docs` collection already exists, run `qmd collection remove {skill-name}-docs` first, then `qmd collection add {project-root}/_bmad-output/{skill-name}-docs/ --name {skill-name}-docs --mask "*.md"`. Resolve `{forgeTierRwHelper}` from `{forgeTierRwProbeOrder}`: every registry change of this section goes through it, and it holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write, so no step takes a lock of its own. **If `qmd collection add` fails after a successful `remove`:** remove the registry entry too, so the registry matches QMD's actual state, warn in evidence-report, and skip steps 3 and 4, since docs enrichment degrades gracefully:
+2. Index into QMD with atomic replace + rollback: if a `{skill-name}-docs` collection already exists, run `qmd collection remove {skill-name}-docs` first, then `qmd collection add "{project-root}/_bmad-output/{skill-name}-docs/" --name {skill-name}-docs --mask "*.md"`. Resolve `{forgeTierRwHelper}` from `{forgeTierRwProbeOrder}`: every registry change of this section goes through it, and it holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write, so no step takes a lock of its own. **If `qmd collection add` fails after a successful `remove`:** remove the registry entry too, so the registry matches QMD's actual state, warn in evidence-report, and skip steps 3 and 4, since docs enrichment degrades gracefully:
 
    ```bash
    uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-docs
@@ -204,7 +202,7 @@ SKF_T3
 
 ### 5c. Keep or Remove the Fetched Pages
 
-Once the pages are extracted, remove `{docs_staging}` **only when `source_type` is `"source"`, the tier is not Deep and the brief is not a whole-language reference** (`whole_language_reference` false): `rm -rf {project-root}/_bmad-output/{skill-name}-docs/`. A whole-language reference keeps the folder, since its Language Guide index (§4a) points step 5 at the pages in it. **At Deep tier, keep the folder for every brief:** §5b indexes it as the `{skill-name}-docs` collection, which step 4 searches for a source brief too and every `qmd update` re-scans, so deleting it would leave that collection empty while the registry still lists it. **When `source_type` is `"docs-only"`, keep the folder at every tier:** the fetched pages are the skill's only source corpus, since there is no code tree, so deleting them would leave nothing to verify citations against. Record the kept path in the evidence report.
+Once the pages are extracted, remove `{docs_staging}` **only when `source_type` is `"source"`, the tier is not Deep and the brief is not a whole-language reference** (`whole_language_reference` false): `rm -rf "{project-root}/_bmad-output/{skill-name}-docs/"`. A whole-language reference keeps the folder, since its Language Guide index (§4a) points step 5 at the pages in it. **At Deep tier, keep the folder for every brief:** §5b indexes it as the `{skill-name}-docs` collection, which step 4 searches for a source brief too and every `qmd update` re-scans, so deleting it would leave that collection empty while the registry still lists it. **When `source_type` is `"docs-only"`, keep the folder at every tier:** the fetched pages are the skill's only source corpus, since there is no code tree, so deleting them would leave nothing to verify citations against. Record the kept path in the evidence report.
 
 ### 6. Report
 
