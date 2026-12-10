@@ -124,7 +124,7 @@ Or one workflow per session:
 @Ferris SS          # Stack Skill: one platform skill for how the services connect
 ```
 
-The result is 10 individual skills plus 1 platform stack skill, which SS builds once the individual skills exist. The [BMM](/docs/bmad-synergy.md#skf-and-bmm-phase-by-phase-playbook) architect then navigates cross-service flows using verified knowledge.
+The result is 10 individual skills plus 1 platform stack skill, which SS builds once the individual skills exist. The [BMAD Method](/docs/bmad-synergy.md#skf-and-the-bmad-method-phase-by-phase-playbook) architect then navigates cross-service flows using verified knowledge.
 
 ### Release Prep: Trust Builder
 
@@ -176,9 +176,9 @@ VS rates the Drizzle↔SpacetimeDB pair `Risky` (a query-model mismatch that a w
 
 ## Common Scenarios
 
-### Scenario A: Greenfield + BMM Integration
+### Scenario A: Greenfield + BMAD Method Integration
 
-BMAD user starts a new project. [BMM](/docs/bmad-synergy.md#skf-and-bmm-phase-by-phase-playbook) architect suggests skill generation after retrospective.
+BMAD user starts a new project. The [BMAD Method](/docs/bmad-synergy.md#skf-and-the-bmad-method-phase-by-phase-playbook) architect suggests skill generation after retrospective.
 
 ```
 @Ferris BS    # Brief: scope the skill

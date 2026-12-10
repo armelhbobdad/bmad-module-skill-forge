@@ -87,7 +87,7 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
     If you are describing a skill you want to **create from scratch** rather than compile from existing source:
 
     - Run `/skf-create-skill` with a skill brief: the full pipeline, with provenance tracking and AST-verified exports
-    - Or use `bmad-workflow-builder` (a workflow or utility skill) or `bmad-agent-builder` (an agent) for an interactive skill design session
+    - Or, with BMAD v7's Toolsmith module, use `bmad-toolsmith` (Smithy, which replaces the retired BMad Builder skills) to design a skill or an agent interactively
 
     Otherwise, paste the package name or GitHub URL of the library you want to wrap, and quick-skill will resolve it."
 

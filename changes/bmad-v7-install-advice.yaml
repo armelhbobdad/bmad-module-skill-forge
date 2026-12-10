@@ -1,0 +1,4 @@
+type: fixed
+scope: all workflows, skf-forger
+summary: |
+  When SKF is not installed in a project, the stops of Ferris, Setup Forge and the shared config check (`CONFIG_MISSING`) now name installers that work: `npx bmad-module-skill-forge install` from the project root, or on a BMAD v6 project `npx bmad-method@6 install` with SKF added as a custom module. They named `npx bmad-method install`, which on BMAD v7 cannot install SKF. Ferris's greeting now names BMAD's advisor as `bmad` (`bmad-help` on BMAD v6), and Quick Skill's redirect for a described skill points to `bmad-toolsmith`, which replaces the retired BMad Builder skills.

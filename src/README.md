@@ -25,7 +25,7 @@ src/
 ├── forger/                   # Sidecar seed files (preferences, forge tier)
 ├── shared/                   # Cross-workflow resources
 ├── module.yaml               # Module metadata (code, name, config vars)
-└── module-help.csv           # Skill menu for bmad-help integration
+└── module-help.csv           # Skill menu that BMAD v6's bmad-help reads
 ```
 
 **Workflow skills:** setup, analyze-source, brief-skill, create-skill, quick-skill, create-stack-skill, verify-stack, refine-architecture, update-skill, audit-skill, test-skill, export-skill, rename-skill, drop-skill.
@@ -38,8 +38,10 @@ src/
 
 ## Editing this module
 
-- Agent edits — `skf-forger/SKILL.md`; validate with `bmad:bmb:agents:agent-validate`
-- Workflow edits — each workflow skill in `skf-{name}/`; validate with `bmad:bmb:workflows:workflow-validate`
-- Module-level edits — `module.yaml` and `module-help.csv`; validate with `bmad:bmb:modules:validate-module`
+- Agent edits: `skf-forger/SKILL.md`
+- Workflow edits: each workflow skill in `skf-{name}/`
+- Module-level edits: `module.yaml` and `module-help.csv`
+
+Validate edits with the repository's own checks: `npm run validate:skills` (SKILL.md frontmatter and step files), `npm run validate:schemas` (the `bmad-skill-manifest.yaml` files) and the full `npm test`. BMAD v7's Toolsmith (`bmad-toolsmith`) does not validate this module: its validate mode reports a module with `module.yaml` and `module-help.csv` as old-format and stops.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the contribution workflow.

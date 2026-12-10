@@ -1,0 +1,3 @@
+type: docs
+summary: |
+  The docs now cover BMAD v7. Getting Started and the README say SKF 12 installs with its own installer, `npx bmad-module-skill-forge install`, which also adds it to an existing BMAD v6 or v7 project; the custom-module path through BMAD's installer is for BMAD v6 only (`npx bmad-method@6 install`), and installing SKF with `npx skills add` or as a Claude Code plugin is not supported in 12.x. BMAD Synergy now maps SKF's entry points onto the BMAD v7 Method's agents and skills and onto the TEA, Toolsmith, Core Tools and Creative modules, with Game Dev Studio marked as a BMAD v6 module. Help pointers name BMAD's advisor for each version: `bmad-help` on v6, and `bmad` on v7, which does not know SKF's workflows.

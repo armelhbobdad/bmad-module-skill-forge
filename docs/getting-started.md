@@ -29,10 +29,14 @@ npx bmad-module-skill-forge install
 
 You'll be asked for a project name, where to save your skills and SKF's workspace files, which IDEs to configure, and whether to add the learning material (a copy of these docs in `_skf-learn/`). The installer puts SKF in `_bmad/skf/` and copies its workflow skills and their `shared/` folder to each IDE's skills folder (for example `.claude/skills/` or `.cursor/skills/`), so your IDE loads them natively. SKF needs the name `shared` in those folders: when a `shared/` there holds a file SKF did not install, such as a skill of your own named `shared`, `install` and `update` stop before changing anything and list each such file, so you can rename or move your skill and run the command again.
 
-### As a custom module during BMAD Method installation
+SKF 12 installs with its own installer (above, or on a BMAD v6 project through BMAD's installer, below); installing it with `npx skills add` or as a Claude Code plugin is not supported in 12.x.
+
+### As a custom module during BMAD v6 installation
+
+This path is for BMAD v6 projects only. On BMAD v7, `npx bmad-method install` cannot install SKF 12: use the standalone installer above, which also adds SKF to an existing BMAD v7 project.
 
 ```bash
-npx bmad-method install
+npx bmad-method@6 install
 ```
 
 Step through the installer prompts:
@@ -50,17 +54,17 @@ Or, if you've already cloned the repo locally, provide the path to the repo root
 /path/to/bmad-module-skill-forge
 ```
 
-This installs BMAD core + SKF together with full IDE integration, manifests, and help catalog. Best when you want the complete BMAD development workflow. See [BMAD Synergy](/docs/bmad-synergy.md) for how SKF workflows pair with the phases of BMM (BMAD's software development module) and other BMAD modules.
+This installs BMAD v6 core and SKF together, with full IDE integration, manifests, and help catalog. See [BMAD Synergy](/docs/bmad-synergy.md) for how SKF workflows pair with the BMAD Method and other BMAD modules.
 
 ### Add SKF to an existing BMAD project
 
-If you already have BMAD installed, you can add SKF afterward by running the standalone installer in the same directory:
+If you already have BMAD installed, v6 or v7, you can add SKF afterward by running the standalone installer in the same directory:
 
 ```bash
 npx bmad-module-skill-forge install
 ```
 
-The installer detects the existing `_bmad/` directory and installs SKF alongside your current modules. See [BMAD Synergy](/docs/bmad-synergy.md) for integration patterns with your existing BMM workflows.
+The installer detects the existing `_bmad/` directory and installs SKF alongside your current modules. See [BMAD Synergy](/docs/bmad-synergy.md) for integration patterns with your existing BMAD workflows.
 
 ### Updating an existing SKF installation
 
@@ -264,8 +268,9 @@ Setup (`@Ferris SF`) records the tools it detected, your tier and the state of y
 ## Need help?
 
 If you run into issues:
-1. Run `/bmad-help`: it analyzes your current state and suggests what to do next
-   (e.g. `/bmad-help my quick skill has low confidence scores, how do I improve them?`)
+1. On a BMAD v6 project, run `/bmad-help`: it analyzes your current state and suggests what to do next
+   (e.g. `/bmad-help my quick skill has low confidence scores, how do I improve them?`).
+   BMAD v7's advisor, `/bmad`, does not know SKF's workflows (SKF is not a BMAD v7 module), so ask Ferris instead.
    *Provided by the [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD); not available in standalone SKF installations.*
 2. Run `@Ferris SF` to check your tool availability and tier
 3. Check `_bmad/_memory/forger-sidecar/forge-tier.yaml` for the tools SKF detected and your current tier

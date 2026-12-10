@@ -321,7 +321,7 @@ _EXPORT_GATE_RECOMMENDED = {
 # Matches a scripts/… or assets/… path token (e.g. `scripts/run.py`) and
 # captures it without an optional leading `./`. The match starts only at the
 # beginning of a path token, so an upstream path such as
-# `bmad-module-builder/scripts/x.py` is not read as the package's own
+# `bmad-toolsmith/scripts/x.py` is not read as the package's own
 # `scripts/x.py`. The leading filename char must be alphanumeric/dot/underscore
 # so a bare `scripts/` (the §7b directory note with nothing after the slash)
 # is not captured as a file reference.

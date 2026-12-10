@@ -90,7 +90,7 @@ FORGER_SKILL = SRC / "skf-forger" / "SKILL.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "write.md"
 VALIDATE_OUTPUT = SRC / "shared" / "scripts" / "skf-validate-output.py"
 
-INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method install")
+INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
 EXIT_ROW_RE = re.compile(r"^\s*\| (\d+)\s+\| ([a-z-]+)\s+\|", re.M)
 BOLD_PATH_RE = re.compile(r"\*\*([^*]+)\*\* \(")
 NUMBER_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}

@@ -88,10 +88,12 @@ except ImportError:
 
 # skf-setup halts on a missing config.yaml and never writes one: only the
 # installer does. Ferris's config guard and skf-setup's
-# on-activation:config-missing reason name the same two commands.
+# on-activation:config-missing reason name the same two commands. BMAD v7's
+# `npx bmad-method install` cannot install SKF 12, so only v6's is named.
 INSTALL_REMEDY = (
     "From the project root, run npx bmad-module-skill-forge install "
-    "(or npx bmad-method install and add SKF), then run the skf-setup skill."
+    "(or, on a BMAD v6 project, npx bmad-method@6 install and add SKF as a custom module), "
+    "then run the skf-setup skill."
 )
 
 # The BMAD Method installer writes folder values as `{project-root}/<value>`

@@ -59,7 +59,7 @@ Your agent just hallucinated a method that doesn't exist, again. You want this t
 
 ### The BMAD user
 
-You already use the BMAD Method, with its BMM phases (analysis, planning, solutioning, implementation) or its TEA (Test Architect) and BMB (BMAD Builder) modules, and you want to know where SKF fits.
+You already use the BMAD Method, with its analyst, product, architect and developer agents or its TEA (Test Architect) and Toolsmith modules, and you want to know where SKF fits.
 → Read [BMAD Synergy](/docs/bmad-synergy.md) for the phase-by-phase integration playbook.
 
 ### The skeptic

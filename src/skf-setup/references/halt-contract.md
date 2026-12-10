@@ -15,7 +15,7 @@ done
 
 Each halt of On Activation takes the `path` and reason its phase lists here, passed as the contract above says (item 1's `on-activation:orphan-action-invalid` names its own, with no `path`).
 
-- `on-activation:config-missing` (item 2): `path` `{project-root}/_bmad/skf/config.yaml`, reason `Setup cannot proceed: the SKF config file was not found. SKF is not installed in this project: from the project root, run npx bmad-module-skill-forge install (or npx bmad-method install and add SKF), then re-run /skf-setup.`
+- `on-activation:config-missing` (item 2): `path` `{project-root}/_bmad/skf/config.yaml`, reason `Setup cannot proceed: the SKF config file was not found. SKF is not installed in this project: from the project root, run npx bmad-module-skill-forge install (or, on a BMAD v6 project, npx bmad-method@6 install and add SKF as a custom module), then re-run /skf-setup.`
 - `on-activation:uv-missing` (item 3): no `path`, reason `Setup cannot proceed: uv is not installed. Install it from https://docs.astral.sh/uv/getting-started/installation/ and re-run /skf-setup.`
 - `on-activation:helper-missing` for the parser (item 3): `path` `{project-root}/_bmad/skf/shared/scripts/skf-setup-args.py`, reason `Setup cannot proceed: skf-setup-args.py could not read the flags. Reinstall SKF, then re-run /skf-setup.`
 - `on-activation:helper-missing` for preflight (item 4): `path` `{project-root}/_bmad/skf/shared/scripts/skf-preflight.py`, reason `Setup cannot proceed: skf-preflight.py was not found. Reinstall SKF, then re-run /skf-setup.`

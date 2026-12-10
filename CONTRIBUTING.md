@@ -191,7 +191,7 @@ src/skf-<name>/
 ```
 
 - **Start from an existing skill** with similar shape — `skf-quick-skill` is the simplest, `skf-create-skill` is the reference for the full pipeline.
-- **Or scaffold with BMAD tooling** — the `bmad-workflow-builder` skill builds / edits / converts workflows interactively; `@Ferris CS` (skf-create-skill) is the content-extraction pattern SKF uses for its own skills in the wild.
+- **Or scaffold with BMAD tooling:** the `bmad-toolsmith` skill (Smithy, which replaces the retired BMad Builder skills) builds, edits and converts skills interactively; `@Ferris CS` (skf-create-skill) is the content-extraction pattern SKF uses for its own skills in the wild.
 - **Frontmatter matters.** `validate:skills` enforces SKILL-01 through STEP-07 (see [`tools/validate-skills.js`](tools/validate-skills.js)): SKILL.md must have `name` + `description`, whose trigger clause follows the SKILL-06 rule that [STABILITY.md](docs/_internal/STABILITY.md) states (Skill Manifest & Frontmatter Contract); step files must not have `name`/`description`; step count must be 2–10; step filenames must match `step-NN-<slug>.md`.
 - **Manifest.** Agent-facing skills (e.g. `skf-forger`) require a `bmad-skill-manifest.yaml`. Copy the one from `src/skf-forger/` and adapt.
 - **Knowledge JiT.** If your workflow shares a principle with others, factor it into `src/knowledge/` and load it from the step rather than inlining the rule.

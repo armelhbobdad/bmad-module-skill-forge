@@ -473,7 +473,7 @@ def test_config_missing_reason_names_the_installer():
     assert reason.startswith("Setup cannot proceed: the SKF config file was not found. ")
     assert "_bmad/" not in reason
     assert '### "Setup cannot proceed: the SKF config file was not found"' in _read(TROUBLESHOOTING)
-    for command in ("npx bmad-module-skill-forge install", "npx bmad-method install"):
+    for command in ("npx bmad-module-skill-forge install", "npx bmad-method@6 install"):
         assert command in reason, command
     assert not set(reason) & set("'\"\\`"), reason
     done = _emit_blocked({"phase": "on-activation:config-missing", "reason": reason,
