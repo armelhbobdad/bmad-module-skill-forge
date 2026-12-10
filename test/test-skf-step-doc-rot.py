@@ -25,13 +25,14 @@ import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 CS_DIR = REPO_ROOT / "src" / "skf-create-skill"
+SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
 STEP_DOC_ROT = CS_DIR / "references" / "step-doc-rot.md"
 STEP_AUTO_SHARD = CS_DIR / "references" / "step-auto-shard.md"
 VALIDATE_FILE = CS_DIR / "references" / "validate.md"
 CS_SKILL_MD = CS_DIR / "SKILL.md"
 FETCH_TEMPORAL = CS_DIR / "references" / "fetch-temporal.md"
 GENERATE_ARTIFACTS = CS_DIR / "references" / "generate-artifacts.md"
-SKILL_SECTIONS = CS_DIR / "assets" / "skill-sections.md"
+SKILL_SECTIONS = SHARED_REFS / "skill-sections.md"
 SCAN_DOC_ROT_PY = CS_DIR / "scripts" / "scan-doc-rot.py"
 INVENTORY_PY = REPO_ROOT / "src" / "shared" / "scripts" / "skf-skill-inventory.py"
 

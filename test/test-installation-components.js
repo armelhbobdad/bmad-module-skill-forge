@@ -257,7 +257,6 @@ async function runTests() {
   const stepFileChains = {
     setup: {
       steps: ['detect-and-tier.md', 'ccc-index.md', 'write-config.md', 'auto-index.md', 'report.md', 'health-check.md'],
-      references: ['tier-rules.md'],
     },
     'analyze-source': {
       steps: [
@@ -292,7 +291,7 @@ async function runTests() {
         'write-brief.md',
         'health-check.md',
       ],
-      assets: ['scope-templates.md', 'skill-brief-schema.md'],
+      assets: ['scope-templates.md'],
     },
     'create-skill': {
       steps: [
@@ -309,13 +308,7 @@ async function runTests() {
         'report.md',
         'health-check.md',
       ],
-      assets: ['compile-assembly-rules.md', 'skill-sections.md'],
       references: [
-        'extraction-patterns.md',
-        'extraction-patterns-tracing.md',
-        'entry-points-by-hand.md',
-        'source-resolution-protocols.md',
-        'tier-degradation-rules.md',
         'remote-source-access.md',
         'tessl-review-collect.md',
         'assembly-component-library.md',
@@ -355,7 +348,7 @@ async function runTests() {
         'health-check.md',
       ],
       assets: ['stack-skill-template.md'],
-      references: ['integration-patterns.md', 'manifest-patterns.md', 'compose-mode-rules.md'],
+      references: ['integration-patterns.md', 'manifest-patterns.md'],
     },
     'update-skill': {
       steps: [
@@ -392,7 +385,7 @@ async function runTests() {
         'health-check.md',
       ],
       assets: ['output-section-formats.md'],
-      references: ['inventory-contract.md', 'scoring-rules.md', 'signature-comparison-rules.md', 'source-access-protocol.md'],
+      references: ['inventory-contract.md', 'scoring-rules.md', 'signature-comparison-rules.md'],
     },
     'verify-stack': {
       steps: ['init.md', 'coverage.md', 'integrations.md', 'requirements.md', 'synthesize.md', 'report.md', 'health-check.md'],
@@ -405,7 +398,7 @@ async function runTests() {
     },
     'export-skill': {
       steps: ['load-skill.md', 'generate-snippet.md', 'update-context.md', 'token-report.md', 'summary.md', 'health-check.md'],
-      assets: ['managed-section-format.md', 'snippet-format.md'],
+      assets: ['snippet-format.md'],
     },
     'rename-skill': {
       steps: ['select.md', 'execute.md', 'report.md', 'health-check.md'],
@@ -431,6 +424,29 @@ async function runTests() {
       const exists = await pathExists(assetPath);
       assert(exists, `${workflow}/assets/${assetFile} exists`, `Missing asset file: ${assetPath}`);
     }
+  }
+
+  // The files several skills read: one copy in shared/references/, none left in a skill's folder.
+  const sharedReferences = [
+    'compile-assembly-rules.md',
+    'compose-mode-rules.md',
+    'entry-points-by-hand.md',
+    'extraction-patterns-by-hand.md',
+    'extraction-patterns-tracing.md',
+    'extraction-patterns.md',
+    'managed-section-format.md',
+    'relabel-rule.md',
+    'skill-brief-schema.md',
+    'skill-sections.md',
+    'snippet-content-rules.md',
+    'source-access-protocol.md',
+    'source-resolution-protocols.md',
+    'tier-degradation-rules.md',
+    'tier-rules.md',
+  ];
+  for (const refFile of sharedReferences) {
+    const refPath = path.join(projectRoot, 'src', 'shared', 'references', refFile);
+    assert(await pathExists(refPath), `shared/references/${refFile} exists`, `Missing shared reference: ${refPath}`);
   }
 
   console.log('');

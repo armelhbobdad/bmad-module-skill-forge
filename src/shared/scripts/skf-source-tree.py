@@ -6,7 +6,7 @@
 
 A skill forged from a remote repository at Forge tier or above records, as
 its `source_root`, the clone SKF keeps for that repository (the Compute
-workspace path rule of create-skill's source-resolution-protocols.md:
+workspace path rule of shared/references/source-resolution-protocols.md:
 `{SKF_WORKSPACE or ~/.skf/workspace}/repos/<host>/<owner...>/<repo>`). Every
 SKF run on the repository shares that clone and leaves it at the commit it
 needed, so update-skill never reads it as it stands. This helper gives each

@@ -26,7 +26,8 @@ REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 FRAGMENT = REPO / "changes" / "create-snippet-api-docs-only.yaml"
 COMPILE = SRC / "skf-create-skill" / "references" / "compile.md"
-SNIPPET = SRC / "skf-export-skill" / "references" / "generate-snippet.md"
+# The snippet's content rules: export's snippet step and update-skill's write.md §5 both follow them.
+SNIPPET = SRC / "shared" / "references" / "snippet-content-rules.md"
 
 CODE = "- **api**: Top 10 exports from extraction inventory, append `()` to function names. "
 DOCS_ONLY = ("For a `docs-only` brief (`source_type: \"docs-only\"`), take instead the first 10 names of the rows of the "
@@ -69,7 +70,7 @@ def test_a_docs_only_brief_takes_the_key_api_summary_rows():
 def test_the_row_name_reading_is_export_skills():
     """#1268: Create Skill reads a row's name with the words Export Skill §3b item 2 uses, so the first export
     finds the names the first line wrote and adds no second spelling of one."""
-    single = _section(SNIPPET.read_text(encoding="utf-8"), "#### 3b. Single Skills", "#### 3c. ")
+    single = _section(SNIPPET.read_text(encoding="utf-8"), "### 3b. Single Skills", "### 3c. ")
     rank = _line(single, "2. ")
     assert rank.count(READING) == 1
     assert _api_line().count(READING) == 1

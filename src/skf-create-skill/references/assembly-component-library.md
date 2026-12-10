@@ -1,6 +1,6 @@
 # Component Library Assembly Overrides
 
-When `scope.type: "component-library"` in the brief AND `component_catalog[]` is available in context, apply these overrides to the standard assembly of `assets/compile-assembly-rules.md`. All other sections remain unchanged.
+When `scope.type: "component-library"` in the brief AND `component_catalog[]` is available in context, apply these overrides to the standard assembly of `shared/references/compile-assembly-rules.md`. All other sections remain unchanged.
 
 **Section 2 (Quick Start), CLI-first override:**
 

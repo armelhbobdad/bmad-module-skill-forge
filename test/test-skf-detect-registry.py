@@ -34,7 +34,7 @@ REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "src" / "shared" / "scripts"
 HELPER = SCRIPTS / "skf-detect-registry.py"
 COMPONENT_EXTRACTION = REPO / "src" / "skf-create-skill" / "references" / "component-extraction.md"
-SCHEMA_DOC = REPO / "src" / "skf-brief-skill" / "assets" / "skill-brief-schema.md"
+SCHEMA_DOC = REPO / "src" / "shared" / "references" / "skill-brief-schema.md"
 
 _MODULES: dict[str, object] = {}
 

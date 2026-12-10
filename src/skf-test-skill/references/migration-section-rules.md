@@ -23,7 +23,7 @@ Section 4b (SKILL.md "Migration & Deprecation Warnings") is scoped to
 Current-state signature gotchas (e.g. "this function is sync not async") belong
 alongside the function in Full API Reference, **not here**.
 
-This scoping is authoritative per `skf-create-skill/assets/skill-sections.md`
+This scoping is authoritative per `shared/references/skill-sections.md`
 ("Section 4b (Migration & Deprecation Warnings) is conditional: only emitted
 for Deep tier when T2-future annotations exist").
 
@@ -42,7 +42,7 @@ Do not relax the gate otherwise.
 
 Section 4b is present only when SKILL.md's body has a level-2 heading whose
 text is exactly `Migration & Deprecation Warnings`: the heading
-`skf-create-skill/assets/compile-assembly-rules.md` has create-skill emit
+`shared/references/compile-assembly-rules.md` has create-skill emit
 verbatim, and the one `skf-shard-body.py` and `scan-doc-rot.py` match. A
 section under any other heading, such as `## Migration from v1`, is not
 Section 4b, whatever it holds: with T2-future = 0 it raises no Case, and with

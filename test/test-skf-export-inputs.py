@@ -201,10 +201,18 @@ def test_each_helper_lists_the_steps_that_run_it():
         listed = re.search(r"\((steps? [\d, and]+)\)\.$", line.rstrip())
         assert listed, line
         files = [path.name for path in sorted((EXPORT / "references").glob("*.md"))
-                 if f"{{{name}}}" in path.read_text(encoding="utf-8")]
+                 if f"{{{name}}}" in _step_text(path)]
         assert set(files) <= set(REFERENCE_STEPS), (name, files)
         assert {int(step) for step in re.findall(r"\d+", listed.group(1))} == \
             {REFERENCE_STEPS[file] for file in files}, (name, files)
+
+
+def _step_text(path: Path) -> str:
+    """A step file, with the shared snippet content rules the snippet step loads (its §2.5 and §3 run them)."""
+    text = path.read_text(encoding="utf-8")
+    if path.name == "generate-snippet.md":
+        text += (SRC / "shared" / "references" / "snippet-content-rules.md").read_text(encoding="utf-8")
+    return text
 
 
 def test_skill_md_stays_under_its_token_budget():

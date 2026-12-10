@@ -9,15 +9,20 @@
 array. That count is mechanical, with one correct answer, so this script owns
 it and identical state always yields identical output.
 
+skf-campaign's steps run it, and so does skf-forger's forge-status.py, which
+reads its tally, so it sits with the shared scripts rather than in either
+skill.
+
 --export-names gives step-09 the refinement scope: the skill folder of every
 completed skill, the name Refine Architecture's inventory knows. It is
-campaign-quality-gate.py's `export_name` (the last part of the skill_path
-the build recorded, else the campaign name), so a Tier B skill whose folder
-quick-skill named after the library is scoped under that folder.
+`export_name` below (the last part of the skill_path the build recorded,
+else the campaign name), the one rule campaign-quality-gate.py loads from
+here too, so a Tier B skill whose folder quick-skill named after the
+library is scoped under that folder.
 
 CLI:
-  uv run campaign-status.py --state-file <path>
-  uv run campaign-status.py --state-file <path> --export-names
+  uv run skf-campaign-status.py --state-file <path>
+  uv run skf-campaign-status.py --state-file <path> --export-names
 
 Output:
   without --export-names, one JSON object on stdout:
@@ -40,16 +45,14 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
 
 import yaml
 
 STATUSES = ("pending", "active", "completed", "failed", "skipped")
-GATE_SCRIPT = Path(__file__).resolve().with_name("campaign-quality-gate.py")
 
 
 def _err(message: str, code: str) -> int:
@@ -79,17 +82,23 @@ def _counts(state: Dict[str, Any]) -> Dict[str, int]:
     return tally
 
 
+def export_name(skill: Dict[str, Any]) -> Any:
+    """The skill folder skf-export-skill resolves for a completed skill: the
+    last part of the package path its build recorded, else its campaign name."""
+    path = skill.get("skill_path")
+    if isinstance(path, str) and path.strip():
+        return PurePosixPath(path.strip().replace("\\", "/")).name or skill.get("name")
+    return skill.get("name")
+
+
 def export_names(state: Dict[str, Any]) -> List[str]:
     """The export_name of every completed skill, in skills[] order, each once."""
-    spec = importlib.util.spec_from_file_location("campaign_quality_gate", GATE_SCRIPT)
-    gate = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gate)
     names: List[str] = []
     skills = state.get("skills")
     for skill in skills if isinstance(skills, list) else []:
         if not isinstance(skill, dict) or skill.get("status") != "completed":
             continue
-        name = gate.export_name(skill)
+        name = export_name(skill)
         if isinstance(name, str) and name and name not in names:
             names.append(name)
     return names
@@ -119,7 +128,7 @@ def run(state_file: str, names_only: bool = False) -> int:
 
 def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="campaign-status",
+        prog="skf-campaign-status",
         description="Summarize the campaign state.",
     )
     parser.add_argument("--state-file", required=True, help="Path to _campaign-state.yaml")

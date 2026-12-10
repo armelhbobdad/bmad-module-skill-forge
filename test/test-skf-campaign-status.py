@@ -1,10 +1,11 @@
-"""Tests for campaign-status.py: the state summary.
+"""Tests for skf-campaign-status.py: the state summary.
 
 `campaign status` and step-resume's summary read their counts from this
 script. These tests pin the per-status counts, the absence of any backup
 comparison (step-resume recovers a damaged state through
 `campaign-state.py recover`), and the exit codes for a missing or unreadable
-state.
+state. The script sits in shared/scripts/: skf-forger's forge-status.py
+reads its tally too.
 
 #1141: --export-names gives step-09 Refine Architecture's scope, the skill
 folder of every completed skill, so a Tier B skill whose folder differs from
@@ -23,7 +24,7 @@ import pytest
 import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPT = REPO_ROOT / "src" / "skf-campaign" / "scripts" / "campaign-status.py"
+SCRIPT = REPO_ROOT / "src" / "shared" / "scripts" / "skf-campaign-status.py"
 REFINE = REPO_ROOT / "src" / "skf-campaign" / "references" / "step-09-refine.md"
 
 
@@ -116,7 +117,7 @@ def test_cli_prints_one_json_line(tmp_path):
 
 def test_step_resume_reads_the_fields_this_script_prints():
     resume = (REPO_ROOT / "src" / "skf-campaign" / "references" / "step-resume.md").read_text(encoding="utf-8")
-    assert "uv run {statusScript} --state-file {stateFile}" in resume
+    assert "uv run {campaignStatusHelper} --state-file {stateFile}" in resume
     for field in ("completed", "total", "pending", "active", "failed", "skipped"):
         assert f"`{field}`" in resume, field
 
@@ -171,8 +172,11 @@ class TestExportNames:
 def test_refine_scopes_by_the_folder_names_this_script_prints():
     text = REFINE.read_text(encoding="utf-8")
     frontmatter = yaml.safe_load(text.split("---", 2)[1])
-    assert frontmatter["statusScript"] == "scripts/campaign-status.py"
+    assert frontmatter["campaignStatusProbeOrder"] == [
+        "{project-root}/_bmad/skf/shared/scripts/skf-campaign-status.py",
+        "{project-root}/src/shared/scripts/skf-campaign-status.py"]
     [scope] = [line for line in text.splitlines() if line.startswith("- `--scope-skills`:")]
-    assert "the line `uv run {statusScript} --state-file {stateFile} --export-names` prints, unchanged" in scope
+    assert ("the line `uv run {campaignStatusHelper} --state-file {stateFile} --export-names` prints, unchanged"
+            in scope)
     assert "Leave the flag out when that line is empty or the call exits non-zero." in scope
     assert 'status == "completed"' not in text

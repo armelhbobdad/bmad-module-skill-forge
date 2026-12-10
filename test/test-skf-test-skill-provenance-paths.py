@@ -120,10 +120,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC = REPO_ROOT / "src"
 TEST_SKILL = SRC / "skf-test-skill"
 REFS = TEST_SKILL / "references"
+SHARED_REFS = SRC / "shared" / "references"  # the files several skills read
 INIT = REFS / "init.md"
 MIGRATION = REFS / "migration-section-rules.md"
 EXTERNAL = REFS / "external-validators.md"
-SOURCE_ACCESS = REFS / "source-access-protocol.md"
+SOURCE_ACCESS = SHARED_REFS / "source-access-protocol.md"
 COVERAGE = REFS / "coverage-check.md"
 # The §2 branches most runs never take, carved out of coverage-check.md (#600).
 COVERAGE_TIERS = REFS / "coverage-check-tiers.md"
@@ -139,10 +140,10 @@ SIGNATURE_RULES = REFS / "signature-comparison-rules.md"
 INVENTORY_CONTRACT = REFS / "inventory-contract.md"
 INVENTORY = SRC / "shared" / "scripts" / "skf-skill-inventory.py"
 CREATE_ARTIFACTS = SRC / "skf-create-skill" / "references" / "generate-artifacts.md"
-SKILL_SECTIONS = SRC / "skf-create-skill" / "assets" / "skill-sections.md"
+SKILL_SECTIONS = SRC / "shared" / "references" / "skill-sections.md"
 STACK = SRC / "skf-create-stack-skill"
 STACK_OUTPUT = STACK / "references" / "generate-output.md"
-COMPOSE_RULES = STACK / "references" / "compose-mode-rules.md"
+COMPOSE_RULES = SHARED_REFS / "compose-mode-rules.md"
 DETECT_INTEGRATIONS = STACK / "references" / "detect-integrations.md"
 COMPILE_STACK = STACK / "references" / "compile-stack.md"
 STACK_TEMPLATE = STACK / "assets" / "stack-skill-template.md"
@@ -198,7 +199,7 @@ COMPOSE_EVIDENCE = (
     "one `[from skill: {skill name}]` line for each constituent skill the entry joins, citing something that skill "
     "exports. For a skill that exports functions, that is an exported function signature, the "
     "`[from skill: {skill name}] {exported_function_signature}` line of the Integration Evidence Format in "
-    "`skf-create-stack-skill/references/compose-mode-rules.md`. For any other constituent (a skill whose "
+    "`shared/references/compose-mode-rules.md`. For any other constituent (a skill whose "
     "`scope_type` is `reference-app` or `docs-only`, or whose exports are not functions), it is the export, pattern "
     "surface or documented contract the line quotes. A `[from skill: …]` line that cites nothing the skill "
     "exports does not count."
@@ -406,7 +407,7 @@ def test_section_4b_is_the_exact_heading():
     heading = "Migration & Deprecation Warnings"
     rules = _flow(_slice(_read(MIGRATION), "## Case Rules", "**Detection contract.**"))
     assert ("Section 4b is present only when SKILL.md's body has a level-2 heading whose text is exactly "
-            f"`{heading}`: the heading `skf-create-skill/assets/compile-assembly-rules.md` has create-skill emit "
+            f"`{heading}`: the heading `shared/references/compile-assembly-rules.md` has create-skill emit "
             "verbatim, and the one `skf-shard-body.py` and `scan-doc-rot.py` match.") in rules
     assert ("A section under any other heading, such as `## Migration from v1`, is not Section 4b, whatever it "
             "holds: with T2-future = 0 it raises no Case, and with T2-future > 0 and no such heading it is "
@@ -414,7 +415,7 @@ def test_section_4b_is_the_exact_heading():
     assert "field: this is the authoritative count, not the narrative body." in rules
     assert "Check whether SKILL.md contains" not in rules, "the old wording left the heading rule to the reader"
     # The key the rule names is the one create-skill emits verbatim and skf-shard-body.py matches exactly.
-    assembly = _flow(_read(SRC / "skf-create-skill" / "assets" / "compile-assembly-rules.md"))
+    assembly = _flow(_read(SRC / "shared" / "references" / "compile-assembly-rules.md"))
     assert f"Emit the heading verbatim as `## {heading}`. Downstream gates match that exact text" in assembly
     shard = runpy_module(SCRIPTS / "skf-shard-body.py")
     assert heading in shard.TIER1_HEADINGS
@@ -1380,7 +1381,7 @@ def _producer_metadata(producer: str, tmp_path: Path, repo: Path, pinned: str) -
                               capture_output=True, text=True, check=False)
         assert proc.returncode == 0, proc.stderr
         return json.loads(output.read_text(encoding="utf-8"))
-    # Create Skill's metadata.json (assets/skill-sections.md) for a Forge run on a local tree.
+    # Create Skill's metadata.json (shared/references/skill-sections.md) for a Forge run on a local tree.
     return {
         "name": "demo", "version": "1.0.0", "skill_type": "single", "scope_type": "full-library",
         "source_authority": "official", "source_repo": "https://github.com/o/demo", "source_root": repo.as_posix(),
@@ -1750,8 +1751,8 @@ def test_criterion_one_defines_the_evidence_of_each_mode():
 
 def test_cited_producer_files_exist():
     wiring = _slice(_flow(_coherence_5()), "**Wiring evidence (first criterion).**", "**Run the integration scan.**")
-    cited = re.findall(r"`(skf-[a-z-]+/references/[a-z-]+\.md)`", wiring)
-    assert cited == ["skf-create-stack-skill/references/compose-mode-rules.md"]
+    cited = re.findall(r"`((?:skf-[a-z-]+|shared)/references/[a-z-]+\.md)`", wiring)
+    assert cited == ["shared/references/compose-mode-rules.md"]
     assert all((SRC / path).is_file() for path in cited)
 
 

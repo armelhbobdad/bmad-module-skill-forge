@@ -2702,7 +2702,7 @@ def test_write_sets_metadata_through_the_helper() -> None:
 def test_test_skill_claims_no_denominator_source_create_skill_never_writes() -> None:
     """#815: create-skill writes no stats.effective_denominator_source, so test-skill's fold convention stands on its
     own."""
-    protocol = (REPO_ROOT / "src" / "skf-test-skill" / "references" / "source-access-protocol.md").read_text(
+    protocol = (REPO_ROOT / "src" / "shared" / "references" / "source-access-protocol.md").read_text(
         encoding="utf-8")
     assert "effective_denominator_source" not in protocol
     assert ("Test-skill defines this fold convention: the base form is authoritative, and the variant is a sibling "

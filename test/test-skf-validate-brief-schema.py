@@ -595,7 +595,7 @@ class TestScopeTierAIncludeSchema:
 
     It is not merely a narrowing hint: with it, skf-test-skill's denominator
     deflation guard measures the stored count against the tier A set
-    (`references/source-access-protocol.md`). An empty or blank-item list would
+    (`shared/references/source-access-protocol.md`). An empty or blank-item list would
     narrow nothing, so the schema refuses it rather than leaving the field
     unvalidated.
     """
@@ -650,7 +650,7 @@ class TestComponentLibraryScopeSchema:
 
     SCHEMA = REPO_ROOT / "src" / "shared" / "scripts" / "schemas" / "skill-brief.v1.json"
     PROSE_COPIES = (
-        REPO_ROOT / "src" / "skf-brief-skill" / "assets" / "skill-brief-schema.md",
+        REPO_ROOT / "src" / "shared" / "references" / "skill-brief-schema.md",
         REPO_ROOT / "src" / "skf-analyze-source" / "assets" / "skill-brief-schema.md",
     )
 

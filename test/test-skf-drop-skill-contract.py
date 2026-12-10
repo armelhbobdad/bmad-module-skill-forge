@@ -708,9 +708,9 @@ def test_conventions_say_how_module_and_sibling_paths_resolve():
             "only a stage's frontmatter `nextStepFile` names a file beside it.") in conventions
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
             "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root.") in conventions
-    assert ("- **Sibling skills:** a path that names another SKF skill's folder (`skf-<name>/...`) resolves from the "
-            "SKF module root, and that skill must be installed with this one.") in conventions
-    assert "`skf-export-skill/assets/managed-section-format.md`" in conventions
+    assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
+            "`shared/references/`.") in conventions
+    assert "`shared/references/managed-section-format.md`" in conventions
     # Drop has scripts/ and no assets/: the Conventions name the helpers it holds.
     assert not (DROP / "assets").exists() and "`assets/`" not in conventions
     helpers = sorted(p.name for p in (DROP / "scripts").glob("*.py"))
@@ -1703,7 +1703,7 @@ def test_the_workflow_rules_name_no_hand_fallback():
         assert gone not in skill, gone
     assert "and `snippet_skill_root_override` (empty when unset) from `config`, " in skill, \
         "the key alone: execute.md §3 says how it is passed"
-    assert ("- `skf-export-skill/assets/managed-section-format.md` documents the managed section step 2 rebuilds, "
+    assert ("- `shared/references/managed-section-format.md` documents the managed section step 2 rebuilds, "
             "`snippet_skill_root_override` included.") in _section(skill, "## Conventions", "## Role")
 
 

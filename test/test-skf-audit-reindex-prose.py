@@ -81,14 +81,14 @@ RE_INDEX = AUDIT / "references" / "re-index.md"
 SEMANTIC_DIFF = AUDIT / "references" / "semantic-diff.md"
 STRUCTURAL_DIFF = AUDIT / "references" / "structural-diff.md"
 AUDIT_SKILL = AUDIT / "SKILL.md"
-PATTERNS = SRC / "skf-create-skill" / "references" / "extraction-patterns.md"
+PATTERNS = SRC / "shared" / "references" / "extraction-patterns.md"
 TOOL_RESOLUTION = SRC / "knowledge" / "tool-resolution.md"
 DIFF_HELPER = SRC / "shared" / "scripts" / "skf-structural-diff.py"
 EXTRACT = SRC / "shared" / "scripts" / "skf-extract-public-api.py"
 SNAPSHOT_HELPER = SRC / "shared" / "scripts" / "skf-extraction-snapshot.py"
 
-PATTERNS_PATH = "skf-create-skill/references/extraction-patterns.md"
-DEGRADATION_PATH = "skf-create-skill/references/tier-degradation-rules.md"
+PATTERNS_PATH = "shared/references/extraction-patterns.md"
+DEGRADATION_PATH = "shared/references/tier-degradation-rules.md"
 SNAPSHOT_WRITE = "**The snapshot.** The command writes `{forge_version}/extraction-snapshot.json`"
 CLI_COMMAND = "ast-grep scan -r {recipe_file} --json=stream"
 # The fields skf-structural-diff.py keeps from a snapshot export (#561).
@@ -369,21 +369,22 @@ def test_tool_resolution_ast_bridge_rows_name_the_recipes() -> None:
     for old in ("sg run", "ast-grep -p", "ast-grep run -p"):
         assert old not in text, old
     note = _slice(text, "`scan_definitions()` follows the AST Extraction Protocol", "\n")
-    assert "create-skill's `extraction-patterns.md`" in note
+    assert "`shared/references/extraction-patterns.md`" in note
     assert "not the priority order below" in note and "Known Limitation #4 fallback" in note
 
 
 def test_skill_md_names_both_create_skill_files() -> None:
-    """The coupling bullet names each create-skill file re-index.md's frontmatter
-    loads; the Sibling skills rule says where such a path resolves (#601)."""
+    """The shared-rules bullet names each file re-index.md's frontmatter loads
+    from shared/references/, where create-skill reads them too, and the
+    Conventions say no stage reads another skill's folder (#601)."""
     skill = _read(AUDIT_SKILL)
-    coupling = _slice(skill, "- **Cross-skill data coupling:**", "\n")
+    shared = _slice(skill, "- **Shared extraction rules:**", "\n")
     frontmatter = _frontmatter(_read(RE_INDEX))
-    assert "`skf-create-skill/references/`" in coupling
+    assert "the rules create-skill extracts by, from `shared/references/`" in shared
     for key in ("extractionPatternsData", "tierDegradationRulesData"):
-        assert frontmatter[key].startswith("skf-create-skill/references/"), key
-        assert f"`{Path(frontmatter[key]).name}`" in coupling, frontmatter[key]
-    assert "- **Sibling skills:** a path that names another SKF skill's folder (`skf-<name>/...`)" in skill
+        assert frontmatter[key].startswith("shared/references/"), key
+        assert f"`{Path(frontmatter[key]).name}`" in shared, frontmatter[key]
+    assert "- **Other SKF skills:** no stage reads another skill's folder" in skill
 
 
 # --------------------------------------------------------------------------

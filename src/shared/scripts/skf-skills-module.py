@@ -6,8 +6,10 @@
 
 skf-quick-skill wraps a library's public API, but some repositories ship
 agent skills instead of code: a plain Agent Skills package (folders that
-each hold a SKILL.md), and a BMad module, whose module.yaml or
-module-help.csv adds menu codes. Which folder holds the skills, and which
+each hold a SKILL.md), a BMAD v6 module, whose module.yaml or
+module-help.csv adds menu codes, and a BMAD v7 module, whose record folder
+(bmod-<code>/ holding bmod.toml) sits beside its member skill folders,
+each of which holds a bmod.toml too. Which folder holds the skills, and which
 folders are skills, has one right answer per file listing, so this helper
 computes it from the listing instead of the model walking the tree, and
 reads the staged SKILL.md frontmatter and module-help.csv (with Python's
@@ -25,9 +27,14 @@ sniff
   tree output, or any listing skf-detect-language.py's --tree-file reads)
   and, with --package-json, the root package.json staged from it. The
   rules:
-    - A skill folder holds its own SKILL.md. A module root is a folder that
-      directly holds module.yaml or module-help.csv and sits in no skill
-      folder (a skill's own assets/module.yaml makes none).
+    - A skill folder holds its own SKILL.md. A BMAD v7 record folder (one
+      named bmod-* that holds bmod.toml) is no skill folder, though it
+      holds a SKILL.md: that file only says not to invoke it.
+    - A module root is a folder that sits in no skill folder and directly
+      holds either a BMAD v7 record folder and a member skill folder (one
+      that holds bmod.toml), which makes it a BMAD v7 module, or else
+      module.yaml or module-help.csv, which makes it a BMAD v6 module (a
+      skill's own assets/module.yaml makes none).
     - The skill folders of a module root are all the folders below it that
       hold a SKILL.md and sit in no other skill folder. The skill folders
       of any other folder are its direct subfolders that hold one.
@@ -51,9 +58,12 @@ sniff
     skills_root      the folder that holds the skill folders ("." for the
                      repository root), else null
     module_root      whether skills_root is a module root
+    module_kind      which kind of module root it is: "bmad-v7" or
+                     "bmad-v6", else null
     skill_folders    its skill folders, in path order
-    candidates       [{"folder", "module_root", "skill_folders" (a count),
-                     "counts"}] for every candidate looked at
+    candidates       [{"folder", "module_root", "module_kind",
+                     "skill_folders" (a count), "counts"}] for every
+                     candidate looked at
     suggested_scope  when the repository is not a skills module: the
                      folder a run with no export should name as a scope to
                      re-run with (the module root with the most skill
@@ -71,7 +81,8 @@ sniff
   --fetch-list writes the files extract reads, one path per line, for
   skf-github-fetch.py --patterns-file: each skill folder's SKILL.md, then
   the module-help.csv directly in the skills root when the listing has one
-  (an empty file when the repository is not a skills module).
+  (a BMAD v6 module's menu; an empty file when the repository is not a
+  skills module).
 
 extract
   Reads sniff's output (--sniff) and the files --fetch-list named, staged
@@ -125,7 +136,13 @@ import yaml
 
 MANIFESTS = frozenset({"package.json", "pyproject.toml", "setup.py", "setup.cfg", "Cargo.toml", "go.mod",
                        "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile"})
+# A BMAD v6 module root holds one of these; a BMAD v7 module root holds a
+# record folder, bmod-<code>/ with bmod.toml, beside member skill folders that
+# each hold a bmod.toml too.
 MODULE_FILES = ("module.yaml", "module-help.csv")
+RECORD_FILE = "bmod.toml"
+RECORD_PREFIX = "bmod-"
+V6, V7 = "bmad-v6", "bmad-v7"
 ASSET_DIR_NAMES = frozenset({"scripts", "bin", "assets", "templates", "schemas"})
 ASSET_DIR_SHOWN = 10
 ROOT = "."
@@ -160,22 +177,38 @@ def _ancestors(folder: str) -> list[str]:
     return ["/".join(parts[:i]) for i in range(1, len(parts))]
 
 
+def _records(listing: set[str]) -> set[str]:
+    """The BMAD v7 record folders: each folder named bmod-* that holds bmod.toml."""
+    folders = (_folder(p) for p in listing if p.rpartition("/")[2] == RECORD_FILE)
+    return {f for f in folders if f.rpartition("/")[2].startswith(RECORD_PREFIX)}
+
+
 def _skill_dirs(listing: set[str]) -> set[str]:
-    return {_folder(p) for p in listing if p.rpartition("/")[2] == "SKILL.md"}
+    """The folders that hold a SKILL.md, the BMAD v7 record folders left out."""
+    return {_folder(p) for p in listing if p.rpartition("/")[2] == "SKILL.md"} - _records(listing)
 
 
-def _is_module_root(folder: str, listing: set[str], skill_dirs: set[str]) -> bool:
-    """Directly holds module.yaml or module-help.csv, and sits in no skill folder."""
+def _v7_roots(listing: set[str], skill_dirs: set[str]) -> set[str]:
+    """The folders that directly hold a record folder and a member skill folder (one that holds bmod.toml)."""
+    record_parents = {_folder(r) for r in _records(listing)}
+    member_parents = {_folder(d) for d in skill_dirs if f"{d}/{RECORD_FILE}" in listing}
+    return record_parents & member_parents
+
+
+def _module_kind(folder: str, listing: set[str], skill_dirs: set[str], v7_roots: set[str]) -> str | None:
+    """bmad-v7 or bmad-v6 for a module root (see the module docstring), else None."""
+    if folder in skill_dirs or any(a in skill_dirs for a in _ancestors(folder)):
+        return None
+    if folder in v7_roots:
+        return V7
     prefix = f"{folder}/" if folder else ""
-    holds = any(f"{prefix}{name}" in listing for name in MODULE_FILES)
-    in_skill = folder in skill_dirs or any(a in skill_dirs for a in _ancestors(folder))
-    return holds and not in_skill
+    return V6 if any(f"{prefix}{name}" in listing for name in MODULE_FILES) else None
 
 
-def _skill_folders(folder: str, listing: set[str], skill_dirs: set[str]) -> list[str]:
+def _skill_folders(folder: str, listing: set[str], skill_dirs: set[str], v7_roots: set[str]) -> list[str]:
     prefix = f"{folder}/" if folder else ""
     below = [d for d in skill_dirs if d.startswith(prefix) and d != folder]
-    if _is_module_root(folder, listing, skill_dirs):
+    if _module_kind(folder, listing, skill_dirs, v7_roots):
         return sorted(d for d in below if not any(a in skill_dirs for a in _ancestors(d)))
     return sorted(d for d in below if "/" not in d[len(prefix):])
 
@@ -192,9 +225,10 @@ def _ships_no_code(listing: set[str], package_json: dict | None) -> bool:
     return not root & {"index.js", "index.ts"}
 
 
-def _suggested_scope(listing: set[str], skill_dirs: set[str]) -> str | None:
+def _suggested_scope(listing: set[str], skill_dirs: set[str], v7_roots: set[str]) -> str | None:
     folders = {a for p in listing for a in [*_ancestors(_folder(p)), _folder(p)] if a}
-    scored = [(_is_module_root(f, listing, skill_dirs), len(_skill_folders(f, listing, skill_dirs)), f)
+    scored = [(_module_kind(f, listing, skill_dirs, v7_roots) is not None,
+               len(_skill_folders(f, listing, skill_dirs, v7_roots)), f)
               for f in sorted(folders)]
     scored = [s for s in scored if s[1]]
     return max(scored, key=lambda s: s[:2])[2] if scored else None
@@ -221,22 +255,23 @@ def sniff(paths: list[str], package_json: dict | None, scope_hint: str | None, t
     """The skills-module facts of a file listing (see the module docstring)."""
     listing = set(paths)
     skill_dirs = _skill_dirs(listing)
+    v7_roots = _v7_roots(listing, skill_dirs)
     scope = scope_hint.strip().strip("/") if scope_hint is not None and scope_hint.strip() not in ("", ".", "./") \
         else None
     candidates = []
     if scope is not None:
-        found = _skill_folders(scope, listing, skill_dirs)
-        candidates.append((_is_module_root(scope, listing, skill_dirs), found, scope, bool(found)))
+        found = _skill_folders(scope, listing, skill_dirs, v7_roots)
+        candidates.append((_module_kind(scope, listing, skill_dirs, v7_roots), found, scope, bool(found)))
     else:
         no_code = _ships_no_code(listing, package_json)
         for folder in ["", *sorted({p.split("/")[0] for p in listing if "/" in p})]:
-            found = _skill_folders(folder, listing, skill_dirs)
+            found = _skill_folders(folder, listing, skill_dirs, v7_roots)
             if not found:
                 continue
-            module_root = _is_module_root(folder, listing, skill_dirs)
-            candidates.append((module_root, found, folder, module_root or no_code))
+            kind = _module_kind(folder, listing, skill_dirs, v7_roots)
+            candidates.append((kind, found, folder, kind is not None or no_code))
     counting = [c for c in candidates if c[3]]
-    best = max(counting, key=lambda c: (c[0], len(c[1]))) if counting else None
+    best = max(counting, key=lambda c: (c[0] is not None, len(c[1]))) if counting else None
     root_files = sorted(p for p in listing if "/" not in p)
     assets = _asset_dirs(listing, scope or "")
     warnings = []
@@ -249,10 +284,11 @@ def sniff(paths: list[str], package_json: dict | None, scope_hint: str | None, t
         "skills_module": best is not None,
         "skills_root": _shown(best[2]) if best else None,
         "module_root": bool(best and best[0]),
+        "module_kind": best[0] if best else None,
         "skill_folders": list(best[1]) if best else [],
-        "candidates": [{"folder": _shown(c[2]), "module_root": c[0], "skill_folders": len(c[1]), "counts": c[3]}
-                       for c in candidates],
-        "suggested_scope": None if best else _suggested_scope(listing, skill_dirs),
+        "candidates": [{"folder": _shown(c[2]), "module_root": c[0] is not None, "module_kind": c[0],
+                        "skill_folders": len(c[1]), "counts": c[3]} for c in candidates],
+        "suggested_scope": None if best else _suggested_scope(listing, skill_dirs, v7_roots),
         "root_files": root_files,
         "readme": _readme(root_files),
         "asset_dirs": assets[:ASSET_DIR_SHOWN],

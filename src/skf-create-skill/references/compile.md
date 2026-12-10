@@ -1,11 +1,11 @@
 ---
 nextStepFile: 'step-doc-sources.md'
-skillSectionsData: 'assets/skill-sections.md'
-assemblyRulesData: 'assets/compile-assembly-rules.md'
+skillSectionsData: 'shared/references/skill-sections.md'
+assemblyRulesData: 'shared/references/compile-assembly-rules.md'
 assemblyComponentLibraryData: 'references/assembly-component-library.md'
 assemblyReferenceAppData: 'references/assembly-reference-app.md'
 assemblyWholeLanguageData: 'references/assembly-whole-language.md'
-relabelRuleData: 'references/relabel-rule.md'
+relabelRuleData: 'shared/references/relabel-rule.md'
 renderMetadataStatsProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-render-metadata-stats.py'
   - '{project-root}/src/shared/scripts/skf-render-metadata-stats.py'
@@ -20,8 +20,8 @@ extractionInventoryProbeOrder:
   - '{project-root}/src/shared/scripts/skf-extraction-inventory.py'
 # Bind `{extractionPatternsData}` to its first existing path: the Relabel Rule's `kind-at` reads the recipes there.
 extractionPatternsDataProbeOrder:
-  - '{project-root}/_bmad/skf/skf-create-skill/references/extraction-patterns.md'
-  - '{project-root}/src/skf-create-skill/references/extraction-patterns.md'
+  - '{project-root}/_bmad/skf/shared/references/extraction-patterns.md'
+  - '{project-root}/src/shared/references/extraction-patterns.md'
 sourceTreeProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-source-tree.py'
   - '{project-root}/src/shared/scripts/skf-source-tree.py'
@@ -164,7 +164,7 @@ Write the snippet in the format of `{skillSectionsData}`'s context-snippet.md Fo
   - `exports_public_api`: `counts.exports_public_api`, the public names the package's entry points export (`outside_scope` ones included, and a namespace counted as its `members`, the names its module passes on), never the provenance-map entry count, which misses the exports extraction did not find. A `docs-only` brief, whose inventory holds no `counts`, passes neither this count nor `exports_internal` (**Shape** below)
   - `exports_internal`: `counts.exports_internal`, the exports the recipes found that no entry point exports or makes reachable
   - `scripts` / `assets`: the `scripts_inventory` / `assets_inventory` arrays (or `[]` when empty) — the helper sets `stats.scripts_count` / `stats.assets_count` from their lengths
-  - `effective_denominator` (**optional**): `counts.effective_denominator`, only when `counts.effective_denominator_decision.store` is true and the brief's `scope.notes` documents the stratification strategy (e.g., a tiered A/B/C plan), the intent marker that the curated subset is by design. `skf-extract-public-api.py` decides `store` with the count (the recipe runner, or `--mode denominator` for names counted without its diff). Otherwise omit it from the payload: `skf-test-skill` then measures coverage over the surface it re-derives (its `references/source-access-protocol.md` §Source API Surface Definition).
+  - `effective_denominator` (**optional**): `counts.effective_denominator`, only when `counts.effective_denominator_decision.store` is true and the brief's `scope.notes` documents the stratification strategy (e.g., a tiered A/B/C plan), the intent marker that the curated subset is by design. `skf-extract-public-api.py` decides `store` with the count (the recipe runner, or `--mode denominator` for names counted without its diff). Otherwise omit it from the payload: `skf-test-skill` then measures coverage over the surface it re-derives (`shared/references/source-access-protocol.md`, Source API Surface Definition).
 - **Shape:** pass `--shape reference-app` when `{assemblyReferenceAppData}` applies (default `library`), and also `--skill-md <staging-skill-dir>/SKILL.md` (the SKILL.md §2a wrote), with no `pattern_surfaces_documented` in the payload: the helper counts `pattern_surfaces_documented` as the data rows of that file's `## Pattern Surface` tables, never a typed count, uses it as `exports_documented`, emits `stats.pattern_surfaces_documented`, and refuses to emit `effective_denominator`; the distribution then sums to the per-citation count, not to `exports_documented`. When it exits 2 naming the table (no `Pattern Surface` heading, a file it cannot read), fix the staged table it names and run it again; when it fails twice, **HARD HALT** (exit code 4, `write-failed`, phase `compile`), with `"path"` the staged `SKILL.md`: "Cannot count the Pattern Surface rows: {its `error:` line}." When its `error:` line says skf-scan-skill-md-structure.py is not beside it, **HARD HALT** (exit code 3, `helper-missing`, phase `compile`) at once: "Cannot count the Pattern Surface rows: skf-scan-skill-md-structure.py is missing. Re-install SKF, then re-run create-skill." For a `docs-only` brief (`source_type: "docs-only"`), pass `--shape docs-only` with neither count in the payload: the helper counts each provenance entry, one per doc item, as public API (`exports_public_api` the entry count, `exports_internal` 0).
 - **Invoke**: the helper reads the `entries[]` of the `provenance-map.json` §1c staged. Bind `{stats_json}` ← `{project-root}/_bmad-output/.skf-stage/{skill-name}.stats.json`, beside the staging folder:
 

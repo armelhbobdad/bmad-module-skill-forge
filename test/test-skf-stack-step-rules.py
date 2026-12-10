@@ -211,6 +211,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STACK = REPO_ROOT / "src" / "skf-create-stack-skill"
 REFS = STACK / "references"
+SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
 TEMPLATE = STACK / "assets" / "stack-skill-template.md"
 SCHEMA = STACK / "assets" / "provenance-map-schema.md"
 COMPILE = REFS / "compile-stack.md"
@@ -220,7 +221,7 @@ DETECT = REFS / "detect-integrations.md"
 REPORT = REFS / "report.md"
 EXTRACT = REFS / "parallel-extract.md"
 MANIFESTS = REFS / "detect-manifests.md"
-COMPOSE_RULES = REFS / "compose-mode-rules.md"
+COMPOSE_RULES = SHARED_REFS / "compose-mode-rules.md"
 # Steps 2 to 5 of a compose-mode run (#1151): rank-and-confirm.md and detect-integrations.md each hold one
 # compose guard, the scope gate and the pair classification staying their one home.
 COMPOSE_SKILLS = REFS / "compose-skills.md"
@@ -1892,7 +1893,7 @@ def test_the_compose_evidence_reaches_the_package(run_dir, tmp_path):
     assert ("In compose mode each entry keeps the `evidence`, `reference` and `vs` `references/compose-pairs.md` "
             "wrote; code mode leaves the three out.") in four
     compile_ = _read(COMPILE)
-    assert "composeModeRulesPath: 'references/compose-mode-rules.md'" in _frontmatter(compile_)
+    assert "composeModeRulesPath: 'shared/references/compose-mode-rules.md'" in _frontmatter(compile_)
     three = _sections(_body(compile_))["3"]
     (goal,) = [p for p in three.split("\n\n") if p.startswith("Otherwise fill the template's Integration Patterns")]
     for needle in ("evidence format of `{composeModeRulesPath}`",
@@ -3228,7 +3229,7 @@ def test_contract_settings_are_off_the_override_surface():
             # Steps 5 and 6 keep the name, each bound to the fixed file in its own frontmatter: no
             # override reaches it, so a team's stack_skill_template_path never drops the compose evidence.
             assert path in (COMPOSE_PAIRS, DETECT, COMPILE), path.name
-            assert "composeModeRulesPath: 'references/compose-mode-rules.md'" in _frontmatter(_read(path))
+            assert "composeModeRulesPath: 'shared/references/compose-mode-rules.md'" in _frontmatter(_read(path))
     assert "## metadata.json Structure" not in _read(TEMPLATE), "the template override still swaps the contract"
     six = _sections(_body(_read(GENERATE)))["6"]
     assert "`assets/metadata-contract.md`" in six and "{stackSkillTemplatePath}" not in six
@@ -3792,7 +3793,7 @@ def test_detect_integrations_fits_its_budget():
     for gone in ("comentionProbeOrder", "validateFeasibilityReportProbeOrder", "{comentionHelper}",
                  "{validateFeasibilityReportHelper}", "`docs-mention`", "- `architecture-co-mention`:"):
         assert gone not in text, gone
-    assert "composeModeRulesPath: 'references/compose-mode-rules.md'" in _frontmatter(text)
+    assert "composeModeRulesPath: 'shared/references/compose-mode-rules.md'" in _frontmatter(text)
 
 
 def test_a_code_run_loads_no_compose_rule():
@@ -3812,13 +3813,13 @@ def test_compose_mode_rules_keep_three_sections():
     for gone in ("## Skill Loading", "## Compose-mode Co-mention Precision", "## Architecture Integration Mapping",
                  "## Inferred Integrations", "\u2014"):
         assert gone not in text, gone
-    assert ("The labels and the evidence format of a compose-mode integration: step 5 "
-            "(`references/compose-pairs.md`) builds each pair's evidence in this format, and step 6 renders it.") in text
+    assert ("The labels and the evidence format of a compose-mode integration: create-stack-skill's step 5 "
+            "(`compose-pairs.md`) builds each pair's evidence in this format, and its step 6 renders it.") in text
     block = _first_fence(_h2_section(text, "## Integration Evidence Format"))
     assert "**Type:** {the pair's type, assigned in step 5 §3 from {integrationPatternsPath}}" in block
     assert "integration-patterns.md" not in text
-    assert "step 4 (`references/compose-extract.md`) takes from the constituent's `evidence_tier`" in text
-    assert "Step 5 (`references/compose-pairs.md` §2) reads the [VS] report" in text
+    assert "its step 4 (`compose-extract.md`) takes from the constituent's `evidence_tier`" in text
+    assert "Its step 5 (`compose-pairs.md` §2) reads the [VS] report" in text
 
 
 def test_each_constituent_is_read_by_its_own_subagent():

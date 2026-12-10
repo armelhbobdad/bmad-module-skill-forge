@@ -13,7 +13,7 @@ bundleFile: '{run_dir}/extraction-bundle.json'
 importCountsFile: '{run_dir}/import-counts.json'
 pairsFile: '{run_dir}/pair-intersect.json'
 # A fixed path: the compose rules are not a customization surface.
-composeModeRulesPath: 'references/compose-mode-rules.md'
+composeModeRulesPath: 'shared/references/compose-mode-rules.md'
 ---
 
 # Step 5: Detect Integrations

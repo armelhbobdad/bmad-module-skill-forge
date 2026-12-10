@@ -36,6 +36,7 @@ class Layout(NamedTuple):
     skills: tuple[str, ...] = ()
     suggestion: str | None = None  # the folder the no-export note names, for a library
     scope_hint: str | None = None
+    kind: str | None = None  # the module_kind of the skills root: "bmad-v6", "bmad-v7" or None
 
 
 BUILDER = (  # bmad-code-org/bmad-builder@v2.2.2, the #527 repository
@@ -64,6 +65,25 @@ BMM_612_PACKAGE = {"name": "bmad-method", "main": "tools/installer/bmad-cli.js",
                    "bin": {"bmad-method": "tools/installer/bmad-cli.js"}}
 BMM_612_SKILLS = ("src/bmm-skills/agents/bmad-agent-pm", "src/bmm-skills/plan/bmad-prd",
                   "src/bmm-skills/ship/bmad-build")
+# BMAD v7 modules: a record folder, bmod-<code>/ with bmod.toml and a SKILL.md that says not to invoke it,
+# beside member skill folders that each hold a bmod.toml too.
+SKF_13 = (  # this repository from 13.0.0: the record and its members in skills/, the npm helper CLI at the root
+    "README.md", "package.json", "skills/README.md", "skills/bmod-skf/SKILL.md", "skills/bmod-skf/bmod.toml",
+    "skills/bmod-skf/roster.toml", "skills/bmod-skf/scripts/skf-preflight.py",
+    "skills/bmod-skf/scripts/shared/references/extraction-patterns.md", "skills/skf-create-skill/SKILL.md",
+    "skills/skf-create-skill/bmod.toml", "skills/skf-create-skill/references/extract.md",
+    "skills/skf-quick-skill/SKILL.md", "skills/skf-quick-skill/bmod.toml", "tools/cli/skf-cli.js",
+)
+SKF_13_PACKAGE = {"name": "bmad-module-skill-forge", "main": "tools/cli/skf-cli.js",
+                  "bin": {"bmad-module-skill-forge": "tools/skf-npx-wrapper.js"}}
+BMM_V7 = (  # bmad-code-org/BMAD-METHOD 7.x: one folder per module under skills/, beside a tooling pyproject.toml
+    "README.md", "pyproject.toml", "skills/core-tools/bmod-core-tools/SKILL.md",
+    "skills/core-tools/bmod-core-tools/bmod.toml", "skills/core-tools/bmad/SKILL.md", "skills/core-tools/bmad/bmod.toml",
+    "skills/method/bmod-method/SKILL.md", "skills/method/bmod-method/bmod.toml",
+    "skills/method/bmod-method/help/routing.toml", "skills/method/bmad-agent-pm/SKILL.md",
+    "skills/method/bmad-agent-pm/bmod.toml", "skills/method/bmad-build/SKILL.md", "skills/method/bmad-build/bmod.toml",
+    "tools/tests/fixtures/validate-skills/bmad/SKILL.md",
+)
 BMM_HEAD = (  # bmad-code-org/BMAD-METHOD@HEAD: skills/ beside a tooling pyproject.toml
     "README.md", "pyproject.toml", "skills/bmad-agent-pm/SKILL.md", "skills/bmad-architecture/SKILL.md",
     "skills/bmad-prd/SKILL.md", "tools/tests/fixtures/validate-skills/bmad/SKILL.md",
@@ -72,10 +92,10 @@ BMM_HEAD = (  # bmad-code-org/BMAD-METHOD@HEAD: skills/ beside a tooling pyproje
 
 LAYOUTS = {
     "bmad-builder: the module root wins over samples/, which has more skill folders": Layout(
-        BUILDER, {"name": "bmad-builder", "main": "", "private": True}, "skills", BUILDER_SKILLS),
+        BUILDER, {"name": "bmad-builder", "main": "", "private": True}, "skills", BUILDER_SKILLS, kind="bmad-v6"),
     "bmad-builder with scope=skills/, the #527 run": Layout(
         BUILDER, {"name": "bmad-builder", "main": "", "private": True}, "skills", BUILDER_SKILLS,
-        scope_hint="skills/"),
+        scope_hint="skills/", kind="bmad-v6"),
     "creative-intelligence-suite: skill folders and a package.json that ships no code": Layout(
         ("README.md", "package.json", "skills/bmad-cis-design-thinking/SKILL.md",
          "skills/bmad-cis-problem-solving/SKILL.md", "skills/bmad-cis-storytelling/SKILL.md", "skills/bmod-cis/SKILL.md"),
@@ -88,24 +108,25 @@ LAYOUTS = {
          "test/fixtures/evaluate/stub-agent/skill/SKILL.md"),
         {"name": "bmad-method-test-architecture-enterprise", "main": "", "bin": {"tea-evaluate": "cli/evaluate.js"}},
         "src", ("src/agents/bmad-tea", "src/workflows/testarch/bmad-testarch-atdd",
-                "src/workflows/testarch/bmad-testarch-trace")),
+                "src/workflows/testarch/bmad-testarch-trace"), kind="bmad-v6"),
     "game-dev-studio: skills at mixed depths below the module root": Layout(
         ("README.md", "package.json", "src/agents/gds-agent-game-dev/SKILL.md", "src/module-help.csv",
          "src/module.yaml", "src/workflows/1-preproduction/research/gds-domain-research/SKILL.md",
          "src/workflows/gds-document-project/SKILL.md", "src/workflows/gds-quick-flow/gds-quick-dev/SKILL.md"),
         {"name": "bmad-game-dev-studio", "main": "", "private": True}, "src",
         ("src/agents/gds-agent-game-dev", "src/workflows/1-preproduction/research/gds-domain-research",
-         "src/workflows/gds-document-project", "src/workflows/gds-quick-flow/gds-quick-dev")),
+         "src/workflows/gds-document-project", "src/workflows/gds-quick-flow/gds-quick-dev"), kind="bmad-v6"),
     "skill-forge: a module root beside a package.json with main and bin": Layout(
         ("README.md", "package.json", "src/module-help.csv", "src/module.yaml", "src/skf-create-skill/SKILL.md",
          "src/skf-quick-skill/SKILL.md", "src/shared/scripts/skf-atomic-write.py"),
         {"name": "bmad-module-skill-forge", "main": "tools/cli/skf-cli.js",
          "bin": {"bmad-module-skill-forge": "tools/skf-npx-wrapper.js"}},
-        "src", ("src/skf-create-skill", "src/skf-quick-skill")),
+        "src", ("src/skf-create-skill", "src/skf-quick-skill"), kind="bmad-v6"),
     "module files at the repository root": Layout(
         ("README.md", "module-help.csv", "module.yaml", "package.json", "agents/helper/SKILL.md",
          "workflows/plan/make-plan/SKILL.md", "workflows/plan/make-plan/templates/inner/SKILL.md"),
-        {"name": "some-module", "main": "index.js"}, ".", ("agents/helper", "workflows/plan/make-plan")),
+        {"name": "some-module", "main": "index.js"}, ".", ("agents/helper", "workflows/plan/make-plan"),
+        kind="bmad-v6"),
     "anthropics/skills: no manifest, and the folder with the most skill folders wins": Layout(
         (".gitignore", "README.md", "THIRD_PARTY_NOTICES.md", "skills/docx/SKILL.md", "skills/pdf/SKILL.md",
          "skills/skill-creator/SKILL.md", "skills/skill-creator/scripts/init_skill.py", "template/SKILL.md"),
@@ -124,7 +145,7 @@ LAYOUTS = {
     "BMAD-METHOD v6.12.0: code at the root, so the note names the larger module root": Layout(
         BMM_612, BMM_612_PACKAGE, None, suggestion="src/bmm-skills"),
     "BMAD-METHOD v6.12.0 with scope=src/bmm-skills": Layout(
-        BMM_612, BMM_612_PACKAGE, "src/bmm-skills", BMM_612_SKILLS, scope_hint="src/bmm-skills"),
+        BMM_612, BMM_612_PACKAGE, "src/bmm-skills", BMM_612_SKILLS, scope_hint="src/bmm-skills", kind="bmad-v6"),
     "BMAD-METHOD v6.12.0 with scope=src/, which holds neither": Layout(
         BMM_612, BMM_612_PACKAGE, None, scope_hint="src/"),
     "BMAD-METHOD HEAD: a pyproject.toml at the root, so the note names skills/": Layout(
@@ -132,6 +153,26 @@ LAYOUTS = {
     "BMAD-METHOD HEAD with scope=skills/": Layout(
         BMM_HEAD, None, "skills", ("skills/bmad-agent-pm", "skills/bmad-architecture", "skills/bmad-prd"),
         scope_hint="skills/"),
+    "skill-forge 13: a BMAD v7 record beside its members wins over the code at the root": Layout(
+        SKF_13, SKF_13_PACKAGE, "skills", ("skills/skf-create-skill", "skills/skf-quick-skill"), kind="bmad-v7"),
+    "creative-intelligence-suite 7.x: its record folder is no skill": Layout(
+        ("README.md", "package.json", "skills/bmad-cis-design-thinking/SKILL.md",
+         "skills/bmad-cis-design-thinking/bmod.toml", "skills/bmad-cis-storytelling/SKILL.md",
+         "skills/bmad-cis-storytelling/bmod.toml", "skills/bmod-cis/SKILL.md", "skills/bmod-cis/bmod.toml"),
+        {"name": "bmad-creative-intelligence-suite", "main": "tools/cli.js"}, "skills",
+        ("skills/bmad-cis-design-thinking", "skills/bmad-cis-storytelling"), kind="bmad-v7"),
+    "BMAD-METHOD 7.x: code at the root, so the note names the larger v7 module root": Layout(
+        BMM_V7, None, None, suggestion="skills/method"),
+    "BMAD-METHOD 7.x with scope=skills/method": Layout(
+        BMM_V7, None, "skills/method", ("skills/method/bmad-agent-pm", "skills/method/bmad-build"),
+        scope_hint="skills/method", kind="bmad-v7"),
+    "a record with no member beside it makes no module root, and is still no skill": Layout(
+        ("README.md", "pyproject.toml", "skills/bmod-solo/SKILL.md", "skills/bmod-solo/bmod.toml",
+         "skills/alpha/SKILL.md"), None, "skills", ("skills/alpha",), scope_hint="skills/"),
+    "a folder with both a v6 module.yaml and a v7 record is a BMAD v7 module": Layout(
+        ("README.md", "package.json", "skills/module.yaml", "skills/module-help.csv", "skills/bmod-demo/SKILL.md",
+         "skills/bmod-demo/bmod.toml", "skills/demo-a/SKILL.md", "skills/demo-a/bmod.toml"),
+        {"name": "demo", "main": "index.js"}, "skills", ("skills/demo-a",), kind="bmad-v7"),
 }
 
 
@@ -148,13 +189,14 @@ def test_sniff_picks_the_skills_root_of_real_layouts(name):
         assert out["skills_module"] is True
         assert (out["skills_root"], out["skill_folders"]) == (layout.root, list(layout.skills))
         assert out["suggested_scope"] is None
+    assert (out["module_kind"], out["module_root"]) == (layout.kind, layout.kind is not None)
 
 
 def test_the_candidates_say_why_each_counts():
     out = mod.sniff(list(BUILDER), {"name": "bmad-builder", "main": "", "private": True}, None)
     assert out["candidates"] == [
-        {"folder": "samples", "module_root": False, "skill_folders": 7, "counts": True},
-        {"folder": "skills", "module_root": True, "skill_folders": 5, "counts": True},
+        {"folder": "samples", "module_root": False, "module_kind": None, "skill_folders": 7, "counts": True},
+        {"folder": "skills", "module_root": True, "module_kind": "bmad-v6", "skill_folders": 5, "counts": True},
     ]
     assert out["module_root"] is True
     bmm = mod.sniff(list(BMM_612), BMM_612_PACKAGE, None)
@@ -220,6 +262,26 @@ def test_the_fetch_list_names_each_skill_md_then_the_module_help():
     out = mod.sniff(root, {"name": "some-module", "main": "index.js"}, None)
     assert mod.fetch_list(out, root)[-1] == "module-help.csv"
     assert mod.fetch_list(mod.sniff(list(BMM_HEAD), None, None), list(BMM_HEAD)) == []
+
+
+def test_a_bmad_v7_module_fetches_its_members_and_not_its_record():
+    """The record's SKILL.md only says not to invoke it, so neither the fetch list nor the exports name it."""
+    paths = list(SKF_13)
+    out = mod.sniff(paths, SKF_13_PACKAGE, None)
+    assert mod.fetch_list(out, paths) == ["skills/skf-create-skill/SKILL.md", "skills/skf-quick-skill/SKILL.md"]
+    assert out["candidates"] == [
+        {"folder": "skills", "module_root": True, "module_kind": "bmad-v7", "skill_folders": 2, "counts": True},
+    ]
+    assert out["skill_md_count"] == 3
+
+
+def test_the_helper_names_both_module_kinds():
+    doc = " ".join(mod.__doc__.split())
+    for rule in ("a BMAD v6 module, whose module.yaml or module-help.csv adds menu codes",
+                 "a BMAD v7 module, whose record folder (bmod-<code>/ holding bmod.toml) sits beside its member "
+                 "skill folders", "A BMAD v7 record folder (one named bmod-* that holds bmod.toml) is no skill folder",
+                 'which kind of module root it is: "bmad-v7" or "bmad-v6", else null'):
+        assert rule in doc, rule
 
 
 # --------------------------------------------------------------------------

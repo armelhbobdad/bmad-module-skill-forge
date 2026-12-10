@@ -73,6 +73,7 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 CS = REPO / "src" / "skf-create-skill"
 REFS = CS / "references"
+SHARED_REFS = REPO / "src" / "shared" / "references"  # the files several skills read
 SKILL = CS / "SKILL.md"
 # #1148: the Invocation Contract table lives beside the stages; SKILL.md keeps a pointer line
 CONTRACT = REFS / "invocation-contract.md"
@@ -407,7 +408,8 @@ def test_decisions_go_to_the_run_sink_only():
 
 def _decision_examples() -> list[tuple[str, str]]:
     found = []
-    for path in [SKILL, *STEP_FILES]:
+    # The shared protocol create-skill's step 3 follows records the tag choice.
+    for path in [SKILL, *STEP_FILES, SHARED_REFS / "source-resolution-protocols.md"]:
         for match in re.finditer(r'`(\{"step": "[^`]+\})`', _read(path)):
             found.append((path.name, match.group(1)))
     return found
@@ -428,7 +430,7 @@ def test_every_documented_decision_fits_the_schema():
     rule = next(line for line in _read(SKILL).splitlines()
                 if line.startswith("- Every decision the run takes without asking"))
     assert '"timestamp"' not in rule and "which stamps the decision's `timestamp` from the clock" in rule
-    for path in [SKILL, *STEP_FILES, *sorted((CS / "assets").glob("*.md"))]:
+    for path in [SKILL, *STEP_FILES, SHARED_REFS / "compile-assembly-rules.md", SHARED_REFS / "skill-sections.md"]:
         for typed in ('"timestamp": "{ISO}"', '"timestamp": "<ISO-8601>"', '"{current ISO date}"',
                       '"created_at": "', '"indexed_at": "'):
             assert typed not in _read(path), (path.name, typed)
@@ -781,7 +783,7 @@ def test_the_result_payload_reads_the_security_row(tmp_path):
     # §8 fills skill-sections.md's blocks by name (#1147): the row lives in that template
     results = _section(_read(REFS / "validate.md"), "### 8. Update Evidence Report", "### 9.")
     assert "Fill the `## Validation Results`," in results and "of `{skillSectionsData}`'s evidence-report.md Structure" in results
-    template = _section(_read(CS / "assets" / "skill-sections.md"), "## Validation Results\n", "## Quality Score Breakdown")
+    template = _section(_read(SHARED_REFS / "skill-sections.md"), "## Validation Results\n", "## Quality Score Breakdown")
     assert "\n- Security: {pass/warn/skipped} ({the note §5's Security row gives})\n" in template
     # the row's three words are the schema's values
     schema = _schema()
@@ -1153,7 +1155,7 @@ def test_the_detector_keeps_to_the_brief():
     assert "--scope-include" not in four_c and "<glob1>" not in four_c
     assert "`--brief` keeps it to the files the brief's `scope.include` and `scope.exclude` take" in four_c
     assert "or a brief it cannot read): warn" in four_c
-    rules = _section(_read(REFS / "extraction-patterns-tracing.md"), "### Inclusion Rules", "### Provenance")
+    rules = _section(_read(SHARED_REFS / "extraction-patterns-tracing.md"), "### Inclusion Rules", "### Provenance")
     assert "a `scope.include` pattern matches them and no `scope.exclude` pattern does" in rules
 
 
@@ -1236,7 +1238,7 @@ def test_validate_splits_the_body_by_one_rule_set():
     assert "the §4 Tier-1 preservation and cross-reference checks" in nine
     # the evidence report names the split that ran, never the split-body it no longer runs
     validate = _read(REFS / "validate.md")
-    assert "- Body: {pass/fail} {body split applied if applicable}" in _read(CS / "assets" / "skill-sections.md")
+    assert "- Body: {pass/fail} {body split applied if applicable}" in _read(SHARED_REFS / "skill-sections.md")
     assert "(`skill-check --fix` in §2, `skf-shard-body.py` in §4)" in validate
     assert "skill-check split-body" not in validate.replace("Never run `npx skill-check split-body --write`", "")
     assert "`#quick-start` and `#key-types` anchors name two of them" in four
@@ -1268,7 +1270,7 @@ def test_validate_tells_a_fix_from_the_file_hash():
     """#901: two identical `hash` calls bracket the guarded `--fix` call; a changed SKILL.md, or one the missing
     helper left unhashed, reaches §8's Auto-Fixed line, which skill-sections.md's template repeats word for word."""
     validate = _read(REFS / "validate.md")
-    sections = _read(CS / "assets" / "skill-sections.md")
+    sections = _read(SHARED_REFS / "skill-sections.md")
     assert "fixed[]" not in validate and "fixed[]" not in sections
     assert _frontmatter(REFS / "validate.md")["hashContentProbeOrder"] == [
         "{project-root}/_bmad/skf/shared/scripts/skf-hash-content.py",
@@ -1424,7 +1426,7 @@ def test_the_hook_comments_name_the_steps_that_run_them():
 # (v4.0.0 quality gate run 2, determinism-2)
 # --------------------------------------------------------------------------
 
-PROTOCOLS = REFS / "source-resolution-protocols.md"
+PROTOCOLS = SHARED_REFS / "source-resolution-protocols.md"
 UPDATE_INIT = REPO / "src" / "skf-update-skill" / "references" / "load-baseline.md"  # its §6c (#1196)
 EXTRACTOR = REPO / "src" / "shared" / "scripts" / "skf-extract-public-api.py"
 
@@ -1477,7 +1479,7 @@ def test_version_reconciliation_reads_the_version_through_the_extractor():
     assert ("the tree's version file should carry `brief.version`, unless it holds a release-time placeholder, which "
             "the extractor reports as no version") in implicit
     six_c = _section(_read(UPDATE_INIT), "### 6c. Detect the Source Version", "### 7.")
-    assert ("by the Version Reconciliation section of `skf-create-skill/references/source-resolution-protocols.md` "
+    assert ("by the Version Reconciliation section of `shared/references/source-resolution-protocols.md` "
             "(its `{extractPublicApiHelper}` call, from `{extractPublicApiProbeOrder}`)") in six_c
     assert "`__version__`" not in six_c and "`go.mod`" not in six_c
     assert "with `{skill_name}` as `{brief.name}`" in six_c

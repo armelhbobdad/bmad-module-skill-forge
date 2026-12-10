@@ -214,7 +214,7 @@ SOURCE_FACTS = ("source_repo", "source_root", "source_commit", "source_ref", "so
 # and its write-metadata.md writes metadata.json's source keys with the
 # `metadata` call's --source-* flags.
 WRITERS = (
-    "src/skf-create-skill/assets/skill-sections.md",
+    "src/shared/references/skill-sections.md",
     "src/skf-quick-skill/assets/skill-template.md",
     "src/skf-quick-skill/references/compile.md",
     "src/shared/scripts/skf-render-quick-metadata.py",

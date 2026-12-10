@@ -154,7 +154,7 @@ See `extraction-patterns-tracing.md` for:
 
 ## Relabel Rule
 
-The rule that sets a provenance entry's labels from its `extraction_method` is in `relabel-rule.md`, beside this file, which compile.md §4 and validate.md §7 and §7a load themselves: load it when another reader, such as update-skill's write.md, meets a `provenance.entries[<i>].*` violation.
+The rule that sets a provenance entry's labels from its `extraction_method` is in `relabel-rule.md`, beside this file, which create-skill's compile.md §4 and validate.md §7 and §7a load themselves: load it when another reader, such as update-skill's write.md, meets a `provenance.entries[<i>].*` violation.
 
 ---
 
@@ -629,7 +629,7 @@ constraints:
 
 ### Component Library YAML Rule Recipes
 
-These patterns are used by `component-extraction.md` when `scope.type: "component-library"`. They prioritize Props interfaces and PascalCase component exports.
+These patterns are used by create-skill's `component-extraction.md` when `scope.type: "component-library"`. They prioritize Props interfaces and PascalCase component exports.
 
 **React/TypeScript — Props interfaces (primary API contracts):**
 

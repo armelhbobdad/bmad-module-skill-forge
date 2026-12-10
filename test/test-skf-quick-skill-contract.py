@@ -735,15 +735,20 @@ def test_skills_module_is_a_shape_with_no_gate():
     item = _section(shapes, "- **skills-module**", "\n- **library** (default)")
     for phrase in ("`skills_module` is true", "Skill folders alone qualify", "proceed with no gate",
                    "record `repo_shape: skills-module` and `skills_root`",
-                   "A library with a manifest and one `skill/SKILL.md` stays a library"):
+                   "A library with a manifest and one `skill/SKILL.md` stays a library",
+                   "a BMAD v6 module's `module-help.csv` adds menu codes",
+                   "a BMAD v7 module's record folder (`bmod-<code>/`, which holds `bmod.toml` beside member skill "
+                   "folders that each hold one) counts as no skill"):
         assert phrase in item, phrase
     # The rule itself lives in the helper; the step reads its answer and names only the fields it reads (#1173).
     assert "Read its answer; do not re-derive it from the listing." in sniff
     assert "this section reads its `root_files` (the files at the repository root), `skills_module` and `skills_root`" \
         in sniff
     doc = " ".join(_load(SKILLS_MODULE, "skf_skills_module_for_rules").__doc__.split())
-    for rule in ("A skill folder holds its own SKILL.md.", "A module root is a folder that directly holds module.yaml "
-                 "or module-help.csv and sits in no skill folder", "With --scope-hint, that folder is the only "
+    for rule in ("A skill folder holds its own SKILL.md.", "A module root is a folder that sits in no skill folder "
+                 "and directly holds either a BMAD v7 record folder and a member skill folder (one that holds "
+                 "bmod.toml), which makes it a BMAD v7 module, or else module.yaml or module-help.csv, which makes "
+                 "it a BMAD v6 module", "With --scope-hint, that folder is the only "
                  "candidate", "a candidate counts only when it is a module root or the root ships no code"):
         assert rule in doc, rule
     assert "**If an awesome-list, docs-site or examples-only shape is detected**" in sniff

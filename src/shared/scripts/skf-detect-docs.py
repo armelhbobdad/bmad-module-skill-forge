@@ -1009,7 +1009,7 @@ def _cmd_refresh_hashes(argv: List[str]) -> int:
 # `doc_sources[].detected_via` value for entries that come from the brief's
 # `doc_urls` (and the subpages step 3c fetched from them, and the documents an
 # update-skill run cites first) rather than from repository detection. Listed
-# in skf-create-skill/assets/skill-sections.md.
+# in shared/references/skill-sections.md.
 BRIEF_DOC_URLS_DETECTED_VIA = "brief_doc_urls"
 
 
@@ -1136,7 +1136,7 @@ def _cmd_hash_urls(argv: List[str]) -> int:
 # ---------------------------------------------------------------------------
 
 # `doc_sources[].detected_via` of that entry. Listed in
-# skf-create-skill/assets/skill-sections.md.
+# shared/references/skill-sections.md.
 README_ALWAYS_DETECTED_VIA = "readme_always"
 
 # Serves a GitHub repository's files as they are, one path per ref.

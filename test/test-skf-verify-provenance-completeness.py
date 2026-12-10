@@ -5469,7 +5469,7 @@ class TestLookupSkipsPinnedToTheirSources:
 # --------------------------------------------------------------------------
 
 EXTRACTION_PATTERNS = (
-    REPO_ROOT / "src" / "skf-create-skill" / "references" / "extraction-patterns.md"
+    REPO_ROOT / "src" / "shared" / "references" / "extraction-patterns.md"
 )
 FUNCTION_RECIPE = {
     "id": "py-fn", "language": "python",

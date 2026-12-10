@@ -120,11 +120,11 @@ Subcommands:
              --forge-data-folder give,
              and prints the banner's lines in English, one per line,
              ending with the REQUIRED TIER NOT MET block when
-             --require-tier was not met. --tier-rules names skf-setup's
-             references/tier-rules.md, which holds the tier descriptions
-             and re-run messages (default: the copy beside this script's
-             folder, in the source tree and in an installed project
-             alike).
+             --require-tier was not met. --tier-rules names the
+             tier-rules.md that holds the tier descriptions and re-run
+             messages (default: shared/references/tier-rules.md beside
+             this script's folder, in the source tree and in an
+             installed project alike).
 
 Workflow schemas. A workflow's envelope schema is
 `schemas/skf-<name>-result-envelope.v<N>.json`, found beside this script in
@@ -411,7 +411,7 @@ the first of `uv run`, `python3`, `python` and `py -3` that works.
 
   echo '{...context payload...}' | uv run skf-emit-result-envelope.py emit
   uv run skf-emit-result-envelope.py emit --run-dir "{run_dir}" --project-root "{project-root}" --sidecar-path "{sidecar_path}" --forge-data-folder "{forge_data_folder}" --orphan-action remove --headless --customization-resolver-unavailable-from "{run_dir}/resolver.err" < /dev/null
-  uv run skf-emit-result-envelope.py render-report --run-dir "{run_dir}" --project-root "{project-root}" --sidecar-path "{sidecar_path}" --forge-data-folder "{forge_data_folder}" --tier-rules "<skill>/references/tier-rules.md" --quiet < /dev/null
+  uv run skf-emit-result-envelope.py render-report --run-dir "{run_dir}" --project-root "{project-root}" --sidecar-path "{sidecar_path}" --forge-data-folder "{forge_data_folder}" --quiet < /dev/null
   echo '{"phase":"...","reason":"...","path":"..."}' | uv run skf-emit-result-envelope.py emit-blocked
   uv run skf-emit-result-envelope.py emit-blocked --phase "step 2:write-tools" --path "<path>" --reason "<message>" --stderr-from "{run_dir}/write-tools.err" --customization-resolver-unavailable-from "{run_dir}/resolver.err"
   uv run skf-emit-result-envelope.py emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" --target stderr --phase 'execute:copy' --halt-reason 'copy-failed' --old-name "{old_name}" --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
@@ -1091,9 +1091,9 @@ def setup_payload(payload: dict, staged: dict, orphan: tuple | None, project_roo
 BANNER_RULE = "═" * 39
 # The name the banner gives each tool key.
 TOOL_NAMES = {"ast_grep": "ast-grep", "gh_cli": "gh", "qmd": "qmd", "ccc": "ccc"}
-# tier-rules.md sits beside this script's folder in the source tree
-# (src/skf-setup/) and in an installed project (_bmad/skf/skf-setup/).
-TIER_RULES_FILE = Path(__file__).resolve().parent.parent.parent / "skf-setup" / "references" / "tier-rules.md"
+# tier-rules.md sits in shared/references/, beside this script's folder, in
+# the source tree (src/shared/) and in an installed project (_bmad/skf/shared/).
+TIER_RULES_FILE = Path(__file__).resolve().parent.parent / "references" / "tier-rules.md"
 # Each tier-rules.md heading the banner reads, and the key its copy goes under.
 TIER_RULES_HEADINGS = {"Quick Tier": "Quick", "Forge Tier": "Forge", "Forge+ Tier": "Forge+",
                        "Deep Tier": "Deep", "Upgrade": "upgrade", "Downgrade": "downgrade",
@@ -2557,7 +2557,7 @@ def main() -> None:
                             help="Workflow folder name or schema stem (skf-setup when omitted).")
     p_render.add_argument("--run-dir", default=None, help="The setup run folder that holds the staged helper outputs.")
     p_render.add_argument("--tier-rules", default=None,
-                          help="skf-setup's references/tier-rules.md (default: beside this script's folder).")
+                          help="The tier-rules.md to read (default: shared/references/tier-rules.md beside this script's folder).")
     for p in (p_emit, p_render):
         p.add_argument("--project-root", default=None, help="skf-setup: the project root (project_root).")
         p.add_argument("--sidecar-path", default=None,

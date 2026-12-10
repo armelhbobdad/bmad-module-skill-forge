@@ -22,7 +22,7 @@ validateBriefSchemaProbeOrder:
 
 **Resolve `{writeSkillBriefHelper}`** from `{writeSkillBriefProbeOrder}`; first existing path wins. HALT if no candidate exists.
 
-The writer enforces the brief schema, so load `assets/skill-brief-schema.md` only to explain a field to the user.
+The writer enforces the brief schema, so load `shared/references/skill-brief-schema.md` only to explain a field to the user.
 
 ### 2. Resolve Output Path
 

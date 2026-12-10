@@ -39,7 +39,6 @@ Render the banner from the run folder and section 1's options:
 ```bash
 uv run {emitEnvelopeHelper} render-report --run-dir "{run_dir}" --project-root "{project-root}" \
     --sidecar-path "{sidecar_path}" --forge-data-folder "{forge_data_folder}" \
-    --tier-rules "{skill-root}/references/tier-rules.md" \
     [--orphan-action {orphan_action}] [--headless] [--quiet] [--customization-resolver-unavailable-from "{run_dir}/resolver.err"] < /dev/null
 ```
 

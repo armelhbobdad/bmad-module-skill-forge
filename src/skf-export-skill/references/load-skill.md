@@ -84,7 +84,7 @@ A non-zero exit (an unknown `--context-file` value, or an IDE mapping the helper
 
 ### 1b. Snippet Root
 
-**Skip this if `snippet_skill_root_override` is set in SKF's config**: the authoring-repo override already decides every `root:` path (see the override rules in `assets/managed-section-format.md`). Skip it too when `{passive_context}` is false: this run writes no snippet and no managed-section row, so no `root:` path is chosen.
+**Skip this if `snippet_skill_root_override` is set in SKF's config**: the authoring-repo override already decides every `root:` path (see the override rules in `shared/references/managed-section-format.md`). Skip it too when `{passive_context}` is false: this run writes no snippet and no managed-section row, so no `root:` path is chosen.
 
 **Otherwise:** load `references/preflight-snippet-root-probe.md` and follow it. It asks the layout question when no earlier export chose a snippet root, takes the mismatch gate when an earlier export's root differs from the IDE mapping, and states each one's headless default. It returns here on its fast path, after the layout question's [I], or after the mismatch gate's (b) or (d), where (d) binds `{snippet_skill_root_override}` for this run; continue at §1c.
 

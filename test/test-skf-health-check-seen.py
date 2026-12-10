@@ -230,12 +230,10 @@ class TestFingerprint:
 # fingerprint: one form whatever the install, and the heading and name it derives
 # --------------------------------------------------------------------------
 
-# The two slugs each of these files gives two headings: a heading of either names one of them, so a defect there may
-# share a section fingerprint with one in the other section. Every other step file's slugs name one section each.
-KNOWN_DUPLICATE_SLUGS = {
-    "skf-create-skill/references/extraction-patterns.md": {"ast-grep-patterns", "confidence", "strategy"},
-    "skf-setup/references/tier-rules.md": {"forge-tier"},
-}
+# The slugs a step file gives two headings, by file: a heading of either names one of them, so a defect there may
+# share a section fingerprint with one in the other section. The two files that had some (extraction-patterns.md and
+# tier-rules.md) now sit in shared/references/, which holds no step file: every step file's slugs name one section each.
+KNOWN_DUPLICATE_SLUGS: dict[str, set[str]] = {}
 
 
 def _chaining_workflows() -> list[str]:
@@ -309,11 +307,11 @@ class TestFixedForm:
         code, _, err = _cli(*_stdin_args(relay), stdin=_names())
         assert code == 2 and "relay" in json.loads(err)["message"]
 
-    def test_a_step_file_borrowed_from_another_workflow_is_that_workflows(self):
-        """Update Skill loads Create Skill's extraction-patterns.md: the workflow is the one whose references/ holds
-        it, so the finding gets one fingerprint whichever workflow was running."""
-        step_file = "_bmad/skf/skf-create-skill/references/extraction-patterns.md"
-        names = _names("# Extraction Patterns by Tier", "ast-grep pattern")
+    def test_a_step_file_of_another_workflow_is_that_workflows(self):
+        """A step file under Create Skill's references/ is Create Skill's whichever workflow was running: the workflow
+        is the one whose references/ holds it, so the finding gets one fingerprint."""
+        step_file = "_bmad/skf/skf-create-skill/references/extract.md"
+        names = _names("### 1. Load Extraction Patterns", "extraction patterns")
         code, out, err = _cli(*_stdin_args(step_file, workflow="skf-update-skill"), stdin=names)
         assert code == 2 and out == ""
         message = json.loads(err)["message"]
@@ -322,7 +320,7 @@ class TestFixedForm:
         assert " or " not in message.split(": ", 1)[1], "one fix, not two"
         code, out, err = _cli(*_stdin_args(step_file, workflow="skf-create-skill"), stdin=names)
         assert code == 0, err
-        assert json.loads(out)["step_file"] == "src/skf-create-skill/references/extraction-patterns.md"
+        assert json.loads(out)["step_file"] == "src/skf-create-skill/references/extract.md"
 
     def test_a_copy_under_an_installed_tree_prints_what_the_checkout_prints(self, tmp_path):
         """The helper finds the step files from its own place: a CLI install's _bmad/skf/, never {project-root}."""

@@ -1,6 +1,6 @@
 ---
 returnToStep: 'extract.md'
-extractionPatternsData: 'references/extraction-patterns.md'
+extractionPatternsData: 'shared/references/extraction-patterns.md'
 detectRegistryProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-detect-registry.py'
   - '{project-root}/src/shared/scripts/skf-detect-registry.py'

@@ -1892,7 +1892,7 @@ class TestExportGateRecommendedFields:
         "skill_type, templates",
         [
             ("single", ["src/skf-quick-skill/assets/skill-template.md",
-                        "src/skf-create-skill/assets/skill-sections.md"]),
+                        "src/shared/references/skill-sections.md"]),
             ("stack", ["src/skf-create-stack-skill/assets/metadata-contract.md"]),
         ],
     )
@@ -1911,6 +1911,8 @@ class TestExportGateRecommendedFields:
 
 STACK_VALIDATE_MD = Path(__file__).parent.parent / "src" / "skf-create-stack-skill" / "references" / "validate.md"
 GENERATE_SNIPPET_MD = Path(__file__).parent.parent / "src" / "skf-export-skill" / "references" / "generate-snippet.md"
+# §3b of the snippet content rules, which the snippet step runs, verifies the anchors.
+SNIPPET_RULES_MD = Path(__file__).parent.parent / "src" / "shared" / "references" / "snippet-content-rules.md"
 SNIPPET_FORMAT_MD = Path(__file__).parent.parent / "src" / "skf-export-skill" / "assets" / "snippet-format.md"
 
 
@@ -2090,7 +2092,7 @@ class TestSnippetCheck:
         result = mod.check_snippet_draft(draft_dir, pkg)
         assert high_fields(result) == ["anchor"]
         assert result["issues"][0]["message"].endswith("has no heading whose slug is getting-started")
-        text = GENERATE_SNIPPET_MD.read_text(encoding="utf-8")
+        text = SNIPPET_RULES_MD.read_text(encoding="utf-8")
         assert ("heading slugs for `#quick-start` and `#key-types` (GitHub's slug, which §4's check uses: the heading "
                 "text lowercased, each character that is not a letter, digit, space, `-` or `_` dropped, each space "
                 "made `-`, and `-1` or `-2` added for the second or third heading with the same slug)") in text

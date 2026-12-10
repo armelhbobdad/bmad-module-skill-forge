@@ -42,7 +42,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "src" / "shared" / "scripts"
 SCHEMA_PATH = SCRIPTS / "schemas" / "skf-setup-result-envelope.v1.json"
-TIER_RULES = ROOT / "src" / "skf-setup" / "references" / "tier-rules.md"
+TIER_RULES = ROOT / "src" / "shared" / "references" / "tier-rules.md"
 
 
 def _load(name: str, filename: str):

@@ -1,6 +1,6 @@
 # Reference-App Assembly Overrides
 
-When `scope.type: "reference-app"` in the brief, apply these overrides to the standard assembly of `assets/compile-assembly-rules.md`. The skill's value is an integration pattern (wiring), not a library surface: the default library-export template would force assemblers to remap wiring onto export slots and produce fuzzy counts. These overrides give that value a first-class home.
+When `scope.type: "reference-app"` in the brief, apply these overrides to the standard assembly of `shared/references/compile-assembly-rules.md`. The skill's value is an integration pattern (wiring), not a library surface: the default library-export template would force assemblers to remap wiring onto export slots and produce fuzzy counts. These overrides give that value a first-class home.
 
 **Section 4 (Key API Summary), Pattern Surface override:**
 
@@ -61,6 +61,6 @@ Replace per-function subsections with `references/pattern-*.md` groupings: one r
 
 - **Section 3 (Adoption Steps)** becomes **production-task workflows**: ordered tasks a user performs *in the language* (define a schema, write a query, call a built-in function), each with a minimal snippet, not a copy-this-wiring narrative.
 - **Tier 2** groups `references/*.md` by **language concern** (e.g. `statements.md`, `functions.md`, `types.md`), one file per construct family, instead of `pattern-*.md` wiring concerns.
-- **metadata.json:** `pattern_surfaces_documented` counts the documented construct areas; the no-`effective_denominator` carve-out applies (a language has no export barrel). The brief's `language` field records the **documented** language (e.g. `surrealql`), which may differ from the source language it was extracted from (e.g. `rust`): see `skf-analyze-source/assets/skill-brief-schema.md`.
+- **metadata.json:** `pattern_surfaces_documented` counts the documented construct areas; the no-`effective_denominator` carve-out applies (a language has no export barrel). The brief's `language` field records the **documented** language (e.g. `surrealql`), which may differ from the source language it was extracted from (e.g. `rust`).
 
 **When this clause does not apply:** `full-library`, `specific-modules`, `public-api`, `component-library`, or `docs-only`. Those scope types have their own assembly semantics and export-count conventions: do not mix.

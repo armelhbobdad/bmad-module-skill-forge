@@ -16,8 +16,8 @@ Drops a specific skill version or an entire skill, either as a soft deprecation 
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root.
-- **Sibling skills:** a path that names another SKF skill's folder (`skf-<name>/...`) resolves from the SKF module root, and that skill must be installed with this one.
-- `skf-export-skill/assets/managed-section-format.md` documents the managed section step 2 rebuilds, `snippet_skill_root_override` included.
+- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
+- `shared/references/managed-section-format.md` documents the managed section step 2 rebuilds, `snippet_skill_root_override` included.
 
 ## Role
 

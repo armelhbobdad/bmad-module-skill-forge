@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for skf-detect-scripts-assets.py.
 
-Covers detection rules from src/skf-create-skill/references/extraction-patterns-tracing.md:
+Covers detection rules from src/shared/references/extraction-patterns-tracing.md:
   - Script directory convention (scripts/, bin/, tools/, cli/), and a Python
     package's folder of that name, whose .py modules are code (#683)
   - Shebang signals (#!/bin/bash, #!/usr/bin/env python|node|...)

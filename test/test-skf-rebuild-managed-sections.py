@@ -603,7 +603,7 @@ class TestRootProbe:
 # replace/insert take the body only: they write both markers themselves
 # ---------------------------------------------------------------------------
 
-MANAGED_FORMAT = REPO / "src" / "skf-export-skill" / "assets" / "managed-section-format.md"
+MANAGED_FORMAT = REPO / "src" / "shared" / "references" / "managed-section-format.md"
 SNIPPET_FORMAT = REPO / "src" / "skf-export-skill" / "assets" / "snippet-format.md"
 
 

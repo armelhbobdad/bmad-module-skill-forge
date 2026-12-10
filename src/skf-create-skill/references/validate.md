@@ -1,6 +1,6 @@
 ---
 nextStepFile: 'generate-artifacts.md'
-skillSectionsData: 'assets/skill-sections.md'
+skillSectionsData: 'shared/references/skill-sections.md'
 tesslReviewCollectData: 'references/tessl-review-collect.md'
 atomicWriteProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-atomic-write.py'
@@ -31,11 +31,11 @@ tesslReviewRulesProbeOrder:
   - '{project-root}/_bmad/skf/shared/references/tessl-review.md'
   - '{project-root}/src/shared/references/tessl-review.md'
 preferencesFile: '{sidecar_path}/preferences.yaml'
-relabelRuleData: 'references/relabel-rule.md'
+relabelRuleData: 'shared/references/relabel-rule.md'
 # Bind `{extractionPatternsData}` to its first existing path: the Relabel Rule's `kind-at` reads the recipes there.
 extractionPatternsDataProbeOrder:
-  - '{project-root}/_bmad/skf/skf-create-skill/references/extraction-patterns.md'
-  - '{project-root}/src/skf-create-skill/references/extraction-patterns.md'
+  - '{project-root}/_bmad/skf/shared/references/extraction-patterns.md'
+  - '{project-root}/src/shared/references/extraction-patterns.md'
 # Advisory: with no path, §5 records the scan as skipped and continues.
 securityScanProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-security-scan.py'
@@ -199,7 +199,7 @@ Display: "Security scan requires a Snyk Enterprise API token ([docs](https://doc
 
 ### 6. Description Angle-Bracket Check
 
-The frontmatter `description` holds no angle brackets, by the Frontmatter rules of `assets/compile-assembly-rules.md`, and this section checks the staged description for them after every tool in this step has run, whether or not skill-check was available.
+The frontmatter `description` holds no angle brackets, by the Frontmatter rules of `shared/references/compile-assembly-rules.md`, and this section checks the staged description for them after every tool in this step has run, whether or not skill-check was available.
 
 Resolve `{frontmatterValidator}` from `{frontmatterValidatorProbeOrder}`; first existing path wins. If neither path resolves, or the command below prints no JSON object, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot check the staged description: skf-validate-frontmatter.py is missing or did not run. Re-install SKF, then re-run create-skill." Run:
 

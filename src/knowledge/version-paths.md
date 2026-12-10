@@ -47,7 +47,7 @@ Each IDE has its own skill root path derived from its `target_dir` in `platform-
 | `windsurf` | `.windsurf/skills/{skill-name}/` |
 | _(draft/legacy)_ | `skills/{skill-name}/` |
 
-See `skf-export-skill/assets/managed-section-format.md` for the complete IDE → Context File Mapping table with all 23 IDE root paths.
+See `shared/references/managed-section-format.md` for the complete IDE → Context File Mapping table with all 23 IDE root paths.
 
 IDE skill root paths are **not versioned**. The export workflow resolves the active version from the manifest and references its `{skill_package}` when building the managed section. The snippet `root:` always uses the flat IDE skill root path.
 

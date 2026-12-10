@@ -67,6 +67,7 @@ import yaml
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TS_DIR = REPO_ROOT / "src" / "skf-test-skill"
 REFS = TS_DIR / "references"
+SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
 STEP_FILE = REFS / "step-hard-gate.md"
 INIT_FILE = REFS / "init.md"
 DETECT_FILE = REFS / "detect-mode.md"
@@ -693,7 +694,7 @@ class TestGapSeverityTable:
                 in rows["brief-scope-stale"])
         loader = _load("skf_load_coverage_inputs_for_step_test", TS_DIR / "scripts" / "load-coverage-inputs.py")
         assert loader.DEFLATION_PCT == 25
-        protocol = _read(REFS / "source-access-protocol.md")
+        protocol = _read(SHARED_REFS / "source-access-protocol.md")
         # v4.0.0 quality gate run 1 review: the loader applies the guard and the row states its criterion, so the
         # protocol names the guard and what the model does with it, never the criterion again
         assert "unless `guards.deflation.fires` (a Medium `metadata-drift` gap" in protocol
@@ -937,7 +938,7 @@ class TestStagesRecordTheirGaps:
         # #1026: the surface paragraph says what a surface no runner extraction built writes for that list, and
         # load-coverage-inputs.py's docstring which surfaces those are (#1188)
         assert "and are `null` when no runner extraction looked for them." in _flow(
-            _read(REFS / "source-access-protocol.md"))
+            _read(SHARED_REFS / "source-access-protocol.md"))
         assert ("null with no extraction or with one the per-file scan replaces, which looks for none, so null means "
                 "never looked for") in _flow(_load("skf_coverage_inputs_for_split_body_test",
                                                    TS_DIR / "scripts" / "load-coverage-inputs.py").__doc__)

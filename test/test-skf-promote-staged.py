@@ -433,7 +433,7 @@ def test_create_skill_carries_the_hand_written_content_forward():
     """Step 5 puts an earlier build's [MANUAL] blocks into the staged SKILL.md and records the decision
     before the Auto-Decisions table renders; step 7 hands the earlier package to the helper; step 8 names
     what was kept under Warnings."""
-    rules = _create_skill("assets/compile-assembly-rules.md")
+    rules = (REPO / "src" / "shared" / "references" / "compile-assembly-rules.md").read_text(encoding="utf-8")
     section_8 = rules[rules.index("**Section 8"):rules.index("### Tier 2")]
     (carry,) = [line for line in section_8.splitlines() if line.startswith("- **Carry an earlier build's blocks.**")]
     for needle in ("`{skills_output_folder}/{name}/{version}/{name}/SKILL.md` exists "

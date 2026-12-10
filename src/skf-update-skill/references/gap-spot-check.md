@@ -3,8 +3,8 @@
 # a dry run (§5).
 nextStepFile: 'merge.md'
 reportFile: 'report.md'
-extractionPatternsData: 'skf-create-skill/references/extraction-patterns.md'
-tierDegradationRulesData: 'skf-create-skill/references/tier-degradation-rules.md'
+extractionPatternsData: 'shared/references/extraction-patterns.md'
+tierDegradationRulesData: 'shared/references/tier-degradation-rules.md'
 # `{extractPublicApiHelper}`: §4's whole-scope run and §4a's recipe runner. If
 # neither exists, §4 runs nothing (the gate asks each answer) and §4a reads the
 # files by eye.

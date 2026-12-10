@@ -60,7 +60,7 @@ changed, need no other file.
 
 Hash-prefix normalization (writer-vs-reader compatibility): stored hashes
 in `file_entries[].content_hash` carry a `sha256:` prefix by SKF convention
-(see `skf-create-skill/references/extraction-patterns-tracing.md` §Provenance).
+(see `shared/references/extraction-patterns-tracing.md` §Provenance).
 The reader-side normalization here is unconditionally safe — strip any
 lowercase-alphanumeric prefix terminated by `:` before comparing, and
 re-emit the stored value as-given in the diff record so reviewers can see

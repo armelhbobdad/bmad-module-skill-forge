@@ -1,7 +1,7 @@
 ---
 nextStepFile: 'structural-diff.md'
-extractionPatternsData: 'skf-create-skill/references/extraction-patterns.md'
-tierDegradationRulesData: 'skf-create-skill/references/tier-degradation-rules.md'
+extractionPatternsData: 'shared/references/extraction-patterns.md'
+tierDegradationRulesData: 'shared/references/tier-degradation-rules.md'
 outputFile: '{forge_version}/drift-report-{timestamp}.md'
 auditDataFolder: '{forge_version}/.skf-audit/{timestamp}'
 extractPublicApiProbeOrder:

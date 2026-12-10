@@ -112,6 +112,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEST_SKILL = REPO_ROOT / "src" / "skf-test-skill"
 REFS = TEST_SKILL / "references"
+SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
 RULES = REFS / "signature-comparison-rules.md"
 COVERAGE = REFS / "coverage-check.md"
 COVERAGE_TIERS = REFS / "coverage-check-tiers.md"
@@ -341,7 +342,7 @@ def test_a_documented_extra_s_internal_declarations_are_its_declarations_for_the
             "lists in `otherDeclarations`") in homonyms
     bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
     assert "whose own citations name one declaration of the name: one of its surface records" in bound
-    held = _flow(_read(REFS / "source-access-protocol.md"))
+    held = _flow(_read(SHARED_REFS / "source-access-protocol.md"))
     assert ("`plan`, `score` and coverage-check-branches.md's Split-Body Sources read the two declaration lists as a "
             "name's declarations.") in held
     assert "reads them: `plan` and `score` read them" not in held

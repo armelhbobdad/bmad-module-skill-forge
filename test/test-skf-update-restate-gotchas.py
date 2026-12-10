@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """#1253: update-skill's merge restates a joined prior gotchas pitfall's parts as SKILL.md bullets.
 
-export-skill's generate-snippet.md §3a keeps a prior pitfall that joins several pitfalls (a line of more than
-3 pieces `gotchas prior` reads whole, the `[CARRIED] a, b, c, d` value it reads back as, or an older `, `-joined
-line) only while one T2-future annotation, or one bullet, row or Quick Start call of its source 2, states it
+The snippet content rules' §3a, which export-skill's snippet step runs, keep a prior pitfall that joins several
+pitfalls (a line of more than 3 pieces `gotchas prior` reads whole, the `[CARRIED] a, b, c, d` value it reads
+back as, or an older `, `-joined line) only while one T2-future annotation, or one bullet, row or Quick Start call of its source 2, states it
 whole. When the merged SKILL.md states its parts only apart or in prose, write.md §5 marks it `[CARRIED]` and
 the next export drops every pitfall on it. merge.md §3 Priority 9 runs write.md §5's `gotchas prior` call in
 every mode and, for each such pitfall, writes each part SKILL.md still states, in its prior wording and with
@@ -63,8 +63,8 @@ STATED_WHOLE_CLAUSE = ("Take it only when no T2-future annotation of `{forge_ver
                        "does not exist, an older skill's flat `{forge_data_folder}/{skill_name}/evidence-report.md`, "
                        "which merge-write.md §6b copies), and no one such bullet, row or Quick Start call of the "
                        "merged SKILL.md, states it whole.")
-ONE_PITFALL_CLAUSE = ("A prior pitfall that is one pitfall needs nothing: generate-snippet.md §3a keeps it while "
-                      "SKILL.md states it anywhere.")
+ONE_PITFALL_CLAUSE = ("A prior pitfall that is one pitfall needs nothing: snippet-content-rules.md §3a keeps it "
+                      "while SKILL.md states it anywhere.")
 PARTS_CLAUSE = "for each pitfall it joins, in its order, one bullet in its prior wording without a `[CARRIED]` marker"
 MAIN_CLAIM_CLAUSE = ("when the merged SKILL.md still states its main claim, no place in it contradicts that claim with "
                      "another version or name, and no T2-future annotation or such bullet, row or Quick Start call "
@@ -392,7 +392,7 @@ SCHEMA = REPO / "src" / "shared" / "scripts" / "schemas" / "skf-update-result-en
 WORKFLOWS = REPO / "docs" / "workflows.md"
 CONCEPTS = REPO / "docs" / "concepts.md"
 BUILD = REPO / "src" / "shared" / "scripts" / "skf-build-change-manifest.py"
-SNIPPET = REPO / "src" / "skf-export-skill" / "references" / "generate-snippet.md"
+SNIPPET = REPO / "src" / "shared" / "references" / "snippet-content-rules.md"
 
 # detect-changes.md §4's gate, each an exact substring of its paragraph.
 GATE_HEADING = "**A joined gotchas value goes on to merge.**"
@@ -429,7 +429,7 @@ GATE_GONE = ("Unless `detect_only_mode` or `dry_run_mode` is true", "A read-only
              "so the next export keeps its pitfalls", "in none of those places yet", "Every other run,",
              "gotchas-type", "joins several (one marked",
              "the next export places within the line's 3 slots")
-# generate-snippet.md §3a's drop warning asks for a hand bullet only while SKILL.md does not hold one yet.
+# snippet-content-rules.md §3a's drop warning asks for a hand bullet only while SKILL.md does not hold one yet.
 DROP_NOT_YET_STATED = ("if one is still relevant and SKILL.md does not state it yet (for one that joins "
                        "several pitfalls, each of them) in a bullet of a section whose heading names gotchas")
 

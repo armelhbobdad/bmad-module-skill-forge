@@ -898,7 +898,7 @@ def test_skill_md_contract():
         assert "An interactive HALT displays its message and emits nothing." in procedure, path.name
     statuses = re.search(r'\{"status": ((?:"[a-z]+"(?: \| )?)+),', _read(HELPER))
     assert statuses and set(re.findall(r'"([a-z]+)"', statuses.group(1))) == {"removed", "missing", "left", "refused"}
-    coupling = _slice(text, "- **Cross-skill data coupling:**", "\n")
+    coupling = _slice(text, "- **Shared extraction rules:**", "\n")
     assert "remote-source-resolution" not in coupling
     assert "four shared assets" not in coupling
 
@@ -1632,8 +1632,8 @@ def test_node_kinds_are_looked_up_with_kind_at():
     assert "extractionPatternsProbeOrder" not in frontmatter and "{extractionPatterns}" not in write
     assert "{extractionPatterns}" not in _read(RE_EXTRACT)
     assert frontmatter["extractionPatternsDataProbeOrder"] == [
-        "{project-root}/_bmad/skf/skf-create-skill/references/extraction-patterns.md",
-        "{project-root}/src/skf-create-skill/references/extraction-patterns.md"]
+        "{project-root}/_bmad/skf/shared/references/extraction-patterns.md",
+        "{project-root}/src/shared/references/extraction-patterns.md"]
     two = _read(WRITE_META)
     six_a = _slice(write, "### 6. Provenance Completeness", "### 7.")
     violations, node_kinds = _relabel_calls()
@@ -1655,7 +1655,7 @@ def test_node_kinds_are_looked_up_with_kind_at():
     # §3b states no copy of the general rule: it relabels by the rule's one home and keeps only update's own clauses
     relabel = _slice(two, "**Label violations.**", "\n")
     assert "relabel it by the `## Relabel Rule` section of `{extractionPatternsData}`" in relabel
-    assert "## Relabel Rule" in _read(SRC / "skf-create-skill" / "references" / "extraction-patterns.md")
+    assert "## Relabel Rule" in _read(SRC / "shared" / "references" / "extraction-patterns.md")
     for gone in ("kind-at --source-root", "so `direct-read` becomes `source-read`", "**Where the kind and the tool come from:**",
                  "T1 needs evidence that an ast-grep rule matched"):
         assert gone not in relabel, gone
@@ -2213,7 +2213,7 @@ def test_write_counts_the_public_api_with_the_runner():
     text = _read(WRITE_META)
     front = yaml.safe_load(_frontmatter(text))
     assert front["extractPublicApiProbeOrder"] == EXTRACT_PUBLIC_API_PATHS
-    assert front["entryPointsByHandData"] == "skf-create-skill/references/entry-points-by-hand.md"
+    assert front["entryPointsByHandData"] == "shared/references/entry-points-by-hand.md"
     assert (SRC / front["entryPointsByHandData"]).is_file()
     two = _read(WRITE_META)
     assert "Judgment payload" not in two and "count of exports from public entry points" not in two
@@ -4134,7 +4134,7 @@ def test_docs_and_knowledge():
                       "### Example 4: Provenance Preservation During Updates", "### File-Level Provenance")
     assert "Record the commit the update read" in example4
     assert "`source_commit` always names the commit the citations were read from" in example4
-    tier = _read(SRC / "skf-create-skill" / "references" / "tier-degradation-rules.md")
+    tier = _read(SRC / "shared" / "references" / "tier-degradation-rules.md")
     assert "never from the workspace clone as it stands" in tier
     assert "`init:source-tree`" in _slice(tier, "- **update-skill:**", "\n")
     audit = _read(SRC / "skf-audit-skill" / "references" / "report.md")
@@ -6278,7 +6278,7 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
     assert "- Body split: {each section verify-publish.md §7 moved and the references/ file it added, or none}" in \
         summary
     assert "and `Body split` (`none` when no split ran)" in _slice(write, "**Validation Summary population:**", "\n")
-    slot = _slice(_read(SRC / "skf-create-skill" / "assets" / "skill-sections.md"), "**Description Guard slot:**",
+    slot = _slice(_read(SRC / "shared" / "references" / "skill-sections.md"), "**Description Guard slot:**",
                   "\n")
     assert "the `skf-shard-body.py` body split, which create-skill and update-skill both run; update-skill runs " \
            "`split-body` only as its fallback when that helper is missing" in slot
@@ -6985,15 +6985,15 @@ def test_skill_md_routes_the_gap_driven_branch_and_names_its_files():
             "`gapDrivenStepFile` instead when `update_mode` is `gap-driven`)") in conventions
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
             "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root") in conventions
-    assert ("- **Sibling skills:** a path that names another SKF skill's folder (`skf-<name>/...`) resolves from the "
-            "SKF module root, and that skill must be installed with this one.") in conventions
-    # the coupling bullet points at each stage's frontmatter, which names the create-skill files (#1195)
-    coupling = _slice(skill, "- **Cross-skill data coupling:**", "\n")
+    assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
+            "`shared/references/`.") in conventions
+    # the shared-rules bullet points at each stage's frontmatter, which names the shared files (#1195)
+    coupling = _slice(skill, "- **Shared extraction rules:**", "\n")
     assert "each named in the stage's frontmatter or where the stage reads it" in coupling
     assert not re.search(r"[\w-]+\.md", coupling), coupling
     front = yaml.safe_load(_frontmatter(_read(GAP_CHECK)))
     for key in ("extractionPatternsData", "tierDegradationRulesData"):
-        assert front[key].startswith("skf-create-skill/references/"), key
+        assert front[key].startswith("shared/references/"), key
 
 
 def test_the_rule_files_hold_no_copy_of_merge():
@@ -7877,10 +7877,10 @@ def test_stage_text_states_the_step_at_hand():
             "eye, or a docs URL), with that method's confidence label\n") in _slice(skill, "## Workflow Rules",
                                                                                  "## Stages")
     assert "each regenerated instruction cites code by file:line (a docs-only skill cites its documents' URLs)" in skill
-    coupling = _slice(skill, "- **Cross-skill data coupling:**", "\n")
-    assert coupling == ("- **Cross-skill data coupling:** stages load extraction rules and templates from "
-                        "`skf-create-skill`, each named in the stage's frontmatter or where the stage reads it, so "
-                        "create and update extract alike.")
+    coupling = _slice(skill, "- **Shared extraction rules:**", "\n")
+    assert coupling == ("- **Shared extraction rules:** stages load the extraction rules and templates create-skill "
+                        "uses from `shared/references/`, each named in the stage's frontmatter or where the stage "
+                        "reads it, so create and update extract alike.")
     for path in sorted(UPDATE.rglob("*.md")):
         assert "AST provenance" not in _read(path) and "AST-backed provenance" not in _read(path), path.name
     # reconcile-scope.md, detect-changes.md and gap-spot-check.md: one clause of purpose, no Note on another section

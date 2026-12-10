@@ -1,8 +1,8 @@
 ---
 nextStepFile: 'merge.md'
-extractionPatternsData: 'skf-create-skill/references/extraction-patterns.md'
-extractionPatternsTracingData: 'skf-create-skill/references/extraction-patterns-tracing.md'
-tierDegradationRulesData: 'skf-create-skill/references/tier-degradation-rules.md'
+extractionPatternsData: 'shared/references/extraction-patterns.md'
+extractionPatternsTracingData: 'shared/references/extraction-patterns-tracing.md'
+tierDegradationRulesData: 'shared/references/tier-degradation-rules.md'
 # `{buildChangeManifestHelper}`: §4's `records`. HALT if neither exists.
 buildChangeManifestProbeOrder:
   - '{project-root}/_bmad/skf/shared/scripts/skf-build-change-manifest.py'

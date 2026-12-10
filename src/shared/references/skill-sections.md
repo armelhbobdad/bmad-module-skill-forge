@@ -4,7 +4,7 @@
 
 ### Frontmatter
 
-The authoritative frontmatter contract (permitted fields, the `name` and `description` rules, the trigger-phrase and voice requirements, and the no-angle-brackets rule) is owned by `assets/compile-assembly-rules.md` (## Frontmatter).
+The authoritative frontmatter contract (permitted fields, the `name` and `description` rules, the trigger-phrase and voice requirements, and the no-angle-brackets rule) is owned by `shared/references/compile-assembly-rules.md` (## Frontmatter).
 
 ### Two-Tier Section Structure
 
@@ -38,11 +38,11 @@ SKILL.md uses a two-tier structure to ensure actionable content survives `split-
 - **Section 4b (Migration & Deprecation Warnings)** is conditional: only emitted for Deep tier when T2-future annotations exist. Quick/Forge/Forge+ tiers and Deep tiers without T2-future annotations omit it entirely (no empty section). Parsers and validators must treat this section as optional.
 - **Section 7b (Scripts & Assets)** is conditional: only emitted when `scripts_inventory` or `assets_inventory` is non-empty. Omitted entirely when no scripts or assets are detected. Parsers and validators must treat this section as optional.
 
-Assembly ordering, the under-300-line Tier-1 budget, and split-body targeting are owned by `assets/compile-assembly-rules.md` (### Assembly Rules).
+Assembly ordering, the under-300-line Tier-1 budget, and split-body targeting are owned by `shared/references/compile-assembly-rules.md` (### Assembly Rules).
 
 ### Component Library Section Overrides
 
-The `component-library` section formats (Component Catalog (§4), Key Props (§5), the Props Reference Tier 2 layout and the component-library `context-snippet.md` format) are owned by `references/assembly-component-library.md`, and the `reference-app` and whole-language override sets by `references/assembly-reference-app.md` and `references/assembly-whole-language.md`. compile.md §2 loads the one whose gate matches.
+The `component-library` section formats (Component Catalog (§4), Key Props (§5), the Props Reference Tier 2 layout and the component-library `context-snippet.md` format) are owned by create-skill's `assembly-component-library.md`, and the `reference-app` and whole-language override sets by its `assembly-reference-app.md` and `assembly-whole-language.md`. Its compile.md §2 loads the one whose gate matches.
 
 ### Provenance Citation Format
 
