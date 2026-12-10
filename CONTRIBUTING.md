@@ -34,6 +34,14 @@ npm install           # also wires husky pre-commit hooks via "prepare"
 npm run quality       # run the full local pre-flight
 ```
 
+**BMAD for maintainer workflows (optional).** Building and testing SKF needs no BMAD install: CI runs without one. Maintainers who drive changes with BMAD skills (`bmad-build`, `bmad-code-review`, Toolsmith's `bmad-toolsmith` and `bmad-eval`) install BMAD v7 into the checkout at a pinned release, then ask the `bmad` skill to run `bmad setup`:
+
+```bash
+npx bmad-method@7.2.1 install -m 'core-tools#v7.2.1,method#v7.2.1,toolsmith#v7.2.1' -t claude-code -y --copy --no-telemetry
+```
+
+That install stays on your machine: git ignores `_bmad/`, `_bmad-output/`, `.claude/` and `skills-lock.json`.
+
 The `npm run quality` script is your contract with CI. It runs:
 
 - `format:check` (Prettier), `lint` (ESLint), `lint:md` (markdownlint, on every Markdown file and on the CHANGELOG.md block the change fragments render into), `lint:instructions` (LintLang on the agent instructions under `src/`)

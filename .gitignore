@@ -42,6 +42,8 @@ z*/
 
 _bmad
 _bmad-output
+# BMAD v7 skills CLI lock file (the local BMAD install is per machine)
+skills-lock.json
 .clinerules
 .augment
 .crush
