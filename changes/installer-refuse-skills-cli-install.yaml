@@ -2,3 +2,4 @@ type: fixed
 scope: installer
 summary: |
   `install`, `update` and `uninstall` now stop with exit code 1, before they prompt, write or remove anything, in a project that already has Skill Forge 13 or later installed through the skills CLI (a `bmod-skf/bmod.toml` record in an IDE skills folder such as `.claude/skills/`). They name each record found. `install` and `update` say to update that install with `npx skills update` and `bmad setup` instead of writing the Skill Forge 12 layout over it, and `uninstall` says to remove it with `npx skills remove` and by asking the bmad skill to remove module skf, instead of deleting its `skf-*` skill folders.
+prs: [1286]

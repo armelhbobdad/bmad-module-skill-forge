@@ -2,3 +2,4 @@ type: fixed
 scope: packaging
 summary: |
   `.claude-plugin/marketplace.json` now lists all 16 SKF skills: its skills list had left out `skf-campaign`.
+prs: [1286]
