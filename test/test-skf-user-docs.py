@@ -600,10 +600,6 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
                   "each tool installed now against its minimum version, with the command that upgrades it",
                   "and then the output folders"):
         assert token in status, token
-    status_js = _read(REPO_ROOT / "tools" / "cli" / "commands" / "status.js")
-    assert status_js.index("await printToolReport();") < status_js.index("'  Output Folders'")
-    for command in ("install", "update", "status"):
-        assert "startToolCheck" in _read(REPO_ROOT / "tools" / "cli" / "commands" / f"{command}.js"), command
 
 
 def test_setup_flag_lines_name_the_halts_setup_raises():

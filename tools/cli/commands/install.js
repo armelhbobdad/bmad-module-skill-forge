@@ -1,47 +1,52 @@
+/**
+ * SKF Install Command
+ * Prints the steps that install Skill Forge 13 and changes nothing: the
+ * skills CLI installs it (npx skills add) and the bmad skill sets it up
+ * (bmad setup skf). The steps are pinned to this package's version, add the
+ * migrate step when a Skill Forge 12 install is found, and, in a BMAD v6
+ * project, say to stay on Skill Forge 12.
+ */
+
 const chalk = require('chalk');
-const { IdeFolderInUseError, SkillsCliInstallError, assertNoSkillsCliInstall } = require('../lib/ide-skills');
-const { Installer } = require('../lib/installer');
-const { startToolCheck } = require('../lib/tool-check');
-const { UI } = require('../lib/ui');
+const { bannerLines, brand } = require('../lib/banner');
+const { readProjectState } = require('../lib/project-state');
+const { installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
+
+/** The lines install prints for a project's state, after the banner. */
+function installLines(state, version) {
+  if (state.v13) {
+    const record = state.records[0];
+    const installed = record.version ? `Skill Forge ${record.version}` : 'Skill Forge 13 or later';
+    return [
+      `${installed} is already installed through the skills CLI (${record.path}).`,
+      'To update it:',
+      ...updateSteps({ version, v12: state.v12 || state.v12Leftovers }),
+    ];
+  }
+  if (state.v6Only) return stayOn12Lines({ command: 'install' });
+  const lines = [`Skill Forge ${version} installs through the skills CLI and BMAD v7. Run these steps in the project folder:`];
+  if (state.bmadSkill.length > 0) lines.push(chalk.dim(`The bmad skill is installed (${state.bmadSkill[0]}): no core-tools step.`));
+  if (state.v12)
+    lines.push(chalk.dim(`Skill Forge 12 is installed here (${state.v12Signals[0]}): the steps end by moving its files aside.`));
+  lines.push('', ...installSteps({ version, bmadFound: state.bmadSkill.length > 0, v12: state.v12 }));
+  return lines;
+}
 
 module.exports = {
   command: 'install',
-  description: 'Install SKF skills into your project',
+  description: 'Print the steps that install Skill Forge 13 (skills CLI and bmad setup); changes nothing',
   options: [],
-  // Returns rather than exiting, so skf-cli.js prints the update notice after
-  // it; a failure sets process.exitCode.
+  installLines,
+  // Returns rather than exiting, so skf-cli.js prints the update notice after it.
   action: async () => {
-    // The tool probes run while the user answers the prompts and the files copy.
-    const printToolReport = startToolCheck();
-    try {
-      // Before the banner and the prompts: Skill Forge 13 or later, installed through the skills CLI, is updated there.
-      await assertNoSkillsCliInstall(process.cwd());
-      const ui = new UI();
-      const config = await ui.promptInstall();
-
-      if (config.cancelled) {
-        console.log(chalk.yellow('\nInstallation cancelled.'));
-        return;
-      }
-
-      const installer = new Installer();
-      const result = await installer.install(config);
-
-      if (result && result.success) {
-        ui.displaySuccess(config.skfFolder, config.ides, config._action);
-        await printToolReport();
-      } else {
-        console.error(chalk.red('\nInstallation failed.'));
-        process.exitCode = 1;
-      }
-    } catch (error) {
-      console.error(chalk.red('\nInstallation failed:'), error.message);
-      // A shared/ folder SKF needs, or a newer SKF from the skills CLI, is a refusal, not a crash: its message says what to do.
-      if (!(error instanceof IdeFolderInUseError || error instanceof SkillsCliInstallError)) console.error(chalk.dim(error.stack));
-      process.exitCode = 1;
-    } finally {
-      // A cancelled or failed install prints no report: stop the probes still running.
-      printToolReport.stop();
-    }
+    const version = require('../../../package.json').version;
+    const state = await readProjectState(process.cwd());
+    for (const line of bannerLines(version)) console.log(line);
+    for (const line of installLines(state, version)) console.log(line);
+    console.log('');
+    console.log(
+      chalk.dim(`  This command installed nothing. ${brand.amber('npx bmad-module-skill-forge status')} shows what the project holds.`),
+    );
+    console.log('');
   },
 };

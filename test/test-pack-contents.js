@@ -1,9 +1,11 @@
 /**
  * Tests for the npm package's file list
  *
- * What ships is decided by the .npmignore blocklist: package.json has no
- * `files` allowlist, so a new maintainer-only file ships unless someone adds
- * a rule for it. This file packs the working tree with `npm pack --dry-run
+ * What ships is decided by .npmignore, written as an allowlist: package.json
+ * has no `files` list, so .npmignore ignores every top-level entry and lets
+ * back the helper CLI, the npx wrapper and the public API contract. Skill
+ * Forge 13 installs through the skills CLI, so src/ and the docs site no
+ * longer ship. This file packs the working tree with `npm pack --dry-run
  * --json --ignore-scripts`, leaves out the files git ignores there, and fails
  * on every packed path outside ALLOWED, and on every REQUIRED file missing
  * from the pack, naming each one. `npm run test:install` runs it, so the
@@ -12,12 +14,13 @@
  *
  * The same rule also runs on fixed lists, and on throwaway packages that
  * carry the repository's package.json and .npmignore: one holding the
- * maintainer-only files those must keep out, and one with stray files they
- * miss plus an added rule that drops files the package needs.
+ * maintainer-only files those must keep out, and one with new files in and
+ * out of the shipped folders plus an added rule that drops files the package
+ * needs.
  *
- * A new file the package must ship outside ALLOWED goes into ALLOWED, and
- * into REQUIRED when the package cannot do without it. A new maintainer-only
- * file takes an .npmignore rule instead.
+ * A new file the package must ship outside ALLOWED goes into ALLOWED and an
+ * .npmignore rule that lets it back, and into REQUIRED when the package
+ * cannot do without it.
  *
  * The plugin's skills list in .claude-plugin/marketplace.json, which the
  * skills CLI also reads as an install source, must name each src/skf-*
@@ -33,33 +36,15 @@ const path = require('node:path');
 const REPO = path.join(__dirname, '..');
 
 /** The paths the package may ship: `<folder>/**` takes every file under the folder, any other entry is one file. */
-const ALLOWED = [
-  'src/**',
-  'tools/cli/**',
-  'tools/skf-npx-wrapper.js',
-  'docs/**',
-  '.claude-plugin/marketplace.json',
-  'package.json',
-  'README.md',
-  'LICENSE',
-];
-
-/** Maintainer-only files inside an ALLOWED folder. */
-const EXCLUDED = new Set(['docs/_internal/RELEASING.md']);
+const ALLOWED = ['tools/cli/**', 'tools/skf-npx-wrapper.js', 'docs/_internal/STABILITY.md', 'package.json', 'README.md', 'LICENSE'];
 
 /**
  * Files the package must ship: the npx wrapper that package.json's bin points
- * at, the CLI it runs, the module config the installer reads and the tool
- * version list it copies to _bmad/skf/shared/, without which the installed
- * package cannot run, and the public API contract, which says it ships.
+ * at, the CLI it runs and the platform list the CLI reads (each IDE's skills
+ * folder), without which the installed package cannot run, and the public
+ * API contract, which says it ships.
  */
-const REQUIRED = [
-  'tools/skf-npx-wrapper.js',
-  'tools/cli/skf-cli.js',
-  'src/module.yaml',
-  'src/shared/tool-requirements.yaml',
-  'docs/_internal/STABILITY.md',
-];
+const REQUIRED = ['tools/skf-npx-wrapper.js', 'tools/cli/skf-cli.js', 'tools/cli/lib/platform-codes.yaml', 'docs/_internal/STABILITY.md'];
 
 let passed = 0;
 let failed = 0;
@@ -79,7 +64,6 @@ function test(name, fn) {
 
 /** Whether the package may ship `file`, a path from the package root with forward slashes. */
 function isAllowed(file) {
-  if (EXCLUDED.has(file)) return false;
   return ALLOWED.some((pattern) => (pattern.endsWith('/**') ? file.startsWith(pattern.slice(0, -2)) : file === pattern));
 }
 
@@ -162,23 +146,19 @@ function makePackage(files, extraRules = []) {
 
 /** Files the package ships, at least one per ALLOWED entry. */
 const SHIPPED = [
-  '.claude-plugin/marketplace.json',
   'LICENSE',
   'README.md',
-  'docs/_data/pinned.yaml',
   'docs/_internal/STABILITY.md',
-  'docs/index.md',
-  'src/module.yaml',
-  'src/shared/tool-requirements.yaml',
-  'src/skf-setup/SKILL.md',
-  'src/skf-setup/references/report.md',
-  'tools/cli/lib/installer.js',
+  'tools/cli/commands/migrate.js',
+  'tools/cli/lib/migrate.js',
+  'tools/cli/lib/platform-codes.yaml',
   'tools/cli/skf-cli.js',
   'tools/skf-npx-wrapper.js',
 ];
 
-/** Maintainer-only files, each kept out by a rule in .npmignore. */
+/** Files the package does not ship, each kept out by .npmignore: maintainer files, and the skills and docs Skill Forge 13 installs from the repository. */
 const MAINTAINER_ONLY = [
+  '.claude-plugin/marketplace.json',
   '.gitattributes',
   '.github/workflows/quality.yaml',
   '.iwe/config.toml',
@@ -187,13 +167,21 @@ const MAINTAINER_ONLY = [
   'CONTRIBUTING.md',
   '_bmad-output/plan.json',
   'changes/some-change.yaml',
+  'docs/_data/pinned.yaml',
   'docs/_internal/RELEASING.md',
+  'docs/index.md',
   'eslint.config.mjs',
   'memory/some-note.md',
   'release-audits/v1.0.0-launch-audit.md',
   'skills/reports/report.md',
+  'src/module.yaml',
   'src/shared/scripts/__pycache__/helper.cpython-311.pyc',
+  'src/shared/tool-requirements.yaml',
+  'src/skf-setup/SKILL.md',
+  'test/fixtures/v12-install/_bmad/skf/config.yaml',
   'test/test-pack-contents.js',
+  'tools/cli/.DS_Store',
+  'tools/cli/lib/__pycache__/helper.cpython-311.pyc',
   'tools/changes.js',
   'tools/check-required-checks.js',
   'tools/covered-surfaces.js',
@@ -206,11 +194,15 @@ const MAINTAINER_ONLY = [
 // --- The rule, on fixed lists ---
 
 test('a path under an allowed folder ships, and a maintainer file next to one does not', () => {
-  for (const file of ['src/skf-setup/SKILL.md', 'tools/cli/lib/ui.js', 'tools/skf-npx-wrapper.js', 'docs/_internal/STABILITY.md']) {
+  for (const file of ['tools/cli/lib/migrate.js', 'tools/skf-npx-wrapper.js', 'docs/_internal/STABILITY.md', 'README.md']) {
     assert.ok(isAllowed(file), file);
   }
   for (const file of [
     'docs/_internal/RELEASING.md',
+    'docs/index.md',
+    'src/skf-setup/SKILL.md',
+    'src/module.yaml',
+    '.claude-plugin/marketplace.json',
     'tools/changes.js',
     'tools/client.js',
     'tools/lib/helper.js',
@@ -225,17 +217,18 @@ test('a path under an allowed folder ships, and a maintainer file next to one do
 });
 
 test('each problem names its file: a path outside the list, then a required file missing', () => {
-  const files = REQUIRED.filter((file) => file !== 'src/module.yaml');
-  assert.deepStrictEqual(packProblems([...files, 'tools/validate-no-em-dash.js', '.nvmrc']), [
+  const files = REQUIRED.filter((file) => file !== 'tools/cli/lib/platform-codes.yaml');
+  assert.deepStrictEqual(packProblems([...files, 'tools/validate-no-em-dash.js', '.nvmrc', 'src/module.yaml']), [
     'packed, but not a file the package may ship: .nvmrc',
+    'packed, but not a file the package may ship: src/module.yaml',
     'packed, but not a file the package may ship: tools/validate-no-em-dash.js',
-    'missing from the pack, and the package needs it: src/module.yaml',
+    'missing from the pack, and the package needs it: tools/cli/lib/platform-codes.yaml',
   ]);
   assert.deepStrictEqual(packProblems(REQUIRED), []);
 });
 
 test('a Windows list with backslashes compares like one with forward slashes', () => {
-  const windows = [...REQUIRED, 'src/skf-setup/SKILL.md'].map((file) => file.replaceAll('/', '\\'));
+  const windows = [...REQUIRED, 'tools/cli/lib/migrate.js'].map((file) => file.replaceAll('/', '\\'));
   assert.deepStrictEqual(packProblems(windows), []);
   assert.deepStrictEqual(packProblems([...windows, String.raw`tools\changes.js`]), [
     'packed, but not a file the package may ship: tools/changes.js',
@@ -256,17 +249,17 @@ test('package.json declares no main, and its bin runs a required file', () => {
 // --- Files git ignores ---
 
 test('the files git ignores in a checkout are left out, and a tracked or unignored file is kept', () => {
-  const files = ['.mcp.json', 'coverage/baseline.json', 'coverage/lcov.info', 'src/module.yaml'];
+  const files = ['.mcp.json', 'coverage/baseline.json', 'coverage/lcov.info', 'tools/cli/skf-cli.js'];
   const root = makePackage(files);
   fs.writeFileSync(path.join(root, '.gitignore'), '.mcp.json\ncoverage/\n');
   const git = (...args) => execFileSync('git', args, { cwd: root, env: gitEnv(), stdio: 'pipe' });
   git('init', '-q');
   git('add', '-f', 'coverage/baseline.json');
-  assert.deepStrictEqual(withoutGitIgnored(root, files), ['coverage/baseline.json', 'src/module.yaml']);
+  assert.deepStrictEqual(withoutGitIgnored(root, files), ['coverage/baseline.json', 'tools/cli/skf-cli.js']);
 });
 
 test('outside a git checkout no file is left out', () => {
-  const files = ['.mcp.json', 'src/module.yaml'];
+  const files = ['.mcp.json', 'tools/cli/skf-cli.js'];
   const root = makePackage(files);
   fs.writeFileSync(path.join(root, '.gitignore'), '.mcp.json\n');
   // git looks for a checkout no higher than `root`, even when the temp folder sits in one.
@@ -289,18 +282,18 @@ test("the repository's package.json and .npmignore keep every maintainer-only fi
   assert.deepStrictEqual(packProblems(packed), []);
 });
 
-test('stray files .npmignore misses, and required files too broad a rule drops, fail by name', () => {
-  // A new root dotfile, a new top-level folder and a new tools/ subfolder;
-  // then a rule meant for root config files that also drops the module's,
-  // and one meant for internal docs that also drops the contract.
-  const strays = ['.stray-dotfile', 'stray-folder/file.txt', 'tools/stray-folder/helper.js'];
-  const root = makePackage([...SHIPPED, ...strays], ['*.yaml', 'docs/_internal/']);
+test('a new file outside the shipped folders stays out, a new CLI file ships, and required files too broad a rule drops fail by name', () => {
+  // A new root dotfile, a new top-level folder, a new tools/ subfolder and a
+  // new skill stay out; a new CLI helper ships. Then a rule meant for root
+  // config files that also drops the platform list, and one meant for
+  // internal docs that also drops the contract.
+  const outside = ['.stray-dotfile', 'stray-folder/file.txt', 'tools/stray-folder/helper.js', 'src/skf-new/SKILL.md'];
+  const helper = 'tools/cli/lib/new-helper.js';
+  const packed = packedFiles(makePackage([...SHIPPED, ...outside, helper]));
+  assert.deepStrictEqual(packed.toSorted(), [...SHIPPED, helper, 'package.json'].toSorted());
+  const root = makePackage([...SHIPPED, ...outside], ['*.yaml', 'docs/_internal/']);
   assert.deepStrictEqual(packProblems(packedFiles(root)), [
-    'packed, but not a file the package may ship: .stray-dotfile',
-    'packed, but not a file the package may ship: stray-folder/file.txt',
-    'packed, but not a file the package may ship: tools/stray-folder/helper.js',
-    'missing from the pack, and the package needs it: src/module.yaml',
-    'missing from the pack, and the package needs it: src/shared/tool-requirements.yaml',
+    'missing from the pack, and the package needs it: tools/cli/lib/platform-codes.yaml',
     'missing from the pack, and the package needs it: docs/_internal/STABILITY.md',
   ]);
 });

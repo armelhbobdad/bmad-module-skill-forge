@@ -1,11 +1,16 @@
 /**
  * SKF Uninstall Command
- * Clean removal of SKF files, IDE skill directories, sidecar, and output folders.
- * Uses the manifest to know what to remove, and removes only what the
- * installer wrote: the fixed SKF, sidecar and learning folders, the skf-*
+ * Removes a Skill Forge 12 install: SKF files, IDE skill directories,
+ * sidecar, and output folders. Uses the manifest to know what to remove, and
+ * removes only what the 12.x installer wrote: the fixed SKF, sidecar and learning folders, the skf-*
  * entries of each IDE skills folder and the files SKF installed in its
  * shared/ and knowledge/, and each output folder .gitkeep that still holds
  * the installer's text.
+ *
+ * Skill Forge 13 is removed through the bmad skill and the skills CLI: in a
+ * project that has it (a bmod-skf/bmod.toml record in a skills folder), this
+ * command prints those steps, and refuses the Skill Forge 12 removal, whose
+ * IDE step would delete the SKF 13 skill folders, pointing to migrate.
  */
 
 const chalk = require('chalk');
@@ -13,8 +18,16 @@ const path = require('node:path');
 const fs = require('fs-extra');
 const { confirm, isCancel, spinner, log, outro } = require('@clack/prompts');
 const { readManifest, MANIFEST_DIR, MANIFEST_FILE } = require('../lib/manifest');
-const { assertNoSkillsCliInstall, classifyIdeTargets, ideTargetEntryCount, removeAllSkfSkills } = require('../lib/ide-skills');
+const {
+  SkillsCliInstallError,
+  classifyIdeTargets,
+  findSkillsCliRecords,
+  ideTargetEntryCount,
+  removeAllSkfSkills,
+} = require('../lib/ide-skills');
 const { GITKEEP, resolveProjectFolder } = require('../lib/project-folders');
+const { readProjectState } = require('../lib/project-state');
+const { removeSteps } = require('../lib/steps');
 
 // The SKF module folder the installer writes, whatever the manifest's skf_folder says.
 const SKF_FOLDER = '_bmad/skf';
@@ -222,24 +235,42 @@ async function removeOutputScaffolding(projectDir, manifest) {
 
 module.exports = {
   command: 'uninstall',
-  description: 'Remove SKF installation from the current project',
+  description: 'Remove a Skill Forge 12 install (for Skill Forge 13, print the bmad and skills CLI steps)',
   options: [],
   removeOutputScaffolding,
   action: async () => {
     try {
       const projectDir = process.cwd();
-      // Before anything else: the IDE step removes every skf-* entry in every
-      // platform's skills folder, so it would delete the skill folders of Skill
-      // Forge 13 or later, installed through the skills CLI, which is removed there.
-      await assertNoSkillsCliInstall(projectDir, 'uninstall');
       const manifest = await readManifest(projectDir);
+      // Before anything else: Skill Forge 13 or later, installed through the
+      // skills CLI, is removed there. Over a Skill Forge 12 install the IDE
+      // step would delete its skill folders, which carry the same skf-* names.
+      const records = await findSkillsCliRecords(projectDir);
+      if (records.length > 0 && manifest) throw new SkillsCliInstallError(records);
+      if (records.length > 0) {
+        const state = await readProjectState(projectDir);
+        log.info(
+          `Skill Forge 13 or later is installed through the skills CLI:\n${records.join('\n')}\nRemove it with the bmad skill and the skills CLI:`,
+        );
+        for (const line of removeSteps()) console.log(line);
+        if (state.v12Leftovers || state.v12) {
+          log.warn('Skill Forge 12 files are left too: move them into a backup first with npx bmad-module-skill-forge migrate.');
+        }
+        log.info('Nothing was changed.');
+        process.exit(0);
+        return;
+      }
 
       if (!manifest) {
         // Check if SKF exists without manifest
         const skfExists = await fs.pathExists(path.join(projectDir, SKF_FOLDER));
         if (skfExists) {
           log.warn(
-            'No manifest found. Reinstall first to generate one,\nthen run uninstall again for clean removal.\nRun: npx bmad-module-skill-forge install',
+            'No manifest found: uninstall removes a Skill Forge 12 install by its manifest.\n' +
+              'In a BMAD v6 project, reinstall to write one, then run uninstall again:\n' +
+              'npx bmad-module-skill-forge@12 install\n' +
+              'In a BMAD v7 project, install Skill Forge 13 and move these files into a backup with:\n' +
+              'npx bmad-module-skill-forge migrate',
           );
         } else {
           log.warn('SKF is not installed in this directory.');

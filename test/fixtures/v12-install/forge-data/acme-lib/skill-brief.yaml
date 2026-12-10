@@ -1,0 +1,3 @@
+name: acme-lib
+source: https://github.com/acme-org/acme-lib
+version: 2.3.0

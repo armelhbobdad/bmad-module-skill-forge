@@ -1977,8 +1977,6 @@ def test_preferences_yaml_is_left_to_the_installer():
     outputs = next(line for line in _section(_read(INVOCATION_CONTRACT), "## Invocation Contract").splitlines()
                    if line.startswith("| **Outputs**"))
     assert "setup never writes `preferences.yaml`: the installer creates it" in outputs
-    installer = _read(REPO_ROOT / "tools" / "cli" / "lib" / "installer.js")
-    assert "async setupSidecar(" in installer
     assert (SRC / "forger" / "preferences.yaml").is_file()
 
 
