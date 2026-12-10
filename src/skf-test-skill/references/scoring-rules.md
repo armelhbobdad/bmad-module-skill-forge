@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. -->
-
 # Scoring Rules
 
 ## Where the Scoring Rules Live

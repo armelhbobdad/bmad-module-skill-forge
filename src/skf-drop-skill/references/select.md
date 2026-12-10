@@ -18,8 +18,6 @@ rebuildManagedSectionsProbeOrder:
   - '{project-root}/src/shared/scripts/skf-rebuild-managed-sections.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1: Select Drop Target
 
 ## STEP GOAL:
@@ -78,7 +76,7 @@ Enter the skill name or its number from the list above, or `cancel` / `exit` / `
 
 Wait for user input. Accept either the numeric index or the skill name (exact match).
 
-- **If the input names a folder in `{not_offered}`:** display "**`{name}` is not SKF output: nothing was changed.** `{skills_output_folder}/{name}/` has no SKF marker in its `metadata.json`, so SKF will not delete it. A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{name}` yourself (to remove it, delete that folder). Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` in `{project-root}/_bmad/skf/config.yaml` to a folder of its own, move your SKF skills there and re-run `/skf-setup`." When that folder's `{roster}.not_offered` entry has a non-empty `errors` list (for example, the folder is a link), show those errors in place of the marker sentence.
+- **If the input names a folder in `{not_offered}`:** display "**`{name}` is not SKF output: nothing was changed.** `{skills_output_folder}/{name}/` has no SKF marker in its `metadata.json`, so SKF will not delete it. A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{name}` yourself (to remove it, delete that folder). Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-setup`." When that folder's `{roster}.not_offered` entry has a non-empty `errors` list (for example, the folder is a link), show those errors in place of the marker sentence.
   - **Interactive:** Re-display the list and ask again.
   - **Headless (`{headless_mode}` is true):** HALT (exit code 5, `halt_reason: "not-skf-output"`, phase `select:skill`), with `skill: "{name}"` in the halt envelope.
 - **If the user's input does not match any listed skill:**
@@ -237,10 +235,10 @@ Compute the three scalars §10's `Scope:` line shows:
 
   Read `total_human` (e.g. `"4.2 MB"`) as `bytes_total`; a path that does not exist adds nothing. If the helper is unavailable, fall back to `du -sb` per path: the display is best-effort.
 
-- **`context_files_count`**: the number of context files step 2 rebuilds. Map the `ides` list of `config.yaml` (an absent key is an empty list) through the IDE mapping export-skill writes the section with, using `{rebuildManagedSectionsHelper}`:
+- **`context_files_count`**: the number of context files step 2 rebuilds. Map the `ides` list of SKF's config (On Activation's `ides`) through the IDE mapping export-skill writes the section with, using `{rebuildManagedSectionsHelper}`:
 
   ```bash
-  python3 {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
+  uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
   ```
 
   `{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, ides}` entry per file; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), set `context_files_count` to its length, and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `select:context-files`), with `skill: "{target_skill}"` and `drop_mode: "{drop_mode}"` in the halt envelope: "SKF cannot resolve the context files to rebuild: {the helper's `error`, or its stderr when stdout holds no JSON}. Nothing was changed. Re-install SKF."

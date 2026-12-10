@@ -11,8 +11,6 @@ exportRecordsFile: '{run_dir}/export-records.json'
 importCountsFile: '{run_dir}/import-counts.json'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 4: Parallel Library Extraction
 
 ## STEP GOAL:

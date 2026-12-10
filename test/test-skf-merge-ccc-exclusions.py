@@ -58,6 +58,13 @@ import yaml
 REPO_ROOT = Path(__file__).parent.parent
 SCRIPT_PATH = REPO_ROOT / "src" / "shared" / "scripts" / "skf-merge-ccc-exclusions.py"
 CCC_INDEX_STEP = REPO_ROOT / "src" / "skf-setup" / "references" / "ccc-index.md"
+# SKF's config lives under [modules.skf] in a BMAD v7 project, read through BMAD's resolver (test/fixtures/bmad-v7/).
+_v7_spec = importlib.util.spec_from_file_location(
+    "v7_project", REPO_ROOT / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+v7 = importlib.util.module_from_spec(_v7_spec)
+_v7_spec.loader.exec_module(v7)
+# Where a user changes a folder value by hand.
+CONFIG_HOME = "[modules.skf] in {project-root}/_bmad/custom/config.toml"
 REPORT_STEP = REPO_ROOT / "src" / "skf-setup" / "references" / "report.md"
 # Setup's FORGE STATUS banner is what skf-emit-result-envelope.py's
 # render-report prints, so the banner pins below read its output.
@@ -393,7 +400,8 @@ def test_validate_warning_messages_are_actionable():
     _, w = mod.validate_config_value("skills_output_folder", "")
     assert "skills_output_folder" in w
     assert "empty" in w.lower() or "whitespace" in w.lower()
-    assert "_bmad/skf/config.yaml" in w  # config file location
+    assert CONFIG_HOME in w  # where to change it
+    assert "bmad setup skf" in w
 
     _, w = mod.validate_config_value("forge_data_folder", "/abs")
     assert "forge_data_folder" in w
@@ -1276,9 +1284,9 @@ def test_skip_lane_warning_reports_add_and_prune_counts(tmp_path, tmp_project):
 
 # Each family of warning SKF words itself, with the text that names the root.
 ROOT_PLACEHOLDER_WARNINGS = {
-    "refused": "fix the value in {project-root}/_bmad/skf/config.yaml",
+    "refused": "set it under [modules.skf] in {project-root}/_bmad/custom/config.toml",
     "uncovered": "add /.cocoindex_code/ to {project-root}/.gitignore",
-    "collision": "set skills_output_folder in {project-root}/_bmad/skf/config.yaml",
+    "collision": "set skills_output_folder under [modules.skf] in {project-root}/_bmad/custom/config.toml",
     "rebuild": "fix ccc init in {project-root} and re-run /skf-setup",
     "skipped": "run ccc index in {project-root} or re-run /skf-setup",
 }
@@ -1359,7 +1367,7 @@ def test_module_source_under_skills_refuses_exclusion(tmp_path):
     [warning] = _collisions(payload)
     assert "skills_output_folder" in warning
     assert "my-agent/" in warning
-    assert "_bmad/skf/config.yaml" in warning
+    assert CONFIG_HOME in warning
     assert "2 entries" in warning
 
 
@@ -3152,11 +3160,23 @@ def test_cli_result_to_holds_the_error_of_a_failed_run(tmp_path):
     assert error["status"] == "error" and "--project-root is not a directory" in error["message"]
 
 
-def test_cli_config_reads_both_folder_values(tmp_project, tmp_path):
-    config = _write_yaml(tmp_path / "config.yaml", {"skills_output_folder": "{project-root}/skills",
-                                                     "forge_data_folder": "{project-root}/forge-data"})
+@pytest.fixture
+def isolated_home(tmp_path_factory, monkeypatch):
+    """BMAD's resolver also reads the skill records under HOME, and git reads HOME's config."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    return home
+
+
+def test_cli_from_config_reads_both_folder_values(tmp_project, isolated_home):
+    """--from-config reads the two raw values of [modules.skf] through skf-preflight.py, as `bmad setup skf`
+    writes them, and merges exactly what the two folder flags would."""
+    v7.make_v7_project(tmp_project)
     _seed_ccc_settings(tmp_project)
-    argv = [sys.executable, str(SCRIPT_PATH), "--project-root", str(tmp_project), "--config", str(config),
+    argv = [sys.executable, str(SCRIPT_PATH), "--project-root", str(tmp_project), "--from-config",
             "--no-ccc-init"]
     result = subprocess.run(argv, capture_output=True, timeout=60)
     assert result.returncode == 0, result.stderr
@@ -3166,21 +3186,37 @@ def test_cli_config_reads_both_folder_values(tmp_project, tmp_path):
     assert {"skills", "forge-data"} <= set(payload["effective_patterns"])
 
 
-@pytest.mark.parametrize("extra,code,needle", [
-    (("--config", "{config}", "--skills-output-folder", "skills"), 2, "--config replaces"),
-    (("--config", "{missing}"), 1, "--config does not exist"),
-    (("--config", "{list}"), 1, "--config is not a YAML mapping"),
-], ids=["with-folder-flag", "missing", "not-a-mapping"])
-def test_cli_config_errors(tmp_project, tmp_path, extra, code, needle):
-    config = _write_yaml(tmp_path / "config.yaml", {"skills_output_folder": "skills"})
-    listed = tmp_path / "list.yaml"
-    listed.write_text("- skills\n", encoding="utf-8")
-    names = {"{config}": str(config), "{missing}": str(tmp_path / "nope.yaml"), "{list}": str(listed)}
-    argv = [sys.executable, str(SCRIPT_PATH), "--project-root", str(tmp_project), "--no-ccc-init",
-            *(names.get(a, a) for a in extra)]
+@pytest.mark.parametrize("project,extra,code,needles", [
+    ("v7", ("--skills-output-folder", "skills"), 2, ("--from-config replaces",)),
+    # The message is payload-safe: an apostrophe goes out as a backtick.
+    ("none", (), 1, ("--from-config cannot read SKF`s config", "SKF is not set up", "bmad setup skf")),
+    ("legacy", (), 1, ("--from-config cannot read SKF`s config", "SKF 12", "bmad migrate skf")),
+    ("malformed", (), 1, ("--from-config cannot read SKF`s config", "config resolver failed")),
+], ids=["with-folder-flag", "not-set-up", "skf-12-only", "malformed"])
+def test_cli_from_config_errors(tmp_project, isolated_home, project, extra, code, needles):
+    if project == "v7":
+        v7.make_v7_project(tmp_project)
+    elif project == "legacy":
+        v7.make_v7_project(tmp_project, resolver=False, config_toml=False, legacy=True)
+    elif project == "malformed":
+        v7.make_v7_project(tmp_project, raw_config="[core\n")
+    argv = [sys.executable, str(SCRIPT_PATH), "--project-root", str(tmp_project), "--no-ccc-init", "--from-config",
+            *extra]
     result = subprocess.run(argv, capture_output=True, timeout=60)
-    assert result.returncode == code
-    assert needle in json.loads(result.stderr)["message"]
+    assert result.returncode == code, result.stderr
+    message = json.loads(result.stderr)["message"]
+    for needle in needles:
+        assert needle in message, (needle, message)
+
+
+def test_the_config_option_is_gone(tmp_project):
+    """SKF 13 reads no config file by path: `--config` is refused as an unknown option."""
+    argv = [sys.executable, str(SCRIPT_PATH), "--project-root", str(tmp_project), "--no-ccc-init",
+            "--config", str(tmp_project / "config.yaml")]
+    result = subprocess.run(argv, capture_output=True, timeout=60)
+    assert result.returncode == 2
+    assert "--config" in result.stderr.decode("utf-8")
+    assert "config.yaml" not in SCRIPT_PATH.read_text(encoding="utf-8")
 
 
 def test_cli_clone_root_refuses_build_index(tmp_path):
@@ -3255,10 +3291,10 @@ def test_ccc_index_step_stages_every_consumed_field_by_file(tmp_path):
 def test_ccc_index_step_invocation_passes_record_and_index_flags():
     text = CCC_INDEX_STEP.read_text(encoding="utf-8")
     [invocation] = [b for b in _bash_blocks(text) if "{mergeCccExclusionsHelper}" in b]
-    for flag in ("--config", "--prior-state-from", "--index-fresh", "--skip-index", "[--defer-index]",
+    for flag in ("--from-config", "--prior-state-from", "--index-fresh", "--skip-index", "[--defer-index]",
                  "--build-index", '--result-to "{run_dir}/ccc-exclusions.json"'):
         assert flag in invocation, flag
-    for gone in ("--no-ccc-init", "--skills-output-folder", "--forge-data-folder"):
+    for gone in ("--no-ccc-init", "--skills-output-folder", "--forge-data-folder", "config.yaml"):
         assert gone not in invocation, gone
 
 

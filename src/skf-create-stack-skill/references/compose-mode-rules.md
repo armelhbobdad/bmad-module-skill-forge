@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. -->
-
 # Compose Mode Rules
 
 The labels and the evidence format of a compose-mode integration: step 5 (`references/compose-pairs.md`) builds each pair's evidence in this format, and step 6 renders it.

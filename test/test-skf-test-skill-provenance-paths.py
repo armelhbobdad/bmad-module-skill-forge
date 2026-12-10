@@ -84,10 +84,12 @@ coherence-naive.md or the contextual one (sections 3 to 5c) from
 coherence-contextual.md, each with its own bindings (#1187).
 
 They keep the run's config and tier on helpers too (#1118): SKILL.md On
-Activation step 1 checks `uv`, then loads config.yaml and preferences.yaml
-through one skf-preflight.py call, run here on a project, binds the values
-its `config` holds, and halts `helper-missing` or `helper-failed` (a missing
-config.yaml gives CONFIG_MISSING) at `on-activation:config`, printing its
+Activation step 1 checks `uv`, then loads [modules.skf] (through BMAD's
+resolver) and preferences.yaml through one skf-preflight.py call, run here
+on a BMAD v7 project, binds the values its `config` holds, and halts
+`helper-missing` or `helper-failed` (a missing _bmad/config.toml gives
+CONFIG_MISSING, SKF 12's config.yaml alone CONFIG_LEGACY) at
+`on-activation:config`, printing its
 envelope under `--headless`; init.md §4 takes the tier, the tool flags and a
 valid `tier_override` from one `skf-forge-tier-rw.py effective` call, run
 here on a sidecar, halts `forge-tier-missing` on a file that is missing or
@@ -100,6 +102,7 @@ passing vacuously.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -572,7 +575,7 @@ def _run(command: str, values: dict[str, str], cwd: Path) -> subprocess.Complete
     """
     stdin, proc = b"", None
     for stage in command.split(" | "):
-        m = re.fullmatch(r"uv run (\{\w+\})(?: (.*))?", stage.strip())
+        m = re.fullmatch(r'uv run "?(\{\w+\})"?(?: (.*))?', stage.strip())
         assert m, f"not a `uv run {{…}}` stage: {stage!r}"
         rest = m.group(2) or ""
         for key, value in values.items():
@@ -964,7 +967,7 @@ def test_runtime_is_checked_before_the_first_helper_call():
 # --------------------------------------------------------------------------
 
 
-PREFLIGHT_CALL = 'uv run {preflightHelper} "{project-root}" --allow-missing-sidecar'
+PREFLIGHT_CALL = 'uv run "{preflightHelper}" --project-root "{project-root}" --allow-missing-sidecar'
 EFFECTIVE_CALL = ('uv run {forgeTierRwHelper} effective --target "{sidecarFile}" '
                   '--preferences "{sidecar_path}/preferences.yaml"')
 # The command a step 1 HALT runs, before any run folder exists: its fields as options, its message in a heredoc.
@@ -1010,13 +1013,28 @@ def _init_4() -> str:
     return _slice(_read(INIT), "### 4. Load Forge Tier State", "### 5. Load Skill Metadata")
 
 
+_V7_SPEC = importlib.util.spec_from_file_location("v7_project",
+                                                  REPO_ROOT / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+v7 = importlib.util.module_from_spec(_V7_SPEC)
+_V7_SPEC.loader.exec_module(v7)
+
+
+@pytest.fixture
+def isolated_home(tmp_path_factory, monkeypatch):
+    """A HOME of its own, so BMAD's resolver and git read no file of the real one."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    return home
+
+
 def _project(root: Path, prefs: str | None = None, config: bool = True) -> Path:
-    """A project with an installed config.yaml and a sidecar, as skf-setup leaves it."""
+    """A BMAD v7 project with SKF's [modules.skf] config, BMAD's resolver and a sidecar, as `bmad setup skf` leaves
+    it."""
     if config:
-        _write_tree(root, {"_bmad/skf/config.yaml": (
-            "project_name: demo\nuser_name: Ada\ncommunication_language: English\n"
-            "document_output_language: English\nskills_output_folder: skills\nforge_data_folder: forge-data\n"
-            "sidecar_path: _bmad/_memory/forger-sidecar\n")})
+        v7.make_v7_project(root, core={**v7.CORE, "project_name": "demo"})
     sidecar = root / "_bmad" / "_memory" / "forger-sidecar"
     sidecar.mkdir(parents=True, exist_ok=True)
     if prefs is not None:
@@ -1030,6 +1048,7 @@ def _branch(section: str, label: str) -> str:
     return item
 
 
+@pytest.mark.usefixtures("isolated_home")
 def test_activation_loads_the_config_through_the_preflight(tmp_path):
     step1 = _activation_step_1()
     assert PREFLIGHT_CALL in _fence(step1, PREFLIGHT_CALL)
@@ -1038,15 +1057,20 @@ def test_activation_loads_the_config_through_the_preflight(tmp_path):
     flow = _flow(step1)
     assert ("`{preflightHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-preflight.py`, else "
             "`{project-root}/src/shared/scripts/skf-preflight.py` (the first that exists)") in flow
-    assert ("bind `project_name`, `user_name`, `communication_language` and `document_output_language` from its "
-            "`config`, and `skills_output_folder`, `forge_data_folder` and `sidecar_path` from "
-            "`config.<name>_resolved`") in flow
+    assert ("It reads SKF's `[modules.skf]` config through BMAD's resolver, and `{sidecar_path}/preferences.yaml`, "
+            "into one JSON object: bind `project_name` and `author_name` from its `config`, and "
+            "`skills_output_folder`, `forge_data_folder` and `sidecar_path` from `config.<name>_resolved`, each "
+            "folder's absolute path. Display each `warnings` entry on one line.") in flow
+    # BMAD v7 binds neither language key: the conversation's language is the one a rules file may set.
+    assert "{communication_language}" not in _read(SKILL_MD) and "{document_output_language}" not in _read(SKILL_MD)
     _project(tmp_path, "headless_mode: true\n")
     done = _run(PREFLIGHT_CALL, {"{project-root}": tmp_path.as_posix()}, tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     out = json.loads(done.stdout)
-    for name in ("project_name", "user_name", "communication_language", "document_output_language"):
-        assert name in out["config"], name
+    assert out["config"]["project_name"] == "demo"
+    assert "author_name" in out["config"]
+    for name in ("user_name", "communication_language", "document_output_language"):
+        assert name not in out["config"], name
     for name in ("skills_output_folder", "forge_data_folder", "sidecar_path"):
         assert Path(out["config"][f"{name}_resolved"]).is_absolute(), name
     assert out["config"]["sidecar_path_resolved"] == str(tmp_path / "_bmad" / "_memory" / "forger-sidecar")
@@ -1056,6 +1080,7 @@ def test_activation_loads_the_config_through_the_preflight(tmp_path):
             "`derived.headless_mode` true (`headless_mode: true` in `{sidecar_path}/preferences.yaml`)") in step2
 
 
+@pytest.mark.usefixtures("isolated_home")
 def test_a_preferences_file_that_does_not_load_is_named_at_activation(tmp_path):
     _project(tmp_path, "headless_mode: [\n")
     done = _run(PREFLIGHT_CALL, {"{project-root}": tmp_path.as_posix()}, tmp_path)
@@ -1066,21 +1091,27 @@ def test_a_preferences_file_that_does_not_load_is_named_at_activation(tmp_path):
             "error in one line and go on with the defaults.") in _flow(_activation_step_1())
 
 
+@pytest.mark.usefixtures("isolated_home")
 def test_a_config_the_preflight_cannot_load_halts_at_activation(tmp_path):
     _project(tmp_path, config=False)
     done = _run(PREFLIGHT_CALL, {"{project-root}": tmp_path.as_posix()}, tmp_path)
     assert done.returncode == 1
     assert json.loads(done.stdout)["code"] == "CONFIG_MISSING"
-    # --allow-missing-sidecar never hides a sidecar_path the installer left as a placeholder.
-    _write_tree(tmp_path, {"_bmad/skf/config.yaml": "sidecar_path: '{sidecar_path}'\n"})
-    undefined = _run(PREFLIGHT_CALL, {"{project-root}": tmp_path.as_posix()}, tmp_path)
+    # SKF 12's config.yaml alone is never read: the project still needs `bmad setup skf` or `bmad migrate skf`.
+    legacy = v7.make_v7_project(tmp_path / "legacy", resolver=False, config_toml=False, legacy=True)
+    halted = _run(PREFLIGHT_CALL, {"{project-root}": legacy.as_posix()}, tmp_path)
+    assert halted.returncode == 1 and json.loads(halted.stdout)["code"] == "CONFIG_LEGACY"
+    # --allow-missing-sidecar never hides a sidecar_path left as a placeholder.
+    placeholder = v7.make_v7_project(tmp_path / "placeholder", extra_skf={"sidecar_path": "{sidecar_path}"})
+    undefined = _run(PREFLIGHT_CALL, {"{project-root}": placeholder.as_posix()}, tmp_path)
     assert undefined.returncode == 1 and json.loads(undefined.stdout)["code"] == "SIDECAR_UNDEFINED"
     flow = _flow(_activation_step_1())
     assert 'If neither path exists, HALT (`halt_reason: "helper-missing"`, phase `on-activation:config`)' in flow
     assert ('if the call exits non-zero or prints no JSON, HALT (`halt_reason: "helper-failed"`, phase '
             '`on-activation:config`)') in flow
-    assert ('"**test-skill cannot load its config.** {its `error` and `code`, such as `CONFIG_MISSING`, else its '
-            'first stderr line, else: `skf-preflight.py` is missing, so re-install SKF.}"') in flow
+    assert ('"**test-skill cannot load its config.** {its `error` and `code`, such as `CONFIG_MISSING` or '
+            "`CONFIG_LEGACY`, else its first stderr line, else: `skf-preflight.py` is missing, so SKF is not set up "
+            'in this project: ask the bmad skill to run `bmad setup skf`.}"') in flow
 
 
 def test_activation_checks_uv_before_the_preflight_and_prints_each_halt_headless(tmp_path):
@@ -1090,9 +1121,11 @@ def test_activation_checks_uv_before_the_preflight_and_prints_each_halt_headless
                                                          '`on-activation:runtime`)') < flow.index(PREFLIGHT_CALL)
     assert "https://docs.astral.sh/uv/getting-started/installation/" in flow
     assert "under `--headless` or `-H` each HALT of this step first prints its envelope" in flow
-    assert ("when `uv` is the missing tool, bind `{emitEnvelopeHelper}` as above first, and the command runs with "
-            "`python3` in place of `uv run`") in flow
-    assert "With no emitter path, or when the emitter exits non-zero or prints no line, display the halt message alone" in flow
+    # The emitter runs through `uv` too: with no `uv` there is no envelope, only the message.
+    assert "`python3` in place of `uv run`" not in flow
+    assert ("Display the line it prints as the run's last line, then stop. When `uv` is the missing tool, with no "
+            "emitter path, or when the emitter exits non-zero or prints no line, display the halt message alone."
+            ) in flow
     # The emitter both files bind is one script.
     assert ("`{emitEnvelopeHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py`, else "
             "`{project-root}/src/shared/scripts/skf-emit-result-envelope.py`") in flow
@@ -1101,8 +1134,8 @@ def test_activation_checks_uv_before_the_preflight_and_prints_each_halt_headless
     assert ACTIVATION_HALT in block and "<<'SKF_TS_HALT'" not in step1
     # The documented command, filled for the config halt, gives the envelope a headless caller reads, even when
     # preflight's error names a Windows path, whose backslashes a hand-typed JSON payload cannot hold.
-    message = ("test-skill cannot load its config. Cannot initialize. SKF is not installed in this project "
-               "(C:\\Users\\me\\demo\\_bmad\\skf\\config.yaml not found). CONFIG_MISSING")
+    message = ("test-skill cannot load its config. Cannot initialize. SKF is not set up in this project "
+               "(C:\\Users\\me\\demo\\_bmad\\config.toml not found). CONFIG_MISSING")
     envelope = _emit_by_options(ACTIVATION_HALT, {"<phase>": "on-activation:config",
                                                   "<halt_reason>": "helper-failed"}, message)
     assert (envelope["status"], envelope["exit_code"], envelope["halt_reason"]) == ("error", 1, "helper-failed")
@@ -4520,7 +4553,7 @@ def test_reference_check_extracts_exactly_the_forms_section_3_names(tmp_path):
 def test_the_result_envelope_is_the_runs_last_line():
     """The W3 enhancement-1 handoff: the shared health check shows the bound line last."""
     shared = _read(SRC / "shared" / "health-check.md")
-    arrival = _flow(_slice(shared, "### 0. Announce Arrival", "**Display in `{communication_language}`:**"))
+    arrival = _flow(_slice(shared, "### 0. Announce Arrival", "**Display:**"))
     assert "may bind `{result_envelope_line}`" in arrival and "In a standalone headless run" in arrival
     # §5c, the local queue, is the file's last section: it runs to the end of the file
     assert shared.count("### 5c. Local-Queue Path") == 1
@@ -4820,23 +4853,20 @@ def test_each_degradation_is_recorded_where_it_is_met(tmp_path, site, path, star
 # #1189: report prose in the document language, and stage prose cut to what the model acts on
 # ---------------------------------------------------------------------------
 
-REPORT_LANGUAGE_CONFIG = ("<!-- Config: communicate in {communication_language}. Test report prose in "
-                          "{document_output_language}. -->")
 REPORT_SECTION_WRITERS = ["detect-mode.md", "coverage-check.md", "coherence-check.md", "external-validators.md",
                           "step-hard-gate.md", "score.md", "report.md"]
 
 
-def test_every_stage_that_writes_a_report_section_names_the_document_language():
-    """#1189 architecture-4: each stage that writes a section in place of a template heading carries the
-    document-language clause on its Config line, and no other file does."""
+def test_no_stage_names_a_language_key_bmad_v7_does_not_bind():
+    """#1189 architecture-4 gave each stage that writes a section in place of a template heading a document-language
+    clause on its Config line. BMAD v7 binds neither `communication_language` nor `document_output_language`, so
+    the Config lines are gone from every stage, the report-section writers included."""
     writers = sorted(path.name for path in REFS.glob("*.md") if "in place of the template's `## " in _read(path))
     assert writers == sorted(REPORT_SECTION_WRITERS)
-    for path in sorted(REFS.glob("*.md")):
+    for path in sorted(TEST_SKILL.rglob("*.md")):
         text = _read(path)
-        if path.name in REPORT_SECTION_WRITERS:
-            assert text.count(REPORT_LANGUAGE_CONFIG) == 1, path.name
-        else:
-            assert "{document_output_language}" not in text, path.name
+        for gone in ("<!-- Config:", "{communication_language}", "{document_output_language}"):
+            assert gone not in text, f"{path.name}: {gone}"
 
 
 def test_the_report_step_keeps_no_load_or_sequence_sections():

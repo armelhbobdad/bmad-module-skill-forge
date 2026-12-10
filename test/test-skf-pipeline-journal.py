@@ -2045,7 +2045,7 @@ def _run(*argv: str, stdin: str = "", rc: int = 0) -> dict:
 def _argv(call: str, values: dict[str, str]) -> list[str]:
     """A documented call's words after the script, placeholders filled in."""
     words = shlex.split(call)
-    assert words[:3] == ["uv", "run", "scripts/pipeline-journal.py"], words
+    assert words[:3] == ["uv", "run", "{skill-root}/scripts/pipeline-journal.py"], words
     out = []
     for word in words[3:]:
         for placeholder, value in values.items():
@@ -2057,7 +2057,7 @@ def _argv(call: str, values: dict[str, str]) -> list[str]:
 
 def _heredoc_call(text: str, pattern: str) -> tuple[str, str, str]:
     """A documented journal call over a quoted heredoc: (the call, its delimiter, its one placeholder line)."""
-    m = re.search(rf"```bash\n\s*(uv run scripts/pipeline-journal\.py {pattern}) <<'(\w+)'\n\s*(<[^>\n]+>)\n\s*\2\n",
+    m = re.search(rf"```bash\n\s*(uv run \"\{{skill-root\}}/scripts/pipeline-journal\.py\" {pattern}) <<'(\w+)'\n\s*(<[^>\n]+>)\n\s*\2\n",
                   text)
     assert m, f"pipeline-mode.md shows no {pattern!r} call over a quoted heredoc"
     return m.group(1), m.group(2), m.group(3)
@@ -2077,9 +2077,9 @@ def _pipeline_mode_calls() -> dict[str, str]:
                           ("finish", r"finish --journal .+?--halt-reason -"),
                           ("parse-halt", r"finish --result-dir .+?--halt-reason -")):
         calls[name], _, calls[f"{name}-stdin"] = _heredoc_call(text, pattern)
-    [calls["reopen"]] = re.findall(r"^\s*(uv run scripts/pipeline-journal\.py reopen .+)$", text, re.M)
-    assert len(re.findall(r"uv run scripts/pipeline-journal\.py step ", text)) == 2
-    assert len(re.findall(r"uv run scripts/pipeline-journal\.py finish ", text)) == 2
+    [calls["reopen"]] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" reopen .+)$", text, re.M)
+    assert len(re.findall(r"uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" step ", text)) == 2
+    assert len(re.findall(r"uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" finish ", text)) == 2
     return calls
 
 
@@ -2090,7 +2090,7 @@ def _documented_values(root: Path) -> dict[str, str]:
 
 
 def test_the_activation_call_runs_as_written(tmp_path):
-    [call] = re.findall(r"^\s*(uv run scripts/pipeline-journal\.py resume .+)$", _journal_step_of_activation(), re.M)
+    [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" resume .+)$", _journal_step_of_activation(), re.M)
     values = {"{project-root}": str(tmp_path), "{sidecar_path}": str(tmp_path / "sidecar"),
               "{forge_data_folder}": str(tmp_path / "forge-data"), "{skills_output_folder}": str(tmp_path / "skills")}
     run_root = tmp_path / "_bmad-output" / ".skf-run"
@@ -2177,7 +2177,7 @@ def current_skill(forge: Path, skills: Path, sidecar: Path, name: str) -> None:
 
 def _step_1_parse_call(values: dict[str, str]) -> list[str]:
     """pipeline-mode.md step 1's parse call: its words after the script, placeholders filled."""
-    m = re.search(r"```bash\n\s*uv run scripts/parse-pipeline\.py (.+?) <<'(\w+)'\n\s*<the whole invocation>\n\s*\2\n",
+    m = re.search(r"```bash\n\s*uv run \"\{skill-root\}/scripts/parse-pipeline\.py\" (.+?) <<'(\w+)'\n\s*<the whole invocation>\n\s*\2\n",
                   _read(PIPELINE_MODE))
     assert m, "step 1 shows no parse call over a quoted heredoc"
     words = []
@@ -2274,7 +2274,7 @@ def test_pipeline_mode_documents_no_hand_copied_value_and_no_quoting_rule():
     """#1168's acceptance: step d hands the journal the envelope line, so no documented call runs the gate,
     copies a value with --set or --output, or quotes a reason by hand."""
     text = _read(PIPELINE_MODE)
-    calls = re.findall(r"^\s*(uv run scripts/\S+ .+)$", text, re.M)
+    calls = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/\S+ .+)$", text, re.M)
     assert calls and not [c for c in calls if "pipeline-gate.py" in c]
     assert not [c for c in calls if "--set" in c or "--output" in c or "'<" in c]
     assert "--reason '" not in text and "--halt-reason '" not in text
@@ -2308,7 +2308,7 @@ def _bash_heredoc(name: str, values: dict[str, str], body: str) -> str:
     """The documented call `name` and its heredoc as a bash script, `body` in the heredoc's place."""
     call, delimiter, _ = _heredoc_call(_read(PIPELINE_MODE), {
         "status": r"step .+?--status halted --reason -", "finish": r"finish --journal .+?--halt-reason -"}[name])
-    call = call.replace("uv run scripts/pipeline-journal.py",
+    call = call.replace('uv run "{skill-root}/scripts/pipeline-journal.py"',
                         f"{shlex.quote(sys.executable)} {shlex.quote(str(SCRIPT))}", 1)
     for placeholder, value in values.items():
         call = call.replace(placeholder, value)
@@ -2338,7 +2338,7 @@ def test_a_reason_with_shell_characters_survives_the_documented_heredoc(tmp_path
 
 
 def test_the_discard_call_runs_as_written(tmp_path):
-    [call] = re.findall(r"`(uv run scripts/pipeline-journal\.py discard [^`]+)`", _read(FORGER_SKILL))
+    [call] = re.findall(r"`(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" discard [^`]+)`", _read(FORGER_SKILL))
     started = _run("start", "--run-root", str(tmp_path / "runs"), stdin="QS TS EX\n")
     out = _run(*_argv(call, {"<journal>": started["journal"]}))
     assert out["deleted"] is True and not Path(started["run_dir"]).exists()

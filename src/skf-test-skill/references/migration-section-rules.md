@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. -->
-
 # Migration & Deprecation Section Rules (§2b / §5b)
 
 ## Gate Check

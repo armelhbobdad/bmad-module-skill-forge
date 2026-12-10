@@ -35,8 +35,6 @@ resolveCustomizationProbeOrder:
   - '{project-root}/src/shared/scripts/skf-resolve-customization.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Test report prose in {document_output_language}. -->
-
 # Step 6: Gap Report
 
 ## STEP GOAL:
@@ -232,7 +230,7 @@ Once the result files are written, append `'report'` to `stepsCompleted` in the 
 **Post-finalization hook.** When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, or to the one in `{skill-root}/customize.toml` when the resolver cannot run (`{resolveCustomizationHelper}` resolves from `{resolveCustomizationProbeOrder}` when it is not bound):
 
 ```bash
-uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} --key workflow.on_complete
+uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" --key workflow.on_complete
 ```
 
 If `{onCompleteCommand}` is non-empty and `{result_path}` is not null, invoke it as:

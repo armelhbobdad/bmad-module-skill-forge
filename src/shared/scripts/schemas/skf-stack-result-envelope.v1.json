@@ -13,6 +13,7 @@
         "halt_status": "error",
         "exit_codes": {
           "config-missing": 2,
+          "config-legacy": 2,
           "input-invalid": 2,
           "no-manifests": 2,
           "empty-scope": 2,
@@ -60,7 +61,7 @@
     },
     "skill_name": {
       "type": ["string", "null"],
-      "description": "The stack's published name, {stack_name}, as step 1 bound it. Null for a halt before step 1 bound it (config-missing, or a stack_name step 1 refused)."
+      "description": "The stack's published name, {stack_name}, as step 1 bound it. Null for a halt before step 1 bound it (config-missing, config-legacy, or a stack_name step 1 refused)."
     },
     "stack_libraries": {
       "type": "array",
@@ -85,13 +86,14 @@
     "exit_code": {
       "type": "integer",
       "enum": [0, 2, 3, 4, 5, 6],
-      "description": "Derived from halt_reason: null gives 0; config-missing, input-invalid, no-manifests, empty-scope, all-extractions-failed, schema-version-mismatch and unknown-verdict-token 2; forge-tier-missing, helper-missing and resolution-failure 3; write-failure 4; not-skf-output and flat-layout 5; user-cancelled 6."
+      "description": "Derived from halt_reason: null gives 0; config-missing, config-legacy, input-invalid, no-manifests, empty-scope, all-extractions-failed, schema-version-mismatch and unknown-verdict-token 2; forge-tier-missing, helper-missing and resolution-failure 3; write-failure 4; not-skf-output and flat-layout 5; user-cancelled 6."
     },
     "halt_reason": {
       "type": ["string", "null"],
       "enum": [
         null,
         "config-missing",
+        "config-legacy",
         "input-invalid",
         "no-manifests",
         "empty-scope",
@@ -106,7 +108,7 @@
         "flat-layout",
         "user-cancelled"
       ],
-      "description": "Null on success. The failure class of a HARD HALT, so a pipeline branches on it without parsing the message. helper-missing: a shared helper the run needs resolved to no path (re-install SKF)."
+      "description": "Null on success. The failure class of a HARD HALT, so a pipeline branches on it without parsing the message. helper-missing: a shared helper the run needs resolved to no path (re-install SKF). config-missing: SKF is not set up (no [modules.skf] in BMAD's config); config-legacy: an SKF 12 install is there but SKF 13 is not set up."
     },
     "error": {
       "type": "object",

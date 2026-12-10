@@ -24,8 +24,6 @@ runStateProbeOrder:
   - '{project-root}/src/shared/scripts/skf-update-run-state.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 4: Merge
 
 ## STEP GOAL:

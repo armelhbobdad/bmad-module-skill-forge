@@ -71,8 +71,8 @@ WORKFLOWS = sorted(STEPS)
 # #1106: `--facts`, the last argument, has the helper apply each `!` entry and expand each glob of persistent_facts
 # (Setup's fence then redirects stderr to a file, #1119).
 HELPER = "skf-resolve-customization.py"
-COMMAND = ("uv run {resolveCustomizationHelper} --skill {skill-root} "
-           "--project-root {project-root} --key workflow --facts")
+COMMAND = ('uv run {resolveCustomizationHelper} --skill "{skill-root}" '
+           '--project-root "{project-root}" --key workflow --facts')
 # What the resolved list holds, in every activation's step (a skill whose bundled list is empty, Setup, Drop Skill,
 # Campaign and Ferris since #1107, carries it alone, in parentheses).
 # The helper exits 1 before its facts pass when BMAD core's resolver is missing and an override file exists (#1184),

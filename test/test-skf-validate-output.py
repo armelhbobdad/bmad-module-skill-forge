@@ -2135,15 +2135,15 @@ class TestSnippetCheck:
         """generate-snippet §4's command, its placeholders filled, checks the staged draft."""
         section = GENERATE_SNIPPET_MD.read_text(encoding="utf-8")
         section = section[section.index("### 4. Verify Token Count"):section.index("### 5. ")]
-        [command] = [line for line in section.splitlines() if "--snippet-check" in line and line.startswith("python3")]
+        [command] = [line for line in section.splitlines() if "--snippet-check" in line and line.startswith("uv run")]
         draft = CHECK_DRAFT if case == "good" else CHECK_DRAFT.replace(*BAD_DRAFTS["marker"][0])
         draft_dir, pkg = make_snippet_case(tmp_path, draft)
         values = {"validateOutputHelper": SCRIPT.as_posix(), "export_stage_dir": (tmp_path / "stage").as_posix(),
                   "skill-name": "zod", "resolved_skill_package": pkg.as_posix()}
         filled = re.sub(r"\{([\w-]+)\}", lambda m: values[m.group(1)], command)
         words = shlex.split(filled)
-        assert words[0] == "python3"
-        proc = subprocess.run([sys.executable, *words[1:]], capture_output=True, text=True, encoding="utf-8",
+        assert words[:2] == ["uv", "run"]
+        proc = subprocess.run([sys.executable, *words[2:]], capture_output=True, text=True, encoding="utf-8",
                               timeout=60)
         assert proc.returncode == (0 if case == "good" else 1), proc.stdout + proc.stderr
         assert json.loads(proc.stdout)["result"] == ("PASS" if case == "good" else "FAIL")

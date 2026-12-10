@@ -617,7 +617,7 @@ def _auto_context(notes: str, **over) -> dict:
     [template] = _fenced(_section(_read(AUTO), "### 8. Write Skill Briefs", "**Gate every brief"), "json")
     values = {"skill_name": "rust-lang", "project_path": "https://github.com/rust-lang/rust",
               "detected_language": "rust", "forge_tier": "Forge", "current_date": "2026-10-01",
-              "user_name": "armel", "scope_type": "full-library", "scope.notes": notes,
+              "author_name": "armel", "scope_type": "full-library", "scope.notes": notes,
               "1-3 sentence description based on shape, language, and manifest name":
                   "The Rust language: its guide and standard library. Use when writing Rust.",
               "include_patterns": "compiler/**/*.rs", "exclude_patterns": "**/tests/**",
@@ -690,7 +690,7 @@ def test_the_interactive_brief_is_written_through_the_writer(tmp_path):
     values = {"unit-name": "animato", "version, or null": None, "source_repo": "/src/animato",
               "the unit's ref, or null": None,
               "language": "rust", "description": "Animation core. Use when animating.",
-              "forge_tier": "Deep", "current_date": "2026-10-01", "user_name": "armel",
+              "forge_tier": "Deep", "current_date": "2026-10-01", "author_name": "armel",
               "scope.type": "full-library", "scope.include": "crates/animato-core/**",
               "scope.exclude": "**/tests/**", "scope.notes": "Composite of the core's crates; the team's pick."}
     context = _fill(template, values)
@@ -776,7 +776,7 @@ def _generate_context(name: str, source_repo: str) -> dict:
     values = {"unit-name": name, "version, or null": None, "source_repo": source_repo,
               "the unit's ref, or null": None, "language": "typescript",
               "description": "Helpers. Use when testing.", "forge_tier": "Forge", "current_date": "2026-11-13",
-              "user_name": "armel", "scope.type": "full-library", "scope.include": "src/**",
+              "author_name": "armel", "scope.type": "full-library", "scope.include": "src/**",
               "scope.exclude": "**/tests/**", "scope.notes": "One package."}
     return _fill(template, values)
 
@@ -961,7 +961,7 @@ def test_the_docs_only_brief_is_written_from_its_trimmed_context(tmp_path):
     [template] = _fenced(_section(text, "### 4. Write skill brief via canonical writer", "### 5."), "json")
     url = "https://docs.example.com/guide"
     context = _fill(template, {"skill_name": "example-guide", "url": url, "forge_tier": "Quick",
-                               "current_date": "2026-11-13", "user_name": "armel"})
+                               "current_date": "2026-11-13", "author_name": "armel"})
     assert not set(DROPPED_KEYS) & set(context) and "target_ref" not in context, sorted(context)
     run_dir = _run_dir(tmp_path)
     forge = tmp_path / "forge-data"

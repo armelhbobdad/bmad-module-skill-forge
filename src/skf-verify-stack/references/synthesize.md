@@ -14,8 +14,6 @@ emitEnvelopeProbeOrder:
 inventoryFile: '{run_dir}/skill-inventory.json'
 ---
 
-<!-- Config: communicate in {communication_language}. Append the Executive Summary, synthesized verdict, and Recommendations to the report in {document_output_language}. -->
-
 # Step 5: Synthesize Verdict
 
 ## STEP GOAL:

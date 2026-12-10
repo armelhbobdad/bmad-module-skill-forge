@@ -1561,13 +1561,13 @@ def test_the_validator_call_runs_as_written(tmp_path):
               "{skill_group}": str(group), "{version}": "1.0.0"}
     flip = _call(_sections(_body(_read(GENERATE)))["10"], "atomicWriteHelper")
     flipped = subprocess.run([sys.executable, str(ATOMIC_WRITER),
-                              *_split_filled(flip, "python3 {atomicWriteHelper}", values)],
+                              *_split_filled(flip, "uv run {atomicWriteHelper}", values)],
                              capture_output=True, text=True)
     assert flipped.returncode == 0, flipped.stderr
 
     def validate() -> dict:
         result = subprocess.run([sys.executable, str(VALIDATOR),
-                                 *_shell_split(call, "python3 {outputValidator}", values)],
+                                 *_shell_split(call, "uv run {outputValidator}", values)],
                                 capture_output=True, text=True)
         assert result.returncode in (0, 1), result.stderr
         return json.loads(result.stdout)["validation"]
@@ -2324,16 +2324,18 @@ def _contract_row(aspect: str) -> str:
 
 # A HARD HALT as a step file names it: `HALT (exit <code>, `halt_reason: "<reason>"`, phase `<phase>`...`,
 # with `, or `halt_reason: "<other>"` for <case>` when one halt has two reasons of the same code.
+# SKF 13: init.md §0's config halt names its second reason after the phase, with the binding that picks it:
+# `HALT (exit 2, `halt_reason: "config-missing"`, phase `init:config`), or `halt_reason: "config-legacy"` when ...`.
 HALT_NAMED_RE = re.compile(
     r'HALTs? \(exit (\d), `halt_reason: "([a-z-]+)"`(?:, or `halt_reason: "([a-z-]+)"` for [^,]+)?, '
-    r"phase `([a-z-]+:[a-z-]+)`")
+    r'phase `([a-z-]+:[a-z-]+)`(?:\), or `halt_reason: "([a-z-]+)"` when)?')
 
 
 def _halts(text: str) -> list[tuple[int, str, str]]:
     """(exit code, halt_reason, phase) of every HARD HALT a text names, one per reason."""
     return [(int(code), reason, phase)
-            for code, first, other, phase in HALT_NAMED_RE.findall(text)
-            for reason in (first, other) if reason]
+            for code, first, other, phase, after in HALT_NAMED_RE.findall(text)
+            for reason in (first, other, after) if reason]
 
 
 def test_the_contract_declares_every_input_step_1_binds():
@@ -3318,8 +3320,9 @@ def test_the_lifted_contract_keeps_skill_md_short():
         assert heading not in skill, heading
     assert "`references/invocation-contract.md`" in _from(skill, "## Invocation Contract")
     # #1151: 8,558 characters measured 1,996 cl100k tokens, under the 2,000-token target; the ceiling is that
-    # length rounded up to 50, so a SKILL.md that grows past it is measured again.
-    assert len(skill) < 8_600, len(skill)
+    # length rounded up to 50, so a SKILL.md that grows past it is measured again. SKF 13 reads the config through
+    # skf-preflight.py --config-only and binds `{config_halt}` for init.md §0: 9,198 characters, 2,175 cl100k tokens.
+    assert len(skill) < 9_200, len(skill)
     assert "| 1 | Initialize & Mode Detection | references/init.md | Conditional |" in skill
 
 

@@ -17,8 +17,6 @@ runLockProbeOrder:
   - '{project-root}/src/shared/scripts/skf-run-lock.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 7: Workflow Health Check
 
 ## STEP GOAL:

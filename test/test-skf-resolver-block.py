@@ -12,7 +12,7 @@ copy test-skf-activation-customization.py keeps (COMMAND, WARNING, FALLBACK,
 FACTS_POINTER):
 
 - the `uv run {resolveCustomizationHelper} ... --project-root
-  {project-root} ... --facts` command, alone in its fence, after the line
+  "{project-root}" ... --facts` command, alone in its fence, after the line
   that binds the helper (BINDING); Setup's alone adds a stderr redirect
   after `--facts` (STDERR_FILES), which the tests that run the fence cut off;
 - the merge sentence that names the override layers from the project root,
@@ -25,8 +25,7 @@ Where the warning goes next is each activation's own sentence and is not
 compared; ROUTE_EXCEPTIONS names the routes that differ most from a plain
 record, so a rewording that drops one shows up here. With a stub `python3`
 that reports 3.10 first on PATH, the bare form fails and the documented
-`uv run` form still returns a team override, from a core that takes
-`--project-root` and from one before 6.11.0 that does not: the stub does not
+`uv run` form still returns a team override from core: the stub does not
 answer uv's interpreter query, so uv skips it and picks an interpreter that
 meets the helper's `requires-python`, which the helper runs core under. No
 step runs core's resolver directly, and the helper runs at all twenty-four
@@ -38,10 +37,9 @@ its paths resolve. An override copied from a customize.toml comment (#1108),
 `#` markers dropped, changes what the step's own command resolves: the
 `!` example drops the project-context default, Rename Skill's two-line
 force setting reaches `workflow`, and an empty path override wins over its
-bundled default, which SKILL.md then falls back to. In a project with SKF
-alone (#1184), the step's own command prints the bundled table with nothing
-on stderr when no override file is there, so the activation has no reason to
-warn, and stops with `not found` when a team or a personal one is.
+bundled default, which SKILL.md then falls back to. In a project without
+BMAD core's resolver, SKF is not set up: the step's own command stops with
+`not found` and names `bmad setup skf`, with or without an override file.
 """
 
 from __future__ import annotations
@@ -268,8 +266,7 @@ def test_the_hook_call_returns_a_team_on_complete(tmp_path, rel):
 
 
 def test_no_step_runs_core_s_resolver_directly():
-    """Every customization call goes through the helper, which serves a core before 6.11.0 too: core's
-    resolver is named in no src/ Markdown file, and the helper runs at the sixteen activations and the
+    """Every customization call goes through the helper: core's resolver is named in no src/ Markdown file, and the helper runs at the sixteen activations and the
     eight stage calls."""
     direct, calls = [], 0
     for md in sorted(SRC.rglob("*.md")):
@@ -277,8 +274,8 @@ def test_no_step_runs_core_s_resolver_directly():
         rel = md.relative_to(REPO).as_posix()
         if "resolve_customization.py" in text:
             direct.append(rel)
-        calls += len(re.findall(r"uv run \{resolveCustomizationHelper\} --skill \{skill-root\} "
-                                r"--project-root \{project-root\} --key [\w.]+", text))
+        calls += len(re.findall(r'uv run \{resolveCustomizationHelper\} --skill "\{skill-root\}" '
+                                r'--project-root "\{project-root\}" --key [\w.]+', text))
     assert not direct, f"run core's resolver through {AC.HELPER}: {direct}"
     assert calls == len(ACTIVATIONS) + len(STAGE_CALLS) == 24
 
@@ -350,11 +347,10 @@ def test_the_fence_hands_the_activation_one_file_per_project_context(tmp_path, s
 
 
 @pytest.mark.parametrize("skill", ACTIVATIONS)
-def test_the_fence_with_skf_alone_warns_only_when_an_override_is_skipped(tmp_path, skill):
-    """#1184: with no BMAD core resolver in the project, the step's own command and no override file print the
-    bundled table, its persistent_facts resolved, and nothing on stderr: exit 0, so no warning. A team or a
-    personal override file, which only core can merge, exits 1 with `not found` as the first stderr line, the
-    reason the warning quotes."""
+def test_the_fence_without_core_warns_not_found(tmp_path, skill):
+    """With no BMAD core resolver in the project, SKF is not set up: the step's own command exits 1 with
+    `not found` as the first stderr line, the reason the warning quotes, and names `bmad setup skf`, with or
+    without a team or a personal override file. It never prints the bundled table alone."""
     root = tmp_path / "project"
     (root / "docs").mkdir(parents=True)
     (root / "docs" / "project-context.md").write_bytes(b"rule\n")
@@ -366,22 +362,22 @@ def test_the_fence_with_skf_alone_warns_only_when_an_override_is_skipped(tmp_pat
     def run() -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, *words[2:]], capture_output=True, cwd=root, timeout=120, env=env)
 
+    def assert_not_found(label) -> None:
+        done = run()
+        assert (done.returncode, done.stdout) == (1, b""), (skill, label)
+        lines = done.stderr.decode("utf-8").splitlines()
+        assert lines[0] == "not found", (skill, label)
+        assert "bmad setup skf" in lines[1], (skill, label)
+
     assert not (root / "_bmad" / "scripts" / "resolve_customization.py").exists()
-    done = run()
-    assert done.returncode == 0 and done.stderr == b"", done.stderr
-    bundled = tomllib.loads(_read(SRC / skill / "customize.toml"))[KEY[skill]]
-    docs = "file:" + (root / "docs" / "project-context.md").as_posix()
-    facts = [docs] if bundled["persistent_facts"] else []
-    assert json.loads(done.stdout) == {KEY[skill]: {**bundled, "persistent_facts": facts}}, skill
+    assert_not_found("no override")
     custom = root / "_bmad" / "custom"
     custom.mkdir(parents=True)
     for layer in (".toml", ".user.toml"):
         for old in custom.iterdir():
             old.unlink()
         (custom / f"{skill}{layer}").write_bytes(f"[{KEY[skill]}]\n".encode("utf-8"))
-        done = run()
-        assert (done.returncode, done.stdout) == (1, b""), (skill, layer)
-        assert done.stderr.decode("utf-8").splitlines()[0] == "not found", (skill, layer)
+        assert_not_found(layer)
 
 
 @pytest.mark.parametrize("skill", ("skf-campaign", "skf-drop-skill"))
@@ -558,9 +554,8 @@ def test_ferris_applies_the_array_surfaces_an_override_adds():
 # The documented command still reads a team override when python3 is 3.10
 # --------------------------------------------------------------------------
 
-# A stand-in for BMad core's resolver from 6.11.0 (which the BMAD Method installer ships, not this repository):
-# the same PEP 723 header, the same flags and the same three-layer merge, enough to show what `uv run` changes.
-# The core before 6.11.0, which knows no --project-root and declares no requires-python, is the helper test's.
+# A stand-in for BMad core's resolver (which `bmad setup` installs, not this repository): the same PEP 723 header,
+# the same flags and the same three-layer merge, enough to show what `uv run` changes.
 RESOLVER = '''#!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
@@ -610,7 +605,7 @@ OVERRIDES = {
 }
 
 
-CORES = {"6.11+": RESOLVER, "6.10": RC.CORE_6_10}
+CORES = {"6.11+": RESOLVER}
 
 
 def _project(tmp_path: Path, skill: str, core: str) -> tuple[Path, dict]:
@@ -636,12 +631,6 @@ def test_the_command_reads_a_team_override_under_a_python3_without_tomllib(tmp_p
     key, _, (field, value) = OVERRIDES[skill]
     root, env = _project(tmp_path, skill, core)
     skill_root = SRC / skill
-    if core == "6.10":
-        # A core before 6.11.0 reads the overrides of the nearest folder above the skill holding `_bmad` or `.git`:
-        # the project only for a skill installed inside it, never for this checkout's src/.
-        skill_root = root / "_bmad" / "skf" / skill
-        skill_root.mkdir(parents=True)
-        shutil.copyfile(SRC / skill / "customize.toml", skill_root / "customize.toml")
     command = _fence(skill)
     words = [w.replace("{resolveCustomizationHelper}", HELPER.as_posix()).replace("{project-root}", root.as_posix())
              .replace("{skill-root}", skill_root.as_posix()) for w in shlex.split(command)]
@@ -656,9 +645,6 @@ def test_the_command_reads_a_team_override_under_a_python3_without_tomllib(tmp_p
     # The bundled defaults are still there under the override.
     bundled = tomllib.loads(_read(SRC / skill / "customize.toml"))[key]
     assert {k for k in bundled if k != field} <= set(merged)
-    if core == "6.10":  # rejected with the flag, then run again without it
-        calls = [json.loads(line) for line in _read(root / "_bmad" / "scripts" / "calls.jsonl").splitlines()]
-        assert ["--project-root" in call["argv"] for call in calls] == [True, False]
 
 
 # --------------------------------------------------------------------------
@@ -671,12 +657,15 @@ def test_ferris_conventions_state_the_module_level_and_sibling_rules():
     assert conventions.count(AC.MODULE_RULE) == 1
     assert conventions.count(AC.SIBLING_RULE) == 1
     assert "`shared/references/pipeline-contracts.md`" in conventions
-    assert "where every `uv run scripts/...` call runs" in conventions
+    assert ('every script call names its script from it, as `uv run "{skill-root}/scripts/..."`'
+            in conventions)
 
 
 def test_pipeline_mode_says_how_its_paths_resolve():
     note = _read(PIPELINE_MODE).split("## Activation", 1)[0]
-    for token in ("SKILL.md **Conventions**", "each `uv run scripts/...` call runs from the skf-forger skill root"):
+    for token in ("SKILL.md **Conventions**",
+                  'each script call names its script from the skf-forger skill root, as '
+                  '`uv run "{skill-root}/scripts/..."`'):
         assert token in note, token
     # #1167: the run procedure loads no contract file, so the note keeps only the skill-root rule.
     assert "pipeline-contracts" not in note and "_bmad/skf/" not in note

@@ -19,8 +19,6 @@ inventoryFile: '{run_dir}/skill-inventory.json'
 docMentionsFile: '{run_dir}/doc-mentions.json'
 ---
 
-<!-- Config: communicate in {communication_language}. Append the Coverage Analysis section to the report in {document_output_language}. -->
-
 # Step 2: Technology Coverage Analysis
 
 ## STEP GOAL:

@@ -18,8 +18,6 @@ tierASurfaceFile: 'references/tier-a-surface.md'
 headlessBoundaryDefaultsFile: 'references/headless-boundary-defaults.md'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3: Scope Definition
 
 ## Rules

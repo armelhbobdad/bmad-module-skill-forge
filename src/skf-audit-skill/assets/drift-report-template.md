@@ -2,7 +2,7 @@
 workflowType: 'audit-skill'
 stepsCompleted: []
 date: ''
-user_name: ''
+author_name: ''
 skill_name: ''
 skill_path: ''
 source_path: ''

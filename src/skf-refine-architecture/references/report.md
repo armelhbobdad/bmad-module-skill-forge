@@ -15,8 +15,6 @@ resolveCustomizationProbeOrder:
   - '{project-root}/src/shared/scripts/skf-resolve-customization.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Render the user-facing summary in {document_output_language}. -->
-
 # Step 6: Present Report
 
 ## STEP GOAL:
@@ -106,7 +104,7 @@ It writes `{outputFolderPath}/refine-architecture-result-{YYYYMMDD-HHmmss}.json`
 When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, or to the one in `{skill-root}/customize.toml` when the resolver cannot run (resolve `{resolveCustomizationHelper}` from `{resolveCustomizationProbeOrder}` when it is not bound, first existing path wins):
 
 ```bash
-uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} --key workflow.on_complete
+uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" --key workflow.on_complete
 ```
 
 When `{onCompleteCommand}` is not empty and `{result_path}` is not null, invoke it now from `{project-root}`, after the emitter wrote the per-run record, so a notifier, indexer or chained pipeline sees a complete record:

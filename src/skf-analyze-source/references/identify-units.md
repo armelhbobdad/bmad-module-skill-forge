@@ -15,8 +15,6 @@ detectRegistryProbeOrder:
   - '{project-root}/src/shared/scripts/skf-detect-registry.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 3: Identify Units
 
 ## STEP GOAL:

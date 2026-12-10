@@ -14,8 +14,6 @@ bundleFile: '{run_dir}/extraction-bundle.json'
 composeModeRulesPath: 'references/compose-mode-rules.md'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5: Find the Compose Pairs
 
 ## STEP GOAL:

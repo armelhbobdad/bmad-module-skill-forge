@@ -919,7 +919,7 @@ REPORT_LOST_BINDING_RULES = (
     "`{resolveCustomizationProbeOrder}` when it is not bound.")
 HOOK_BINDING = ("When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, "
                 "or to the one in `{skill-root}/customize.toml` when the resolver cannot run:")
-HOOK_RESOLVE = ("uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} "
+HOOK_RESOLVE = ('uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" '
                 "--key workflow.on_complete")
 # What a halt runs: the run-state helper and the scripts it calls beside it.
 HALT_SCRIPTS = ("skf-update-run-state.py", "skf-emit-result-envelope.py", "skf-run-lock.py", "skf-source-tree.py")
@@ -6759,8 +6759,10 @@ def test_the_invocation_contract_is_lifted_from_skill_md():
     pointer = _slice(skill, "## Invocation Contract", "## On Activation")
     assert "`references/invocation-contract.md`" in pointer and "| **" not in pointer
     # cl100k_base reads about four characters a token in this prose: #1112's bare-path rule took SKILL.md to
-    # 10,131 characters, which measured 2,467 cl100k tokens, so 10,200 keeps it under 2,500 tokens
-    assert len(skill) < 10_200, len(skill)
+    # 10,131 characters, which measured 2,467 cl100k tokens. SKF 13's config step, which reads the config through
+    # the preflight, took it to 10,741 characters, which measured 2,641 cl100k tokens, so 10,750 keeps it under
+    # 2,650 tokens.
+    assert len(skill) < 10_750, len(skill)
     contract = _read(CONTRACT)
     rows = re.findall(r"^\| \*\*(\w+)\*\* \|", contract, re.M)
     assert rows == ["Inputs", "Flags", "Gates", "Outputs", "Concurrency", "Headless"]
@@ -6831,8 +6833,8 @@ def test_activation_runs_the_resolver_through_uv_and_records_its_failure():
     a file, since a resolver error can hold quotes. #603: headless_mode is read
     from the sidecar's preferences.yaml."""
     activation = _slice(_read(SKILL), "4. **Resolve workflow customization.**", "5. Load")
-    assert ("uv run {resolveCustomizationHelper} --skill {skill-root} "
-            "--project-root {project-root} --key workflow") in _fence(activation,
+    assert ('uv run {resolveCustomizationHelper} --skill "{skill-root}" '
+            '--project-root "{project-root}" --key workflow') in _fence(activation,
                                                                      "uv run {resolveCustomizationHelper}")
     assert "{project-root}/_bmad/scripts/resolve_customization.py" not in _read(SKILL)
     flow = " ".join(activation.split())

@@ -9,8 +9,6 @@ compareDocHashesProbeOrder:
 renderDriftTablesScript: 'scripts/render-drift-tables.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5a: Documentation Drift
 
 ## STEP GOAL:

@@ -6,8 +6,6 @@ validateBriefSchemaProbeOrder:
   - '{project-root}/src/shared/scripts/skf-validate-brief-schema.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1b: Auto-Brief Validation
 
 ## Goal

@@ -111,19 +111,20 @@ No --package value, or one that names no folder, prints `error: ...` on
 stderr and exits 2. The other modes ignore the flag's absence: their
 output is unchanged.
 
-CLI: python3 skf-validate-output.py <skill-package-dir>
-     python3 skf-validate-output.py <skill-package-dir> --generated-by quick-skill
-     python3 skf-validate-output.py <skill-package-dir> --skip-frontmatter
-     python3 skf-validate-output.py <skill-package-dir> --skill-type stack
-     python3 skf-validate-output.py <skill-package-dir> --skill-type stack --forge-tier Deep
-     python3 skf-validate-output.py <skill-package-dir> --skill-type stack --forge-version <forge-version-dir> \
+CLI: uv run skf-validate-output.py <skill-package-dir>
+     uv run skf-validate-output.py <skill-package-dir> --generated-by quick-skill
+     uv run skf-validate-output.py <skill-package-dir> --skip-frontmatter
+     uv run skf-validate-output.py <skill-package-dir> --skill-type stack
+     uv run skf-validate-output.py <skill-package-dir> --skill-type stack --forge-tier Deep
+     uv run skf-validate-output.py <skill-package-dir> --skill-type stack --forge-version <forge-version-dir> \
          --active-link <skill-group-dir> --expected-version <version>
-     python3 skf-validate-output.py <skill-package-dir> --export-gate
-     python3 skf-validate-output.py <draft-dir> --snippet-check --package <skill-package-dir>
+     uv run skf-validate-output.py <skill-package-dir> --export-gate
+     uv run skf-validate-output.py <draft-dir> --snippet-check --package <skill-package-dir>
 """
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import os
@@ -1688,97 +1689,109 @@ def check_snippet_draft(draft_dir, package_dir):
     }
 
 
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print(
-            "Usage: python3 skf-validate-output.py <skill-package-dir> "
-            "[--generated-by <generator>] [--skip-frontmatter] "
-            "[--skill-type {individual,stack}] [--forge-tier <tier>] [--forge-version <dir>] "
-            "[--active-link <skill_group> --expected-version <version>] [--export-gate]\n"
-            "       python3 skf-validate-output.py <draft-dir> --snippet-check --package <skill-package-dir>",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+USAGE = (
+    "Usage: uv run skf-validate-output.py <skill-package-dir> "
+    "[--generated-by <generator>] [--skip-frontmatter] "
+    "[--skill-type {individual,stack}] [--forge-tier <tier>] [--forge-version <dir>] "
+    "[--active-link <skill_group> --expected-version <version>] [--export-gate]\n"
+    "       uv run skf-validate-output.py <draft-dir> --snippet-check --package <skill-package-dir>"
+)
+WORKSPACE_FLAGS = ("--forge-version", "--active-link", "--expected-version")
 
-    pkg_dir = sys.argv[1]
+
+class ArgumentsError(Exception):
+    """A command line argparse refused: main() maps it onto this script's documented exit codes."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ArgumentsError(message)
+
+
+def _build_parser():
+    parser = _Parser(
+        prog="skf-validate-output.py",
+        description="Validate a skill package (SKILL.md, context-snippet.md, metadata.json) and print JSON.",
+    )
+    parser.add_argument("pkg_dir", metavar="skill-package-dir",
+                        help="the skill package, or with --snippet-check the snippet draft folder")
+    parser.add_argument("--snippet-check", action="store_true",
+                        help="check a snippet draft folder against --package (export-skill's generate-snippet.md)")
+    parser.add_argument("--package", help="with --snippet-check: the skill package the draft is for")
+    parser.add_argument("--export-gate", action="store_true",
+                        help="export-skill's publishing gate; ignores the individual and stack flags")
+    parser.add_argument("--generated-by", help="the generator the metadata must name")
+    parser.add_argument("--skip-frontmatter", action="store_true", help="skip the SKILL.md frontmatter checks")
+    parser.add_argument("--skill-type", default="individual", help="individual (default) or stack")
+    parser.add_argument("--forge-tier", help="the run's tier: metadata.json's forge_tier must match it")
+    parser.add_argument("--forge-version", help="stack: the forge data version folder to check")
+    parser.add_argument("--active-link", help="stack: the skill group whose active link is checked")
+    parser.add_argument("--expected-version", help="stack: the version --active-link must resolve to")
+    return parser
+
+
+def main(argv=None):
+    """Exit 1 with the usage when the package folder is missing; exit 2 for a flag value the run cannot use
+    (a workspace flag with no value among them); unknown arguments are ignored, as they always were."""
+    try:
+        args, _ = _build_parser().parse_known_args(argv)
+    except ArgumentsError as e:
+        flag = next((f for f in WORKSPACE_FLAGS if f"argument {f}:" in str(e)), None)
+        if flag:
+            print(f"Error: {flag} needs a value", file=sys.stderr)
+            return 2
+        if "argument --package:" in str(e):
+            print("error: --snippet-check needs --package <skill-package-dir>", file=sys.stderr)
+            return 2
+        print(USAGE, file=sys.stderr)
+        return 1
+    pkg_dir = args.pkg_dir
 
     # --snippet-check reads a snippet draft folder and the package it is for
-    # (skf-export-skill's generate-snippet.md §4); --package is read by index,
-    # as --generated-by is.
-    if "--snippet-check" in sys.argv:
-        package = None
-        if "--package" in sys.argv:
-            idx = sys.argv.index("--package")
-            if idx + 1 < len(sys.argv):
-                package = sys.argv[idx + 1]
+    # (skf-export-skill's generate-snippet.md section 4).
+    if args.snippet_check:
+        package = args.package
         if package is None:
             print("error: --snippet-check needs --package <skill-package-dir>", file=sys.stderr)
-            sys.exit(2)
+            return 2
         if not Path(package).is_dir():
             print(f"error: --package {package} is not a folder", file=sys.stderr)
-            sys.exit(2)
+            return 2
         result = check_snippet_draft(pkg_dir, package)
         print(json.dumps(result, indent=2))
-        sys.exit(0 if result["result"] == "PASS" else 1)
+        return 0 if result["result"] == "PASS" else 1
 
     # --export-gate is a distinct, self-contained mode (skf-export-skill's
     # publishing gate). It ignores the individual/stack flags below.
-    if "--export-gate" in sys.argv:
+    if args.export_gate:
         result = validate_skill_package(pkg_dir, export_gate=True)
         print(json.dumps(result, indent=2))
-        sys.exit(0 if result["result"] == "PASS" else 1)
+        return 0 if result["result"] == "PASS" else 1
 
-    gen_by = None
-    if "--generated-by" in sys.argv:
-        idx = sys.argv.index("--generated-by")
-        if idx + 1 < len(sys.argv):
-            gen_by = sys.argv[idx + 1]
-
-    skip_fm = "--skip-frontmatter" in sys.argv
-
-    skill_type = "individual"
-    if "--skill-type" in sys.argv:
-        idx = sys.argv.index("--skill-type")
-        if idx + 1 < len(sys.argv):
-            skill_type = sys.argv[idx + 1]
+    skill_type = args.skill_type
     if skill_type not in ("individual", "stack"):
-        print(
-            f"Error: --skill-type must be 'individual' or 'stack', got: {skill_type}",
-            file=sys.stderr,
-        )
-        sys.exit(2)
-
-    run_forge_tier = None
-    if "--forge-tier" in sys.argv:
-        idx = sys.argv.index("--forge-tier")
-        if idx + 1 < len(sys.argv):
-            run_forge_tier = sys.argv[idx + 1]
-
-    def _workspace_flag(flag):
-        """The value after `flag`, or None when it is absent; exits 2 when it has none."""
-        if flag not in sys.argv:
-            return None
-        idx = sys.argv.index(flag)
-        value = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else ""
-        if not value or value.startswith("--"):
+        print(f"Error: --skill-type must be 'individual' or 'stack', got: {skill_type}", file=sys.stderr)
+        return 2
+    for flag, value in (("--forge-version", args.forge_version), ("--active-link", args.active_link),
+                        ("--expected-version", args.expected_version)):
+        if value is not None and (not value or value.startswith("--")):
             print(f"Error: {flag} needs a value", file=sys.stderr)
-            sys.exit(2)
-        return value
-
-    forge_version = _workspace_flag("--forge-version")
-    active_link = _workspace_flag("--active-link")
-    expected_version = _workspace_flag("--expected-version")
-    if (active_link is None) != (expected_version is None):
+            return 2
+    if (args.active_link is None) != (args.expected_version is None):
         print("Error: --active-link and --expected-version go together", file=sys.stderr)
-        sys.exit(2)
-    if skill_type != "stack" and (forge_version is not None or active_link is not None):
+        return 2
+    if skill_type != "stack" and (args.forge_version is not None or args.active_link is not None):
         print("Error: --forge-version and --active-link need --skill-type stack", file=sys.stderr)
-        sys.exit(2)
+        return 2
 
     result = validate_skill_package(
-        pkg_dir, generated_by=gen_by, skip_frontmatter=skip_fm, skill_type=skill_type,
-        forge_tier=run_forge_tier, forge_version=forge_version, active_link=active_link,
-        expected_version=expected_version,
+        pkg_dir, generated_by=args.generated_by, skip_frontmatter=args.skip_frontmatter, skill_type=skill_type,
+        forge_tier=args.forge_tier, forge_version=args.forge_version, active_link=args.active_link,
+        expected_version=args.expected_version,
     )
     print(json.dumps(result, indent=2))
-    sys.exit(0 if result["result"] == "PASS" else 1)
+    return 0 if result["result"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

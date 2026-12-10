@@ -9,15 +9,12 @@ validateBriefSchemaProbeOrder:
   - '{project-root}/src/shared/scripts/skf-validate-brief-schema.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5: Write Brief
 
 ## Rules
 
 - Focus only on writing the file — all decisions have been made
 - Do not change any field values without user request — the brief was already approved
-- All user-facing output in `{communication_language}`; written artifact (`description`, `notes`) in `{document_output_language}`
 
 ## Sequence
 
@@ -95,7 +92,7 @@ If the file does not exist, proceed normally.
   "description":      "{approved description}",
   "forge_tier":       "{Quick|Forge|Forge+|Deep}",
   "created":          "{current ISO date YYYY-MM-DD}",
-  "created_by":       "{user_name}",
+  "created_by":       "{author_name}",
   "scope_type":       "{approved scope type}",
   "scope_include":    ["{approved include patterns}"],
   "scope_exclude":    ["{approved exclude patterns}"],

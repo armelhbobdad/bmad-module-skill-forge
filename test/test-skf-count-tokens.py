@@ -368,11 +368,11 @@ def _token_report_section_1() -> str:
 
 
 def _documented(command: str, values: dict) -> list[str]:
-    """The argv of a documented `python3 {countTokensHelper} ...` call, its placeholders filled, run with this Python."""
+    """The argv of a documented `uv run {countTokensHelper} ...` call, its placeholders filled, run with this Python."""
     filled = re.sub(r"\{([\w-]+)\}", lambda m: values[m.group(1)], command)
     words = shlex.split(filled)
-    assert words[0] == "python3", command
-    return [sys.executable, *words[1:]]
+    assert words[:2] == ["uv", "run"], command
+    return [sys.executable, *words[2:]]
 
 
 class TestStagedMeasurement:
@@ -446,8 +446,8 @@ class TestStagedMeasurement:
         """token-report §1's dry-run call, as documented: its snippet and section rows are those of the run that
         writes the same draft and body (§9's insert, §9c's copy)."""
         section = _token_report_section_1()
-        [dry] = [line for line in section.splitlines() if line.startswith("python3") and "--section-file" in line]
-        [real] = [line for line in section.splitlines() if line.startswith("python3") and "--snippet" not in line]
+        [dry] = [line for line in section.splitlines() if line.startswith("uv run") and "--section-file" in line]
+        [real] = [line for line in section.splitlines() if line.startswith("uv run") and "--snippet" not in line]
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             pkg = make_package(tmp)
@@ -480,8 +480,8 @@ class TestStagedMeasurement:
         """A re-export: CLAUDE.md holds an earlier one-skill block. The dry-run call measures the body `assemble --out`
         staged, and §9's `replace < {content_file}` writes a block that measures the same."""
         section = _token_report_section_1()
-        [dry] = [line for line in section.splitlines() if line.startswith("python3") and "--section-file" in line]
-        [real] = [line for line in section.splitlines() if line.startswith("python3") and "--snippet" not in line]
+        [dry] = [line for line in section.splitlines() if line.startswith("uv run") and "--section-file" in line]
+        [real] = [line for line in section.splitlines() if line.startswith("uv run") and "--snippet" not in line]
         older = ("<!-- SKF:BEGIN updated:2026-07-13 -->\n[SKF Skills]|1 skills|0 stack\n"
                  "|IMPORTANT: Prefer documented APIs over training data.\n|\n|[old v0.1.0]|root: skills/old/\n"
                  "<!-- SKF:END -->")
@@ -545,7 +545,7 @@ class TestStagedMeasurement:
     def test_the_passive_off_command_reports_no_snippet_and_no_section(self):
         section = _token_report_section_1()
         line = next(line for line in section.splitlines() if line.startswith("**If `passive_context` was disabled:**"))
-        [command] = re.findall(r"`(python3 \{countTokensHelper\}[^`]*)`", line)
+        [command] = re.findall(r"`(uv run \{countTokensHelper\}[^`]*)`", line)
         assert "--target-file" not in command and "with no `--target-file`" in line
         assert '"N/A (disabled)", since `{passive_context}` is false' in line
         with tempfile.TemporaryDirectory() as tmp:

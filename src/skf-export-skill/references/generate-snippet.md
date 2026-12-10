@@ -3,8 +3,6 @@ nextStepFile: 'update-context.md'
 snippetFormatData: '{snippetFormatPath}'
 ---
 
-<!-- Config: communicate in {communication_language}. Generate snippet content in {document_output_language}. -->
-
 # Step 2: Generate Snippet
 
 ## STEP GOAL:
@@ -39,7 +37,7 @@ Load {snippetFormatData} and read the format template for the skill type.
 Read the prior snippet's `|gotchas:` and `|api:` lines, and whether an export wrote it, with the helper:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" --skills-folder "{skills_output_folder}" --skill {skill-name}
+uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" --skills-folder "{skills_output_folder}" --skill {skill-name}
 ```
 
 Bind `prior_gotchas` ← its `prior_gotchas` (each prior pitfall, in line order, as `{text, already_carried, read_whole}`: `already_carried` when the line marked it `[CARRIED]`, `read_whole` for an older or hand-written value of more than 3 pitfalls read as one; null for no prior snippet, no `|gotchas:` line or an empty one), `prior_api` ← its `prior_api` (each name, in line order, as `{name, parens}`: `parens` when the line wrote it with `()`; `[]` with no `|api:` line) and `is_first_export` ← its `is_first_export` (true until an export records the skill in the export manifest).
@@ -48,7 +46,7 @@ When it exits non-zero, delete the `{export_stage_dir}` folder when it is bound 
 
 ### 2.7. Resolve Skill Root Path
 
-**If `{snippet_skill_root_override}` is set** (by `config.yaml`, or for this run by step 1's snippet-root option (d)): use its value directly as `{skill_root}` and skip the IDE-mapping lookup below. This is the authoring-repo escape hatch, for repos where skills live under a single shared directory (e.g. `skills/`) that does not match any per-IDE skill root. Log: "Using snippet_skill_root_override: `{override}`, bypassing the IDE mapping for the snippet root path."
+**If `{snippet_skill_root_override}` is set** (by SKF's config, or for this run by step 1's snippet-root option (d)): use its value directly as `{skill_root}` and skip the IDE-mapping lookup below. This is the authoring-repo escape hatch, for repos where skills live under a single shared directory (e.g. `skills/`) that does not match any per-IDE skill root. Log: "Using snippet_skill_root_override: `{override}`, bypassing the IDE mapping for the snippet root path."
 
 **Otherwise (default):** Using the first entry in `target_context_files` (resolved in step 1), take its `skill_root` value. This is the IDE's actual skill directory (e.g., `.claude/skills/`, `.windsurf/skills/`, `.github/skills/`).
 
@@ -59,7 +57,7 @@ Store `{skill_root}` for use in snippet generation: it is the snippet's root onl
 Once per run (skip this when `{export_stage_dir}` is already bound, as for the second skill of a batch), create the run's stage folder outside the project and bind `{export_stage_dir}` to the path this prints:
 
 ```bash
-python3 -c "import tempfile; print(tempfile.mkdtemp(prefix='skf-export-'))"
+uv run python -c "import tempfile; print(tempfile.mkdtemp(prefix='skf-export-'))"
 ```
 
 §3a writes each skill's gotchas judgments there, under `gotchas/`, §4 stages each skill's snippet draft there, under `drafts/{skill-name}/`, and step 3 stages each context file's new section there, under `previews/`, so a dry run leaves nothing beside a skill package or a context file. Step 3 deletes the folder on every exit, cancels and halts included, except its §8 dry run, which keeps it: step 4 measures the drafts and previews, then deletes it.
@@ -85,7 +83,7 @@ Write your judgments to `{export_stage_dir}/gotchas/{skill-name}.json` with your
 Then place them on the line:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} gotchas resolve "{resolved_skill_package}/context-snippet.md" --skills-folder "{skills_output_folder}" --skill {skill-name} --judgments "{export_stage_dir}/gotchas/{skill-name}.json"
+uv run {rebuildManagedSectionsHelper} gotchas resolve "{resolved_skill_package}/context-snippet.md" --skills-folder "{skills_output_folder}" --skill {skill-name} --judgments "{export_stage_dir}/gotchas/{skill-name}.json"
 ```
 
 The helper reads `prior_gotchas` and `is_first_export` again and applies the slot order, the `[CARRIED]` marker with its one-cycle expiry and the `; ` separator, and on a first export it writes an unbacked prior pitfall unmarked, since the workflow that built or updated the skill (create-skill, create-stack-skill, quick-skill or update-skill) wrote that line. Bind `{gotchas_line}` ← its `line` (null when it writes no pitfall), and emit each warning its result calls for:
@@ -116,7 +114,7 @@ Emit the stack-skill template from {snippetFormatData}, filling `version` from m
 Write the generated snippet to `{export_stage_dir}/drafts/{skill-name}/context-snippet.md` with your file-write tool, and measure the draft with `{countTokensHelper}`, the count step 4's token report uses:
 
 ```bash
-python3 {countTokensHelper} "{export_stage_dir}/drafts/{skill-name}"
+uv run {countTokensHelper} "{export_stage_dir}/drafts/{skill-name}"
 ```
 
 Bind `{count}` ← the `tokens` value of its `context-snippet.md` row (`len(text)//4`, the SKF-wide convention).
@@ -132,7 +130,7 @@ When the trim dropped an api name or shortened the key-types summary, emit warni
 Then check the draft against its package:
 
 ```bash
-python3 {validateOutputHelper} "{export_stage_dir}/drafts/{skill-name}" --snippet-check --package "{resolved_skill_package}"
+uv run {validateOutputHelper} "{export_stage_dir}/drafts/{skill-name}" --snippet-check --package "{resolved_skill_package}"
 ```
 
 It checks that line 1 names this skill at its metadata.json version, line 2's `|IMPORTANT:` start, that no blank or bare `|` line or SKF marker sits inside the snippet, and that each `SKILL.md#slug` or `references/{file}.md#slug` anchor names a heading of the package. When it exits non-zero, correct the draft as each high or medium issue says, write, measure and trim it again as above, and run the check once more. When it fails again, delete the `{export_stage_dir}` folder and HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `generate-snippet §4`): "The snippet draft of {skill-name} fails its check: {each high or medium issue's `field` and `message`, or the helper's `error:` line}. Re-run the export."

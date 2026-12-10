@@ -43,8 +43,6 @@ writeSkillBriefProbeOrder:
   - '{project-root}/src/shared/scripts/skf-write-skill-brief.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 4b: Write the Merged Files
 
 ## STEP GOAL:

@@ -519,8 +519,8 @@ def _documented_argv(call: str, values: dict, override: str | None) -> list[str]
             argv.extend(values[whole.group(1)])
         else:
             argv.append(re.sub(r"@@(\w+)@@", lambda m: str(values[m.group(1)]), word))
-    assert argv[:2] == ["python3", str(REBUILD_PY)], argv
-    return [sys.executable, *argv[1:]]
+    assert argv[:3] == ["uv", "run", str(REBUILD_PY)], argv
+    return [sys.executable, *argv[2:]]
 
 
 @pytest.mark.parametrize("override", [None, "skills/"], ids=["ide-roots", "override"])
@@ -599,7 +599,7 @@ def test_the_rename_names_the_installed_copies_it_leaves():
     """The rows point at `{skill_root}{new_name}/`, but no step renames the copy `npx skills add`
     installed under the old name: step 2 finds it, the envelope warns, and the report says how to reinstall."""
     copies = _installed_copies()
-    assert ("When `snippet_skill_root_override` is unset in `config.yaml`, list the copies under the `skill_root` "
+    assert ("When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_root` "
             "of the `target_context_files` entries") in copies
     check = _installed_check()
     for token in (f"for root in {INSTALLED_ROOTS}; do", '[ "{project-root}/${root}" -ef "{skills_output_folder}" ] '
@@ -1048,8 +1048,9 @@ def test_the_narration_no_stage_acts_on_is_gone():
                   "skf-export-skill/"):
         assert stale not in skill, stale
     lines = skill.splitlines()
-    for line in ("   - `snippet_skill_root_override` (optional)", "   Stash both as workflow-context variables."):
-        assert line in lines, line
+    assert "   Stash both as workflow-context variables." in lines
+    assert "and `snippet_skill_root_override` (empty when unset) from `config`" \
+        in _section(skill, "1. **Load config.**", "2. **Bind the invocation once**")
     assert "   Apply the scalar fallback now. For each of the two scalars," in skill
     select, execute = _read(SELECT), _read(EXECUTE)
     for stale in ("The lock sits beside", "renews it before the copy", "named recovery path"):

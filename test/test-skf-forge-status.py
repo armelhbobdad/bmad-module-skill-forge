@@ -767,7 +767,7 @@ def _journal_step() -> str:
 def _filled(call: str, values: dict[str, str]) -> list[str]:
     """A documented forge-status.py call's words after the script, its placeholders filled in."""
     words = shlex.split(call)
-    assert words[:3] == ["uv", "run", "scripts/forge-status.py"]
+    assert words[:3] == ["uv", "run", "{skill-root}/scripts/forge-status.py"]
     argv = []
     for word in words[3:]:
         for placeholder, value in values.items():
@@ -779,9 +779,9 @@ def _filled(call: str, values: dict[str, str]) -> list[str]:
 
 def test_the_ws_call_runs_as_written(forge_tree):
     """The call names the project root, and the script finds the inventory under it: WS probes nothing."""
-    [call] = re.findall(r"`(uv run scripts/forge-status\.py [^`]+)`", _ws())
+    [call] = re.findall(r"`(uv run \"\{skill-root\}/scripts/forge-status\.py\" [^`]+)`", _ws())
     words = shlex.split(call)
-    assert words[:3] == ["uv", "run", "scripts/forge-status.py"]
+    assert words[:3] == ["uv", "run", "{skill-root}/scripts/forge-status.py"]
     _install_inventory(forge_tree, mod.INVENTORY_PROBES[1])
     values = {"{skills_output_folder}": str(forge_tree / "skills"), "{forge_data_folder}": str(forge_tree / "forge"),
               "{project-root}": str(forge_tree), "{sidecar_path}": str(forge_tree)}
@@ -822,7 +822,7 @@ def test_the_activation_campaign_call_runs_as_written(campaign_tree):
     """#1169: On Activation step 5 names an unfinished campaign from one forge-status.py call, which runs no
     inventory and reads skf-campaign's default workspace under the forge data folder."""
     step = _journal_step()
-    [call] = re.findall(r"^\s*(uv run scripts/forge-status\.py .+)$", step, re.M)
+    [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/forge-status\.py\" .+)$", step, re.M)
     assert "--campaign-only" in call and '--project-root "{project-root}"' in call
     assert "--campaign-workspace" not in call and "--inventory" not in call
     values = {"{project-root}": str(campaign_tree), "{forge_data_folder}": str(campaign_tree / "forge")}
@@ -842,7 +842,7 @@ def test_the_activation_campaign_call_runs_as_written(campaign_tree):
 def test_the_activation_campaign_call_runs_under_uv_with_the_dependencies_it_declares(campaign_tree):
     """`uv run` gives the script only the dependencies its header declares, and campaign-status.py, which it runs
     with its own interpreter, imports yaml: without pyyaml there the campaign is a `campaign_unavailable` warning."""
-    [call] = re.findall(r"^\s*(uv run scripts/forge-status\.py .+)$", _journal_step(), re.M)
+    [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/forge-status\.py\" .+)$", _journal_step(), re.M)
     values = {"{project-root}": str(campaign_tree), "{forge_data_folder}": str(campaign_tree / "forge")}
     p = subprocess.run([shutil.which("uv"), "run", "scripts/forge-status.py", *_filled(call, values)],
                        cwd=SCRIPT.parent.parent, capture_output=True, text=True, encoding="utf-8", timeout=300)

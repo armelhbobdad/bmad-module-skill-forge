@@ -2,8 +2,8 @@
 name: 'health-check'
 description: 'Workflow self-improvement health check — captures real friction as GitHub issues'
 # No nextStepFile — this is always the terminal step
-healthCheckRepo: '{health_check_repo}'  # §0 reads it raw; §3's settings call checks it
-healthCheckAutosubmit: '{health_check_autosubmit}'  # §3's settings call reads it; off without a helper
+healthCheckRepo: '{health_check_repo}'  # §0's settings call reads and checks it
+healthCheckAutosubmit: '{health_check_autosubmit}'  # §0's settings call reads it; off without a helper
 localFallbackFolder: '{forge_data_folder}/improvement-queue'  # SKF's own folder: output_folder resolves differently across co-installed BMad modules
 seenCachePath: '$HOME/.skf/health-check-seen.json'
 seenCacheProbeOrder:
@@ -27,7 +27,6 @@ Reflect on this session since the last health check that ran in it, and capture 
 
 ### Universal Rules:
 - Read the complete step file before taking any action
-- Speak in `{communication_language}`
 
 ### Findings Rule:
 Zero findings is the expected outcome of a good run. Report only a bug, friction or gap you hit in this session since its last health check, each with the step file and section where it happened, and leave out anything you cannot tell apart from your own confusion: a finding you invent can become a real GitHub issue filed against the module. Leave out too any finding an earlier check in this session already showed, queued or filed.
@@ -40,15 +39,21 @@ Zero findings is the expected outcome of a good run. Report only a bug, friction
 
 **Result envelope line.** A workflow may bind `{result_envelope_line}` before it loads this step, in a headless run, to the result envelope line its run printed. When it is bound and not empty, wherever this step stops (the off switch below, the clean-run stop in §2, the stop when no finding survives §3, **\[N]** at the review gate in §4, the closing line of §5a-ii, or the end of §5c) it displays that line verbatim as its very last line, with no code fence and nothing after it. In a standalone headless run, such as `claude -p`, that line is then the final message a pipeline reads.
 
-**Off switch.** Before anything else, read `health_check_repo` in `{project-root}/_bmad/skf/config.yaml` yourself: a workflow binds only its own config keys. When the key is there and empty (`''`, `""`, nothing or only a comment after its colon, or a YAML null such as `~` or `null`), the health check is off: display the two lines below, then, when `{result_envelope_line}` is bound, that line verbatim, as the last line, and STOP: announce nothing and reflect on nothing.
+**Off switch.** Before anything else, resolve `{seenCacheHelper}` from `{seenCacheProbeOrder}`; first existing path wins. Its last entry resolves from the SKF module root (the path convention above), where a plugin install keeps it. With a helper, run once (a workflow binds only its own config keys, so this call reads `health_check_repo` and `health_check_autosubmit` under `[modules.skf]` through SKF's preflight):
 
-"**Health Check: off.** `health_check_repo` is empty in `_bmad/skf/config.yaml`, so nothing was reviewed or sent.
+```
+uv run "{seenCacheHelper}" settings --project-root "{project-root}"
+```
+
+When its `repo_state` is `off` (`health_check_repo` is the empty string), the health check is off: display the two lines below, then, when `{result_envelope_line}` is bound, that line verbatim, as the last line, and STOP: announce nothing and reflect on nothing.
+
+"**Health Check: off.** `health_check_repo` is empty under `[modules.skf]`, so nothing was reviewed or sent.
 
 Workflow complete."
 
-Otherwise `{healthCheckRepo}` is that value, or `armelhbobdad/bmad-module-skill-forge` when the key or the file is absent, until §3's `settings` call checks it.
+Otherwise §3 reads the rest of what it printed. Without a helper, or when the call fails or prints no JSON, `{healthCheckRepo}` is `armelhbobdad/bmad-module-skill-forge` and §3 treats the helper as missing.
 
-**Display in `{communication_language}`:**
+**Display:**
 
 "**Running a quick self-improvement check on this workflow.** If nothing rough came up, I'll close out immediately."
 
@@ -76,15 +81,9 @@ Every finding, whatever its route, gets its fingerprints, its title and its issu
 
 **A defect in this step.** A defect in this file's own instructions, or in the helper or a `gh` command it runs, that bites while this step runs is a finding about the health check itself: its workflow is `health-check` and its step file `shared/health-check.md`. It is never posted (§4). Take at most one per check: name, fingerprint and draft it as below, also when it bites after the review gate, and queue it (§5c) with §4's reason. Display any further one only as a one-line note, `Health check note: {what bit}, in shared/health-check.md "{section heading}".`, and draft nothing for it.
 
-**Resolve the helper.** Resolve `{seenCacheHelper}` from `{seenCacheProbeOrder}`; first existing path wins. Its last entry resolves from the SKF module root (the path convention above), where a plugin install keeps it. Never hash a fingerprint or read or write `{seenCachePath}` by hand: the helper does both. If no candidate exists, give each finding the fingerprint `N/A`, write its draft by hand as **Write the draft** says, and send every finding that §4 does not discard to the local queue (§5c) with the missing-helper reason: there is no fallback.
+**The helper.** `{seenCacheHelper}` is the helper §0 resolved. Never hash a fingerprint or read or write `{seenCachePath}` by hand: the helper does both. If no candidate exists, give each finding the fingerprint `N/A`, write its draft by hand as **Write the draft** says, and send every finding that §4 does not discard to the local queue (§5c) with the missing-helper reason: there is no fallback.
 
-**Read the settings.** With a helper, run once:
-
-```
-uv run {seenCacheHelper} settings --config "{project-root}/_bmad/skf/config.yaml"
-```
-
-It prints `{"repo_state", "repo", "host", "owner_repo", "host_flag", "is_default", "autosubmit"}`. From here on `{healthCheckRepo}` is its `repo`, `{healthCheckHost}` its `host`, `{healthCheckOwnerRepo}` its `owner_repo`, `{healthCheckHostFlag}` its `host_flag` (empty for OWNER/REPO) and `{healthCheckAutosubmit}` its `autosubmit`, which is off without a helper. On `off`, display §0's two off lines, then the bound `{result_envelope_line}`, and STOP, drafting nothing. On `invalid`, `{healthCheckRepo}` is no repository: display "**Health Check:** `health_check_repo` is `{repo}` in `_bmad/skf/config.yaml`, which is not OWNER/REPO or HOST/OWNER/REPO, so no finding will be submitted.", run no `gh` call, and send every finding to the local queue (§5c) with the no-repository reason. A call that fails or prints no JSON leaves the helper missing.
+**Read the settings.** §0's `settings` call printed `{"repo_state", "repo", "host", "owner_repo", "host_flag", "is_default", "autosubmit"}`. From here on `{healthCheckRepo}` is its `repo`, `{healthCheckHost}` its `host`, `{healthCheckOwnerRepo}` its `owner_repo`, `{healthCheckHostFlag}` its `host_flag` (empty for OWNER/REPO) and `{healthCheckAutosubmit}` its `autosubmit`, which is off without a helper. On `invalid`, `{healthCheckRepo}` is no repository: display "**Health Check:** `health_check_repo` is `{repo}` under `[modules.skf]`, which is not OWNER/REPO or HOST/OWNER/REPO, so no finding will be submitted.", run no `gh` call, and send every finding to the local queue (§5c) with the no-repository reason. A §0 call that failed or printed no JSON leaves the helper missing.
 
 **A refused call.** A call the session refuses never ran (a permission prompt answered no, or a headless run with no rule that allows it), so a refused helper call (any `uv run` of `{seenCacheHelper}`) is no missing helper and a refused Write no failed one. After the session refuses a helper call or a Write of this step, make no further helper call, Write or `gh` call in this check, and send every finding not yet submitted to the local queue (§5c) with the refused reason. A refusal before the review gate skips §4 and §5: go straight to §5c. A refused `gh` call is §5a sub-step 2's.
 
@@ -120,7 +119,7 @@ When no finding survives this step, display "**Health Check:** no finding could 
 - **Respect the length budgets.** Finding, Expected, Actual and Impact are one sentence each, Evidence two to five bullets, and the Suggested Fix one to three sentences with one recommendation.
 - **Quote, don't paraphrase.** In Evidence, cite the exact `file:line` and put the quoted text in quotes.
 - **Name nothing of the user's.** The title, every section of the body and a **C** comment describe SKF's instruction, never the user's work: they name no project, library, skill, file or path of the user's and no secret, and Evidence quotes only SKF's own files (its step files, SKILL.md files, shared files and scripts), never the user's project code, the source a skill was built from or a brief's or a skill's content: an issue on the default repository is public.
-- **Write it in English.** The short description, the issue body and a **C** comment are in English whatever `{communication_language}`; the gate and every other display stay in `{communication_language}`, and a title, a draft or a comment is shown exactly as written.
+- **Write it in English.** The short description, the issue body and a **C** comment are in English whatever language the conversation is in (BMAD's `_bmad/custom/rules.toml` can set one); the gate and every other display stay in the conversation's language, and a title, a draft or a comment is shown exactly as written.
 - **Never narrate the session.** The reader wants the defect, not the story. If a sentence starts with "During my run..." or "I was trying to...", delete it.
 
 **Issue body format:** the sections from `## Workflow` to `## Defect Key` are the `body_header` the fingerprint call printed, copied exactly as printed.
@@ -372,7 +371,7 @@ After writing the files, display one block per reason, each listing its own file
 
 {reason} Run a finding's first two commands to submit it as an issue (the first fails, harmlessly, when its label exists), or open one at <https://{healthCheckHost}/{healthCheckOwnerRepo}/issues/new/choose>. Without push access to {healthCheckRepo}, run its third command alone instead: you can neither create a label nor set one, and the dedup Action labels the issue from its title."
 
-`{reason}` is the sentence that says why the findings stayed local: the one its route quotes, or the one named here: "SKF's health-check helper is missing; re-install SKF to submit these." (the missing-helper reason), "SKF's health-check helper could not fingerprint these findings, so they carry the fingerprint N/A; compute it with its fingerprint call before submitting." (the could-not-fingerprint reason), "GitHub CLI is not available." (the gh-unavailable reason), "You declined one of the health check's calls; nothing more was posted." and "A call of the health check was refused in this session; allow its helper, its writes and its gh commands, as health_check_autosubmit's docs say, to submit headless." (the refused reason, interactive and headless), "health_check_repo in _bmad/skf/config.yaml is not a repository; fix it, then submit these." (the no-repository reason), "These drafts may name a folder of yours; check them before submitting." (the unchecked-draft reason), "You declined a gh call; nothing was posted." and "A gh call was refused in this session; allow the health check's gh commands, as health_check_autosubmit's docs say, to submit headless." (the refused-gh reason, interactive and headless), "These match an open issue with the same fingerprint; react or comment there, or file them anyway, after review." (the match reason), "These may match an open issue from the same section; review them before submitting." (the possible-match reason) or "Posting these to GitHub failed." (the failed-submission reason).
+`{reason}` is the sentence that says why the findings stayed local: the one its route quotes, or the one named here: "SKF's health-check helper is missing; re-install SKF to submit these." (the missing-helper reason), "SKF's health-check helper could not fingerprint these findings, so they carry the fingerprint N/A; compute it with its fingerprint call before submitting." (the could-not-fingerprint reason), "GitHub CLI is not available." (the gh-unavailable reason), "You declined one of the health check's calls; nothing more was posted." and "A call of the health check was refused in this session; allow its helper, its writes and its gh commands, as health_check_autosubmit's docs say, to submit headless." (the refused reason, interactive and headless), "health_check_repo under [modules.skf] is not a repository; fix it, then submit these." (the no-repository reason), "These drafts may name a folder of yours; check them before submitting." (the unchecked-draft reason), "You declined a gh call; nothing was posted." and "A gh call was refused in this session; allow the health check's gh commands, as health_check_autosubmit's docs say, to submit headless." (the refused-gh reason, interactive and headless), "These match an open issue with the same fingerprint; react or comment there, or file them anyway, after review." (the match reason), "These may match an open issue from the same section; review them before submitting." (the possible-match reason) or "Posting these to GitHub failed." (the failed-submission reason).
 
 "Workflow complete."
 

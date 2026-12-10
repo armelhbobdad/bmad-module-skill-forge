@@ -3,8 +3,6 @@ nextStepFile: 'coverage-check.md'
 outputFile: '{report_file}'
 ---
 
-<!-- Config: communicate in {communication_language}. Test report prose in {document_output_language}. -->
-
 # Step 2: Detect Mode
 
 ## STEP GOAL:

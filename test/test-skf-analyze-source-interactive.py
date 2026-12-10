@@ -213,7 +213,7 @@ def test_each_brief_gets_its_unit_ref_and_project_path(tmp_path, ref):
     values = {"unit-name": "auth", "the unit's ref, or null": ref, "version, or null": None,
               "source_repo": "https://github.com/acme/mono", "language": "typescript",
               "description": "Auth helpers. Use when signing users in.", "forge_tier": "Forge",
-              "current_date": "2026-10-01", "user_name": "armel", "scope.type": "full-library",
+              "current_date": "2026-10-01", "author_name": "armel", "scope.type": "full-library",
               "scope.include": "packages/auth/**", "scope.exclude": "**/tests/**", "scope.notes": "Auth package."}
     filled = re.sub(r'"\{([^{}"]+)\}"', lambda m: json.dumps(values[m.group(1)]), template)
     context = json.loads(filled)

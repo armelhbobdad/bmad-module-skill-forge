@@ -16,8 +16,6 @@ pairsFile: '{run_dir}/pair-intersect.json'
 composeModeRulesPath: 'references/compose-mode-rules.md'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5: Detect Integrations
 
 ## STEP GOAL:

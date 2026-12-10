@@ -34,8 +34,6 @@ extractPublicApiProbeOrder:
   - '{project-root}/src/shared/scripts/skf-extract-public-api.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1a: Auto-Scope Analysis
 
 ## STEP GOAL:
@@ -126,7 +124,7 @@ On a non-zero exit or an empty top-level `matches[]`, go on to the route silentl
 Read {outputFile} frontmatter to obtain:
 - `project_paths[]`: its one entry, `{project_path}`, the target to analyze
 - `forge_tier`: for brief generation
-- `project_name`, `user_name`, `date`
+- `project_name`, `author_name`, `date`
 - `scope_hint` (the folders or packages to focus on or skip) and `intent_hint` (the goal of the analysis), each possibly empty: §3b, §5 and §6 apply them
 
 Load `references/step-shape-detect.md`: it holds the two judgments §4 makes and the shape ladder.
@@ -348,7 +346,7 @@ The brief writer renders, checks and writes every brief, and applies the version
   "description": "{1-3 sentence description based on shape, language, and manifest name}",
   "forge_tier": "{forge_tier}",
   "created": "{current_date}",
-  "created_by": "{user_name}",
+  "created_by": "{author_name}",
   "scope_type": "{scope_type}",
   "scope_include": ["{include_patterns}"],
   "scope_exclude": ["{exclude_patterns}"],

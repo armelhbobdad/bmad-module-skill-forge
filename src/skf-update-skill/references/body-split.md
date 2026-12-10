@@ -6,8 +6,6 @@ shardBodyProbeOrder:
   - '{project-root}/src/shared/scripts/skf-shard-body.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 5b §7: Split an Oversized Body
 
 verify-publish.md §7 loads this file when skill-check reports `body.max_lines` or `body.max_tokens`, then goes on to its next bullet. Every HALT below runs verify-publish.md's **Halt procedure**, and every warning follows verify-publish.md's **Warnings go to the run log** rule.

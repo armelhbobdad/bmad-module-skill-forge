@@ -5,7 +5,7 @@ lastStep: ''
 lastContinued: ''
 run_dir: ''
 date: ''
-user_name: ''
+author_name: ''
 project_name: ''
 project_paths: []
 forge_tier: ''

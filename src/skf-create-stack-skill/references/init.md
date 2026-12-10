@@ -23,8 +23,6 @@ skillInventoryProbeOrder:
 runFile: '{run_dir}/run.json'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1: Initialize
 
 ## STEP GOAL:
@@ -65,15 +63,13 @@ Display the line it prints, then stop with the halt's exit code (`references/inv
 
 ### 0. Validate Project Config
 
-Load `{project-root}/_bmad/skf/config.yaml`. If the file is missing OR fails YAML parse OR lacks the required top-level keys (`project_name`, `output_folder`, `skills_output_folder`, `forge_data_folder`, `sidecar_path`), HALT with:
+SKILL.md On Activation step 1 read the config through `skf-preflight.py --config-only`. When it bound `{config_halt}`, HALT with:
 
-"**Cannot proceed.** SKF is not initialized for this project (config.yaml missing or malformed).
-
-**Required:** Run `skf init` first.
+"**Cannot proceed.** {its `error`, else: SKF is not set up in this project. Ask the bmad skill to run `bmad setup skf`, then retry.}
 
 **Halting workflow.**"
 
-That is a HALT (exit 2, `halt_reason: "config-missing"`, phase `init:config`), emitted per the halt envelope above with no `skill_name`: `project_name` is unresolved here.
+That is a HALT (exit 2, `halt_reason: "config-missing"`, phase `init:config`), or `halt_reason: "config-legacy"` when `{config_halt}` is `CONFIG_LEGACY` (SKF 12's config is the only one in the project), emitted per the halt envelope above with no `skill_name`: `project_name` is unresolved here. The payload's `reason` is the message's first sentence alone, since preflight's error can name an absolute path.
 
 **Stack name.** Every later envelope and path names the stack, so bind `{stack_name}` now: the `stack_name` input, with `-stack` appended when it does not already end in it (`acme-web` gives `acme-web-stack`), else `{project_name}-stack`. When the input was given, check the bound name with the name rule step 7's pre-commit check applies to the stack's folder. Resolve `{frontmatterValidator}` from `{frontmatterValidatorProbeOrder}`; first existing path wins. If no candidate exists, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:stack-name`, no `skill_name`) with "**Cannot proceed.** `skf-validate-frontmatter.py` is missing, so SKF cannot check `stack_name`. Re-install SKF, then re-run." Otherwise run:
 
@@ -98,7 +94,7 @@ Bind `{write_verdict}` ← `write_check.verdict`, `{write_folder}` ← `write_ch
 - The status is not `ok`, or the output has no `write_check` (an older helper with no `--write-check` reports a new skill as `SKILL_NOT_FOUND`): "SKF could not check who generated it ({the helper's `error`, if any}; re-install SKF if the installed `skf-skill-inventory.py` is out of date). {remedy}"
 - No helper candidate resolved: "SKF cannot check who generated it: `skf-skill-inventory.py` is missing; re-install SKF. {remedy}"
 
-`{remedy}` is "A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{stack_name}` yourself and pass another `stack_name` for this stack. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` in `{project-root}/_bmad/skf/config.yaml` to a folder of its own, move your SKF skills there and re-run `/skf-setup`. A version folder without `metadata.json` may be an interrupted run's: delete it yourself."
+`{remedy}` is "A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{stack_name}` yourself and pass another `stack_name` for this stack. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-setup`. A version folder without `metadata.json` may be an interrupted run's: delete it yourself."
 
 Each refusal is a HARD HALT (exit 5, `halt_reason: "not-skf-output"`, or `halt_reason: "flat-layout"` for the flat-layout refusal, phase `init:ownership`, `path` `{write_folder}`, or `{skill_group}` when no helper candidate resolved): stop here, before any import is counted.
 

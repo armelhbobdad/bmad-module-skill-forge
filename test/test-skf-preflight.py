@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Tests for skf-preflight.py, and for the Ferris activation that runs it.
 
-Ferris (src/skf-forger/SKILL.md) is the script's one caller, so its prose
-contract is checked here too: the call it makes runs as written, it reads
-only fields the script prints and binds each folder from its resolved path,
-its halts name the installer the way the script and skf-setup do, WS reads
-one forge-status.py call, its menu and the lifecycle knowledge fragment show
-the pipeline aliases the parser expands with their arguments, and the
-knowledge fragments count the workflows there are.
+The script reads SKF's config only through BMAD v7's resolver, so each test
+builds a v7 project (`_bmad/config.toml` and a copy of the resolver, from
+test/fixtures/bmad-v7/). Ferris (src/skf-forger/SKILL.md) runs the script,
+so its prose contract is checked here too: the call it makes runs as
+written, it reads only fields the script prints and binds each folder from
+its resolved path, its halts name the `bmad setup skf` remedy the way the
+script and skf-setup do, WS reads one forge-status.py call, its menu and the
+lifecycle knowledge fragment show the pipeline aliases the parser expands
+with their arguments, and the knowledge fragments count the workflows there
+are.
 """
 
 from __future__ import annotations
@@ -21,7 +24,6 @@ import shlex
 import stat
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -34,43 +36,51 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 run_preflight = mod.run_preflight
 
+_v7_spec = importlib.util.spec_from_file_location("v7_project", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+v7 = importlib.util.module_from_spec(_v7_spec)
+_v7_spec.loader.exec_module(v7)
 
-def make_project(tmpdir, config=None, sidecar=True, preferences=None, forge_tier=None):
-    """Create a mock project structure for testing."""
+CORE_KEYS = ("project_name", "output_folder")
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path_factory, monkeypatch):
+    """BMAD's resolver also reads the skill records under HOME, and git reads HOME's config for user.name."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    return home
+
+
+def make_project(tmpdir, config=None, sidecar=True, preferences=None, forge_tier=None, **v7_options):
+    """A v7 project: `config` holds [core] and [modules.skf] keys in one dict (v7.CORE and v7.SKF by default)."""
     import yaml
 
     root = Path(tmpdir)
-    cfg_dir = root / "_bmad" / "skf"
-    cfg_dir.mkdir(parents=True, exist_ok=True)
+    if config is None:
+        core, skf = dict(v7.CORE), dict(v7.SKF)
+    else:
+        core = {key: value for key, value in config.items() if key in CORE_KEYS}
+        skf = {key: value for key, value in config.items() if key not in CORE_KEYS}
+    v7.make_v7_project(root, core=core, skf=skf, **v7_options)
 
     sidecar_dir = root / "_bmad" / "_memory" / "forger-sidecar"
     if sidecar:
         sidecar_dir.mkdir(parents=True, exist_ok=True)
-
-    if config is None:
-        config = {
-            "project_name": "test-project",
-            "output_folder": str(root / "_bmad-output"),
-            "user_name": "TestUser",
-            "communication_language": "English",
-            "document_output_language": "English",
-            "sidecar_path": str(sidecar_dir),
-            "skills_output_folder": str(root / "skills"),
-            "forge_data_folder": str(root / "forge-data"),
-        }
-
-    with open(cfg_dir / "config.yaml", "w", encoding="utf-8") as f:
-        yaml.dump(config, f)
-
     if sidecar and preferences is not None:
         with open(sidecar_dir / "preferences.yaml", "w", encoding="utf-8") as f:
             yaml.dump(preferences, f)
-
     if sidecar and forge_tier is not None:
         with open(sidecar_dir / "forge-tier.yaml", "w", encoding="utf-8") as f:
             yaml.dump(forge_tier, f)
-
     return root
+
+
+def git_user(root, name):
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.name", name], check=True, capture_output=True)
 
 
 class TestPreflightHappyPath:
@@ -84,6 +94,7 @@ class TestPreflightHappyPath:
         )
         result = run_preflight(str(root))
         assert result["status"] == "ok"
+        assert result["warnings"] == []
 
     def test_project_name_resolved(self, tmp_path):
         root = make_project(
@@ -94,14 +105,26 @@ class TestPreflightHappyPath:
         result = run_preflight(str(root))
         assert result["config"]["project_name"] == "test-project"
 
-    def test_user_name_resolved(self, tmp_path):
-        root = make_project(
-            tmp_path,
-            preferences={"passive_context": True},
-            forge_tier={"tier": "Forge+", "tier_detected_at": "2026-04-08"},
-        )
-        result = run_preflight(str(root))
-        assert result["config"]["user_name"] == "TestUser"
+    def test_author_name_comes_from_git(self, tmp_path):
+        root = make_project(tmp_path)
+        git_user(root, "TestUser")
+        assert run_preflight(str(root))["config"]["author_name"] == "TestUser"
+
+    def test_author_name_is_empty_when_git_has_none(self, tmp_path):
+        root = make_project(tmp_path)
+        config = run_preflight(str(root))["config"]
+        assert config["author_name"] == ""
+        for gone in ("user_name", "communication_language", "document_output_language", "config_path"):
+            assert gone not in config, gone
+
+    def test_health_check_and_ides_pass_through(self, tmp_path):
+        root = make_project(tmp_path, config={**v7.CORE, **v7.SKF, "health_check_repo": "",
+                                              "health_check_autosubmit": True, "ides": ["claude-code", "cursor"]})
+        config = run_preflight(str(root))["config"]
+        assert config["health_check_repo"] == ""
+        assert config["health_check_autosubmit"] is True
+        assert config["ides"] == ["claude-code", "cursor"]
+        assert config["snippet_skill_root_override"] == ""
 
     def test_tier_forge_plus(self, tmp_path):
         root = make_project(
@@ -150,67 +173,93 @@ class TestPreflightHappyPath:
 
 
 class TestPreflightMissingConfig:
-    """Suite 2: Missing config."""
+    """Suite 2: SKF not set up: CONFIG_MISSING, or CONFIG_LEGACY when SKF 12's config is the only one."""
 
-    def test_hard_halt_on_missing_config(self, tmp_path):
+    def test_hard_halt_on_an_empty_project(self, tmp_path):
         result = run_preflight(str(tmp_path))
         assert result["status"] == "hard-halt"
-
-    def test_code_config_missing(self, tmp_path):
-        result = run_preflight(str(tmp_path))
         assert result["code"] == "CONFIG_MISSING"
 
-    def test_error_names_the_installer(self, tmp_path):
-        """skf-setup halts on the same missing file and never writes it."""
+    @pytest.mark.parametrize("options", [
+        {"resolver": False},
+        {"config_toml": False},
+        {"skf": None},
+    ], ids=["no-resolver", "no-config-toml", "no-skf-table"])
+    def test_each_missing_piece_is_config_missing(self, tmp_path, options):
+        root = v7.make_v7_project(tmp_path, **options)
+        result = run_preflight(str(root))
+        assert (result["status"], result["code"]) == ("hard-halt", "CONFIG_MISSING")
+
+    def test_a_table_with_only_the_record_defaults_is_not_set_up(self, tmp_path):
+        """The resolver merges an installed record's defaults: without the two setup answers, SKF is not set up."""
+        defaults = {key: v7.SKF[key] for key in ("sidecar_path", "health_check_repo")}
+        root = v7.make_v7_project(tmp_path, skf=defaults)
+        result = run_preflight(str(root))
+        assert result["code"] == "CONFIG_MISSING"
+        assert "only the defaults" in result["error"]
+
+    def test_error_names_the_bmad_remedy(self, tmp_path):
         error = run_preflight(str(tmp_path))["error"]
-        assert "SKF is not installed in this project" in error
-        assert "npx bmad-module-skill-forge install" in error
-        assert "npx bmad-method@6 install" in error
-        # BMAD v7's `npx bmad-method install` cannot install SKF 12.
-        assert "npx bmad-method install" not in error
-        assert "to initialize your forge environment" not in error
+        assert "SKF is not set up in this project" in error
+        assert "bmad setup skf" in error
+        for gone in ("npx bmad-module-skill-forge install", "npx bmad-method@6 install", "config.yaml"):
+            assert gone not in error, gone
 
+    @pytest.mark.parametrize("options", [
+        {"resolver": False, "config_toml": False},
+        {"skf": None},
+    ], ids=["skf-12-only", "v7-without-skf"])
+    def test_an_skf_12_config_alone_is_config_legacy(self, tmp_path, options):
+        root = v7.make_v7_project(tmp_path, legacy=True, **options)
+        result = run_preflight(str(root))
+        assert (result["status"], result["code"]) == ("hard-halt", "CONFIG_LEGACY")
+        assert "bmad setup skf, then bmad migrate skf" in result["error"]
+        assert str(root.resolve() / "_bmad" / "skf" / "config.yaml") in result["error"]
 
-def write_config(root, content):
-    cfg = Path(root) / "_bmad" / "skf" / "config.yaml"
-    cfg.parent.mkdir(parents=True, exist_ok=True)
-    cfg.write_text(content, encoding="utf-8")
-    return cfg
+    def test_the_skf_12_file_is_never_read(self, tmp_path):
+        """Its values (user_name: Dev, skills_output_folder: skills) reach no field."""
+        root = make_project(tmp_path, legacy=True)
+        result = run_preflight(str(root))
+        assert result["status"] == "ok"
+        assert result["config"]["author_name"] == ""
+        assert result["config"]["skills_output_folder"] == "{project-root}/skills"
+
+    def test_skf_12_files_beside_the_new_config_warn(self, tmp_path):
+        root = make_project(tmp_path, legacy=True)
+        [warning] = run_preflight(str(root))["warnings"]
+        assert "SKF 12 files remain in this project" in warning
+        assert "bmad migrate skf" in warning
 
 
 class TestPreflightMalformedConfig:
-    """Suite 2b: a config.yaml that exists but does not load."""
+    """Suite 2b: a config.toml that is there but that BMAD's resolver cannot read."""
 
-    def test_invalid_yaml(self, tmp_path):
-        write_config(tmp_path, "project_name: [\n")
-        result = run_preflight(str(tmp_path))
+    def test_invalid_toml(self, tmp_path):
+        root = make_project(tmp_path, raw_config="[core\nproject_name = 1\n")
+        result = run_preflight(str(root))
         assert result["status"] == "hard-halt"
         assert result["code"] == "CONFIG_MALFORMED"
-        assert "YAML parse error" in result["error"]
+        assert "BMAD's config resolver failed" in result["error"]
         assert "\n" not in result["error"]
 
-    def test_names_no_installer(self, tmp_path):
-        """An update install restores the broken file as it is."""
-        write_config(tmp_path, "project_name: [\n")
-        error = run_preflight(str(tmp_path))["error"]
-        assert "npx bmad-module-skill-forge install" not in error
-        assert "Repair the file" in error
-
-    def test_top_level_list(self, tmp_path):
-        write_config(tmp_path, "- project_name\n")
-        result = run_preflight(str(tmp_path))
-        assert result["code"] == "CONFIG_MALFORMED"
-        assert "Not a YAML mapping" in result["error"]
+    def test_names_no_setup_remedy(self, tmp_path):
+        """Setting SKF up again would not repair the file."""
+        root = make_project(tmp_path, raw_config="[core\n")
+        error = run_preflight(str(root))["error"]
+        assert "bmad setup skf" not in error
+        assert "Repair the BMAD config file it names" in error
 
     def test_folder_in_place_of_the_file(self, tmp_path):
-        (tmp_path / "_bmad" / "skf" / "config.yaml").mkdir(parents=True)
-        result = run_preflight(str(tmp_path))
-        assert result["code"] == "CONFIG_MALFORMED"
-        assert "Cannot read" in result["error"]
+        root = make_project(tmp_path, config_toml=False)
+        (root / "_bmad" / "config.toml").mkdir()
+        assert run_preflight(str(root))["code"] == "CONFIG_MALFORMED"
 
-    def test_empty_file_reads_as_an_empty_mapping(self, tmp_path):
-        write_config(tmp_path, "")
-        assert run_preflight(str(tmp_path))["code"] == "SIDECAR_UNDEFINED"
+    def test_a_resolver_that_crashes(self, tmp_path):
+        root = make_project(tmp_path)
+        (root / "_bmad" / "scripts" / "resolve_config.py").write_text("raise SystemExit('boom')\n", encoding="utf-8")
+        result = run_preflight(str(root))
+        assert result["code"] == "CONFIG_MALFORMED"
+        assert "boom" in result["error"]
 
 
 class TestPreflightMissingSidecar:
@@ -225,6 +274,7 @@ class TestPreflightMissingSidecar:
         root = make_project(tmp_path, sidecar=False)
         result = run_preflight(str(root))
         assert result["code"] == "SIDECAR_MISSING"
+        assert result["config"]["project_name"] == "test-project"
 
 
 class TestPreflightFirstRun:
@@ -284,24 +334,29 @@ class TestPreflightTierOverride:
         assert (derived["tier"], derived["tier_source"], derived["is_first_run"]) == ("Forge", "override", True)
 
 
+SETUP_ANSWERS = {key: v7.SKF[key] for key in ("skills_output_folder", "forge_data_folder")}
+
+
 class TestPreflightLiteralSidecarPath:
     """Suite 6: Literal sidecar_path string."""
 
     def test_hard_halt_on_literal_sidecar_path(self, tmp_path):
-        root = make_project(tmp_path, config={
-            "project_name": "test",
-            "sidecar_path": "{sidecar_path}",
-        })
+        root = make_project(tmp_path, config={"project_name": "test", **SETUP_ANSWERS, "sidecar_path": "{sidecar_path}"})
         result = run_preflight(str(root))
         assert result["status"] == "hard-halt"
 
     def test_code_sidecar_undefined(self, tmp_path):
-        root = make_project(tmp_path, config={
-            "project_name": "test",
-            "sidecar_path": "{sidecar_path}",
-        })
+        root = make_project(tmp_path, config={"project_name": "test", **SETUP_ANSWERS, "sidecar_path": "{sidecar_path}"})
         result = run_preflight(str(root))
         assert result["code"] == "SIDECAR_UNDEFINED"
+        assert "[modules.skf]" in result["error"]
+        assert result["config"]["project_name"] == "test"
+
+    def test_no_sidecar_path_at_all(self, tmp_path):
+        root = make_project(tmp_path, config={"project_name": "test", **SETUP_ANSWERS})
+        result = run_preflight(str(root))
+        assert result["code"] == "SIDECAR_UNDEFINED"
+        assert "sidecar_path is not defined in [modules.skf]" in result["error"]
 
 
 class TestPreflightAllowMissingSidecar:
@@ -326,15 +381,11 @@ class TestPreflightAllowMissingSidecar:
     def test_sidecar_path_resolved(self, tmp_path):
         root = make_project(tmp_path, sidecar=False)
         result = run_preflight(str(root), allow_missing_sidecar=True)
-        expected = root / "_bmad" / "_memory" / "forger-sidecar"
+        expected = root.resolve() / "_bmad" / "_memory" / "forger-sidecar"
         assert result["config"]["sidecar_path_resolved"] == str(expected)
 
     def test_relative_sidecar_path_resolves_from_the_project_root(self, tmp_path):
-        """The standalone installer writes sidecar_path as a relative path."""
-        root = make_project(tmp_path, sidecar=False, config={
-            "user_name": "TestUser",
-            "sidecar_path": "_bmad/_memory/forger-sidecar",
-        })
+        root = make_project(tmp_path, sidecar=False, config={**SETUP_ANSWERS, "sidecar_path": "_bmad/_memory/forger-sidecar"})
         result = run_preflight(str(root), allow_missing_sidecar=True)
         expected = root.resolve() / "_bmad" / "_memory" / "forger-sidecar"
         assert result["config"]["sidecar_path_resolved"] == str(expected)
@@ -351,10 +402,7 @@ class TestPreflightAllowMissingSidecar:
         assert result["derived"]["headless_mode"] is True
 
     def test_undefined_sidecar_path_still_halts(self, tmp_path):
-        root = make_project(tmp_path, config={
-            "project_name": "test",
-            "sidecar_path": "{sidecar_path}",
-        })
+        root = make_project(tmp_path, config={"project_name": "test", **SETUP_ANSWERS, "sidecar_path": "{sidecar_path}"})
         result = run_preflight(str(root), allow_missing_sidecar=True)
         assert result["code"] == "SIDECAR_UNDEFINED"
 
@@ -363,15 +411,6 @@ class TestPreflightAllowMissingSidecar:
         assert result["code"] == "CONFIG_MISSING"
 
 
-# The folder values the BMAD Method installer writes (module.yaml's
-# `result: "{project-root}/{value}"`), as BMAD 6.10.0 does.
-BMAD_METHOD_CONFIG = {
-    "user_name": "TestUser",
-    "output_folder": "{project-root}/_bmad-output",
-    "skills_output_folder": "{project-root}/skills",
-    "forge_data_folder": "{project-root}/forge-data",
-    "sidecar_path": "{project-root}/_bmad/_memory/forger-sidecar",
-}
 RETURNING_USER = {
     "preferences": {"passive_context": False, "headless_mode": True},
     "forge_tier": {"tier": "Forge"},
@@ -379,13 +418,11 @@ RETURNING_USER = {
 
 
 class TestPreflightProjectRootPlaceholder:
-    """Suite 7b: folder values that start with {project-root} (#608)."""
+    """Suite 7b: folder values that start with {project-root} (#608), as `bmad setup skf` writes them."""
 
     @pytest.mark.parametrize("allow", [False, True])
     def test_sidecar_is_found_and_read(self, tmp_path, allow):
-        """Joined as a literal, the path pointed nowhere, and the flag read
-        a returning user as a first run with no preferences."""
-        root = make_project(tmp_path, config=BMAD_METHOD_CONFIG, **RETURNING_USER)
+        root = make_project(tmp_path, **RETURNING_USER)
         result = run_preflight(str(root), allow_missing_sidecar=allow)
         assert result["status"] == "ok"
         assert result["sidecar"]["missing"] is False
@@ -399,19 +436,17 @@ class TestPreflightProjectRootPlaceholder:
         }
 
     def test_folders_resolve_to_absolute_paths(self, tmp_path):
-        root = make_project(tmp_path, config=BMAD_METHOD_CONFIG, **RETURNING_USER)
+        root = make_project(tmp_path, **RETURNING_USER)
         config = run_preflight(str(root))["config"]
         base = root.resolve()
         assert config["output_folder_resolved"] == str(base / "_bmad-output")
         assert config["skills_output_folder_resolved"] == str(base / "skills")
         assert config["forge_data_folder_resolved"] == str(base / "forge-data")
-        # The raw values stay as config.yaml holds them.
+        # The raw values stay as [modules.skf] holds them.
         assert config["skills_output_folder"] == "{project-root}/skills"
 
-    def test_standalone_install_resolves_the_same_way(self, tmp_path):
-        """The standalone installer writes the folders relative to the project root."""
+    def test_relative_values_resolve_the_same_way(self, tmp_path):
         root = make_project(tmp_path, config={
-            "user_name": "TestUser",
             "skills_output_folder": "skills",
             "forge_data_folder": "forge-data",
             "sidecar_path": "_bmad/_memory/forger-sidecar",
@@ -420,6 +455,16 @@ class TestPreflightProjectRootPlaceholder:
         assert config["skills_output_folder_resolved"] == str(root.resolve() / "skills")
         assert config["forge_data_folder_resolved"] == str(root.resolve() / "forge-data")
         assert config["output_folder_resolved"] == ""
+
+    def test_a_custom_override_wins(self, tmp_path):
+        """`_bmad/custom/config.toml` is where a user sets a value by hand: the resolver merges it over setup's."""
+        root = make_project(tmp_path)
+        custom = root / "_bmad" / "custom"
+        custom.mkdir(parents=True)
+        (custom / "config.toml").write_text('[modules.skf]\nskills_output_folder = "{project-root}/my-skills"\n',
+                                            encoding="utf-8")
+        config = run_preflight(str(root))["config"]
+        assert config["skills_output_folder_resolved"] == str(root.resolve() / "my-skills")
 
     @pytest.mark.parametrize(("value", "expected"), [
         ("{project-root}/skills", "skills"),
@@ -448,18 +493,20 @@ class TestPreflightProjectRootPlaceholder:
     ])
     def test_unfilled_placeholder_halts_even_with_the_flag(self, tmp_path, value, placeholder):
         """Checked before the folder test, so the flag cannot turn it into a first run."""
-        root = make_project(tmp_path, config={"user_name": "TestUser", "sidecar_path": value}, **RETURNING_USER)
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": value}, **RETURNING_USER)
         result = run_preflight(str(root), allow_missing_sidecar=True)
         assert result["status"] == "hard-halt"
         assert result["code"] == "SIDECAR_UNDEFINED"
-        assert f"sidecar_path holds the placeholder {placeholder} in " in result["error"]
+        assert f"sidecar_path holds the placeholder {placeholder} in [modules.skf]" in result["error"]
 
     def test_following_the_undefined_advice_reads_the_sidecar(self, tmp_path):
-        root = make_project(tmp_path, config={"user_name": "TestUser", "sidecar_path": "{project-root}/{value}"},
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": "{project-root}/{value}"},
                             **RETURNING_USER)
         error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
-        suggested = re.search(r"Set sidecar_path to (\S+?),", error).group(1)
-        write_config(root, f"user_name: TestUser\nsidecar_path: {suggested}\n")
+        suggested = re.search(r"in _bmad/custom/config\.toml to (\S+?),", error).group(1)
+        custom = root / "_bmad" / "custom"
+        custom.mkdir(parents=True)
+        (custom / "config.toml").write_text(f'[modules.skf]\nsidecar_path = "{suggested}"\n', encoding="utf-8")
         result = run_preflight(str(root), allow_missing_sidecar=True)
         assert result["status"] == "ok"
         assert result["sidecar"]["missing"] is False
@@ -543,13 +590,13 @@ class TestPreflightFolderThatCannotBeSearched:
     return False on 3.14."""
 
     def test_config_folder_is_malformed_not_missing(self, tmp_path):
-        """The file is there, so the installer is the wrong remedy."""
+        """The files are there, so setting SKF up again is the wrong remedy."""
         root = make_project(tmp_path)
-        with cannot_search(root / "_bmad" / "skf"):
+        with cannot_search(root / "_bmad" / "scripts"):
             result = run_preflight(str(root))
         assert result["code"] == "CONFIG_MALFORMED"
         assert "Permission denied" in result["error"]
-        assert "npx bmad-module-skill-forge install" not in result["error"]
+        assert "bmad setup skf" not in result["error"]
 
     @pytest.mark.parametrize("allow", [False, True])
     def test_sidecar_parent_reports_both_files(self, tmp_path, allow):
@@ -586,7 +633,7 @@ class TestPreflightCli:
             "ccc_index:\n  last_indexed: 2026-04-10\n  status: created\n",
             encoding="utf-8",
         )
-        done = run_cli(str(root))
+        done = run_cli("--project-root", str(root))
         assert done.returncode == 0, done.stdout + done.stderr
         forge_tier = json.loads(done.stdout)["sidecar"]["forge_tier"]
         assert forge_tier["tier_detected_at"] == "2026-04-10T15:12:15+00:00"
@@ -598,21 +645,77 @@ class TestPreflightCli:
 
     def test_allow_missing_sidecar_flag(self, tmp_path):
         root = make_project(tmp_path, sidecar=False)
-        done = run_cli(str(root), "--allow-missing-sidecar")
+        done = run_cli("--project-root", str(root), "--allow-missing-sidecar")
         assert done.returncode == 0, done.stdout + done.stderr
         assert json.loads(done.stdout)["sidecar"]["missing"] is True
 
     def test_missing_sidecar_halts_without_the_flag(self, tmp_path):
         root = make_project(tmp_path, sidecar=False)
-        done = run_cli(str(root))
+        done = run_cli("--project-root", str(root))
         assert done.returncode == 1
         assert json.loads(done.stdout)["code"] == "SIDECAR_MISSING"
 
-    def test_flag_in_place_of_the_project_root(self, tmp_path):
-        done = run_cli("--allow-missing-sidecar", str(tmp_path))
+    def test_the_root_may_come_positionally_after_a_flag(self, tmp_path):
+        root = make_project(tmp_path, sidecar=False)
+        done = run_cli("--allow-missing-sidecar", str(root))
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert json.loads(done.stdout)["status"] == "ok"
+
+    @pytest.mark.parametrize("args", [
+        [],
+        ["--project-root", "a", "b"],
+        ["--config-only", "--allow-missing-sidecar", "--project-root", "."],
+        ["--config-only", "--helpers", ".", "--project-root", "."],
+    ], ids=["no-root", "two-roots", "config-only-with-sidecar-flag", "config-only-with-helpers"])
+    def test_usage_errors_exit_1_with_no_json(self, args):
+        """A usage error keeps the script's documented exit code, 1, with the usage on stderr."""
+        done = run_cli(*args)
         assert done.returncode == 1
         assert done.stdout == ""
-        assert "[--allow-missing-sidecar]" in done.stderr
+        assert "usage:" in done.stderr
+
+    @pytest.mark.parametrize(("legacy", "code"), [(False, "CONFIG_MISSING"), (True, "CONFIG_LEGACY")])
+    def test_both_halts_exit_1_with_their_json(self, tmp_path, legacy, code):
+        root = v7.make_v7_project(tmp_path, resolver=False, config_toml=False, legacy=legacy)
+        for extra in ([], ["--config-only"]):
+            done = run_cli("--project-root", str(root), *extra)
+            assert done.returncode == 1, extra
+            result = json.loads(done.stdout)
+            assert (result["status"], result["code"]) == ("hard-halt", code), extra
+
+
+class TestPreflightConfigOnly:
+    """Suite 11: --config-only, the call the workflows that read only the config make."""
+
+    def test_prints_the_config_and_its_warnings_alone(self, tmp_path):
+        root = make_project(tmp_path, sidecar=False, legacy=True)
+        done = run_cli("--project-root", str(root), "--config-only")
+        assert done.returncode == 0, done.stdout + done.stderr
+        result = json.loads(done.stdout)
+        assert set(result) == {"status", "config", "warnings"}
+        assert result["status"] == "ok"
+        assert result["config"]["forge_data_folder_resolved"] == str(root.resolve() / "forge-data")
+        assert len(result["warnings"]) == 1
+
+    def test_reads_no_sidecar(self, tmp_path):
+        """A sidecar folder that is not there is no halt: the workflow reads its preferences itself, if at all."""
+        root = make_project(tmp_path, sidecar=False)
+        assert mod.load_config(str(root))["status"] == "ok"
+
+    def test_still_checks_sidecar_path(self, tmp_path):
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": "{sidecar_path}"})
+        done = run_cli("--project-root", str(root), "--config-only")
+        assert done.returncode == 1
+        assert json.loads(done.stdout)["code"] == "SIDECAR_UNDEFINED"
+
+    def test_needs_no_pyyaml(self, tmp_path):
+        """The resolver and the TOML it reads need only the standard library, so the config-only call runs on a
+        bare interpreter (`-I -S`), where the full run reports the missing dependency instead of crashing."""
+        root = make_project(tmp_path)
+        bare = subprocess.run([sys.executable, "-I", "-S", str(SCRIPT), "--project-root", str(root), "--config-only"],
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+        assert bare.returncode == 0, bare.stdout + bare.stderr
+        assert json.loads(bare.stdout)["status"] == "ok"
 
 
 # ---------------------------------------------------------------- --helpers (#1117)
@@ -766,13 +869,13 @@ class TestPreflightHelpers:
         assert out["config"]["project_name"] == "test-project"
 
     def test_the_config_halts_first_and_keeps_its_code(self, tmp_path):
-        """No config.yaml and a missing helper: the installer is the remedy, with the map attached."""
+        """SKF not set up and a missing helper: `bmad setup skf` is the remedy, with the map attached."""
         skill = make_skill(tmp_path, {"a.md": DETECT})
         done = run_cli(str(tmp_path), "--allow-missing-sidecar", "--helpers", str(skill))
         assert done.returncode == 1
         out = json.loads(done.stdout)
         assert out["code"] == "CONFIG_MISSING"
-        assert "npx bmad-module-skill-forge install" in out["error"]
+        assert "bmad setup skf" in out["error"]
         assert out["helpers"] == {"detectTools": None, "resolveCustomization": None}
         assert out["helpers_missing"] == ["skf-detect-tools.py", RESOLVER]
 
@@ -844,7 +947,7 @@ class TestPreflightHelpers:
         assert done.returncode == 0
         out = json.loads(done.stdout)
         assert "helpers" not in out and "helpers_missing" not in out
-        assert list(out) == ["status", "config", "sidecar", "derived"]
+        assert list(out) == ["status", "config", "sidecar", "derived", "warnings"]
         assert done.stdout == json.dumps(mod.load_config_and_sidecar(str(root)), indent=2) + "\n"
         assert run_preflight(str(root)) == mod.load_config_and_sidecar(str(root))
 
@@ -855,11 +958,10 @@ SETUP_HELPERS = ["detectTools", "emitEnvelope", "forgeTierRw", "mergeCccExclusio
 
 
 def _real_helpers(tmp_path, skill):
-    config = tmp_path / "config.yaml"
-    config.write_text(f"project_name: repo\nsidecar_path: {tmp_path.as_posix()}/sidecar\n", encoding="utf-8")
-    done = run_cli(str(REPO), "--config-path", str(config), "--allow-missing-sidecar", "--helpers", str(skill))
-    assert done.returncode == 0, done.stdout + done.stderr
-    return json.loads(done.stdout)["helpers"]
+    """The helpers map for `skill` with this checkout as the project root, so the dev paths resolve."""
+    helpers, missing, err = mod.resolve_helpers(REPO, skill)
+    assert (missing, err) == ([], None), (missing, err)
+    return helpers
 
 
 @pytest.mark.parametrize("skill", SKILL_ROOTS, ids=lambda p: p.name)
@@ -894,7 +996,8 @@ FORGER_MANIFEST = REPO / "src" / "skf-forger" / "bmad-skill-manifest.yaml"
 # Setup Forge lists each On Activation halt's path and reason in its halt contract (#1184).
 SETUP_HALTS = REPO / "src" / "skf-setup" / "references" / "halt-contract.md"
 LIFECYCLE = REPO / "src" / "knowledge" / "skill-lifecycle.md"
-INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
+INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install", "npx bmad-method install")
+SETUP_REMEDY = "bmad setup skf"
 
 pp_spec = importlib.util.spec_from_file_location(
     "parse_pipeline", REPO / "src" / "skf-forger" / "scripts" / "parse-pipeline.py",
@@ -967,32 +1070,29 @@ class TestForgerActivation:
         the customization resolver run in one message, and the resume offer
         is read before the greeting that carries it."""
         steps = _steps()
-        expected = ["Config guard.", "Preflight.", "Resolve agent customization.", "Resolve `{headless_mode}`",
+        expected = ["Helper check.", "Preflight.", "Resolve agent customization.", "Resolve `{headless_mode}`",
                     "Read the pipeline journal", "Greet, then dispatch or wait."]
         assert [t for _, t, _ in steps if t in expected] == expected
         assert [int(n) for n, _, _ in steps] == list(range(1, len(steps) + 1))
 
-    def test_config_guard_runs_no_script(self):
-        """A project with no config.yaml usually has no SKF scripts either."""
-        guard = _step("Config guard.")
-        assert "If `{project-root}/_bmad/skf/config.yaml` does not exist, HARD HALT" in guard
+    def test_helper_check_runs_no_script_and_reads_no_config(self):
+        """A project where SKF is not set up has no SKF scripts either, and only the preflight reads the config."""
+        guard = _step("Helper check.")
+        assert "config.yaml" not in guard and "HARD HALT" not in guard
         assert "uv run" not in guard
         assert "<preflight>" not in guard
 
     def test_one_probe_then_the_preflight_and_the_resolver_in_one_message(self):
-        """#1171 architecture-4: step 1 checks the config and both helpers in
-        one call, its config halt winning whatever the helpers, then steps 2
-        and 3 send their calls together, a preflight halt winning over the
-        resolver's output and step 3's rules waiting for both."""
-        intro = _activation().split("1. **Config guard.**", 1)[0]
+        """#1171 architecture-4: step 1 checks both helpers in one call, then
+        steps 2 and 3 send their calls together, a preflight halt winning over
+        the resolver's output and step 3's rules waiting for both."""
+        intro = _activation().split("1. **Helper check.**", 1)[0]
         assert ("Steps 2 and 3 send their calls together, in one message; each other step waits for what an "
                 "earlier one binds.") in intro
-        guard = _step("Config guard.")
+        guard = _step("Helper check.")
         assert "In one call that runs no script" in guard
-        assert ("check which of these paths exist: `{project-root}/_bmad/skf/config.yaml`, the two "
-                "`skf-preflight.py` paths step 2 names and the two `skf-resolve-customization.py` paths step 3 "
-                "names") in guard
-        assert "HARD HALT, whatever that check found for the helpers" in guard
+        assert ("check which of these paths exist: the two `skf-preflight.py` paths step 2 names and the two "
+                "`skf-resolve-customization.py` paths step 3 names") in guard
         preflight = _step("Preflight.")
         assert preflight.lstrip().startswith("From step 1's check, resolve `<preflight>`")
         assert ("Otherwise run it once, in the same message as step 3's resolver call; a halt this call returns "
@@ -1019,11 +1119,11 @@ class TestForgerActivation:
         assert result["sidecar"]["missing"] is True
         assert result["derived"]["is_first_run"] is True
 
-    def test_call_reads_a_bmad_method_install(self, tmp_path):
-        """With the {project-root} values the BMAD Method installer writes, the
-        folder Ferris binds to {sidecar_path} holds the pipeline result step 4
-        reads, and the returning user's preferences apply."""
-        root = make_project(tmp_path, config=BMAD_METHOD_CONFIG, **RETURNING_USER)
+    def test_call_reads_a_bmad_v7_setup(self, tmp_path):
+        """With the {project-root} values `bmad setup skf` writes, the folder
+        Ferris binds to {sidecar_path} holds the pipeline result step 4 reads,
+        and the returning user's preferences apply."""
+        root = make_project(tmp_path, **RETURNING_USER)
         latest = root / "_bmad" / "_memory" / "forger-sidecar" / "pipeline-result-latest.json"
         latest.write_text(json.dumps({"summary": {"status": "failed"}}), encoding="utf-8")
         done = _run_preflight_call(root)
@@ -1058,7 +1158,8 @@ class TestForgerActivation:
         assert sorted(f"{part}.{key}" for part, key in read if key not in printed[part]) == []
 
     def test_names_every_halt_its_call_can_return(self):
-        codes = set(re.findall(r'"code": "([A-Z_]+)"', _read(SCRIPT)))
+        codes = set(re.findall(r'(?:"code": |_halt\(\s*)"([A-Z_]+)"', _read(SCRIPT)))
+        assert {"CONFIG_MISSING", "CONFIG_LEGACY", "CONFIG_MALFORMED", "SIDECAR_UNDEFINED"} <= codes
         # MISSING_DEPENDENCY carries no status (the no-JSON branch covers it),
         # --allow-missing-sidecar turns SIDECAR_MISSING into defaults, and
         # Ferris passes no --helpers, the only source of the HELPERS_ codes.
@@ -1074,15 +1175,16 @@ class TestForgerActivation:
 
     def test_resume_offer_is_read_before_the_greeting(self):
         step = _step("Read the pipeline journal")
-        assert "uv run scripts/pipeline-journal.py resume" in step
+        assert 'uv run "{skill-root}/scripts/pipeline-journal.py" resume' in step
         assert '--result-dir "{sidecar_path}"' in step
         greeting = _step("Greet, then dispatch or wait.")
         assert "resume offer" in greeting
         assert "End the greeting at the menu" in greeting
 
-    def test_installer_remedy_is_the_same_everywhere(self, tmp_path):
-        """skf-setup never writes config.yaml, only the installer does, so the
-        three surfaces that meet a missing install all name it."""
+    def test_setup_remedy_is_the_same_everywhere(self, tmp_path):
+        """skf-setup cannot set SKF up, only `bmad setup skf` does, so every
+        surface that meets a project where SKF is not set up names it, and
+        none names an installer."""
         setup_reason = re.search(
             r"`on-activation:config-missing`[^\n]*?reason `([^`]+)`", _read(SETUP_HALTS),
         )
@@ -1090,15 +1192,13 @@ class TestForgerActivation:
         preflight = _step("Preflight.")
         surfaces = {
             "skf-preflight.py CONFIG_MISSING": run_preflight(str(tmp_path))["error"],
-            "Ferris config guard": _step("Config guard."),
             "Ferris missing-script halt": preflight.split("If neither exists", 1)[1].split("Otherwise", 1)[0],
             "Ferris KI": _inline("KI"),
             "skf-setup config-missing reason": setup_reason.group(1),
         }
-        missing = [(name, command) for name, text in surfaces.items()
-                   for command in INSTALLERS if command not in text]
-        assert missing == []
-        assert [name for name, text in surfaces.items() if "npx bmad-method install" in text] == []
+        assert [name for name, text in surfaces.items() if SETUP_REMEDY not in text] == []
+        assert [(name, command) for name, text in surfaces.items() for command in INSTALLERS if command in text] == []
+        assert [command for command in INSTALLERS if command in _read(FORGER_SKILL)] == []
         assert "to initialize your forge environment" not in _read(FORGER_SKILL)
         assert "suggest running SF" not in _read(FORGER_SKILL)
 
@@ -1266,7 +1366,7 @@ class TestForgerMenu:
         reads none of them itself."""
         ws = _inline("WS")
         [call] = re.findall(r"`(uv run [^`]+)`", ws)
-        assert call.startswith("uv run scripts/forge-status.py ")
+        assert call.startswith('uv run "{skill-root}/scripts/forge-status.py" ')
         # The script finds the inventory under the project root: WS resolves no path itself.
         assert '--project-root "{project-root}"' in call
         assert "<inventory>" not in ws and "skf-skill-inventory.py" not in ws

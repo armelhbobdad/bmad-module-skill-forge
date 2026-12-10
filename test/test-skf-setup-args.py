@@ -18,7 +18,6 @@ import json
 import os
 import pathlib
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -31,7 +30,6 @@ PARSER = SRC / "shared" / "scripts" / "skf-setup-args.py"
 EMIT_HELPER = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
 SKILL_MD = SRC / "skf-setup" / "SKILL.md"
 HALT_CONTRACT = SRC / "skf-setup" / "references" / "halt-contract.md"
-QUIET_OUTPUT_TEST = REPO_ROOT / "test" / "test-skf-setup-quiet-output.py"
 DETECT_HELPER = SRC / "shared" / "scripts" / "skf-detect-tools.py"
 ENVELOPE_PREFIX = "SKF_SETUP_RESULT_JSON: "
 ORPHAN_PHASE = "on-activation:orphan-action-invalid"
@@ -135,27 +133,19 @@ def test_the_reason_reaches_the_blocked_envelope_unchanged(tmp_path, value):
     assert list(tmp_path.iterdir()) == []
 
 
-def _py39_stdlib() -> frozenset:
-    """The quiet-output test's PY39_STDLIB_IMPORTS: the modules a helper a bare python3 runs may import."""
-    tree = ast.parse(QUIET_OUTPUT_TEST.read_text(encoding="utf-8"))
-    [node] = [n for n in tree.body if isinstance(n, ast.Assign)
-              and any(isinstance(t, ast.Name) and t.id == "PY39_STDLIB_IMPORTS" for t in n.targets)]
-    return frozenset(ast.literal_eval(node.value.args[0]))
-
-
-def test_the_parser_runs_under_any_runner_of_the_halt_contract():
-    """Item 1 runs before uv is proven present, so a bare python3 as old as 3.9 may run it."""
+def test_the_parser_runs_under_uv_with_no_dependency():
+    """Item 1 runs before uv is proven present, through `uv run` alone: the parser declares no dependency,
+    so uv builds no environment to download, and imports only the standard library."""
     src = PARSER.read_text(encoding="utf-8")
     header = re.search(r"^# /// script$(.*?)^# ///$", src, re.M | re.S)
     assert header, "no PEP 723 header"
     assert re.search(r'^# requires-python = ">=3\.11"$', header.group(1), re.M)
     assert re.search(r"^# dependencies = \[\]$", header.group(1), re.M)
-    tree = ast.parse(src, feature_version=(3, 9))
+    tree = ast.parse(src)
     roots = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     roots |= {n.module.split(".")[0] for n in ast.walk(tree)
               if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module}
-    allowed = _py39_stdlib()
-    assert "argparse" in allowed and roots <= allowed, roots - allowed
+    assert "argparse" in roots and roots <= set(sys.stdlib_module_names) | {"__future__"}, roots
     # No uv, no environment variables, no site-packages.
     bare = subprocess.run([sys.executable, "-I", "-S", str(PARSER)], input=b"-H", capture_output=True, timeout=10)
     assert bare.returncode == 0, bare.stderr.decode("utf-8", "replace")
@@ -165,49 +155,52 @@ def test_the_parser_runs_under_any_runner_of_the_halt_contract():
 def _item_1() -> str:
     text = SKILL_MD.read_text(encoding="utf-8")
     start = text.index("1. **Parse invocation flags first**")
-    return text[start:text.index("\n2. **Check for the config.**", start)]
+    return text[start:text.index("\n2. **Probe `uv` runtime.**", start)]
 
 
-def _item_1_loop() -> str:
-    """Item 1's fenced runner loop, without the list item's indent."""
+def _item_1_command() -> str:
+    """Item 1's fenced command, without the list item's indent."""
     [block] = re.findall(r"^   ```bash\n(.*?)^   ```$", _item_1(), re.M | re.S)
     lines = block.splitlines()
     assert all(line.startswith("   ") for line in lines), lines
     return "\n".join(line[3:] for line in lines) + "\n"
 
 
-def test_item_1_runs_the_parser_through_the_runner_chain():
+def test_item_1_runs_the_parser_once_through_uv():
+    """SKF 13 runs every script through `uv run`: no chain of bare interpreters."""
     item = _item_1()
     assert "`<parser>` is `skf-setup-args.py` at its installed path, else its dev path (Conventions)" in item
-    loop = _item_1_loop()
-    chain = re.search(r"^for r in (.+); do$", loop, re.M)
-    assert chain and shlex.split(chain.group(1)) == ["uv run", "python3", "python", "py -3"]
-    assert "<<'SKF_ARGS'\n<the arguments>\nSKF_ARGS\n) && " in loop
+    command = _item_1_command()
+    assert command.startswith("out=$(uv run \"<parser>\" <<'SKF_ARGS'\n")
+    for gone in ("for r in", "python3", "python ", "py -3", "done\n"):
+        assert gone not in command, gone
+    assert "<<'SKF_ARGS'\n<the arguments>\nSKF_ARGS\n) && " in command
     # The parser reads stdin to its end, so a run with no arguments keeps the heredoc rather than
     # leave the parser on a stdin the host may hold open.
     assert "exactly as given (keep the heredoc, empty, when there are none):" in item
-    assert 'case "$out" in "{"*) printf \'%s\\n\' "$out"; break ;; esac' in loop
-    assert loop.endswith("done\n")
+    assert command.endswith('case "$out" in "{"*) printf \'%s\\n\' "$out" ;; esac\n')
     for key in DEFAULTS:
         assert f"`{key}`" in item, key
     assert "set both modes true when `{pipeline_mode}` is true" in item
     assert ("When the object has a `phase`, halt with phase `on-activation:orphan-action-invalid`, no `path`, and "
             "reason `<message>`, its `reason` passed as the halt contract says.") in item
-    assert ("When no runner prints an object, `{quiet_mode}` is true when the arguments hold `--headless`, `-H` or "
-            "`--quiet`, or `{pipeline_mode}` is true.") in item
+    assert ("When it prints no object (as when `uv` is missing), `{quiet_mode}` is true when the arguments hold "
+            "`--headless`, `-H` or `--quiet`, or `{pipeline_mode}` is true.") in item
 
 
 def _filled(arguments: str) -> str:
-    return _item_1_loop().replace("<parser>", PARSER.as_posix()).replace("<the arguments>", arguments)
+    return _item_1_command().replace("<parser>", PARSER.as_posix()).replace("<the arguments>", arguments)
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
-def test_the_item_1_loop_prints_the_object_with_only_python3_on_path(tmp_path):
-    """Before uv is proven, the first runner that works prints the object; the quoted heredoc keeps the
-    arguments literal, so nothing in them runs."""
+def test_the_item_1_command_prints_the_object_through_uv(tmp_path):
+    """`uv run` (a stub that runs this interpreter) prints the object; the quoted heredoc keeps the arguments
+    literal, so nothing in them runs. No python3 is on PATH."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    (bindir / "python3").symlink_to(sys.executable)
+    uv = bindir / "uv"
+    uv.write_text(f'#!/bin/sh\n[ "$1" = run ] && shift\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    uv.chmod(0o755)
     env = {"PATH": str(bindir), "HOME": str(tmp_path)}
     bash = shutil.which("bash")
     arguments = "--require-tier --headless --orphan-action=$(touch${IFS}pwned)`touch${IFS}pwned2`"
@@ -229,33 +222,33 @@ def test_the_item_1_loop_prints_the_object_with_only_python3_on_path(tmp_path):
         os.close(held_open)
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
     assert json.loads(done.stdout) == DEFAULTS
-    # A `uv` that exits 0 but prints no object is skipped, and python3 still prints it.
-    uv = bindir / "uv"
-    uv.write_text("#!/bin/sh\n: > \"$HOME/uv-ran\"\nprintf '%s\\n' 'uv: no object'\nexit 0\n", encoding="utf-8")
-    uv.chmod(0o755)
-    done = subprocess.run([bash, "-c", _filled("--quiet")], capture_output=True, timeout=30, cwd=tmp_path, env=env)
-    assert (tmp_path / "uv-ran").exists(), "the uv stub never ran, so the guard was not exercised"
-    assert json.loads(done.stdout) == {**DEFAULTS, "quiet": True}
-    # No runner prints an object: nothing is printed, and item 1 falls back to its one prose rule.
-    (bindir / "python3").unlink()
+    # A `uv` that exits 0 but prints no object: nothing is printed, and item 1 falls back to its prose rule.
+    uv.write_text("#!/bin/sh\nprintf '%s\\n' 'uv: no object'\nexit 0\n", encoding="utf-8")
+    silent = subprocess.run([bash, "-c", _filled("--quiet")], capture_output=True, timeout=30, cwd=tmp_path, env=env)
+    assert silent.stdout == b""
+    # No uv at all: nothing is printed either.
+    uv.unlink()
     nothing = subprocess.run([bash, "-c", _filled("--quiet")], capture_output=True, timeout=30, cwd=tmp_path,
                              env=env)
     assert nothing.stdout == b""
 
 
 def test_a_parser_that_printed_nothing_halts_once_uv_is_found():
-    """Items 2 and 3 keep their halts for a folder without SKF or a machine without uv; after them, a run
-    that could not read its flags halts rather than drop --require-tier and --orphan-action."""
+    """Item 2 keeps its halt for a machine without uv; after it, a run that could not read its flags halts
+    rather than drop --require-tier and --orphan-action."""
     text = SKILL_MD.read_text(encoding="utf-8")
-    item_3 = text[text.index("3. **Probe `uv` runtime.**"):text.index("4. **Load config and preferences.**")]
+    item_2 = text[text.index("2. **Probe `uv` runtime.**"):text.index("3. **Check the flags were read.**")]
+    item_3 = text[text.index("3. **Check the flags were read.**"):text.index("4. **Load config and preferences.**")]
+    assert "`on-activation:uv-missing`" in item_2
     assert ("Once `uv` is present, if item 1's parser printed no object, halt with phase "
             "`on-activation:helper-missing` for the parser.") in item_3
-    assert item_3.index("`on-activation:uv-missing`") < item_3.index("`on-activation:helper-missing`")
+    assert "Check for the config" not in text
     # The halt contract, loaded on the halt, holds its path and reason (#1184).
     halts = HALT_CONTRACT.read_text(encoding="utf-8")
     assert ("- `on-activation:helper-missing` for the parser (item 3): `path` "
             "`{project-root}/_bmad/skf/shared/scripts/skf-setup-args.py`, reason `Setup cannot proceed: "
-            "skf-setup-args.py could not read the flags. Reinstall SKF, then re-run /skf-setup.`") in halts
+            "skf-setup-args.py could not read the flags. Ask the bmad skill to run bmad setup skf from the project "
+            "root, then re-run /skf-setup.`") in halts
 
 
 @pytest.mark.parametrize("arguments,value", [("--require-tier --headless", ""), ("--quiet --require-tier=-x", "-x")],

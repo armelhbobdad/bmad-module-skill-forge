@@ -15,8 +15,6 @@ emitEnvelopeProbeOrder:
 skillSummariesFile: '{run_dir}/skill-summaries.json'
 ---
 
-<!-- Config: communicate in {communication_language}. Append the Requirements Coverage section to the report in {document_output_language}. -->
-
 # Step 4: Requirements Coverage
 
 ## STEP GOAL:

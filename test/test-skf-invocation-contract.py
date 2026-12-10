@@ -233,7 +233,7 @@ ATOMIC_WRITE_PROBE_ORDER = ("atomicWriteProbeOrder:\n"
                             "  - '{project-root}/src/shared/scripts/skf-atomic-write.py'\n")
 FLIP_CALL = ('uv run {atomicWriteHelper} flip-link --link "{skills_output_folder}/{skill-name}/active" '
              '--target "{requested_version}"')
-SET_CALL = "python3 {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} [--ides {ides_written}]"
+SET_CALL = "uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} [--ides {ides_written}]"
 DRY_RUN_ACTIVE = "**[DRY RUN] `active` would point at v{requested_version} for {skill-name}.**"
 
 

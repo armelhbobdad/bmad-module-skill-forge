@@ -327,10 +327,12 @@ class TestStepContentContract:
             r"^# Step 5a: Documentation Drift", text, re.MULTILINE
         ), "step must be titled '# Step 5a: Documentation Drift'"
 
-    def test_communication_language_config(self, text: str) -> None:
-        assert "{communication_language}" in text, (
-            "step must include communication_language config directive"
+    def test_no_communication_language_config(self, text: str) -> None:
+        # BMAD v7 binds no communication_language, so the step carries no Config directive naming it.
+        assert "{communication_language}" not in text, (
+            "step must not name communication_language, which BMAD v7 does not bind"
         )
+        assert "<!-- Config:" not in text
 
     def test_empty_array_handling(self, text: str) -> None:
         assert "empty" in text.lower(), (

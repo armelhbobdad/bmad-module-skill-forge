@@ -35,8 +35,6 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 2: Execute Rename (Transactional)
 
 ## STEP GOAL:
@@ -271,10 +269,10 @@ Report: "**Manifest updated:** re-keyed `exports.{old_name}` → `exports.{new_n
 
 After §6 re-keys the manifest from `{old_name}` to `{new_name}`, every IDE's context file (`CLAUDE.md`, `.cursorrules`, `AGENTS.md`, etc.) still carries the old name in its managed-section rows. This section rebuilds each one through `{rebuildManagedSectionsHelper}` (resolved in §0), the way export-skill writes it.
 
-**7a. Resolve the context files.** Map the `ides` list of `config.yaml` (an absent key is an empty list) through the IDE mapping export-skill writes the section with:
+**7a. Resolve the context files.** Map the `ides` list of SKF's config (On Activation's `ides`) through the IDE mapping export-skill writes the section with:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
+uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
 ```
 
 `{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, ides}` entry per file; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, rebuild nothing: leave `context_files_updated` empty, set `context_files_failed` to the one entry `all context files: resolve-targets failed: {error}` (the helper's stderr when stdout holds no JSON), and go to §7c.
@@ -286,7 +284,7 @@ A target's file is `{context_path}`, its `{context_file}` in `{project-root}`, i
 1. **Check the file.**
 
    ```bash
-   python3 {rebuildManagedSectionsHelper} "{context_path}" check
+   uv run {rebuildManagedSectionsHelper} "{context_path}" check
    ```
 
    Its `case` decides. `create` (no file) or `append` (no managed section): skip this file, since there is no section to rebuild (export-skill adds one on its next run). `malformed` or `unreadable`: bind `{context_error}` ← `error` and take item 4. `regenerate`: continue.
@@ -294,18 +292,18 @@ A target's file is `{context_path}`, its `{context_file}` in `{project-root}`, i
 2. **Build the section body.**
 
    ```bash
-   python3 {rebuildManagedSectionsHelper} assemble "{context_path}" \
+   uv run {rebuildManagedSectionsHelper} assemble "{context_path}" \
      --skills-folder "{skills_output_folder}" --skill-root "{target_skill_root}" \
      --renamed {old_name}:{new_name} --orphan-sources {target_paths} \
      [--skill-root-override "{snippet_skill_root_override}"]
    ```
 
-   Add `--skill-root-override` only when `snippet_skill_root_override` is set in `config.yaml`. The helper builds the body export-skill would write for the re-keyed manifest, with the rows of skills the manifest does not know (orphan rows) kept verbatim; `--renamed {old_name}:{new_name}` keeps the renamed skill's old rows from staying as orphan rows. It writes the body to `{context_path}.skf-content` and prints its result as JSON: show each `warnings[]` line and each `skipped_*` entry as a warning. On a non-zero exit, bind `{context_error}` ← `error` and take item 4.
+   Add `--skill-root-override` only when `snippet_skill_root_override` is set in SKF's config. The helper builds the body export-skill would write for the re-keyed manifest, with the rows of skills the manifest does not know (orphan rows) kept verbatim; `--renamed {old_name}:{new_name}` keeps the renamed skill's old rows from staying as orphan rows. It writes the body to `{context_path}.skf-content` and prints its result as JSON: show each `warnings[]` line and each `skipped_*` entry as a warning. On a non-zero exit, bind `{context_error}` ← `error` and take item 4.
 
 3. **Replace the section.** Feed the staged body to the helper on stdin. Never pass the body inline as `--content "…"` or through `echo`: the shell would expand the backticks and `$` the snippets carry.
 
    ```bash
-   python3 {rebuildManagedSectionsHelper} "{context_path}" replace < "{context_path}.skf-content"
+   uv run {rebuildManagedSectionsHelper} "{context_path}" replace < "{context_path}.skf-content"
    ```
 
    Delete `{context_path}.skf-content` once the helper returns, whatever its exit code. It refuses a body that holds a marker of its own, and then leaves the file unchanged. It exits 0 only when the `status` of its JSON is `"ok"`. On a non-zero exit, bind `{context_error}` ← `error`, or the helper's stderr when stdout holds no JSON.
@@ -337,7 +335,7 @@ Only when `{forge_move}` is true, add `"{old_forge_group}"` after `"{old_skill_g
 
 Report: "**Deleted old directories:** `{old_skill_group}`{if forge_move: ' and `{old_forge_group}`'}. {if deletion_errors is non-empty: 'Errors: {list} — remove manually with `rm -rf {path}`.'}"
 
-**Installed copies.** A copy `npx skills add` installed in an IDE skill folder keeps the old name, while §7 pointed the rows at `{new_name}`. When `snippet_skill_root_override` is unset in `config.yaml`, list the copies under the `skill_root` of the `target_context_files` entries:
+**Installed copies.** A copy `npx skills add` installed in an IDE skill folder keeps the old name, while §7 pointed the rows at `{new_name}`. When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_root` of the `target_context_files` entries:
 
 ```bash
 for root in {the skill_root of each target_context_files entry, each quoted}; do

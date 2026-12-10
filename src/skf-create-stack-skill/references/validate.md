@@ -15,8 +15,6 @@ emitEnvelopeProbeOrder:
 runFile: '{run_dir}/run.json'
 ---
 
-<!-- Config: communicate in {communication_language}. Artifact text in {document_output_language}. -->
-
 # Step 8: Validate Output
 
 ## STEP GOAL:
@@ -36,7 +34,7 @@ Validate all written output files against their expected structure and verify co
 Run the shared deterministic output validator once against the committed package and the run's workspace: it checks the three core deliverable files' existence, SKILL.md frontmatter, context-snippet format/token, the workspace files and the `active` link in a single call, so this step consumes its JSON rather than re-deriving those by hand. Resolve `{outputValidator}` from `{outputValidatorProbeOrder}` (first existing path wins). If neither candidate exists, log a WARNING (`"output validator unavailable: skf-validate-output.py missing"`) and fall back to the manual file/frontmatter/snippet checks below.
 
 ```bash
-python3 {outputValidator} "{skill_package}" --generated-by create-stack-skill --skill-type stack --forge-tier {forge_tier} --forge-version "{forge_version}" --active-link "{skill_group}" --expected-version "{version}"
+uv run {outputValidator} "{skill_package}" --generated-by create-stack-skill --skill-type stack --forge-tier {forge_tier} --forge-version "{forge_version}" --active-link "{skill_group}" --expected-version "{version}"
 ```
 
 `{forge_tier}` is the `forge_tier` of `{runFile}`, the run tier step 1 saved.

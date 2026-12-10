@@ -7,8 +7,6 @@ scoringScript: 'scripts/compute-score.py'
 resultContextScript: 'scripts/build-result-context.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Test report prose in {document_output_language}. -->
-
 # Step 5: Score
 
 ## STEP GOAL:

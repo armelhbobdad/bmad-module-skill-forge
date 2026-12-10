@@ -4,8 +4,6 @@ skillInventoryProbeOrder:
   - '{project-root}/src/shared/scripts/skf-skill-inventory.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # The Scan Root of a Project Path
 
 Every helper of the step-by-step analysis reads a local folder, the project path's **scan root**, never `{project-root}` (the forge workspace). scan-project makes one for each entry of `project_paths[]` and records it in the report's `scan_roots`, discover-additional-source makes one for the path it adds, and identify-units, map-and-detect and generate-briefs make one again when a session that resumed the report no longer finds it. `{i}` is the path's place in `project_paths[]` (1 for the first), and its **ref** is its entry in the report's `refs` (a path `refs` leaves out has none). In every command below, a leading `~` of a local path is written as `$HOME`: the commands quote every path, and a `~` inside double quotes does not expand. A clone first deletes a `{run_dir}/source-{i}` that a session cut short left in the run folder a resume took over, since git clone refuses a folder that is not empty.

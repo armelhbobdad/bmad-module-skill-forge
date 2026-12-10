@@ -16,8 +16,6 @@ resolveCustomizationProbeOrder:
   - '{project-root}/src/shared/scripts/skf-resolve-customization.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Skill Loop
 
 ## STEP GOAL:
@@ -79,15 +77,15 @@ For each ready Tier A skill:
 2. **Execute pipeline:**
    - **Pre-apply:** apply known workarounds before generation by running the shared pre-apply helper against the skill's working directory:
      ```
-     uv run {project-root}/_bmad/skf/shared/scripts/skf-preapply.py --target-dir <skill-working-dir> --log-dir {campaignWorkspacePath}
+     uv run "{project-root}/_bmad/skf/shared/scripts/skf-preapply.py" --target-dir <skill-working-dir> --log-dir {campaignWorkspacePath}
      ```
      (During development, with no `{project-root}/_bmad/skf/shared/scripts/skf-preapply.py` installed, the helper lives at `{project-root}/src/shared/scripts/skf-preapply.py`.) It writes its `applied[]` workarounds to `{preapplyLogFile}`, which the kickoff script reads. Pre-apply is best-effort: if the helper is missing or exits non-zero, log a warning and proceed (it is not a gate), and leave `--workarounds-file` out of the kickoff call below, so an earlier skill's log is never listed for this one.
    - **Kickoff emit:** render the whole kickoff message with the kickoff script, which fills every placeholder of the template. The customization resolver pipes the persistent facts into it:
      ```
-     uv run {resolveCustomizationHelper} --skill {skill-root} --project-root {project-root} --key workflow.persistent_facts | uv run {kickoffScript} --state-file {stateFile} --brief-file {briefFile} --skill {skill_name} --template {kickoffTemplate} [--workarounds-file {preapplyLogFile}] --facts-json - --project-root {project-root} [--directive-file <campaign.directive_path>]
+     uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" --key workflow.persistent_facts | uv run {kickoffScript} --state-file {stateFile} --brief-file {briefFile} --skill {skill_name} --template {kickoffTemplate} [--workarounds-file {preapplyLogFile}] --facts-json - --project-root {project-root} [--directive-file <campaign.directive_path>]
      ```
      - `{resolveCustomizationHelper}` is resolved from `{resolveCustomizationProbeOrder}` when it is not bound.
-     - `--facts-json -` takes `workflow.persistent_facts` from the resolver unchanged, and the script drops each `!` entry and expands each glob with the resolver's own code. When the resolver is missing or fails, run the call without the pipe, with `--facts-toml {skill-root}/customize.toml` in place of `--facts-json -`: the script reads the bundled list itself, so no fact or workaround ever passes through shell quoting.
+     - `--facts-json -` takes `workflow.persistent_facts` from the resolver unchanged, and the script drops each `!` entry and expands each glob with the resolver's own code. When the resolver is missing or fails, run the call without the pipe, with `--facts-toml "{skill-root}/customize.toml"` in place of `--facts-json -`: the script reads the bundled list itself, so no fact or workaround ever passes through shell quoting.
      - `--workarounds-file` is passed when pre-apply exited 0 for this skill; the script lists each workaround it applied (the file, the fingerprint and its fix, the severity).
      - `--directive-file` is passed when state sets `campaign.directive_path`.
 

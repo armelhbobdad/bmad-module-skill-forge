@@ -22,8 +22,6 @@ previousReportScript: 'scripts/skf-previous-report.py'
 reportUpdateScript: 'scripts/skf-report-update.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Initialize the feasibility report skeleton in {document_output_language}. -->
-
 # Step 1: Initialize Verification
 
 ## STEP GOAL:
@@ -61,7 +59,7 @@ SKF_VS_HALT
 
 Once the folder exists and `{customization_resolver_unavailable}` is set (SKILL.md On Activation step 4), record the reason in the run sink: write `customization_resolver_unavailable: {customization_resolver_unavailable}` to `{run_dir}/resolver-warning.txt` with a file write, never `echo` (the reason can hold quotes or `$( )`), then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/resolver-warning.txt")"`.
 
-Then check that `forge_data_folder`, which `{outputFolderPath}` names, was resolved from config.yaml and is non-empty. If it is undefined or empty: "**Cannot proceed.** `forge_data_folder` is not configured in config.yaml. Re-run [SF] Setup Forge to initialize." HALT (exit code 3, `halt_reason: "forge-folder-unconfigured"`) at phase `init:forge-data-folder`.
+Then check that `forge_data_folder`, which `{outputFolderPath}` names, was resolved from SKF's config and is non-empty. If it is undefined or empty: "**Cannot proceed.** `forge_data_folder` is not configured. Set it under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml`, or ask the bmad skill to run `bmad setup skf`." HALT (exit code 3, `halt_reason: "forge-folder-unconfigured"`) at phase `init:forge-data-folder`.
 
 Then verify `{outputFolderPath}` is writable: a read-only mount, full disk, or permissions-denied path otherwise only surfaces at §4's atomic write, after the user has gone through the input prompts.
 
@@ -176,7 +174,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_
 
 **Fill the per-run frontmatter keys** and keep every other template value: `projectName` ← `{project_name}`, `projectSlug` ← `{project_slug}`, `generatedAt` ← the ISO-8601 UTC time, `prdAvailable` (§1), `architectureDoc` ← `{architecture_doc_path}`, `prdDoc` ← `{prd_path}` (or `none`), `previousReport` (or empty), `skillsAnalyzed` ← `{skill_count}` and `stepsCompleted: ['init']`. The header lines under the title take the same values, with ` (not found)` after `{prdDoc}` when `prdAvailable` is false and `prdDoc` is not `none`.
 
-**Atomic write:** Pipe the staged content through `python3 {atomicWriteHelper} write --target {outputFile}`: a plain `rm`+rewrite risks a partial write corrupting the report.
+**Atomic write:** Pipe the staged content through `uv run {atomicWriteHelper} write --target {outputFile}`: a plain `rm`+rewrite risks a partial write corrupting the report.
 
 On a non-zero exit: HALT (exit code 4, `halt_reason: "write-failed"`) at phase `init:report`, with `"path": "{outputFile}"` and no `report_path`: the report was not written.
 

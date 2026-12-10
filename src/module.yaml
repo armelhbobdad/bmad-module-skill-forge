@@ -21,13 +21,10 @@ sidecar_path:
   result: "{project-root}/{value}"
 
 # The repository the health check at the end of every workflow files its
-# findings on. An empty value in _bmad/skf/config.yaml turns the health check
-# off: '', "", nothing or only a comment after the colon, or a YAML null (~,
-# null, Null, NULL), as docs/workflows.md lists them. With no key, as in a
-# BMAD Method install, it uses this default. health_check_autosubmit: true,
-# added to config.yaml by hand, lets a headless run submit its bug findings.
-# A BMAD Method install or update rewrites config.yaml and drops either key
-# set by hand.
+# findings on. An empty string under [modules.skf] turns the health check
+# off. With no key it uses this default. health_check_autosubmit = true,
+# set under [modules.skf] in _bmad/custom/config.toml, lets a headless run
+# submit its bug findings.
 health_check_repo:
   prompt: false
   default: "armelhbobdad/bmad-module-skill-forge"
@@ -43,7 +40,4 @@ agents:
     description: "Skill compilation specialist who transforms code repositories, documentation, and developer discourse into verified agent skills."
 
 # Variables from Core Config inserted:
-## user_name
-## communication_language
-## document_output_language
 ## output_folder

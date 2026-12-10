@@ -32,9 +32,9 @@ tests pin its behaviour instead of the prose:
   Skill's and Verify Stack's), derived from the relay files, are step files
   of their workflow; a bare relay is still refused (#226, quality gate
   round 1).
-- settings: every YAML form of health_check_repo and
-  health_check_autosubmit the step used to read by eye, read with no YAML
-  library.
+- settings: health_check_repo and health_check_autosubmit under
+  [modules.skf], read through skf-preflight.py and BMAD's resolver, each
+  typed value a state, with no YAML library.
 - check-draft: a draft that names the project's or the home folder is
   refused, naming each line, before anything is posted.
 
@@ -1463,10 +1463,11 @@ def test_parallel_records_lose_none(tmp_path):
 
 
 def _step_calls(subcommand: str) -> list[str]:
-    """The fenced `uv run {seenCacheHelper} <subcommand> ...` lines of the shared health check."""
-    prefix = f"uv run {{seenCacheHelper}} {subcommand}"
+    """The fenced `uv run {seenCacheHelper} <subcommand> ...` lines of the shared health check, the helper quoted
+    or not."""
+    prefixes = [f"uv run {helper} {subcommand}" for helper in ("{seenCacheHelper}", '"{seenCacheHelper}"')]
     return [line for line in SHARED_HEALTH_CHECK.read_text(encoding="utf-8").splitlines()
-            if line == prefix or line.startswith(prefix + " ")]
+            if any(line == prefix or line.startswith(prefix + " ") for prefix in prefixes)]
 
 
 def _run_step_call(line: str, values: dict, env: dict, files: dict | None = None) -> dict:
@@ -2139,13 +2140,33 @@ class TestRelays:
 # --------------------------------------------------------------------------
 
 
-def _settings(tmp_path: Path, text: str | bytes | None) -> dict:
-    config = tmp_path / "config.yaml"
-    if text is not None:
-        config.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
-    code, out, err = _cli("settings", "--config", str(config))
+_V7_SPEC = importlib.util.spec_from_file_location("v7_project", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+v7 = importlib.util.module_from_spec(_V7_SPEC)
+_V7_SPEC.loader.exec_module(v7)
+# [modules.skf] as `bmad setup skf` writes it, less the two health-check keys, which each test sets itself.
+SKF_WITHOUT_HEALTH = {key: value for key, value in v7.SKF.items() if not key.startswith("health_check_")}
+
+
+def _home_isolated(tmp_path: Path) -> dict:
+    """An environment whose HOME holds no skill records, so BMAD's resolver merges no installed defaults."""
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    return {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+
+
+def _project_with(tmp_path: Path, **health) -> Path:
+    """A v7 project whose [modules.skf] holds the setup answers and these health-check keys."""
+    return v7.make_v7_project(tmp_path / "project", skf={**SKF_WITHOUT_HEALTH, **health})
+
+
+def _settings(tmp_path: Path, project: Path) -> dict:
+    code, out, err = _cli("settings", "--project-root", str(project), env=_home_isolated(tmp_path))
     assert code == 0 and err == "", err
     return json.loads(out)
+
+
+def _from(repo, autosubmit=False) -> dict:
+    return _mod().settings_from(repo, autosubmit)
 
 
 DEFAULT = {"repo_state": "default", "repo": HEALTH_CHECK_REPO, "host": "github.com", "owner_repo": HEALTH_CHECK_REPO,
@@ -2171,21 +2192,16 @@ def _invalid(repo: str | None) -> dict:
 
 
 class TestSettings:
-    @pytest.mark.parametrize("line, repo", [
-        ("health_check_repo: owner/repo  # fork", "owner/repo"),
-        ('health_check_repo: "owner/repo"', "owner/repo"),
-        ("health_check_repo: 'owner/repo'  # a comment", "owner/repo"),
-        ("health_check_repo :   owner/repo", "owner/repo"),
-        ('"health_check_repo": me/fork', "me/fork"),
-        ("'health_check_repo': 'me/fork'", "me/fork"),
-    ], ids=["comment", "double-quoted", "single-quoted-comment", "space-before-colon", "double-quoted-key",
-            "single-quoted-key"])
-    def test_a_repository_is_set(self, tmp_path, line, repo):
-        assert _settings(tmp_path, line + "\n") == _set(repo)
+    """settings reads health_check_repo and health_check_autosubmit under [modules.skf] through skf-preflight.py,
+    which reads BMAD v7's config through its resolver: TOML gives each value its type, so settings_from decides
+    on the typed value alone."""
+
+    @pytest.mark.parametrize("repo", ["owner/repo", "me/fork", "Owner/my.repo_x"])
+    def test_a_repository_is_set(self, repo):
+        assert _from(repo) == _set(repo)
 
     @pytest.mark.parametrize("value, host, owner_repo", [
         ("ghe.example.com/my-org/my.repo_x", "ghe.example.com", "my-org/my.repo_x"),
-        ("'github.example.com/acme/skills'", "github.example.com", "acme/skills"),
         ("GHE.Example.com/Acme/Skills", "ghe.example.com", "Acme/Skills"),
         ("github.com/acme/skills", "github.com", "acme/skills"),
         ("WWW.GitHub.com/acme/skills", "github.com", "acme/skills"),
@@ -2196,69 +2212,44 @@ class TestSettings:
         ("www.www.ghe.example.com/o/r", "www.ghe.example.com", "o/r"),
         ("WWW.ghe.example.com/o/r", "www.ghe.example.com", "o/r"),
         ("www.API.Octo.ghe.com/o/r", "octo.ghe.com", "o/r"),
-    ], ids=["host", "quoted", "host-letter-case", "github-com-named", "github-com-subdomain", "ghe-com-api-host",
+    ], ids=["host", "host-letter-case", "github-com-named", "github-com-subdomain", "ghe-com-api-host",
             "www-trimmed", "www-trimmed-once", "www-www-trimmed-once", "upper-case-www-kept",
             "www-then-ghe-com-api-host"])
-    def test_a_repository_that_names_a_host_prints_it_apart_from_owner_repo(self, tmp_path, value, host, owner_repo):
+    def test_a_repository_that_names_a_host_prints_it_apart_from_owner_repo(self, value, host, owner_repo):
         """#1237: `gh api` takes no --repo, so the step passes it --hostname {host} and repos/{owner_repo}/..., and
         links the issue form at https://{host}/{owner_repo}/: neither is the value pasted after github.com."""
-        out = _settings(tmp_path, f"health_check_repo: {value}\n")
-        assert out == _set(value.strip("'"), host, owner_repo)
+        out = _from(value)
+        assert out == _set(value, host, owner_repo)
         # The issue prefix the lookup compares recorded URLs with is the same split.
         assert _mod()._issue_prefix(out["repo"]).lower() == f"https://{host}/{owner_repo}/".lower()
 
-    @pytest.mark.parametrize("line", ["health_check_repo: ''", 'health_check_repo: ""', "health_check_repo: ~",
-                                      "health_check_repo: null", "health_check_repo: Null", "health_check_repo: NULL",
-                                      "health_check_repo:", "health_check_repo:    ", "health_check_repo: # off"])
-    def test_an_empty_value_turns_the_check_off(self, tmp_path, line):
-        assert _settings(tmp_path, line + "\n") == OFF
+    def test_an_empty_string_turns_the_check_off(self):
+        assert _from("") == OFF
+        assert _from("", True) == {**OFF, "autosubmit": True}
 
-    def test_a_key_in_unmatched_quotes_is_no_key(self, tmp_path):
-        assert _settings(tmp_path, "\"health_check_repo': me/fork\n") == DEFAULT
+    def test_no_key_is_the_default(self):
+        assert _from(None) == DEFAULT
 
-    @pytest.mark.parametrize("text", [None, "", "# SKF Configuration\nskills_output_folder: skills\n",
-                                      "  health_check_repo: owner/repo\n", "# health_check_repo: owner/repo\n",
-                                      "health_check_repository: owner/repo\n"],
-                             ids=["no-file", "empty", "other-keys", "indented", "commented-out", "longer-key"])
-    def test_no_key_or_no_file_is_the_default(self, tmp_path, text):
-        assert _settings(tmp_path, text) == DEFAULT
-
-    @pytest.mark.parametrize("text, repo", [
-        ("health_check_repo: https://github.com/o/r\n", "https://github.com/o/r"),
-        ("health_check_repo: o/r; rm -rf ~\n", "o/r; rm -rf ~"),
-        ("health_check_repo: '~'\n", "~"),
-        ("health_check_repo: |\n  owner/repo\n", "|"),
-        ("health_check_repo: >-\n  owner/repo\n", ">-"),
-        ("health_check_repo:\n  - owner/repo\n", ""),
-        ("health_check_repo:\n- owner/repo\n", ""),
-        ("health_check_repo: [owner/repo]\n", "[owner/repo]"),
-        ("health_check_repo: {a: b}\n", "{a: b}"),
-        ("health_check_repo: owner/\n  repo\n", "owner/"),
-        ("health_check_repo: \"owner/repo\n", '"owner/repo'),
-        ("health_check_repo: 'owner/repo' trailing\n", "'owner/repo' trailing"),
-        ("health_check_repo: 'owner/repo'#x\n", "'owner/repo'#x"),
-        ('health_check_repo: "owner/repo"#x\n', '"owner/repo"#x'),
-        ("health_check_repo: &a owner/repo\n", "&a owner/repo"),
-        ("health_check_repo: '{health_check_repo}'\n", "{health_check_repo}"),
-    ], ids=["url", "shell", "quoted-tilde", "block-literal", "block-folded", "block-list", "list-at-column-0",
-            "flow-list", "flow-map", "multi-line", "unclosed-quote", "after-the-quote", "glued-comment",
-            "glued-comment-double", "anchor", "unresolved"])
-    def test_a_value_that_is_no_repository_is_invalid(self, tmp_path, text, repo):
+    @pytest.mark.parametrize("repo", [
+        "https://github.com/o/r", "o/r; rm -rf ~", "~", "|", "[owner/repo]", "{a: b}", "owner/", '"owner/repo',
+        "'owner/repo' trailing", "&a owner/repo", "{health_check_repo}", " owner/repo",
+    ], ids=["url", "shell", "tilde", "pipe", "brackets", "braces", "owner-only", "unclosed-quote",
+            "after-the-quote", "anchor", "unresolved", "leading-space"])
+    def test_a_string_that_is_no_repository_is_invalid(self, repo):
         # No host and no OWNER/REPO either: the step links no issue form and runs no gh call for it (#1237).
-        assert _settings(tmp_path, text) == _invalid(repo)
+        assert _from(repo) == _invalid(repo)
 
-    @pytest.mark.parametrize("raw", [b"health_check_repo: \xff\xfe owner/repo\n"], ids=["not-utf8"])
-    def test_a_file_that_cannot_be_read_makes_the_repository_invalid(self, tmp_path, raw):
-        assert _settings(tmp_path, raw) == _invalid(None)
-        folder = tmp_path / "a folder"
-        folder.mkdir()
-        assert _mod().settings(folder)["repo_state"] == "invalid"
+    @pytest.mark.parametrize("value, shown", [(["owner/repo"], '["owner/repo"]'), ({"a": "b"}, '{"a": "b"}'),
+                                              (1, "1"), (True, "true")],
+                             ids=["list", "table", "integer", "boolean"])
+    def test_a_value_that_is_no_string_is_invalid_and_shown_as_json(self, value, shown):
+        assert _from(value) == _invalid(shown)
 
-    @pytest.mark.parametrize("value", [HEALTH_CHECK_REPO, HEALTH_CHECK_REPO.upper(), f'"{HEALTH_CHECK_REPO}"',
+    @pytest.mark.parametrize("value", [HEALTH_CHECK_REPO, HEALTH_CHECK_REPO.upper(),
                                        f"github.com/{HEALTH_CHECK_REPO}", f"GitHub.com/{HEALTH_CHECK_REPO.upper()}",
                                        f"www.GitHub.com/{HEALTH_CHECK_REPO.upper()}", f"www./{HEALTH_CHECK_REPO}"])
-    def test_the_default_set_by_hand_is_the_default_in_any_letter_case(self, tmp_path, value):
-        out = _settings(tmp_path, f"health_check_repo: {value}\n")
+    def test_the_default_set_by_hand_is_the_default_in_any_letter_case(self, value):
+        out = _from(value)
         assert out["repo_state"] == "set" and out["is_default"] is True
 
     @pytest.mark.parametrize("value, flag", [("owner/repo", ""), (HEALTH_CHECK_REPO, ""),
@@ -2274,21 +2265,21 @@ class TestSettings:
                              ids=["owner-repo", "default", "github-com-named", "github-com-subdomain", "host",
                                   "www-trimmed", "www-trimmed-once", "www-www-trimmed-once", "upper-case-www-kept",
                                   "www-then-ghe-com-api-host", "www-alone-names-no-host"])
-    def test_only_a_value_that_names_a_host_gets_a_hostname_flag(self, tmp_path, value, flag):
+    def test_only_a_value_that_names_a_host_gets_a_hostname_flag(self, value, flag):
         """`gh auth status` and `gh api` take no --repo. A --hostname on them for an OWNER/REPO value would pin
         github.com while every --repo call follows gh's default host (GH_HOST, or the one host gh is logged in to),
         splitting one run across two hosts (#1237 review): only a named host is passed."""
-        assert _settings(tmp_path, f"health_check_repo: {value}\n")["host_flag"] == flag
+        assert _from(value)["host_flag"] == flag
 
-    def test_the_defaults_owner_repo_on_another_host_is_no_default(self, tmp_path):
+    def test_the_defaults_owner_repo_on_another_host_is_no_default(self):
         """Its issues are not public on github.com, so the gate does not call them public issues (#1237)."""
-        out = _settings(tmp_path, f"health_check_repo: ghe.example.com/{HEALTH_CHECK_REPO}\n")
+        out = _from(f"ghe.example.com/{HEALTH_CHECK_REPO}")
         assert out == _set(f"ghe.example.com/{HEALTH_CHECK_REPO}", "ghe.example.com", HEALTH_CHECK_REPO)
 
-    def test_a_host_the_www_trim_leaves_empty_names_none(self, tmp_path):
+    def test_a_host_the_www_trim_leaves_empty_names_none(self):
         """gh reads `www./o/r` as o/r on its default host, so neither `host` nor `--hostname` names a host gh never
         reaches (#1242): a `--hostname www.` would fail every check of the gh login."""
-        assert _settings(tmp_path, "health_check_repo: www./o/r\n") == {
+        assert _from("www./o/r") == {
             "repo_state": "set", "repo": "www./o/r", "host": "github.com", "owner_repo": "o/r", "host_flag": "",
             "is_default": False, "autosubmit": False}
 
@@ -2326,46 +2317,71 @@ class TestSettings:
         assert module.split_repo(repo) == split
         assert module._issue_prefix(repo) == f"https://{split[0]}/{split[1]}/"
 
-    @pytest.mark.parametrize("value, on", [("true", True), ("true # on", True), ("true   ", True), ("True", False),
-                                           ("TRUE", False), ('"true"', False), ("'true'", False), ("yes", False),
-                                           ("on", False), ("1", False), ("", False), ("~", False),
-                                           ("|\n  true", False)])
-    def test_autosubmit_is_on_only_for_a_plain_true(self, tmp_path, value, on):
-        out = _settings(tmp_path, f"health_check_autosubmit: {value}\n")
+    @pytest.mark.parametrize("value, on", [(True, True), (False, False), ("true", False), ("True", False),
+                                           (1, False), (None, False), ("", False)],
+                             ids=["true", "false", "string-true", "string-True", "one", "absent", "empty"])
+    def test_autosubmit_is_on_only_for_the_boolean_true(self, value, on):
+        out = _from(None, value)
         assert out["autosubmit"] is on
         assert out["repo_state"] == "default"
 
-    def test_an_absent_autosubmit_is_off(self, tmp_path):
-        assert _settings(tmp_path, "health_check_repo: owner/repo\n")["autosubmit"] is False
+    def test_an_unreadable_config_makes_the_repository_invalid(self):
+        assert _mod().settings_from("owner/repo", False, readable=False) == _invalid(None)
 
-    def test_the_last_line_of_a_key_wins_and_crlf_and_a_bom_are_read(self, tmp_path):
-        text = "health_check_repo: first/repo\r\nhealth_check_repo: second/repo\r\nhealth_check_autosubmit: true\r\n"
-        assert _settings(tmp_path, b"\xef\xbb\xbf" + text.encode("utf-8")) == _set("second/repo", autosubmit=True)
+    # ---- the command line, through preflight and BMAD's resolver
 
-    def test_a_bmad_method_config_reads_as_the_default(self, tmp_path):
-        """A BMAD Method install writes no health_check key: header comments, quoted values and an indented list."""
-        text = ("# SKF Module Configuration\n# Generated by BMAD installer\n\nuser_name: \"Armel\"\n"
-                "skills_output_folder: \"{project-root}/skills\"\n\n# Core\nides:\n  - claude-code\n  - cursor\n")
-        assert _settings(tmp_path, text) == DEFAULT
+    def test_setup_s_defaults_read_as_the_default_repository_set(self, tmp_path):
+        """`bmad setup skf` writes the record's health_check_repo default into [modules.skf]."""
+        project = v7.make_v7_project(tmp_path / "project")
+        assert _settings(tmp_path, project) == _set(HEALTH_CHECK_REPO, is_default=True)
 
-    def test_the_skf_installers_config_reads_as_set(self, tmp_path):
-        text = ("# SKF Configuration - Generated by installer\nskills_output_folder: skills\n"
-                "forge_data_folder: forge-data\nhealth_check_repo: armelhbobdad/bmad-module-skill-forge\n")
-        out = _settings(tmp_path, text)
-        assert out == _set(HEALTH_CHECK_REPO, is_default=True)
+    def test_a_table_without_the_keys_is_the_default(self, tmp_path):
+        assert _settings(tmp_path, _project_with(tmp_path)) == DEFAULT
 
-    def test_settings_reads_no_yaml_library_and_runs_no_gh(self, tmp_path, no_gh):
-        _mod().settings(tmp_path / "config.yaml")
+    def test_an_empty_string_in_the_config_turns_the_check_off(self, tmp_path):
+        assert _settings(tmp_path, _project_with(tmp_path, health_check_repo="")) == OFF
+
+    def test_a_repository_and_autosubmit_set_in_the_config(self, tmp_path):
+        project = _project_with(tmp_path, health_check_repo="me/fork", health_check_autosubmit=True)
+        assert _settings(tmp_path, project) == _set("me/fork", autosubmit=True)
+
+    def test_the_string_true_in_the_config_is_off(self, tmp_path):
+        project = _project_with(tmp_path, health_check_repo="me/fork", health_check_autosubmit="true")
+        assert _settings(tmp_path, project)["autosubmit"] is False
+
+    def test_a_custom_override_turns_the_check_off(self, tmp_path):
+        """A user turns the check off in `_bmad/custom/config.toml`, which the resolver merges over setup's values."""
+        project = v7.make_v7_project(tmp_path / "project")
+        custom = project / "_bmad" / "custom"
+        custom.mkdir(parents=True)
+        (custom / "config.toml").write_text('[modules.skf]\nhealth_check_repo = ""\n', encoding="utf-8")
+        assert _settings(tmp_path, project) == OFF
+
+    @pytest.mark.parametrize("options", [{"resolver": False, "config_toml": False},
+                                         {"resolver": False, "config_toml": False, "legacy": True},
+                                         {"skf": None}],
+                             ids=["not-set-up", "skf-12-only", "no-skf-table"])
+    def test_a_project_where_skf_is_not_set_up_is_the_default(self, tmp_path, options):
+        """No SKF 13 config sets either key, and SKF 12's config.yaml is never read."""
+        project = v7.make_v7_project(tmp_path / "project", **options)
+        if options.get("legacy"):
+            (project / "_bmad" / "skf" / "config.yaml").write_text("health_check_repo: ''\n", encoding="utf-8")
+        assert _settings(tmp_path, project) == DEFAULT
+
+    def test_a_config_the_resolver_cannot_read_makes_the_repository_invalid(self, tmp_path):
+        project = v7.make_v7_project(tmp_path / "project", raw_config="[core\n")
+        assert _settings(tmp_path, project) == _invalid(None)
+
+    def test_settings_reads_no_yaml_library_and_runs_no_gh(self, tmp_path, no_gh, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        assert _mod().settings(_project_with(tmp_path, health_check_repo="me/fork"))["repo_state"] == "set"
         assert no_gh == []
         assert "import yaml" not in HELPER.read_text(encoding="utf-8")
 
     def test_the_steps_settings_call_reads_the_projects_config(self, tmp_path):
         (line,) = _step_calls("settings")
-        project = tmp_path / "project"
-        (project / "_bmad" / "skf").mkdir(parents=True)
-        (project / "_bmad" / "skf" / "config.yaml").write_text("health_check_repo: me/fork  # mine\n"
-                                                                "health_check_autosubmit: true\n", encoding="utf-8")
-        out = _run_step_call(line, {"{project-root}": str(project)}, dict(os.environ))
+        project = _project_with(tmp_path, health_check_repo="me/fork", health_check_autosubmit=True)
+        out = _run_step_call(line, {"{project-root}": str(project)}, _home_isolated(tmp_path))
         assert out == _set("me/fork", autosubmit=True)
 
 
@@ -2542,17 +2558,21 @@ def test_the_helper_is_a_stdlib_script_with_a_parser():
                  ["record", "--fp", FP_A, "--action", "created", "--issue-url", URL, "--date", DAY, "--regression"],
                  ["record", "--fp", FP_A, "--action", "resolved", "--issue-url", "", "--date", DAY], ["version"],
                  ["queue", "--queue-dir", "q", "--body-file", "b.md", "--title", "t", "--repo", HEALTH_CHECK_REPO],
-                 ["settings", "--config", "_bmad/skf/config.yaml"],
+                 ["settings", "--project-root", "/work/project"],
                  ["check-draft", "--body-file", "b.md", "--project-dir", "/work/project"],
                  ["check-draft", "--body-file", "b.md", "--title", "t", "--project-dir", "/work/project"]):
         parser.parse_args(argv)
 
 
 def test_the_helper_finds_files_from_its_own_place_never_the_project():
-    """{project-root} is the user's project: the module is the folder two levels above the helper."""
+    """{project-root} is the user's project: the module is the folder two levels above the helper. Only
+    `settings --project-root` names the project, to read its config through preflight."""
     text = HELPER.read_text(encoding="utf-8")
     assert "MODULE_ROOT = HERE.parent.parent" in text
-    assert "project-root" not in text.split('"""', 2)[2]
+    body = text.split('"""', 2)[2]
+    assert "{project-root}" not in body
+    assert [line.strip() for line in body.splitlines() if "project-root" in line] == [
+        'p_settings.add_argument("--project-root", required=True, dest="project_root",']
     assert "getcwd" not in text and "Path.cwd" not in text
 
 

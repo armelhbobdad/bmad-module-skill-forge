@@ -5,8 +5,6 @@ validateBriefSchemaProbeOrder:
   - '{project-root}/src/shared/scripts/skf-validate-brief-schema.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1: Ratify an Existing Brief
 
 A pre-authored `skill-brief.yaml` (typically from `skf-analyze-source`) is reviewed and written to `{forge_data_folder}/{brief.name}/skill-brief.yaml` (in place when it already lives there) instead of derived again. Step 1 loads this file with the brief's path in three ways: interactively, when the §3.1 target is a brief or a folder holding one (§3.1a) or when the user picks `[U] Revise` at the draft-resume check, and headlessly, when the input gate in `references/headless-args.md` finds a `from_brief` argument. Steps 2 and 3 do not run: they would derive again what the brief already holds. The run goes on at step 4, which reviews the brief, and step 5 writes it there. `references/invocation-contract.md` states the ratify contract.

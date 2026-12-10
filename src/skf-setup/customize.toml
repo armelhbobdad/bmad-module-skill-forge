@@ -10,12 +10,12 @@
 #   scalars: override wins • arrays (persistent_facts, activation_steps_*): append
 #   arrays-of-tables with `code`/`id`: replace matching items, append new ones.
 
-# Steps run at activation after flag parsing, the config check, the uv
-# probe and the config load (SKILL.md On Activation items 1-5), and
-# before tool detection (step 1). Overrides append. Use for org-wide
-# pre-flight checks (auth, network, compliance) that must precede any
-# forge setup work. A prepend step cannot install uv or create
-# config.yaml: those halts fire before it runs.
+# Steps run at activation after flag parsing, the uv probe and the
+# config load (SKILL.md On Activation items 1-5), and before tool
+# detection (step 1). Overrides append. Use for org-wide pre-flight
+# checks (auth, network, compliance) that must precede any forge setup
+# work. A prepend step cannot install uv or set SKF up: those halts fire
+# before it runs.
 
 activation_steps_prepend = []
 

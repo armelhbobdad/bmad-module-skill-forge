@@ -848,7 +848,7 @@ def _step_4d() -> str:
 
 def _documented_step_call() -> tuple[str, str]:
     """The call step 4d documents: its words after the script and its heredoc delimiter."""
-    m = re.search(r"```bash\n\s*uv run scripts/pipeline-journal\.py (step .+?--envelope) <<'(\w+)'\n.*?\n\s*\2\n\s*```",
+    m = re.search(r"```bash\n\s*uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" (step .+?--envelope) <<'(\w+)'\n.*?\n\s*\2\n\s*```",
                   _step_4d(), re.S)
     assert m, "step 4d must show the journal's step --envelope call with a quoted heredoc"
     return m.group(1), m.group(2)

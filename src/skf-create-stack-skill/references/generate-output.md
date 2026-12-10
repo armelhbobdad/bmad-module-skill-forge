@@ -31,8 +31,6 @@ draftFolder: '{run_dir}/draft'
 runFile: '{run_dir}/run.json'
 ---
 
-<!-- Config: communicate in {communication_language}. Artifact text in {document_output_language}. -->
-
 # Step 7: Generate Output Files
 
 ## STEP GOAL:
@@ -95,19 +93,19 @@ uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --writ
 - The status is not `ok`, or the output has no `write_check` (an older helper with no `--write-check` reports a new skill as `SKILL_NOT_FOUND`): "SKF could not check who generated it ({the helper's `error`, if any}; re-install SKF if the installed `skf-skill-inventory.py` is out of date). {remedy}"
 - No helper candidate resolved: "SKF cannot check who generated it: `skf-skill-inventory.py` is missing; re-install SKF. {remedy}"
 
-`{remedy}` is "A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{stack_name}` yourself and pass another `stack_name` for this stack. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` in `{project-root}/_bmad/skf/config.yaml` to a folder of its own, move your SKF skills there and re-run `/skf-setup`. A version folder without `metadata.json` may be an interrupted run's: delete it yourself."
+`{remedy}` is "A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{stack_name}` yourself and pass another `stack_name` for this stack. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-setup`. A version folder without `metadata.json` may be an interrupted run's: delete it yourself."
 
 Each refusal is a HARD HALT (exit 5, `halt_reason: "not-skf-output"`, or `halt_reason: "flat-layout"` for the flat-layout refusal, phase `generate-output:ownership`, `path` `{write_folder}`, or `{skill_group}` when no helper candidate resolved): do NOT proceed to staging.
 
 **Stage**, in write order: the staging folder `{skill_package}.skf-tmp/` (`{skill_staging}` below), its subfolders, then the workspace folder:
 
 ```bash
-python3 {atomicWriteHelper} stage-dir --target {skill_package}
+uv run {atomicWriteHelper} stage-dir --target {skill_package}
 mkdir -p {skill_staging}/references/integrations
 mkdir -p {forge_version}
 ```
 
-**Rollback contract.** If a write of §2 to §9 fails, run `python3 {atomicWriteHelper} commit-dir --rollback --target {skill_package}`, purge any `{forge_version}/*-tmp` staging artifacts and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
+**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target {skill_package}`, purge any `{forge_version}/*-tmp` staging artifacts and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
 
 ### 2. Stage SKILL.md
 
@@ -228,7 +226,7 @@ uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run
 With §2 to §6 staged, swap the staging dir into place:
 
 ```bash
-python3 {atomicWriteHelper} commit-dir --target {skill_package}
+uv run {atomicWriteHelper} commit-dir --target {skill_package}
 ```
 
 On failure, invoke the rollback contract from §1. Then delete the working files no later step reads: `rm -rf "{draftFolder}" "{bundleFile}" "{exportRecordsFile}" "{importCountsFile}" "{pairsFile}" "{stackInventoryFile}" "{composeEntriesFile}"`; the run folder keeps its warnings and decisions for step 9's envelope.
@@ -238,7 +236,7 @@ On failure, invoke the rollback contract from §1. Then delete the working files
 Only after `commit-dir` succeeds, point `{skill_group}/active` at the committed `{version}`:
 
 ```bash
-python3 {atomicWriteHelper} flip-link --link {skill_group}/active --target {version}
+uv run {atomicWriteHelper} flip-link --link {skill_group}/active --target {version}
 ```
 
 If it fails, append a `workflow_warnings[]` entry (`code: "flip-link-failed"`, `message`: the helper's error) and continue: the committed package is valid.

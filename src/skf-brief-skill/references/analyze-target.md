@@ -21,8 +21,6 @@ validatePinsProbeOrder:
   - '{project-root}/src/shared/scripts/skf-validate-pins.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 2: Analyze Target
 
 ## Rules

@@ -4,8 +4,6 @@ languageCorporaProbeOrder:
   - '{project-root}/src/shared/scripts/skf-language-corpora.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1a §6b: Seed Companion Corpora (whole-language references only)
 
 Loaded by `step-auto-scope.md` §6 only when §3 classified the repo as `language-reference` **via a whole-language signal**: its `signals` array holds a `grammar_file:` or `tree_triad:` entry (a compiler, interpreter or grammar repo such as rust-lang/rust, TypeScript or CPython). A `language-reference` that fired only from `parser_producer:` or `parser_dep:` signals (a parser *library* such as pest or lalrpop) never loads it: there the code **is** the product, so no companion prose is needed and no caveat applies.

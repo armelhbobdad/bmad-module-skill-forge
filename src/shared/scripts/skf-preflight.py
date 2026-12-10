@@ -2,24 +2,37 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Preflight — Config and sidecar loader for all SKF skills.
+"""SKF Preflight: the config and sidecar loader for every SKF skill.
 
-Loads config.yaml, validates sidecar_path, loads preferences.yaml and
-forge-tier.yaml, and outputs a unified JSON blob for step consumption.
-Ferris (skf-forger) runs it at activation and again for WS, with
---allow-missing-sidecar.
+Reads SKF's config through BMAD v7's resolver, validates sidecar_path, loads
+preferences.yaml and forge-tier.yaml, and prints one JSON object for the
+workflow to bind. Ferris (skf-forger) runs it at activation and again for WS,
+with --allow-missing-sidecar; the other workflows run it with --config-only.
 
-CLI — invoke via `uv run` so the PEP 723 PyYAML dependency declared
-above is auto-resolved on first call and cached. `docs/getting-started.md`
-documents uv as the runtime prerequisite for exactly this. Bare
-`python3` falls back to a defensive ImportError handler that emits
-`{"error": "PyYAML not installed...", "code": "MISSING_DEPENDENCY"}`
-on stdout — that fallback is the safety net, not the canonical path:
+CLI: run it through `uv run`, which resolves the PEP 723 PyYAML dependency
+declared above on its first call and caches it. --config-only reads no YAML,
+so it also runs on the standard library alone:
 
-  uv run skf-preflight.py <project-root>
-  uv run skf-preflight.py <project-root> --config-path <alt-config>
-  uv run skf-preflight.py <project-root> --allow-missing-sidecar
-  uv run skf-preflight.py <project-root> --helpers <skill-root>
+  uv run skf-preflight.py --project-root <project-root>
+  uv run skf-preflight.py --project-root <project-root> --config-only
+  uv run skf-preflight.py --project-root <project-root> --allow-missing-sidecar
+  uv run skf-preflight.py --project-root <project-root> --helpers <skill-root>
+
+The project root may also be given as the first positional argument.
+
+Config: the only source is `<project-root>/_bmad/scripts/resolve_config.py
+--project-root <project-root> --key core --key modules.skf`, BMAD v7's
+resolver, run with this interpreter. `core` gives project_name and
+output_folder; `[modules.skf]`, which `bmad setup skf` writes, gives
+skills_output_folder, forge_data_folder, sidecar_path, health_check_repo and
+health_check_autosubmit, plus the optional ides and
+snippet_skill_root_override a project may set in `_bmad/custom/config.toml`.
+author_name is `git config user.name` in the project, "" when it is unset.
+The SKF 12 config file is never read: its presence only picks the halt.
+
+--config-only: validate the config and print `{"status", "config",
+"warnings"}` without the sidecar files, `derived` or helpers. It still halts
+on SIDECAR_UNDEFINED; it never halts on SIDECAR_MISSING.
 
 --allow-missing-sidecar: a sidecar folder that does not exist yet (a first
 run, before skf-setup writes it) is not a halt. The run goes on with empty
@@ -41,63 +54,74 @@ is not a list of paths, or one stem declared with two different lists is a
 HELPERS_MALFORMED halt, with `helpers` null. A config halt comes first and
 keeps its own code, with `helpers` attached.
 
-Folder values: the BMAD Method installer writes each folder in config.yaml
-as `{project-root}/<value>`, and the standalone installer writes it relative
-to the project root. `config` keeps each raw value and adds its absolute
-path: `output_folder_resolved`, `skills_output_folder_resolved`,
-`forge_data_folder_resolved` ("" for an empty value) and
-`sidecar_path_resolved`. A sidecar_path that still holds a placeholder once
-`{project-root}` is expanded, such as `{sidecar_path}` or the `{value}` of
-`{project-root}/{value}`, halts with SIDECAR_UNDEFINED, flag or not.
+Folder values: `bmad setup` writes each folder as `{project-root}/<value>`;
+a relative value is read from the project root. `config` keeps each raw
+value and adds its absolute path: `output_folder_resolved`,
+`skills_output_folder_resolved`, `forge_data_folder_resolved` ("" for an
+empty value) and `sidecar_path_resolved`. A sidecar_path that is empty, or
+still holds a placeholder once `{project-root}` is expanded, halts with
+SIDECAR_UNDEFINED, flag or not.
 
-Output: JSON to stdout with all resolved config variables and sidecar state.
-`sidecar.preferences` and `sidecar.forge_tier` are {} for a file that is
-not there yet, and `sidecar.preferences_error` or
-`sidecar.forge_tier_error` appears only for a file that is there but did not
-load. `derived` holds what a greeting needs: `tier`, `tier_source`,
-`headless_mode` (true only for `headless_mode: true` in preferences.yaml)
-and `is_first_run`.
+Output: JSON to stdout with the resolved config and the sidecar state.
+`warnings` lists what the run should display and go on from, such as SKF 12
+files left beside an SKF 13 config. `sidecar.preferences` and
+`sidecar.forge_tier` are {} for a file that is not there yet, and
+`sidecar.preferences_error` or `sidecar.forge_tier_error` appears only for a
+file that is there but did not load. `derived` holds what a greeting needs:
+`tier`, `tier_source`, `headless_mode` (true only for `headless_mode: true`
+in preferences.yaml) and `is_first_run`.
 Exit 0 on success, exit 1 on a hard halt, whose `code` is CONFIG_MISSING
-(no config.yaml: SKF is not installed, so the error names the installer),
-CONFIG_MALFORMED (config.yaml is there but cannot be read or is not a YAML
-mapping), SIDECAR_UNDEFINED or, without --allow-missing-sidecar,
-SIDECAR_MISSING; with --helpers, HELPERS_MISSING or HELPERS_MALFORMED after
-those.
+(SKF is not set up: no BMAD v7 resolver, no `_bmad/config.toml` or no
+`[modules.skf]`, so the error names `bmad setup skf`), CONFIG_LEGACY (SKF
+12's config file, LEGACY_CONFIG, and no `[modules.skf]`: the error names
+`bmad setup skf`, then `bmad migrate skf`), CONFIG_MALFORMED (the resolver failed
+or printed no JSON object), SIDECAR_UNDEFINED or, without
+--allow-missing-sidecar and --config-only, SIDECAR_MISSING; with --helpers,
+HELPERS_MISSING or HELPERS_MALFORMED after those. Exit 2 on a usage error.
 """
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
 try:
     import yaml
-except ImportError:
-    print(
-        json.dumps({
-            "error": "PyYAML not installed. Invoke via `uv run` (auto-resolves PEP 723 deps — see docs/getting-started.md) or install manually with `pip install pyyaml`.",
-            "code": "MISSING_DEPENDENCY",
-        }),
-    )
-    sys.exit(1)
+except ImportError:  # --config-only needs none; main() reports it for the rest.
+    yaml = None
 
+MISSING_DEPENDENCY = {
+    "status": "hard-halt",
+    "error": (
+        "PyYAML not installed. Invoke via uv run, which resolves the PEP 723 dependencies, "
+        "or install it with pip install pyyaml."
+    ),
+    "code": "MISSING_DEPENDENCY",
+}
 
-# skf-setup halts on a missing config.yaml and never writes one: only the
-# installer does. Ferris's config guard and skf-setup's
-# on-activation:config-missing reason name the same two commands. BMAD v7's
-# `npx bmad-method install` cannot install SKF 12, so only v6's is named.
-INSTALL_REMEDY = (
-    "From the project root, run npx bmad-module-skill-forge install "
-    "(or, on a BMAD v6 project, npx bmad-method@6 install and add SKF as a custom module), "
-    "then run the skf-setup skill."
+# The resolver BMAD v7 installs, relative to the project root, and the
+# `[modules.skf]` keys only `bmad setup skf` writes: a table without either
+# holds no more than the shipped defaults of an installed record.
+RESOLVER = Path("_bmad") / "scripts" / "resolve_config.py"
+CENTRAL_CONFIG = Path("_bmad") / "config.toml"
+SKF_TABLE = "modules.skf"
+SETUP_KEYS = ("skills_output_folder", "forge_data_folder")
+RESOLVER_TIMEOUT = 60
+LEGACY_CONFIG = Path("_bmad/skf/config.yaml")  # CONFIG_LEGACY detection only: SKF 12's file is never read.
+SETUP_REMEDY = "Ask the bmad skill to run bmad setup skf from the project root, then retry."
+LEGACY_REMEDY = (
+    "Ask the bmad skill to run bmad setup skf, then bmad migrate skf, which moves the SKF 12 files "
+    "into a backup, then retry."
 )
 
-# The BMAD Method installer writes folder values as `{project-root}/<value>`
-# (module.yaml's `result`). Only a whole leading segment is the placeholder.
+# `bmad setup` writes folder values as `{project-root}/<value>`. Only a whole
+# leading segment is the placeholder.
 PROJECT_ROOT_RE = re.compile(r"\A\{project-root\}(?:[/\\]+|\Z)")
 PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
 FOLDER_KEYS = ("output_folder", "skills_output_folder", "forge_data_folder")
@@ -133,11 +157,10 @@ def load_yaml_file(path):
     """Load a YAML mapping, returning (data, None) or (None, error_string).
 
     An empty file reads as an empty mapping. A file that is not there raises
-    FileNotFoundError, which each caller reads its own way: CONFIG_MISSING
-    for config.yaml, empty defaults for a sidecar file. Every file this
-    script loads is a mapping of keys, so a file that is there but cannot be
-    read, or whose top level is a list or a scalar, is an error instead of a
-    crash.
+    FileNotFoundError, which load_sidecar_file reads as empty defaults. Every
+    file this script loads is a mapping of keys, so a file that is there but
+    cannot be read, or whose top level is a list or a scalar, is an error
+    instead of a crash.
     """
     try:
         with open(path, encoding="utf-8") as f:
@@ -166,7 +189,7 @@ def load_sidecar_file(path):
 
 
 def resolve_folder(value, project_root):
-    """Return (absolute path, placeholder) for a folder value from config.yaml.
+    """Return (absolute path, placeholder) for a folder value from the config.
 
     A leading `{project-root}` segment becomes the project root, and a
     relative path is joined to it. `placeholder` is the first `{...}` token
@@ -206,6 +229,21 @@ def file_present(path):
         return stat.S_ISREG(Path(path).stat().st_mode)
     except (OSError, ValueError):
         return False
+
+
+def path_absent(path):
+    """True when nothing is at `path`.
+
+    Anything else there, a folder or a path that cannot be checked, counts as
+    present, so the resolver run that follows reports why it cannot be read.
+    """
+    try:
+        Path(path).stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 def probe_orders(skill_root):
@@ -281,7 +319,7 @@ def resolve_helpers(project_root, skill_root):
     return helpers, sorted(missing), None
 
 
-def run_preflight(project_root, config_path=None, allow_missing_sidecar=False, helpers_root=None):
+def run_preflight(project_root, allow_missing_sidecar=False, helpers_root=None):
     """Run preflight checks and return a result dict.
 
     `allow_missing_sidecar` turns a missing sidecar folder into empty
@@ -290,7 +328,7 @@ def run_preflight(project_root, config_path=None, allow_missing_sidecar=False, h
     halt and a probe order that cannot be read the HELPERS_MALFORMED one,
     unless the config halted first.
     """
-    result = load_config_and_sidecar(project_root, config_path, allow_missing_sidecar)
+    result = load_config_and_sidecar(project_root, allow_missing_sidecar)
     if helpers_root is None:
         return result
     helpers, missing, err = resolve_helpers(project_root, helpers_root)
@@ -312,87 +350,160 @@ def run_preflight(project_root, config_path=None, allow_missing_sidecar=False, h
     return {"status": "hard-halt", **halt, **rest, **extra}
 
 
-def load_config_and_sidecar(project_root, config_path=None, allow_missing_sidecar=False):
-    """Load config.yaml and the sidecar files: run_preflight without --helpers."""
-    project_root = Path(project_root).resolve()
+def _halt(code, error, **extra):
+    return {"status": "hard-halt", "error": error, "code": code, **extra}
 
-    # 1. Load config.yaml
-    if config_path:
-        cfg_path = Path(config_path)
-    else:
-        cfg_path = project_root / "_bmad" / "skf" / "config.yaml"
 
+def _not_set_up(project_root, detail):
+    """CONFIG_LEGACY when an SKF 12 config file is there, else CONFIG_MISSING."""
+    legacy = project_root / LEGACY_CONFIG
+    if file_present(legacy):
+        return _halt(
+            "CONFIG_LEGACY",
+            f"Cannot initialize. This project holds an SKF 12 install ({legacy}) but SKF 13 is not set up: "
+            f"{detail}. {LEGACY_REMEDY}",
+        )
+    return _halt("CONFIG_MISSING", f"Cannot initialize. SKF is not set up in this project: {detail}. {SETUP_REMEDY}")
+
+
+def resolve_config_tables(project_root):
+    """Return ({"core": {...}, "modules.skf": {...}}, None) or (None, halt).
+
+    Runs BMAD v7's resolver with this interpreter. No resolver, no
+    `_bmad/config.toml` or no `[modules.skf]` set up is CONFIG_MISSING, or
+    CONFIG_LEGACY when an SKF 12 config file is there; a resolver that fails
+    or prints no JSON object is CONFIG_MALFORMED. `core` is {} when absent.
+    """
+    resolver = project_root / RESOLVER
+    if path_absent(resolver):
+        return None, _not_set_up(project_root, f"BMAD v7's config resolver {resolver} was not found")
+    if path_absent(project_root / CENTRAL_CONFIG):
+        return None, _not_set_up(project_root, f"{project_root / CENTRAL_CONFIG} was not found")
+    argv = [sys.executable, str(resolver), "--project-root", str(project_root), "--key", "core", "--key", SKF_TABLE]
     try:
-        config, err = load_yaml_file(cfg_path)
-    except FileNotFoundError:
-        return {
-            "status": "hard-halt",
-            "error": f"Cannot initialize. SKF is not installed in this project ({cfg_path} not found). {INSTALL_REMEDY}",
-            "code": "CONFIG_MISSING",
-        }
-    if err:
-        # An update install restores an existing config.yaml as it is, so
-        # this error names the file to repair instead of the installer.
-        return {
-            "status": "hard-halt",
-            "error": (
-                f"Cannot initialize. {' '.join(err.split())}. "
-                "Repair the file, or restore it from version control, and retry."
-            ),
-            "code": "CONFIG_MALFORMED",
-        }
+        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=RESOLVER_TIMEOUT, cwd=str(project_root))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, _halt("CONFIG_MALFORMED", f"Cannot initialize. BMAD's config resolver {resolver} did not run: {e}.")
+    tables = None
+    if proc.returncode == 0:
+        try:
+            tables = json.loads(proc.stdout)
+        except ValueError:
+            tables = None
+    if not isinstance(tables, dict):
+        lines = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
+        cause = next((line for line in lines if line.startswith("error:")), lines[0] if lines else "")
+        cause = cause.removeprefix("error:").strip() or f"exit {proc.returncode}, no JSON object printed"
+        return None, _halt(
+            "CONFIG_MALFORMED",
+            f"Cannot initialize. BMAD's config resolver failed: {' '.join(cause.split()).rstrip('.')}. "
+            "Repair the BMAD config file it names, or restore it from version control, and retry.",
+        )
+    skf = tables.get(SKF_TABLE)
+    if not isinstance(skf, dict):
+        return None, _not_set_up(project_root, "BMAD's config has no [modules.skf] table")
+    if not any(key in skf for key in SETUP_KEYS):
+        return None, _not_set_up(project_root, "[modules.skf] holds only the defaults the SKF record ships")
+    core = tables.get("core")
+    return {"core": core if isinstance(core, dict) else {}, SKF_TABLE: skf}, None
 
-    # 2. Resolve config variables
+
+def author_name(project_root):
+    """`git config user.name` in the project, "" when it is unset or git cannot run."""
+    try:
+        proc = subprocess.run(["git", "-C", str(project_root), "config", "user.name"], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _text(value):
+    """A scalar config value as text: "" for an absent value, a table or a list."""
+    if value is None or isinstance(value, (dict, list)):
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _ides(value):
+    """The `ides` list: a list of names, or one comma-separated string; [] when unset."""
+    items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else []
+    return [str(item).strip() for item in items if isinstance(item, str) and item.strip()]
+
+
+def load_config(project_root):
+    """Read the config and validate sidecar_path: `--config-only`.
+
+    Returns {"status": "ok", "config", "warnings"} or a hard halt
+    (CONFIG_MISSING, CONFIG_LEGACY, CONFIG_MALFORMED or SIDECAR_UNDEFINED, the
+    last one with `config`).
+    """
+    project_root = Path(project_root).resolve()
+    tables, halt = resolve_config_tables(project_root)
+    if halt:
+        return halt
+    core, skf = tables["core"], tables[SKF_TABLE]
+    repo = skf.get("health_check_repo")
     resolved = {
         "project_root": str(project_root),
-        "config_path": str(cfg_path),
-        "project_name": config.get("project_name", ""),
-        "output_folder": config.get("output_folder", ""),
-        "user_name": config.get("user_name", ""),
-        "communication_language": config.get("communication_language", "English"),
-        "document_output_language": config.get("document_output_language", "English"),
-        "sidecar_path": config.get("sidecar_path", ""),
-        "skills_output_folder": config.get("skills_output_folder", ""),
-        "forge_data_folder": config.get("forge_data_folder", ""),
+        "project_name": _text(core.get("project_name")),
+        "output_folder": _text(core.get("output_folder")),
+        "author_name": author_name(project_root),
+        "sidecar_path": _text(skf.get("sidecar_path")),
+        "skills_output_folder": _text(skf.get("skills_output_folder")),
+        "forge_data_folder": _text(skf.get("forge_data_folder")),
+        # null when no layer sets it: the health check then uses its default repository.
+        "health_check_repo": repo if repo is None or isinstance(repo, str) else _text(repo),
+        "health_check_autosubmit": skf.get("health_check_autosubmit") is True,
+        "ides": _ides(skf.get("ides")),
+        "snippet_skill_root_override": _text(skf.get("snippet_skill_root_override")),
     }
     for key in FOLDER_KEYS:
         resolved[f"{key}_resolved"] = resolve_folder(resolved[key], project_root)[0]
+    warnings = []
+    legacy = project_root / LEGACY_CONFIG
+    if file_present(legacy):
+        warnings.append(
+            f"SKF 12 files remain in this project ({legacy}); SKF 13 does not read them. Ask the bmad skill to "
+            "run bmad migrate skf to move them into a backup."
+        )
 
-    # 3. Validate sidecar_path, before the folder check, so that
+    # Validate sidecar_path before any folder check, so that
     # --allow-missing-sidecar never reads an unresolved path as a first run.
-    # The advice is the standalone installer's relative value: unquoted, a
-    # value that starts with {project-root} would be a YAML flow mapping.
     sidecar_path, placeholder = resolve_folder(resolved["sidecar_path"], project_root)
     if not sidecar_path or placeholder:
         found = f"holds the placeholder {placeholder}" if placeholder else "is not defined"
-        return {
-            "status": "hard-halt",
-            "error": (
-                f"Cannot initialize. sidecar_path {found} in {cfg_path}. "
-                "Set sidecar_path to _bmad/_memory/forger-sidecar, a path from the project root, and retry. "
-                "This is a known installer issue with prompt: false config variables."
-            ),
-            "code": "SIDECAR_UNDEFINED",
-            "config": resolved,
-        }
+        return _halt(
+            "SIDECAR_UNDEFINED",
+            f"Cannot initialize. sidecar_path {found} in [modules.skf]. Set it under [modules.skf] in "
+            "_bmad/custom/config.toml to {project-root}/_bmad/_memory/forger-sidecar, or ask the bmad skill to run "
+            "bmad setup skf, and retry.",
+            config=resolved, warnings=warnings,
+        )
+    resolved["sidecar_path_resolved"] = sidecar_path
+    return {"status": "ok", "config": resolved, "warnings": warnings}
 
-    sidecar_dir = Path(sidecar_path)
+
+def load_config_and_sidecar(project_root, allow_missing_sidecar=False):
+    """Load the config and the sidecar files: run_preflight without --helpers."""
+    loaded = load_config(project_root)
+    if loaded["status"] != "ok":
+        return loaded
+    resolved, warnings = loaded["config"], loaded["warnings"]
+
+    sidecar_dir = Path(resolved["sidecar_path_resolved"])
     sidecar_missing = folder_missing(sidecar_dir)
     if sidecar_missing and not allow_missing_sidecar:
-        return {
-            "status": "hard-halt",
-            "error": f"Sidecar directory not found: {sidecar_dir}. Run skf-setup to initialize.",
-            "code": "SIDECAR_MISSING",
-            "config": resolved,
-        }
+        return _halt("SIDECAR_MISSING", f"Sidecar directory not found: {sidecar_dir}. Run skf-setup to initialize.",
+                     config=resolved, warnings=warnings)
 
-    resolved["sidecar_path_resolved"] = str(sidecar_dir)
-
-    # 4. Load sidecar files. A missing folder (allowed above) or a file not
-    # written yet reads as empty defaults with no error: the installer writes
-    # preferences.yaml, and skf-setup creates the folder and forge-tier.yaml
-    # on its first run. An `*_error` field is left for a file that is there
-    # but did not load.
+    # Load the sidecar files. A missing folder (allowed above) or a file not
+    # written yet reads as empty defaults with no error: skf-setup creates
+    # the folder and forge-tier.yaml on its first run. An `*_error` field is
+    # left for a file that is there but did not load.
     sidecar = {"missing": sidecar_missing}
 
     prefs_path = sidecar_dir / "preferences.yaml"
@@ -411,7 +522,7 @@ def load_config_and_sidecar(project_root, config_path=None, allow_missing_sideca
     else:
         sidecar["forge_tier"] = tier
 
-    # 5. Derive convenience fields
+    # Derive convenience fields
     tier_value = None
     if tier:
         tier_value = tier.get("tier")
@@ -434,35 +545,54 @@ def load_config_and_sidecar(project_root, config_path=None, allow_missing_sideca
             "headless_mode": headless_mode,
             "is_first_run": tier_value is None,
         },
+        "warnings": warnings,
     }
 
 
-USAGE = ("Usage: uv run skf-preflight.py <project-root> [--config-path <path>] [--allow-missing-sidecar] "
-         "[--helpers <skill-root>]")
+class UsageExit1Parser(argparse.ArgumentParser):
+    """argparse with this script's documented usage exit: a usage error prints the usage and exits 1, not 2."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
+def parse_args(argv=None):
+    parser = UsageExit1Parser(
+        prog="skf-preflight.py",
+        description="Load SKF's config through BMAD v7's resolver, then the forger sidecar, as one JSON object.",
+    )
+    parser.add_argument("project_root_arg", nargs="?", metavar="project-root",
+                        help="the project root (or pass --project-root)")
+    parser.add_argument("--project-root", dest="project_root", help="the project root, the folder holding _bmad/")
+    parser.add_argument("--config-only", action="store_true",
+                        help="validate and print the config alone: no sidecar files, derived fields or helpers")
+    parser.add_argument("--allow-missing-sidecar", action="store_true",
+                        help="a sidecar folder that is not there yet reads as empty defaults")
+    parser.add_argument("--helpers", metavar="<skill-root>", help="also resolve the *ProbeOrder helpers of this skill")
+    args = parser.parse_args(argv)
+    if args.project_root and args.project_root_arg and args.project_root != args.project_root_arg:
+        parser.error("give the project root once: positionally or with --project-root")
+    args.project_root = args.project_root or args.project_root_arg
+    if not args.project_root:
+        parser.error("the project root is required (--project-root <path>)")
+    if args.config_only and (args.helpers or args.allow_missing_sidecar):
+        parser.error("--config-only reads no sidecar and no helpers: drop --helpers and --allow-missing-sidecar")
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    if args.config_only:
+        result = load_config(args.project_root)
+    elif yaml is None:
+        result = MISSING_DEPENDENCY
+    else:
+        result = run_preflight(args.project_root, allow_missing_sidecar=args.allow_missing_sidecar,
+                               helpers_root=args.helpers)
+    print(json.dumps(result, indent=2, default=_json_default))
+    return 1 if result["status"] == "hard-halt" else 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[1].startswith("--"):
-        print(USAGE, file=sys.stderr)
-        sys.exit(1)
-
-    proj_root = sys.argv[1]
-    cfg_path = None
-    skill_root = None
-
-    if "--config-path" in sys.argv:
-        idx = sys.argv.index("--config-path")
-        if idx + 1 < len(sys.argv):
-            cfg_path = sys.argv[idx + 1]
-
-    if "--helpers" in sys.argv:
-        idx = sys.argv.index("--helpers")
-        if idx + 1 >= len(sys.argv) or sys.argv[idx + 1].startswith("--"):
-            print(USAGE, file=sys.stderr)
-            sys.exit(1)
-        skill_root = sys.argv[idx + 1]
-
-    result = run_preflight(proj_root, cfg_path, allow_missing_sidecar="--allow-missing-sidecar" in sys.argv,
-                           helpers_root=skill_root)
-    print(json.dumps(result, indent=2, default=_json_default))
-    sys.exit(1 if result["status"] == "hard-halt" else 0)
+    sys.exit(main())

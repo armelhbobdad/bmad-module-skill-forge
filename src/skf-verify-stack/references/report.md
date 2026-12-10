@@ -21,8 +21,6 @@ emitEnvelopeProbeOrder:
 nextStepFile: 'health-check.md'
 ---
 
-<!-- Config: communicate in {communication_language}. Render the user-facing summary in {document_output_language}. -->
-
 # Step 6: Present Report
 
 ## STEP GOAL:
@@ -67,7 +65,7 @@ On any non-zero exit, HALT (exit code 5, `halt_reason: "schema-violation"`) at p
 **Publish the checked report.** With the gate passed, resolve `{atomicWriteHelper}` from `{atomicWriteProbeOrder}` (first existing path wins; if no candidate exists: HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `report:publish`) and copy the report over its stable `-latest` copy, which consumers such as campaign, create-stack-skill and refine-architecture read:
 
 ```bash
-python3 {atomicWriteHelper} write --target "{outputFileLatest}" < "{outputFile}"
+uv run {atomicWriteHelper} write --target "{outputFileLatest}" < "{outputFile}"
 ```
 
 It is a copy, not a symlink (per the shared schema). This is the run's only write of `{outputFileLatest}`: every stage before this one wrote only `{outputFile}`, so a run that halted earlier left the previous finished report at the stable path. On a non-zero exit: HALT (exit code 4, `halt_reason: "write-failed"`) at phase `report:publish`, with `"path": "{outputFileLatest}"`; the atomic write leaves the previous copy intact.

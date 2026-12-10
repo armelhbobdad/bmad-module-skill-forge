@@ -14,8 +14,6 @@ skillsModuleProbeOrder:
   - '{project-root}/src/shared/scripts/skf-skills-module.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1: Resolve Target
 
 ## STEP GOAL:

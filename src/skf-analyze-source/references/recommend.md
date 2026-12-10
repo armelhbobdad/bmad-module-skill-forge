@@ -6,8 +6,6 @@ advancedElicitationSkill: '/bmad-advanced-elicitation'
 partyModeSkill: '/bmad-party-mode'
 ---
 
-<!-- Config: communicate in {communication_language}. Artifact text in {document_output_language}. -->
-
 # Step 5: Recommend
 
 ## STEP GOAL:

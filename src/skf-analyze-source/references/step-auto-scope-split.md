@@ -10,8 +10,6 @@ shapeDetectProbeOrder:
   - '{project-root}/src/shared/scripts/skf-shape-detect.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1a §4a: Split a Monorepo into N Skills
 
 Loaded by `step-auto-scope.md` §3b only when its cohesion check decided to **split** a monorepo (members independently published with distinct surfaces, and no umbrella re-exporting them). It replaces §4, §5 and §6 for a repo that produces N > 1 skills, then returns to §7 with the N boundaries. `{run_dir}`, `{scan_root}`, `{pinned_ref}`, `{coexistence_suffix}`, `intent_hint`, `scope_hint` and the §2 records carry into it.

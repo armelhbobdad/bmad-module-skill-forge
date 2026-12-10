@@ -665,7 +665,7 @@ def _step_1():
 
 def _step_1_call(values):
     """Step 1's parse call: its words after the script, each placeholder filled from `values`."""
-    m = re.search(r"```bash\n\s*uv run scripts/parse-pipeline\.py (.+?) <<'(\w+)'\n\s*(<[^>\n]+>)\n\s*\2\n",
+    m = re.search(r"```bash\n\s*uv run \"\{skill-root\}/scripts/parse-pipeline\.py\" (.+?) <<'(\w+)'\n\s*(<[^>\n]+>)\n\s*\2\n",
                   _step_1())
     assert m, "step 1 must hand the invocation to the parser over a quoted heredoc"
     assert m.group(3) == "<the whole invocation>"
@@ -891,15 +891,15 @@ def test_resume_offer_skips_a_record_with_no_workflow(tmp_path):
 
     journal_script = REPO / "src" / "skf-forger" / "scripts" / "pipeline-journal.py"
     # #1168: the halt reason goes on stdin, through a quoted heredoc.
-    [(halt, _delimiter)] = re.findall(r"```bash\n\s*(uv run scripts/pipeline-journal\.py finish --result-dir "
+    [(halt, _delimiter)] = re.findall(r"```bash\n\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" finish --result-dir "
                                    r".+?--halt-reason -) <<'(\w+)'\n\s*<the halt reason>\n\s*\2\n", _step_1())
-    [resume] = re.findall(r"^\s*(uv run scripts/pipeline-journal\.py resume .+)$", _read(FORGER_SKILL), re.M)
+    [resume] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" resume .+)$", _read(FORGER_SKILL), re.M)
     values = {"{project-root}": str(tmp_path), "{sidecar_path}": str(tmp_path / "sidecar"),
               "{forge_data_folder}": str(tmp_path / "forge-data"), "{skills_output_folder}": str(tmp_path / "skills")}
     outputs = []
     for call, stdin in ((halt, "unknown code TX\n"), (resume, "")):
         words = shlex.split(call)
-        assert words[:3] == ["uv", "run", "scripts/pipeline-journal.py"], words
+        assert words[:3] == ["uv", "run", "{skill-root}/scripts/pipeline-journal.py"], words
         for placeholder, value in values.items():
             words = [w.replace(placeholder, value) for w in words]
         p = subprocess.run([sys.executable, str(journal_script), *words[3:]], input=stdin, capture_output=True,

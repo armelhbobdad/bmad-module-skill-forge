@@ -7,8 +7,6 @@ stateScript: 'scripts/campaign-state.py'
 manifestScript: 'scripts/campaign-parse-manifest.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Setup
 
 ## STEP GOAL:

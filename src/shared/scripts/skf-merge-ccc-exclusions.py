@@ -11,7 +11,7 @@ lives in step prose:
 
   1. run `ccc init -f` when settings.yml is missing, and rebuild a file that
      lacks the ccc default exclusions;
-  2. validate the two folder values from `_bmad/skf/config.yaml`;
+  2. validate the two folder values of SKF's `[modules.skf]` config;
   3. exclude each folder whole, or entry by entry when it also holds
      content SKF did not generate; leave out a folder with no SKF output,
      and leave alone a folder the user already excluded;
@@ -38,7 +38,7 @@ on a fresh interpreter:
 
   uv run skf-merge-ccc-exclusions.py \\
       --project-root /abs/path \\
-      --config /abs/path/_bmad/skf/config.yaml \\
+      --from-config \\
       --prior-state-from /abs/path/_bmad/_memory/forger-sidecar/forge-tier.yaml \\
       --index-fresh false --skip-index false \\
       --build-index --result-to /abs/run/ccc-exclusions.json
@@ -49,10 +49,10 @@ Flags:
   --skills-output-folder  raw skills_output_folder config value, forwarded
                           verbatim (`{project-root}/...` is resolved here)
   --forge-data-folder     raw forge_data_folder config value, same handling
-  --config                instead of the two folder flags: the
-                          `_bmad/skf/config.yaml` to read both raw values
-                          from, so no caller forwards them by hand (a key
-                          the file lacks reads as an empty value)
+  --from-config           instead of the two folder flags: read both raw
+                          values from SKF's config through skf-preflight.py
+                          beside this script, so no caller forwards them by
+                          hand (a project preflight halts on is an error)
   --prior-state-from      forge-tier.yaml; its ccc_index.exclude_patterns is
                           the record of the patterns SKF owns
   --index-fresh           true|false (case-insensitive); the prior index is
@@ -499,6 +499,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import importlib.util
 import json
 import os
 import re
@@ -598,7 +599,8 @@ CCC_CLASS_ESCAPES = frozenset("*?[]{}")
 SETTINGS_DIR = ".cocoindex_code"
 SETTINGS_NAME = "settings.yml"
 BACKUP_NAME = "settings.yml.skf-repair"
-FIX_HINT = "fix the value in {project-root}/_bmad/skf/config.yaml"
+FIX_HINT = ("change it with bmad setup skf, or set it under [modules.skf] in "
+            "{project-root}/_bmad/custom/config.toml")
 
 # Clone mode: the build and dependency folders create-skill keeps out of the
 # index of a workspace clone. They are generic artifact patterns, not SKF
@@ -1486,8 +1488,8 @@ def _collision_warning(key: str, value: str, foreign: list[str], kinds) -> str:
         f"{key} {value} already holds {_plural(len(foreign), 'entry', 'entries')} SKF did "
         f"not generate and no SKF output (for example {_sample(foreign)}), so SKF left it "
         f"out of the ccc exclusions and that content stays indexed. If that is source you "
-        f"work on, set {key} in {{project-root}}/_bmad/skf/config.yaml to a folder only SKF "
-        f"uses and re-run /skf-setup.{installed} To exclude it anyway, add {value} to "
+        f"work on, set {key} under [modules.skf] in {{project-root}}/_bmad/custom/config.toml "
+        f"to a folder only SKF uses and re-run /skf-setup.{installed} To exclude it anyway, add {value} to "
         f"exclude_patterns in .cocoindex_code/settings.yml yourself; SKF never removes "
         f"entries it did not add"
     )
@@ -2333,20 +2335,22 @@ def check_index(root: Path, language: str, include_exts=()) -> dict:
     }
 
 
-def read_config_folders(path: Path) -> tuple[str, str]:
-    """The raw skills_output_folder and forge_data_folder values of config.yaml."""
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise HelperError(1, f"--config does not exist: {path}")
-    except (OSError, ValueError, yaml.YAMLError) as e:
-        raise HelperError(1, f"--config cannot be read as YAML: {path}: {e}")
-    if data is None:
-        data = {}
-    if not isinstance(data, dict):
-        raise HelperError(1, f"--config is not a YAML mapping: {path}")
-    values = (data.get("skills_output_folder"), data.get("forge_data_folder"))
-    return tuple("" if v is None else str(v) for v in values)
+# SKF's config reader, beside this script: --from-config reads the two folder values through it.
+PREFLIGHT_HELPER = Path(__file__).resolve().parent / "skf-preflight.py"
+
+
+def read_config_folders(project_root: Path) -> tuple[str, str]:
+    """The raw skills_output_folder and forge_data_folder values of SKF's config, read through preflight."""
+    spec = importlib.util.spec_from_file_location("skf_preflight", PREFLIGHT_HELPER)
+    if spec is None or spec.loader is None or not PREFLIGHT_HELPER.is_file():
+        raise HelperError(1, f"--from-config needs skf-preflight.py beside this script: {PREFLIGHT_HELPER}")
+    preflight = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(preflight)
+    loaded = preflight.load_config(project_root)
+    config = loaded.get("config")
+    if not isinstance(config, dict):
+        raise HelperError(1, f"--from-config cannot read SKF's config: {loaded.get('error')}")
+    return config.get("skills_output_folder") or "", config.get("forge_data_folder") or ""
 
 
 def run_clone_merge(clone_root, include_exts=(), allow_ccc_init: bool = True) -> dict:
@@ -2486,20 +2490,20 @@ def main() -> None:
     )
     parser.add_argument(
         "--skills-output-folder", default=None,
-        help="Raw value of skills_output_folder from {project-root}/_bmad/skf/config.yaml, "
+        help="Raw value of skills_output_folder from SKF's [modules.skf] config, "
              "forwarded verbatim. Normalized, validated and checked, then excluded as a "
              "root-anchored pattern, or entry by entry when the folder also holds content "
              "SKF did not generate. Refused values produce a warning.",
     )
     parser.add_argument(
         "--forge-data-folder", default=None,
-        help="Raw value of forge_data_folder from {project-root}/_bmad/skf/config.yaml. "
+        help="Raw value of forge_data_folder from SKF's [modules.skf] config. "
              "Same handling as --skills-output-folder.",
     )
     parser.add_argument(
-        "--config", type=Path, default=None,
-        help="Setup mode, instead of the two folder flags: the _bmad/skf/config.yaml "
-             "to read the raw skills_output_folder and forge_data_folder values from.",
+        "--from-config", action="store_true",
+        help="Setup mode, instead of the two folder flags: read the raw skills_output_folder "
+             "and forge_data_folder values from SKF's config through skf-preflight.py.",
     )
     parser.add_argument(
         "--prior-state-from", type=Path, default=None,
@@ -2561,7 +2565,7 @@ def main() -> None:
     setup_flags = [flag for flag, value in (
         ("--skills-output-folder", args.skills_output_folder),
         ("--forge-data-folder", args.forge_data_folder),
-        ("--config", args.config),
+        ("--from-config", args.from_config or None),
         ("--prior-state-from", args.prior_state_from),
         ("--index-fresh", args.index_fresh),
         ("--skip-index", args.skip_index),
@@ -2601,15 +2605,15 @@ def main() -> None:
         return
     if args.include_ext:
         _die(2, "usage error: --include-ext needs --clone-root or --check-index")
-    if args.config is not None and (args.skills_output_folder is not None or args.forge_data_folder is not None):
-        _die(2, "usage error: --config replaces --skills-output-folder and --forge-data-folder")
+    if args.from_config and (args.skills_output_folder is not None or args.forge_data_folder is not None):
+        _die(2, "usage error: --from-config replaces --skills-output-folder and --forge-data-folder")
 
     root = Path(args.project_root)
     if not root.is_dir():
         fail(1, f"--project-root is not a directory: {args.project_root}")
     try:
         skills_output_folder, forge_data_folder = (
-            read_config_folders(args.config) if args.config is not None
+            read_config_folders(root) if args.from_config
             else (args.skills_output_folder or "", args.forge_data_folder or ""))
         payload = run_merge(
             root,

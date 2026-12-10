@@ -1,5 +1,3 @@
-<!-- Config: communicate in {communication_language}. Render the orphan list and gate prompt in {document_output_language}. -->
-
 # Orphan Managed-Section Rows — Gate Protocol
 
 update-context.md §4c.1 loads this gate when `orphan_rows` lists managed-section rows whose skill neither the export manifest nor this run's batch holds, each deduplicated by `(skill_name, version)` across every target context file, with the `source_files` it was found in.

@@ -2,12 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Manifest Ops — CRUD operations on the export manifest.
+"""SKF Manifest Ops: CRUD operations on the export manifest.
 
 Reads, adds, updates, removes entries in .export-manifest.json.
 Used by export-skill, drop-skill, and rename-skill.
 
-CLI: python3 skf-manifest-ops.py <skills-folder> <command> [args]
+CLI: uv run skf-manifest-ops.py <skills-folder> <command> [args]
 
 Commands:
   read                          — Read entire manifest
@@ -37,6 +37,7 @@ Commands:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -298,39 +299,76 @@ def cmd_affected_versions(manifest_path, skills_folder, skill_name):
     }
 
 
-def main():
-    if len(sys.argv) < 3:
-        print("Usage: python3 skf-manifest-ops.py <skills-folder> <command> [args]", file=sys.stderr)
-        print("Commands: read, get <name>, set <name> <version> [--ides a,b] [--keep-last-exported], remove <name>, deprecate <name> [version...], rename <old> <new>, affected-versions <name>", file=sys.stderr)
-        sys.exit(1)
+USAGE = ("Usage: uv run skf-manifest-ops.py <skills-folder> <command> [args]\n"
+         "Commands: read, get <name>, set <name> <version> [--ides a,b] [--keep-last-exported], remove <name>, "
+         "deprecate <name> [version...], rename <old> <new>, affected-versions <name>")
 
-    skills_folder = Path(sys.argv[1])
-    command = sys.argv[2]
+
+class ArgumentsError(Exception):
+    """A command line argparse refused: main() answers it the way this script always has."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ArgumentsError(message)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="skf-manifest-ops.py",
+                                     description="Read and change the export manifest, .export-manifest.json.")
+    parser.add_argument("skills_folder", metavar="skills-folder", help="the folder that holds .export-manifest.json")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("read", help="read the whole manifest")
+    sub.add_parser("get", help="one skill's entry").add_argument("name")
+    p_set = sub.add_parser("set", help="add or update a skill with its active version")
+    p_set.add_argument("name")
+    p_set.add_argument("version")
+    p_set.add_argument("--ides", help="a comma-separated IDE list to union into the version entry")
+    p_set.add_argument("--keep-last-exported", action="store_true",
+                       help="keep the version's last_exported date (today only when it has none)")
+    sub.add_parser("remove", help="remove a skill from the manifest").add_argument("name")
+    p_deprecate = sub.add_parser("deprecate", help="mark every version, or each version given, as deprecated")
+    p_deprecate.add_argument("name")
+    p_deprecate.add_argument("versions", nargs="*")
+    p_rename = sub.add_parser("rename", help="rename a skill entry")
+    p_rename.add_argument("old_name")
+    p_rename.add_argument("new_name")
+    sub.add_parser("affected-versions", help="every version of a skill a rename must move").add_argument("name")
+    return parser
+
+
+def main(argv=None):
+    """Exit 1 with the usage on stderr when the skills folder or the command is missing, and exit 1 with a JSON
+    error for an unknown command or missing arguments, as before; extra arguments are ignored."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if len(argv) < 2:
+        print(USAGE, file=sys.stderr)
+        sys.exit(1)
+    try:
+        args, _ = _build_parser().parse_known_args(argv)
+    except ArgumentsError:
+        print(json.dumps({"status": "error", "error": f"Unknown command or missing args: {argv[1]}"}, indent=2))
+        sys.exit(1)
+    skills_folder = Path(args.skills_folder)
     manifest_path = skills_folder / ".export-manifest.json"
+    command = args.command
 
     if command == "read":
         result = cmd_read(manifest_path)
-    elif command == "get" and len(sys.argv) >= 4:
-        result = cmd_get(manifest_path, sys.argv[3])
-    elif command == "set" and len(sys.argv) >= 5:
-        ides_arg = None
-        if "--ides" in sys.argv:
-            idx = sys.argv.index("--ides")
-            if idx + 1 < len(sys.argv):
-                ides_arg = [s for s in sys.argv[idx + 1].split(",") if s]
-        result = cmd_set(manifest_path, sys.argv[3], sys.argv[4], ides_arg,
-                         keep_last_exported="--keep-last-exported" in sys.argv[5:])
-    elif command == "remove" and len(sys.argv) >= 4:
-        result = cmd_remove(manifest_path, sys.argv[3])
-    elif command == "deprecate" and len(sys.argv) >= 4:
-        named = sys.argv[4:]
-        result = cmd_deprecate(manifest_path, sys.argv[3], named[0] if len(named) == 1 else named or None)
-    elif command == "rename" and len(sys.argv) >= 5:
-        result = cmd_rename(manifest_path, sys.argv[3], sys.argv[4])
-    elif command == "affected-versions" and len(sys.argv) >= 4:
-        result = cmd_affected_versions(manifest_path, skills_folder, sys.argv[3])
+    elif command == "get":
+        result = cmd_get(manifest_path, args.name)
+    elif command == "set":
+        ides_arg = [s for s in args.ides.split(",") if s] if args.ides is not None else None
+        result = cmd_set(manifest_path, args.name, args.version, ides_arg, keep_last_exported=args.keep_last_exported)
+    elif command == "remove":
+        result = cmd_remove(manifest_path, args.name)
+    elif command == "deprecate":
+        named = args.versions
+        result = cmd_deprecate(manifest_path, args.name, named[0] if len(named) == 1 else named or None)
+    elif command == "rename":
+        result = cmd_rename(manifest_path, args.old_name, args.new_name)
     else:
-        result = {"status": "error", "error": f"Unknown command or missing args: {command}"}
+        result = cmd_affected_versions(manifest_path, skills_folder, args.name)
 
     print(json.dumps(result, indent=2))
     sys.exit(0 if result["status"] == "ok" else 1)

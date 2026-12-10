@@ -22,8 +22,6 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 1: Initialize Refinement
 
 ## STEP GOAL:
@@ -55,7 +53,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning
 
 These run before the first prompt, in this order, so an empty path halts as missing config (exit 3), not as a write failure. Until the run folder exists, a headless halt here passes its payload on stdin with the `emit-halt` block SKILL.md On Activation §5 shows, not through `{run_dir}/halt.json`.
 
-**Config-completeness (exit 3).** If `{outputFolderPath}` is empty: HALT (exit code 3, `halt_reason: "output-folder-unconfigured"`) at phase `on-activation:config`: "Set `output_folder` in config.yaml, then re-run [RA]." If `{forge_data_folder}` is empty: HALT (exit code 3, `halt_reason: "forge-folder-unconfigured"`) at phase `on-activation:config`: "Set `forge_data_folder` in config.yaml, then re-run [RA]."
+**Config-completeness (exit 3).** If `{outputFolderPath}` is empty: HALT (exit code 3, `halt_reason: "output-folder-unconfigured"`) at phase `on-activation:config`: "Set `output_folder` under `[core]` in `{project-root}/_bmad/custom/config.toml`, then re-run [RA]." If `{forge_data_folder}` is empty: HALT (exit code 3, `halt_reason: "forge-folder-unconfigured"`) at phase `on-activation:config`: "Set `forge_data_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml`, then re-run [RA]."
 
 **Write probe (exit 4).** Check that both paths are writable before any prompt:
 

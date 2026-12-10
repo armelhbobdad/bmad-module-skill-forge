@@ -12,8 +12,6 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 ---
 
-<!-- Config: communicate in {communication_language}. User-visible status messages (indexing progress message) render in the user's language. -->
-
 # Step 1b: CCC Index
 
 ## STEP GOAL:
@@ -44,7 +42,7 @@ Pass `{ccc_index_fresh}` (from step 1) and `{ccc_skip_index}` as `true` or `fals
 ```bash
 uv run {mergeCccExclusionsHelper} \
     --project-root "{project-root}" \
-    --config "{project-root}/_bmad/skf/config.yaml" \
+    --from-config \
     --prior-state-from "{sidecar_path}/forge-tier.yaml" \
     --index-fresh "{ccc_index_fresh}" \
     --skip-index "{ccc_skip_index}" \

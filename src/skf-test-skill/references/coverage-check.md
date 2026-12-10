@@ -29,8 +29,6 @@ detectWorkspacesProbeOrder:
   - '{project-root}/src/shared/scripts/skf-detect-workspaces.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Test report prose in {document_output_language}. -->
-
 # Step 3: Coverage Check
 
 ## STEP GOAL:

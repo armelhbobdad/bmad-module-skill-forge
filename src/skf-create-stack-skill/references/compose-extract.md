@@ -10,8 +10,6 @@ bundleFile: '{run_dir}/extraction-bundle.json'
 stackInventoryFile: '{run_dir}/stack-inventory.json'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 4: Read the Constituent Skills
 
 ## STEP GOAL:

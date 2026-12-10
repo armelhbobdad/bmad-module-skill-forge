@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""skf-resolve-customization.py: BMAD core's customization resolver on any core from 6.4.0 (#770).
+"""skf-resolve-customization.py: BMAD core's customization resolver, with SKF's persistent_facts rules.
 
-Every SKF activation passes core's resolver `--project-root`, which core
-takes only from 6.11.0; core 6.4.0 to 6.10.0 stops on it with argparse's
-exit 2, and the `_bmad/custom/` overrides were dropped. The helper runs core
-with the flag, and when core rejects it, runs core again without the flag if
-core would then read this project's overrides, else refuses with a reason
-that names the outdated core. Two stand-ins for core, written into a
-scratch project as `_bmad/scripts/resolve_customization.py`, play 6.12 (the
-flag known) and 6.10 (the flag unknown, argparse's real error lines, the
-root rule 6.4.0 to 6.10.0 share). Each appends its arguments to a
-`calls.jsonl` beside it, so a test tells one call from a rerun.
+SKF 13 runs on BMAD v7, whose core resolver takes `--project-root`, so the
+helper runs core once with the arguments it was given. A stand-in for core,
+written into a scratch project as `_bmad/scripts/resolve_customization.py`,
+plays core (the three-layer merge and the dotted `--key`). It appends its
+arguments to a `calls.jsonl` beside it, so a test sees each call.
 
 With `--facts` (#1106) the helper also resolves persistent_facts in core's
 JSON, which core's merge only appends: each `!` entry drops the earlier
@@ -20,12 +15,9 @@ link, no file under `_bmad-output/.skf-run/`, where a halted run keeps its
 source clones, is named, and each file is named once. Campaign's kickoff
 script runs the same functions.
 
-With core's resolver missing (#1184), as in a project with SKF alone, the
-helper prints what core would when no override file is there to merge: the
-bundled customize.toml, whole or narrowed to each `--key` it holds, which
-`--facts` resolves as it resolves core's JSON. A team or a personal override
-file, which only core can merge, keeps the `not found` exit 1, and a bundled
-file it cannot read, parse or put in JSON exits 1 with one `error:` line.
+With core's resolver missing, SKF is not set up in the project: the helper
+stops with `not found` and names `bmad setup skf`, whatever override files
+are there; it never falls back to the bundled customize.toml alone.
 
 The helper runs under `sys.executable` and runs core the same way, so no
 test needs uv, and every test runs on POSIX and Windows.
@@ -33,7 +25,6 @@ test needs uv, and every test runs on POSIX and Windows.
 
 from __future__ import annotations
 
-import ast
 import importlib.util
 import json
 import os
@@ -136,7 +127,7 @@ def resolve(skill, root, keys):
     sys.stdout.write(json.dumps(output, indent=2, ensure_ascii=False) + "\n")
 '''
 
-# BMAD core 6.12: --project-root picks the root; without it, the nearest `_bmad/` folder above the cwd.
+# BMAD core: --project-root picks the root; without it, the nearest `_bmad/` folder above the cwd.
 CORE_6_12 = '''#!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
@@ -159,40 +150,13 @@ root = Path(args.project_root).resolve() if args.project_root else nearest_bmad(
 resolve(Path(args.skill).resolve(), root, args.key)
 '''
 
-# BMAD core 6.4.0 to 6.10.0: no --project-root, no PEP 723 header, and the root is the nearest folder above the
-# skill (the skill folder first) that holds `_bmad` or `.git`, a file or a folder, else the same from the cwd.
-CORE_6_10 = '''#!/usr/bin/env python3
-''' + _PRELUDE + r'''
-
-def find_project_root(start):
-    current = start.resolve()
-    while True:
-        if (current / "_bmad").exists() or (current / ".git").exists():
-            return current
-        if current.parent == current:
-            return None
-        current = current.parent
-
-
-parser = argparse.ArgumentParser(description="Resolve customization for a BMad skill using three-layer TOML merge.")
-parser.add_argument("--skill", "-s", required=True)
-parser.add_argument("--key", "-k", action="append", default=[])
-args = parser.parse_args()
-skill = Path(args.skill).resolve()
-resolve(skill, find_project_root(skill) or find_project_root(Path.cwd()), args.key)
-'''
-CORES = {"6.12": CORE_6_12, "6.10": CORE_6_10}
+CORES = {"6.12": CORE_6_12}
 
 DEFAULTS = '[workflow]\nname = "default"\npersistent_facts = ["file:{project-root}/**/project-context.md"]\n'
 # A team override with a fact outside ASCII, so stdout is checked byte for byte.
 TEAM = '[workflow]\nname = "team"\npersistent_facts = ["Déployer sur AWS uniquement ✓"]\n'
 MERGED = {"name": "team",
           "persistent_facts": ["file:{project-root}/**/project-context.md", "Déployer sur AWS uniquement ✓"]}
-# argparse's two lines when 6.10.0 meets the flag, as the real resolver prints them.
-REJECTED = ("usage: resolve_customization.py [-h] --skill SKILL [--key KEY]\n"
-            "resolve_customization.py: error: unrecognized arguments: --project-root {root}\n")
-
-
 def _project(tmp_path: Path, core: str | None) -> Path:
     """A project with core's resolver (unless None) and a team override for skf-demo."""
     root = tmp_path / "project"
@@ -217,7 +181,7 @@ def _installed_skill(root: Path) -> Path:
 
 def _env(**extra: str) -> dict:
     env = {key: value for key, value in os.environ.items() if not key.startswith("SKF_TEST_")}
-    # A narrow terminal's COLUMNS would wrap argparse's usage line, which REJECTED holds on one line.
+    # A narrow terminal's COLUMNS would wrap argparse's usage line.
     env["COLUMNS"] = "200"
     env.update(extra)
     return env
@@ -255,27 +219,9 @@ def _stderr(proc) -> str:
     return ANSI.sub("", proc.stderr.decode("utf-8"))
 
 
-def _outdated(legacy: Path, root: Path) -> str:
-    return (f"BMAD core before 6.11.0: its customization resolver takes no --project-root and would read the "
-            f"overrides under {legacy.resolve()}, not under {Path(os.path.abspath(root))}; upgrade BMAD core to "
-            f"6.11.0 or later")
-
-
-def _marked_above(folder: Path) -> bool:
-    return any((p / "_bmad").exists() or (p / ".git").exists() for p in (folder, *folder.parents))
-
-
 # --------------------------------------------------------------------------
 # The stand-ins behave as the real resolvers do
 # --------------------------------------------------------------------------
-
-
-def test_the_6_10_stand_in_rejects_the_flag_with_argparse_s_real_lines(tmp_path):
-    root = _project(tmp_path, "6.10")
-    skill = _installed_skill(root)
-    proc = _core(root, "--skill", str(skill), "--project-root", str(root), "--key", "workflow")
-    assert proc.returncode == 2 and proc.stdout == b""
-    assert _stderr(proc).replace("\r\n", "\n") == REJECTED.format(root=root)
 
 
 def test_the_6_12_stand_in_takes_the_flag(tmp_path):
@@ -287,11 +233,11 @@ def test_the_6_12_stand_in_takes_the_flag(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# The matrix: 6.11 and later, 6.4 to 6.10 on the same root or another, no core
+# Core runs once with the flag, and a missing core is not found
 # --------------------------------------------------------------------------
 
 
-def test_core_6_11_and_later_runs_once_with_the_flag(tmp_path):
+def test_core_runs_once_with_the_flag(tmp_path):
     root = _project(tmp_path, "6.12")
     skill = _installed_skill(root)
     proc = _run(skill, root, "workflow")
@@ -303,213 +249,29 @@ def test_core_6_11_and_later_runs_once_with_the_flag(tmp_path):
     assert proc.stdout == _core(root, "--skill", str(skill), "--project-root", str(root), "--key", "workflow").stdout
 
 
-def test_core_before_6_11_on_the_same_root_runs_again_without_the_flag(tmp_path):
-    root = _project(tmp_path, "6.10")
-    skill = _installed_skill(root)
-    proc = _run(skill, root, "workflow")
-    assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout.decode("utf-8")) == {"workflow": MERGED}
-    # The rejected first attempt's output is discarded: nothing of argparse's reaches stderr.
-    assert proc.stderr == b""
-    assert [_flagged(call) for call in _calls(root)] == [True, False]
-    direct = _core(root, "--skill", str(skill), "--key", "workflow")
-    assert proc.stdout == direct.stdout
-
-
-def test_a_skill_with_no_marked_folder_above_falls_back_to_the_project_root(tmp_path):
-    """Core before 6.11.0 searches from the cwd when nothing above the skill is marked; the helper runs it there."""
-    elsewhere = tmp_path / "elsewhere"
-    if _marked_above(tmp_path):
-        pytest.skip(f"a folder above {tmp_path} holds _bmad or .git")
-    root = _project(tmp_path, "6.10")
-    skill = _skill(elsewhere / SKILL)
-    proc = _run(skill, root, "workflow")
-    assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout.decode("utf-8")) == {"workflow": MERGED}
-    assert [_flagged(call) for call in _calls(root)] == [True, False]
-
-
-# Where a nearer marker sits: inside the project above the skill (a submodule's `.git` file, a nested repo, a stray
-# `_bmad` file or folder), or above a skill installed outside the project (a home folder under git).
-NEARER_ROOTS = {
-    "git-file-in-project": ("project/vendor", ".git", "file"),
-    "git-folder-in-project": ("project/vendor", ".git", "folder"),
-    "bmad-file-in-project": ("project/vendor", "_bmad", "file"),
-    "bmad-folder-in-project": ("project/vendor", "_bmad", "folder"),
-    "git-folder-outside": ("home", ".git", "folder"),
-}
-
-
-@pytest.mark.parametrize("case", sorted(NEARER_ROOTS))
-def test_core_before_6_11_with_a_nearer_root_refuses_and_names_the_upgrade(tmp_path, case):
-    folder, marker, kind = NEARER_ROOTS[case]
-    root = _project(tmp_path, "6.10")
-    nearer = tmp_path / folder
-    nearer.mkdir(parents=True, exist_ok=True)
-    if kind == "file":
-        (nearer / marker).write_bytes(b"gitdir: ../.git/modules/vendor\n")
-    else:
-        (nearer / marker).mkdir()
-    skill = _skill(nearer / "skills" / SKILL)
-    proc = _run(skill, root, "workflow.persistent_facts")
-    assert proc.returncode == 2
-    assert proc.stdout == b""
-    assert _stderr(proc).splitlines()[0] == _outdated(nearer, root)
-    # One call: core is never run without the flag when it would read another folder's overrides.
-    assert [_flagged(call) for call in _calls(root)] == [True]
-
-
-def test_a_missing_core_resolver_is_not_found(tmp_path):
-    """No core and the team override `_project` writes: only core can merge it (#1184)."""
-    root = _project(tmp_path, None)
-    skill = _installed_skill(root)
-    proc = _run(skill, root, "workflow")
-    assert proc.returncode == 1
-    assert proc.stdout == b""
-    lines = _stderr(proc).splitlines()
-    assert lines[0] == "not found"
-    assert str(root / "_bmad" / "scripts" / "resolve_customization.py") in lines[1]
-
-
-
-# --------------------------------------------------------------------------
-# No core (SKF alone): the bundled values, unless an override is skipped (#1184)
-# --------------------------------------------------------------------------
-
-# DEFAULTS as core prints it with no override: its table, the `file:` entry as written.
-BUNDLED_FACT = "file:{project-root}/**/project-context.md"
-BUNDLED_TABLE = {"name": "default", "persistent_facts": [BUNDLED_FACT]}
-
-
-def _alone(tmp_path: Path, *layers: str) -> tuple[Path, Path]:
-    """A project with no core's resolver, these override files for skf-demo (".toml", ".user.toml"), and the skill."""
-    root = tmp_path / "project"
-    (root / "_bmad" / "custom").mkdir(parents=True)
-    for layer in layers:
-        (root / "_bmad" / "custom" / f"{SKILL}{layer}").write_bytes(TEAM.encode("utf-8"))
-    return root, _installed_skill(root)
-
-
-@pytest.mark.parametrize("keys,expected", [
-    (("workflow",), {"workflow": BUNDLED_TABLE}),
-    ((), {"workflow": BUNDLED_TABLE}),
-    (("workflow.name", "workflow.persistent_facts"),
-     {"workflow.name": "default", "workflow.persistent_facts": [BUNDLED_FACT]}),
-    (("nope",), {}),
-    (("workflow", "workflow.nope", "workflow.name.deeper"), {"workflow": BUNDLED_TABLE}),
-], ids=["table", "no-key", "dotted-keys", "missing-key", "missing-beside-found"])
-def test_no_core_and_no_override_print_the_bundled_values(tmp_path, keys, expected):
-    """Core would merge nothing, so the helper prints what core prints for customize.toml alone: the whole table
-    with no `--key`, else one entry for each key the table holds. No warning reason: exit 0, stderr empty."""
-    root, skill = _alone(tmp_path)
-    proc = _run(skill, root, *keys)
-    assert (proc.returncode, proc.stderr) == (0, b""), proc.stderr
-    assert json.loads(proc.stdout.decode("utf-8")) == expected
-    assert _calls(root) == []
-
-
-def test_no_core_and_no_override_keep_core_s_utf_8(tmp_path):
-    """A value outside ASCII goes out as UTF-8, as core writes it (ensure_ascii off)."""
-    root, skill = _alone(tmp_path)
-    (skill / "customize.toml").write_bytes(TEAM.encode("utf-8"))
-    proc = _run(skill, root, "workflow.persistent_facts")
-    assert proc.returncode == 0, proc.stderr
-    expected = {"workflow.persistent_facts": ["Déployer sur AWS uniquement ✓"]}
-    assert json.loads(proc.stdout.decode("utf-8")) == expected
-    assert "✓".encode("utf-8") in proc.stdout
-
-
-@pytest.mark.parametrize("keys", [("workflow",), ("workflow.persistent_facts",), ()], ids=["table", "key", "whole"])
-def test_no_core_and_no_override_resolve_the_facts(tmp_path, keys):
-    """`--facts` resolves the bundled list as it resolves core's JSON: one file per match, none of a kept clone's."""
-    root, skill = _alone(tmp_path)
-    docs = _context(root / "docs")
-    _context(root / "_bmad-output" / ".skf-run" / "x" / "source-1")
-    proc = _run(skill, root, *keys, facts=True)
-    assert (proc.returncode, proc.stderr) == (0, b""), proc.stderr
-    data = json.loads(proc.stdout.decode("utf-8"))
-    facts = data["workflow.persistent_facts"] if keys == ("workflow.persistent_facts",) else \
-        data["workflow"]["persistent_facts"]
-    assert facts == [_file(docs)]
-
-
-@pytest.mark.parametrize("layers", [(".toml",), (".user.toml",), (".toml", ".user.toml")],
-                         ids=["team", "user", "both"])
+@pytest.mark.parametrize("override", [True, False], ids=["with-override", "bundled-only"])
 @pytest.mark.parametrize("facts", [False, True], ids=["plain", "facts"])
-def test_no_core_with_an_override_file_is_not_found(tmp_path, layers, facts):
-    """A team or a personal override alone is enough: only core can merge it, so the run warns `not found`."""
-    root, skill = _alone(tmp_path, *layers)
+def test_a_missing_core_resolver_is_not_found(tmp_path, override, facts):
+    """No core: SKF is not set up, so the run warns `not found` and names `bmad setup skf`, with or without an
+    override file; nothing falls back to the bundled customize.toml."""
+    root = _project(tmp_path, None)
+    if not override:
+        (root / "_bmad" / "custom" / f"{SKILL}.toml").unlink()
+    skill = _installed_skill(root)
     proc = _run(skill, root, "workflow", facts=facts)
     assert (proc.returncode, proc.stdout) == (1, b"")
     lines = _stderr(proc).splitlines()
     assert lines[0] == "not found"
     assert str(root / "_bmad" / "scripts" / "resolve_customization.py") in lines[1]
+    assert "bmad setup skf" in lines[1]
 
 
-def test_the_override_is_looked_up_by_the_skill_s_real_name(tmp_path):
-    """Core names the overrides after the skill folder with its links followed, so the helper does too."""
-    root, skill = _alone(tmp_path)
-    alias = tmp_path / "alias"
-    try:
-        alias.symlink_to(skill, target_is_directory=True)
-    except OSError as exc:
-        pytest.skip(f"no directory link here: {exc}")
-    (root / "_bmad" / "custom" / "alias.toml").write_bytes(TEAM.encode("utf-8"))
-    assert _run(alias, root, "workflow").returncode == 0
-    (root / "_bmad" / "custom" / f"{SKILL}.user.toml").write_bytes(TEAM.encode("utf-8"))
-    proc = _run(alias, root, "workflow")
-    assert (proc.returncode, _stderr(proc).splitlines()[0]) == (1, "not found")
-
-
-# What customize.toml holds (None: no file), the `--key` to ask for, and the start of the reason after its path.
-BROKEN_BUNDLES = {
-    "missing": (None, "workflow", ""),
-    "not-toml": (b"[workflow\nname = 1\n", "workflow", "not TOML: "),
-    "not-utf-8": (b'[workflow]\nname = "\xff"\n', "workflow", "not TOML: "),
-    "a-date": (b'[workflow]\nname = "default"\nsince = 1979-05-27\n', "workflow",
-               "holds a value JSON cannot carry: "),
-}
-
-
-@pytest.mark.parametrize("facts", [False, True], ids=["plain", "facts"])
-@pytest.mark.parametrize("case", sorted(BROKEN_BUNDLES))
-def test_no_core_and_a_bundled_file_it_cannot_use_is_one_error_line(tmp_path, case, facts):
-    """Like core with a layer it cannot load, nothing on stdout, one `error:` line and exit 1; the line here reads
-    `error: <file>: <why>`, not core's wording."""
-    content, key, why = BROKEN_BUNDLES[case]
-    root = tmp_path / "project"
-    (root / "_bmad" / "custom").mkdir(parents=True)
-    skill = root / ".claude" / "skills" / SKILL
-    skill.mkdir(parents=True)
-    if content is not None:
-        (skill / "customize.toml").write_bytes(content)
-    proc = _run(skill, root, key, facts=facts)
-    assert (proc.returncode, proc.stdout) == (1, b"")
-    [line] = _stderr(proc).splitlines()
-    assert line.startswith(f"error: {Path(os.path.abspath(skill)) / 'customize.toml'}: {why}"), line
-    assert len(line) > len(f"error: {Path(os.path.abspath(skill)) / 'customize.toml'}: {why}")
-
-
-def test_no_core_and_a_date_only_another_key_holds_resolves(tmp_path):
-    """Only the values that go out must fit in JSON, as with core: a key beside the date still resolves."""
-    root, skill = _alone(tmp_path)
-    (skill / "customize.toml").write_bytes(BROKEN_BUNDLES["a-date"][0])
-    proc = _run(skill, root, "workflow.name")
-    assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout.decode("utf-8")) == {"workflow.name": "default"}
-
-
-def test_no_core_and_no_tomllib_is_core_s_exit_3(tmp_path, monkeypatch, capsysbinary):
-    """tomllib is imported in the fallback only, so a Python without it fails as core does there: exit 3."""
-    tree = ast.parse(HELPER.read_text(encoding="utf-8"))
-    top = {alias.name for node in tree.body if isinstance(node, ast.Import) for alias in node.names}
-    assert "tomllib" not in top
-    root, skill = _alone(tmp_path)
-    monkeypatch.setitem(sys.modules, "tomllib", None)
-    code = helper.main(["--skill", str(skill), "--project-root", str(root), "--key", "workflow", "--facts"])
-    out, err = capsysbinary.readouterr()
-    assert (code, out) == (3, b"")
-    assert err.decode("utf-8").splitlines() == ["error: Python 3.11+ is required (stdlib `tomllib` not found)."]
+def test_the_helper_holds_no_fallback_and_no_version_sniffing():
+    """Core's resolver is required: no bundled-defaults path, no `_bmad/custom` literal, no core version rules."""
+    source = HELPER.read_text(encoding="utf-8")
+    for gone in ("_bmad/custom", '"custom"', "6.11", "6.10", "legacy_project_root", "rejects_project_root",
+                 "has_override", "import tomllib"):
+        assert gone not in source, gone
 
 
 # --------------------------------------------------------------------------
@@ -521,7 +283,7 @@ def test_no_core_and_no_tomllib_is_core_s_exit_3(tmp_path, monkeypatch, capsysbi
 @pytest.mark.parametrize("facts", [False, True], ids=["plain", "facts"])
 @pytest.mark.parametrize("core", sorted(CORES))
 def test_python_too_old_passes_through_exit_3(tmp_path, core, facts):
-    """Core checks its Python before argparse, so a 6.10 core exits 3 on the first call and is not run again."""
+    """Core checks its Python first: exit 3, and core is not run again."""
     root = _project(tmp_path, core)
     skill = _installed_skill(root)
     proc = _run(skill, root, "workflow", env=_env(SKF_TEST_CORE_NO_TOMLLIB="1"), facts=facts)
@@ -534,7 +296,7 @@ def test_python_too_old_passes_through_exit_3(tmp_path, core, facts):
 @pytest.mark.parametrize("facts", [False, True], ids=["plain", "facts"])
 @pytest.mark.parametrize("core", sorted(CORES))
 def test_a_config_error_passes_through_exit_1(tmp_path, core, facts):
-    """No customize.toml: core exits 1, after the rerun on a 6.10 core, whose argparse stops on the flag first."""
+    """No customize.toml: core exits 1, after one call."""
     root = _project(tmp_path, core)
     skill = root / ".claude" / "skills" / SKILL
     skill.mkdir(parents=True)
@@ -544,7 +306,7 @@ def test_a_config_error_passes_through_exit_1(tmp_path, core, facts):
     stderr = _stderr(proc)
     assert stderr.splitlines()[0].startswith("error: required customization file not found: ")
     assert "unrecognized arguments" not in stderr
-    assert [_flagged(call) for call in _calls(root)] == ([True] if core == "6.12" else [True, False])
+    assert [_flagged(call) for call in _calls(root)] == [True]
 
 
 @pytest.mark.parametrize("facts", [False, True], ids=["plain", "facts"])
@@ -984,51 +746,6 @@ def test_the_shared_resolution_unit_by_unit(tmp_path):
     odd = tmp_path / "proj [old]"
     ctx = _context(odd / "sub")
     assert helper.resolve_facts([DEFAULT_FACT], odd.as_posix()) == [_file(ctx)]
-
-
-# --------------------------------------------------------------------------
-# The rejected-flag test and the old root rule, unit by unit
-# --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("stderr", [
-    REJECTED.format(root="/p"),
-    "usage: resolve_customization.py [-h] --skill SKILL [--key KEY]\n"
-    "resolve_customization.py: error: unrecognized arguments: --project-root=/p --key workflow\n",
-    # A narrow terminal wraps the usage line, so the error is not always the second line.
-    "usage: resolve_customization.py [-h] --skill SKILL\n                                [--key KEY]\n"
-    "resolve_customization.py: error: unrecognized arguments: --project-root /p\n",
-    # Python 3.14 colours argparse's output when asked to.
-    "\x1b[1;34musage: \x1b[0mresolve_customization.py [-h]\n"
-    "resolve_customization.py: \x1b[1;31merror:\x1b[0m unrecognized arguments: --project-root /p\n",
-])
-def test_a_rejected_flag_is_recognised(stderr):
-    assert helper.rejects_project_root(2, b"", stderr.encode("utf-8"))
-
-
-@pytest.mark.parametrize("returncode,stdout,stderr", [
-    # Exit 2 alone is never enough: a missing script, another unknown flag, a path that merely holds the flag.
-    (2, b"", "python: can't open file 'resolve_customization.py': [Errno 2] No such file or directory\n"),
-    (2, b"", "resolve_customization.py: error: unrecognized arguments: --bogus x\n"),
-    (2, b"", "resolve_customization.py: error: unrecognized arguments: /x/--project-roots\n"),
-    (2, b"", "resolve_customization.py: error: the following arguments are required: --skill\n"),
-    (2, b"{}\n", "resolve_customization.py: error: unrecognized arguments: --project-root /p\n"),
-    (1, b"", "resolve_customization.py: error: unrecognized arguments: --project-root /p\n"),
-])
-def test_anything_else_is_not_a_rejected_flag(returncode, stdout, stderr):
-    assert not helper.rejects_project_root(returncode, stdout, stderr.encode("utf-8"))
-
-
-def test_the_old_root_rule_takes_the_nearest_marker_from_the_skill_first(tmp_path):
-    root = tmp_path / "project"
-    (root / "_bmad").mkdir(parents=True)
-    skill = root / "pkg" / "skills" / SKILL
-    skill.mkdir(parents=True)
-    assert helper.legacy_project_root(skill, root) == root.resolve()
-    (root / "pkg" / ".git").write_bytes(b"gitdir: x\n")
-    assert helper.legacy_project_root(skill, root) == (root / "pkg").resolve()
-    (skill / "_bmad").write_bytes(b"")  # the skill folder itself counts
-    assert helper.legacy_project_root(skill, root) == skill.resolve()
 
 
 def test_help_is_ascii_and_the_parser_is_importable():

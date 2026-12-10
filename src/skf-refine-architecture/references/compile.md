@@ -18,8 +18,6 @@ emitEnvelopeProbeOrder:
   - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'
 ---
 
-<!-- Config: communicate in {communication_language}. Compile the refined architecture document in {document_output_language}. -->
-
 # Step 5: Compile Refined Architecture
 
 ## STEP GOAL:

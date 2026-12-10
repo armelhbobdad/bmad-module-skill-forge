@@ -100,7 +100,7 @@ _spec = importlib.util.spec_from_file_location("skf_extraction_snapshot_for_rein
 SNAPSHOT_MOD = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(SNAPSHOT_MOD)
 CLI_TEMPLATE_RE = re.compile(
-    r'^ast-grep scan -r \{recipe_file\} --json=stream \{path\} \| python3 -c "\n(.*?)^" \| head -\{HEAD_CAP\}$',
+    r'^ast-grep scan -r \{recipe_file\} --json=stream \{path\} \| uv run python -c "\n(.*?)^" \| head -\{HEAD_CAP\}$',
     re.M | re.S,
 )
 

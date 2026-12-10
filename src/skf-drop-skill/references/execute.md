@@ -30,8 +30,6 @@ manifestOpsProbeOrder:
   - '{project-root}/src/shared/scripts/skf-manifest-ops.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Step 2: Execute Drop
 
 ## STEP GOAL:
@@ -73,7 +71,7 @@ When `keep_version` is bound (select.md §7), make it the active version first, 
 
 ```bash
 uv run {updateActiveSymlinkHelper} update --skill-group "{skills_output_folder}/{target_skill}" --version {keep_version}
-python3 {manifestOpsHelper} {skills_output_folder} set {target_skill} {keep_version} --keep-last-exported
+uv run {manifestOpsHelper} {skills_output_folder} set {target_skill} {keep_version} --keep-last-exported
 ```
 
 When no candidate exists, or `update` exits non-zero or prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, phase `execute:keep-active`) in every mode, before `set` runs, with the resolved `skill`, `drop_mode` and `versions_affected` in the halt envelope: "**SKF cannot make `{keep_version}` the active version:** {its `halt_message`, its first stderr line, or "the active-link helper is missing; re-install SKF"}. Nothing was changed. Re-run the drop once the cause is fixed." A `set` that exits non-zero takes the manifest-write HALT below.
@@ -81,7 +79,7 @@ When no candidate exists, or `update` exits non-zero or prints no JSON, HALT (ex
 Then deprecate every version in scope in one call:
 
 ```bash
-python3 {manifestOpsHelper} {skills_output_folder} deprecate {target_skill} {each version in target_versions, space-separated}
+uv run {manifestOpsHelper} {skills_output_folder} deprecate {target_skill} {each version in target_versions, space-separated}
 ```
 
 The helper checks every version before it marks any, sets the `status` of each to `"deprecated"` and writes the manifest atomically, once. It leaves `active_version` as it is: after a keep it names `{keep_version}`; otherwise, when the dropped version was the active one (the step 1 guard lets that through only for the last non-deprecated version), it still names it, and every consumer leaves deprecated versions out of exports.
@@ -91,13 +89,13 @@ The helper checks every version before it marks any, sets the `status` of each t
 - **Deprecate (`drop_mode == "deprecate"`):** mark every version deprecated and keep the entry, so the soft drop stays reversible. With no version, the helper sets the `status` of every version under `exports.{target_skill}.versions` to `"deprecated"` and leaves `active_version` as it is:
 
   ```bash
-  python3 {manifestOpsHelper} {skills_output_folder} deprecate {target_skill}
+  uv run {manifestOpsHelper} {skills_output_folder} deprecate {target_skill}
   ```
 
 - **Purge:** the helper deletes the `exports.{target_skill}` key entirely:
 
   ```bash
-  python3 {manifestOpsHelper} {skills_output_folder} remove {target_skill}
+  uv run {manifestOpsHelper} {skills_output_folder} remove {target_skill}
   ```
 
 When the helper exits 0 (`status: "ok"`), set context flag `manifest_updated = true`.
@@ -106,13 +104,13 @@ When the helper exits 0 (`status: "ok"`), set context flag `manifest_updated = t
 
 ### 3. Rebuild Context Files
 
-Rebuild the managed section of each context file step 1 counted the way export-skill writes it, through `{rebuildManagedSectionsHelper}`. `rebuild` resolves `target_context_files` again from the same `{ides}` (the comma-joined `ides` list of `config.yaml`, as select.md §9b passed it), so it rebuilds the files §10 counted:
+Rebuild the managed section of each context file step 1 counted the way export-skill writes it, through `{rebuildManagedSectionsHelper}`. `rebuild` resolves `target_context_files` again from the same `{ides}` (the comma-joined `ides` list of SKF's config, as select.md §9b passed it), so it rebuilds the files §10 counted:
 
 ```bash
-python3 {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" --skills-folder "{skills_output_folder}" --dropped {target_skill} [--skill-root-override "{snippet_skill_root_override}"]
+uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" --skills-folder "{skills_output_folder}" --dropped {target_skill} [--skill-root-override "{snippet_skill_root_override}"]
 ```
 
-Add `--skill-root-override` only when `snippet_skill_root_override` is set in `config.yaml`. For each file the helper builds the body export-skill would write for the manifest section 2 left, with that file's own skill root and the rows of skills the manifest does not know (orphan rows) kept verbatim, and replaces the section; `--dropped {target_skill}` keeps the dropped skill's old rows from staying as orphan rows. A file with no section is skipped, since export-skill adds one on its next run. The drop does not halt on a context file: section 2 already updated the manifest, which is the canonical state, and the next `[EX] Export Skill` run rebuilds a file once it is repaired.
+Add `--skill-root-override` only when `snippet_skill_root_override` is set in SKF's config. For each file the helper builds the body export-skill would write for the manifest section 2 left, with that file's own skill root and the rows of skills the manifest does not know (orphan rows) kept verbatim, and replaces the section; `--dropped {target_skill}` keeps the dropped skill's old rows from staying as orphan rows. A file with no section is skipped, since export-skill adds one on its next run. The drop does not halt on a context file: section 2 already updated the manifest, which is the canonical state, and the next `[EX] Export Skill` run rebuilds a file once it is repaired.
 
 Bind `context_files_updated` ← `updated` and `context_files_failed` ← the `file` of each `failed` entry, show each `warnings[]` line, and record the warning `context_rebuild_failed: {context_file}: {error}` for each `failed` entry. When the helper exits non-zero, or prints no JSON, bind `context_files_updated` ← `[]` and `context_files_failed` ← the path under `{project-root}` of every `target_context_files` entry, and record `context_rebuild_failed: all context files: {its error, or its first stderr line}`.
 

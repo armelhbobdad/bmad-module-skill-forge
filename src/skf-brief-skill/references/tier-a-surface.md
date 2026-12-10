@@ -4,8 +4,6 @@ extractPublicApiProbeOrder:
   - '{project-root}/src/shared/scripts/skf-extract-public-api.py'
 ---
 
-<!-- Config: communicate in {communication_language}. -->
-
 # Tier-A Authoring Surface
 
 Loaded by scope-definition.md §3b (step 3) when a monorepo subpackage's `scope.include` uses coarse directory globs (`packages/foo/src/**`, `bin/**`) rather than an explicit file list, and by headless-boundary-defaults.md for its recipe runner alone. Coarse globs also sweep in internal-only files (build scripts, state-store impls, generated config) that the package's public entry barrel never re-exports. `skf-create-skill` scores coverage against the *authoring* surface, and `skf-test-skill` re-derives that surface from the brief to guard against a deflated coverage denominator, so when the coarse-glob union is much larger than the documented export count and the brief names no narrower surface, the test gate inflates the denominator and an otherwise-complete skill scores as if it had large coverage gaps.
