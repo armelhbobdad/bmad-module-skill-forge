@@ -1,0 +1,4 @@
+# Stage 3 tooling for the v13 layout move: maintainer-only, never shipped.
+# The root .npmignore ships tools/ subfolders (tools/cli/), so this folder
+# keeps itself out of the package.
+*
