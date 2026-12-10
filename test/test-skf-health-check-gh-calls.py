@@ -799,8 +799,9 @@ def test_the_docs_cover_the_off_switch_what_is_sent_the_gate_autosubmit_and_the_
                    "name no project, library, skill, file or path of yours and no secret",
                    "filed with your own GitHub account; on the default repository it is public",
                    "a YAML null (`~`, `null`, `Null` or `NULL`) all count as empty",
-                   # Round 1: a BMAD Method install or update rewrites the config, so a hand-set key is gone.
-                   "A BMAD Method install or update (`npx bmad-method install`) rewrites `_bmad/skf/config.yaml` and "
+                   # Round 1: a BMAD v6 install or update rewrites the config, so a hand-set key is gone.
+                   "A BMAD Method v6 install or update (`npx bmad-method@6 install`) rewrites "
+                   "`_bmad/skf/config.yaml` and "
                    "drops a `health_check_repo` or `health_check_autosubmit` you set by hand"):
         assert needle in flow, needle
     # A draft with no fingerprint takes the whole header the helper prints, not two filled-in lines.

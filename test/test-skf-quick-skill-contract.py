@@ -917,8 +917,11 @@ def test_a_package_id_on_another_host_tries_the_web_search_first():
     route = _section(_read(RESOLVE_TARGET), "### 2. Route by Kind", "### 3. ")
     for needle in ("the Go module path `go.uber.org/zap`", "an `unparsed` Maven coordinate `<group>:<artifact>`",
                    "run the web-search step of §3's `fallthrough` branch; show the redirect only when it finds no "
-                   "GitHub URL", "`bmad-workflow-builder`"):
+                   "GitHub URL", "`bmad-toolsmith`"):
         assert needle in route, needle
+    # BMAD v7 retired the BMad Builder skills; Toolsmith replaces them.
+    for retired in ("bmad-workflow-builder", "bmad-agent-builder"):
+        assert retired not in route, retired
     parse = _resolver().parse_target
     assert parse("go.uber.org/zap")["kind"] == "other-host"
     assert parse("com.google.guava:guava")["kind"] == "unparsed"

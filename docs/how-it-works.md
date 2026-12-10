@@ -64,4 +64,4 @@ The `AST` tag means *ast-grep matched this definition in this exact file at this
 - **[Architecture](/docs/architecture.md)**: how Ferris loads workflows, how sub-agents handle large extractions, the 7 tools and which one wins when they disagree, and where artifacts land on disk
 - **[Skill Model](/docs/skill-model.md)**: what a skill contains, confidence tiers (T1, T1-low, T2, T3), capability tiers (Quick, Forge, Forge+, Deep), and the dual-output strategy
 - **[Verifying a Skill](/docs/verifying-a-skill.md)**: the 60-second audit recipe and how completeness scoring works
-- **[BMAD Synergy](/docs/bmad-synergy.md)**: how SKF fits alongside BMAD Method, TEA, BMB, and other modules
+- **[BMAD Synergy](/docs/bmad-synergy.md)**: how SKF fits alongside BMAD Method, TEA, Toolsmith, and other modules

@@ -165,7 +165,9 @@ class TestPreflightMissingConfig:
         error = run_preflight(str(tmp_path))["error"]
         assert "SKF is not installed in this project" in error
         assert "npx bmad-module-skill-forge install" in error
-        assert "npx bmad-method install" in error
+        assert "npx bmad-method@6 install" in error
+        # BMAD v7's `npx bmad-method install` cannot install SKF 12.
+        assert "npx bmad-method install" not in error
         assert "to initialize your forge environment" not in error
 
 
@@ -892,7 +894,7 @@ FORGER_MANIFEST = REPO / "src" / "skf-forger" / "bmad-skill-manifest.yaml"
 # Setup Forge lists each On Activation halt's path and reason in its halt contract (#1184).
 SETUP_HALTS = REPO / "src" / "skf-setup" / "references" / "halt-contract.md"
 LIFECYCLE = REPO / "src" / "knowledge" / "skill-lifecycle.md"
-INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method install")
+INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
 
 pp_spec = importlib.util.spec_from_file_location(
     "parse_pipeline", REPO / "src" / "skf-forger" / "scripts" / "parse-pipeline.py",
@@ -1096,6 +1098,7 @@ class TestForgerActivation:
         missing = [(name, command) for name, text in surfaces.items()
                    for command in INSTALLERS if command not in text]
         assert missing == []
+        assert [name for name, text in surfaces.items() if "npx bmad-method install" in text] == []
         assert "to initialize your forge environment" not in _read(FORGER_SKILL)
         assert "suggest running SF" not in _read(FORGER_SKILL)
 
