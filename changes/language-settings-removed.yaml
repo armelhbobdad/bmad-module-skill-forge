@@ -2,3 +2,4 @@ type: changed
 scope: all workflows
 summary: |
   SKF no longer has language settings of its own: `communication_language` and `document_output_language` are gone, and the workflows speak and write in the language of the conversation. To set a language for every BMAD skill, SKF's included, add a rule to BMAD v7's `_bmad/custom/rules.toml`.
+prs: [1292]
