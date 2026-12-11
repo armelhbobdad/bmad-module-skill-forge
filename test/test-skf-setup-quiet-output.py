@@ -1393,6 +1393,7 @@ def test_notices_promise_no_abort_window():
     assert "Next time, to refresh only the tier without paying the ccc re-index cost" in rerun
 
 
+
 # Every file a setup step writes into the run folder, by redirect (a helper's
 # stdout, or its stderr for a halt to quote) or --result-to.
 RUN_DIR_WRITE_RE = re.compile(r'(?:>|--result-to) "\{run_dir\}/([a-z-]+\.(?:json|err))"')
@@ -2013,6 +2014,14 @@ def test_setup_creates_a_missing_preferences_yaml_and_never_edits_one():
     assert ("Never write `{sidecar_path}/preferences.yaml` yourself: `{seedSidecarHelper}` creates it from the "
             "defaults Skill Forge ships when it is missing and never edits one that exists") in rules
     assert "If `{seedSidecarHelper}` is missing, halt with phase `step 2:helper-missing`" in rules
+    # Both helpers step 2 runs sit in the module root, which `bmad setup skf` installs: each halt names it, never
+    # SKF 12's reinstall.
+    halts = [line for line in rules.splitlines() if "`step 2:helper-missing`" in line]
+    assert [re.search(r"`\{(\w+)\}`", line).group(1) for line in halts] == ["forgeTierRwHelper", "seedSidecarHelper"]
+    for line in halts:
+        assert line.endswith("was not found. Ask the bmad skill to run bmad setup skf from the project root, then "
+                             "re-run /skf-init-forge.`"), line
+        assert "Reinstall" not in line, line
     seed = _section(body, "### 2.")
     assert seed.startswith("### 2. Seed the Sidecar")
     assert [b.strip() for b in re.findall(r"```bash\n(.*?)```", seed, re.S) if "{seedSidecarHelper}" in b] == [SEED_CALL]
