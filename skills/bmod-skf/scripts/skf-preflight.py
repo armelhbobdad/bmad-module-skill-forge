@@ -56,6 +56,11 @@ missing file names. A skill root that is not a folder, a frontmatter that is
 not YAML, a `*Helper` that is not a path, or one stem declared with two
 different paths is a HELPERS_MALFORMED halt, with `helpers` null. A config
 halt comes first and keeps its own code, with `helpers` attached.
+HELPERS_MISSING's error says to run `bmad setup skf`, which installs the
+helpers. HELPERS_MALFORMED's is about the skill's own files, which the
+skills CLI installs: add Skill Forge again with it at the installed version
+(the [bmod] version of bmod-skf/bmod.toml beside the skill), then run
+`bmad setup skf`, then retry.
 
 Folder values: `bmad setup` writes each folder as `{project-root}/<value>`;
 a relative value is read from the project root. `config` keeps each raw
@@ -96,6 +101,7 @@ import re
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 try:
@@ -145,6 +151,33 @@ BUILT_IN_HELPERS = {
 }
 # The helpers sit in the module root, _bmad/skf/scripts/, which `bmad setup skf` installs.
 HELPERS_REMEDY = "Ask the bmad skill to run bmad setup skf from the project root, then retry."
+# Where the skills CLI adds Skill Forge's member skills from, at a release tag.
+SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
+VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
+
+
+def malformed_remedy(skill_root):
+    """HELPERS_MALFORMED's remedy, one line: a skill's step files come from the skills CLI, not `bmad setup skf`.
+
+    The command names the installed version, the [bmod] version of the record bmod-skf/bmod.toml beside the skill,
+    when it reads as a version (so nothing else reaches a command the user runs); else `<version>` and where to
+    read it.
+    """
+    version = None
+    try:
+        record = Path(skill_root).absolute().parent / "bmod-skf" / "bmod.toml"
+        table = tomllib.loads(record.read_text(encoding="utf-8-sig")).get("bmod")
+        version = table.get("version") if isinstance(table, dict) else None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError, ValueError):
+        pass
+    if isinstance(version, str) and VERSION_RE.match(version.strip()):
+        tag, where = f"v{version.strip().removeprefix('v')}", ""
+    else:
+        tag = "v<version>"
+        where = " (<version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)"
+    return (f"Add Skill Forge again with the skills CLI at the installed version: npx skills add "
+            f'{SKF_SKILLS_SOURCE}#{tag} --skill "*"{where}, with -g for a global install. Then ask the bmad skill '
+            "to run bmad setup skf from the project root, then retry.")
 
 
 def _json_default(value):
@@ -345,7 +378,8 @@ def run_preflight(project_root, allow_missing_sidecar=False, helpers_root=None):
     if result["status"] != "ok":
         return {**result, **extra}
     if err:
-        halt = {"error": f"Cannot initialize. {err.rstrip('.')}. {HELPERS_REMEDY}", "code": "HELPERS_MALFORMED"}
+        halt = {"error": f"Cannot initialize. {err.rstrip('.')}. {malformed_remedy(helpers_root)}",
+                "code": "HELPERS_MALFORMED"}
     elif missing:
         halt = {
             "error": f"Cannot initialize. SKF helpers not found: {', '.join(missing)}. {HELPERS_REMEDY}",

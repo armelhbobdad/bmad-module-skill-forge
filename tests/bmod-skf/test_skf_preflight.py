@@ -883,6 +883,40 @@ class TestPreflightHelpers:
         assert "detectToolsHelper differs between " in out["error"]
         assert str(skill / "references" / "a.md") in out["error"] and str(skill / "references" / "b.md") in out["error"]
 
+    @pytest.mark.parametrize(("record", "tag"), [
+        ('[bmod]\nname = "bmod-skf"\nversion = "13.0.0-rc.1"\n', "v13.0.0-rc.1"),
+        ('[bmod]\nversion = "v13.1.0"\n', "v13.1.0"),
+        # nothing but a version reaches the command the user runs
+        ('[bmod]\nversion = "13.0.0\' --skill x; rm -rf ~"\n', "v<version>"),
+        ('[bmod]\nversion = ""\n', "v<version>"),
+        ('[bmod]\nversion = 13\n', "v<version>"),
+        ("[bmod\n", "v<version>"),
+        (None, "v<version>"),
+    ])
+    def test_a_malformed_skill_names_the_skills_cli_at_the_records_version(self, tmp_path, record, tag):
+        """HELPERS_MALFORMED is about a step file of the skill, which the skills CLI installs and `bmad setup skf`
+        does not: its remedy adds Skill Forge again at the version of the record beside the skill, then runs setup.
+        HELPERS_MISSING keeps setup alone."""
+        root = make_project(tmp_path)
+        place(root, RESOLVER)
+        skill = make_skill(root, {"a.md": "a: [\n"})
+        if record is not None:
+            (skill.parent / "bmod-skf").mkdir()
+            (skill.parent / "bmod-skf" / "bmod.toml").write_text(record, encoding="utf-8")
+        error = run_preflight(str(root), helpers_root=skill)["error"]
+        command = f'npx skills add armelhbobdad/bmad-module-skill-forge#{tag} --skill "*"'
+        assert f"Add Skill Forge again with the skills CLI at the installed version: {command}" in error
+        assert ("<version> is the version under [bmod]" in error) is (tag == "v<version>")
+        assert error.endswith("with -g for a global install. Then ask the bmad skill to run bmad setup skf from the "
+                              "project root, then retry.")
+        assert "\n" not in error and "rm -rf" not in error
+        assert mod.malformed_remedy(skill) in error and mod.HELPERS_REMEDY not in error
+        place(root, "skf-detect-tools.py")
+        missing = run_preflight(str(root), helpers_root=make_skill(tmp_path / "other", {"a.md": helper(
+            "emitEnvelope", "skf-emit-result-envelope.py")}))
+        assert missing["code"] == "HELPERS_MISSING" and missing["error"].endswith(mod.HELPERS_REMEDY)
+        assert "npx skills add" not in missing["error"]
+
     def test_a_stage_that_redeclares_the_built_in_differently_is_malformed(self, tmp_path):
         root = make_project(tmp_path)
         place(root, RESOLVER)
@@ -911,8 +945,12 @@ class TestPreflightHelpers:
         assert done.returncode == 1, done.stdout
         out = json.loads(done.stdout)
         assert out["status"] == "hard-halt" and out["code"] == "HELPERS_MALFORMED"
+        # the skill's own files: the skills CLI installs them, at the version its record names
         assert out["error"].startswith("Cannot initialize. ") and out["error"].endswith(
-            ". Ask the bmad skill to run bmad setup skf from the project root, then retry.")
+            ". Add Skill Forge again with the skills CLI at the installed version: npx skills add "
+            'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*" (<version> is the version under [bmod] in '
+            "bmod-skf/bmod.toml in your skills folder), with -g for a global install. Then ask the bmad skill to run "
+            "bmad setup skf from the project root, then retry.")
         assert "\n" not in out["error"]
         assert str(skill if stages is None else skill / "references" / "a.md") in out["error"]
         assert out["config"]["project_name"] == "test-project"
