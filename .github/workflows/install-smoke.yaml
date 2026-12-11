@@ -1,10 +1,11 @@
-# Post-publish install smoke test: a published `bmad-module-skill-forge`
-# version must install and run on Linux, Windows and macOS.
+# Post-publish smoke test: a published `bmad-module-skill-forge` version
+# must resolve from npm and run on Linux, Windows and macOS.
 #
 # Purpose: verify a published version resolves and executes cleanly on
 # ubuntu-latest + windows-latest + macos-latest by running
 # `npx --yes bmad-module-skill-forge@<version> --version` on each runner. A
-# leg fails unless that prints the version npm resolves the input to.
+# leg fails unless that prints the version npm resolves the input to, and
+# asserts nothing else.
 #
 # Trigger: `workflow_dispatch`, by hand within an hour of a publish, with the
 # exact version just published (`-f version=3.0.0`). `latest` works too, but
@@ -20,13 +21,17 @@
 # expire. The run title and its summary table name the version too. See
 # docs/_internal/RELEASING.md § After the publish and § Dist-tag policy.
 #
-# Why `--version` and not `install` / `status`: the interactive `install`
-# subcommand multiselect prompt is not pipe-able from CI stdin (issue #211);
-# `status` and `uninstall` depend on prior install state. `--version` is the
-# maximum-portable smoke check — it proves the npm tarball resolves, the
-# `bin` wrapper (`tools/skf-npx-wrapper.js`) is executable with the correct
-# shebang, Node can load the CLI entrypoint, commander dispatch works, and
-# `package.json.version` is readable at runtime. That covers the common
+# Why `--version` and nothing else: from 13.0.0 the package is a helper CLI
+# that installs nothing. Skill Forge 13 installs through `npx skills add` and
+# `bmad setup skf`, which v7-e2e.yaml runs from source on pull requests;
+# `install` and `update` only print those steps, and `migrate`, `status` and
+# `uninstall` read a project that a fresh runner does not have. (Up to 12.x,
+# `install` was an interactive multiselect prompt that CI stdin cannot drive,
+# issue #211.) `--version` is the maximum-portable smoke check: it proves the
+# npm tarball resolves, the `bin` wrapper (`tools/skf-npx-wrapper.js`) is
+# executable with the correct shebang, Node can load the CLI entrypoint,
+# commander dispatch works, and `package.json.version` is readable at
+# runtime. That covers the common
 # cross-platform regression vectors (tarball corruption, shebang issues,
 # bin-wrapper bugs, filesystem case-sensitivity) without TTY simulation.
 #
