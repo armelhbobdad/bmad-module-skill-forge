@@ -27,7 +27,7 @@ const {
 } = require('../lib/ide-skills');
 const { GITKEEP, resolveProjectFolder } = require('../lib/project-folders');
 const { readProjectState } = require('../lib/project-state');
-const { removeSteps } = require('../lib/steps');
+const { commands, removeSteps } = require('../lib/steps');
 
 // The SKF module folder the installer writes, whatever the manifest's skf_folder says.
 const SKF_FOLDER = '_bmad/skf';
@@ -254,7 +254,7 @@ module.exports = {
         );
         for (const line of removeSteps()) console.log(line);
         if (state.v12Leftovers || state.v12) {
-          log.warn('Skill Forge 12 files are left too: move them into a backup first with npx bmad-module-skill-forge migrate.');
+          log.warn(`Skill Forge 12 files are left too: move them into a backup first with ${commands().migrateCli}.`);
         }
         log.info('Nothing was changed.');
         process.exit(0);
@@ -270,7 +270,7 @@ module.exports = {
               'In a BMAD v6 project, reinstall to write one, then run uninstall again:\n' +
               'npx bmad-module-skill-forge@12 install\n' +
               'In a BMAD v7 project, install Skill Forge 13 and move these files into a backup with:\n' +
-              'npx bmad-module-skill-forge migrate',
+              commands().migrateCli,
           );
         } else {
           log.warn('SKF is not installed in this directory.');

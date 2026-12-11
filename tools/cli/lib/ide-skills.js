@@ -13,6 +13,7 @@
 const path = require('node:path');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
+const { commands } = require('./steps');
 
 const PLATFORM_CODES_PATH = path.join(__dirname, 'platform-codes.yaml');
 
@@ -242,7 +243,7 @@ class SkillsCliInstallError extends Error {
     super(
       `This project has Skill Forge 13 or later installed through the skills CLI:\n${records.map((record) => `  ${record}`).join('\n')}\n` +
         'The Skill Forge 12 uninstall would delete its skf-* skill folders. Move the Skill Forge 12 files into a backup with ' +
-        '"npx bmad-module-skill-forge migrate" instead. To remove Skill Forge 13, ask the bmad skill to remove module skf, ' +
+        `"${commands().migrateCli}" instead. To remove Skill Forge 13, ask the bmad skill to remove module skf, ` +
         'then run "npx skills remove". Nothing was changed.',
     );
     this.name = 'SkillsCliInstallError';

@@ -839,6 +839,12 @@ async function testInstallAndUpdateSteps() {
     );
     assert(!fresh.includes('bmad migrate skf'), 'empty folder: install has no migrate step', fresh);
     assert(fresh.includes('This command installed nothing.'), 'empty folder: install says it installed nothing', fresh);
+    assert(
+      fresh.includes(`npx bmad-module-skill-forge@${version} status shows what the project holds`) &&
+        !fresh.includes('npx bmad-module-skill-forge status'),
+      'empty folder: the status command install prints names this release',
+      fresh,
+    );
     const freshUpdate = await run('update', empty, 'empty folder');
     assert(
       freshUpdate.includes('Skill Forge is not installed in this directory.') && inOrder(freshUpdate, [core, skf, 'bmad setup skf']),
@@ -873,8 +879,22 @@ async function testInstallAndUpdateSteps() {
     });
     const v12Install = await run('install', v12, 'Skill Forge 12 install');
     assert(
-      inOrder(v12Install, [core, skf, 'bmad setup skf', 'bmad migrate skf', 'npx bmad-module-skill-forge migrate', '/skf-init-forge']),
+      inOrder(v12Install, [
+        core,
+        skf,
+        'bmad setup skf',
+        'bmad migrate skf',
+        `npx bmad-module-skill-forge@${version} migrate`,
+        '/skf-init-forge',
+      ]),
       'Skill Forge 12 install: install adds the migrate step after setup and before /skf-init-forge',
+      v12Install,
+    );
+    // npx can reuse a cached Skill Forge 12 copy, which has no migrate: the printed command names this release.
+    assert(
+      v12Install.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate`) &&
+        !v12Install.includes('npx bmad-module-skill-forge migrate'),
+      "Skill Forge 12 install: the printed migrate command carries package.json's version",
       v12Install,
     );
     assert(
@@ -1000,6 +1020,11 @@ async function testStatus() {
       "the fixture: status says Skill Forge 12 and prints the tool report from SKF 12's list",
       v12Text.output,
     );
+    assert(
+      v12Text.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13`),
+      'the fixture: status names this release in the install command it prints',
+      v12Text.stdout,
+    );
 
     const notSetUp = path.join(root, 'not-set-up');
     await makeV13Project(notSetUp, { v12: false, setUp: false });
@@ -1032,6 +1057,12 @@ async function testStatus() {
         bothStatus.leftovers.includes('.cursor/skills/skf-forger/') && !bothStatus.leftovers.includes('.claude/skills/skf-forger/'),
         'Skill Forge 13 beside 12: an skf-* folder holding bmod.toml is no leftover',
         bothStatus.leftovers.join(', '),
+      );
+      const bothText = runCli(preload, ['status'], both, envWithPath(noTools));
+      assert(
+        bothText.stdout.includes(`Move them into a backup: npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate --dry-run, then --yes`),
+        'Skill Forge 13 beside 12: status names this release in the migrate command it prints',
+        bothText.stdout,
       );
     } else {
       console.log(`${colors.dim}  [modules.skf] values: skipped, no Python 3.11 or later${colors.reset}`);
@@ -2263,7 +2294,7 @@ async function testUninstallCleansUp() {
     assert(
       run.output.includes('No manifest found') &&
         run.output.includes('npx bmad-module-skill-forge@12 install') &&
-        run.output.includes('npx bmad-module-skill-forge migrate'),
+        run.output.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate`),
       'no manifest, SKF folder: the action says no manifest was found, how to reinstall on BMAD v6 and how to migrate on v7',
       run.output,
     );
@@ -3291,6 +3322,25 @@ async function testUninstallWithSkillsCliInstall() {
     );
     assert(JSON.stringify(await projectSnapshot(v13)) === JSON.stringify(before), 'Skill Forge 13 alone: uninstall changes nothing');
 
+    // Skill Forge 13 with Skill Forge 12 files and no SKF 12 manifest: uninstall also says how to move those aside.
+    const withLeftovers = path.join(root, 'v13-with-leftovers');
+    await fs.copy(v13, withLeftovers);
+    await fs.outputFile(path.join(withLeftovers, '_bmad', 'skf', 'config.yaml'), 'user_name: Tester\n');
+    const leftoversBefore = await projectSnapshot(withLeftovers);
+    const leftovers = runCli(preload, ['uninstall'], withLeftovers, env);
+    assert(
+      leftovers.status === 0 &&
+        leftovers.output.includes(
+          `Skill Forge 12 files are left too: move them into a backup first with npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate.`,
+        ),
+      'Skill Forge 13 with Skill Forge 12 files: uninstall names this release in the migrate command it prints',
+      `${leftovers.status} ${leftovers.output}`,
+    );
+    assert(
+      JSON.stringify(await projectSnapshot(withLeftovers)) === JSON.stringify(leftoversBefore),
+      'Skill Forge 13 with Skill Forge 12 files: uninstall changes nothing',
+    );
+
     // A Skill Forge 12 install (its manifest included) with a Skill Forge 13
     // record in another platform's skills folder, whose skf-* folder the
     // uninstall's IDE step would otherwise delete.
@@ -3305,7 +3355,7 @@ async function testUninstallWithSkillsCliInstall() {
     assert(
       refused.output.includes('This project has Skill Forge 13 or later installed through the skills CLI:') &&
         refused.output.includes('  .agents/skills/bmod-skf/bmod.toml') &&
-        refused.output.includes('npx bmad-module-skill-forge migrate') &&
+        refused.output.includes(`"npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate" instead`) &&
         refused.output.includes('Nothing was changed.'),
       'Skill Forge 12 beside a 13 record: uninstall names the record and points to migrate',
       refused.output,
