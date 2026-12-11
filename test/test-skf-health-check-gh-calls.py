@@ -808,15 +808,17 @@ def test_the_docs_cover_the_off_switch_what_is_sent_the_gate_autosubmit_and_the_
                     "### Submitting from headless runs", "### Submitting a queued finding"):
         assert heading in section, heading
     flow = _flow(section)
-    for needle in ("health_check_repo: ''", "health_check_autosubmit: true", "**A defect in the health check itself.**",
+    for needle in ('health_check_repo = ""', "health_check_autosubmit = true", "**A defect in the health check itself.**",
                    "name no project, library, skill, file or path of yours and no secret",
                    "filed with your own GitHub account; on the default repository it is public",
-                   "a YAML null (`~`, `null`, `Null` or `NULL`) all count as empty",
-                   # Round 1: a BMAD v6 install or update rewrites the config, so a hand-set key is gone.
-                   "A BMAD Method v6 install or update (`npx bmad-method@6 install`) rewrites "
-                   "`_bmad/skf/config.yaml` and "
-                   "drops a `health_check_repo` or `health_check_autosubmit` you set by hand"):
+                   "Only the empty string turns it off",
+                   # SKF 13 reads [modules.skf] through BMAD's resolver; overrides live in _bmad/custom/, which
+                   # neither `bmad setup` nor an SKF update rewrites, so a hand-set key stays.
+                   "under `[modules.skf]` in `_bmad/custom/config.toml`",
+                   "`bmad setup` and SKF updates keep it, since they never rewrite `_bmad/custom/`",
+                   "Only the TOML boolean `true` turns it on"):
         assert needle in flow, needle
+    assert "_bmad/skf/config.yaml" not in flow
     # A draft with no fingerprint takes the whole header the helper prints, not two filled-in lines.
     assert ("replace the draft's whole header, from `## Workflow` to the `## Defect Key` section, with the "
             "`body_header` it prints") in flow

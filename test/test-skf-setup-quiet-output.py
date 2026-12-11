@@ -452,9 +452,7 @@ def test_blocked_reason_rules_stated():
     assert len(headings) >= 2
     halts = _activation_halts()
     unmatched = {heading for heading in headings if f"reason `{heading.replace('`', '')}" not in halts}
-    # docs/ is another lane's: its config heading still names SKF 12's config file, which SKF 13 no
-    # longer reads (its halts say `SKF is not set up in this project`). No other heading may drift.
-    assert unmatched <= DOCS_DRIFT_HEADINGS, unmatched
+    assert not unmatched, unmatched
     assert "reason `Setup cannot proceed: uv is not installed" in halts
     reasons = re.findall(r"reason `([^`]+)`", halts)
     assert len(reasons) >= 3
@@ -493,16 +491,17 @@ def test_config_halts_name_bmad_setup(phase, code, start, commands):
     for command in commands:
         assert command in reason, command
     assert not set(reason) & set("'\"\\`"), reason
-    # docs/ is another lane's: this heading is SKF 12's wording (see DOCS_DRIFT_HEADINGS).
-    assert '### "Setup cannot proceed: the SKF config file was not found"' in _read(TROUBLESHOOTING)
+    # The troubleshooting entry users search for is headed by the reason's first sentence, and gives the remedy.
+    entry = _section(_read(TROUBLESHOOTING), f'### "{start.rstrip(". ")}"')
+    for command in commands:
+        assert command in entry, command
+    assert "npx bmad-module-skill-forge install" not in entry
     done = _emit_blocked({"phase": phase, "reason": reason, "path": "/project/_bmad"})
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
     [line] = done.stdout.decode("utf-8").splitlines()
     assert json.loads(line[len("SKF_SETUP_RESULT_JSON: "):])["skf_setup"]["error"]["reason"] == reason
 
 
-# Troubleshooting headings still worded for SKF 12, which the docs lane rewrites.
-DOCS_DRIFT_HEADINGS = {"Setup cannot proceed: the SKF config file was not found"}
 # The halt contract's rule for text from the user or a helper, in place of the
 # hand-typed JSON payload: it goes on stdin, and `--reason` holds `<message>`.
 QUOTE_RULE = ("Text from the user or a helper never goes into the single-quoted `--reason`: write `<message>` "
@@ -1764,7 +1763,7 @@ def test_docs_state_when_no_envelope_arrives():
     assert "SKF's scripts are not installed in the project" in exception
     assert "the run's one line is the bare halt reason" in exception
     assert "Pipelines should treat a missing envelope as a failure" in exception
-    entry = _section(_read(TROUBLESHOOTING), '### "Setup cannot proceed: the SKF config file was not found"')
+    entry = _section(_read(TROUBLESHOOTING), '### "Setup cannot proceed: SKF is not set up in this project"')
     assert "the run's one line is the message alone" in entry
     assert "Pipelines should treat a run with no `SKF_SETUP_RESULT_JSON` line as a failure" in entry
     contract = _section(_read(INVOCATION_CONTRACT), "## Invocation Contract")
@@ -1773,16 +1772,16 @@ def test_docs_state_when_no_envelope_arrives():
     # A machine without uv, which every script runs through: no envelope from an activation halt.
     assert "or an On Activation halt on a machine without `uv`" in failure
     assert "python3" not in failure and "py -3" not in failure
-    # docs/ is another lane's: the rest of this test pins docs/ wording that still describes SKF 12's
-    # bare-interpreter fallback and its npx installer, which src no longer has.
+    # Every helper runs through uv: there is no bare-interpreter fallback to name.
     assert "Two cases have no envelope" in exception
-    assert "neither `uv` nor a Python interpreter (`python3`, `python` or `py -3`)" in exception
+    assert "when `uv` is missing, nothing can run the helper" in exception
     uv_entry = _section(_read(TROUBLESHOOTING), '### "Setup cannot proceed: `uv` is not installed"')
-    assert "needs only the Python standard library" in uv_entry
-    assert "the first of `python3`, `python` or `py -3` that runs on the machine" in uv_entry
+    assert "the helper that builds the `SKF_SETUP_RESULT_JSON` line runs through `uv` too" in uv_entry
     assert "the run's one line is the message alone" in uv_entry
     assert "Pipelines should treat a run with no `SKF_SETUP_RESULT_JSON` line as a failure" in uv_entry
-    assert "`uv` or a Python interpreter can run them" in entry
+    assert "and `uv` can run them" in entry
+    for text in (exception, uv_entry, entry):
+        assert "python3" not in text and "py -3" not in text
 
 
 # ---------------------------------------------------------------- envelope status contract

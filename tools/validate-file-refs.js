@@ -427,8 +427,8 @@ function extractCsvRefs(filePath, content) {
       relax_column_count: true,
     });
   } catch (error) {
-    // No CSV schema validator exists yet (planned as Layer 2c) — surface parse errors visibly.
-    // YAML equivalent (line ~198) defers to validate-agent-schema.js; CSV has no such fallback.
+    // No CSV schema validator exists yet (planned as Layer 2c), so surface parse errors visibly.
+    // extractYamlRefs skips an unparseable YAML file silently; a CSV file gets this warning instead.
     const rel = path.relative(PROJECT_ROOT, filePath);
     console.error(`  [CSV-PARSE-ERROR] ${rel}: ${error.message}`);
     if (process.env.GITHUB_ACTIONS) {

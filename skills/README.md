@@ -9,7 +9,12 @@ For user-facing documentation (what SKF does, how to install it, how to use it),
 ```
 skills/
 ├── bmod-skf/                 # The module record
+│   ├── SKILL.md              # Metadata only: names the module, never invoked
+│   ├── bmod.toml             # Code skf, version, members, config questions, declared scripts
+│   ├── roster.toml           # Ferris as BMAD's party mode and advisor list him
 │   ├── retired.toml          # Skills this module no longer ships, and renamed ones
+│   ├── migration-1.toml      # What bmad migrate skf runs to convert a Skill Forge 12 install
+│   ├── help/routing.toml     # Which SKF workflow BMAD's advisor recommends for a request
 │   └── scripts/              # The module root, installed at _bmad/skf/scripts/
 │       ├── skf-*.py          # Shared helpers the steps run
 │       ├── schemas/          # Result envelope and brief schemas
@@ -18,15 +23,14 @@ skills/
 │       └── forger/           # Sidecar seed files (preferences, forge tier)
 ├── skf-forger/               # Agent skill: Ferris persona
 │   ├── SKILL.md              # Agent identity, principles, menu of triggers
-│   └── bmad-skill-manifest.yaml
+│   └── bmod.toml             # Membership: names bmod-skf, as every skill folder does
 ├── skf-init-forge/           # Setup Forge (forge initialization)
 ├── skf-{name}/               # The other workflow skills (one directory each)
 │   ├── SKILL.md              # Skill entry point (overview, stages, invocation contract)
 │   ├── references/           # Step files, rules, patterns and protocols
 │   ├── assets/               # Output formats
 │   └── scripts/              # The skill's own helpers (some skills)
-├── module.yaml               # Module metadata (code, name, config vars)
-└── module-help.csv           # Skill menu that BMAD v6's bmad-help reads
+└── README.md                 # This file
 ```
 
 **Workflow skills:** init-forge, analyze-source, brief-skill, create-skill, quick-skill, create-stack-skill, verify-stack, refine-architecture, update-skill, audit-skill, test-skill, export-skill, rename-skill, drop-skill, campaign.
@@ -44,8 +48,8 @@ A step names each shared helper by one path under the module root, a `<stem>Help
 - Agent edits: `skf-forger/SKILL.md`
 - Workflow edits: each workflow skill in `skf-{name}/`
 - Shared helpers and references: the module root, bmod-skf/scripts/
-- Module-level edits: `module.yaml` and `module-help.csv`
+- Module-level edits: the record, bmod-skf/ (`bmod.toml`, `retired.toml`, `migration-1.toml`, `help/routing.toml`)
 
-Validate edits with the repository's own checks: `npm run validate:skills` (SKILL.md frontmatter and step files), `npm run validate:schemas` (the `bmad-skill-manifest.yaml` files) and the full `npm test`. BMAD v7's Toolsmith (`bmad-toolsmith`) does not validate this module: its validate mode reports a module with `module.yaml` and `module-help.csv` as old-format and stops.
+Validate edits with the repository's own checks: `npm run validate:skills` (SKILL.md frontmatter and step files), `npm run test:bmod-record` and `npm run validate:bmod-scripts` (the record and its declared scripts) and the full `npm test`, and with BMAD's own validators through the Toolsmith gate, `npm run toolsmith:gate` (see [CONTRIBUTING.md](../CONTRIBUTING.md#the-toolsmith-gate)).
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the contribution workflow.

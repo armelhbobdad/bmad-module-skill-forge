@@ -26,7 +26,7 @@ issues: [497]
 | Key | Required | What it holds |
 | --- | --- | --- |
 | `type` | always | `breaking`, `added`, `changed`, `fixed`, `docs` or `lead` (see below) |
-| `scope` | for every type except `docs` and `lead` | the workflow or area that changed, in lower case: `skf-setup`, `skf-create-skill, skf-test-skill`, `all workflows`, `packaging` |
+| `scope` | for every type except `docs` and `lead` | the workflow or area that changed, in lower case: `skf-init-forge`, `skf-create-skill, skf-test-skill`, `all workflows`, `packaging` |
 | `summary` | always | one paragraph a user understands: what changed, with flags, statuses, codes and file names in backticks |
 | `migration` | for `breaking` only | the exact action a user takes, in one paragraph |
 | `issues` | no | issue numbers, as a list: `[502]` |

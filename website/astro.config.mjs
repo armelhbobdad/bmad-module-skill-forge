@@ -113,6 +113,7 @@ export default defineConfig({
           label: 'Try',
           items: [
             { label: 'Getting Started', slug: 'getting-started' },
+            { label: 'Upgrading to 13', slug: 'upgrading-to-13' },
             { label: 'Forge-Auto', slug: 'forge-auto' },
             { label: 'Campaign', slug: 'campaign' },
             { label: 'How It Works', slug: 'how-it-works' },

@@ -122,6 +122,12 @@ exclude = [
   "skills/bmod-skf/migration-*.toml",
   # The v12 covered surface stays on record; lane D amends it for 13.
   "docs/_internal/STABILITY.md",
+  # These name SKF 12's skill and paths on purpose: the upgrade guide names
+  # skf-setup and its _bmad/custom/skf-setup*.toml overrides as the SKF 12
+  # names, and the health check's fingerprint paragraph names the form
+  # fingerprints keep (src/<workflow>/references/..., skf-setup).
+  "docs/upgrading-to-13.md",
+  "docs/workflows.md",
   # This lane's own test describes the old layout on purpose.
   "test/test-v13-layout.py",
 ]

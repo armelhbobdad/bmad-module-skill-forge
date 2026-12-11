@@ -1727,7 +1727,7 @@ def test_a_missing_batch_helper_stops_at_activation_with_exit_3():
     assert ("or `{quickBatchHelper}` is missing (an incomplete install): HARD HALT with **exit code 2 "
             "(input-invalid)**") in refused
     batch = _paragraph(_read(DOCS), "**Batch mode (`--batch <file>`).**")
-    assert ("or `3` when it stops as it starts, on a missing `uv` or `python3`, a config it cannot load or a missing "
+    assert ("or `3` when it stops as it starts, on a missing `uv`, a config it cannot load or a missing "
             "helper, `skf-quick-batch.py` included") in batch
     assert "quickBatch" in _probe_stems()["batch-mode.md"]
 
