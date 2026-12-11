@@ -27,6 +27,8 @@ output_folder; `[modules.skf]`, which `bmad setup skf` writes, gives
 skills_output_folder, forge_data_folder, sidecar_path, health_check_repo and
 health_check_autosubmit, plus the optional ides and
 snippet_skill_root_override a project may set in `_bmad/custom/config.toml`.
+health_check_repo is null when no layer sets it, and a table or an array is
+written as its JSON text, which the health check reads as invalid.
 author_name is `git config user.name` in the project, "" when it is unset.
 The SKF 12 config file is never read: its presence only picks the halt.
 
@@ -453,8 +455,11 @@ def load_config(project_root):
         "sidecar_path": _text(skf.get("sidecar_path")),
         "skills_output_folder": _text(skf.get("skills_output_folder")),
         "forge_data_folder": _text(skf.get("forge_data_folder")),
-        # null when no layer sets it: the health check then uses its default repository.
-        "health_check_repo": repo if repo is None or isinstance(repo, str) else _text(repo),
+        # null when no layer sets it: the health check then uses its default repository. A table or an array is
+        # written as JSON, never "" (which turns the check off), so the health check reads it as invalid.
+        "health_check_repo": (repo if repo is None or isinstance(repo, str)
+                              else json.dumps(repo, ensure_ascii=False, default=str) if isinstance(repo, (dict, list))
+                              else _text(repo)),
         "health_check_autosubmit": skf.get("health_check_autosubmit") is True,
         "ides": _ides(skf.get("ides")),
         "snippet_skill_root_override": _text(skf.get("snippet_skill_root_override")),

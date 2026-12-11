@@ -126,6 +126,20 @@ class TestPreflightHappyPath:
         assert config["ides"] == ["claude-code", "cursor"]
         assert config["snippet_skill_root_override"] == ""
 
+    @pytest.mark.parametrize("value, shown", [('["owner/repo"]', '["owner/repo"]'),
+                                              ('{ owner = "o", repo = "r" }', '{"owner": "o", "repo": "r"}'),
+                                              ("[]", "[]"), ("{}", "{}")],
+                             ids=["array", "table", "empty-array", "empty-table"])
+    def test_a_table_or_array_health_check_repo_is_its_json_text(self, tmp_path, value, shown):
+        """Never "": the health check reads "" as off, so a repository written as a table or an array would turn
+        the check off where it is invalid."""
+        skf = {key: v for key, v in v7.SKF.items() if key != "health_check_repo"}
+        raw = (v7.toml_table("core", v7.CORE) + "\n" + v7.toml_table("modules.skf", skf)
+               + f"health_check_repo = {value}\n")
+        root = make_project(tmp_path, raw_config=raw)
+        assert run_preflight(str(root))["config"]["health_check_repo"] == shown
+        assert mod.load_config(str(root))["config"]["health_check_repo"] == shown
+
     def test_tier_forge_plus(self, tmp_path):
         root = make_project(
             tmp_path,

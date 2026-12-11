@@ -2534,6 +2534,18 @@ class TestSettings:
             (project / "_bmad" / "skf" / "config.yaml").write_text("health_check_repo: ''\n", encoding="utf-8")
         assert _settings(tmp_path, project) == DEFAULT
 
+    @pytest.mark.parametrize("value, shown", [('["me/fork"]', '["me/fork"]'),
+                                              ('{ owner = "me", repo = "fork" }', '{"owner": "me", "repo": "fork"}'),
+                                              ("[]", "[]"), ("{}", "{}")],
+                             ids=["array", "table", "empty-array", "empty-table"])
+    def test_a_table_or_array_in_the_config_is_invalid_not_off(self, tmp_path, value, shown):
+        """Preflight writes a health_check_repo that is no scalar as its JSON text: the check is not turned off
+        by a repository written in the wrong form, the step reports it as invalid."""
+        raw = (v7.toml_table("core", v7.CORE) + "\n" + v7.toml_table("modules.skf", SKF_WITHOUT_HEALTH)
+               + f"health_check_repo = {value}\n")
+        project = v7.make_v7_project(tmp_path / "project", raw_config=raw)
+        assert _settings(tmp_path, project) == _invalid(shown)
+
     def test_a_config_the_resolver_cannot_read_makes_the_repository_invalid(self, tmp_path):
         project = v7.make_v7_project(tmp_path / "project", raw_config="[core\n")
         assert _settings(tmp_path, project) == _invalid(None)
