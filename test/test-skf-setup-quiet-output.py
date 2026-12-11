@@ -2030,6 +2030,7 @@ def test_setup_creates_a_missing_preferences_yaml_and_never_edits_one():
     assert (SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml").is_file()
 
 
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
 def test_the_seed_call_runs_as_written(tmp_path):
     """Step 2's seeder call, run as written: preferences.yaml created and the .gitignore line
     added, then kept and covered by a second run, which changes nothing."""
