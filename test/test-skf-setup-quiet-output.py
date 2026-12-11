@@ -1393,6 +1393,18 @@ def test_notices_promise_no_abort_window():
     assert "Next time, to refresh only the tier without paying the ccc re-index cost" in rerun
 
 
+def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_out():
+    """A first run builds the ccc index with ccc's own embedding provider, which may be a remote API: the preamble
+    says so, and names the flag that skips the index, before any index is built (the re-run notice alone named the
+    flag, after one was)."""
+    notice = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
+    first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
+    line = next(l for l in first_run.splitlines() if l.startswith("**About the ccc index:**"))
+    assert line == ("**About the ccc index:** ccc builds it with the embedding provider its own settings name, which "
+                    "may be a remote API that receives the project's files SKF does not exclude; to set up without "
+                    "building it, run it with `--ccc-skip-index`.")
+    assert first_run.index("then create or refresh the project ccc index") < first_run.index(line)
+
 
 # Every file a setup step writes into the run folder, by redirect (a helper's
 # stdout, or its stderr for a halt to quote) or --result-to.
