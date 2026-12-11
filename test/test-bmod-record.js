@@ -202,6 +202,22 @@ test('the record names the module code, update source and bmad requirement the C
   assert.deepStrictEqual(bmod.required_skills, [{ ...defaults.REQUIRED_BMAD }]);
 });
 
+test('help/routing.toml routes to Skill Forge skills, and each slot hands off to another module', () => {
+  const routing = parseToml(fs.readFileSync(path.join(RECORD_DIR, 'help', 'routing.toml'), 'utf8'));
+  const members = new Set(record().skills);
+  assert.ok(routing.routes.length > 0, 'no [[routes]]');
+  for (const route of routing.routes) {
+    for (const skill of [route.recommend, ...(route.alt || [])]) {
+      assert.ok(members.has(skill), `route "${route.when}" names ${skill}, not a [bmod] skills member`);
+    }
+  }
+  // knowledge.py renders a slot as From skf, Target <module>, Recommend <skill>: the skill is the target module's.
+  for (const slot of routing.slots || []) {
+    assert.ok(slot.module && slot.module !== 'skf', `slot "${slot.when}" must name another module`);
+    assert.ok(!members.has(slot.recommend), `slot "${slot.when}" recommends Skill Forge's own ${slot.recommend}`);
+  }
+});
+
 for (const root of tmpRoots) fs.rmSync(root, { recursive: true, force: true });
 
 console.log(`\n${passed} passed, ${failed} failed`);

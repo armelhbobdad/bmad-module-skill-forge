@@ -1,4 +1,4 @@
 type: added
 scope: bmad help
 summary: |
-  The bmad skill now routes to Skill Forge. The record's `help/routing.toml` tells it to send an unclear request to Ferris, a project with no forge tier to `skf-init-forge`, and a request by what it asks for to Quick Skill, Analyze Source, Brief Skill, Create Stack Skill, Audit Skill or Verify Stack, and to suggest Verify Stack once a BMAD Method architecture exists. Each skill's `bmod.toml` gives its phase, when to use it, what it writes and which skill comes next.
+  The bmad skill now routes to Skill Forge. The record's `help/routing.toml` tells it to send an unclear request to Ferris, a project with no forge tier to `skf-init-forge`, and a request by what it asks for to Quick Skill, Analyze Source, Brief Skill, Create Stack Skill, Audit Skill or Verify Stack, and to suggest Verify Stack once a BMAD Method architecture exists, or BMAD Method's architect when there is none. Each skill's `bmod.toml` gives its phase, when to use it, what it writes and which skill comes next.

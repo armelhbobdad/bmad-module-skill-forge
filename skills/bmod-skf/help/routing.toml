@@ -59,8 +59,16 @@ recommend = "skf-verify-stack"
 alt = ["skf-refine-architecture"]
 why = "Checks the stack against the architecture and PRD before any code."
 
+[[routes]]
+kind = "state"
+when = "A BMAD Method architecture exists and coding has not started"
+recommend = "skf-verify-stack"
+alt = ["skf-refine-architecture"]
+why = "Verifies the chosen stack against the architecture and PRD with the skills Skill Forge compiled."
+
+# A slot hands off to another module's skill: Verify Stack and Refine Architecture read an architecture.
 [[slots]]
 module = "method"
-when = "An architecture document exists and coding has not started"
-recommend = "skf-verify-stack"
-why = "Verifies the chosen stack against the architecture and PRD with the skills Skill Forge compiled."
+when = "Verify Stack or Refine Architecture is wanted but the project has no architecture document"
+recommend = "bmad-agent-architect"
+why = "Method's architect writes the architecture both workflows read."
