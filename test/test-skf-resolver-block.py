@@ -88,8 +88,8 @@ STEPS = {
 ACTIVATIONS = sorted(STEPS)
 KEY = {skill: "agent" if skill == "skf-forger" else "workflow" for skill in ACTIVATIONS}
 
-# #965: the helper's own `not found` means BMAD core's resolver is missing (SKF alone) and an override file would be
-# skipped (#1184), so a missing helper names itself with no path: a bare `_bmad/` path fails the path-standards scan,
+# #965: the helper's own `not found` means BMAD core's resolver is missing (`bmad setup` has not run), so a missing
+# helper names itself with no path: a bare `_bmad/` path fails the path-standards scan,
 # and `{project-root}` would expand to a home path in a published envelope.
 MISSING_HELPER = "SKF helper skf-resolve-customization.py not found"
 REASON = (f"(`<reason>`: its first stderr line, `{MISSING_HELPER}` when the script is missing, `no JSON` when "

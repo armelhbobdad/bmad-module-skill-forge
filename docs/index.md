@@ -57,13 +57,14 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 
 ## Quick install
 
-Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/) >= 3.11, and [uv](https://docs.astral.sh/uv/), the tool SKF uses to run its Python scripts.
+Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/) >= 3.11, and [uv](https://docs.astral.sh/uv/), the tool SKF uses to run its Python scripts. Skill Forge is a BMAD v7 module: install it with the skills CLI at a release tag, adding BMAD v7's `bmad` skill first when your project does not have it:
 
 ```bash
-npx bmad-module-skill-forge install
+npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill '*'
+npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill '*'
 ```
 
-Then open your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) and start Ferris, the Skill Forge agent the installer set up there: type `/skf-forger` (`$skf-forger` in Codex), or ask your tool to talk to Ferris. Each line below is a request to Ferris, written as `@Ferris <code>`. Generate your first skill:
+Ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to run `bmad setup skf`, which asks where to save your skills. Then start Ferris, the Skill Forge agent: type `/skf-forger` (`$skf-forger` in Codex), or ask your tool to talk to Ferris. Each line below is a request to Ferris, written as `@Ferris <code>`. Generate your first skill:
 
 ```
 @Ferris SF                         # Set up your forge (once per project)
@@ -71,4 +72,4 @@ Then open your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) a
 @Ferris QS <package>               # Or a quick best-effort draft from a package name
 ```
 
-[forge-auto](/docs/forge-auto.md) is the recommended starting point. Once SF has run, it takes one command and asks you nothing along the way. It scopes, compiles, tests, and exports the skill, then adds it to your agent's context file (such as CLAUDE.md or AGENTS.md). See [Getting Started](/docs/getting-started.md) for platform support, the tools that decide your tier, and troubleshooting.
+[forge-auto](/docs/forge-auto.md) is the recommended starting point. Once SF has run, it takes one command and asks you nothing along the way. It scopes, compiles, tests, and exports the skill, then adds it to your agent's context file (such as CLAUDE.md or AGENTS.md). See [Getting Started](/docs/getting-started.md) for the newest release tag, platform support, the tools that decide your tier, and troubleshooting. Coming from Skill Forge 12? See [Upgrading to SKF 13](/docs/upgrading-to-13.md).

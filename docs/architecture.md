@@ -22,7 +22,7 @@ A workflow directory holds some or all of these files, and each has a specific j
 | File                      | What it does                                                                                                        | When it loads                                     |
 |---------------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------|
 | `SKILL.md`                | Human-readable entry point: goals, role definition, initialization sequence, invocation contract, and the route to the first step | Entry point per workflow                          |
-| `customize.toml`          | Settings a team or a person can override without editing SKF, such as facts to keep in mind for the whole run or a command to run when the workflow ends. Overrides go in `_bmad/custom/<workflow>.toml` (shared) or `_bmad/custom/<workflow>.user.toml` (personal), for example `_bmad/custom/skf-create-skill.toml`. The workflow reads them by running SKF's customization helper through `uv`, which runs BMAD Method's customization script, added by the BMAD Method installer. When that script cannot run, the workflow prints one warning, adds `customization_resolver_unavailable` to the run's warnings (an interactive Export Skill run only prints it) and applies the bundled settings. With SKF installed alone the script is missing, and the warning appears only when an override file would be skipped: with none, the helper applies the bundled settings itself | Read once, when the workflow starts |
+| `customize.toml`          | Settings a team or a person can override without editing SKF, such as facts to keep in mind for the whole run or a command to run when the workflow ends. Overrides go in `_bmad/custom/<workflow>.toml` (shared) or `_bmad/custom/<workflow>.user.toml` (personal), for example `_bmad/custom/skf-create-skill.toml`. The workflow reads them by running SKF's customization helper through `uv`, which runs BMAD's customization script, installed by `bmad setup` with BMAD v7's core tools. When that script cannot run, the workflow prints one warning, adds `customization_resolver_unavailable` to the run's warnings (an interactive Export Skill run only prints it) and applies the bundled settings | Read once, when the workflow starts |
 | `references/*.md` (step files)    | The workflow's stages, one file per step. Each names the next one in its `nextStepFile` front matter, and the last one hands off to the shared health check | One at a time (just-in-time)                      |
 | `references/*.md` (reference data) | Workflow-specific reference data: rules, patterns, protocols                                                       | Read by steps on demand                           |
 | `assets/*.md`             | Workflow-specific output formats: schemas, templates, heuristics                                                   | Read by steps on demand                           |
@@ -36,7 +36,7 @@ A workflow directory holds some or all of these files, and each has a specific j
 | `skf-forger/SKILL.md`     | Ferris's persona: identity, principles, critical actions, and the menu of workflow codes | Loaded when you talk to Ferris. A workflow you start directly, such as `/skf-init-forge`, runs without it |
 | `knowledge/skf-knowledge-index.csv` | Knowledge fragment index with columns id, name, description, tags, tier, and fragment file path                                                          | Read by steps to decide which fragments to load   |
 | `knowledge/*.md`          | 14 reusable fragments plus the overview.md index: cross-cutting principles and patterns (for example `zero-hallucination.md`, `confidence-tiers.md`, `ccc-bridge.md`) | Selectively read into context when a step directs |
-| `shared/scripts/*.py`     | Cross-workflow Python scripts: preflight checks, manifest operations, managed-section rebuilds, frontmatter and output validation, severity classification, structural diffing, skill inventory, result-envelope emission, language, docs and tools detection, content hashing, and atomic writes (see [`skills/bmod-skf/scripts/`](https://github.com/armelhbobdad/bmad-module-skill-forge/tree/main/skills/bmod-skf/scripts)) | Invoked by any workflow that needs deterministic computation |
+| `skf-*.py`                | Cross-workflow Python scripts at the top of the module root: preflight checks, manifest operations, managed-section rebuilds, frontmatter and output validation, severity classification, structural diffing, skill inventory, result-envelope emission, language, docs and tools detection, content hashing, and atomic writes (see [`skills/bmod-skf/scripts/`](https://github.com/armelhbobdad/bmad-module-skill-forge/tree/main/skills/bmod-skf/scripts)) | Invoked by any workflow that needs deterministic computation |
 | `shared/health-check.md`  | The last step of every workflow. It looks back at the run and records any problems in SKF's own instructions | After the workflow's final report |
 | `shared/references/*.md`  | Rules several workflows follow, such as pipeline contracts, the result-file format, headless gate handling and Tessl Review | Read by steps on demand |
 
@@ -47,7 +47,7 @@ flowchart LR
   W --> S[Step Files: references/]
   S --> K[Knowledge Fragments<br/>skf-knowledge-index.csv → knowledge/*.md]
   S --> D[References & Assets<br/>references/*.md, assets/*.md, templates/*.md]
-  S --> P[Scripts<br/>scripts/*.py, shared/scripts/*.py]
+  S --> P[Scripts<br/>scripts/*.py, module root skf-*.py]
   S --> O[Outputs: skills/, forge-data/, sidecar<br/>when a step writes output]
 ```
 
@@ -55,12 +55,12 @@ flowchart LR
 
 1. **Trigger**: You type `@Ferris CS` (or a close match like `create-skill`). The menu in `skf-forger/SKILL.md` maps the code to the workflow's skill, here `skf-create-skill`.
 2. **Agent loads**: `skf-forger/SKILL.md` puts the persona (identity, principles, critical actions) into the context window. Ferris also loads its sidecar files (`forge-tier.yaml`, `preferences.yaml`), which keep your tier and preferences between sessions.
-3. **Workflow loads**: The workflow's `SKILL.md` loads your SKF settings from `_bmad/skf/config.yaml` and checks whether the run is headless (runs without asking questions). It then runs SKF's customization helper through `uv`, which runs BMAD Method's customization script to apply any team or personal overrides to the workflow's `customize.toml`, as Ferris does for his own settings when he starts. When that script cannot run, the workflow prints one warning, adds `customization_resolver_unavailable` to the run's warnings (an interactive Export Skill run only prints it) and keeps the bundled settings. With SKF installed alone the script is missing, and the warning appears only when an override file would be skipped: with none, the helper keeps the bundled settings without a warning. Then it opens the first step file.
+3. **Workflow loads**: The workflow's `SKILL.md` loads your SKF settings through SKF's preflight helper, which reads `[modules.skf]` through BMAD's config resolver, and checks whether the run is headless (runs without asking questions). It then runs SKF's customization helper through `uv`, which runs BMAD's customization script to apply any team or personal overrides to the workflow's `customize.toml`, as Ferris does for his own settings when he starts. When that script cannot run, the workflow prints one warning, adds `customization_resolver_unavailable` to the run's warnings (an interactive Export Skill run only prints it) and keeps the bundled settings. Then it opens the first step file.
 4. **Step-by-step execution**: Only the current step file is in context (just-in-time loading). Each step names the next one. The assistant reads the step, carries it out, saves its output, then loads the next step. Future steps are never loaded early.
 5. **Sub-agent delegation**: Some steps would otherwise read many large files, such as several `SKILL.md` documents or every file that imports a library. These steps hand the reading to sub-agents, which are helper AI sessions started with the Agent tool. Each sub-agent reads its share and returns a short JSON summary, and the step waits in the foreground until every one has returned, since a headless `claude -p` run stops when the agent's turn ends. The parent never loads the full text, so the next step starts with an uncluttered context window. AN (per-unit analysis), TS (coverage and coherence checks), VS (integration verification), RA (gap analysis) and SS (per-library extraction) work this way. VS and RA run at most 8 sub-agents at a time. SS runs 3 to 5 at a time in Claude Code.
 6. **Knowledge injection**: Steps consult `skf-knowledge-index.csv` and load only the fragments from `knowledge/` that match by tags and relevance. Cross-cutting principles (zero hallucination, confidence tiers, provenance) load only when a step asks for them, never in advance.
 7. **Reference and asset injection**: Steps read `references/*.md` and `assets/*.md` files as needed (rules, patterns, schemas, heuristics). This is deliberate: only the data the current step needs enters the context window.
-8. **Script execution**: Steps run deterministic Python scripts (`scripts/*.py`, `shared/scripts/*.py`), usually with `uv run`, for work that must be reproducible: scoring, structural diffing, manifest operations, frontmatter validation. The assistant prepares the inputs, the script computes, and the assistant uses the output. The same inputs always give the same result.
+8. **Script execution**: Steps run deterministic Python scripts (a skill's own `scripts/*.py`, and the shared `skf-*.py` helpers of the module root), usually with `uv run`, for work that must be reproducible: scoring, structural diffing, manifest operations, frontmatter validation. The assistant prepares the inputs, the script computes, and the assistant uses the output. The same inputs always give the same result.
 9. **Templates**: When a step produces a report (for example, an analysis report or a test report), it reads the template file and fills in the placeholders with computed results. The template gives the structure, and the step supplies the content.
 10. **Progress tracking**: Most workflows run from start to finish in one session. Analyze Source records its finished steps in its report's front matter (`stepsCompleted`), so a later session can pick up where it stopped. Create Skill's `--batch` mode keeps the batch's progress in a run folder, so a batch that an ended session left goes on where it stopped when you run it again with the same briefs. Campaign keeps its progress in `_campaign-state.yaml`, so `@Ferris campaign resume` can continue it. When a chain of workflows run by Ferris stops early, Ferris offers to resume it from the chain's journal the next time you talk to him.
 
@@ -111,7 +111,7 @@ When tools disagree, the claim with the higher confidence tier wins. Lower-tier 
 
 ### Manifest Detection
 
-Stack Skill (SS) finds a project's dependencies by looking for package manifest files, and Analyze Source (AN) runs the same scan to list a project's manifests. A shared script, [`shared/scripts/skf-scan-manifests.py`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/bmod-skf/scripts/skf-scan-manifests.py), does the scan, so every run finds the same files. It reads only runtime dependencies and skips development-only ones such as `devDependencies`:
+Stack Skill (SS) finds a project's dependencies by looking for package manifest files, and Analyze Source (AN) runs the same scan to list a project's manifests. A shared script, [`skf-scan-manifests.py`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/bmod-skf/scripts/skf-scan-manifests.py), does the scan, so every run finds the same files. It reads only runtime dependencies and skips development-only ones such as `devDependencies`:
 
 | Ecosystem | Manifest Files |
 |-----------|----------------|
@@ -152,7 +152,7 @@ The `provenance-map.json` includes per-export `entries` with a `source_library` 
 
 Pipeline-facing workflows write a machine-readable result JSON file alongside their human-readable output. This makes CI checks and chained runs reliable: a later workflow or script can check what the earlier step produced without parsing Markdown. Each run writes two files. The first is a timestamped record, `{workflow}-result-{YYYYMMDD-HHmmss}.json`, which keeps the full history across retries and aborts. The second is a copy named `{workflow}-result-latest.json`, the record of the last run whose emitter wrote this copy, which other tools read without sorting through timestamps. A caller that started a run reads that run's own result line instead: a run cut off before its emitter call printed none and wrote no record, so the copy then belongs to an earlier run. `{workflow}` names the workflow, not the skill being built. Most workflows leave off the `skf-` prefix (`create-skill`, `update-skill`), but Test Skill keeps it. Its record is `skf-test-skill-result-{YYYYMMDD-HHmmss}.json` (UTC, with `-2` appended when a run already took that second's name), no longer named after the run ID. The files sit next to what the run produced. For Create, Update, Test and Audit Skill, that is the skill's version folder in `forge-data/`. When Ferris runs a chain of workflows, he keeps its state in a journal, `pipeline-journal.json`, in the chain's run folder under `_bmad-output/.skf-run/`, and when the chain ends he writes its result from that journal: `pipeline-result-<YYYYMMDD-HHmmss>.json` and its `pipeline-result-latest.json` copy in his sidecar folder. A chain cut off before it ends writes none, so the copy can be an earlier chain's. The schema follows a consistent format: `skill`, `status` (success/failed/partial), `timestamp`, `outputs` (array of produced artifacts with type and path), and a skill-specific `summary` object.
 
-`skills/` and `forge-data/` are committed. Agent memory (`_bmad/_memory/forger-sidecar/`) is gitignored.
+`skills/` and `forge-data/` are committed. Agent memory (`_bmad/_memory/forger-sidecar/`) is per machine and stays out of git: keep a `_bmad/_memory/` line in the project's `.gitignore` (an upgrade from Skill Forge 12 adds it).
 
 ---
 
@@ -169,10 +169,20 @@ Workflows load only the fragments required for the current task to stay focused 
 
 ## Module Structure
 
+SKF is a BMAD v7 module. Its source is the `skills/` folder of the repository: a module record and sixteen skills, each with its own `bmod.toml`.
+
 ```
-src/
-├── skf-forger/               # Agent skill (SKILL.md + manifest)
-├── skf-init-forge/                # Setup skill (forge initialization)
+skills/
+├── bmod-skf/                 # The module record: bmod.toml (code, version, members, config, scripts),
+│   │                         # retired.toml, migration-1.toml, roster.toml, help/routing.toml
+│   └── scripts/              # The module root, installed at _bmad/skf/scripts/
+│       ├── skf-*.py          # Cross-workflow helper scripts
+│       ├── schemas/          # Result envelope, skill brief and workspace schemas
+│       ├── shared/           # Cross-workflow references, data and the health check
+│       ├── knowledge/        # skf-knowledge-index.csv and 14 fragments + overview.md
+│       └── forger/           # forge-tier.yaml, preferences.yaml, README.md: the sidecar's shape
+├── skf-forger/               # Agent skill (Ferris)
+├── skf-init-forge/           # Setup skill (forge initialization)
 ├── skf-analyze-source/
 ├── skf-brief-skill/
 ├── skf-create-skill/
@@ -186,20 +196,10 @@ src/
 ├── skf-export-skill/
 ├── skf-rename-skill/
 ├── skf-drop-skill/
-├── skf-campaign/             # Multi-skill campaign orchestration (15th workflow)
-├── forger/
-│   ├── forge-tier.yaml
-│   ├── preferences.yaml
-│   └── README.md
-├── knowledge/
-│   ├── skf-knowledge-index.csv
-│   └── *.md (14 knowledge fragments + overview.md index)
-├── shared/                   # Cross-workflow resources
-├── module.yaml               # Module metadata (code, name, config vars)
-└── module-help.csv           # Skill menu that BMAD v6's bmad-help reads
+└── skf-campaign/             # Multi-skill campaign orchestration (15th workflow)
 ```
 
-The installer copies the workflow folders (`skf-*/`), `knowledge/`, `shared/`, `module.yaml` and `module-help.csv` into `_bmad/skf/` in your project. It also copies the workflows and `shared/`, which their scripts find beside them, into the skills folder of each IDE you pick; `knowledge/` stays in `_bmad/skf/` alone. SKF needs the name `shared` in those folders: when a `shared/` there holds a file SKF did not install, `install` and `update` stop before changing anything and list each such file. It copies the `forger/` YAML templates into `_bmad/_memory/forger-sidecar/`, where Ferris keeps your tier and preferences, and never overwrites files already there. Paths on this page such as `knowledge/` or `shared/scripts/` are relative to `_bmad/skf/`.
+The skills CLI copies the record and the sixteen skills into the skills folder of each agent you pick (for example `.claude/skills/`). `bmad setup skf` then installs the record's declared scripts, its whole `scripts/` folder, into `_bmad/skf/scripts/` in your project, the module root where every workflow finds its shared helpers, schemas, references and knowledge, and writes SKF's settings under `[modules.skf]` in `_bmad/config.toml`. The record's `help/routing.toml` tells BMAD's advisor, `bmad`, which SKF workflow fits a request. Setup Forge (`skf-init-forge`) writes Ferris's memory folder, `_bmad/_memory/forger-sidecar/`, where he keeps your tier and preferences. Paths on this page such as `knowledge/` or `shared/` are relative to the module root, `_bmad/skf/scripts/`.
 
 ---
 
@@ -208,8 +208,8 @@ The installer copies the workflow folders (`skf-*/`), `knowledge/`, `shared/`, `
 - SKF's Python helper scripts start other programs with a list of arguments, never a shell command string, so a name or path cannot slip in extra commands. Some steps have the assistant run shell commands itself. The GitHub search for a function's history, for example, first strips every character except letters, digits and underscores from the function names it inserts.
 - Input sanitization: allowlist characters for repo names, file paths, patterns
 - File paths validated against project root (no directory traversal)
-- **Source code never leaves the machine.** All processing is local (AST, QMD, validation). There are two opt-in exceptions. With `tessl_review_workspace` set in preferences, create-skill and test-skill send the compiled skill (its `SKILL.md`, `references/`, `scripts/` and `assets/`, which can hold copies of source files) to Tessl Review, and each review stays in that Tessl workspace's history. With `SNYK_TOKEN` set, Quick Skill, Create Skill, Update Skill and Create Stack Skill send the skill package they wrote, with the machine's host name and user name, to Snyk's analysis server for the security scan: `shared/scripts/skf-security-scan.py` runs Snyk Agent Scan through `uvx`, at the version SKF pins.
-- The health check at the end of each workflow can report problems in SKF's own instructions as GitHub issues, filed with your GitHub account on the repository `health_check_repo` names, by default the SKF repository, where they are public. An issue's evidence cites only SKF's own files, never your source, and its Environment table names the date, OS, AI editor, model, forge tier, run mode and SKF version. SKF's helper refuses a draft that names your project's folder or your home folder. Nothing is filed until you review the drafted issues and approve them. Headless runs save their findings in `forge-data/improvement-queue/` instead, unless `health_check_autosubmit: true` is set in `_bmad/skf/config.yaml`, which files bug findings only. An empty `health_check_repo` turns the health check off.
+- **Source code never leaves the machine.** All processing is local (AST, QMD, validation). There are two opt-in exceptions. With `tessl_review_workspace` set in preferences, create-skill and test-skill send the compiled skill (its `SKILL.md`, `references/`, `scripts/` and `assets/`, which can hold copies of source files) to Tessl Review, and each review stays in that Tessl workspace's history. With `SNYK_TOKEN` set, Quick Skill, Create Skill, Update Skill and Create Stack Skill send the skill package they wrote, with the machine's host name and user name, to Snyk's analysis server for the security scan: `skf-security-scan.py` runs Snyk Agent Scan through `uvx`, at the version SKF pins.
+- The health check at the end of each workflow can report problems in SKF's own instructions as GitHub issues, filed with your GitHub account on the repository `health_check_repo` names, by default the SKF repository, where they are public. An issue's evidence cites only SKF's own files, never your source, and its Environment table names the date, OS, AI editor, model, forge tier, run mode and SKF version. SKF's helper refuses a draft that names your project's folder or your home folder. Nothing is filed until you review the drafted issues and approve them. Headless runs save their findings in `forge-data/improvement-queue/` instead, unless `health_check_autosubmit = true` is set under `[modules.skf]` in `_bmad/custom/config.toml`, which files bug findings only. An empty `health_check_repo` turns the health check off.
 - `doc_fetcher` informs users which URLs will be fetched externally before processing
 
 ---

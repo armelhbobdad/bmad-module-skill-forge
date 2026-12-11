@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  The docs now describe Skill Forge 13 as a BMAD v7 module. Getting Started, the README and the docs home install it with the skills CLI at a release tag (`npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill '*'`, after BMAD v7's core tools when the project has no `bmad` skill), then `bmad setup skf`. A new page, Upgrading to SKF 13, walks a Skill Forge 12 project through `bmad migrate skf` (or `npx bmad-module-skill-forge@13 migrate --dry-run`, then `--yes`), lists what moves into the `.skf-v12-backup-<YYYYMMDD-HHMM>/` folder and what the migration checks, and says how to roll back; a BMAD v6 project stays on Skill Forge 12. Troubleshooting covers the `CONFIG_MISSING` and `CONFIG_LEGACY` halts, the settings in the docs are `[modules.skf]` keys in `_bmad/custom/config.toml` in place of `_bmad/skf/config.yaml`, and the public API contract (`docs/_internal/STABILITY.md`) records what 13.0.0 removed and what it covers.
+prs: [1302]

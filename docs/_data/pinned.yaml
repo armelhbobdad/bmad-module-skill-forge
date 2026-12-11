@@ -23,15 +23,22 @@
 # first. The drift check catches the mismatch when you run it. That's the point.
 #
 # File ignored by Astro/Starlight content collections because the parent
-# directory starts with `_`. Nothing reads it at build time: only
-# tools/validate-docs-drift.js checks it, and release.yaml rewrites
-# skf_version. CI does not run the drift check, and the check needs a local
-# oh-my-skills checkout, so run `npm run docs:validate-drift` yourself.
+# directory starts with `_`. Nothing reads it at build time:
+# tools/validate-docs-drift.js checks it, test/test-version-sync.js checks
+# skf_version, and release.yaml rewrites skf_version. CI does not run the
+# drift check, and the check needs a local oh-my-skills checkout, so run
+# `npm run docs:validate-drift` yourself.
 
 # SKF package version: matches the `version` field in package.json.
-# Enforced two ways: (1) release.yaml bumps this line in the same commit
-# as package.json + marketplace.json on every release; (2) validate-docs-drift.js
-# cross-checks this value against package.json.version and fails on mismatch.
+# It is one of the five version places (docs/_internal/RELEASING.md, "The
+# five version places"): package.json, package-lock.json,
+# .claude-plugin/marketplace.json, this line and `[bmod] version` in
+# skills/bmod-skf/bmod.toml. Enforced two ways: (1) release.yaml writes all
+# five in the same release commit on every release; (2) validate-docs-drift.js
+# (and `node tools/stamp-bmod.js --check`) check that each equals
+# package.json.version and fail on a mismatch. In the tests,
+# test/test-version-sync.js checks package-lock.json, this line and bmod.toml,
+# and test/test-bmod-record.js checks marketplace.json.
 skf_version: "12.0.1"
 
 # Path to the oh-my-skills repo, resolved relative to this repo's root.

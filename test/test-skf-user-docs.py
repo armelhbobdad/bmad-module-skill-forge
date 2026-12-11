@@ -17,8 +17,9 @@ describes, so a change on one side that the other does not follow fails:
   sums to `library_count` as the stack validator checks, and says where an
   update records `last_update` now that update-skill writes none into
   metadata.json;
-- docs/troubleshooting.md names Ferris's two install halts beside setup's
-  and the installer command they all give;
+- docs/troubleshooting.md names Ferris's install halts beside setup's and
+  the `bmad setup skf` (and, for an SKF 12 project, `bmad migrate skf`) they
+  all give, never SKF 12's installer;
 - docs/agents.md lists the first-run starting points Ferris highlights, what
   WS ends with, and the offer Ferris makes before a second workflow;
 - docs/verifying-a-skill.md rates each gap it names as Test Skill's Gap
@@ -90,6 +91,7 @@ FORGER_SKILL = SRC / "skf-forger" / "SKILL.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "write.md"
 VALIDATE_OUTPUT = SRC / "bmod-skf" / "scripts" / "skf-validate-output.py"
 
+# SKF 12's installers: SKF 13 is set up by `bmad setup skf`, so no SKF 13 remedy names them.
 INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
 EXIT_ROW_RE = re.compile(r"^\s*\| (\d+)\s+\| ([a-z-]+)\s+\|", re.M)
 BOLD_PATH_RE = re.compile(r"\*\*([^*]+)\*\* \(")
@@ -340,8 +342,8 @@ def test_skill_model_says_where_an_update_records_itself():
 def test_troubleshooting_names_ferris_install_halts_and_the_installer():
     """#608: Ferris stops on missing scripts, as setup does. SKF 13 reads its config only through the preflight,
     so Ferris's first step checks the helpers without a halt of its own, and the missing-scripts halt and KI name
-    `bmad setup skf`, never an installer. The troubleshooting entry (docs/, another lane's) is checked as it
-    still stands."""
+    `bmad setup skf`, never an installer. The troubleshooting entries for a project SKF 13 is not set up in, and
+    one that holds only SKF 12's config, give the same remedies."""
     forger = _read(FORGER_SKILL)
     guard = _slice(forger, "1. **Helper check.**", "\n").replace("**", "")
     scripts = _slice(forger, "2. **Preflight.**", "Otherwise run it once").replace("**", "")
@@ -352,17 +354,35 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
         assert "bmad setup skf" in text, name
         for command in INSTALLERS:
             assert command not in text, (name, command)
-    entry = _slice(_read(TROUBLESHOOTING), '### "Setup cannot proceed: the SKF config file was not found"',
-                   "\n### ")
-    for halt in ("Cannot initialize. SKF is not installed in this project",
-                 "Cannot initialize. SKF's scripts are missing from this project"):
-        assert f'"{halt}"' in entry, halt
-    for command in INSTALLERS:
-        assert command in entry, ("troubleshooting", command)
-    for token in ("setup reads the file and never writes it, and only the installer does",
-                  "start Ferris again and give him SF", "KI says so when the knowledge index is missing",
-                  "Ferris names the file and the parser error"):
+    troubleshooting = _read(TROUBLESHOOTING)
+    # With SKF's scripts missing, setup stops on its flag parser before the preflight, and Ferris on the preflight.
+    scripts_entry = _slice(troubleshooting,
+                           '### "Setup cannot proceed: skf-setup-args.py could not read the flags"', "\n### ")
+    assert '"Cannot initialize. SKF is not set up in this project (`skf-preflight.py` not found)"' in scripts_entry
+    for token in ("Setup cannot proceed: skf-preflight.py was not found, so SKF is not set up in this project",
+                  "ask your agent to run `bmad setup skf`", "start Ferris again and give him SF",
+                  "KI says so when the knowledge index is missing", "since Skill Forge 12 had no `_bmad/skf/scripts/`"):
+        assert token in scripts_entry, token
+    entry = _slice(troubleshooting, '### "Setup cannot proceed: SKF is not set up in this project"', "\n### ")
+    assert '"Cannot initialize. SKF is not set up in this project"' in entry
+    for text in (scripts_entry, entry):
+        for command in INSTALLERS:
+            assert command not in text, ("troubleshooting", command)
+    for token in ("`bmad setup skf` writes SKF's config", "ask your agent to run `bmad setup skf`",
+                  "start Ferris again and give him SF",
+                  "(Test Skill and Audit Skill also show its code, `CONFIG_MISSING`)",
+                  "\"SKF cannot load its config:\"", "`CONFIG_MALFORMED`", "`SIDECAR_UNDEFINED`"):
         assert token in entry, token
+    assert "SKF never writes its own config" not in entry
+    legacy = _slice(troubleshooting, '### "Setup cannot proceed: this project holds the SKF 12 config"', "\n### ")
+    for token in ("`_bmad/skf/config.yaml`", "`CONFIG_LEGACY`", "SKF 12 files remain in this project",
+                  "when SKF 13's scripts are installed but BMAD's config has no `[modules.skf]` table",
+                  "stops earlier, on the missing scripts",
+                  "then `bmad migrate skf`, which moves the Skill Forge 12 files into a backup",
+                  "[Upgrading to SKF 13](/docs/upgrading-to-13.md)", "stay on Skill Forge 12"):
+        assert token in legacy, token
+    for command in INSTALLERS:
+        assert command not in legacy, ("troubleshooting", command)
 
 
 def test_agents_doc_lists_the_first_run_paths_ferris_highlights():
@@ -599,13 +619,16 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
                   "never changes the command's exit code", "never runs `npx`",
                   "upgrade to >= " + _ast_grep_minimum(), "`optional, runs through uvx`"):
         assert token in report, token
-    commands = _slice(_read(GETTING_STARTED), "### Other installer commands", "### The tool report")
-    update = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
-    assert "It then prints the [tool report](#the-tool-report), followed by the update notice" in update
+    commands = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
+    install = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
+    assert ("print the install or update steps above, with Skill Forge pinned to the helper's version, and change "
+            "nothing") in install
+    assert "they add the migration step after setup" in install
     status = next(line for line in commands.splitlines() if "skill-forge status" in line)
-    for token in ("the tools the last setup detected. Below them it prints the [tool report](#the-tool-report)",
+    for token in ("your `[modules.skf]` settings and your forge tier. Below them it prints the "
+                  "[tool report](#the-tool-report)",
                   "each tool installed now against its minimum version, with the command that upgrades it",
-                  "and then the output folders"):
+                  "and then any Skill Forge 12 files a migration would move"):
         assert token in status, token
 
 
@@ -1234,7 +1257,7 @@ def test_verifying_scoring_lines_follow_test_skill():
                                    "scores": {**dict.fromkeys(SCORE_CATEGORIES, 90), "coherence": None}})
         assert {"signatureAccuracy", "typeCoverage"} <= set(out["skippedCategories"]), state
     caps = _paragraph(doc, "Test Skill does not run without its tools")
-    for token in ("a missing `uv` or `python3` halts the run", "(`runtime-missing`)",
+    for token in ("a missing `uv` halts the run", "(`runtime-missing`)",
                   "whenever the report's `toolingStatus` is not `ok`", "A capped run stays FAIL at any threshold",
                   # #1185: the cap is on record, and the run says which tooling to restore
                   "the result file's `summary.capReason`", "recommends restoring the tooling it names"):
@@ -1788,19 +1811,20 @@ def test_create_skill_documents_the_brief_lookup_the_batch_and_its_result_line()
                   "Its result is the file its `batch_summary` event's `summary_path` names",
                   "the `-latest.json` copy holds the last batch summary written, which may be another batch's"):
         assert token in batch_doc, token
-    # #1149: the runtime check On Activation runs, and the halt with no `python3` that prints no line
+    # #1149: the runtime check On Activation runs; with no `uv` the result emitter cannot run, so no line
     halts = _paragraph(section, "**Halts:**")
-    for token in ("`python3` and `uv` are on your PATH as it starts", "exit `3` (`helper-missing`)",
-                  "under `--batch` too", "(phase `on-activation:runtime`)",
-                  "with no `python3` it shows the message alone, with no result line"):
+    for token in ("checks that `uv` is on your PATH as it starts", "exit `3` (`helper-missing`",
+                  "under `--batch` too", "phase `on-activation:runtime`",
+                  "so that halt shows its message alone, with no result line"):
         assert token in halts, token
+    assert "python3" not in halts
     assert "Ecosystem check" not in section and "Load brief → Extract" in section
     doc = _read(WORKFLOWS)
     envelopes = _paragraph(doc, "**Other workflows emit result envelopes too.**")
     assert "adding `--result-dir \"{forge_version}\"` once step 7 has created `{forge_version}`" in _read(
         SRC / "skf-create-skill" / "SKILL.md")
     for token in ("one `SKF_CREATE_SKILL_RESULT_JSON` line per finished brief on stdout",
-                  "one on stderr at every HARD HALT, in every mode (except when `python3` is missing as it starts)",
+                  "one on stderr at every HARD HALT, in every mode (except when `uv` is missing as it starts)",
                   "`create-skill-result-<timestamp>.json`",
                   "once the skill's version folder under `forge_data_folder` exists (every finished brief, and a halt "
                   "after step 7 creates it)"):
@@ -2092,7 +2116,7 @@ def test_export_docs_name_the_context_file_flag_and_the_snippet_root():
     good = _paragraph(section, "**Good to know:**")
     for token in ("`load-skill.snippet-root-layout`",
                   "keeps the earlier root for that run when only that folder holds the skills",
-                  "`snippet_skill_root_override: skills/`", "before its first prompt"):
+                  "`snippet_skill_root_override = \"skills/\"` under `[modules.skf]`", "before its first prompt"):
         assert token in good, token
 
 
@@ -2180,20 +2204,21 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     for skill in _workflow_skills():
         tables = re.findall(r"^\[[^\]]+\]", _read(SRC / skill / "customize.toml"), flags=re.M)
         assert tables[:1] == ["[workflow]"], skill
-    resolver = _paragraph(customizing, "These overrides are read by BMAD Method's customization script")
+    resolver = _paragraph(customizing, "These overrides are read by BMAD's customization script")
     for token in ("Every workflow, and Ferris, runs that script through `uv` when it starts", RESOLVER_WARNING,
                   "uses the bundled defaults, ignoring `_bmad/custom/`",
                   "adds a warning naming `customization_resolver_unavailable` and its reason to the run's warnings",
                   "Campaign logs it in its decision log", "an interactive Export Skill run only prints it",
-                  "In a project with SKF alone, that script is missing",
+                  # Without `bmad setup skf` a workflow stops at its config check; the warning needs SKF's scripts.
+                  "Where `bmad setup skf` has not run, a workflow stops at its config check before it reads any "
+                  "override",
+                  "If BMAD's `_bmad/scripts/resolve_customization.py` alone is missing, SKF's helper stops with "
+                  "`not found` and names `bmad setup skf`",
+                  "Either way the run uses the bundled defaults",
                   "`customization_resolver_unavailable: not found`",
-                  # #1184: with SKF alone, the warning means an override file was skipped.
-                  "A run with no override file for its workflow then uses the bundled defaults with no warning, "
-                  "since SKF's helper stands in for the script, and a run with `_bmad/custom/<skill-name>.toml` or "
-                  "`_bmad/custom/<skill-name>.user.toml` warns `customization_resolver_unavailable: not found`",
                   # #965: a missing SKF helper names itself, so it never reads as a missing core resolver.
                   "`customization_resolver_unavailable: SKF helper skf-resolve-customization.py not found`",
-                  "reinstall SKF",
+                  "ask the bmad skill to run `bmad setup skf`",
                   # #1117: these two resolve every helper at activation and stop there instead of warning.
                   "Setup Forge and Quick Skill never reach that warning: they look for that helper, with every "
                   "other helper their stage files declare, when they start, and stop there when one is missing, "
@@ -2220,10 +2245,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     [loads] = [line for line in architecture.splitlines() if line.startswith("3. **Workflow loads**")]
     for text in (row, loads):
         for token in ("through `uv`", "`customization_resolver_unavailable`", "bundled settings",
-                      "an interactive Export Skill run only prints it",
-                      "With SKF installed alone the script is missing, and the warning appears only when an "
-                      "override file would be skipped"):
+                      "an interactive Export Skill run only prints it", "BMAD's customization script"):
             assert token in text, token
+        assert "installed alone" not in text and "_bmad/skf/config.yaml" not in text
     assert "as Ferris does for his own settings when he starts" in loads
 
     settings = _slice(doc, "Settings every workflow has:", "Useful settings in specific workflows:")
@@ -2243,12 +2267,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
                   "SKF's customization helper applies each such entry and expands each glob before a workflow "
                   "reads the list", "a `**` never enters a hidden folder or a folder reached through a link",
                   "never loads a file under `_bmad-output/.skf-run/`",
-                  # #1184: with SKF alone and no override file the helper resolves the bundled list; it exits
-                  # before its facts pass in any other case where BMAD core's resolver cannot run.
-                  "In a project with SKF alone and no override file for the workflow, the helper resolves the "
-                  "bundled list itself. In any other case where the customization script cannot run, the workflow "
-                  "reads the bundled list as written and loads each file its glob matches itself, again none under "
-                  "`_bmad-output/.skf-run/`.",
+                  # The helper exits before its facts pass whenever BMAD core's resolver cannot run.
+                  "When the customization script cannot run, the workflow reads the bundled list as written and "
+                  "loads each file its glob matches itself, again none under `_bmad-output/.skf-run/`.",
                   "Campaign's kickoff loader runs the same code"):
         assert token in facts, token
     assert "Brief, Create, Update and Rename Skill" not in facts

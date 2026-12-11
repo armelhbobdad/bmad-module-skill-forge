@@ -3,17 +3,28 @@ title: BMAD Synergy
 description: "How SKF workflows pair with the BMAD Method's agents and optional BMAD modules (TEA, Toolsmith, Creative): integration patterns, entry points, and artifact flow"
 ---
 
-This page builds on BMAD concepts: the BMAD Method module, whose agents take a project from idea to shipped code (Mary the analyst, John the product manager, Sally the UX designer, Winston the architect, Sofia the product owner and Amelia the developer), TEA (the Test Architect module), and BMAD's other optional modules. It follows BMAD v7; on a BMAD v6 project the same entry points fall in the phases of BMM, v6's BMAD Method module. New to BMAD? Start with the [BMAD docs](https://docs.bmad-method.org/) first. New to SKF? Read [Getting Started](/docs/getting-started.md) instead.
+This page builds on BMAD concepts: the BMAD Method module, whose agents take a project from idea to shipped code (Mary the analyst, John the product manager, Sally the UX designer, Winston the architect, Sofia the product owner and Amelia the developer), TEA (the Test Architect module), and BMAD's other optional modules. It follows BMAD v7, the BMAD that Skill Forge 13 is a module of; Skill Forge 12 still runs on a BMAD v6 project, where the same entry points fall in the phases of BMM, v6's BMAD Method module. New to BMAD? Start with the [BMAD docs](https://docs.bmad-method.org/) first. New to SKF? Read [Getting Started](/docs/getting-started.md) instead.
+
+---
+
+## SKF as a BMAD v7 Module
+
+Since Skill Forge 13, SKF is a BMAD v7 module like TEA or Toolsmith: the skills CLI installs its skills next to BMAD's own, and BMAD's `bmad` skill, from BMAD v7's core tools, manages it.
+
+- **`bmad` lists SKF.** Ask `/bmad` what is installed or what to do next, and it names SKF's workflows beside the BMAD Method's. SKF's module record carries a routing table, so a request such as "a skill for this package" or "check my stack before I code" reaches the SKF workflow that fits, starting with Setup Forge (`skf-init-forge`) while no capability tier is set. A request to build or validate a BMAD skill goes to Toolsmith, not to SKF.
+- **`bmad setup skf`** sets SKF up: it asks where SKF saves its skills and its forge workspace, writes the answers under `[modules.skf]` in `_bmad/config.toml`, and installs SKF's scripts into `_bmad/skf/scripts/`. `bmad setup` also applies an SKF update after `npx skills update`.
+- **`bmad migrate skf`** converts a Skill Forge 12 install: see [Upgrading to SKF 13](/docs/upgrading-to-13.md).
+- **Your settings** live where every BMAD v7 module keeps its own: under `[modules.skf]` in `_bmad/custom/config.toml`. Language rules for every skill, SKF's included, go in `_bmad/custom/rules.toml`, and per-workflow overrides in `_bmad/custom/<skill-name>.toml`, as for any BMAD skill (see [Customizing a Workflow](/docs/workflows.md#customizing-a-workflow)).
 
 ---
 
 ## BMAD Skills vs Content Skills
 
-A BMAD project that also uses SKF ends up with two different kinds of `SKILL.md` files living in the same IDE skills directory. SKF supports 23 IDEs, each with its own skills directory: Claude Code (`.claude/skills/`), Cursor (`.cursor/skills/`), GitHub Copilot (`.github/skills/`), Windsurf (`.windsurf/skills/`), Cline (`.cline/skills/`), Roo Code (`.roo/skills/`), Gemini CLI (`.gemini/skills/`), and 16 others. See the [complete IDE → Context File mapping](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/skf-export-skill/assets/managed-section-format.md) for the full list. The two kinds look similar. They are not the same thing. This is the single most durable point of confusion, so get it straight up front.
+A BMAD project that also uses SKF ends up with two different kinds of `SKILL.md` files living in the same IDE skills directory. SKF supports 23 IDEs, each with its own skills directory: Claude Code (`.claude/skills/`), Cursor (`.cursor/skills/`), GitHub Copilot (`.github/skills/`), Windsurf (`.windsurf/skills/`), Cline (`.cline/skills/`), Roo Code (`.roo/skills/`), Gemini CLI (`.gemini/skills/`), and 16 others. See the [complete IDE → Context File mapping](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/bmod-skf/scripts/shared/references/managed-section-format.md) for the full list. The two kinds look similar. They are not the same thing. This is the single most durable point of confusion, so get it straight up front.
 
 | | BMAD skill | SKF content skill |
 |---|---|---|
-| **Created by** | Installing a BMAD module (`npx bmad-method install`) | `@Ferris CS` / `QS` / `SS` |
+| **Created by** | Installing a BMAD module (`npx skills add` or `npx bmad-method install`, then `bmad setup`) | `@Ferris CS` / `QS` / `SS` |
 | **File contains** | How a BMAD agent or workflow runs: its persona, steps and checks | The instructions themselves, with citations to real source code |
 | **Updates when** | You reinstall or upgrade BMAD | You run `@Ferris US` after the upstream source changes |
 | **Provenance** | Ships with its BMAD module, at that module's version | Points to upstream repo commits, files, and line ranges |
@@ -27,7 +38,7 @@ When a BMAD agent runs a workflow, that workflow can consult SKF content skills 
 
 ## SKF Without BMAD
 
-SKF works standalone, with no BMAD installation required. If you found this page from a search and don't use the BMAD Method, this section is for you.
+SKF does not need the BMAD Method. It installs with BMAD v7's core tools (the `bmad` skill, which sets SKF up), but none of the BMAD Method's agents or phases. If you found this page from a search and don't use the BMAD Method, this section is for you.
 
 The fastest way to start is [`forge-auto`](/docs/forge-auto.md). One command produces a verified skill in 3–5 minutes with zero configuration:
 
@@ -185,9 +196,9 @@ Toolsmith (`bmad-toolsmith`, Smithy, with `bmad-eval`) builds BMAD skills, agent
 
 - Before Smithy packages the module, run `@Ferris SS` on the module's declared stack. The resulting stack skill can ship with the module, so downstream users get both the BMAD module and the SKF content skill you compiled as its companion in a single install.
 
-### GDS: Game Dev Studio (BMAD v6)
+### GDS: Game Dev Studio (BMAD v6, with Skill Forge 12)
 
-GDS is a BMAD v6 module. Narrow synergy. GDS covers GDD authoring, narrative design, and engine-specific guidance for 21+ game types, and most of that is conceptual work with no code to verify. The exception is when the GDD commits to a concrete engine SDK (Bevy, Godot-Rust, Unity DOTS):
+GDS is a BMAD v6 module, so it pairs with Skill Forge 12, the last SKF release for BMAD v6. Narrow synergy. GDS covers GDD authoring, narrative design, and engine-specific guidance for 21+ game types, and most of that is conceptual work with no code to verify. The exception is when the GDD commits to a concrete engine SDK (Bevy, Godot-Rust, Unity DOTS):
 
 - Once the engine binding is pinned, build a skill for it (`@Ferris BS` then `@Ferris CS`, or `@Ferris forge-auto <repo>` in one command). The implementation team then has verified bindings to work against.
 
