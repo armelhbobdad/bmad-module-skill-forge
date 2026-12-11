@@ -454,8 +454,10 @@ function evaluateGate({ next, bump, current, baseTag, fragments, surfaces, probl
         const handBump = semver.inc(from, `pre${floor.level}`, preid);
         refusals.push(
           `${bump} from ${current} gives ${next}, a ${reached} step from ${fromLabel}, and a prerelease cannot reach the minimum ${floor.level} ` +
-            `(${why.join('; ')}). Set the version to ${handBump} by hand in a pull request (package.json, package-lock.json, ` +
-            `.claude-plugin/marketplace.json and docs/_data/pinned.yaml), then dispatch ${preid}: the first ${preid} published is ` +
+            `(${why.join('; ')}). Set the version to ${handBump} by hand in a pull request, in all five version places ` +
+            `(package.json, package-lock.json, .claude-plugin/marketplace.json, docs/_data/pinned.yaml and skills/bmod-skf/bmod.toml; ` +
+            `\`node tools/stamp-bmod.js --version ${handBump}\` writes the last one and \`node tools/stamp-bmod.js --check\` ` +
+            `confirms all five agree), then dispatch ${preid}: the first ${preid} published is ` +
             `${semver.inc(handBump, 'prerelease', preid)}. Or release ${floor.level} directly.`,
         );
       } else {

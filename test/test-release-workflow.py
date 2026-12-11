@@ -62,7 +62,17 @@ Covers:
     and the summary read dist_tag, no substring test on the version is left,
     and npm never runs without a dist_tag
   - Commit version bump: git commit --no-verify, with HUSKY "0" still at job
-    level
+    level, adding exactly the five version places of tools/stamp-bmod.js
+    and CHANGELOG.md
+  - Stamp the version into skills/bmod-skf/bmod.toml: every bump but a
+    resume runs it right after the pinned.yaml step and before the notes;
+    end to end on a throwaway checkout, it rewrites only the record's
+    version line and passes when the five places agree, stops naming a
+    place that lags, and refuses a version BMAD cannot order, leaving the
+    record as it was
+  - Refuse to bump past an unpublished release: the tool it runs refuses
+    only through `guard` (tested in test/test-release-state.js), which
+    reads npm's latest for exactly the stable choices of version_bump
   - setup-uv, in every workflow: its cache-dependency-glob matches a file
   - The resume path (issue #566): the steps each dispatch runs, from their
     `if:` expressions (a resumed cut runs no step that bumps, commits,
@@ -141,6 +151,8 @@ CANCEL = "Cancel action_required pull_request runs on bot PR head"
 WAIT = "Wait for required status checks"
 CLEANUP = "Close the bot PR and delete its branch after a failed run"
 VERSION = "Get new version and previous tag"
+PINNED_YAML = "Update docs/_data/pinned.yaml skf_version"
+STAMP = "Stamp the version into skills/bmod-skf/bmod.toml"
 DRY_RUN = "Pre-publish dry-run (catch package validation failures before tag push)"
 COMMIT = "Commit version bump"
 PUBLISH = "Publish to npm via OIDC trusted publishing"
@@ -1201,7 +1213,8 @@ def test_version_step_runs_before_every_file_it_feeds_is_written():
     assert names.index("Bump version") < at
     writers = [
         "Update marketplace.json version",
-        "Update docs/_data/pinned.yaml skf_version",
+        PINNED_YAML,
+        STAMP,
         "Write release notes and CHANGELOG.md",
     ]
     for writer in writers:
@@ -1296,6 +1309,103 @@ def test_husky_opt_out_stays_at_job_level():
     # With --no-verify, either one alone keeps the hook off the release commit.
     assert load_workflow()["jobs"]["release"]["env"]["HUSKY"] == "0"
     assert "git commit --no-verify " in step(COMMIT)["run"]
+
+
+# --------------------------------------------------------------------------
+# The five version places and Stamp the version into skills/bmod-skf/bmod.toml
+# --------------------------------------------------------------------------
+
+
+@needs_node
+def test_the_release_commit_adds_exactly_the_five_version_places_and_the_changelog():
+    places = list(dict.fromkeys(place["file"] for place in release_state("VERSION_PLACES", "stamp-bmod.js")))
+    assert len(places) == 5, places
+    adds = [line.split()[2:] for line in step(COMMIT)["run"].splitlines() if line.strip().startswith("git add ")]
+    assert adds == [[*places, "CHANGELOG.md"]]
+
+
+def test_every_bump_but_resume_stamps_the_record_right_after_pinned_yaml():
+    branch = {"version": {"new_version": "13.0.0-rc.1", "dist_tag": "rc"}}
+    for ref, bump, outputs in [
+        ("refs/heads/main", "major", CUT_OUTPUTS),
+        ("refs/heads/main", "patch", CUT_OUTPUTS),
+        ("refs/heads/next/v13", "rc", branch),
+    ]:
+        ran = steps_that_run(ref, bump, outputs)
+        assert ran[ran.index(PINNED_YAML) + 1] == STAMP, (ref, bump)
+        assert ran.index(STAMP) < ran.index(NOTES) < ran.index(COMMIT), (ref, bump)
+    assert step(STAMP)["env"] == {"VERSION": "${{ steps.version.outputs.new_version }}"}
+
+
+def stamp_checkout(root: Path, version: str, lagging: dict[str, str] | None = None) -> Path:
+    """A checkout with tools/stamp-bmod.js, the real record at the version before, and the other four places at `version`."""
+    lagging = lagging or {}
+
+    def at(name: str) -> str:
+        return lagging.get(name, version)
+
+    (root / "tools").mkdir(parents=True)
+    for tool in ("stamp-bmod.js", "layout.js"):
+        shutil.copy(REPO_ROOT / "tools" / tool, root / "tools" / tool)
+    record = root / "skills" / "bmod-skf" / "bmod.toml"
+    record.parent.mkdir(parents=True)
+    text = (REPO_ROOT / "skills" / "bmod-skf" / "bmod.toml").read_text(encoding="utf-8")
+    record.write_text(re.sub(r'(?m)^version = "[^"]*"$', 'version = "12.0.1"', text, count=1), encoding="utf-8")
+    (root / "package.json").write_text(json.dumps({"name": "toy", "version": at("package.json")}), encoding="utf-8")
+    lock = {"name": "toy", "version": at("package-lock.json"), "packages": {"": {"version": at("package-lock.json")}}}
+    (root / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+    (root / ".claude-plugin").mkdir()
+    marketplace = {"plugins": [{"version": at("marketplace.json")}]}
+    (root / ".claude-plugin" / "marketplace.json").write_text(json.dumps(marketplace), encoding="utf-8")
+    (root / "docs" / "_data").mkdir(parents=True)
+    (root / "docs" / "_data" / "pinned.yaml").write_text(f'skf_version: "{at("pinned.yaml")}"\n', encoding="utf-8")
+    return record
+
+
+@needs_shell
+@needs_node
+def test_the_stamp_step_rewrites_only_the_record_version_and_checks_all_five(tmp_path):
+    checkout = tmp_path / "checkout"
+    record = stamp_checkout(checkout, "13.0.0-rc.1")
+    before = record.read_text(encoding="utf-8")
+    result = run_step(tmp_path, STAMP, {"VERSION": "13.0.0-rc.1"}, cwd=checkout)
+    assert result.code == 0, result.out
+    after = record.read_text(encoding="utf-8")
+    assert after == before.replace('version = "12.0.1"', 'version = "13.0.0-rc.1"', 1)
+    assert 'Stamped 13.0.0-rc.1 into skills/bmod-skf/bmod.toml (was "12.0.1").' in result.out
+    assert "All 6 version fields in 5 files hold 13.0.0-rc.1." in result.out
+
+
+@needs_shell
+@needs_node
+def test_the_stamp_step_stops_when_a_place_lags(tmp_path):
+    checkout = tmp_path / "checkout"
+    stamp_checkout(checkout, "13.0.0", lagging={"marketplace.json": "12.0.1"})
+    result = run_step(tmp_path, STAMP, {"VERSION": "13.0.0"}, cwd=checkout)
+    assert result.code == 1, result.out
+    expected = '.claude-plugin/marketplace.json plugins[0].version is "12.0.1", but package.json version is "13.0.0"'
+    assert expected in result.out
+
+
+@needs_shell
+@needs_node
+def test_the_stamp_step_refuses_a_version_bmad_cannot_order_and_writes_nothing(tmp_path):
+    checkout = tmp_path / "checkout"
+    record = stamp_checkout(checkout, "13.0.0")
+    before = record.read_text(encoding="utf-8")
+    result = run_step(tmp_path, STAMP, {"VERSION": "13.0.0+build.1"}, cwd=checkout)
+    assert result.code == 1, result.out
+    assert "ignores build metadata" in result.out
+    assert "All 6 version fields" not in result.out
+    assert record.read_text(encoding="utf-8") == before
+
+
+@needs_node
+def test_the_guard_reads_npm_latest_for_exactly_the_stable_choices_of_version_bump():
+    workflow = load_workflow()
+    options = workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]["version_bump"]["options"]
+    assert release_state("STABLE_BUMPS") == [o for o in options if o in ("patch", "minor", "major")] == ["patch", "minor", "major"]
+    assert step(GUARD)["run"] == 'node tools/release-state.js guard --bump "$VERSION_BUMP"'
 
 
 def test_setup_uv_keys_its_cache_on_files_that_exist():
@@ -1512,7 +1622,8 @@ def test_a_resumed_cut_never_bumps_tests_commits_or_opens_a_pr():
         "Run tests and validation",
         "Bump version",
         "Update marketplace.json version",
-        "Update docs/_data/pinned.yaml skf_version",
+        PINNED_YAML,
+        STAMP,
         "Write release notes and CHANGELOG.md",
         COMMIT,
         *PR_FLOW,
