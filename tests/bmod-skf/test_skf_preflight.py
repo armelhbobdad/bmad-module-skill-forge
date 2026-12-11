@@ -15,6 +15,7 @@ are.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import importlib.util
 import json
@@ -687,6 +688,12 @@ class TestPreflightCli:
         assert done.returncode == 1
         assert done.stdout == ""
         assert "usage:" in done.stderr
+
+    def test_the_docstring_gives_the_usage_exit_code_the_parser_uses(self):
+        """A caller that trusts the docstring reads a usage error's exit code right: 1, the hard halt's."""
+        doc = " ".join(ast.get_docstring(ast.parse(SCRIPT.read_text(encoding="utf-8"))).split())
+        assert "A usage error exits 1 too, with the usage on stderr and no JSON." in doc
+        assert "Exit 2" not in doc and "exit 2" not in doc
 
     @pytest.mark.parametrize(("legacy", "code"), [(False, "CONFIG_MISSING"), (True, "CONFIG_LEGACY")])
     def test_both_halts_exit_1_with_their_json(self, tmp_path, legacy, code):

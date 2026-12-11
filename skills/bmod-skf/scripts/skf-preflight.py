@@ -80,7 +80,8 @@ Exit 0 on success, exit 1 on a hard halt, whose `code` is CONFIG_MISSING
 `bmad setup skf`, then `bmad migrate skf`), CONFIG_MALFORMED (the resolver failed
 or printed no JSON object), SIDECAR_UNDEFINED or, without
 --allow-missing-sidecar and --config-only, SIDECAR_MISSING; with --helpers,
-HELPERS_MISSING or HELPERS_MALFORMED after those. Exit 2 on a usage error.
+HELPERS_MISSING or HELPERS_MALFORMED after those. A usage error exits 1
+too, with the usage on stderr and no JSON.
 """
 
 from __future__ import annotations
