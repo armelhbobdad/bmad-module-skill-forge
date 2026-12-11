@@ -25,6 +25,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -515,14 +516,41 @@ class TestPreflightProjectRootPlaceholder:
         assert result["code"] == "SIDECAR_UNDEFINED"
         assert f"sidecar_path holds the placeholder {placeholder} in [modules.skf]" in result["error"]
 
+    @pytest.mark.parametrize("value", ["{project-root}/{value}", "{sidecar_path}",
+                                       "{project-root}_bmad/_memory/forger-sidecar"])
+    def test_a_placeholder_names_only_the_remedies_that_change_it(self, tmp_path, value):
+        """`bmad setup skf` keeps an existing value, so it is no remedy for the placeholder BMAD v6's installer
+        left: the error names the custom config line, ready to paste, and Skill Forge's migration run again,
+        which repairs it."""
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": value})
+        error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
+        assert "ask the bmad skill to run bmad setup skf" not in error.lower()
+        assert "in [modules.skf], which bmad setup skf keeps." in error
+        assert ('Set sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
+                "_bmad/custom/config.toml, or run Skill Forge's migration again "
+                "(npx bmad-module-skill-forge@13 migrate), and retry.") in error
+
+    @pytest.mark.parametrize("config", [{"sidecar_path": ""}, {}], ids=["empty", "absent"])
+    def test_an_undefined_sidecar_path_also_names_setup(self, tmp_path, config):
+        """With no value, `bmad setup skf` writes the default, so the error names it beside the custom config."""
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, **config})
+        error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
+        assert error == ("Cannot initialize. sidecar_path is not defined in [modules.skf]. Set it under [modules.skf] "
+                         "in _bmad/custom/config.toml to {project-root}/_bmad/_memory/forger-sidecar, or ask the bmad "
+                         "skill to run bmad setup skf, and retry.")
+        assert mod.DEFAULT_SIDECAR_PATH == tomllib.loads(
+            (REPO / "skills" / "bmod-skf" / "bmod.toml").read_text(encoding="utf-8"))["bmod"]["config_defaults"][
+            "sidecar_path"]
+
     def test_following_the_undefined_advice_reads_the_sidecar(self, tmp_path):
         root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": "{project-root}/{value}"},
                             **RETURNING_USER)
         error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
-        suggested = re.search(r"in _bmad/custom/config\.toml to (\S+?),", error).group(1)
+        line = re.search(r'Set (sidecar_path = "\S+?") under \[modules\.skf\] in _bmad/custom/config\.toml',
+                         error).group(1)
         custom = root / "_bmad" / "custom"
         custom.mkdir(parents=True)
-        (custom / "config.toml").write_text(f'[modules.skf]\nsidecar_path = "{suggested}"\n', encoding="utf-8")
+        (custom / "config.toml").write_text(f"[modules.skf]\n{line}\n", encoding="utf-8")
         result = run_preflight(str(root), allow_missing_sidecar=True)
         assert result["status"] == "ok"
         assert result["sidecar"]["missing"] is False
