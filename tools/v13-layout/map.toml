@@ -115,6 +115,11 @@ exclude = [
   "test/fixtures/v13-layout/**",
   # The record of retired names: it names skf-setup on purpose.
   "skills/bmod-skf/retired.toml",
+  # The module record and its migrations name SKF 12's install paths
+  # (_bmad/skf/shared/, _bmad/skf/ beside scripts/) on purpose: they tell an
+  # SKF 12 user what bmad migrate skf moves.
+  "skills/bmod-skf/bmod.toml",
+  "skills/bmod-skf/migration-*.toml",
   # The v12 covered surface stays on record; lane D amends it for 13.
   "docs/_internal/STABILITY.md",
   # This lane's own test describes the old layout on purpose.
@@ -133,6 +138,7 @@ history = [
   "test/fixtures/v12-install/**",
   "test/fixtures/v13-layout/**",
   "skills/bmod-skf/retired.toml",
+  "skills/bmod-skf/migration-*.toml",
 ]
 
 # Preflight's --helpers reader takes `<stem>ProbeOrder` lists; reading the

@@ -1,0 +1,5 @@
+type: added
+scope: packaging
+summary: |
+  `bmad migrate skf` upgrades a Skill Forge 12 install. The module record now ships `migration-1.toml`, which the bmad skill offers when it finds SKF 12's files (`_bmad/skf/config.yaml`, `_bmad/_config/skf-manifest.yaml`, `_bmad/skf/shared/`, or an `skf-*` skill folder with no `bmod.toml`), including as the last step of `bmad setup skf`. It shows the plan of `npx bmad-module-skill-forge@13 migrate --dry-run`, applies it with `--yes` once you approve, and checks the result: your SKF 12 settings restored under `[modules.skf]`, `_bmad/skf/` holding only `scripts/`, no SKF 12 copies in any skills folder, the old files in a backup folder git ignores, and SKF's preflight reading the config with no warning. Setup's install messages now point an SKF 12 user to it and every user to `skf-init-forge` afterwards.
+prs: [1296]
