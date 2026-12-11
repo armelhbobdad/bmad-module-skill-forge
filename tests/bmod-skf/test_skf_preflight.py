@@ -342,8 +342,9 @@ class TestPreflightTierOverride:
         assert result["derived"]["tier_source"] == "override"
 
     def test_an_override_before_any_sf_run_is_a_tier(self, tmp_path):
-        """The installer seeds `tier: ~`, and the workflows apply a valid `tier_override` over it, so Ferris's
-        first-run gate reads `derived.tier`, not `is_first_run` (lane review finding 9)."""
+        """SKF 12's installer seeded `tier: ~`, which a migrated sidecar keeps, and the workflows apply a valid
+        `tier_override` over it, so Ferris's first-run gate reads `derived.tier`, not `is_first_run` (lane review
+        finding 9)."""
         root = make_project(tmp_path, preferences={"tier_override": "Forge"}, forge_tier={"tier": None})
         derived = run_preflight(str(root))["derived"]
         assert (derived["tier"], derived["tier_source"], derived["is_first_run"]) == ("Forge", "override", True)

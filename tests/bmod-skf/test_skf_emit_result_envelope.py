@@ -1725,7 +1725,8 @@ def test_a_kept_orphan_decision_names_no_collection():
 
 @pytest.mark.parametrize("flags,expected", [
     ({}, ["forge-tier.yaml"]),
-    # Setup never writes preferences.yaml: the installer creates it.
+    # The envelope does not list preferences.yaml: step 2's skf-seed-sidecar.py creates it, and the
+    # payload's old preferences_yaml_created flag is ignored.
     ({"preferences_yaml_created": True}, ["forge-tier.yaml"]),
     ({"settings_yml_written": True, "ccc_index": {"status": "created", "indexed_path": "/p", "file_count": 9}},
      ["forge-tier.yaml", "settings.yml", "ccc_index"]),
