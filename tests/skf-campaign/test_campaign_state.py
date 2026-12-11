@@ -12,6 +12,7 @@ import copy
 import importlib.util
 import json
 import pathlib
+import tomllib
 
 import pytest
 import yaml
@@ -21,7 +22,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CAMPAIGN_DIR = REPO_ROOT / "skills" / "skf-campaign"
 SCHEMA_PATH = CAMPAIGN_DIR / "assets" / "campaign-state-schema.json"
 SKILL_MD_PATH = CAMPAIGN_DIR / "SKILL.md"
-MODULE_HELP_PATH = REPO_ROOT / "skills" / "module-help.csv"
+FORGER_SKILL_MD_PATH = REPO_ROOT / "skills" / "skf-forger" / "SKILL.md"
 
 
 @pytest.fixture(scope="module")
@@ -325,7 +326,7 @@ class TestAdditionalPropertiesRejected:
 
 # ---------------------------------------------------------------------------
 # One settings surface: customize.toml. The workspace file names are a fixed
-# contract of the step files, and the capability row lives in module-help.csv
+# contract of the step files, and the capability row lives in Ferris's menu
 # ---------------------------------------------------------------------------
 
 
@@ -359,12 +360,17 @@ class TestWorkspaceContract:
         assert not path.read_text(encoding="utf-8").startswith("---")
         assert "default filename `_campaign-directive.md`" in " ".join(path.read_text(encoding="utf-8").split())
 
-    def test_capability_row_in_module_help(self) -> None:
-        rows = [line.split(",") for line in MODULE_HELP_PATH.read_text(encoding="utf-8").splitlines()]
-        campaign = [row for row in rows if len(row) > 3 and row[1] == "skf-campaign"]
+    def test_capability_row_in_forger_menu(self) -> None:
+        rows = [
+            [cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in FORGER_SKILL_MD_PATH.read_text(encoding="utf-8").splitlines()
+            if line.startswith("|")
+        ]
+        campaign = [row for row in rows if row[-1] == "skf-campaign"]
         assert len(campaign) == 1
-        assert campaign[0][0] == "skf"
-        assert campaign[0][3] == "CA"
+        assert campaign[0][1] == "CA"
+        manifest = tomllib.loads((CAMPAIGN_DIR / "bmod.toml").read_text(encoding="utf-8"))
+        assert manifest["skill"]["bmod"] == "bmod-skf"
 
 
 # ---------------------------------------------------------------------------

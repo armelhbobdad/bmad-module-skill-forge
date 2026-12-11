@@ -1,0 +1,9 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+phase = "anytime"
+when = "Rename a skill across all its versions: transactional copy, verify and delete, with platform context rebuild"
+writes = "renamed skill group"

@@ -1,0 +1,46 @@
+# Everything true of the whole skf module. Unknown keys and tables are ignored.
+
+[bmod]
+code = "skf"
+version = "12.0.1"
+update_source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+skills = [
+  "skf-analyze-source",
+  "skf-audit-skill",
+  "skf-brief-skill",
+  "skf-campaign",
+  "skf-create-skill",
+  "skf-create-stack-skill",
+  "skf-drop-skill",
+  "skf-export-skill",
+  "skf-forger",
+  "skf-init-forge",
+  "skf-quick-skill",
+  "skf-refine-architecture",
+  "skf-rename-skill",
+  "skf-test-skill",
+  "skf-update-skill",
+  "skf-verify-stack",
+]
+required_skills = [{ skill = "bmad", version = "7.2.1", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" }]
+pre_install_message = ""
+post_install_message = ""
+
+# Asked by `bmad setup` in this order. Members read each answer as modules.skf.<key>.
+[[bmod.config_questions]]
+key = "skills_output_folder"
+prompt = "Where should Skill Forge save the skills it compiles?"
+default = "{project-root}/skills"
+
+[[bmod.config_questions]]
+key = "forge_data_folder"
+prompt = "Where should Skill Forge keep its forge workspace?"
+default = "{project-root}/forge-data"
+
+# Seeded by `bmad setup` without a question. Members read each as modules.skf.<key>.
+[bmod.config_defaults]
+sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"
+health_check_repo = "armelhbobdad/bmad-module-skill-forge"
+health_check_autosubmit = false
+ides = "claude-code"
+snippet_skill_root_override = ""

@@ -1,0 +1,9 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+phase = "anytime"
+when = "Orchestrate multi-library skill production across sessions: dependency tracking, file-based state and resume"
+writes = "_campaign-state.yaml in forge_data_folder"

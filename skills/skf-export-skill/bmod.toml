@@ -1,0 +1,10 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+phase = "anytime"
+when = "Validate a skill's package, write its context snippet and update the managed section in CLAUDE.md, AGENTS.md or .cursorrules; --version makes an earlier version active again"
+writes = "agentskills.io package"
+after = ["skf-update-skill", "skf-audit-skill", "skf-rename-skill", "skf-drop-skill"]
