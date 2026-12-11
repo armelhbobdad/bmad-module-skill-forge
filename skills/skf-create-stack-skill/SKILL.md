@@ -1,6 +1,6 @@
 ---
 name: skf-create-stack-skill
-description: Consolidated project stack skill with integration patterns — code-mode (analyzes manifests) or compose-mode (synthesizes from existing skills + architecture doc). Use when the user requests to "create a stack skill", "forge a stack", or "stack this project".
+description: Consolidated project stack skill with integration patterns, in code-mode (analyzes manifests) or compose-mode (synthesizes from existing skills + architecture doc). Use when the user requests to "create a stack skill", "forge a stack", or "stack this project".
 ---
 
 # Create Stack Skill

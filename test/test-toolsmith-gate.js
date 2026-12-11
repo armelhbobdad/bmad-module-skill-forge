@@ -296,6 +296,46 @@ test('recordVersion reads the [bmod] table only', () => {
   assert.strictEqual(gate.recordVersion(path.join(root, 'absent.toml')), null);
 });
 
+// --- a broken setup ---
+
+/** main() with its console output captured: the exit code and every line it printed. */
+function runMain(argv) {
+  const lines = [];
+  const saved = { log: console.log, error: console.error };
+  console.log = (...args) => lines.push(args.join(' '));
+  console.error = (...args) => lines.push(args.join(' '));
+  try {
+    return { code: gate.main(argv), out: lines.join('\n') };
+  } finally {
+    console.log = saved.log;
+    console.error = saved.error;
+  }
+}
+
+test('a --root with no skills/ folder, or a baseline that is a folder or missing, exits 2, never 1 (a finding)', () => {
+  const bmad = makeBmad('install');
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-toolsmith-gate-'));
+  tmpRoots.push(work);
+  const baseline = path.join(work, 'baseline.json');
+  fs.writeFileSync(baseline, JSON.stringify({ bmad_version: '7.2.1', findings: [] }));
+  const args = (baselinePath) => ['--root', work, '--baseline', baselinePath, '--bmad-root', bmad];
+
+  const noSkills = runMain(args(baseline));
+  assert.strictEqual(noSkills.code, 2, noSkills.out);
+  assert.match(noSkills.out, /toolsmith-gate: no skills\/ folder under /);
+
+  fs.mkdirSync(path.join(work, 'skills'));
+  const folder = path.join(work, 'a-folder');
+  fs.mkdirSync(folder);
+  const folderBaseline = runMain(args(folder));
+  assert.strictEqual(folderBaseline.code, 2, folderBaseline.out);
+  assert.match(folderBaseline.out, /toolsmith-gate: cannot read the baseline at .*a-folder/);
+
+  const missing = runMain(args(path.join(work, 'absent.json')));
+  assert.strictEqual(missing.code, 2, missing.out);
+  assert.match(missing.out, /toolsmith-gate: no baseline at .*absent\.json/);
+});
+
 // --- the committed baseline and the CI step ---
 
 const BASELINE = gate.parseBaseline(fs.readFileSync(path.join(REPO, 'test', 'toolsmith-baseline.json'), 'utf8'));
