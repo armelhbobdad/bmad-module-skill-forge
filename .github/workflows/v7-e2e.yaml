@@ -1,0 +1,118 @@
+# v7 end to end: Skill Forge 13 installed, set up and migrated the way a user
+# does it, on BMAD-METHOD v7.2.1. Both jobs run test/e2e/v7_e2e.py, which runs
+# the same way on a developer machine (its header says how), in a scratch
+# project under RUNNER_TEMP:
+#
+# - fresh: an empty project gets BMAD core-tools 7.2.1, then Skill Forge from
+#   this checkout, through `npx skills@1.9.1 add`, and a headless setup
+#   (setup.py --list-config-questions, the default answers, --module-answers).
+#   Checks setup.py --status (current, the skf version is package.json's,
+#   nothing partial), every declared module script under _bmad/skf/scripts/
+#   (non-.py files included), preflight --config-only for every skf skill, and
+#   BMAD-METHOD's validate_manifests.py on this checkout.
+# - upgrade: a copy of test/fixtures/v12-install (an SKF 12 install) gets the
+#   same install and setup, then what `bmad migrate skf` runs
+#   (skills/bmod-skf/migration-1.toml): `node tools/cli/skf-cli.js migrate`
+#   with --dry-run, then --yes --json, then a second run that finds nothing to
+#   do; then setup.py --remove-retired skf-setup. Checks every item of the
+#   migration's checklist.
+#
+# Not a required check: it fetches the skills CLI from npm and BMAD-METHOD
+# from GitHub, so it runs only when what it tests changes, and on demand.
+# A failed job uploads the output of every command it ran (v7-e2e-<job>-logs).
+
+name: v7 end to end
+
+"on":
+  pull_request:
+    paths:
+      - "skills/**"
+      - "tools/cli/**"
+      - "test/e2e/**"
+      - "test/fixtures/v12-install/**"
+      - ".github/workflows/v7-e2e.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run in progress for it.
+concurrency:
+  group: v7-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fresh:
+    name: Fresh install
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        # Held on v5: v6 changes how it stores the git credentials, and release.yaml pushes with them.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # setup.py, the resolver and preflight run through uv, on the Python
+      # minimum. The cache is keyed on package.json, as in quality.yaml: the
+      # repository has no uv lock file.
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.11"
+          cache-dependency-glob: package.json
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Install, set up and check a fresh project
+        run: python3 test/e2e/v7_e2e.py fresh --work "$RUNNER_TEMP/v7-e2e"
+
+      - name: Upload the command logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v7-e2e-fresh-logs
+          path: ${{ runner.temp }}/v7-e2e/logs/
+          if-no-files-found: ignore
+
+  upgrade:
+    name: Upgrade from Skill Forge 12
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        # Held on v5: v6 changes how it stores the git credentials, and release.yaml pushes with them.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.11"
+          cache-dependency-glob: package.json
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+
+      # migrate runs from this checkout (tools/cli/skf-cli.js), with its
+      # packages.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install, set up and migrate the Skill Forge 12 fixture
+        run: python3 test/e2e/v7_e2e.py upgrade --work "$RUNNER_TEMP/v7-e2e"
+
+      - name: Upload the command logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v7-e2e-upgrade-logs
+          path: ${{ runner.temp }}/v7-e2e/logs/
+          if-no-files-found: ignore
