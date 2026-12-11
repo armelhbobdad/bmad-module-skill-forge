@@ -1128,6 +1128,26 @@ class TestStackWorkspace:
         assert (proc.returncode, proc.stdout) == (2, "")
         assert needle in proc.stderr and len(proc.stderr.strip().splitlines()) == 1, proc.stderr
 
+    @pytest.mark.parametrize("flag", ["--generated-by", "--forge-tier", "--skill-type"])
+    @pytest.mark.parametrize("after", [(), ("--skip-frontmatter",)], ids=["last", "before-a-flag"])
+    def test_a_flag_with_no_value_exits_2_not_the_fail_code(self, flag, after, tmp_path):
+        """Exit 1 is a validation FAIL: a flag given no value is a usage error the run cannot go on from (2)."""
+        pkg = make_valid_package(tmp_path)
+        proc = subprocess.run([sys.executable, str(SCRIPT), str(pkg), flag, *after], capture_output=True, text=True)
+        assert (proc.returncode, proc.stdout) == (2, "")
+        assert proc.stderr.strip() == f"Error: {flag} needs a value", proc.stderr
+
+    @pytest.mark.parametrize("args", [["--generated", "quick-skill"], ["--forge", "Deep"], ["--skill", "stack"]],
+                             ids=["generated-by", "forge-tier", "skill-type"])
+    def test_an_abbreviated_flag_is_an_unknown_argument_and_ignored(self, args, tmp_path):
+        """No prefix matching: `--skill stack` is not `--skill-type stack`, so the package is checked as the
+        individual skill it is, and `--forge Deep` sets no tier the metadata must match."""
+        pkg = make_valid_package(tmp_path)
+        plain = subprocess.run([sys.executable, str(SCRIPT), str(pkg)], capture_output=True, text=True)
+        abbreviated = subprocess.run([sys.executable, str(SCRIPT), str(pkg), *args], capture_output=True, text=True)
+        assert abbreviated.returncode == plain.returncode == 0, abbreviated.stderr
+        assert json.loads(abbreviated.stdout) == json.loads(plain.stdout)
+
 
 # --- Export-gate mode ------------------------------------------------------
 

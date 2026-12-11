@@ -314,32 +314,39 @@ class _Parser(argparse.ArgumentParser):
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = _Parser(prog="skf-manifest-ops.py",
-                                     description="Read and change the export manifest, .export-manifest.json.")
+    # A flag is spelled in full: an abbreviation (`--ide`, `--keep`) is an extra argument, ignored. argparse gives a
+    # command's parser no allow_abbrev of the parent's, so each one is told.
+    parser = _Parser(prog="skf-manifest-ops.py", allow_abbrev=False,
+                     description="Read and change the export manifest, .export-manifest.json.")
     parser.add_argument("skills_folder", metavar="skills-folder", help="the folder that holds .export-manifest.json")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("read", help="read the whole manifest")
-    sub.add_parser("get", help="one skill's entry").add_argument("name")
-    p_set = sub.add_parser("set", help="add or update a skill with its active version")
+
+    def command(name: str, help_text: str) -> argparse.ArgumentParser:
+        return sub.add_parser(name, help=help_text, allow_abbrev=False)
+
+    command("read", "read the whole manifest")
+    command("get", "one skill's entry").add_argument("name")
+    p_set = command("set", "add or update a skill with its active version")
     p_set.add_argument("name")
     p_set.add_argument("version")
     p_set.add_argument("--ides", help="a comma-separated IDE list to union into the version entry")
     p_set.add_argument("--keep-last-exported", action="store_true",
                        help="keep the version's last_exported date (today only when it has none)")
-    sub.add_parser("remove", help="remove a skill from the manifest").add_argument("name")
-    p_deprecate = sub.add_parser("deprecate", help="mark every version, or each version given, as deprecated")
+    command("remove", "remove a skill from the manifest").add_argument("name")
+    p_deprecate = command("deprecate", "mark every version, or each version given, as deprecated")
     p_deprecate.add_argument("name")
     p_deprecate.add_argument("versions", nargs="*")
-    p_rename = sub.add_parser("rename", help="rename a skill entry")
+    p_rename = command("rename", "rename a skill entry")
     p_rename.add_argument("old_name")
     p_rename.add_argument("new_name")
-    sub.add_parser("affected-versions", help="every version of a skill a rename must move").add_argument("name")
+    command("affected-versions", "every version of a skill a rename must move").add_argument("name")
     return parser
 
 
 def main(argv=None):
     """Exit 1 with the usage on stderr when the skills folder or the command is missing, and exit 1 with a JSON
-    error for an unknown command or missing arguments, as before; extra arguments are ignored."""
+    error for an unknown command or missing arguments, as before; extra arguments, an abbreviated flag among them,
+    are ignored."""
     argv = sys.argv[1:] if argv is None else list(argv)
     if len(argv) < 2:
         print(USAGE, file=sys.stderr)
