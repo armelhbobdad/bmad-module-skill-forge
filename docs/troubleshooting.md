@@ -29,7 +29,20 @@ Surfaced by `/skf-init-forge` when SKF's scripts are installed but its config is
 
 Ferris makes the same check before he greets you and stops with "Cannot initialize. SKF is not set up in this project". Neither setup nor Ferris can fix this: `bmad setup skf` writes SKF's config (`bmad migrate skf` only restores values once it is set up), so both messages name it. Every other workflow runs the same check when it starts and stops with a line of its own, such as "Quick Skill cannot load its config." or "SKF cannot load its config:", followed by the helper's message (Test Skill and Audit Skill also show its code, `CONFIG_MISSING`). The fix below is the same; then re-run that workflow.
 
-**Fix:** from the project root, ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Then re-run `/skf-init-forge`, or start Ferris again and give him SF. When BMAD's config is there but its resolver fails, setup and Ferris stop with `CONFIG_MALFORMED` and the resolver's own error, which names the BMAD config file to repair or restore from version control. If `sidecar_path` under `[modules.skf]` is empty or still holds a placeholder, both stop with the value to set (`SIDECAR_UNDEFINED`).
+**Fix:** from the project root, ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Then re-run `/skf-init-forge`, or start Ferris again and give him SF. When BMAD's config is there but its resolver fails, setup and Ferris stop with `CONFIG_MALFORMED` and the resolver's own error, which names the BMAD config file to repair or restore from version control. If `sidecar_path` under `[modules.skf]` is empty or still holds a placeholder, both stop with `SIDECAR_UNDEFINED` instead, which `bmad setup skf` does not fix: see the next entry.
+
+### "Cannot initialize. sidecar_path holds the placeholder {value}" or "is not defined"
+
+Surfaced by `/skf-init-forge`, Ferris and every other workflow, with the code `SIDECAR_UNDEFINED`, when `sidecar_path` under `[modules.skf]` is empty, not set, or holds a placeholder such as `{value}`. A project that got Skill Forge 12 through BMAD v6's installer has `sidecar_path = "{project-root}/{value}"` in `_bmad/config.toml`: BMAD v6 left that template unfilled, and `bmad setup skf` keeps a value that is already there, so running setup again changes nothing.
+
+**Fix:** run `npx bmad-module-skill-forge@<version> migrate --project-root . --dry-run`, then the same with `--yes`, where `<version>` is the Skill Forge 13 you installed: it writes the default into `_bmad/custom/config.toml`. Or add it yourself, under `[modules.skf]` in `_bmad/custom/config.toml`:
+
+```toml
+[modules.skf]
+sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"
+```
+
+When `_bmad/custom/config.user.toml` sets `sidecar_path`, fix it there: that file overrides the other two. Then re-run the workflow.
 
 ### "Setup cannot proceed: this project holds the SKF 12 config"
 

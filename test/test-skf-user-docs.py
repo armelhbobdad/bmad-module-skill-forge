@@ -374,6 +374,13 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
                   "\"SKF cannot load its config:\"", "`CONFIG_MALFORMED`", "`SIDECAR_UNDEFINED`"):
         assert token in entry, token
     assert "SKF never writes its own config" not in entry
+    # bmad setup skf keeps an existing value, so SIDECAR_UNDEFINED has an entry of its own with the fix that works.
+    sidecar = _slice(troubleshooting, '### "Cannot initialize. sidecar_path holds the placeholder {value}"', "\n### ")
+    for token in ("`SIDECAR_UNDEFINED`", "`bmad setup skf` keeps a value that is already there",
+                  'sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"', "`_bmad/custom/config.toml`",
+                  "migrate --project-root . --dry-run"):
+        assert token in sidecar, token
+    assert "which `bmad setup skf` does not fix: see the next entry" in entry
     legacy = _slice(troubleshooting, '### "Setup cannot proceed: this project holds the SKF 12 config"', "\n### ")
     for token in ("`_bmad/skf/config.yaml`", "`CONFIG_LEGACY`", "SKF 12 files remain in this project",
                   "when SKF 13's scripts are installed but BMAD's config has no `[modules.skf]` table",
