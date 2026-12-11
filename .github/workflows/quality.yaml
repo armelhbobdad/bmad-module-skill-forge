@@ -20,6 +20,8 @@ name: Quality & Validation
 #   table and every copy of those versions)
 # - Action pins (every `uses:` in .github/workflows/ names a commit SHA)
 # - Python script tests (pytest via uv, on the minimum Python)
+# - Toolsmith gate (BMAD-METHOD's validators, pinned at v7.2.1, run on skills/
+#   against test/toolsmith-baseline.json)
 
 "on":
   pull_request:
