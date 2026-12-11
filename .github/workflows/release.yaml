@@ -196,7 +196,7 @@ jobs:
       # fail to publish after the bot PR merged or move every user back. The
       # gate step refuses a stable bump from any other ref, so every stable
       # publish but a resumed one passes here.
-      - name: Refuse to bump past an unpublished release
+      - name: Refuse a bump past an unpublished release or not above npm latest
         if: github.ref == 'refs/heads/main' && github.event.inputs.version_bump != 'resume'
         env:
           VERSION_BUMP: ${{ github.event.inputs.version_bump }}

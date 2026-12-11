@@ -70,9 +70,10 @@ Covers:
     version line and passes when the five places agree, stops naming a
     place that lags, and refuses a version BMAD cannot order, leaving the
     record as it was
-  - Refuse to bump past an unpublished release: the tool it runs refuses
-    only through `guard` (tested in test/test-release-state.js), which
-    reads npm's latest for exactly the stable choices of version_bump
+  - Refuse a bump past an unpublished release or not above npm latest: the
+    tool it runs refuses only through `guard` (tested in
+    test/test-release-state.js), which reads npm's latest for exactly the
+    stable choices of version_bump
   - setup-uv, in every workflow: its cache-dependency-glob matches a file
   - The resume path (issue #566): the steps each dispatch runs, from their
     `if:` expressions (a resumed cut runs no step that bumps, commits,
@@ -163,7 +164,7 @@ RESUME_FIND = "Find what the cut on main still needs (resume)"
 RESUME_CHECKOUT = "Check out the release commit (resume)"
 RESUME_NOTES = "Write the release notes (resume)"
 RESUME_TAG = "Create and push the tag (resume)"
-GUARD = "Refuse to bump past an unpublished release"
+GUARD = "Refuse a bump past an unpublished release or not above npm latest"
 GATE = "Check the version bump against the change fragments"
 REQUIRED_CHECKS = "Check the required checks against the ruleset"
 NPM_FLOOR = "Verify npm version floor for OIDC trusted publishing"
