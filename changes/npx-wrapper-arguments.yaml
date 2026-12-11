@@ -1,0 +1,4 @@
+type: fixed
+scope: installer
+summary: |
+  `npx bmad-module-skill-forge` now hands each argument to the CLI as it was given. It used to join the arguments into one shell command line, so a path holding a space split into several arguments: `migrate --project-root "<a path with a space>"`, which `bmad migrate skf` runs, failed with `too many arguments for 'migrate'`, an empty argument was dropped, and a `;`, `$(...)`, a backtick or a quote in an argument reached a shell. The CLI's exit code is now the command's exit code, and a CLI stopped by a signal stops `npx` with the same signal.
