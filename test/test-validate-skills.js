@@ -32,7 +32,7 @@ const path = require('node:path');
 const TOOL = path.join(__dirname, '..', 'tools', 'validate-skills.js');
 const { validateSkill, discoverSkillDirs, bareVerbTriggers, recordOf } = require(TOOL);
 
-const SRC = path.join(__dirname, '..', 'src');
+const SKILLS = path.join(__dirname, '..', 'skills');
 const V13_FIXTURE = path.join(__dirname, 'fixtures', 'v13-layout');
 const RECORD_DIR = path.join('skills', 'bmod-skf');
 
@@ -176,12 +176,12 @@ test('--strict fails on a missing clause', () => {
   assert.match(out, /no "Use when" or "Use if" trigger clause/);
 });
 
-test('every skill under src/ passes SKILL-06', () => {
-  const dirs = discoverSkillDirs([SRC]);
+test('every skill under skills/ passes SKILL-06', () => {
+  const dirs = discoverSkillDirs([SKILLS]);
   assert.ok(dirs.length >= 16, `${dirs.length} skills found`);
   for (const dir of dirs) {
     const findings = validateSkill(dir).filter((f) => f.rule === 'SKILL-06');
-    assert.deepStrictEqual(findings, [], path.relative(SRC, dir));
+    assert.deepStrictEqual(findings, [], path.relative(SKILLS, dir));
   }
 });
 

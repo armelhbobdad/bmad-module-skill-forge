@@ -228,6 +228,7 @@ function isSurfaceFile(file, target = null) {
       paths.schemaFile.test(file) ||
       file === paths.preferences ||
       file === paths.moduleConfig ||
+      file === paths.layout.legacyModuleConfig ||
       file === paths.retired ||
       file === paths.toolRequirements
     );
@@ -685,22 +686,31 @@ function haltItems(tree, paths, add) {
 }
 
 /**
- * The keys a tree's module config declares: the top-level keys of
- * module.yaml that hold a mapping (v12), or the config question and default
- * keys of the record's bmod.toml (v13; none when it is not TOML).
+ * The keys a tree's module config declares, and the file they come from:
+ * the top-level keys of module.yaml that hold a mapping (v12, and a v13 tree
+ * whose record has no bmod.toml yet, which keeps skills/module.yaml), or the
+ * config question and default keys of the record's bmod.toml (v13; none when
+ * it is not TOML).
+ *
+ * @returns {{keys: string[], source: string}}
  */
 function moduleConfigKeys(tree, paths) {
-  const text = tree.read(paths.moduleConfig) || '';
-  if (paths.layout.name === 'v13') return configKeys(tryParseToml(text));
-  return [...text.matchAll(/^([a-z_][a-z0-9_]*):\s*$/gm)].map((match) => match[1]);
+  const text = tree.read(paths.moduleConfig);
+  if (paths.layout.name === 'v13' && text !== null && text !== undefined) {
+    return { keys: configKeys(tryParseToml(text)), source: paths.moduleConfig };
+  }
+  const source = paths.layout.legacyModuleConfig || paths.moduleConfig;
+  const yaml = (paths.layout.legacyModuleConfig ? tree.read(source) : text) || '';
+  return { keys: [...yaml.matchAll(/^([a-z_][a-z0-9_]*):\s*$/gm)].map((match) => match[1]), source };
 }
 
 function keyItems(tree, paths, add) {
   for (const match of (tree.read(paths.preferences) || '').matchAll(/^([a-z_][a-z0-9_]*):/gm)) {
     add({ kind: 'preference', workflow: 'preferences', token: match[1], where: paths.preferences });
   }
-  for (const key of moduleConfigKeys(tree, paths)) {
-    add({ kind: 'config', workflow: 'module config', token: key, where: paths.moduleConfig });
+  const { keys, source } = moduleConfigKeys(tree, paths);
+  for (const key of keys) {
+    add({ kind: 'config', workflow: 'module config', token: key, where: source });
   }
 }
 

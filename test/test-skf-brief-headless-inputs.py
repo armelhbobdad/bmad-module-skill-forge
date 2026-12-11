@@ -60,7 +60,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SKILL_DIR = REPO / "src" / "skf-brief-skill"
+SKILL_DIR = REPO / "skills" / "skf-brief-skill"
 REFERENCES = SKILL_DIR / "references"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 CUSTOMIZE = SKILL_DIR / "customize.toml"
@@ -73,7 +73,7 @@ SCOPE_DEFINITION = REFERENCES / "scope-definition.md"
 HEADLESS_DEFAULTS = REFERENCES / "headless-boundary-defaults.md"
 TIER_A_SURFACE = REFERENCES / "tier-a-surface.md"
 CONFIRM_BRIEF = REFERENCES / "confirm-brief.md"
-SCRIPTS = REPO / "src" / "shared" / "scripts"
+SCRIPTS = REPO / "skills" / "bmod-skf" / "scripts"
 RECOMMENDER = SCRIPTS / "skf-recommend-scope-type.py"
 INPUTS_VALIDATOR = SCRIPTS / "skf-validate-brief-inputs.py"
 RESOLVE_PACKAGE = SCRIPTS / "skf-resolve-package.py"
@@ -207,7 +207,7 @@ def test_the_input_gate_merges_and_validates_before_it_derives():
     assert "**GATE [default: use args]**" in text[:positions[0]]
     assert re.search(r"^nextStepFile: 'analyze-target\.md'$", _frontmatter(HEADLESS_ARGS), re.M)
     assert re.search(r"^ratifyFile: 'references/gather-intent-ratify\.md'$", _frontmatter(HEADLESS_ARGS), re.M)
-    assert "validateBriefInputsProbeOrder:" in _frontmatter(HEADLESS_ARGS)
+    assert "validateBriefInputsHelper:" in _frontmatter(HEADLESS_ARGS)
     # The derive section reads the validated arguments: the description comes from `intent` after the merge.
     derive = _section(text, "### 5. Derive the Brief Fields")
     assert derive.startswith("### 5. Derive the Brief Fields\n\nFrom `normalized`")
@@ -442,7 +442,7 @@ def _detection_block() -> str:
 def test_component_library_detection_runs_the_registry_helper():
     """The demo patterns and the registry candidate come from skf-detect-registry.py, create-skill's own
     helper, not from a scan by hand: the [C] flow presents them, and a headless run takes them."""
-    assert "detectRegistryProbeOrder:" in _frontmatter(SCOPE_DEFINITION)
+    assert "detectRegistryHelper:" in _frontmatter(SCOPE_DEFINITION)
     block = _detection_block()
     assert block.count('--files-from "{run_dir}/tree.json"') == 3
     assert "registry --files-from \"{run_dir}/tree.json\" --candidates-only" in block
@@ -533,10 +533,11 @@ def test_the_contract_points_at_the_argument_table_instead_of_restating_it():
 
 
 def test_a_halt_that_names_no_halt_reason_emits_nothing():
-    """A helper with no installed path HALTs with no halt_reason in every stage file, the headless-only
-    input gate and ratify route included: the Halt Contract says it is an install fault and emits nothing."""
+    """A missing helper HALTs with no halt_reason in every stage file, the headless-only input gate and
+    ratify route included: the Halt Contract says it is an install fault and emits nothing."""
     contract = _section(_read(SKILL_MD), "## Halt Contract")
-    assert "A HALT that names no `halt_reason`, such as a helper with no installed path" in contract
+    assert ("A HALT that names no `halt_reason`, such as a missing helper or the config halt (install faults)"
+            in contract)
     assert "emits nothing in any mode" in contract
 
 
@@ -808,9 +809,11 @@ def test_customize_toml_header_and_hook_comments_match_activation():
 @pytest.mark.parametrize("path", [pytest.param(path, id=path.name)
                                   for path in (PREFLIGHT, GATHER_INTENT, HEADLESS_ARGS, RATIFY)])
 def test_step_one_files_resolve_each_helper_they_call(path):
-    """Moving a section between files moves the probe order its helper call needs."""
+    """Moving a section between files moves the helper path its helper call needs."""
     text = _read(path)
     front = _frontmatter(path)
     body = text[text.index("\n---\n", 4):]
+    assert "ProbeOrder" not in front, path.name
     for stem in set(re.findall(r"\{([a-z][A-Za-z]+)Helper\}", body)) - {"emitEnvelope"}:
-        assert f"{stem}ProbeOrder:" in front, (path.name, stem)
+        assert re.search(rf"^{stem}Helper: '\{{project-root\}}/_bmad/skf/scripts/skf-[a-z-]+\.py'$", front, re.M), \
+            (path.name, stem)

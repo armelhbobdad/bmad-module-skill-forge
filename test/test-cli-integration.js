@@ -111,7 +111,7 @@ function suppressConsole() {
 // ============================================================
 
 const IS_WINDOWS = process.platform === 'win32';
-const TOOL_LIST = path.join(__dirname, '..', 'src', 'shared', 'tool-requirements.yaml');
+const TOOL_LIST = path.join(__dirname, '..', 'skills', 'bmod-skf', 'scripts', 'shared', 'tool-requirements.yaml');
 // eslint-disable-next-line no-control-regex -- the report is colored with chalk
 const ANSI = /\u001B\[\d+(?:;\d+)*m/g;
 

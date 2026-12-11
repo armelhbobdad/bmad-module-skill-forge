@@ -108,6 +108,13 @@ exclude = [
   "test/schema/**",
   "test/fixtures/changes/**",
   "test/fixtures/agent-schema/**",
+  # Snapshots of an SKF 12 install (the helper CLI's migrate input) and of
+  # the 13 layout with its retired-name record: both hold the names and
+  # paths of their own release on purpose.
+  "test/fixtures/v12-install/**",
+  "test/fixtures/v13-layout/**",
+  # The record of retired names: it names skf-setup on purpose.
+  "skills/bmod-skf/retired.toml",
   # The v12 covered surface stays on record; lane D amends it for 13.
   "docs/_internal/STABILITY.md",
   # This lane's own test describes the old layout on purpose.
@@ -123,6 +130,9 @@ history = [
   "release-audits/**",
   "tools/v13-layout/**",
   "test/test-v13-layout.py",
+  "test/fixtures/v12-install/**",
+  "test/fixtures/v13-layout/**",
+  "skills/bmod-skf/retired.toml",
 ]
 
 # Preflight's --helpers reader takes `<stem>ProbeOrder` lists; reading the
@@ -153,9 +163,55 @@ files = [
   "skills/bmod-skf/scripts/skf-health-check-seen.py",
   "tests/bmod-skf/test_skf_health_check_seen.py",
   "test/test-skf-health-check-fingerprint.py",
+  "test/test-skf-health-check-gh-calls.py",
   "test/test-skf-health-check-shared-fixture.py",
   "test/fixtures/health-check-shared.json",
 ]
+
+[[frozen]]
+# Setup Forge's findings keep the fingerprints they were filed under: the
+# health check hashes skf-init-forge under its SKF 12 name.
+pattern = '"skf-init-forge": "skf-setup"|(?<=hashes as )skf-setup|(?<=\|)skf-setup(?=\|)|(?<=\|)src/skf-setup/references/[\w.-]+\.md(?=\|)'
+needles = ["skf-setup"]
+files = [
+  "skills/bmod-skf/scripts/skf-health-check-seen.py",
+  "tests/bmod-skf/test_skf_health_check_seen.py",
+  "test/test-skf-setup-quiet-output.py",
+]
+
+[[frozen]]
+# Tests that check a step names one module-root path: the checkout paths and
+# probe-order keys they assert are gone are the point of the check.
+pattern = '\{project-root\}/src/|(?<![\w/{}-])src/shared/|\b[a-z][A-Za-z]*ProbeOrder\b'
+needles = ["{project-root}/src/", "src/shared/", "ProbeOrder"]
+files = [
+  "test/test-skf-activation-customization.py",
+  "test/test-skf-brief-skill-contract.py",
+  "test/test-skf-ccc-reindex-prose.py",
+  "test/test-skf-create-skill-extraction.py",
+  "test/test-skf-create-skill-run-contract.py",
+  "test/test-skf-create-source-registry.py",
+  "test/test-skf-health-check-fingerprint.py",
+  "test/test-skf-invocation-contract.py",
+  "test/test-skf-ownership-gates.py",
+  "test/test-skf-refine-architecture-contract.py",
+  "test/test-skf-resolver-block.py",
+  "test/test-skf-update-docs-only-target-version.py",
+  "test/test-skf-update-restate-gotchas.py",
+  "test/test-skf-update-source-tree-prose.py",
+  "test/test-skf-update-version-folder.py",
+  "test/test-skf-verify-stack-contract.py",
+  "tests/bmod-skf/test_skf_description_guard.py",
+  "tests/bmod-skf/test_skf_preflight.py",
+  "tests/bmod-skf/test_skf_security_scan.py",
+]
+
+[[frozen]]
+# Snapshots of real repositories' trees, SKF 12's among them, that the
+# skills-module sniffer is tested on: their src/ paths are theirs.
+pattern = '"src/(?:module-help\.csv|module\.yaml|skf-[\w-]+(?:/SKILL\.md)?|shared/scripts/[\w.-]+)"'
+needles = ['"src/']
+files = ["tests/bmod-skf/test_skf_skills_module.py"]
 
 # The envelope identifiers keep their names (A4). The boundary regex already
 # leaves these alone; they are listed so a looser rule never reaches them.

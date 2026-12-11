@@ -34,12 +34,12 @@ file it ratified, so no step pins its version by hand (determinism-3);
 the module pick stays step 2's judgment, and the prose says why
 (determinism-1, a written exception).
 
-#1112 (brief part): no brief prose names the dev-only `src/shared/` outside
-a probe order, which writes it as `{project-root}/src/shared/...`.
+#1112 (brief part): no brief prose names the checkout's `skills/bmod-skf/` folder: a helper is one
+module-root path, `{project-root}/_bmad/skf/scripts/...`, and any other pointer is `shared/...`.
 
 #1118: step 1 reads the forge tier, the tool flags and `tier_override`
-with one `skf-forge-tier-rw.py effective` call, resolved from the probe
-order step 5 uses, never by eye: a forge-tier.yaml it finds binds `tier`,
+with one `skf-forge-tier-rw.py effective` call, at the helper path
+step 5 uses, never by eye: a forge-tier.yaml it finds binds `tier`,
 `detected_tier`, `tier_source` and `tools`, an ignored override or an
 unreadable preferences.yaml is a warning, a missing file halts
 `forge-tier-missing`, and one it cannot use, a truncated one included,
@@ -131,7 +131,7 @@ import yaml
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
-SKILL_DIR = REPO / "src" / "skf-brief-skill"
+SKILL_DIR = REPO / "skills" / "skf-brief-skill"
 REFERENCES = SKILL_DIR / "references"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 CONTRACT = REFERENCES / "invocation-contract.md"
@@ -150,10 +150,10 @@ HEALTH_CHECK = REFERENCES / "health-check.md"
 QMD_REGISTRATION = REFERENCES / "qmd-collection-registration.md"
 PORTFOLIO_CHECK = REFERENCES / "portfolio-similarity-check.md"
 CUSTOMIZE = SKILL_DIR / "customize.toml"
-EMITTER = REPO / "src" / "shared" / "scripts" / "skf-emit-result-envelope.py"
-VALIDATE_BRIEF = REPO / "src" / "shared" / "scripts" / "skf-validate-brief-schema.py"
-FORGE_TIER_RW = REPO / "src" / "shared" / "scripts" / "skf-forge-tier-rw.py"
-SCHEMA_PATH = REPO / "src" / "shared" / "scripts" / "schemas" / "skf-brief-result-envelope.v1.json"
+EMITTER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+VALIDATE_BRIEF = REPO / "skills" / "bmod-skf" / "scripts" / "skf-validate-brief-schema.py"
+FORGE_TIER_RW = REPO / "skills" / "bmod-skf" / "scripts" / "skf-forge-tier-rw.py"
+SCHEMA_PATH = REPO / "skills" / "bmod-skf" / "scripts" / "schemas" / "skf-brief-result-envelope.v1.json"
 PREFIX = "SKF_BRIEF_RESULT_JSON: "
 BASH = shutil.which("bash")
 # The documented block is POSIX shell; on Windows `bash` may be WSL's launcher.
@@ -179,7 +179,7 @@ RECORD_FILE = f'`{RECORD}--warning "$(cat "{{run_dir}}/warning.txt")"`'
 # The success command of both success sites.
 SUCCESS_CALL = 'uv run {emitEnvelopeHelper} emit --workflow skf-brief-skill --run-dir "{run_dir}" ' "<<'SKF_BRIEF_RESULT'"
 HOOK_CALL = '{onCompleteCommand} --result-path="{brief_path}"'
-SHARED_HEALTH_CHECK = REPO / "src" / "shared" / "health-check.md"
+SHARED_HEALTH_CHECK = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md"
 # The two success sites, each with the section that builds the line.
 SUCCESS_SITES = ((WRITE_BRIEF, "### 4b. Result Envelope (Headless)"), (AUTO_VALIDATE, AUTO_SUCCESS))
 # Wording that has a success site print the envelope it now binds for the health check to display last.
@@ -338,8 +338,9 @@ def test_activation_resolves_the_emitter_before_the_first_stage_loads():
     [resolve] = [n for n, body in steps.items() if "`{emitEnvelopeHelper}` ←" in body]
     [first_stage] = [n for n, body in steps.items() if "`references/preflight.md`" in body]
     assert resolve < first_stage
-    for path in ("_bmad/skf/shared/scripts/", "src/shared/scripts/"):
-        assert f"`{{project-root}}/{path}{EMITTER.name}`" in steps[resolve]
+    # One module-root path, unbackticked as prose writes it; no checkout path follows it.
+    assert f"`{{emitEnvelopeHelper}}` ← {{project-root}}/_bmad/skf/scripts/{EMITTER.name}. It prints" in steps[resolve]
+    assert "skills/bmod-skf/" not in steps[resolve]
     [auto] = [n for n, body in steps.items() if "**Resolve `{auto_mode}`**" in body]
     assert auto < first_stage
     # activation_steps_append runs once activation is done, before that stage.
@@ -349,7 +350,8 @@ def test_activation_resolves_the_emitter_before_the_first_stage_loads():
 def test_no_step_file_resolves_the_emitter_again():
     for path in HALT_SITE_FILES:
         text = _read(path)
-        assert "emitBriefEnvelopeProbeOrder" not in text and "emitEnvelopeProbeOrder" not in text, path.name
+        assert "emitBriefEnvelope" not in text, path.name
+        assert not re.search(r"^emitEnvelope(?:Helper|ProbeOrder):", text, re.M), path.name
         assert "Error Envelope (Canonical)" not in text, path.name
         assert "**Resolve `{emitEnvelopeHelper}`**" not in text, path.name
 
@@ -505,14 +507,14 @@ def test_the_write_probe_halt_still_reports_a_resolver_failure():
 
 
 def test_no_brief_prose_names_a_dev_only_shared_path():
-    """#1112 (brief-skill architecture-5): `src/shared/` exists only in dev. A probe order names it after the
-    installed path, always as `{project-root}/src/shared/...` (the frontmatter `*ProbeOrder` lists and SKILL.md's
-    resolver and emitter bindings); every other pointer, such as a schema's, is `shared/...`, which resolves
-    from the SKF module root installed and in dev."""
+    """#1112 (brief-skill architecture-5): `skills/bmod-skf/` exists only in a checkout, and no helper falls back to
+    it: the frontmatter `*Helper` paths and SKILL.md's resolver and emitter bindings name the one module-root path,
+    `{project-root}/_bmad/skf/scripts/...`, and every other pointer, such as a schema's, is `shared/...`, which
+    resolves from the SKF module root."""
     stray = [f"{path.relative_to(SKILL_DIR).as_posix()}:{number}" for path in sorted(SKILL_DIR.rglob("*.md"))
              for number, line in enumerate(_read(path).splitlines(), 1)
-             if re.search(r"(?<!\{project-root\}/)src/shared/", line)]
-    assert not stray, f"brief prose names the dev-only src/shared/ outside a probe order: {stray}"
+             if re.search(r"skills/bmod-skf/|src/shared/", line)]
+    assert not stray, f"brief prose names a checkout-only path: {stray}"
 
 
 # --------------------------------------------------------------------------
@@ -702,15 +704,15 @@ def test_qmd_registration_never_halts_after_the_write():
     #1135 (architecture-2): the registration file resolves the helper and handles a missing one itself, so either
     route that loads it gets the same fallback."""
     section = _section(_read(WRITE_BRIEF), "### 3b. QMD Collection Registration (Deep Tier Only)")
-    assert "HALT if no candidate exists" not in section and "{forgeTierRwHelper}" not in section
+    assert "HALT if it is missing" not in section and "{forgeTierRwHelper}" not in section
     qmd = _read(QMD_REGISTRATION)
-    assert "HALT if no candidate exists" not in qmd
+    assert "HALT if it is missing" not in qmd
     registry = _flow(_section(qmd, "## Registry Update (Delegated to Script)"))
-    assert registry.startswith("## Registry Update (Delegated to Script) Resolve `{forgeTierRwHelper}` from "
-                               "`{forgeTierRwProbeOrder}` (first existing path wins; with no path, see Error "
+    assert registry.startswith("## Registry Update (Delegated to Script) `{forgeTierRwHelper}` is SKF's "
+                               "`skf-forge-tier-rw.py` helper under the module root (if it is missing, see Error "
                                "Handling).")
     [missing] = [line for line in _section(qmd, "## Error Handling").splitlines()
-                 if line.startswith("- If `{forgeTierRwHelper}` has no path")]
+                 if line.startswith("- If `{forgeTierRwHelper}` is missing")]
     for needle in ("the brief is already written, so do not HALT", "Skip the Registry Update",
                    f'record the warning: `{RECORD}--warning "QMD registry not updated: skf-forge-tier-rw.py '
                    'not found"`'):
@@ -803,7 +805,7 @@ def test_the_auto_validation_step_asks_nothing():
     """#599: the forger runs every pipeline stage headless, so BS[auto] never reached the approve, edit and
     reject menu. The step checks, summarizes and goes on, and no file promises the menu any more."""
     text = _read(AUTO_VALIDATE)
-    for gone in ("[E]dit", "[R]eject", "rejectTargetFile", "writeSkillBriefProbeOrder", "Validation Gate"):
+    for gone in ("[E]dit", "[R]eject", "rejectTargetFile", "writeSkillBriefHelper", "Validation Gate"):
         assert gone not in text, gone
     headings = re.findall(r"^### (\d+)\. ", text, re.M)
     assert headings == ["1", "2", "3"], headings
@@ -955,20 +957,18 @@ def _run_documented_effective(sidecar: Path) -> subprocess.CompletedProcess:
 
 
 def test_step_zero_resolves_the_forge_tier_helper_as_the_qmd_registration_does():
-    """#1135 (architecture-2): the two files that run skf-forge-tier-rw.py hold the same probe order and target, and
+    """#1135 (architecture-2): the two files that run skf-forge-tier-rw.py hold the same helper path and target, and
     the stages that loaded them for those files do not."""
     front = _frontmatter(PREFLIGHT)
     qmd = _frontmatter(QMD_REGISTRATION)
-    assert front["forgeTierRwProbeOrder"] == qmd["forgeTierRwProbeOrder"] == [
-        "{project-root}/_bmad/skf/shared/scripts/skf-forge-tier-rw.py",
-        "{project-root}/src/shared/scripts/skf-forge-tier-rw.py",
-    ]
+    assert (front["forgeTierRwHelper"] == qmd["forgeTierRwHelper"]
+            == "{project-root}/_bmad/skf/scripts/skf-forge-tier-rw.py")
     assert front["forgeTierFile"] == qmd["forgeTierFile"] == "{sidecar_path}/forge-tier.yaml"
     for path in (GATHER_INTENT, WRITE_BRIEF):
-        assert not {"forgeTierRwProbeOrder", "forgeTierFile"} & set(_frontmatter(path)), path.name
+        assert not {"forgeTierRwHelper", "forgeTierFile"} & set(_frontmatter(path)), path.name
     section = _flow(_forge_tier_section())
-    assert ("`{forgeTierRwHelper}`, resolved from `{forgeTierRwProbeOrder}` (first existing path wins; HALT if no "
-            "candidate exists)") in section
+    assert ("`{forgeTierRwHelper}` (SKF's `skf-forge-tier-rw.py` helper under the module root; HALT if it is "
+            "missing)") in section
 
 
 def test_step_zero_binds_the_tier_and_the_tools_the_documented_call_prints(tmp_path):
@@ -1073,7 +1073,7 @@ def test_preflight_holds_the_run_folder_the_tier_and_the_routing():
     assert "### 1. " not in gather and "### 1b. " not in gather
     for gone in ("{headlessArgsFile}", "{autoBriefFile}", "{forgeTierRwHelper}", "halt-state.json"):
         assert gone not in gather, gone
-    assert not {"autoBriefFile", "headlessArgsFile", "forgeTierFile", "forgeTierRwProbeOrder"} & set(
+    assert not {"autoBriefFile", "headlessArgsFile", "forgeTierFile", "forgeTierRwHelper"} & set(
         _frontmatter(GATHER_INTENT))
     assert ("Step 0 (`references/preflight.md`) ran §1 and §1b, and it sends only an interactive run here."
             in _section(gather, "## Sequence"))
@@ -1353,7 +1353,7 @@ def test_step_four_marks_the_defaults_it_shows():
 # --------------------------------------------------------------------------
 
 
-ATOMIC_WRITE = REPO / "src" / "shared" / "scripts" / "skf-atomic-write.py"
+ATOMIC_WRITE = REPO / "skills" / "bmod-skf" / "scripts" / "skf-atomic-write.py"
 BASH_BLOCK_RE = re.compile(r"^```bash\n(?P<body>.*?)^```\n", re.DOTALL | re.M)
 HALF_1 = "## Half 1: Resume Check (loaded from §3 after the target is confirmed)"
 HALF_2 = "## Half 2: Checkpoint Write (loaded from step 1 §8, step 3 §5c and step 4 §4)"
@@ -1385,13 +1385,13 @@ def test_the_draft_resume_check_takes_the_draft_and_its_fields_from_the_helper()
     """#1137 (determinism-4): step 1 runs `find` and hands its result to Half 1, which takes the name, the mtime and
     `holds_scope` from it and binds `{draft_name}`; with no helper the check offers nothing and goes on."""
     gather = _read(GATHER_INTENT)
-    assert re.search(r"^briefDraftsProbeOrder:$", gather, re.M)
+    assert re.search(r"^briefDraftsHelper: '\{project-root\}/_bmad/skf/scripts/skf-brief-drafts\.py'$", gather, re.M)
     check = gather[gather.index("**Draft-resume check.**"):gather.index("### 3b. Gather Target Version")]
-    for needle in ("Resolve `{briefDraftsHelper}` from `{briefDraftsProbeOrder}` (first existing path wins).",
+    for needle in ("Use `{briefDraftsHelper}` (SKF's `skf-brief-drafts.py` helper under the module root).",
                    "letter case, a trailing slash, `.git`, `owner/repo` or a relative path",
                    "the repo URL (for a package, §3.1b's `resolved_url`, not the name typed)",
                    "a docs-only draft whose `doc_urls` do", "the docs-only briefs whose `doc_urls` do",
-                   "When `{briefDraftsHelper}` has no path, or a call prints no JSON, offer nothing, warn nothing and "
+                   "When `{briefDraftsHelper}` is missing, or a call prints no JSON, offer nothing, warn nothing and "
                    "continue at §3b", "It prints `{name, path, mtime, holds_scope}`, or `null`.",
                    "load `{draftCheckpointFile}` and follow Half 1 (Resume Check) with that result"):
         assert needle in check, needle
@@ -1493,8 +1493,8 @@ def test_noted_asides_reach_the_summary_the_draft_and_scope_notes():
 # loaded only where they apply
 # --------------------------------------------------------------------------
 
-EXTRACTOR = REPO / "src" / "shared" / "scripts" / "skf-extract-public-api.py"
-RECOMMENDER = REPO / "src" / "shared" / "scripts" / "skf-recommend-scope-type.py"
+EXTRACTOR = REPO / "skills" / "bmod-skf" / "scripts" / "skf-extract-public-api.py"
+RECOMMENDER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-recommend-scope-type.py"
 CARVED = (SCOPE_DEFINITION, TIER_A_SURFACE, HEADLESS_DEFAULTS)
 
 
@@ -1548,7 +1548,7 @@ def test_no_file_set_is_built_by_hand():
             assert gone not in text, (path.name, gone)
         assert "\u2014" not in text or path == SCOPE_DEFINITION, path.name
     scope = _read(SCOPE_DEFINITION)
-    assert "{extractPublicApiHelper}" not in scope and "extractPublicApiProbeOrder" not in scope
+    assert "{extractPublicApiHelper}" not in scope and "extractPublicApiHelper" not in scope
     assert len(scope) // 4 < 6000, len(scope)
     assert "\u00a73c" not in _read(WRITE_BRIEF) and "\u00a73c" not in _read(REFERENCES / "confirm-brief.md")
     assert "from step 3's references/tier-a-surface.md" in _read(WRITE_BRIEF)
@@ -1583,7 +1583,7 @@ def test_the_carved_files_load_only_where_they_apply():
             assert name not in text, (path.name, name)
     for path in (TIER_A_SURFACE, HEADLESS_DEFAULTS):
         assert "nextStepFile" not in _read(path), path.name
-    assert "extractPublicApiProbeOrder:" in _read(TIER_A_SURFACE)
+    assert "extractPublicApiHelper:" in _read(TIER_A_SURFACE)
     assert "tierASurfaceFile: 'references/tier-a-surface.md'" in _read(HEADLESS_DEFAULTS)
 
 
@@ -1601,15 +1601,13 @@ def test_skill_md_names_the_one_recipe_runner_exception():
 # #1139: the doc-URL, portfolio and embed checks are helper calls, and doc detection reads only GitHub sources
 # --------------------------------------------------------------------------
 
-CHECK_URLS = REPO / "src" / "shared" / "scripts" / "skf-check-urls.py"
-DETECT_DOCS = REPO / "src" / "shared" / "scripts" / "skf-detect-docs.py"
+CHECK_URLS = REPO / "skills" / "bmod-skf" / "scripts" / "skf-check-urls.py"
+DETECT_DOCS = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-docs.py"
 CHECK_URLS_CALL = "uv run {checkUrlsHelper} --timeout 5 --urls-file - <<'SKF_URLS'"
-CHECK_URLS_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-check-urls.py",
-                    "{project-root}/src/shared/scripts/skf-check-urls.py"]
-PORTFOLIO_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-qmd-portfolio-similarity.py",
-                   "{project-root}/src/shared/scripts/skf-qmd-portfolio-similarity.py"]
-CURL_FALLBACK = ("When `{checkUrlsHelper}` has no path, run `curl -sIL --max-time 5 \"{url}\"` for each URL instead and take "
-                 "a 2xx or 3xx on its last status line as `ok`.")
+CHECK_URLS_HELPER = "{project-root}/_bmad/skf/scripts/skf-check-urls.py"
+PORTFOLIO_HELPER = "{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py"
+CURL_FALLBACK = ("When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 \"{url}\"` for each URL instead and "
+                 "take a 2xx or 3xx on its last status line as `ok`.")
 DOCS_BRANCH = "#### 3.2 Branch \u2014 Documentation URLs (docs-only)"
 SUPPLEMENTAL = "### 2b. Confirm Supplemental Documentation (if doc_urls collected)"
 DERIVE = "### 5. Derive the Brief Fields"
@@ -1626,14 +1624,14 @@ PLACEHOLDER_NAME_RE = re.compile(r"\{([A-Za-z][A-Za-z0-9_-]*)\}")
 
 @pytest.mark.parametrize("path,heading,outcome", [pytest.param(*site, id=site[0].stem) for site in URL_CHECK_SITES])
 def test_each_doc_url_check_is_one_helper_call(path, heading, outcome):
-    """determinism-5: the three sites hold the same call and probe order, branch on `ok`, and run curl only when the
+    """determinism-5: the three sites hold the same call and helper path, branch on `ok`, and run curl only when the
     helper is missing."""
     text = _read(path)
     section = _section(text, heading)
     command, body = _heredoc(section, "SKF_URLS")
     assert command == CHECK_URLS_CALL and "one per line" in body
-    assert _frontmatter(path)["checkUrlsProbeOrder"] == CHECK_URLS_PROBE
-    assert re.search(r"[Rr]esolve `\{checkUrlsHelper\}` from `\{checkUrlsProbeOrder\}` \(first existing path wins\)",
+    assert _frontmatter(path)["checkUrlsHelper"] == CHECK_URLS_HELPER
+    assert re.search(r"[Uu]se `\{checkUrlsHelper\}` \(SKF's `skf-check-urls\.py` helper under the module root\)",
                      section)
     assert "A URL that is `ok` passes silently." in section
     assert outcome in section and "with `{status or error}` from its entry" in section
@@ -1698,17 +1696,18 @@ def test_the_headless_call_takes_a_url_that_refuses_head():
 
 
 def _auto_brief_bound_names() -> set[str]:
-    """The names step-auto-brief.md may use: its frontmatter keys and the helpers their probe orders resolve, the
-    names it binds itself, and the run names whose binders are checked here."""
+    """The names step-auto-brief.md may use: its frontmatter keys, each `<stem>Helper` among them a helper's one
+    path, the names it binds itself, and the run names whose binders are checked here."""
     front = _frontmatter(AUTO_BRIEF)
     body = _read(AUTO_BRIEF).split("\n---\n", 1)[1]
-    bound = set(front) | {key[:-len("ProbeOrder")] + "Helper" for key in front if key.endswith("ProbeOrder")}
+    assert not [key for key in front if key.endswith("ProbeOrder")], front
+    bound = set(front)
     bound |= set(re.findall(r"`([A-Za-z][\w-]*)` \u2190", body))
     bound |= set(re.findall(r"bind `\{([A-Za-z][\w-]*)\}`", body))
     preflight, skill = _read(PREFLIGHT), _read(SKILL_MD)
     assert "Bind `{run_dir}` \u2190 the path the last command prints." in preflight
     assert "read `brief_path` from the pipeline data context" in _section(preflight, "### 1b. Route by Mode")
-    assert "`{emitEnvelopeHelper}` \u2190 `{project-root}/_bmad/skf/shared/scripts/" in skill
+    assert "`{emitEnvelopeHelper}` \u2190 {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py." in skill
     [config] = [line for line in skill.splitlines() if "bind `project_name` and `author_name` from `config`" in line]
     assert "`forge_data_folder`" in config and "language" not in config
     return bound | {"run_dir", "brief_path", "emitEnvelopeHelper", "forge_data_folder"}
@@ -1758,9 +1757,9 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
         for gone in ("awk", "qmd query", "qmd collection list", "qmd status", "\u2014"):
             assert gone not in text, (path.name, gone)
         assert not re.search(r"(?<![-\w])timeout 20", text), path.name  # the shell's `timeout`, not the flag
-    assert _frontmatter(GATHER_INTENT)["qmdPortfolioSimilarityProbeOrder"] == PORTFOLIO_PROBE
-    assert _frontmatter(QMD_REGISTRATION)["qmdPortfolioSimilarityProbeOrder"] == PORTFOLIO_PROBE
-    assert "qmdPortfolioSimilarityProbeOrder" not in _read(WRITE_BRIEF)
+    assert _frontmatter(GATHER_INTENT)["qmdPortfolioSimilarityHelper"] == PORTFOLIO_HELPER
+    assert _frontmatter(QMD_REGISTRATION)["qmdPortfolioSimilarityHelper"] == PORTFOLIO_HELPER
+    assert "qmdPortfolioSimilarityHelper" not in _read(WRITE_BRIEF)
     portfolio = _read(PORTFOLIO_CHECK)
     command, body = _heredoc(portfolio, "SKF_QUERY")
     assert command == ('uv run {qmdPortfolioSimilarityHelper} similar --name "{name}" --text-file - --cap 12 '

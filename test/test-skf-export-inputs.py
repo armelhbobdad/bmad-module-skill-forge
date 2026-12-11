@@ -51,10 +51,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 EXPORT = SRC / "skf-export-skill"
-REBUILD_PY = SRC / "shared" / "scripts" / "skf-rebuild-managed-sections.py"
-INVENTORY_PY = SRC / "shared" / "scripts" / "skf-skill-inventory.py"
+REBUILD_PY = SRC / "bmod-skf" / "scripts" / "skf-rebuild-managed-sections.py"
+INVENTORY_PY = SRC / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
 
 SKILL_MD = "SKILL.md"
 CONTRACT = "references/invocation-contract.md"
@@ -174,9 +174,10 @@ def test_activation_resolves_every_helper_the_steps_cannot_run_without():
     resolve = _section(skill, "4. **Resolve the helpers and create the run folder.**", "5. **Pre-flight write check.**")
     for name, script in ACTIVATION_HELPERS.items():
         [line] = [line for line in resolve.splitlines() if line.lstrip().startswith(f"- `{{{name}}}` ←")]
-        assert f"`{{project-root}}/_bmad/skf/shared/scripts/{script}`" in line, name
-        assert f"`{{project-root}}/src/shared/scripts/{script}`" in line, name
-        assert (SRC / "shared" / "scripts" / script).is_file(), script
+        expected = rf"\s*- `\{{{name}\}}` ← \{{project-root\}}/_bmad/skf/scripts/{re.escape(script)}[. ]"
+        assert re.match(expected, line), line
+        assert "skills/bmod-skf/" not in line, name
+        assert (SRC / "bmod-skf" / "scripts" / script).is_file(), script
     assert "before any prompt or write" in resolve
     assert 'HALT (exit code 4, `halt_reason: "context-rebuild-failed"`)' in resolve
     # Activation hands over to step 1 only after it: the first prompt is in step 1.
@@ -211,7 +212,7 @@ def _step_text(path: Path) -> str:
     """A step file, with the shared snippet content rules the snippet step loads (its §2.5 and §3 run them)."""
     text = path.read_text(encoding="utf-8")
     if path.name == "generate-snippet.md":
-        text += (SRC / "shared" / "references" / "snippet-content-rules.md").read_text(encoding="utf-8")
+        text += (SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md").read_text(encoding="utf-8")
     return text
 
 
@@ -247,27 +248,28 @@ def test_the_append_entries_run_after_the_pre_flight_halts():
 
 
 def test_no_step_resolves_an_activation_helper_again():
-    """One home: a probe order or a halt for a missing helper in a step file restates activation's."""
-    stems = [name[:-len("Helper")] for name in ACTIVATION_HELPERS]
+    """One home: a helper path or a halt for a missing helper in a step file restates activation's."""
     for path in sorted((EXPORT / "references").glob("*.md")):
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(EXPORT).as_posix()
-        for stem in stems:
-            assert f"{stem}ProbeOrder" not in text, f"{rel}: {stem}ProbeOrder"
+        assert "ProbeOrder" not in text, rel
         for name in ACTIVATION_HELPERS:
-            assert not re.search(rf"[Rr]esolve `\{{{name}\}}`", text), f"{rel}: resolves {{{name}}} again"
+            assert not re.search(rf"^{name}:", text, re.M), f"{rel}: declares {name}"
+            assert not re.search(rf"[Rr]esolve `\{{{name}\}}`|[Uu]se `\{{{name}\}}` \(SKF's", text), \
+                f"{rel}: resolves {{{name}}} again"
     assert "**Resolve the helpers**" not in _read(LOAD)
     update = _read(UPDATE)
     assert "### 2. Stage Folder" in update and "### 2. Resolve the Helpers" not in update
     assert "manifest-write-failed\"`): \"`skf-manifest-ops.py` is missing" not in update
-    assert "`{countTokensProbeOrder}` candidate" not in _read(SNIPPET)
+    assert "`{countTokensHelper}` candidate" not in _read(SNIPPET)
     # The two helpers a step resolves itself, both in step 1: the advisory test-report lookup, and the flip helper
     # only a `--version` run needs, which §1 resolves before the skill-selection prompt.
     orders = {key for path in (EXPORT / "references").glob("*.md")
-              for key in re.findall(r"^(\w+ProbeOrder):", path.read_text(encoding="utf-8"), re.M)}
-    assert orders == {"findTestReportProbeOrder", "atomicWriteProbeOrder"}, orders
+              for key in re.findall(r"^(\w+Helper):", path.read_text(encoding="utf-8"), re.M)}
+    assert orders == {"findTestReportHelper", "atomicWriteHelper"}, orders
     early = _read(LOAD).split("**Skill Path Discovery", 1)[0]
-    assert "resolve `{atomicWriteHelper}`" in early and "only a `--version` run needs it" in early
+    assert ("use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) now, before the "
+            "skill-selection prompt below") in early and "only a `--version` run needs it" in early
 
 
 def test_each_activation_helper_has_a_step_that_calls_it():
@@ -297,8 +299,8 @@ def test_no_step_keeps_a_by_hand_fallback_for_a_resolved_helper():
 # #600 leanness and #1162: step 1 §5 renders the verdict and restates none of it
 # --------------------------------------------------------------------------
 
-VALIDATE_PY = SRC / "shared" / "scripts" / "skf-validate-output.py"
-COUNT_TOKENS_PY = SRC / "shared" / "scripts" / "skf-count-tokens.py"
+VALIDATE_PY = SRC / "bmod-skf" / "scripts" / "skf-validate-output.py"
+COUNT_TOKENS_PY = SRC / "bmod-skf" / "scripts" / "skf-count-tokens.py"
 CONFIRM_HEADER = "| # | Name | Version | Type | Authority | Confidence | Exports | References | Generated | Test | Package |"
 
 

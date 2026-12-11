@@ -23,12 +23,12 @@ from pathlib import Path
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 FRAGMENT = REPO / "changes" / "export-snippet-api-docs-only.yaml"
 # The snippet's content rules: export's snippet step and update-skill's write.md §5 both follow them.
-SNIPPET = SRC / "shared" / "references" / "snippet-content-rules.md"
+SNIPPET = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "write.md"
-BRIEF_SCHEMA = SRC / "shared" / "scripts" / "schemas" / "skill-brief.v1.json"
+BRIEF_SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skill-brief.v1.json"
 
 ITEM_1 = "1. Read metadata.json for `version`, `scope_type` and the `exports` array"
 SCOPED = ("A skill whose metadata.json `scope_type` is `docs-only` or `reference-app` ranks only the `prior_api` names "

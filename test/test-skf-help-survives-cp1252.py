@@ -16,7 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = sorted(
-    p for p in (REPO / "src").rglob("*.py")
+    p for p in (REPO / "skills").rglob("*.py")
     if "tests" not in p.parts and p.name != "__init__.py"
 )
 

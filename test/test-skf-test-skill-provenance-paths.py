@@ -117,10 +117,10 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 TEST_SKILL = SRC / "skf-test-skill"
 REFS = TEST_SKILL / "references"
-SHARED_REFS = SRC / "shared" / "references"  # the files several skills read
+SHARED_REFS = SRC / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 INIT = REFS / "init.md"
 MIGRATION = REFS / "migration-section-rules.md"
 EXTERNAL = REFS / "external-validators.md"
@@ -138,21 +138,21 @@ SCORING = REFS / "scoring-rules.md"
 # The rules every signature judge compares by (#827, #835): the overload rule and the `difference` tags live there.
 SIGNATURE_RULES = REFS / "signature-comparison-rules.md"
 INVENTORY_CONTRACT = REFS / "inventory-contract.md"
-INVENTORY = SRC / "shared" / "scripts" / "skf-skill-inventory.py"
+INVENTORY = SRC / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
 CREATE_ARTIFACTS = SRC / "skf-create-skill" / "references" / "generate-artifacts.md"
-SKILL_SECTIONS = SRC / "shared" / "references" / "skill-sections.md"
+SKILL_SECTIONS = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "skill-sections.md"
 STACK = SRC / "skf-create-stack-skill"
 STACK_OUTPUT = STACK / "references" / "generate-output.md"
 COMPOSE_RULES = SHARED_REFS / "compose-mode-rules.md"
 DETECT_INTEGRATIONS = STACK / "references" / "detect-integrations.md"
 COMPILE_STACK = STACK / "references" / "compile-stack.md"
 STACK_TEMPLATE = STACK / "assets" / "stack-skill-template.md"
-VERSION_PATHS = SRC / "knowledge" / "version-paths.md"
+VERSION_PATHS = SRC / "bmod-skf" / "scripts" / "knowledge" / "version-paths.md"
 SKILL_MD = TEST_SKILL / "SKILL.md"
 CONTRACT = REFS / "invocation-contract.md"
 REPORT = REFS / "report.md"
 HARD_GATE = REFS / "step-hard-gate.md"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 # The script each prose placeholder names, for running a prose command.
 PROSE_SCRIPTS = {
     "{runLockHelper}": SCRIPTS / "skf-run-lock.py",
@@ -415,7 +415,7 @@ def test_section_4b_is_the_exact_heading():
     assert "field: this is the authoritative count, not the narrative body." in rules
     assert "Check whether SKILL.md contains" not in rules, "the old wording left the heading rule to the reader"
     # The key the rule names is the one create-skill emits verbatim and skf-shard-body.py matches exactly.
-    assembly = _flow(_read(SRC / "shared" / "references" / "compile-assembly-rules.md"))
+    assembly = _flow(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "compile-assembly-rules.md"))
     assert f"Emit the heading verbatim as `## {heading}`. Downstream gates match that exact text" in assembly
     shard = runpy_module(SCRIPTS / "skf-shard-body.py")
     assert heading in shard.TIER1_HEADINGS
@@ -623,10 +623,7 @@ def _lock_values(forge_version: Path, **more: str) -> dict[str, str]:
 
 
 def test_init_takes_the_lock_and_the_run_id_from_the_helper():
-    assert _frontmatter(INIT)["runLockProbeOrder"] == [
-        "{project-root}/_bmad/skf/shared/scripts/skf-run-lock.py",
-        "{project-root}/src/shared/scripts/skf-run-lock.py",
-    ]
+    assert _frontmatter(INIT)["runLockHelper"] == "{project-root}/_bmad/skf/scripts/skf-run-lock.py"
     section = _slice(_read(INIT), "**6a. Take the run lock and the run id.**", "**6c. Create `{outputFile}`")
     assert ACQUIRE in _fence(section, ACQUIRE)
     flow = _flow(section)
@@ -1056,8 +1053,9 @@ def test_activation_loads_the_config_through_the_preflight(tmp_path):
     assert _read(SKILL_MD).count(PREFLIGHT_CALL) == 1, "one preflight call"
     assert "Load config from" not in _read(SKILL_MD)
     flow = _flow(step1)
-    assert ("`{preflightHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-preflight.py`, else "
-            "`{project-root}/src/shared/scripts/skf-preflight.py` (the first that exists)") in flow
+    assert ("load the config: `{preflightHelper}` ← {project-root}/_bmad/skf/scripts/skf-preflight.py. "
+            "Run it once:") in flow
+    assert "skills/bmod-skf/" not in flow and "the first that exists" not in flow
     assert ("It reads SKF's `[modules.skf]` config through BMAD's resolver, and `{sidecar_path}/preferences.yaml`, "
             "into one JSON object: bind `project_name` and `author_name` from its `config`, and "
             "`skills_output_folder`, `forge_data_folder` and `sidecar_path` from `config.<name>_resolved`, each "
@@ -1107,7 +1105,7 @@ def test_a_config_the_preflight_cannot_load_halts_at_activation(tmp_path):
     undefined = _run(PREFLIGHT_CALL, {"{project-root}": placeholder.as_posix()}, tmp_path)
     assert undefined.returncode == 1 and json.loads(undefined.stdout)["code"] == "SIDECAR_UNDEFINED"
     flow = _flow(_activation_step_1())
-    assert 'If neither path exists, HALT (`halt_reason: "helper-missing"`, phase `on-activation:config`)' in flow
+    assert 'If the preflight is missing, HALT (`halt_reason: "helper-missing"`, phase `on-activation:config`)' in flow
     assert ('if the call exits non-zero or prints no JSON, HALT (`halt_reason: "helper-failed"`, phase '
             '`on-activation:config`)') in flow
     assert ('"**test-skill cannot load its config.** {its `error` and `code`, such as `CONFIG_MISSING` or '
@@ -1124,13 +1122,13 @@ def test_activation_checks_uv_before_the_preflight_and_prints_each_halt_headless
     assert "under `--headless` or `-H` each HALT of this step first prints its envelope" in flow
     # The emitter runs through `uv` too: with no `uv` there is no envelope, only the message.
     assert "`python3` in place of `uv run`" not in flow
-    assert ("Display the line it prints as the run's last line, then stop. When `uv` is the missing tool, with no "
-            "emitter path, or when the emitter exits non-zero or prints no line, display the halt message alone."
+    assert ("Display the line it prints as the run's last line, then stop. When `uv` is the missing tool, with the "
+            "emitter missing, or when the emitter exits non-zero or prints no line, display the halt message alone."
             ) in flow
     # The emitter both files bind is one script.
-    assert ("`{emitEnvelopeHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py`, else "
-            "`{project-root}/src/shared/scripts/skf-emit-result-envelope.py`") in flow
-    assert _frontmatter(INIT)["emitEnvelopeProbeOrder"][1] == "{project-root}/src/shared/scripts/skf-emit-result-envelope.py"
+    assert _frontmatter(INIT)["emitEnvelopeHelper"] == "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py"
+    assert (f"Then bind `{{emitEnvelopeHelper}}` ← {_frontmatter(INIT)['emitEnvelopeHelper']} (init.md §0 binds the "
+            "same path again)") in flow
     block = "\n".join(line[3:] for line in step1.splitlines() if line.startswith("   ")).strip()
     assert ACTIVATION_HALT in block and "<<'SKF_TS_HALT'" not in step1
     # The documented command, filled for the config halt, gives the envelope a headless caller reads, even when
@@ -1177,15 +1175,12 @@ def _effective_values(sidecar: Path) -> dict[str, str]:
 
 
 def test_init_reads_the_tier_and_the_tools_from_one_effective_call(tmp_path):
-    assert _frontmatter(INIT)["forgeTierRwProbeOrder"] == [
-        "{project-root}/_bmad/skf/shared/scripts/skf-forge-tier-rw.py",
-        "{project-root}/src/shared/scripts/skf-forge-tier-rw.py",
-    ]
+    assert _frontmatter(INIT)["forgeTierRwHelper"] == "{project-root}/_bmad/skf/scripts/skf-forge-tier-rw.py"
     section = _init_4()
     assert EFFECTIVE_CALL in _fence(section, EFFECTIVE_CALL)
     assert _read(INIT).count("uv run {forgeTierRwHelper}") == 1, "one call"
     flow = _flow(section)
-    assert ('resolve `{forgeTierRwHelper}` ← first existing path in `{forgeTierRwProbeOrder}`. If neither path exists, '
+    assert ("use `{forgeTierRwHelper}` (SKF's `skf-forge-tier-rw.py` helper under the module root). If it is missing, "
             'HALT (`halt_reason: "helper-missing"`, phase `init:forge-tier`)') in flow
     sidecar = _project(tmp_path, "tier_override: Deep\n")
     (sidecar / "forge-tier.yaml").write_text(
@@ -1284,10 +1279,8 @@ def _repo(path: Path) -> tuple[str, str]:
 
 
 def test_drift_guard_runs_through_the_helper():
-    assert _frontmatter(INIT)["checkWorkspaceDriftProbeOrder"] == [
-        "{project-root}/_bmad/skf/shared/scripts/skf-check-workspace-drift.py",
-        "{project-root}/src/shared/scripts/skf-check-workspace-drift.py",
-    ]
+    assert (_frontmatter(INIT)["checkWorkspaceDriftHelper"]
+            == "{project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py")
     section = _slice(_read(INIT), "### 5b. Verify Workspace HEAD Matches Pinned Commit", "### 6. Create Output")
     assert DRIFT_CMD in _fence(section, DRIFT_CMD)
     assert "git -C" not in section and "rev-parse" not in section, "no hand-run git"
@@ -1442,10 +1435,9 @@ def _quick_tier() -> str:
 
 def test_coverage_binds_the_helpers_and_the_payload_script():
     frontmatter = _frontmatter(COVERAGE)
-    for key, script in (("extractPublicApiProbeOrder", "skf-extract-public-api.py"),
-                        ("detectWorkspacesProbeOrder", "skf-detect-workspaces.py")):
-        assert frontmatter[key] == [f"{{project-root}}/_bmad/skf/shared/scripts/{script}",
-                                    f"{{project-root}}/src/shared/scripts/{script}"]
+    for key, script in (("extractPublicApiHelper", "skf-extract-public-api.py"),
+                        ("detectWorkspacesHelper", "skf-detect-workspaces.py")):
+        assert frontmatter[key] == f"{{project-root}}/_bmad/skf/scripts/{script}"
     assert frontmatter["stageHelperPayloadScript"] == "scripts/stage-helper-payload.py"
     # The model copies no file text into a payload.
     for path in (COVERAGE, COVERAGE_TIERS, COVERAGE_BRANCHES):
@@ -1753,7 +1745,8 @@ def test_cited_producer_files_exist():
     wiring = _slice(_flow(_coherence_5()), "**Wiring evidence (first criterion).**", "**Run the integration scan.**")
     cited = re.findall(r"`((?:skf-[a-z-]+|shared)/references/[a-z-]+\.md)`", wiring)
     assert cited == ["shared/references/compose-mode-rules.md"]
-    assert all((SRC / path).is_file() for path in cited)
+    # A `shared/` path resolves from the module root, a skill's from the skills folder.
+    assert all(((SCRIPTS if path.startswith("shared/") else SRC) / path).is_file() for path in cited)
 
 
 def test_producer_formats_match_the_criterion():
@@ -4553,7 +4546,7 @@ def test_reference_check_extracts_exactly_the_forms_section_3_names(tmp_path):
 
 def test_the_result_envelope_is_the_runs_last_line():
     """The W3 enhancement-1 handoff: the shared health check shows the bound line last."""
-    shared = _read(SRC / "shared" / "health-check.md")
+    shared = _read(SRC / "bmod-skf" / "scripts" / "shared" / "health-check.md")
     arrival = _flow(_slice(shared, "### 0. Announce Arrival", "**Display:**"))
     assert "may bind `{result_envelope_line}`" in arrival and "In a standalone headless run" in arrival
     # §5c, the local queue, is the file's last section: it runs to the end of the file
@@ -4575,7 +4568,7 @@ def test_the_shared_health_check_states_its_findings_rule_once():
     anti-fabrication rule is one reasoned rule in the execution rules, not
     shouted bullets restated in the issue-writing rules and a closing
     checklist."""
-    shared = _read(SRC / "shared" / "health-check.md")
+    shared = _read(SRC / "bmod-skf" / "scripts" / "shared" / "health-check.md")
     rules = _flow(_slice(shared, "## MANDATORY EXECUTION RULES:", "## MANDATORY SEQUENCE"))
     assert ("Zero findings is the expected outcome of a good run. Report only a bug, friction or gap you hit in this "
             "session since its last health check, each with the step file and section where it happened, and leave out anything you cannot tell "
@@ -4900,7 +4893,8 @@ def test_init_section_2_dispatches_on_the_reason_value():
     """#1189 leanness-10: §2's dispatch is a bullet per reason value, cited by name, so no line reads as the
     workflow's Step 3 to Step 6."""
     section = _slice(_read(INIT), "### 2. Validate Skill Exists", "### 3. Validate Frontmatter Compliance")
-    dispatch = section[section.index("then act on `reason`:"):section.index("If no helper candidate resolves")]
+    start, end = section.index("then act on `reason`:"), section.index("If the helper is missing, SKF can neither")
+    dispatch = section[start:end]
     keys = [bullet.split(": ", 1)[0] for bullet in re.findall(r"^- (.+)$", dispatch, re.M)]
     assert keys == ["`manifest-and-link`, `manifest` or `link`", "`manifest-lags-link`", "`flat-layout`",
                     "`missing`, or the helper stops with `SKILL_NOT_FOUND` or `DIR_NOT_FOUND`", "`newest-on-disk`",
@@ -4921,17 +4915,19 @@ def test_init_section_2_dispatches_on_the_reason_value():
 def test_init_3a_resolves_the_frontmatter_validator_in_one_paragraph():
     """#1189 leanness-9: §3a resolves or HALTs in §5b's form, and the frontmatter comment says so."""
     text = _read(INIT)
-    section = _slice(text, "**3a. Resolve `{frontmatterScript}`**", "**3b.")
+    section = _slice(text, "**3a. Bind `{frontmatterScript}`**", "**3b.")
     assert len(section.strip().split("\n\n")) == 1 and "```" not in section
-    for needle in ("**3a. Resolve `{frontmatterScript}`** ← first existing path in `{frontmatterScriptProbeOrder}`.",
-                   'If neither path exists, HALT (`halt_reason: "helper-missing"`, phase `init:frontmatter`) with: '
-                   '"Error: cannot locate skf-validate-frontmatter.py at',
-                   "Install the SKF module or run from a development checkout with src/ present.\" No test report is "
-                   "written."):
+    for needle in ("**3a. Bind `{frontmatterScript}`** ← `{frontmatterScriptHelper}`, SKF's "
+                   "`skf-validate-frontmatter.py` helper under the module root.",
+                   'If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:frontmatter`) with: '
+                   '"Error: cannot locate skf-validate-frontmatter.py at '
+                   "{project-root}/_bmad/skf/scripts/skf-validate-frontmatter.py.",
+                   "Install the SKF module.\" No test report is written."):
         assert needle in section, needle
+    assert "development checkout" not in section and "src/" not in section
     assert "manual fallback" not in text.lower()
-    assert ("# Resolve `{frontmatterScript}` to the first existing path; §3a HALTs if\n# neither exists.\n"
-            "frontmatterScriptProbeOrder:") in text
+    assert ("# `{frontmatterScript}` is SKF's `skf-validate-frontmatter.py`; §3a HALTs if\n# it is missing.\n"
+            "frontmatterScriptHelper: '{project-root}/_bmad/skf/scripts/skf-validate-frontmatter.py'\n") in text
 
 
 def test_the_maintainer_notes_are_cut():

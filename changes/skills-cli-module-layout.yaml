@@ -1,0 +1,6 @@
+type: breaking
+scope: packaging
+summary: |
+  Skill Forge 13 is laid out as a BMAD v7 module and its skills install through the skills CLI: each workflow is a folder under `skills/`, beside the module record `skills/bmod-skf/`, whose `scripts/` folder is the module root. `bmad setup skf` installs that root at `_bmad/skf/scripts/`, with the shared helpers, `shared/` and `knowledge/`. Each step names a helper by one path under the module root, `{project-root}/_bmad/skf/scripts/<helper>`, where it used to try the installed path and then a `src/` checkout path, so a run in a project with no module root halts and says to install SKF. `src/` is gone.
+migration: |
+  Install with `npx skills add armelhbobdad/bmad-module-skill-forge --skill '*'`, then ask the bmad skill to run `bmad setup skf`, which writes the module root at `_bmad/skf/scripts/`. For a Skill Forge 12 install, run `npx bmad-module-skill-forge migrate` afterwards.

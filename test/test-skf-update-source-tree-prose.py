@@ -127,9 +127,9 @@ And the #901 fix: verify-publish.md §7 hashes SKILL.md before and after the
 guarded `--fix` call and re-reads it when the two hashes differ, since
 skill-check 1.2.0's JSON lists no fix.
 
-And the #1116 fix: every step file declares `emitEnvelopeProbeOrder` and
-`runStateProbeOrder` (merge.md, which renews the run lock, also
-`runLockProbeOrder`) and resolves a helper a compaction unbound from them,
+And the #1116 fix: every step file declares `emitEnvelopeHelper` and
+`runStateHelper` (merge.md, which renews the run lock, also
+`runLockHelper`) and resolves a helper a compaction unbound from them,
 each halt procedure runs the `{runStateHelper}` `halt` call itself, and
 report.md §5b binds a lost `{onCompleteCommand}` through the customization
 helper before the hook.
@@ -163,7 +163,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 UPDATE = SRC / "skf-update-skill"
 REFS = UPDATE / "references"
 INIT = REFS / "init.md"
@@ -187,19 +187,30 @@ REPORT = REFS / "report.md"
 HEALTH = REFS / "health-check.md"
 SKILL = UPDATE / "SKILL.md"
 CONTRACT = REFS / "invocation-contract.md"
-HELPER = SRC / "shared" / "scripts" / "skf-source-tree.py"
-STATS_HELPER = SRC / "shared" / "scripts" / "skf-render-metadata-stats.py"
-SCHEMA = SRC / "shared" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
+HELPER = SRC / "bmod-skf" / "scripts" / "skf-source-tree.py"
+STATS_HELPER = SRC / "bmod-skf" / "scripts" / "skf-render-metadata-stats.py"
+SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
 INSTALL_TEST = REPO_ROOT / "test" / "test-installation-components.js"
 
-TREE_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-source-tree.py",
-    "{project-root}/src/shared/scripts/skf-source-tree.py",
-]
-DRIFT_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-check-workspace-drift.py",
-    "{project-root}/src/shared/scripts/skf-check-workspace-drift.py",
-]
+# Where SKF installs the module root `skills/bmod-skf/scripts/` holds: every `*Helper` key names one path under it.
+MODULE_ROOT = "{project-root}/_bmad/skf/scripts/"
+# The dev-checkout path a helper key once listed second: no stage names it any more.
+CHECKOUT_SCRIPTS = "{project-root}/skills/bmod-skf/scripts/"
+
+
+def _module_path(name: str) -> str:
+    """The one path a stage's `*Helper` key gives an SKF script or shared file: under the installed module root."""
+    return MODULE_ROOT + name
+
+
+def _in_checkout(installed: str) -> Path:
+    """The file of this checkout that a module-root path installs from."""
+    assert installed.startswith(MODULE_ROOT), installed
+    return SRC / "bmod-skf" / "scripts" / installed.removeprefix(MODULE_ROOT)
+
+
+TREE_PATH = _module_path("skf-source-tree.py")
+DRIFT_PATH = _module_path("skf-check-workspace-drift.py")
 HALT_PROCEDURE = "**Halt procedure.**"
 HALT_CALL = 'uv run {runStateHelper} halt --run-dir "{run_dir}"'
 HALT_FLAGS = ('[--tree "{source_tree}"]',
@@ -279,7 +290,7 @@ def _frontmatter(text: str) -> str:
 
 def _comment_before(frontmatter: str, key: str) -> str:
     lines = frontmatter.splitlines()
-    index = lines.index(f"{key}:")
+    [index] = [i for i, line in enumerate(lines) if line.startswith(f"{key}:")]
     comment = []
     for line in reversed(lines[:index]):
         if not line.startswith("#"):
@@ -329,9 +340,9 @@ def _halt_procedure(path: Path) -> str:
 
 
 def _skill_binding(name: str) -> str:
-    """The src/ script SKILL.md On Activation binds `{name}` to, for every stage."""
+    """The module-root script SKILL.md On Activation binds `{name}` to, for every stage."""
     line = next(line for line in _read(SKILL).splitlines() if f"`{{{name}}}` ←" in line)
-    return re.search(r"`\{project-root\}/(src/[^`]+\.py)`", line).group(1)
+    return re.search(r"← (\{project-root\}/_bmad/skf/scripts/[^\s`]+\.py)", line).group(1)
 
 
 def _write_9() -> str:
@@ -345,17 +356,19 @@ def _write_9() -> str:
 
 @pytest.mark.parametrize("path, halts", [(LOAD_BASELINE, True), (VERIFY, False), (HEALTH, False)],
                          ids=["load-baseline", "verify-publish", "health"])
-def test_probe_orders_declared(path, halts):
+def test_helper_paths_declared(path, halts):
     frontmatter = _frontmatter(_read(path))
-    assert yaml.safe_load(frontmatter)["sourceTreeProbeOrder"] == TREE_PATHS
-    comment = _comment_before(frontmatter, "sourceTreeProbeOrder")
+    assert yaml.safe_load(frontmatter)["sourceTreeHelper"] == TREE_PATH
+    # one module-root path, and no checkout fallback anywhere
+    assert CHECKOUT_SCRIPTS not in _read(path) and "{project-root}/src/" not in _read(path)
+    comment = _comment_before(frontmatter, "sourceTreeHelper")
     if halts:
-        assert "HALT if neither resolves" in comment
+        assert "HALT if it is missing" in comment
     else:
         assert "skip the call" in comment and "HALT" not in comment
     if path == VERIFY:
-        assert yaml.safe_load(frontmatter)["checkWorkspaceDriftProbeOrder"] == DRIFT_PATHS
-        drift = _comment_before(frontmatter, "checkWorkspaceDriftProbeOrder")
+        assert yaml.safe_load(frontmatter)["checkWorkspaceDriftHelper"] == DRIFT_PATH
+        drift = _comment_before(frontmatter, "checkWorkspaceDriftHelper")
         assert "HALT" not in drift
         # §6b passes --drift-helper only when it resolved; the advance still runs.
         assert "run the advance without `--drift-helper`" in drift and "skip the advance" not in drift
@@ -580,11 +593,11 @@ def test_detect_changes_uses_git_file_list():
     ccc = rename[rename.index("**CCC check (Forge+ and Deep, a local source only).**"):]
     assert "`{source_tree_status}` is neither `ready` nor `offline`" in ccc
     assert "never undo a pair the rules made" in ccc
-    bridge = _read(SRC / "knowledge" / "ccc-bridge.md")
+    bridge = _read(SRC / "bmod-skf" / "scripts" / "knowledge" / "ccc-bridge.md")
     assert "so it runs no ccc search there" in bridge and "rename detection keeps its ast-grep comparison" in bridge
 
 
-CLASSIFY_HELPER = SRC / "shared" / "scripts" / "skf-classify-changed-files.py"
+CLASSIFY_HELPER = SRC / "bmod-skf" / "scripts" / "skf-classify-changed-files.py"
 
 
 def _run_script(script: Path, argv: list[str]) -> tuple[int, dict]:
@@ -685,7 +698,7 @@ def test_re_extract_reads_only_the_tree():
     text = _read(RE_EXTRACT)
     frontmatter = _frontmatter(text)
     assert "remoteSourceResolutionData" not in frontmatter
-    assert "cccGitHygieneProbeOrder" not in frontmatter
+    assert "cccGitHygieneHelper" not in frontmatter
     one_b = _slice(text, "### 1b.", "### 2.")
     for gone in ("gh api", "get_repo_structure", "ask_question", "MCP source access"):
         assert gone not in one_b, gone
@@ -904,19 +917,17 @@ def test_skill_md_contract():
 
 
 # #1116: the Rules line each step file carries, and the two report.md carries, for a binding a compaction dropped.
-LOST_BINDING_RULE = ("- When a helper is not bound, it resolves to the first existing path in its probe order: "
-                     "`{emitEnvelopeHelper}` in `{emitEnvelopeProbeOrder}` and `{runStateHelper}` in "
-                     "`{runStateProbeOrder}`.")
+LOST_BINDING_RULE = ("- When a helper is not bound, read it again from this file's frontmatter: "
+                     "`{emitEnvelopeHelper}` and `{runStateHelper}`.")
 # merge-write.md §6b renews the run lock init.md §1b took, so its line names `{runLockHelper}` too; write.md renews
 # nothing since #1194, as nothing waits between §6b's renewal and it.
 RENEWING_STEPS = (MERGE_WRITE,)
-RENEWING_LOST_BINDING_RULE = ("- When a helper is not bound, it resolves to the first existing path in its probe "
-                              "order: `{emitEnvelopeHelper}` in `{emitEnvelopeProbeOrder}`, `{runStateHelper}` in "
-                              "`{runStateProbeOrder}` and `{runLockHelper}` in `{runLockProbeOrder}`.")
+RENEWING_LOST_BINDING_RULE = ("- When a helper is not bound, read it again from this file's frontmatter: "
+                              "`{emitEnvelopeHelper}`, `{runStateHelper}` and `{runLockHelper}`.")
 REPORT_LOST_BINDING_RULES = (
-    "- When `{emitEnvelopeHelper}` is not bound, it resolves to the first existing path in `{emitEnvelopeProbeOrder}`.",
-    "- §5b's post-finalization hook runs `{resolveCustomizationHelper}`, resolved from "
-    "`{resolveCustomizationProbeOrder}` when it is not bound.")
+    "- When `{emitEnvelopeHelper}` is not bound, read it again from this file's frontmatter.",
+    "- §5b's post-finalization hook runs `{resolveCustomizationHelper}`, read again from this file's frontmatter "
+    "when it is not bound.")
 HOOK_BINDING = ("When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, "
                 "or to the one in `{skill-root}/customize.toml` when the resolver cannot run:")
 HOOK_RESOLVE = ('uv run {resolveCustomizationHelper} --skill "{skill-root}" --project-root "{project-root}" '
@@ -925,29 +936,29 @@ HOOK_RESOLVE = ('uv run {resolveCustomizationHelper} --skill "{skill-root}" --pr
 HALT_SCRIPTS = ("skf-update-run-state.py", "skf-emit-result-envelope.py", "skf-run-lock.py", "skf-source-tree.py")
 
 
-def _first_existing(probe: list[str], root: Path) -> Path | None:
-    """A helper as a stage that lost its binding resolves it: the first path of its probe order that exists."""
-    paths = [Path(entry.replace("{project-root}", root.as_posix())) for entry in probe]
-    return next((path for path in paths if path.is_file()), None)
+def _resolved(helper: str, root: Path) -> Path | None:
+    """A helper as a stage that lost its binding reads it again: its one frontmatter path, when that file exists."""
+    path = Path(helper.replace("{project-root}", root.as_posix()))
+    return path if path.is_file() else None
 
 
 def test_every_stage_resolves_its_helpers_and_the_hook_after_a_lost_binding():
     """#1116: SKILL.md On Activation binds `{emitEnvelopeHelper}` and `{runStateHelper}` once, and a context
-    compaction can drop either before a later stage runs. Each step file declares both probe orders and its Rules
-    resolve a helper that is not bound from them; each halt procedure, init.md §1b's cleanup and merge.md §6b's
-    record run `{runStateHelper}` with no pointer back at SKILL.md. merge.md, whose renewal runs the
-    `{runLockHelper}` init.md §1b bound, declares its probe order too. report.md, which runs no `{runStateHelper}`,
+    compaction can drop either before a later stage runs. Each step file declares both module-root paths and its
+    Rules read a helper that is not bound again from them; each halt procedure, init.md §1b's cleanup and merge.md
+    §6b's record run `{runStateHelper}` with no pointer back at SKILL.md. merge.md, whose renewal runs the
+    `{runLockHelper}` init.md §1b bound, declares its path too. report.md, which runs no `{runStateHelper}`,
     declares the emitter's and the customization helper's, and §5b binds a lost `{onCompleteCommand}` from the
     resolver before it decides whether the hook runs, so a team's hook is never skipped as if it were empty."""
     for path in STEP_FILES:
         text = _read(path)
         front = yaml.safe_load(_frontmatter(text))
-        assert front["emitEnvelopeProbeOrder"] == _probe("skf-emit-result-envelope.py"), path.name
-        assert front["runStateProbeOrder"] == _probe("skf-update-run-state.py"), path.name
+        assert front["emitEnvelopeHelper"] == _module_path("skf-emit-result-envelope.py"), path.name
+        assert front["runStateHelper"] == _module_path("skf-update-run-state.py"), path.name
         rule = RENEWING_LOST_BINDING_RULE if path in RENEWING_STEPS else LOST_BINDING_RULE
         assert _slice(text, "## Rules", "## Steps").splitlines().count(rule) == 1, path.name
         if path in RENEWING_STEPS:
-            assert front["runLockProbeOrder"] == RUN_LOCK_PATHS, path.name
+            assert front["runLockHelper"] == RUN_LOCK_PATH, path.name
             assert "{runLockHelper}` §1b resolved" not in text, path.name
         procedure = _halt_procedure(path)
         assert "and then runs, from `{project-root}`, the `{runStateHelper}` `halt` call below." in procedure, path.name
@@ -962,9 +973,9 @@ def test_every_stage_resolves_its_helpers_and_the_hook_after_a_lost_binding():
     assert record.rstrip().endswith("From `{project-root}`, with `{runStateHelper}`:"), record
     report = _read(REPORT)
     front = yaml.safe_load(_frontmatter(report))
-    assert front["emitEnvelopeProbeOrder"] == _probe("skf-emit-result-envelope.py")
-    assert front["resolveCustomizationProbeOrder"] == _probe("skf-resolve-customization.py")
-    assert "runStateProbeOrder" not in front and "{runStateHelper}" not in report
+    assert front["emitEnvelopeHelper"] == _module_path("skf-emit-result-envelope.py")
+    assert front["resolveCustomizationHelper"] == _module_path("skf-resolve-customization.py")
+    assert "runStateHelper" not in front and "{runStateHelper}" not in report
     rules = _slice(report, "## Rules", "## Steps").splitlines()
     for rule in REPORT_LOST_BINDING_RULES:
         assert rules.count(rule) == 1, rule
@@ -976,24 +987,26 @@ def test_every_stage_resolves_its_helpers_and_the_hook_after_a_lost_binding():
     assert hook.index(HOOK_RESOLVE) < hook.index("If `{onCompleteCommand}` is non-empty, the emitter exited 0")
 
 
-def test_a_halt_that_lost_its_helper_runs_it_from_the_probe_order(tmp_path):
-    """#1116: with `{runStateHelper}` unbound, each step file's probe order gives the installed copy when SKF is
-    installed and the development tree's otherwise; the copy merge.md's probe order finds runs that step's
-    documented halt call, which does the cleanup and prints the halt's line through the emitter beside it."""
+def test_a_halt_that_lost_its_helper_runs_it_from_the_module_root(tmp_path):
+    """#1116: with `{runStateHelper}` unbound, each step file's frontmatter gives the installed copy under the SKF
+    module root, and nothing else: a development tree with no install has none to fall back to. The copy merge.md's
+    frontmatter names runs that step's documented halt call, which does the cleanup and prints the halt's line
+    through the emitter beside it."""
     installed, dev = tmp_path / "installed", tmp_path / "dev"
-    for root, folders in ((installed, ("_bmad/skf/shared/scripts", "src/shared/scripts")),
-                          (dev, ("src/shared/scripts",))):
+    for root, folders in ((installed, ("_bmad/skf/scripts", "skills/bmod-skf/scripts")),
+                          (dev, ("skills/bmod-skf/scripts",))):
         for folder in folders:
             target = root / folder
             shutil.copytree(EMITTER.parent / "schemas", target / "schemas")
             for name in HALT_SCRIPTS:
                 shutil.copyfile(EMITTER.parent / name, target / name)
     for path in STEP_FILES:
-        probe = yaml.safe_load(_frontmatter(_read(path)))["runStateProbeOrder"]
-        assert _first_existing(probe, installed) == installed / "_bmad/skf/shared/scripts/skf-update-run-state.py"
-        assert _first_existing(probe, dev) == dev / "src/shared/scripts/skf-update-run-state.py", path.name
-        assert _first_existing(probe, tmp_path / "neither") is None
-    script = _first_existing(yaml.safe_load(_frontmatter(_read(MERGE)))["runStateProbeOrder"], dev)
+        helper = yaml.safe_load(_frontmatter(_read(path)))["runStateHelper"]
+        assert helper == _module_path("skf-update-run-state.py"), path.name
+        assert _resolved(helper, installed) == installed / "_bmad/skf/scripts/skf-update-run-state.py"
+        assert _resolved(helper, dev) is None, path.name
+        assert CHECKOUT_SCRIPTS not in _read(path) and "{project-root}/src/" not in _read(path), path.name
+    script = _resolved(yaml.safe_load(_frontmatter(_read(MERGE)))["runStateHelper"], installed)
     block = _fence(_halt_procedure(MERGE), HALT_CALL)
     run_dir = tmp_path / "skf-update-skill-a1B2c3D4"
     run_dir.mkdir()
@@ -1001,7 +1014,7 @@ def test_a_halt_that_lost_its_helper_runs_it_from_the_probe_order(tmp_path):
                "skill_name": "lib", "version": "1.0.0", "previous_version": "1.0.0", "update_mode": "normal"}
     argv = _cmd_args(block, "runStateHelper", {"run_dir": str(run_dir)}, keep=("--emit",))
     proc = subprocess.run([sys.executable, str(script), *argv], input=json.dumps(payload), capture_output=True,
-                          encoding="utf-8", cwd=dev)
+                          encoding="utf-8", cwd=installed)
     assert proc.returncode == 0, proc.stderr
     summary, line = proc.stdout.splitlines()
     # the rollback ran (this run recorded no writes) and nothing failed, then the line went out
@@ -1033,22 +1046,13 @@ def test_schema_descriptions():
 # The run lock: skf-run-lock.py takes, renews and releases it (#588)
 # --------------------------------------------------------------------------
 
-RUN_LOCK_HELPER = SRC / "shared" / "scripts" / "skf-run-lock.py"
-INVENTORY_HELPER = SRC / "shared" / "scripts" / "skf-skill-inventory.py"
-VERIFIER = SRC / "shared" / "scripts" / "skf-verify-provenance-completeness.py"
-HASH_CONTENT = SRC / "shared" / "scripts" / "skf-hash-content.py"
-RUN_LOCK_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-run-lock.py",
-    "{project-root}/src/shared/scripts/skf-run-lock.py",
-]
-INVENTORY_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-skill-inventory.py",
-    "{project-root}/src/shared/scripts/skf-skill-inventory.py",
-]
-VERIFIER_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-verify-provenance-completeness.py",
-    "{project-root}/src/shared/scripts/skf-verify-provenance-completeness.py",
-]
+RUN_LOCK_HELPER = SRC / "bmod-skf" / "scripts" / "skf-run-lock.py"
+INVENTORY_HELPER = SRC / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
+VERIFIER = SRC / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py"
+HASH_CONTENT = SRC / "bmod-skf" / "scripts" / "skf-hash-content.py"
+RUN_LOCK_PATH = _module_path("skf-run-lock.py")
+INVENTORY_PATH = _module_path("skf-skill-inventory.py")
+VERIFIER_PATH = _module_path("skf-verify-provenance-completeness.py")
 LOCK_FILE = "{forge_data_folder}/{skill_name}/.skf-update.lock"
 VERIFY_JSON = "{forge_data_folder}/{skill_name}/.skf-update-verify.json"
 
@@ -1106,8 +1110,8 @@ def test_run_lock_replaces_the_pid_guard():
     """
     for path, halts in ((INIT, True), (HEALTH, False)):
         frontmatter = _frontmatter(_read(path))
-        assert yaml.safe_load(frontmatter)["runLockProbeOrder"] == RUN_LOCK_PATHS, path.name
-        assert ("HALT if neither" in _comment_before(frontmatter, "runLockProbeOrder")) is halts, path.name
+        assert yaml.safe_load(frontmatter)["runLockHelper"] == RUN_LOCK_PATH, path.name
+        assert ("HALT if it is missing" in _comment_before(frontmatter, "runLockHelper")) is halts, path.name
     calls = _lock_calls()
     for name, call in calls.items():
         assert f'--lock "{LOCK_FILE}"' in call, name  # the full path, never a shell variable of an earlier call
@@ -1162,7 +1166,7 @@ def test_run_lock_replaces_the_pid_guard():
     # #1194: nothing waits between merge-write.md §6b's renewal and write.md, so write.md and verify-publish.md
     # renew nothing
     write = _read(WRITE) + _read(VERIFY)
-    for gone in ("**Renew the run lock", "{runLockHelper}", "runLockProbeOrder", "{lock_recovery}", "write:run-lock"):
+    for gone in ("**Renew the run lock", "{runLockHelper}", "runLockHelper", "{lock_recovery}", "write:run-lock"):
         assert gone not in write, gone
     assert write.index("### 2. Prepare the Write Inputs") < write.index(WRITE_TWO_LEAD) < write.index("### 3.")
     rule = _slice(_slice(_read(SKILL), "## Workflow Rules", "## Stages"),
@@ -1183,7 +1187,7 @@ def test_run_lock_replaces_the_pid_guard():
     health = _read(HEALTH)
     step1 = _slice(health, "1. **Release the concurrency lock**", "1b. **")
     for token in ("- `released` true, or `reason` `absent`: continue.", "- `reason` `not-owner`:",
-                  "- No candidate resolves, or the command fails or prints no JSON:", "then continue."):
+                  "- The helper is missing, or the command fails or prints no JSON:", "then continue."):
         assert token in step1, token
     assert "Release the lock before delegating" not in step1
     # no step keeps the lock in a shell process, and none deletes it without checking its owner
@@ -1306,7 +1310,7 @@ def test_the_documented_run_lock_calls_hold_across_runs(tmp_path, capsys):
 def test_versions_come_from_the_inventory_helper(capsys):
     """init §6c orders the source's version against the skill's, merge §6b takes the next patch (#597)."""
     for path in (INIT, LOAD_BASELINE, MERGE_WRITE):
-        assert yaml.safe_load(_frontmatter(_read(path)))["skillInventoryProbeOrder"] == INVENTORY_PATHS, path.name
+        assert yaml.safe_load(_frontmatter(_read(path)))["skillInventoryHelper"] == INVENTORY_PATH, path.name
     six_c = _slice(_read(LOAD_BASELINE), "### 6c. Detect the Source Version", "### 7.")
     order = _fence(six_c, "uv run {skillInventoryHelper} version order")
     for token in ("bind `{source_version_detected}` ← `a.normalized`", "When `major_minor` is `lower`",
@@ -1401,10 +1405,10 @@ def test_spot_check_reads_definition_lines_from_the_verifier(tmp_path, capsys):
     applies (#584; step 5b gate run 2 determinism-4: no spot-check output is mapped to an outcome by hand)."""
     text = _read(GAP_CHECK)
     # the helper loads the verifier from its own folder: the stage file resolves no verifier of its own
-    assert "verifyProvenanceCompletenessProbeOrder" not in _frontmatter(text)
+    assert "verifyProvenanceCompletenessHelper" not in _frontmatter(text)
     assert "{verifyProvenanceCompletenessHelper}" not in text
-    assert "verifyProvenanceCompletenessProbeOrder" not in _frontmatter(_read(RE_EXTRACT))  # moved with §0 (#600)
-    assert "Advisory" in _comment_before(_frontmatter(_read(VERIFY)), "verifyProvenanceCompletenessProbeOrder")
+    assert "verifyProvenanceCompletenessHelper" not in _frontmatter(_read(RE_EXTRACT))  # moved with §0 (#600)
+    assert "Advisory" in _comment_before(_frontmatter(_read(VERIFY)), "verifyProvenanceCompletenessHelper")
     four = _slice(text, "### 4. Spot-Check Each Gap's Export", "### 4a.")
     assert "it runs each spot-check with the definition-line rules verify-publish.md §6's verifier applies" in four
     plan = _slice(four, "   - **`needs-judgment`:** each item is a spot-check", "\n")
@@ -1513,7 +1517,7 @@ def test_6_fixes_through_the_verifier_and_skips_the_set_diff_for_a_reference_app
                   "Compare no set and check no line by hand"):
         assert token in skip, token
     comment = " ".join(line.lstrip("# ") for line in _comment_before(
-        _frontmatter(_read(VERIFY)), "verifyProvenanceCompletenessProbeOrder").splitlines())
+        _frontmatter(_read(VERIFY)), "verifyProvenanceCompletenessHelper").splitlines())
     assert "SKIP (verifier missing; re-install SKF)" in comment and "by-hand set comparison" not in comment
     assert "- Provenance: {PASS/WARN/SKIP}" in _read(WRITE)
     assert "| Provenance | {PASS/WARN/SKIP} | {count} |" in _read(REPORT)
@@ -1626,14 +1630,12 @@ def test_node_kinds_are_looked_up_with_kind_at():
     write = _read(VERIFY)
     frontmatter = yaml.safe_load(_frontmatter(write))
     # #1196: §3b's relabel moved to write-metadata.md, which declares the same patterns file
-    assert yaml.safe_load(_frontmatter(_read(WRITE_META)))["extractionPatternsDataProbeOrder"] == \
-        yaml.safe_load(_frontmatter(write))["extractionPatternsDataProbeOrder"]
+    assert yaml.safe_load(_frontmatter(_read(WRITE_META)))["extractionPatternsDataHelper"] == \
+        yaml.safe_load(_frontmatter(write))["extractionPatternsDataHelper"]
     # one name for extraction-patterns.md in every stage file, as re-extract.md names it
-    assert "extractionPatternsProbeOrder" not in frontmatter and "{extractionPatterns}" not in write
+    assert "extractionPatternsHelper" not in frontmatter and "{extractionPatterns}" not in write
     assert "{extractionPatterns}" not in _read(RE_EXTRACT)
-    assert frontmatter["extractionPatternsDataProbeOrder"] == [
-        "{project-root}/_bmad/skf/shared/references/extraction-patterns.md",
-        "{project-root}/src/shared/references/extraction-patterns.md"]
+    assert frontmatter["extractionPatternsDataHelper"] == _module_path("shared/references/extraction-patterns.md")
     two = _read(WRITE_META)
     six_a = _slice(write, "### 6. Provenance Completeness", "### 7.")
     violations, node_kinds = _relabel_calls()
@@ -1650,12 +1652,12 @@ def test_node_kinds_are_looked_up_with_kind_at():
                   "fix no node kind and list each one as a WARN"):
         assert token in kinds, token
     # the atomic write the by-hand node-kind fix made is the verifier's now: write.md binds no atomic helper
-    assert "atomicWriteProbeOrder" not in frontmatter and "{atomicWriteHelper}" not in write
+    assert "atomicWriteHelper" not in frontmatter and "{atomicWriteHelper}" not in write
     assert "run the recipes `{extraction" not in six_a
     # §3b states no copy of the general rule: it relabels by the rule's one home and keeps only update's own clauses
     relabel = _slice(two, "**Label violations.**", "\n")
     assert "relabel it by the `## Relabel Rule` section of `{extractionPatternsData}`" in relabel
-    assert "## Relabel Rule" in _read(SRC / "shared" / "references" / "extraction-patterns.md")
+    assert "## Relabel Rule" in _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "extraction-patterns.md")
     for gone in ("kind-at --source-root", "so `direct-read` becomes `source-read`", "**Where the kind and the tool come from:**",
                  "T1 needs evidence that an ast-grep rule matched"):
         assert gone not in relabel, gone
@@ -1663,7 +1665,7 @@ def test_node_kinds_are_looked_up_with_kind_at():
 
 def _relabel_values(tmp_path: Path) -> dict:
     """The values write §3b's and §6's relabel calls take, over a map of three entries the checks flag."""
-    patterns = yaml.safe_load(_frontmatter(_read(VERIFY)))["extractionPatternsDataProbeOrder"][1]
+    patterns = _in_checkout(yaml.safe_load(_frontmatter(_read(VERIFY)))["extractionPatternsDataHelper"])
     src = tmp_path / "src"
     (src / "pkg").mkdir(parents=True)
     (src / "pkg" / "api.py").write_bytes(API_PY)
@@ -1691,7 +1693,7 @@ def _relabel_values(tmp_path: Path) -> dict:
              "ast_recipe": "python-public-functions"}]}]}).encode("utf-8"))
     return {"forge_version": str(forge_version), "run_dir": str(run_dir), "source_root": str(src),
             "forge_data_folder": str(forge), "skill_name": "app",
-            "extractionPatternsData": str(REPO_ROOT / patterns[len("{project-root}/"):])}
+            "extractionPatternsData": str(patterns)}
 
 
 def test_the_documented_relabel_call_relabels_the_stats_violations(tmp_path, capsys):
@@ -1811,11 +1813,8 @@ def test_drift_override_keeps_the_recorded_counts_and_halts_on_a_rescope():
     assert "(removals, provenance line fixes" not in summary and "already wrote to the skill brief" not in summary
 
 
-EXTRACT_PUBLIC_API = SRC / "shared" / "scripts" / "skf-extract-public-api.py"
-EXTRACT_PUBLIC_API_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-extract-public-api.py",
-    "{project-root}/src/shared/scripts/skf-extract-public-api.py",
-]
+EXTRACT_PUBLIC_API = SRC / "bmod-skf" / "scripts" / "skf-extract-public-api.py"
+EXTRACT_PUBLIC_API_PATH = _module_path("skf-extract-public-api.py")
 
 
 def test_forge_tier_follows_the_ast_extraction_protocol():
@@ -1824,9 +1823,9 @@ def test_forge_tier_follows_the_ast_extraction_protocol():
     re-extract reads its output and never runs it again, gap-spot-check.md §4a runs it over its own file set, and the
     workers read by eye only the forms the recipes leave out."""
     text = _read(RE_EXTRACT)
-    # re-extract runs the runner nowhere now: §4a, its one run, moved to gap-driven.md with its probe order (#600)
-    assert "extractPublicApiProbeOrder" not in yaml.safe_load(_frontmatter(text))
-    assert yaml.safe_load(_frontmatter(_read(GAP_CHECK)))["extractPublicApiProbeOrder"] == EXTRACT_PUBLIC_API_PATHS
+    # re-extract runs the runner nowhere now: §4a, its one run, moved to gap-driven.md with its helper path (#600)
+    assert "extractPublicApiHelper" not in yaml.safe_load(_frontmatter(text))
+    assert yaml.safe_load(_frontmatter(_read(GAP_CHECK)))["extractPublicApiHelper"] == EXTRACT_PUBLIC_API_PATH
     category_b = _slice(_read(DETECT), "**Category B: export-level changes.**", "**Category C")
     call = _fence(category_b, "uv run {extractPublicApiHelper} --mode full")
     for token in ('--source-root "{source_root}"', '--files-from "{run_dir}/extract-files.json"',
@@ -1837,7 +1836,7 @@ def test_forge_tier_follows_the_ast_extraction_protocol():
     assert "--brief" not in call and "It takes no `--brief`" in category_b
     for token in ("`--head-cap 0` keeps every match", "Step 3 reads this file and never runs the runner again",
                   "**Exit 1** (`incomplete`, its JSON written): run it once more",
-                  "**Exit 3 (`no-ast-grep`), no JSON on another exit, no candidate resolves, or Quick tier:**",
+                  "**Exit 3 (`no-ast-grep`), no JSON on another exit, the helper is missing, or Quick tier:**",
                   "Tell the user which files were read by eye"):
         assert token in category_b, token
     one_b = _slice(text, "### 1b. Determine Extraction Strategy by Tier", "### 2. Extract Changed Files")
@@ -1892,8 +1891,8 @@ RUNNER_EXIT_2 = ("an input error, such as a file list it cannot read, or a failu
 def test_a_runner_input_error_halts_category_b():
     """#694: the runner's exit 2 (an input error or a failure it did not foresee, one `error:` line on stderr and
     no JSON; uv's own failure exits 2 too) HALTs Category B with that line, before the fallback clause, since
-    nothing is written to the skill yet; exit 3 (no ast-grep), no JSON on another exit, no candidate and Quick tier
-    keep the empty extraction and the by-eye read."""
+    nothing is written to the skill yet; exit 3 (no ast-grep), no JSON on another exit, a missing helper and Quick
+    tier keep the empty extraction and the by-eye read."""
     category_b = _slice(_read(DETECT), "**Category B: export-level changes.**", "**Category C")
     halt = _slice(category_b, "**Exit 2** (", "**Exit 3")
     for token in (RUNNER_EXIT_2,
@@ -1912,7 +1911,7 @@ def test_a_runner_input_error_halts_category_b():
 
 def test_a_runner_input_error_halts_the_targeted_re_extraction():
     """#694: §4a HALTs on the runner's exit 2 with its error line (`re-extract:records`, the phase of its other
-    halt), before the by-eye read that stays for exit 3, no JSON on another exit, no candidate and Quick tier."""
+    halt), before the by-eye read that stays for exit 3, no JSON on another exit, a missing helper and Quick tier."""
     item_3 = _slice(_read(GAP_CHECK), "3. **Extract:**", "### 5.")
     halt = _slice(item_3, "On exit 2 (", "On exit 3")
     for token in (RUNNER_EXIT_2,
@@ -1920,7 +1919,7 @@ def test_a_runner_input_error_halts_the_targeted_re_extraction():
                   "holds `error:` as `reason`)",
                   "no by-eye read stands in for it, since this step has written nothing to the skill"):
         assert token in halt, token
-    assert ("On exit 3, no JSON on another exit, or no candidate resolves, or at Quick tier, read the files by eye "
+    assert ("On exit 3, no JSON on another exit, or the helper is missing, or at Quick tier, read the files by eye "
             "(by text pattern).") in item_3
     assert item_3.index("On exit 1 (`incomplete`, its JSON written) run it once more.") < item_3.index("On exit 2 (") \
         < item_3.index("On exit 3")
@@ -1972,7 +1971,7 @@ def test_reextract_records_are_built_by_script(tmp_path, capsys):
     workers' patches; the workers return only what no tool records, and step 2's workers read params and return
     types only where the runner left them null."""
     text = _read(RE_EXTRACT)
-    assert yaml.safe_load(_frontmatter(text))["buildChangeManifestProbeOrder"] == _probe("skf-build-change-manifest.py")
+    assert yaml.safe_load(_frontmatter(text))["buildChangeManifestHelper"] == _module_path("skf-build-change-manifest.py")
     four = _slice(text, "### 4. Compile Extraction Results", "### 5.")
     assert 'cat > "{run_dir}/reextract-records.json"' not in text and "Count from that file" not in four
     call = _fence(four, "uv run {buildChangeManifestHelper} records")
@@ -2030,7 +2029,7 @@ def test_gap_driven_reextracted_records_are_built_by_script(tmp_path, capsys):
     """gap-spot-check.md §4a builds its `files` records with `records`, as re-extract.md §4 does, so a repair writes a
     re-extracted function's params in the form create-skill writes them (step 5b re-check)."""
     text = _read(GAP_CHECK)
-    assert yaml.safe_load(_frontmatter(text))["buildChangeManifestProbeOrder"] == _probe("skf-build-change-manifest.py")
+    assert yaml.safe_load(_frontmatter(text))["buildChangeManifestHelper"] == _module_path("skf-build-change-manifest.py")
     zero_a = _slice(text, "### 4a. Targeted Re-Extraction Branch", "### 5.")
     call = _fence(zero_a, "uv run {buildChangeManifestHelper} records")
     for token in ('[--extraction "{run_dir}/remediation-exports.json"]',
@@ -2212,9 +2211,10 @@ def test_write_counts_the_public_api_with_the_runner():
     whole scope, as create-skill's compile.md §4 does, and counts by hand only where the runner gives no count."""
     text = _read(WRITE_META)
     front = yaml.safe_load(_frontmatter(text))
-    assert front["extractPublicApiProbeOrder"] == EXTRACT_PUBLIC_API_PATHS
+    assert front["extractPublicApiHelper"] == EXTRACT_PUBLIC_API_PATH
     assert front["entryPointsByHandData"] == "shared/references/entry-points-by-hand.md"
-    assert (SRC / front["entryPointsByHandData"]).is_file()
+    # a bare shared/ path resolves from the module root (SKILL.md's module-level path exception)
+    assert (SRC / "bmod-skf" / "scripts" / front["entryPointsByHandData"]).is_file()
     two = _read(WRITE_META)
     assert "Judgment payload" not in two and "count of exports from public entry points" not in two
     call = _write_counts_call()
@@ -2238,8 +2238,8 @@ def test_write_counts_the_public_api_with_the_runner():
                   "entry points' names by steps 2 to 4 of `{entryPointsByHandData}`, with `--extraction "
                   "\"{run_dir}/public-api.json\"`, as create-skill's extract.md §4b does, and pass the `counts` of "
                   "`{run_dir}/denominator.json` in place of the runner's: they hold its names.",
-                  "on exit 2 or 3, no JSON, no candidate, or `entry_points.status` `no-entry-point`, count them by "
-                  "`{entryPointsByHandData}` and pass the `counts` of `{run_dir}/denominator.json`",
+                  "on exit 2 or 3, no JSON, a missing helper, or `entry_points.status` `no-entry-point`, count them "
+                  "by `{entryPointsByHandData}` and pass the `counts` of `{run_dir}/denominator.json`",
                   "A docs-only skill has no tree to count",
                   # #1250: the helper counts a docs-only skill's doc items, never the count metadata.json recorded
                   "leave both counts out of the payload and pass `--shape docs-only`"):
@@ -2248,13 +2248,14 @@ def test_write_counts_the_public_api_with_the_runner():
                  "pass the values metadata.json records, as the drift override does"):
         assert gone not in bullet, gone
     # the hand-count file binds update-skill's paths, and §3b halts where it cannot run
-    by_hand = " ".join((SRC / front["entryPointsByHandData"]).read_text(encoding="utf-8").split())
+    by_hand = " ".join((SRC / "bmod-skf" / "scripts" / front["entryPointsByHandData"]).read_text(
+        encoding="utf-8").split())
     assert ("update-skill's `{forge_data_folder}/{skill_name}/skill-brief.yaml` (leave `--brief` out when that file "
             "does not exist) and `{run_dir}/denominator.json`") in by_hand
     assert "update-skill's `{run_dir}/public-api.json`" in by_hand
     comment = " ".join(line.lstrip("# ") for line in _frontmatter(text).splitlines() if line.startswith("#")
                        and ("extractPublicApiHelper" in line or "entryPointsByHandData" in line))
-    assert "If neither exists, the count halts." in comment and "counts by hand" not in comment
+    assert "If it is missing, the count halts." in comment and "counts by hand" not in comment
     # the Quick-tier branch leads: the runner never runs at Quick tier, as in create-skill
     assert bullet.index("At Quick tier") < bullet.index("uv run {extractPublicApiHelper}")
     # the drift override still counts nothing at HEAD
@@ -2267,7 +2268,7 @@ def test_a_runner_input_error_in_write_counts_by_hand_and_warns():
     and listed where the envelope lists the warnings."""
     bullet = _slice(_read(WRITE_META),
                     "  - `exports_public_api` and `exports_internal`", "\n")
-    hand = ("on exit 2 or 3, no JSON, no candidate, or `entry_points.status` `no-entry-point`, count them by "
+    hand = ("on exit 2 or 3, no JSON, a missing helper, or `entry_points.status` `no-entry-point`, count them by "
             "`{entryPointsByHandData}` and pass the `counts` of `{run_dir}/denominator.json`.")
     warn = ("On exit 2 (an input error, such as a skill brief it cannot read, or a failure it did not foresee), also "
             "add `public-api-counted-by-hand: {line}` to `warnings[]`, `{line}` being the stderr line that holds "
@@ -2276,7 +2277,7 @@ def test_a_runner_input_error_in_write_counts_by_hand_and_warns():
     # v4.0.0 quality gate run 1 review: the hand-count call reads the same brief, so it runs once more with the
     # brief's scope as flags, and halts when it fails again: no count is made by hand
     halt = ("When a call of `{entryPointsByHandData}` fails as its step 4 says, HALT with status `blocked` (halt "
-            "procedure: `phase: \"write:public-api\"`, its `error:` line, or the helper that does not resolve, as "
+            "procedure: `phase: \"write:public-api\"`, its `error:` line, or the helper that is missing, as "
             "`reason`).")
     assert halt in bullet and bullet.index(warn) < bullet.index(halt)
     # the names were found without the runner; the counts are still the script's (the schema says so, which
@@ -3746,8 +3747,8 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     references/*.md, and never the map: the 6 to 7 / 7 to 8 chain lands each citation on its own export's line, and
     a repair moves only the records marked `moved` that the map holds (#1191 determinism-1)."""
     merge = _read(MERGE_WRITE)
-    assert yaml.safe_load(_frontmatter(merge))["verifyProvenanceCompletenessProbeOrder"] == VERIFIER_PATHS
-    assert "never move a citation by hand" in _comment_before(_frontmatter(merge), "verifyProvenanceCompletenessProbeOrder")
+    assert yaml.safe_load(_frontmatter(merge))["verifyProvenanceCompletenessHelper"] == VERIFIER_PATH
+    assert "never move a citation by hand" in _comment_before(_frontmatter(merge), "verifyProvenanceCompletenessHelper")
     six_b = _slice(merge, "### 6b. Write Merged Files to Disk", "### 7.")
     staged_step = _slice(six_b, "4. **Write and verify the merged SKILL.md in the staged package**", "5. **Publish it.**")
     for token in ("When `counts.exports_moved` of `{run_dir}/change-manifest.json` is above 0",
@@ -3821,7 +3822,7 @@ def test_gap_driven_answers_reachability_from_one_runner_run():
                   "`{workspace_drift_status}` is not `overridden`",
                   "On exit 1 (`incomplete`) run it once more",
                   'pass `--extraction "{run_dir}/public-api.json"` to both `gap-records` calls below',
-                  "After exit 2 or 3, no JSON or no candidate, pass no `--extraction`"):
+                  "After exit 2 or 3, no JSON or a missing helper, pass no `--extraction`"):
         assert token in once, token
     call = _fence(once, "uv run {extractPublicApiHelper} --mode full")
     write_two = _read(WRITE_META)
@@ -4129,12 +4130,12 @@ def test_docs_and_knowledge():
         assert token in trouble, token
     assert "git -C" not in trouble and "workspace" not in trouble.replace("workspace-", "")
     assert "--target-ref <tag>" in _read(REPO_ROOT / "docs" / "concepts.md")
-    assert "update-skill runs it before it moves the clone" in _read(SRC / "knowledge" / "ccc-bridge.md")
-    example4 = _slice(_read(SRC / "knowledge" / "provenance-tracking.md"),
+    assert "update-skill runs it before it moves the clone" in _read(SRC / "bmod-skf" / "scripts" / "knowledge" / "ccc-bridge.md")
+    example4 = _slice(_read(SRC / "bmod-skf" / "scripts" / "knowledge" / "provenance-tracking.md"),
                       "### Example 4: Provenance Preservation During Updates", "### File-Level Provenance")
     assert "Record the commit the update read" in example4
     assert "`source_commit` always names the commit the citations were read from" in example4
-    tier = _read(SRC / "shared" / "references" / "tier-degradation-rules.md")
+    tier = _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "tier-degradation-rules.md")
     assert "never from the workspace clone as it stands" in tier
     assert "`init:source-tree`" in _slice(tier, "- **update-skill:**", "\n")
     audit = _read(SRC / "skf-audit-skill" / "references" / "report.md")
@@ -4170,17 +4171,13 @@ def test_docs_name_the_headless_halt_the_deferred_files_and_the_write_step():
 # scripts (#589)
 # --------------------------------------------------------------------------
 
-PARSE_GAPS = SRC / "shared" / "scripts" / "skf-parse-gaps.py"
-FIND_TEST_REPORT = SRC / "shared" / "scripts" / "skf-find-test-report.py"
-STRUCTURAL_DIFF = SRC / "shared" / "scripts" / "skf-structural-diff.py"
-RESOLVER = SRC / "shared" / "scripts" / "skf-resolve-authoritative-files.py"
-BUILD_MANIFEST = SRC / "shared" / "scripts" / "skf-build-change-manifest.py"
+PARSE_GAPS = SRC / "bmod-skf" / "scripts" / "skf-parse-gaps.py"
+FIND_TEST_REPORT = SRC / "bmod-skf" / "scripts" / "skf-find-test-report.py"
+STRUCTURAL_DIFF = SRC / "bmod-skf" / "scripts" / "skf-structural-diff.py"
+RESOLVER = SRC / "bmod-skf" / "scripts" / "skf-resolve-authoritative-files.py"
+BUILD_MANIFEST = SRC / "bmod-skf" / "scripts" / "skf-build-change-manifest.py"
 GAP_LEDGER = SRC / "skf-test-skill" / "scripts" / "gap-ledger.py"
 RUN_ID = "20260930T101010Z-4242-ab12"
-
-
-def _probe(name: str) -> list[str]:
-    return [f"{{project-root}}/_bmad/skf/shared/scripts/{name}", f"{{project-root}}/src/shared/scripts/{name}"]
 
 
 def _zero() -> str:
@@ -4284,8 +4281,8 @@ def _ledger_record(severity, category, title, source, remediation, export=None) 
 def test_a_hard_gate_blocked_report_is_read_through_its_ledger(tmp_path):
     """#546: a blocked run's Gap Report holds only its placeholder; parse-gaps reads the ledger beside it."""
     zero = _zero()
-    assert yaml.safe_load(_frontmatter(_read(GAP)))["parseGapsProbeOrder"] == _probe("skf-parse-gaps.py")
-    assert "parseGapsProbeOrder" not in _frontmatter(_read(DETECT))  # moved with detect-changes §0 (#600)
+    assert yaml.safe_load(_frontmatter(_read(GAP)))["parseGapsHelper"] == _module_path("skf-parse-gaps.py")
+    assert "parseGapsHelper" not in _frontmatter(_read(DETECT))  # moved with detect-changes §0 (#600)
     read = _slice(zero, "1. **Read the gaps through `{parseGapsHelper}`**", "2. **Translate each gap")
     for token in ("It reads the gap ledger test-skill wrote beside the report "
                   "(`test-findings-<the report's run id>.json`), "
@@ -4434,7 +4431,7 @@ def _gone_report_fixture(folder: Path) -> None:
 def test_the_test_report_is_found_by_the_shared_helper(tmp_path):
     """init §1 finds the report with skf-find-test-report.py, never by glob and sort (#583)."""
     init = _read(INIT)
-    assert yaml.safe_load(_frontmatter(init))["findTestReportProbeOrder"] == _probe("skf-find-test-report.py")
+    assert yaml.safe_load(_frontmatter(init))["findTestReportHelper"] == _module_path("skf-find-test-report.py")
     lookup = _slice(init, "**If `--from-test-report` was provided", "**If `--allow-workspace-drift` was provided:**")
     for gone in ("sort -r", "Glob `{forge_data_folder}", "Read the report path from `outputs[]`",
                  "picks the newest report by the run id"):
@@ -4604,9 +4601,9 @@ def test_category_b_diffs_through_the_structural_diff_helper(tmp_path, capsys):
     onto the manifest by skf-build-change-manifest.py, never by eye (#589)."""
     detect = _read(DETECT)
     frontmatter = yaml.safe_load(_frontmatter(detect))
-    assert frontmatter["structuralDiffProbeOrder"] == _probe("skf-structural-diff.py")
-    assert frontmatter["classifyChangedFilesProbeOrder"] == _probe("skf-classify-changed-files.py")
-    assert frontmatter["extractPublicApiProbeOrder"] == EXTRACT_PUBLIC_API_PATHS
+    assert frontmatter["structuralDiffHelper"] == _module_path("skf-structural-diff.py")
+    assert frontmatter["classifyChangedFilesHelper"] == _module_path("skf-classify-changed-files.py")
+    assert frontmatter["extractPublicApiHelper"] == EXTRACT_PUBLIC_API_PATH
     assert "Run §2.1's categories in order, A, then B, then C" in _slice(detect, "## Rules", "## Steps")
     two_one = _slice(detect, "#### 2.1 Categories A, B and C, in Order", "**Category D")
     assert "Launch subprocesses in parallel" not in detect
@@ -4696,8 +4693,8 @@ def test_category_b_diffs_through_the_structural_diff_helper(tmp_path, capsys):
 def test_the_documented_resolver_call_classifies_the_mirror(tmp_path, capsys):
     """§1b runs skf-resolve-authoritative-files.py resolve --provenance-map, never a walk by eye (#589)."""
     detect = _read(RECONCILE)
-    assert yaml.safe_load(_frontmatter(detect))["resolveAuthoritativeFilesProbeOrder"] == \
-        _probe("skf-resolve-authoritative-files.py")
+    assert yaml.safe_load(_frontmatter(detect))["resolveAuthoritativeFilesHelper"] == \
+        _module_path("skf-resolve-authoritative-files.py")
     one_b = _slice(detect, "### 1b. Discovered Authoritative Files Protocol", "### 1c.")
     call = _fence(one_b, "uv run {resolveAuthoritativeFilesHelper} resolve")
     assert '--provenance-map "{provenance_map_path}"' in call
@@ -4925,7 +4922,7 @@ def test_the_translate_warnings_are_recorded_in_one_call(tmp_path):
 
 
 NEW_FILE_DIFF = UPDATE / "scripts" / "skf-new-file-diff.py"
-DETECT_SCRIPTS_ASSETS = SRC / "shared" / "scripts" / "skf-detect-scripts-assets.py"
+DETECT_SCRIPTS_ASSETS = SRC / "bmod-skf" / "scripts" / "skf-detect-scripts-assets.py"
 
 
 def test_category_d_keeps_new_files_to_the_brief(tmp_path):
@@ -4935,7 +4932,7 @@ def test_category_d_keeps_new_files_to_the_brief(tmp_path):
     detect = _read(DETECT)
     frontmatter = _frontmatter(detect)
     assert "NEW_FILE set difference, kept to the\n# skill brief's scope" in frontmatter
-    assert "as\n# create-skill's" not in _comment_before(frontmatter, "detectScriptsAssetsProbeOrder")
+    assert "as\n# create-skill's" not in _comment_before(frontmatter, "detectScriptsAssetsHelper")
     category_d = _slice(detect, "**Category D:", "**Write the category JSON**")
     assert "Pipe the same deterministic detector create-skill" not in category_d
     for token in ("A map with no `file_entries` field, or a null one", "tracks no file: the comparison lists no row",
@@ -4953,7 +4950,7 @@ def test_category_d_keeps_new_files_to_the_brief(tmp_path):
     assert ("{when step 2 wrote `{run_dir}/new-files.json`: **New scripts and assets:** {the length of its "
             "`new_files[]`} new; set aside:") in applied and "(counted from the lists, never from `stats`)" in applied
     after_pipe = _slice(category_d, "Pass `--brief` as Category A does", "\n")
-    assert "On exit 2" in after_pipe and "no JSON, or no candidate resolves: HALT with status `blocked`" in after_pipe
+    assert "On exit 2" in after_pipe and "no JSON, or a helper is missing: HALT with status `blocked`" in after_pipe
     pipe = _fence(category_d, "uv run {detectScriptsAssetsHelper} detect")
     assert '| uv run {newFileDiffHelper} "{provenance_map_path}" [--brief "{brief_path}"]' in pipe
     # the warning is listed where the envelope lists them, which report.md §5b points at (#1194)
@@ -4990,7 +4987,7 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
     still declares, through skf-build-change-manifest.py baseline-gaps (a verifier that cannot load halts), and
     step 2 reads them by eye with update-skill's fields, so step 3's diff reports no false DELETED_EXPORT."""
     detect = _read(DETECT)
-    assert "Category B's `baseline-gaps`" in _comment_before(_frontmatter(detect), "buildChangeManifestProbeOrder")
+    assert "Category B's `baseline-gaps`" in _comment_before(_frontmatter(detect), "buildChangeManifestHelper")
     category_b = _slice(detect, "**Category B: export-level changes.**", "**Category C")
     step_1 = _slice(category_b, "1. **The recipe runner.**", "2. **What the recipes do not record.**")
     for token in ("Then, at every tier (in degraded mode there is no map: skip it)",
@@ -5077,9 +5074,9 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
 # sequence (#585, #587, #593, #594 update parts, and their handoffs)
 # --------------------------------------------------------------------------
 
-EMITTER = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
-RUN_STATE = SRC / "shared" / "scripts" / "skf-update-run-state.py"
-DETECT_DOCS = SRC / "shared" / "scripts" / "skf-detect-docs.py"
+EMITTER = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+RUN_STATE = SRC / "bmod-skf" / "scripts" / "skf-update-run-state.py"
+DETECT_DOCS = SRC / "bmod-skf" / "scripts" / "skf-detect-docs.py"
 CUSTOMIZE = UPDATE / "customize.toml"
 
 
@@ -5158,10 +5155,10 @@ def test_a_halt_after_the_first_gap_driven_write_restores_the_package(tmp_path):
     merge, write = _read(MERGE_WRITE), _read(VERIFY)
     # SKILL.md binds the helper at activation, and every step file names the same script for a binding a
     # compaction dropped (#1116), so every halt reaches it
-    assert _skill_binding("runStateHelper") == "src/shared/scripts/skf-update-run-state.py"
+    assert _skill_binding("runStateHelper") == _module_path("skf-update-run-state.py")
     for path in STEP_FILES:
-        assert yaml.safe_load(_frontmatter(_read(path)))["runStateProbeOrder"] == \
-            _probe("skf-update-run-state.py"), path.name
+        assert yaml.safe_load(_frontmatter(_read(path)))["runStateHelper"] == \
+            _module_path("skf-update-run-state.py"), path.name
     record = _slice(merge, "**Record what this run writes**", "**Create the version folder**")
     begin = _fence(record, "--mode in-place")
     # every step file's halt runs the same call; its rollback undoes the repair
@@ -5385,7 +5382,7 @@ def test_headless_skips_are_deferred_for_a_person(tmp_path):
         {"action": "skipped", "category": "scope-expansion", "path": "extras/**",
          "reason": "headless: no user to prompt"}]}}).encode("utf-8"))
     call = _fence(_slice(detect, "### 1c.", "This step auto-proceeds"), "uv run {provenanceGapDispatchHelper} dispatch")
-    code, out = _run_script(SRC / "shared" / "scripts" / "skf-provenance-gap-dispatch.py", _cmd_args(
+    code, out = _run_script(SRC / "bmod-skf" / "scripts" / "skf-provenance-gap-dispatch.py", _cmd_args(
         call, "provenanceGapDispatchHelper", {"skill_name": "lib", "baseline_version": "1.0.0",
                                               "forge_data_folder": str(forge), "brief_path": str(brief)}))
     assert code == 0 and {(c["status"], c["prior_action"]) for c in out["classified"]} == {
@@ -5416,7 +5413,7 @@ def test_scope_reconciliation_skips_a_skill_with_no_brief(tmp_path):
     forge = tmp_path / "forge"
     (forge / "lib").mkdir(parents=True)
     call = _fence(one_c, "uv run {provenanceGapDispatchHelper} dispatch")
-    proc = subprocess.run([sys.executable, str(SRC / "shared" / "scripts" / "skf-provenance-gap-dispatch.py"),
+    proc = subprocess.run([sys.executable, str(SRC / "bmod-skf" / "scripts" / "skf-provenance-gap-dispatch.py"),
                            *_cmd_args(call, "provenanceGapDispatchHelper", {
                                "skill_name": "lib", "baseline_version": "1.0.0", "forge_data_folder": str(forge),
                                "brief_path": str(forge / "lib" / "skill-brief.yaml")})],
@@ -5561,10 +5558,10 @@ def test_the_hook_runs_only_when_this_run_wrote_the_latest_copy(tmp_path):
     With a folder where the copy goes, the documented emit exits 0 and the line names the failed copy."""
     report = _read(REPORT)
     five_b = _slice(report, "### 5b. Result Contract", "### 6.")
-    for token in ("When the emitter exits non-zero and no retry applies, or fails again, or no path resolved for "
-                  "`{emitEnvelopeHelper}`, this run has no result contract: display its `message` (or that the "
-                  "emitter is missing), bind no `{result_envelope_line}` when the run is interactive, when no emitter "
-                  "resolved or when the failure line below fails too, and skip the hook as below.",
+    for token in ("When the emitter exits non-zero and no retry applies, or fails again, or `{emitEnvelopeHelper}` "
+                  "is missing, this run has no result contract: display its `message` (or that the emitter is "
+                  "missing), bind no `{result_envelope_line}` when the run is interactive, when the emitter is "
+                  "missing or when the failure line below fails too, and skip the hook as below.",
                   "`result_file_write_failed` (a result file the emitter could not write; the hook then does not run)",
                   "is non-empty, the emitter exited 0 and the line's `warnings[]` hold no entry that starts with "
                   "`result_file_write_failed` (the emitter wrote both result files), invoke it:",
@@ -5752,15 +5749,15 @@ def test_the_result_folder_is_created_before_the_emit(tmp_path):
 
 def test_a_headless_emit_that_fails_twice_prints_a_failure_line(tmp_path):
     """#908: an emit that fails for good used to bind no `{result_envelope_line}`, so a headless run ended with no
-    SKF_UPDATE_RESULT_JSON line and no reason. A headless run whose emitter resolved now prints a
+    SKF_UPDATE_RESULT_JSON line and no reason. A headless run whose emitter exists now prints a
     halted-for-write-failure line through emit-halt, with no --result-dir, binds it, skips the hook and goes on to
     §6, undoing nothing; an interactive run, a missing emitter or a failure line that fails too still bind none."""
     report = _read(REPORT)
     five_b = _slice(report, "### 5b. Result Contract", "### 6.")
     assert five_b.count("In `{headless_mode}`, ") == 1
-    narrowed = ("bind no `{result_envelope_line}` when the run is interactive, when no emitter resolved or when the "
-                "failure line below fails too, and skip the hook as below.")
-    lead = ("A headless run whose emitter resolved then prints a failure line in place of the result line, so a "
+    narrowed = ("bind no `{result_envelope_line}` when the run is interactive, when the emitter is missing or when "
+                "the failure line below fails too, and skip the hook as below.")
+    lead = ("A headless run whose emitter exists then prints a failure line in place of the result line, so a "
             "pipeline learns why the run has none.")
     assert five_b.index(narrowed) < five_b.index(lead) < five_b.index("- `status`:")
     paragraph = _slice(five_b, lead, "\n")
@@ -5870,7 +5867,7 @@ def test_the_headless_result_line_is_the_runs_last_line():
     for section, end in (("### 1. Handle No-Change Shortcut", "### 1a."), ("### 1a.", "### 1b."), ("### 1b.", "### 2.")):
         assert "print the line as §1a does" in _slice(report, section, end) or \
             "print the line as §5b says" in _slice(report, section, end), section
-    assert "may bind `{result_envelope_line}`" in _read(SRC / "shared" / "health-check.md")
+    assert "may bind `{result_envelope_line}`" in _read(SRC / "bmod-skf" / "scripts" / "shared" / "health-check.md")
     row = _slice(_read(CONTRACT), "| **Headless** |", "\n")
     assert ("It is the run's last line: the shared health check displays it after everything else; a HALT displays "
             "its line and stops.") in row
@@ -5921,7 +5918,7 @@ def test_a_docs_only_skill_compares_its_document_hashes(tmp_path):
     """detect-changes reads a docs-only skill's drift with audit's compare-hashes, and §4's no-change shortcut fires
     only when every hash matches (W1 architecture-5, re-anchored by W3)."""
     detect = _read(DETECT)
-    assert yaml.safe_load(_frontmatter(detect))["compareDocHashesProbeOrder"] == _probe("skf-detect-docs.py")
+    assert yaml.safe_load(_frontmatter(detect))["compareDocHashesHelper"] == _module_path("skf-detect-docs.py")
     one = _slice(detect, "### 1. Scan Current Source State", "### 2.")
     for gone in ('{"degraded_mode": false, "update_mode": "normal"}` as `{run_dir}/categories.json`, so §4 reports no '
                  "change",):
@@ -5965,8 +5962,8 @@ def test_a_docs_only_skill_compares_its_document_hashes(tmp_path):
     assert code == 0 and built["no_changes"] is False and built["changed_urls"] == [url]
     refresh = _fence(_from(_read(WRITE_META), "**A docs-only skill's document hashes.**"),
                      "uv run {compareDocHashesHelper} refresh-hashes")
-    assert yaml.safe_load(_frontmatter(_read(WRITE_META)))["compareDocHashesProbeOrder"] == \
-        _probe("skf-detect-docs.py")
+    assert yaml.safe_load(_frontmatter(_read(WRITE_META)))["compareDocHashesHelper"] == \
+        _module_path("skf-detect-docs.py")
     # re-extract §1's records cite a page the changed document now links to, which doc_sources does not track:
     # the refresh starts tracking it, so the next comparison reads it too (#1249)
     linked = tmp_path / "linked.md"
@@ -6162,13 +6159,13 @@ def test_skill_check_runs_in_write_once_and_again_after_a_split():
     # the structural check skill-check would have run goes to the output validator, never by eye (determinism-10)
     unavailable = _slice(seven, "**If skill-check is unavailable:**", "\n")
     assert 'uv run {validateOutputHelper} "{skill_package}"' in unavailable
-    # the row says what ran: PASS or WARN from the validator, SKIP only when none resolves
+    # the row says what ran: PASS or WARN from the validator, SKIP only when it is missing
     for token in ("`Spec compliance: PASS (skf-validate-output.py)` when it reports no issue",
                   "`Spec compliance: WARN (skf-validate-output.py)` with each issue it reports otherwise",
-                  "when no candidate resolves, record `Spec compliance: SKIP (skill-check unavailable, no validator)`"):
+                  "when the helper is missing, record `Spec compliance: SKIP (skill-check unavailable, no validator)`"):
         assert token in unavailable, token
     assert "record `Spec compliance: SKIP (skill-check unavailable)`" not in unavailable
-    assert yaml.safe_load(_frontmatter(_read(VERIFY)))["validateOutputProbeOrder"] == _probe("skf-validate-output.py")
+    assert yaml.safe_load(_frontmatter(_read(VERIFY)))["validateOutputHelper"] == _module_path("skf-validate-output.py")
     assert "structural checks from step 5 are sufficient" not in seven
     assert "Deferred from" not in _read(WRITE) + _read(VERIFY)
 
@@ -6201,7 +6198,7 @@ def test_write_rechecks_the_manual_blocks_after_skill_check():
     assert "Update-skill does not run the optional post-restore" not in write
 
 
-SHARD_HELPER = SRC / "shared" / "scripts" / "skf-shard-body.py"
+SHARD_HELPER = SRC / "bmod-skf" / "scripts" / "skf-shard-body.py"
 
 
 def _filler(lines: int, words: int) -> str:
@@ -6224,14 +6221,14 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
     no Tier 2 section left to move stops at a WARN rather than a trimmed Tier 1, split-body runs only when the
     helper is missing, and a helper failure halts naming what it wrote (#797). The split is body-split.md's, which
     verify-publish.md §7 loads (#1196)."""
-    assert yaml.safe_load(_frontmatter(_read(BODY_SPLIT)))["shardBodyProbeOrder"] == _probe("skf-shard-body.py")
-    assert "shardBodyProbeOrder" not in _frontmatter(_read(VERIFY))  # body-split.md resolves it, not its loader
+    assert yaml.safe_load(_frontmatter(_read(BODY_SPLIT)))["shardBodyHelper"] == _module_path("skf-shard-body.py")
+    assert "shardBodyHelper" not in _frontmatter(_read(VERIFY))  # body-split.md resolves it, not its loader
     split = _read(BODY_SPLIT)
     call = re.search(r"`(uv run \{shardBodyHelper\} [^`]+)`", split).group(1)
     assert call == ('uv run {shardBodyHelper} "{skill_package}/SKILL.md" --budget 400 --word-budget 4500 '
                     "--skip-manual")
-    for token in ("(resolve it ← first existing path in `{shardBodyProbeOrder}`), **inside the verify-publish.md §0 "
-                  "guard**",
+    for token in ("with `{shardBodyHelper}` (SKF's `skf-shard-body.py` helper under the module root), **inside the "
+                  "verify-publish.md §0 guard**",
                   "with `--budget 500` in place of `--budget 400` when only `body.max_tokens` is reported",
                   "within that many lines and 4,500 words, the same headroom under skill-check's 5,000 that 400 "
                   "lines leave under its 500",
@@ -6250,7 +6247,7 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
                   "without a [MANUAL] block left to move)`.",
                   "- **`under_word_budget` false:** record `Spec compliance: WARN (body.max_tokens: no Tier 2 section "
                   "without a [MANUAL] block left to move)`.",
-                  "- **No `{shardBodyProbeOrder}` candidate resolves:** when `body.max_lines` is reported and "
+                  "- **`{shardBodyHelper}` is missing:** when `body.max_lines` is reported and "
                   "SKILL.md holds no `[MANUAL]` block (write.md §1's verdict lists none), fall back to "
                   '`npx skill-check split-body "{skill_package}" --write`, **inside the verify-publish.md §0 guard**',
                   "record `Spec compliance: WARN (body.max_lines: skf-shard-body.py missing)`",
@@ -6278,7 +6275,7 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
     assert "- Body split: {each section verify-publish.md §7 moved and the references/ file it added, or none}" in \
         summary
     assert "and `Body split` (`none` when no split ran)" in _slice(write, "**Validation Summary population:**", "\n")
-    slot = _slice(_read(SRC / "shared" / "references" / "skill-sections.md"), "**Description Guard slot:**",
+    slot = _slice(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "skill-sections.md"), "**Description Guard slot:**",
                   "\n")
     assert "the `skf-shard-body.py` body split, which create-skill and update-skill both run; update-skill runs " \
            "`split-body` only as its fallback when that helper is missing" in slot
@@ -6475,7 +6472,7 @@ def test_the_security_scan_reads_the_helpers_result():
     scan = _slice(seven, "**Security scan**, whether or not skill-check is available: ", "\n")
     assert seven.index("**If skill-check is unavailable:**") < seven.index(scan)
     assert "npx" not in scan, "skill-check runs only in the two calls the run-once test counts"
-    assert ('resolve `{securityScanHelper}` ← first existing path in `{securityScanProbeOrder}` and, from '
+    assert ("use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and, from "
             '`{project-root}`, run `uv run {securityScanHelper} run --package "{skill_package}"`') in scan
     quick = _read(QUICK_WRITE)
     reading = "reads the scanner's own JSON report, so rely on the JSON it prints, never on an exit code."
@@ -6484,7 +6481,7 @@ def test_the_security_scan_reads_the_helpers_result():
                 "`Security: WARN ({note}: {each findings[] entry's text})` for `warn`, each finding an advisory "
                 "warning",
                 "`Security: SKIP ({note})` for `skipped`",
-                "When no `{securityScanProbeOrder}` path exists, record `Security: SKIP (skf-security-scan.py "
+                "When `{securityScanHelper}` is missing, record `Security: SKIP (skf-security-scan.py "
                 "missing)`"):
         assert row in scan, row
     # No skill-check no longer skips the scan.
@@ -6496,8 +6493,8 @@ def test_the_security_scan_reads_the_helpers_result():
         assert stale not in seven, stale
     assert "\u2014" not in run + scan and "\u2013" not in run + scan
     frontmatter = _frontmatter(_read(VERIFY))
-    assert yaml.safe_load(frontmatter)["securityScanProbeOrder"] == _probe("skf-security-scan.py")
-    assert "§7 runs it on" in _comment_before(frontmatter, "securityScanProbeOrder")
+    assert yaml.safe_load(frontmatter)["securityScanHelper"] == _module_path("skf-security-scan.py")
+    assert "§7 runs it on" in _comment_before(frontmatter, "securityScanHelper")
 
 
 def test_write_rereads_skill_md_when_fix_changed_it():
@@ -6505,8 +6502,8 @@ def test_write_rereads_skill_md_when_fix_changed_it():
     after its verify-restore, and syncs the in-context copy when the hashes differ or one is missing."""
     text = _read(VERIFY)
     assert "fixed[]" not in text
-    assert yaml.safe_load(_frontmatter(text))["hashContentProbeOrder"] == _probe("skf-hash-content.py")
-    assert "§7 also runs its `hash` subcommand" in _comment_before(_frontmatter(text), "hashContentProbeOrder")
+    assert yaml.safe_load(_frontmatter(text))["hashContentHelper"] == _module_path("skf-hash-content.py")
+    assert "§7 also runs its `hash` subcommand" in _comment_before(_frontmatter(text), "hashContentHelper")
     seven = _slice(text, "### 7. Run Post-Write Validation", "### 8.")
     call = '`uv run {hashContentHelper} hash "{skill_package}/SKILL.md"`'
     assert seven.count(call) == 2
@@ -6984,7 +6981,8 @@ def test_skill_md_routes_the_gap_driven_branch_and_names_its_files():
     assert ("chained by each file's frontmatter `nextStepFile` (load-baseline.md §8 loads `gap-driven.md` through "
             "`gapDrivenStepFile` instead when `update_mode` is `gap-driven`)") in conventions
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
-            "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root") in conventions
+            "SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root") in conventions
+    assert "in dev" not in conventions and "src/" not in conventions
     assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
             "`shared/references/`.") in conventions
     # the shared-rules bullet points at each stage's frontmatter, which names the shared files (#1195)
@@ -7013,9 +7011,9 @@ def test_the_rule_files_hold_no_copy_of_merge():
 # #1193: init and scope resolve and record the run's inputs through helpers
 # --------------------------------------------------------------------------
 
-LOAD_PROVENANCE = SRC / "shared" / "scripts" / "skf-load-provenance.py"
-WRITE_BRIEF = SRC / "shared" / "scripts" / "skf-write-skill-brief.py"
-BUILD_MANIFEST = SRC / "shared" / "scripts" / "skf-build-change-manifest.py"
+LOAD_PROVENANCE = SRC / "bmod-skf" / "scripts" / "skf-load-provenance.py"
+WRITE_BRIEF = SRC / "bmod-skf" / "scripts" / "skf-write-skill-brief.py"
+BUILD_MANIFEST = SRC / "bmod-skf" / "scripts" / "skf-build-change-manifest.py"
 
 
 def _link_active(active_link: Path, version: str) -> None:
@@ -7046,7 +7044,7 @@ def test_init_resolves_the_version_with_the_inventory_helper(tmp_path):
     call = _fence(paths, "uv run {skillInventoryHelper} resolve")
     assert call.strip() == ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill_name} '
                             '--forge-data-folder "{forge_data_folder}"')
-    assert yaml.safe_load(_frontmatter(init))["skillInventoryProbeOrder"] == _probe("skf-skill-inventory.py")
+    assert yaml.safe_load(_frontmatter(init))["skillInventoryHelper"] == _module_path("skf-skill-inventory.py")
     assert ".export-manifest.json" not in init and "Resolve the path to an absolute skill folder location" not in init
     items = re.findall(r"^(\d)\. (`[a-z-]+`(?:, `[a-z-]+`)*(?: or `[a-z-]+`)?|Any other result)", paths, re.M)
     assert items == [("1", "`manifest-and-link`, `manifest` or `link`"), ("2", "`manifest-lags-link`"),
@@ -7136,7 +7134,7 @@ def test_the_baseline_counts_and_ages_the_map_with_the_helper(tmp_path):
     from datetime import datetime, timedelta, timezone
 
     init = _read(LOAD_BASELINE)
-    assert yaml.safe_load(_frontmatter(init))["loadProvenanceProbeOrder"] == _probe("skf-load-provenance.py")
+    assert yaml.safe_load(_frontmatter(init))["loadProvenanceHelper"] == _module_path("skf-load-provenance.py")
     four = _slice(init, "### 4. Load Provenance Map", "### 4b.")
     call = _fence(four, "uv run {loadProvenanceHelper} normalize")
     for token in ("**Bind `{provenance_map_path}`** ← the `paths.provenance_map.path` of init.md §1's `resolve` object",
@@ -7229,7 +7227,7 @@ def test_scope_decisions_reach_the_brief_through_amend(tmp_path):
     include empty and records a decision once, never by hand."""
     detect, merge = _read(RECONCILE), _read(MERGE_WRITE)
     for text in (detect, merge):
-        assert yaml.safe_load(_frontmatter(text))["writeSkillBriefProbeOrder"] == _probe("skf-write-skill-brief.py")
+        assert yaml.safe_load(_frontmatter(text))["writeSkillBriefHelper"] == _module_path("skf-write-skill-brief.py")
     one_b = _slice(detect, "### 1b.", "### 1c.")
     block = _fence(one_b, "uv run {writeSkillBriefHelper} amend")
     [call] = [line.strip() for line in block.splitlines() if "{writeSkillBriefHelper}" in line]
@@ -7433,7 +7431,7 @@ def test_a_headless_repair_with_no_test_report_halts(tmp_path):
     for token in ('`<cause>` is, for `not-found`, "no finished test report of {skill_name} {active_version}" (with '
                   '", {n} unfinished passed over" when `skipped[]` is not empty',
                   'for `found` with `report_exists` false, "the report a result file names, {path}, is gone"',
-                  'with no candidate, "skf-find-test-report.py is missing; re-install SKF"',
+                  'with the helper missing, "skf-find-test-report.py is missing; re-install SKF"',
                   'else the command\'s first stderr line, or "no JSON"'):
         assert token in otherwise, token
     headless = _slice(otherwise, "  - **Headless** (`{headless_mode}` true):", "\n")
@@ -7449,7 +7447,7 @@ def test_a_headless_repair_with_no_test_report_halts(tmp_path):
     assert ("warn that no test report was found, with the cause, add `test-report-missing: <cause>` to `warnings[]`, "
             "and continue in normal source drift mode.") in interactive
     assert "§1 halts a headless run and warns an interactive one, which keeps normal mode." in " ".join(
-        line.lstrip("# ") for line in _comment_before(_frontmatter(init), "findTestReportProbeOrder").splitlines())
+        line.lstrip("# ") for line in _comment_before(_frontmatter(init), "findTestReportHelper").splitlines())
     assert "keeps `{target_ref_override}` (interactive only: a headless run halted above)" in _slice(
         init, "**If `--target-ref` was provided:**", "\n")
     # the helper's `not-found`, the first cause, on a skill with no test report
@@ -7510,10 +7508,10 @@ def test_a_merge_goes_straight_to_write(tmp_path):
             if path.is_file() and path.suffix in (".md", ".json", ".py", ".yaml", ".toml", ".js", ".csv"):
                 assert "merge.clean-merge-gate" not in path.read_text(encoding="utf-8"), path
     write = _read(WRITE) + _read(VERIFY)
-    for gone in ("**Renew the run lock", "{lock_recovery}", "{runLockHelper}", "runLockProbeOrder"):
+    for gone in ("**Renew the run lock", "{lock_recovery}", "{runLockHelper}", "runLockHelper"):
         assert gone not in write, gone
     for path in (WRITE, VERIFY):
-        assert "runLockProbeOrder" not in yaml.safe_load(_frontmatter(_read(path))), path.name
+        assert "runLockHelper" not in yaml.safe_load(_frontmatter(_read(path))), path.name
     assert _slice(write, "### 2. Prepare the Write Inputs", "\n- ").startswith(
         "### 2. Prepare the Write Inputs\n\n" + WRITE_TWO_LEAD)
     assert _slice(_read(SKILL), "## Stages", "## Invocation Contract").count(
@@ -7628,7 +7626,7 @@ def test_a_headless_position_conflict_keeps_the_block(tmp_path):
     assert "merge conflicts in Update Skill always need human judgment" not in docs
     assert ("Update Skill stops for a person when its merge leaves a `[MANUAL]` block orphaned or naming a renamed "
             "export. A headless run keeps a block that new content only moved, and records that decision.") in docs
-    knowledge = _read(SRC / "knowledge" / "manual-section-integrity.md")
+    knowledge = _read(SRC / "bmod-skf" / "scripts" / "knowledge" / "manual-section-integrity.md")
     assert "HIGH conflicts always require user input" not in knowledge
     assert ("| HIGH | Regenerated content overlaps \\[MANUAL\\] position | Present both versions, user chooses; a "
             "headless Update Skill run keeps the block, which moves with its section |") in knowledge
@@ -7641,8 +7639,8 @@ def test_the_result_contract_points_at_the_schema():
     five_b = _slice(_read(REPORT), "### 5b. Result Contract", "### 6.")
     assert ("\n- `headless_decisions[]`: the gate decisions this run recorded in its decision log, which the emitter "
             "folds into the line, each `{gate, default_action, taken_action, reason, evidence?}` with a `gate` from "
-            "the schema's gate enum (`headless_decisions[].gate` in "
-            "`shared/scripts/schemas/skf-update-result-envelope.v1.json`). Empty when no gate auto-resolved.\n"
+            "the schema's gate enum (`headless_decisions[].gate` in the module root's "
+            "`schemas/skf-update-result-envelope.v1.json`). Empty when no gate auto-resolved.\n"
             ) in five_b
     assert ("\n- `warnings[]`: every entry of `{run_dir}/warnings.jsonl`, which the emitter folds into the line; the "
             "schema's `warnings` description names each kind. One decides the hook below: `result_file_write_failed` "
@@ -8061,15 +8059,19 @@ def test_each_moved_section_has_one_home_and_each_sub_reference_one_loader():
 
 def test_each_split_file_declares_the_helpers_its_body_names():
     """#1196: a split file's frontmatter declares exactly the helpers and data files its own body names, so a stage
-    resolves what it runs from its own probe orders and declares none it no longer reads."""
+    resolves what it runs from its own helper paths and declares none it no longer reads. A `<name>DataHelper` key
+    binds `{<name>Data}`, which the body names (with or without the key itself)."""
+
+    def binding(name: str) -> str:
+        return name.removesuffix("Helper") if name.endswith("DataHelper") else name
+
     for name in TABLE_FILES:
         text = _read(REFS / name)
         front = yaml.safe_load(_frontmatter(text))
         body = text.split("\n---\n", 1)[1]
-        named = set(re.findall(r"\{(\w+(?:Helper|Data))\}", body))
-        declared = {key.removesuffix("ProbeOrder") + ("" if key.endswith("DataProbeOrder") else "Helper")
-                    for key in front if key.endswith("ProbeOrder")}
-        declared |= {key for key in front if key.endswith(("Helper", "Data"))}
+        named = {binding(found) for found in re.findall(r"\{(\w+(?:Helper|Data))\}", body)}
+        assert not [key for key in front if key.endswith("ProbeOrder")], name
+        declared = {binding(key) for key in front if key.endswith(("Helper", "Data"))}
         assert declared == named, (name, sorted(declared - named), sorted(named - declared))
 
 

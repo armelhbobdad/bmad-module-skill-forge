@@ -59,7 +59,7 @@ import pathlib
 import re
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SHARED_HEALTH_CHECK = REPO / "src" / "shared" / "health-check.md"
+SHARED_HEALTH_CHECK = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md"
 
 REPO_ROOT = REPO
 ISSUE_TEMPLATE = REPO / ".github" / "ISSUE_TEMPLATE" / "workflow-health-check.md"
@@ -392,7 +392,7 @@ DEFAULT_REPO = "armelhbobdad/bmad-module-skill-forge"
 def helper():
     import importlib.util
     spec = importlib.util.spec_from_file_location("skf_hc_seen_gh_calls",
-                                                  REPO / "src" / "shared" / "scripts" / "skf-health-check-seen.py")
+                                                  REPO / "skills" / "bmod-skf" / "scripts" / "skf-health-check-seen.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -413,9 +413,9 @@ def test_an_empty_repository_turns_the_check_off_before_anything_else():
     flow = _flow(arrival[arrival.index("**Off switch.**"):])
     # A workflow binds only its own config keys, so the helper reads the two health-check keys under [modules.skf]
     # through SKF's preflight: the model never reads the config by eye (round 1, determinism-1).
-    assert ("**Off switch.** Before anything else, resolve `{seenCacheHelper}` from `{seenCacheProbeOrder}`; first "
-            "existing path wins.") in flow
-    assert ("With a helper, run once (a workflow binds only its own config keys, so this call reads "
+    assert ("**Off switch.** `{seenCacheHelper}` is SKF's `skf-health-check-seen.py` helper under the module root "
+            "(the path convention above), where a plugin install keeps it. Before anything else, with a helper, run "
+            "once (a workflow binds only its own config keys, so this call reads "
             "`health_check_repo` and `health_check_autosubmit` under `[modules.skf]` through SKF's preflight): "
             '``` uv run "{seenCacheHelper}" settings --project-root "{project-root}" ```') in flow
     assert ("When its `repo_state` is `off` (`health_check_repo` is the empty string), the health check is off") in flow
@@ -428,7 +428,7 @@ def test_an_empty_repository_turns_the_check_off_before_anything_else():
     assert ("Otherwise §3 reads the rest of what it printed. Without a helper, or when the call fails or prints no "
             f"JSON, `{{healthCheckRepo}}` is `{DEFAULT_REPO}` and §3 treats the helper as missing.") in flow
     assert "wherever this step stops (the off switch below, the clean-run stop in §2," in _flow(arrival)
-    assert f'default: "{DEFAULT_REPO}"' in _read(REPO / "src" / "module.yaml")
+    assert f'default: "{DEFAULT_REPO}"' in _read(REPO / "skills" / "module.yaml")
     # §3 reads what the one settings call printed: it makes no second one, and an off state stopped the check in §0.
     settings = _flow(_slice(text, "**Read the settings.**", "**A refused call.**"))
     assert "**Read the settings.** §0's `settings` call printed" in settings
@@ -555,7 +555,7 @@ def test_the_gate_shows_each_draft_and_names_the_repository_before_it_halts():
 def test_no_yes_no_prompt_is_left():
     """[A] took the place of the second question about friction and gap findings."""
     for path in (ISSUE_TEMPLATE, WORKFLOWS_DOC, REPO / "README.md", REPO / "docs" / "getting-started.md",
-                 *sorted((REPO / "src").rglob("*.md"))):
+                 *sorted((REPO / "skills").rglob("*.md"))):
         text = _read(path)
         assert "[y/N]" not in text and "\\[y/N]" not in text, path
 

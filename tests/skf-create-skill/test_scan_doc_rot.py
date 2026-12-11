@@ -1,0 +1,891 @@
+#!/usr/bin/env python3
+"""Unit tests for skills/skf-create-skill/scripts/scan-doc-rot.py (step-doc-rot.md §2).
+
+Covers the case-insensitive substring scan against the 13-row keyword table,
+the per-(line, pattern) candidate record shape (`candidate_category`, never a
+verdict), the export mentions --provenance adds from the changelog, release
+and pull request feeders with the release and section headings above each
+line, the `## Migration & Deprecation Warnings` and frontmatter positional
+exclusions, duplicate collapse and the candidate cap the feeders share
+(keyword hits and change sections first, the compiled SKILL.md's own lines
+last), missing/empty-feeder skipping, and the subprocess CLI (exit codes +
+JSON-on-stdout).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "skills"
+    / "skf-create-skill"
+    / "scripts"
+    / "scan-doc-rot.py"
+)
+
+spec = importlib.util.spec_from_file_location("scan_doc_rot", SCRIPT_PATH)
+mod = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(mod)
+
+scan_text = mod.scan_text
+migration_section_range = mod.migration_section_range
+apply_migration_exclusion = mod.apply_migration_exclusion
+frontmatter_range = mod.frontmatter_range
+apply_frontmatter_exclusion = mod.apply_frontmatter_exclusion
+collapse_duplicates = mod.collapse_duplicates
+apply_cap = mod.apply_cap
+scan_files = mod.scan_files
+PATTERN_TABLE = mod.PATTERN_TABLE
+DEFAULT_MAX_CANDIDATES = mod.DEFAULT_MAX_CANDIDATES
+
+
+# --------------------------------------------------------------------------
+# Pattern table contract
+# --------------------------------------------------------------------------
+
+
+def test_pattern_table_has_13_rows():
+    assert len(PATTERN_TABLE) == 13
+
+
+def test_step_doc_does_not_restate_the_pattern_table():
+    """The keyword table lives only in the script: step-doc-rot.md §2 judges the
+    candidates the script returns and never needs the rows, so it keeps no copy
+    to hold in lockstep."""
+    step = (SCRIPT_PATH.parent.parent / "references" / "step-doc-rot.md").read_text(
+        encoding="utf-8"
+    )
+    assert "| Pattern |" not in step
+    assert "PATTERN_TABLE" not in step
+
+
+# --------------------------------------------------------------------------
+# scan_text — case-insensitive substring, per-(line, pattern) records
+# --------------------------------------------------------------------------
+
+
+def test_case_insensitive_match():
+    matches = scan_text("This API was DEPRECATED last year.", "f.md")
+    patterns = {m["pattern"] for m in matches}
+    assert "deprecated" in patterns
+
+
+def test_records_full_field_shape():
+    matches = scan_text("foo removed in v2", "f.md")
+    m = next(x for x in matches if x["pattern"] == "removed in")
+    assert m == {
+        "source": "f.md",
+        "pattern": "removed in",
+        "candidate_category": "Removal",
+        "context_line": "foo removed in v2",
+        "line_number": 1,
+        "exports": [],
+        "release": None,
+        "section": None,
+    }
+
+
+# --------------------------------------------------------------------------
+# --provenance: the export mentions of the project's own announcements
+# --------------------------------------------------------------------------
+
+# #582's Keep a Changelog sample: only `### Deprecated` holds a keyword.
+KEEP_A_CHANGELOG = (
+    "# Changelog\n\n## [Unreleased]\n\n## [2.3.0] - 2024-05-01\n\n"
+    "### Deprecated\n- `parse_legacy` is deprecated; use `parse`.\n\n"
+    "### Removed\n- `Client.close_all`, use `Client.close` per client.\n\n"
+    "### Changed\n- Renamed `load` to `read`.\n- Dropped support for Python 3.8.\n"
+)
+SAMPLE_EXPORTS = frozenset({"parse_legacy", "parse", "Client.close_all", "Client.close", "load", "read"})
+
+
+def _lines(matches):
+    return [(m["line_number"], m["pattern"], m["section"]) for m in matches]
+
+
+def test_a_change_bullet_naming_an_export_is_a_candidate():
+    matches = scan_text(KEEP_A_CHANGELOG, "changelog.md", SAMPLE_EXPORTS, True)
+    assert _lines(matches) == [
+        (7, "deprecated", None),  # the heading line itself
+        (8, "deprecated", "### Deprecated"),
+        (11, None, "### Removed"),
+        (14, None, "### Changed"),
+    ]
+    assert {m["release"] for m in matches} == {"## [2.3.0] - 2024-05-01"}
+    by_line = {m["line_number"]: m for m in matches}
+    assert by_line[8]["exports"] == ["parse", "parse_legacy"]
+    assert by_line[11]["exports"] == ["Client.close", "Client.close_all"]
+    assert by_line[14]["exports"] == ["load", "read"]
+    assert by_line[11]["candidate_category"] is None
+
+
+def test_without_provenance_only_keywords_are_candidates():
+    """The scan as it was: the sample gives only `### Deprecated`'s lines."""
+    assert [m["line_number"] for m in scan_text(KEEP_A_CHANGELOG, "changelog.md")] == [7, 8]
+
+
+@pytest.mark.parametrize(
+    "feeder",
+    ["evidence-report.md", "provenance-map.json", "SKILL.md"],
+    ids=["evidence-report", "provenance-map", "skill-md"],
+)
+def test_only_the_announcement_feeders_give_export_mentions(tmp_path, feeder):
+    """Every entries[] line of the map names an export: it is no announcement."""
+    path = tmp_path / ".skf-temporal" / feeder
+    path.parent.mkdir()
+    path.write_text("- Renamed `load` to `read`.\n", encoding="utf-8")
+    provenance = tmp_path / "map.json"
+    provenance.write_text(json.dumps({"entries": [{"export_name": "load"}, {"export_name": "read"}]}),
+                          encoding="utf-8")
+    out = scan_files([str(path)], None, provenance=str(provenance))
+    assert (out["match_count"], out["exports_known"]) == (0, 2)
+    assert out["scanned"] == [str(path)] and out["scanned_skipped"] == []
+    path.rename(path.with_name("prs.md"))
+    out = scan_files([str(path.with_name("prs.md"))], None, provenance=str(provenance))
+    assert out["match_count"] == 1 and out["matches"][0]["exports"] == ["load", "read"]
+
+
+def test_headings_in_a_code_fence_and_the_default_export_do_not_count(tmp_path):
+    """A `# comment` in a fence is no heading, and the map's `default` (an
+    anonymous default export) is no name a line means when it says it."""
+    text = ("## v2.0.0\n\n### Removed\n```bash\n# Migration\n```\n- `old_api` and the default value.\n")
+    provenance = tmp_path / "provenance-map.json"
+    provenance.write_text(json.dumps({"entries": [{"export_name": "old_api"}, {"export_name": "default"}]}),
+                          encoding="utf-8")
+    exports = mod.load_exports(str(provenance))
+    assert exports == frozenset({"old_api"})
+    [hit] = scan_text(text, "releases.md", exports, True)
+    assert (hit["release"], hit["section"], hit["exports"]) == ("## v2.0.0", "### Removed", ["old_api"])
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["", "not json", json.dumps({"entries": "x"}), json.dumps([1, 2])],
+    ids=["empty", "not-json", "entries-not-a-list", "not-a-map"],
+)
+def test_an_unreadable_provenance_map_knows_no_export(tmp_path, content):
+    path = tmp_path / "provenance-map.json"
+    path.write_bytes(content.encode("utf-8"))
+    assert mod.load_exports(str(path)) == frozenset()
+    assert mod.load_exports(str(tmp_path / "missing.json")) == frozenset()
+    assert mod.load_exports(None) == frozenset()
+
+
+def _deep_feeders(tmp_path: Path) -> tuple[list[str], str, str]:
+    """The full Deep feeder set: a provenance map of 44 exports, a changelog
+    whose `### Added` section names 40 of them (more than one feeder's share
+    of the cap) before its Deprecated, Removed and Changed sections, release
+    notes, merged pull requests and issues naming exports, the evidence
+    report and the compiled SKILL.md."""
+    names = [f"fn_{i:02d}" for i in range(40)]
+    exports = [*names, "parse_legacy", "Client.close_all", "load", "read"]
+    temporal = tmp_path / ".skf-temporal"
+    stage = tmp_path / "stage"
+    temporal.mkdir()
+    stage.mkdir()
+    (stage / "provenance-map.json").write_text(
+        json.dumps({"entries": [{"export_name": n, "source_file": "src/a.py"} for n in exports]}, indent=2),
+        encoding="utf-8")
+    (stage / "evidence-report.md").write_text("# Evidence\n\n- `fn_03` signature changed upstream.\n",
+                                              encoding="utf-8")
+    (stage / "SKILL.md").write_text("---\nname: demo\n---\n\n- `load` was removed in 2.3.\n", encoding="utf-8")
+    (temporal / "changelog.md").write_text(
+        "# Changelog\n\n## [2.3.0] - 2024-05-01\n\n### Added\n"
+        + "".join(f"- `{n}` helper.\n" for n in names)
+        + "\n### Deprecated\n- `parse_legacy` is deprecated; use `parse`.\n"
+        "\n### Removed\n- `Client.close_all`, use `Client.close`.\n"
+        "\n### Changed\n- Renamed `load` to `read`.\n", encoding="utf-8")
+    (temporal / "releases.md").write_text(
+        "# Releases: o/r\n\n## v2.3.0: v2.3.0\n\n- Published: 2024-05-01\n\n### New Features\n"
+        + "".join(f"* `{n}` gained an option by @dev in #1{i:02d}\n" for i, n in enumerate(names[:20]))
+        + "* BREAKING: `fn_02` now returns a tuple\n", encoding="utf-8")
+    (temporal / "prs.md").write_text(
+        "# Merged pull requests: o/r\n\n"
+        + "".join(f"## #{200 + i}: Tidy {n}\n\n- Merged: 2024-04-01\n\nTouches `{n}`.\n\n"
+                  for i, n in enumerate(names[20:40])), encoding="utf-8")
+    (temporal / "issues.md").write_text(
+        "# Issues: o/r\n\n" + "".join(f"## #{i}: `{n}` crashes\n\n" for i, n in enumerate(names[:10])),
+        encoding="utf-8")
+    feeders = [str(stage / "evidence-report.md"), str(stage / "provenance-map.json")] + sorted(
+        str(p) for p in temporal.glob("*.md"))
+    return feeders, str(stage / "SKILL.md"), str(stage / "provenance-map.json")
+
+
+def test_the_full_feeder_set_keeps_the_changes_inside_the_cap(tmp_path):
+    """#582: with the export mentions in, the cap of 50 is reached, and the
+    Added bullets alone would fill the changelog's share of it. Keyword hits
+    and change sections rank first, so the Deprecated, Removed and Changed
+    bullets and the release notes' keyword line all survive."""
+    feeders, skill_md, provenance = _deep_feeders(tmp_path)
+    out = scan_files(feeders, skill_md, provenance=provenance)
+    assert out["exports_known"] == 44 and out["capped_count"] > 0
+    assert out["match_count"] == DEFAULT_MAX_CANDIDATES
+    kept = {(Path(m["source"]).name, m["context_line"]) for m in out["matches"]}
+    for line in ("- `parse_legacy` is deprecated; use `parse`.", "- `Client.close_all`, use `Client.close`.",
+                 "- Renamed `load` to `read`."):
+        assert ("changelog.md", line) in kept, line
+    assert ("releases.md", "* BREAKING: `fn_02` now returns a tuple") in kept
+    # the plain mentions share what is left in turns, and the issues are not scanned
+    plain = [m for m in out["matches"] if mod.rank(m) == 1]
+    assert {Path(m["source"]).name for m in plain} == {"changelog.md", "releases.md", "prs.md"}
+    assert not any(Path(m["source"]).name == "issues.md" for m in out["matches"])
+    assert [Path(p).name for p in out["scanned_skipped"]] == ["issues.md"]
+    # a flat turn order, as the cap had before, loses the Deprecated bullet to the Added ones
+    flat = [dict(m, pattern="x") for m in scan_files(feeders, skill_md, provenance=provenance,
+                                                       max_candidates=0)["matches"]]
+    kept_flat, _ = apply_cap(flat, DEFAULT_MAX_CANDIDATES, skill_md)
+    assert "- `parse_legacy` is deprecated; use `parse`." not in {m["context_line"] for m in kept_flat}
+
+
+def test_the_cap_puts_plain_mentions_after_every_keyword_hit():
+    matches = ([dict(_candidate("changelog.md", i, None, None), section="### Added") for i in range(1, 5)]
+               + [_candidate("changelog.md", 9)]
+               + [dict(_candidate("prs.md", 3, None, None), section="### Removed")]
+               + [_candidate("SKILL.md", 40, "replaced by", "Supersession")])
+    kept, dropped = apply_cap(matches, 4, "SKILL.md")
+    assert dropped == 3
+    assert _kept(kept) == [("changelog.md", 1), ("changelog.md", 9), ("prs.md", 3), ("SKILL.md", 40)]
+
+
+@pytest.mark.parametrize(
+    "section,expected",
+    [
+        ("### Deprecated", True),
+        ("### Removed", True),
+        ("### Changed", True),
+        ("## Breaking Changes", True),
+        ("### \u26a0 BREAKING CHANGES", True),
+        ("## [Removed]", True),
+        ("### Migration Guide", True),
+        ("## What's Changed", False),
+        ("## Type of change", False),
+        ("## Changes in this PR", False),
+        ("## #4: Remove the legacy client", False),
+        ("### Added", False),
+        (None, False),
+    ],
+    ids=["deprecated", "removed", "changed", "breaking-changes", "conventional-breaking", "bracketed",
+         "migration-guide", "github-whats-changed", "pr-template-type-of-change", "changes-in-this-pr",
+         "pr-title", "added", "none"],
+)
+def test_a_change_section_is_a_whole_heading(section, expected):
+    """A heading ranks its export mentions with the keyword hits only when
+    its whole text names a change: GitHub's generated release notes and pull
+    request templates carry `Changed` and `change` inside headings that head
+    every line of their feeder."""
+    assert mod.change_section(section) is expected
+    assert mod.rank({"pattern": None, "section": section}) == (0 if expected else 1)
+
+
+def test_github_release_notes_keep_their_keyword_lines_inside_the_cap(tmp_path):
+    """A release body as `gh release view` gives it (`## What's Changed`, then
+    one bullet per pull request, more of them naming an export than the
+    release notes' share of the cap) and pull request bodies under a
+    template's `## Type of change`: their plain mentions rank after every
+    keyword line, so the deprecation and the removal survive the cap."""
+    names = [f"fn_{i:02d}" for i in range(60)]
+    provenance = tmp_path / "provenance-map.json"
+    provenance.write_text(json.dumps({"entries": [{"export_name": n} for n in names]}), encoding="utf-8")
+    temporal = tmp_path / ".skf-temporal"
+    temporal.mkdir()
+    (temporal / "changelog.md").write_bytes(b"# Changelog\n\n## [2.3.0] - 2024-05-01\n\n### Fixed\n- A typo.\n")
+    (temporal / "releases.md").write_bytes((
+        "# Releases: o/r\n\n## v2.3.0\n\n## What's Changed\n"
+        + "".join(f"* Improve `{n}` output by @dev in https://github.com/o/r/pull/{i}\n" for i, n in enumerate(names))
+        + "* `fn_02` is deprecated, use `fn_03` by @dev in https://github.com/o/r/pull/99\n").encode("utf-8"))
+    (temporal / "prs.md").write_bytes((
+        "# Merged pull requests: o/r\n\n"
+        + "".join(f"## #{100 + i}: Tidy the {i}th helper\n\n## Type of change\n\n- [x] Refactor of `{n}`\n\n"
+                  for i, n in enumerate(names[:30]))
+        + "## #200: Drop a helper\n\n## Type of change\n\n- [x] `fn_40` was removed in 2.3\n").encode("utf-8"))
+    feeders = [str(temporal / name) for name in ("changelog.md", "prs.md", "releases.md")]
+    out = scan_files(feeders, None, provenance=str(provenance))
+    assert out["capped_count"] > 0 and out["match_count"] == DEFAULT_MAX_CANDIDATES
+    kept = {m["context_line"] for m in out["matches"]}
+    assert "* `fn_02` is deprecated, use `fn_03` by @dev in https://github.com/o/r/pull/99" in kept
+    assert "- [x] `fn_40` was removed in 2.3" in kept
+    plain = [m for m in out["matches"] if m["pattern"] is None]
+    assert plain and {m["section"] for m in plain} == {"## What's Changed", "## Type of change"}
+    assert all(mod.rank(m) == 1 for m in plain)
+
+
+@pytest.mark.parametrize(
+    "line,candidate_category",
+    [
+        ("- No breaking changes in this release.", "Breaking change"),
+        ("- Non-breaking: `parse()` accepts a Path.", "Breaking change"),
+        ("- Fixed a bug where the deprecated-warning banner was shown twice.", "Deprecation"),
+        ("- Support for Python 2 was removed in 0.3.", "Removal"),
+        ("- [x] Bug fix (non-breaking change which fixes an issue)", "Breaking change"),
+    ],
+    ids=["negation", "non-breaking", "bug-fix", "old-history", "pr-template-checkbox"],
+)
+def test_keyword_lines_are_candidates_not_corrections(line, candidate_category):
+    """#582: a negated, passing, bug-fix, historical or checkbox line holds a
+    keyword, so the scan proposes it, labelled only as a candidate. Deciding
+    that it is no correction is step 5c's judgment pass, not the script's."""
+    matches = scan_text(line, "changelog.md")
+    assert matches
+    assert {m["candidate_category"] for m in matches} == {candidate_category}
+    assert all("category" not in m for m in matches)
+
+
+def test_line_numbers_are_1_indexed():
+    text = "clean\nclean\nrenamed to bar\n"
+    m = next(x for x in scan_text(text, "f.md") if x["pattern"] == "renamed to")
+    assert m["line_number"] == 3
+
+
+def test_at_deprecated_and_deprecated_both_fire_on_same_line():
+    """Overlapping table patterns each record their own hit (13-row contract)."""
+    matches = scan_text("`@deprecated` marks it", "f.md")
+    patterns = [m["pattern"] for m in matches]
+    assert "deprecated" in patterns
+    assert "@deprecated" in patterns
+
+
+def test_no_false_positive_on_clean_text():
+    assert scan_text("A perfectly current stable API.\nNothing to see.", "f.md") == []
+
+
+def test_context_line_is_stripped():
+    m = scan_text("   breaking change ahead   ", "f.md")[0]
+    assert m["context_line"] == "breaking change ahead"
+
+
+# --------------------------------------------------------------------------
+# Migration & Deprecation Warnings exclusion (§4b guard)
+# --------------------------------------------------------------------------
+
+
+SKILL_MD = (
+    "# Skill\n"
+    "\n"
+    "## API\n"
+    "foo was removed in v2\n"  # line 4 — OUTSIDE migration section → kept
+    "\n"
+    "## Migration & Deprecation Warnings\n"  # line 6 — heading
+    "- bar deprecated since v3\n"  # line 7 — INSIDE → excluded
+    "- baz superseded by qux\n"  # line 8 — INSIDE → excluded
+    "\n"
+    "## Footer\n"  # line 10 — closes the section
+    "old note renamed to new\n"  # line 11 — OUTSIDE → kept
+)
+
+
+def test_migration_section_range():
+    assert migration_section_range(SKILL_MD) == (6, 10)
+
+
+def test_migration_range_none_when_absent():
+    assert migration_section_range("# Skill\n## API\nfoo deprecated\n") is None
+
+
+def test_exclusion_drops_only_in_section_matches():
+    matches = scan_text(SKILL_MD, "SKILL.md")
+    kept, dropped = apply_migration_exclusion(matches, "SKILL.md", SKILL_MD)
+    kept_lines = {m["line_number"] for m in kept}
+    assert 4 in kept_lines  # "removed in" before the section
+    assert 11 in kept_lines  # "renamed to" after the section
+    assert 7 not in kept_lines  # "deprecated" inside → dropped
+    assert 8 not in kept_lines  # "superseded by" inside → dropped
+    assert dropped == 2
+
+
+def test_exclusion_only_applies_to_skill_md_source():
+    """An identical line from a NON-skill-md feeder is never excluded."""
+    other = scan_text("bar deprecated since v3", "evidence-report.md")
+    kept, dropped = apply_migration_exclusion(other, "SKILL.md", SKILL_MD)
+    assert dropped == 0
+    assert len(kept) == len(other)
+
+
+def test_subsection_does_not_close_migration_window():
+    text = (
+        "## Migration & Deprecation Warnings\n"  # 1
+        "### Details\n"  # 2 — ### must NOT close the section
+        "old renamed to new\n"  # 3 — still inside
+        "## Next\n"  # 4 — closes
+    )
+    assert migration_section_range(text) == (1, 4)
+
+
+def test_exclusion_is_keyed_to_the_canonical_heading():
+    """A retitled §4b section is deliberately NOT recognized.
+
+    The exact heading is a module-wide structural key (skf-shard-body.py's
+    TIER1_HEADINGS, step-auto-shard.md §3, validate.md's Tier-1 preservation
+    check, skf-test-skill's migration-section-rules.md), so broadening only this
+    matcher would desync it from the gates that share the vocabulary. Retitling
+    is drift to fix at the producer, not a variant to absorb here. Widening this
+    is a reviewed, module-wide change — not a local tweak.
+    """
+    retitled = (
+        "# Skill\n"
+        "\n"
+        "## Deprecations & pre-1.0 hazards\n"
+        "- bar deprecated since v3\n"
+    )
+    assert migration_section_range(retitled) is None
+
+
+@pytest.mark.parametrize(
+    "heading, opens",
+    [
+        ("## Migration & Deprecation Warnings", True),
+        ("## Migration & Deprecation Warnings   ", True),
+        ("  ## Migration & Deprecation Warnings", True),
+        ("##\tMigration & Deprecation Warnings", True),
+        ("## migration & deprecation warnings", False),
+        ("## MIGRATION & DEPRECATION WARNINGS", False),
+        ("## Migration & Deprecation Warnings (pre-1.0)", False),
+        ("## Migration&Deprecation Warnings", False),
+        ("## Migration & Deprecation Warnings ##", False),
+        ("### Migration & Deprecation Warnings", False),
+    ],
+    ids=["exact", "trailing-spaces", "indented", "tab", "lower", "upper", "suffix", "no-spaces", "closing-hashes",
+         "level-3"],
+)
+def test_only_the_exact_heading_opens_the_window(heading, opens):
+    """#1069: the window opens under the exact level-2 heading create-skill emits, read as skf-shard-body.py and
+    Test Skill's Section 4b rule read it (any indent, any blank after `##`, trailing blanks), never under one at
+    another level, in another case, with other spacing around `&` or with more text after it."""
+    assert migration_section_range(f"{heading}\n- old renamed to new\n") == ((1, 3) if opens else None)
+
+
+def test_a_lower_case_heading_keeps_its_keyword_lines():
+    """#1069: a section under `## migration & deprecation warnings` is not the skill's own Section 4b, so its
+    keyword lines stay doc-rot candidates."""
+    text = (
+        "## migration & deprecation warnings\n"  # 1
+        "- bar deprecated since v3\n"  # 2
+        "- baz superseded by qux\n"  # 3
+    )
+    matches = scan_text(text, "SKILL.md")
+    kept, dropped = apply_migration_exclusion(matches, "SKILL.md", text)
+    assert dropped == 0
+    assert [m["line_number"] for m in kept] == [2, 3]
+
+
+# --------------------------------------------------------------------------
+# Frontmatter exclusion (self-authored description guard)
+# --------------------------------------------------------------------------
+
+
+FM_SKILL_MD = (
+    "---\n"  # 1
+    "name: katex\n"  # 2
+    "description: KaTeX 0.17.0 — its only breaking change is internal.\n"  # 3 → excluded
+    "---\n"  # 4
+    "\n"
+    "## API\n"
+    "foo was removed in v2\n"  # 7 — body → kept
+)
+
+
+def test_frontmatter_range_covers_both_fences():
+    assert frontmatter_range(FM_SKILL_MD) == (1, 4)
+
+
+def test_frontmatter_range_none_when_absent():
+    assert frontmatter_range("# Skill\n\n## API\nfoo deprecated\n") is None
+
+
+def test_frontmatter_range_none_when_unterminated():
+    """An unterminated opening fence must not swallow the whole file."""
+    assert frontmatter_range("---\nname: x\n\n## API\nfoo deprecated\n") is None
+
+
+def test_body_horizontal_rule_does_not_open_frontmatter():
+    """`---` further down the body is a horizontal rule, not a fence."""
+    text = "# Skill\n\n---\n\n## API\nfoo deprecated\n"
+    assert frontmatter_range(text) is None
+
+
+def test_frontmatter_exclusion_drops_description_keeps_body():
+    matches = scan_text(FM_SKILL_MD, "SKILL.md")
+    kept, dropped = apply_frontmatter_exclusion(matches, "SKILL.md", FM_SKILL_MD)
+    kept_lines = {m["line_number"] for m in kept}
+    # The description line hits both "breaking change" and "BREAKING" — the
+    # overlapping-pattern contract records each separately, so both drop.
+    assert dropped == 2
+    assert 3 not in kept_lines  # description → dropped
+    assert 7 in kept_lines  # body "removed in" → kept
+
+
+def test_frontmatter_exclusion_only_applies_to_skill_md_source():
+    other = scan_text(FM_SKILL_MD, "evidence-report.md")
+    kept, dropped = apply_frontmatter_exclusion(other, "SKILL.md", FM_SKILL_MD)
+    assert dropped == 0
+    assert len(kept) == len(other)
+
+
+def test_migration_search_starts_after_frontmatter():
+    """An indented heading restated in a folded description must not anchor the
+    window — otherwise the real body section goes unexcluded."""
+    text = (
+        "---\n"  # 1
+        "description: >\n"  # 2
+        "  ## Migration & Deprecation Warnings\n"  # 3: decoy, the exact heading indented
+        "---\n"  # 4
+        "\n"
+        "## Migration & Deprecation Warnings\n"  # 6 — the real section
+        "- bar deprecated since v3\n"  # 7
+        "\n"
+        "## Footer\n"  # 9
+    )
+    assert migration_section_range(text) == (6, 9)
+
+
+# --------------------------------------------------------------------------
+# Bounding — duplicate collapse + cap
+# --------------------------------------------------------------------------
+
+
+def test_collapse_merges_same_category_and_normalized_text():
+    matches = [
+        {"source": "a.md", "pattern": "deprecated", "candidate_category": "Deprecation",
+         "context_line": "foo is deprecated", "line_number": 1},
+        {"source": "b.md", "pattern": "deprecated", "candidate_category": "Deprecation",
+         "context_line": "  foo   is    deprecated  ", "line_number": 42},
+    ]
+    kept, collapsed = collapse_duplicates(matches)
+    assert collapsed == 1
+    assert len(kept) == 1
+    assert kept[0]["occurrences"] == 2
+    assert kept[0]["duplicate_of"] == [{"source": "b.md", "line_number": 42}]
+    assert kept[0]["line_number"] == 1  # first occurrence survives
+
+
+def test_collapse_merges_overlapping_patterns_on_one_line():
+    """`breaking change` and `BREAKING` share a candidate category, so one line
+    yields one candidate rather than two saying the same thing. `scan_text` still
+    records both (the 13-row overlapping-pattern contract is unchanged): only
+    the emitted candidate set is collapsed. `occurrences` counts keyword hits,
+    so the second hit counts and points back at the same line."""
+    raw = scan_text("v2: this is a breaking change", "changelog.md")
+    assert len(raw) == 2
+    kept, collapsed = collapse_duplicates(raw)
+    assert collapsed == 1
+    assert len(kept) == 1
+    assert kept[0]["occurrences"] == 2
+    assert kept[0]["duplicate_of"] == [{"source": "changelog.md", "line_number": 1}]
+
+
+def test_collapse_keeps_distinct_categories_apart():
+    matches = [
+        {"source": "a.md", "pattern": "deprecated", "candidate_category": "Deprecation",
+         "context_line": "same text", "line_number": 1},
+        {"source": "a.md", "pattern": "BREAKING", "candidate_category": "Breaking change",
+         "context_line": "same text", "line_number": 1},
+    ]
+    kept, collapsed = collapse_duplicates(matches)
+    assert collapsed == 0
+    assert len(kept) == 2
+
+
+def test_collapse_does_not_mutate_input():
+    matches = scan_text("foo removed in v2", "f.md")
+    before = json.dumps(matches, sort_keys=True)
+    collapse_duplicates(matches)
+    assert json.dumps(matches, sort_keys=True) == before
+
+
+def _candidate(source, line_number, pattern="deprecated", candidate_category="Deprecation"):
+    return {"source": source, "pattern": pattern, "candidate_category": candidate_category,
+            "context_line": f"{source} line {line_number} {pattern}", "line_number": line_number}
+
+
+def _cap_fixture():
+    """Scan order: a long changelog, a short release feed, then the compiled SKILL.md."""
+    return (
+        [_candidate("changelog.md", i) for i in range(1, 7)]
+        + [_candidate("releases.md", i, "renamed to", "Rename") for i in range(1, 3)]
+        + [_candidate("SKILL.md", i, "replaced by", "Supersession") for i in (40, 41)]
+    )
+
+
+def _kept(kept):
+    return [(m["source"], m["line_number"]) for m in kept]
+
+
+def test_cap_zero_means_unlimited():
+    matches = _cap_fixture()
+    kept, dropped = apply_cap(matches, 0, "SKILL.md")
+    assert dropped == 0
+    assert kept == matches
+
+
+def test_cap_gives_every_feeder_its_turn():
+    """A long feeder cannot crowd out a short one: each turn takes the next
+    candidate of every feeder, and the survivors come back in scan order."""
+    kept, dropped = apply_cap(_cap_fixture(), 4, "SKILL.md")
+    assert dropped == 6
+    assert _kept(kept) == [
+        ("changelog.md", 1), ("changelog.md", 2), ("releases.md", 1), ("releases.md", 2),
+    ]
+
+
+def test_cap_puts_the_skill_md_lines_last():
+    """#582: the compiled SKILL.md's own lines never outrank an upstream line,
+    although the old cap kept them first."""
+    matches = _cap_fixture()
+    kept, dropped = apply_cap(matches, 8, "SKILL.md")
+    assert dropped == 2
+    assert {m["source"] for m in kept} == {"changelog.md", "releases.md"}
+
+
+def test_cap_gives_the_skill_md_lines_the_places_left():
+    kept, dropped = apply_cap(_cap_fixture(), 9, "SKILL.md")
+    assert dropped == 1
+    assert _kept(kept)[-1] == ("SKILL.md", 40)
+
+
+def test_cap_without_a_skill_md_feeder_shares_by_turns():
+    matches = [m for m in _cap_fixture() if m["source"] != "SKILL.md"]
+    kept, dropped = apply_cap(matches, 3, None)
+    assert dropped == 5
+    assert _kept(kept) == [("changelog.md", 1), ("changelog.md", 2), ("releases.md", 1)]
+
+
+def test_cap_at_or_above_total_is_a_no_op():
+    matches = _cap_fixture()
+    kept, dropped = apply_cap(matches, len(matches), "SKILL.md")
+    assert dropped == 0
+    assert kept == matches
+
+
+# --------------------------------------------------------------------------
+# scan_files — missing/empty skip + scanned list
+# --------------------------------------------------------------------------
+
+
+def test_scan_files_skips_missing_and_empty(tmp_path):
+    good = tmp_path / "evidence-report.md"
+    good.write_text("thing removed in v9\n", encoding="utf-8")
+    empty = tmp_path / "empty.md"
+    empty.write_text("   \n", encoding="utf-8")
+    missing = tmp_path / "nope.md"
+    out = scan_files([str(good), str(empty), str(missing)], None)
+    assert out["scanned"] == [str(good)]
+    assert out["match_count"] == 1
+    assert out["matches"][0]["pattern"] == "removed in"
+
+
+def test_scan_files_skips_the_issue_feeders(tmp_path):
+    """#1145: an issue is a report anyone can open, never the project's own
+    announcement, so its lines take no place under the cap: the helper skips
+    issues.md and targeted-issues.md and names them, instead of the step
+    dropping their candidates by filename after the cap."""
+    temporal = tmp_path / ".skf-temporal"
+    temporal.mkdir()
+    (temporal / "changelog.md").write_text("- `old` deprecated in 2.0\n", encoding="utf-8")
+    (temporal / "issues.md").write_text("## #1: `old` deprecated warning is noisy\n", encoding="utf-8")
+    (temporal / "targeted-issues.md").write_text("## #2: BREAKING change in `old`?\n", encoding="utf-8")
+    missing = temporal / "nope" / "issues.md"
+    (tmp_path / "empty").mkdir()
+    empty = tmp_path / "empty" / "targeted-issues.md"
+    empty.write_text("\n", encoding="utf-8")
+    feeders = [str(temporal / "targeted-issues.md"), str(temporal / "changelog.md"), str(missing),
+               str(temporal / "issues.md"), str(empty)]
+    out = scan_files(feeders, None)
+    assert out["scanned"] == [str(temporal / "changelog.md")]
+    assert out["scanned_skipped"] == [str(temporal / "targeted-issues.md"), str(temporal / "issues.md")]
+    assert [Path(m["source"]).name for m in out["matches"]] == ["changelog.md"]
+    assert out["match_count"] == 1
+
+
+def test_scan_files_never_skips_the_skill_md_feeder(tmp_path):
+    skill = tmp_path / "issues.md"
+    skill.write_text("# Skill\n\n- `foo()` is replaced by `bar()`\n", encoding="utf-8")
+    out = scan_files([], str(skill))
+    assert out["scanned"] == [str(skill)] and out["scanned_skipped"] == []
+    assert out["match_count"] == 1
+
+
+def test_scan_files_applies_exclusion_end_to_end(tmp_path):
+    skill = tmp_path / "SKILL.md"
+    skill.write_text(SKILL_MD, encoding="utf-8")
+    out = scan_files([], str(skill))
+    lines = {m["line_number"] for m in out["matches"]}
+    assert out["excluded_count"] == 2
+    assert 4 in lines and 11 in lines
+    assert 7 not in lines and 8 not in lines
+    assert out["scanned"] == [str(skill)]
+
+
+def test_scan_files_counts_both_exclusion_windows(tmp_path):
+    """excluded_count is the combined frontmatter + §4b total."""
+    skill = tmp_path / "SKILL.md"
+    skill.write_text(
+        "---\n"  # 1
+        "description: the only breaking change is internal\n"  # 2 → frontmatter
+        "---\n"  # 3
+        "\n"
+        "## Migration & Deprecation Warnings\n"  # 5
+        "- bar deprecated since v3\n"  # 6 → §4b
+        "\n"
+        "## API\n"  # 8
+        "foo was removed in v2\n",  # 9 → kept
+        encoding="utf-8",
+    )
+    out = scan_files([], str(skill))
+    # 2 from the description line ("breaking change" + "BREAKING"), 1 from §4b.
+    assert out["excluded_count"] == 3
+    assert [m["line_number"] for m in out["matches"]] == [9]
+
+
+def test_scan_files_collapses_and_caps(tmp_path):
+    changelog = tmp_path / "changelog.md"
+    # 80 distinct deprecations + 40 verbatim restatements of one of them.
+    lines = [f"v{i}: api_{i} deprecated" for i in range(80)]
+    lines += ["v0: api_0 deprecated"] * 40
+    changelog.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    out = scan_files([str(changelog)], None)
+    assert out["cap"] == DEFAULT_MAX_CANDIDATES
+    assert out["deduped_count"] == 40  # the restatements collapse away
+    assert out["capped_count"] == 80 - DEFAULT_MAX_CANDIDATES
+    assert out["match_count"] == DEFAULT_MAX_CANDIDATES
+    assert len(out["matches"]) == DEFAULT_MAX_CANDIDATES
+    assert out["matches"][0]["occurrences"] == 41  # 1 original + 40 restatements
+
+    unlimited = scan_files([str(changelog)], None, max_candidates=0)
+    assert unlimited["capped_count"] == 0
+    assert unlimited["match_count"] == 80
+
+
+def test_scan_files_hands_over_more_candidates_than_blocks(tmp_path):
+    """The judgment pass keeps at most 10 corrections, so the pool it reviews
+    must be larger: a feeder with 30 distinct keyword lines hands over all 30."""
+    changelog = tmp_path / "changelog.md"
+    changelog.write_text("".join(f"- api_{i} deprecated\n" for i in range(30)), encoding="utf-8")
+    out = scan_files([str(changelog)], None)
+    assert DEFAULT_MAX_CANDIDATES > 10
+    assert (out["match_count"], out["capped_count"]) == (30, 0)
+
+
+def test_scan_files_caps_the_skill_md_lines_before_upstream_lines(tmp_path):
+    """End to end: when the pool overflows, the compiled SKILL.md's body lines
+    (scanned last) are the ones left out, and every upstream feeder keeps a share."""
+    changelog = tmp_path / "changelog.md"
+    changelog.write_text("".join(f"- api_{i} deprecated\n" for i in range(6)), encoding="utf-8")
+    releases = tmp_path / "releases.md"
+    releases.write_text("## v2.0.0\n- old_a renamed to new_a\n", encoding="utf-8")
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("# Skill\n\n## API\n- `foo()` is replaced by `bar()`\n", encoding="utf-8")
+
+    out = scan_files([str(changelog), str(releases)], str(skill), max_candidates=4)
+    assert out["capped_count"] == 4
+    assert [Path(m["source"]).name for m in out["matches"]] == [
+        "changelog.md", "changelog.md", "changelog.md", "releases.md",
+    ]
+
+
+def test_scan_files_unique_matches_report_single_occurrence(tmp_path):
+    feeder = tmp_path / "evidence-report.md"
+    feeder.write_text("thing removed in v9\n", encoding="utf-8")
+    out = scan_files([str(feeder)], None)
+    assert out["deduped_count"] == 0
+    assert out["capped_count"] == 0
+    assert out["matches"][0]["occurrences"] == 1
+    assert out["matches"][0]["duplicate_of"] == []
+
+
+# --------------------------------------------------------------------------
+# CLI (subprocess) — exit codes + JSON on stdout
+# --------------------------------------------------------------------------
+
+
+def _run(args):
+    return subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), *args],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_cli_emits_json(tmp_path):
+    feeder = tmp_path / "provenance-map.json"
+    feeder.write_text('{"note": "api migration required now"}\n', encoding="utf-8")
+    proc = _run([str(feeder)])
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    assert data["match_count"] == 1
+    assert data["matches"][0]["candidate_category"] == "Migration"
+
+
+def test_cli_hands_over_the_reproduced_lines_as_candidates(tmp_path):
+    """The #582 reproduction: both lines hold a keyword and come back as
+    `Breaking change` candidates, for step 5c's judgment pass to drop. No
+    record carries the old `category` field, which read as a verdict."""
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(
+        "- No breaking changes in this release.\n- Non-breaking: `parse()` accepts a Path.\n",
+        encoding="utf-8",
+    )
+    proc = _run([str(changelog)])
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    assert sorted(m["line_number"] for m in data["matches"]) == [1, 2]
+    assert {m["candidate_category"] for m in data["matches"]} == {"Breaking change"}
+    assert all("category" not in m for m in data["matches"])
+
+
+def test_cli_zero_matches_is_success(tmp_path):
+    feeder = tmp_path / "clean.md"
+    feeder.write_text("all current, nothing to correct\n", encoding="utf-8")
+    proc = _run([str(feeder)])
+    assert proc.returncode == 0
+    assert json.loads(proc.stdout)["match_count"] == 0
+
+
+def test_cli_no_args_exits_1():
+    proc = _run([])
+    assert proc.returncode == 1
+
+
+def test_cli_max_candidates_flag(tmp_path):
+    feeder = tmp_path / "changelog.md"
+    feeder.write_text(
+        "".join(f"v{i}: api_{i} deprecated\n" for i in range(5)), encoding="utf-8"
+    )
+    proc = _run(["--max-candidates", "2", str(feeder)])
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    assert data["cap"] == 2
+    assert data["match_count"] == 2
+    assert data["capped_count"] == 3
+
+
+def test_cli_provenance_flag_adds_the_export_mentions(tmp_path):
+    changelog = tmp_path / "changelog.md"
+    changelog.write_bytes(KEEP_A_CHANGELOG.encode("utf-8"))
+    provenance = tmp_path / "provenance-map.json"
+    provenance.write_text(json.dumps({"entries": [{"export_name": n} for n in sorted(SAMPLE_EXPORTS)]}),
+                          encoding="utf-8")
+    proc = _run(["--provenance", str(provenance), str(changelog)])
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    assert [m["line_number"] for m in data["matches"]] == [7, 8, 11, 14]
+    assert data["exports_known"] == 6
+
+
+def test_cli_default_cap_is_the_candidate_pool(tmp_path):
+    feeder = tmp_path / "changelog.md"
+    feeder.write_text("api_0 deprecated\n", encoding="utf-8")
+    proc = _run([str(feeder)])
+    assert proc.returncode == 0
+    assert json.loads(proc.stdout)["cap"] == DEFAULT_MAX_CANDIDATES == 50
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

@@ -48,8 +48,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
-EMITTER = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
+SRC = REPO / "skills"
+EMITTER = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
 
 # Each workflow's customization step heading and the heading of the step after it.
 STEPS = {
@@ -82,8 +82,9 @@ FACTS_POINTER = ("if the resolver ran, `--facts` has applied each `!` entry, whi
                  "and expanded each glob, so a `file:` entry names one file")
 FACTS_NOTE = ("(the bundled default loads every `project-context.md` under `{project-root}`, none in "
               f"`{{project-root}}/_bmad-output/.skf-run/`; {FACTS_POINTER})")
-BINDING = (f"Bind `{{resolveCustomizationHelper}}` ← `{{project-root}}/_bmad/skf/shared/scripts/{HELPER}`, "
-           f"else `{{project-root}}/src/shared/scripts/{HELPER}` (the first that exists)")
+# One path under the module root: SKF 13 keeps no checkout fallback.
+BINDING = f"Bind `{{resolveCustomizationHelper}}` ← {{project-root}}/_bmad/skf/scripts/{HELPER},"
+CHECKOUT_PATHS = ("{project-root}/skills/", "{project-root}/src/", "the first that exists")
 CORE_RESOLVER = "{project-root}/_bmad/scripts/resolve_customization.py"
 # #1117: Quick Skill binds the helper from the map its step 1 wrote, and step 1 halts when the script is
 # missing, so its warning names no reason for a missing script.
@@ -122,11 +123,11 @@ DEFAULT_SHIPPED = tuple(skill for skill in CUSTOMIZE_CHANGED if skill != "skf-ca
 DEFAULT_FACT = "file:{project-root}/**/project-context.md"
 
 MODULE_RULE = ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve "
-               "from the SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root")
+               "from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root")
 SIBLING_RULE = ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
                 "`shared/references/`.")
-# A path into an SKF skill's folder: bare, under the installed module root or under src/.
-SIBLING_PATH = re.compile(r"(?:(?<![\w/.-])|_bmad/skf/|(?<![\w.-])src/)(skf-[a-z-]+)/"
+# A path into an SKF skill's folder: bare, under the installed module root, or under skills/ (src/ before SKF 13).
+SIBLING_PATH = re.compile(r"(?:(?<![\w/.-])|_bmad/skf/|(?<![\w.-])(?:skills|src)/)(skf-[a-z-]+)/"
                           r"(?:references|assets|scripts|templates)/")
 
 POSIX_BASH = os.name != "nt" and shutil.which("bash") is not None
@@ -173,10 +174,13 @@ def test_the_resolver_runs_through_uv_with_the_project_root(skill):
     step = _step(skill)
     fences = re.findall(r"```bash\n(.*?)```", step, re.S)
     assert [line.strip() for fence in fences for line in fence.splitlines() if line.strip()] == [COMMAND], skill
-    # #770: the helper is bound on one line, before its fence; core's resolver is never run directly.
+    # #770: the helper is bound on one line, before its fence, to its one path under the module root and to no
+    # checkout path; core's resolver is never run directly.
     [binding] = [line for line in step.splitlines() if HELPERS_BINDINGS.get(skill, BINDING) in line]
     assert (BINDING in step) is (skill not in HELPERS_BINDINGS), skill
     assert step.index(binding) < step.index("```bash"), skill
+    for checkout in CHECKOUT_PATHS:
+        assert checkout not in step, (skill, checkout)
     assert CORE_RESOLVER not in _skill_md(skill)
 
 
@@ -433,7 +437,9 @@ def _sibling_paths(skill: str) -> set[str]:
 def test_conventions_state_the_module_level_exception(skill):
     conventions = _conventions(skill)
     assert conventions.count(MODULE_RULE) == 1, skill
-    assert "\u2014" not in next(line for line in conventions.splitlines() if line.startswith(MODULE_RULE))
+    rule = next(line for line in conventions.splitlines() if line.startswith(MODULE_RULE))
+    # One module root: no dev checkout (`src/` in dev) is named beside it.
+    assert "\u2014" not in rule and "src/" not in rule and "in dev" not in rule, skill
 
 
 @pytest.mark.parametrize("skill", WORKFLOWS)
@@ -449,7 +455,7 @@ def test_no_shared_script_reaches_into_a_skill_folder():
     """The shared scripts find what they read in shared/ or through a path the caller passes: none climbs from its
     own folder into an SKF skill's folder."""
     climb = re.compile(r"\.parent\b[^\n]*/\s*[\"']skf-[a-z-]+[\"']")
-    for path in sorted((SRC / "shared" / "scripts").glob("*.py")):
+    for path in sorted((SRC / "bmod-skf" / "scripts").glob("*.py")):
         assert not climb.search(_read(path)), path.name
 
 
@@ -494,7 +500,7 @@ FIRST_STAGE = {
     "skf-export-skill": (6, "references/load-skill.md"),
     "skf-quick-skill": (5, "references/batch-mode.md"),
     "skf-rename-skill": (4, "references/select.md"),
-    "skf-setup": (7, "references/detect-and-tier.md"),
+    "skf-init-forge": (7, "references/detect-and-tier.md"),
     "skf-test-skill": (4, "references/init.md"),
     "skf-update-skill": (5, "references/init.md"),
     "skf-verify-stack": (6, "references/init.md"),

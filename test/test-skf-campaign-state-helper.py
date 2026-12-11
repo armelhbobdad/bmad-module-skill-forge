@@ -27,7 +27,7 @@ import pytest
 import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = REPO_ROOT / "src" / "skf-campaign" / "scripts"
+SCRIPTS = REPO_ROOT / "skills" / "skf-campaign" / "scripts"
 
 
 def _load(name: str):
@@ -330,7 +330,7 @@ class TestInit:
             ("core", "A", "1.0.0", []), ("web", "A", None, ["core"]), ("util", "B", None, [])]
 
 
-BRIEF_TEMPLATE = REPO_ROOT / "src" / "skf-campaign" / "templates" / "campaign-brief-template.yaml"
+BRIEF_TEMPLATE = REPO_ROOT / "skills" / "skf-campaign" / "templates" / "campaign-brief-template.yaml"
 
 
 class TestInitBrief:
@@ -604,7 +604,7 @@ class TestSetSkillExport:
         assert state["skills"][0]["export"] == {"status": "failed", "halt_reason": "no-result", "exit_code": None}
         assert state["skills"][0]["status"] == "completed"
         assert mod.validation_errors(state) == []
-        step = (REPO_ROOT / "src" / "skf-campaign" / "references" / "step-10-export.md").read_text(encoding="utf-8")
+        step = (REPO_ROOT / "skills" / "skf-campaign" / "references" / "step-10-export.md").read_text(encoding="utf-8")
         assert "--skill {name} --export failed --export-halt-reason <reason>` (no exit code), `no-result` for no line" in step
         assert "`result-unreadable` for a line that does not parse or has no `exit_code`" in step
 
@@ -1286,8 +1286,8 @@ class TestArchive:
         assert (rc, err["code"]) == (2, "nothing-to-archive")
 
 
-EMITTER = REPO_ROOT / "src" / "shared" / "scripts" / "skf-emit-result-envelope.py"
-ENVELOPE_SCHEMA = REPO_ROOT / "src" / "shared" / "scripts" / "schemas" / "skf-campaign-result-envelope.v1.json"
+EMITTER = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+ENVELOPE_SCHEMA = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "schemas" / "skf-campaign-result-envelope.v1.json"
 
 
 class TestHaltPayload:
@@ -1442,10 +1442,10 @@ class TestResumePoint:
         assert path.read_bytes() == before and not _bak(path).exists()
 
     def test_step_files_match_the_stages_table(self):
-        skill_md = (REPO_ROOT / "src" / "skf-campaign" / "SKILL.md").read_text(encoding="utf-8")
+        skill_md = (REPO_ROOT / "skills" / "skf-campaign" / "SKILL.md").read_text(encoding="utf-8")
         for stage, name in mod.STEP_FILES.items():
             assert f"| {stage} |" in skill_md and f"references/{name}" in skill_md
-            assert (REPO_ROOT / "src" / "skf-campaign" / "references" / name).is_file()
+            assert (REPO_ROOT / "skills" / "skf-campaign" / "references" / name).is_file()
 
 
 # --------------------------------------------------------------------------
@@ -1823,7 +1823,7 @@ def test_a_reason_and_a_log_the_helper_wrote_reach_the_report(tmp_path, capsys):
                 "--halt-reason", "unmet dependency: core is failed")[0] == 0
     assert _run(capsys, "set-skill", "--state-file", str(path), "--skill", "util", "--status", "failed",
                 "--halt-reason", "exit 4")[0] == 0
-    template = REPO_ROOT / "src" / "skf-campaign" / "templates" / "campaign-report-template.md"
+    template = REPO_ROOT / "skills" / "skf-campaign" / "templates" / "campaign-report-template.md"
     output = tmp_path / "campaign-report.md"
     assert report.run(str(path), str(template), str(output), decision_log=str(log)) == 0
     capsys.readouterr()

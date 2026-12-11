@@ -30,7 +30,7 @@ import tomllib
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-TS_DIR = REPO_ROOT / "src" / "skf-test-skill"
+TS_DIR = REPO_ROOT / "skills" / "skf-test-skill"
 INIT_FILE = TS_DIR / "references" / "init.md"
 TEMPLATE_FILE = TS_DIR / "templates" / "test-report-template.md"
 SCORE_FILE = TS_DIR / "references" / "score.md"
@@ -38,10 +38,10 @@ HARD_GATE_FILE = TS_DIR / "references" / "step-hard-gate.md"
 SKILL_MD = TS_DIR / "SKILL.md"
 CONTRACT_FILE = TS_DIR / "references" / "invocation-contract.md"
 CUSTOMIZE_TOML = TS_DIR / "customize.toml"
-FORGER_MD = REPO_ROOT / "src" / "skf-forger" / "SKILL.md"
-PIPELINE_CONTRACTS = REPO_ROOT / "src" / "shared" / "references" / "pipeline-contracts.md"
-PIPELINE_MODE = REPO_ROOT / "src" / "skf-forger" / "references" / "pipeline-mode.md"
-PARSE_PIPELINE = REPO_ROOT / "src" / "skf-forger" / "scripts" / "parse-pipeline.py"
+FORGER_MD = REPO_ROOT / "skills" / "skf-forger" / "SKILL.md"
+PIPELINE_CONTRACTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"
+PIPELINE_MODE = REPO_ROOT / "skills" / "skf-forger" / "references" / "pipeline-mode.md"
+PARSE_PIPELINE = REPO_ROOT / "skills" / "skf-forger" / "scripts" / "parse-pipeline.py"
 
 _spec = importlib.util.spec_from_file_location("parse_pipeline", PARSE_PIPELINE)
 parse_pipeline = importlib.util.module_from_spec(_spec)

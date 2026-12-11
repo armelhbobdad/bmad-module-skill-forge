@@ -125,7 +125,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-RA = REPO_ROOT / "src" / "skf-refine-architecture"
+RA = REPO_ROOT / "skills" / "skf-refine-architecture"
 REFS = RA / "references"
 SKILL = RA / "SKILL.md"
 INIT = REFS / "init.md"
@@ -137,8 +137,8 @@ REPORT = REFS / "report.md"
 RULES = REFS / "refinement-rules.md"
 STORAGE = REFS / "finding-storage.md"
 CUSTOMIZE = RA / "customize.toml"
-FEASIBILITY_HELPER = REPO_ROOT / "src" / "shared" / "scripts" / "skf-validate-feasibility-report.py"
-COMENTION_HELPER = REPO_ROOT / "src" / "shared" / "scripts" / "skf-comention-pairs.py"
+FEASIBILITY_HELPER = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-validate-feasibility-report.py"
+COMENTION_HELPER = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-comention-pairs.py"
 
 NOT_VERIFIED = "Not verified (no skill)"
 VS_COVERAGE = "VS Coverage"
@@ -614,7 +614,7 @@ def test_report_reads_what_it_shows_from_the_run():
 
 
 def _schema() -> dict:
-    return json.loads(_read(REPO_ROOT / "src" / "shared" / "scripts" / "schemas"
+    return json.loads(_read(REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "schemas"
                             / "skf-refine-architecture-result-envelope.v1.json"))
 
 
@@ -701,12 +701,11 @@ def test_every_state_block_compile_reads_is_written_by_a_step():
 
 
 def test_init_binds_the_feasibility_helper():
+    # One module-root path, with no development-checkout path beside it.
     frontmatter = _frontmatter(_read(INIT))
-    installed = "'{project-root}/_bmad/skf/shared/scripts/skf-validate-feasibility-report.py'"
-    dev = "'{project-root}/src/shared/scripts/skf-validate-feasibility-report.py'"
-    assert "validateFeasibilityReportProbeOrder:" in frontmatter
-    assert installed in frontmatter and dev in frontmatter
-    assert frontmatter.index(installed) < frontmatter.index(dev), "installed path first"
+    assert ("validateFeasibilityReportHelper: '{project-root}/_bmad/skf/scripts/skf-validate-feasibility-report.py'"
+            in frontmatter.splitlines())
+    assert "ProbeOrder" not in frontmatter and "skills/bmod-skf/" not in frontmatter
 
 
 def test_no_step_builds_the_report_file_name_or_parses_the_report():
@@ -846,8 +845,10 @@ def test_the_helper_json_is_the_only_report_source():
 def test_a_missing_feasibility_helper_halts_instead_of_skipping_the_report():
     # #599: no run goes on without the report it was meant to read; `none` needs no helper.
     find = _slice(_init_inputs(), "**Find the [VS] report first.**", "\n\n")
-    assert find.startswith("**Find the [VS] report first.** Unless `--vs-report-path none` was passed, resolve")
-    assert ('If no candidate exists, or `uv` cannot start it, HALT (exit code 3, `halt_reason: "resolution-failure"`) '
+    assert find.startswith("**Find the [VS] report first.** Unless `--vs-report-path none` was passed, use "
+                           "`{validateFeasibilityReportHelper}` (SKF's `skf-validate-feasibility-report.py` helper "
+                           "under the module root).")
+    assert ('If it is missing, or `uv` cannot start it, HALT (exit code 3, `halt_reason: "resolution-failure"`) '
             "at phase `init:feasibility-validator`") in find
     assert "`skf-validate-feasibility-report.py` is not installed" in find
     assert "refine without a report with `--vs-report-path none`" in find
@@ -862,14 +863,15 @@ def test_a_missing_or_failing_inventory_or_mentions_helper_halts():
     # #599: no step lists the skills or finds the mentions by hand; a call that fails halts too.
     claims = _gap_claims()
     run = _slice(claims, "**Run the mentions helper once.**", "\n\n")
-    assert ("If no candidate exists, `uv` cannot start it, or the command below exits non-zero, "
+    assert ("If it is missing, `uv` cannot start it, or the command below exits non-zero, "
             + RESOLUTION_HALT.format("gap-analysis:comention")) in run
-    assert "{its first stderr line, or with no candidate: `skf-comention-pairs.py` is not installed." in run
+    assert "{its first stderr line, or with the helper missing: `skf-comention-pairs.py` is not installed." in run
     assert "On exit 1 (its stderr names a staged input it refuses), fix that file and run the command once more before halting" in run
     # Step 01 §2 writes the terms with the helper (#1177), so a refused copy is written again the same way, as in
     # Step 03 §4, and never edited by hand.
     assert ("a refused `{run_dir}/skill-terms.json` is not edited but written again with the enumerate helper "
-            "(`{enumerateStackSkillsHelper}`, resolved from `{enumerateStackSkillsProbeOrder}`), as Step 01 §2 did: "
+            "(`{enumerateStackSkillsHelper}`, SKF's `skf-enumerate-stack-skills.py` helper under the module root), "
+            "as Step 01 §2 did: "
             '`uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-inventory.json" -o '
             '"{run_dir}/skill-terms.json"`') in run
     assert "No step finds the mentions by hand" in run
@@ -882,9 +884,10 @@ def test_a_missing_or_failing_inventory_or_mentions_helper_halts():
                "of `{out_of_scope_skills}`, and Step 03 §4 passes `{in_scope_skills}` to the `verdicts` join")
     assert closing in _gap_split()
     scan = _slice(_read(INIT), "### 2. Scan Skills Folder", "```bash")
-    assert ("If no candidate exists, `uv` cannot start it, or the command below exits non-zero (a "
+    assert ("If it is missing, `uv` cannot start it, or the command below exits non-zero (a "
             "`{skills_output_folder}` that does not exist, say), " + RESOLUTION_HALT.format("init:inventory")) in scan
-    assert "{its first stderr line, or with no candidate: `skf-enumerate-stack-skills.py` is not installed." in scan
+    assert "{its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed." \
+        in scan
     assert "No step walks `{skills_output_folder}` by hand" in scan
     assert "**Fallback path" not in _read(INIT)
     codes = _slice(_read(REFS / "exit-codes.md"), "| Code |", "## Result Envelope")
@@ -979,7 +982,7 @@ def test_issue_detection_joins_the_verdicts_with_the_script():
 
 def test_issue_detection_halts_when_the_verdicts_are_gone():
     # The report the run started from, read again; a rewrite, or rules that no longer pass, halt.
-    assert "validateFeasibilityReportProbeOrder:" not in _frontmatter(_read(ISSUES))
+    assert "validateFeasibilityReportHelper:" not in _frontmatter(_read(ISSUES))
     vs = _issue_vs()
     assert "read them from the `[RA-VS]` and `[RA-SCOPE]` blocks of the RA state file" in vs
     stale = _bullet(vs, "**1** (`status: \"stale\"`)")
@@ -1040,13 +1043,12 @@ def test_issue_detection_scopes_verdicts_by_the_scope():
 
 
 def test_gap_analysis_binds_its_helpers():
+    # Each helper by one module-root path, with no development-checkout path beside it.
     frontmatter = _frontmatter(_read(GAP))
-    for key, script in (("comentionProbeOrder:", "skf-comention-pairs.py"),
-                        ("enumerateStackSkillsProbeOrder:", "skf-enumerate-stack-skills.py")):
-        assert key in frontmatter
-        installed = f"'{{project-root}}/_bmad/skf/shared/scripts/{script}'"
-        dev = f"'{{project-root}}/src/shared/scripts/{script}'"
-        assert frontmatter.index(installed) < frontmatter.index(dev), "installed path first"
+    for key, script in (("comentionHelper:", "skf-comention-pairs.py"),
+                        ("enumerateStackSkillsHelper:", "skf-enumerate-stack-skills.py")):
+        assert f"{key} '{{project-root}}/_bmad/skf/scripts/{script}'" in frontmatter.splitlines(), key
+    assert "ProbeOrder" not in frontmatter and "skills/bmod-skf/" not in frontmatter
 
 
 def test_the_mentions_helper_runs_once_with_aliases():
@@ -1220,15 +1222,15 @@ def test_the_terms_and_the_split_halt_at_their_phase():
     assert ("If `uv` cannot start it or it exits non-zero, " + RESOLUTION_HALT.format("init:inventory")) in terms
     assert "No step builds the terms by hand." in terms
     split = _gap_split()
-    assert ("If no candidate exists, `uv` cannot start it, or the command exits non-zero, "
+    assert ("If the helper is missing, `uv` cannot start it, or the command exits non-zero, "
             + RESOLUTION_HALT.format("gap-analysis:split")) in split
     assert "No step lists the skill names or builds a pair by hand." in split
     rerun = _slice(_issue_vs(), "- **2** with a JSON", "- **3**")
     assert TERMS_CALL in rerun and "then run the `verdicts` command again" in rerun
-    assert ("If no candidate exists, `uv` cannot start it, or this command exits non-zero, "
+    assert ("If the helper is missing, `uv` cannot start it, or this command exits non-zero, "
             + RESOLUTION_HALT.format("issue-detection:vs-report")) in rerun
-    assert "or with no candidate: `skf-enumerate-stack-skills.py` is not installed." in rerun
-    assert "enumerateStackSkillsProbeOrder:" in _frontmatter(_read(ISSUES))
+    assert "or with the helper missing: `skf-enumerate-stack-skills.py` is not installed." in rerun
+    assert "enumerateStackSkillsHelper:" in _frontmatter(_read(ISSUES))
     assert _read(ISSUES).count(TERMS_CALL) == 1 and _read(INIT).count(TERMS_CALL) == 1
     codes = _slice(_read(REFS / "exit-codes.md"), "| Code |", "## Result Envelope")
     [exit_3] = [line for line in codes.splitlines() if line.startswith("| 3 ")]
@@ -1577,7 +1579,7 @@ def test_a_finding_the_review_drops_stays_dropped():
     assert "`capability` the `{api}` an improvement's block names, `null` for a gap or an issue" in record
     assert "a finding the user takes back removes the record it matched" in record
     assert "{api}" in _compile_improvements(), "the record's capability is the one the improvement block names"
-    assert "atomicWriteProbeOrder:" in _frontmatter(_read(COMPILE))
+    assert "atomicWriteHelper:" in _frontmatter(_read(COMPILE))
     review = _slice(_read(COMPILE), "### 7. Present the Draft for Review", "### 8.")
     assert "{IF the `[RA-DISMISSED]` block holds findings:}" in review
     assert "its own title and the title of the record it matched" in review

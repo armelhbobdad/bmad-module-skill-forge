@@ -38,7 +38,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 REFS = SRC / "skf-update-skill" / "references"
 INIT = REFS / "init.md"
 LOAD_BASELINE = REFS / "load-baseline.md"
@@ -48,17 +48,14 @@ REPORT = REFS / "report.md"
 DETECT = REFS / "detect-changes.md"
 WRITE_META = REFS / "write-metadata.md"
 AUDIT_DRIFT = SRC / "skf-audit-skill" / "references" / "doc-drift.md"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 SCHEMA = SCRIPTS / "schemas" / "skf-update-result-envelope.v1.json"
 INVENTORY = SCRIPTS / "skf-skill-inventory.py"
 VALIDATOR = SCRIPTS / "skf-validate-brief-inputs.py"
 DETECT_DOCS = SCRIPTS / "skf-detect-docs.py"
 BUILD_MANIFEST = SCRIPTS / "skf-build-change-manifest.py"
 DOCS = REPO_ROOT / "docs"
-VALIDATOR_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-validate-brief-inputs.py",
-    "{project-root}/src/shared/scripts/skf-validate-brief-inputs.py",
-]
+VALIDATOR_PATH = "{project-root}/_bmad/skf/scripts/skf-validate-brief-inputs.py"
 ORDER_CALL = "uv run {skillInventoryHelper} version order"
 CHECK_CALL = "uv run {validateBriefInputsHelper} --only target_version <<'SKF_JSON'"
 
@@ -186,7 +183,9 @@ def test_the_documented_order_call_picks_the_docs_only_version(target, version, 
 def test_init_checks_the_target_version_before_the_lock():
     init = _read(INIT)
     frontmatter = init[4:init.index("\n---\n", 4) + 1]
-    assert yaml.safe_load(frontmatter)["validateBriefInputsProbeOrder"] == VALIDATOR_PATHS
+    assert yaml.safe_load(frontmatter)["validateBriefInputsHelper"] == VALIDATOR_PATH
+    # one module-root path, and no checkout fallback anywhere
+    assert "{project-root}/skills/bmod-skf/scripts/" not in init and "{project-root}/src/" not in init
     marks = ["**If `--target-ref` was provided:**", "**If `--target-version` was provided:**",
              "**If `--source-root` was provided:**"]
     assert [init.index(m) for m in marks] == sorted(init.index(m) for m in marks)
@@ -237,7 +236,7 @@ def test_contract_merge_and_knowledge_name_the_docs_only_version():
     dry = _slice(_read(REPORT), "### 1b. Handle Dry-Run Mode", "### 2.")
     assert "`{dry_run_version}` names the folder the run would create" in dry
     assert "`{source_version_detected}` when load-baseline.md §6c recorded one" in dry
-    us = _slice(_read(SRC / "knowledge" / "version-paths.md"),
+    us = _slice(_read(SRC / "bmod-skf" / "scripts" / "knowledge" / "version-paths.md"),
                 "**Update-skill (US)** writes each new version into a folder of its own", "\n")
     assert "the skill brief's `target_version`" in us
 

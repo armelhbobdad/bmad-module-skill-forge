@@ -32,10 +32,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SKILL = REPO / "src" / "skf-verify-stack"
+SKILL = REPO / "skills" / "skf-verify-stack"
 REFERENCES = SKILL / "references"
 RULES = REFERENCES / "integration-verification-rules.md"
-VALIDATOR = REPO / "src" / "shared" / "scripts" / "skf-validate-feasibility-report.py"
+VALIDATOR = REPO / "skills" / "bmod-skf" / "scripts" / "skf-validate-feasibility-report.py"
 
 
 def _read(path: Path) -> str:
@@ -119,8 +119,9 @@ def test_a_missing_helper_halts():
     skill = _read(SKILL / "SKILL.md")
     assert "Never recompute a helper's result by hand" in skill
     integrations = _read(REFERENCES / "integrations.md")
-    cycles = _section(integrations, "**Resolve `{cycleFinderHelper}`**", "uv run {cycleFinderHelper}")
-    assert '(exit code 3, `halt_reason: "resolution-failure"`)' in cycles
+    cycles = _section(integrations, "`{cycleFinderHelper}` is SKF's `skf-find-cycles.py` helper under the module root.",
+                      "uv run {cycleFinderHelper}")
+    assert 'If it is missing: HALT (exit code 3, `halt_reason: "resolution-failure"`)' in cycles
     report = _read(REFERENCES / "report.md")
     gate = _section(report, "**Validate the report (deterministic gate).**", "uv run {validateFeasibilityReportHelper}")
     assert '(exit code 3, `halt_reason: "resolution-failure"`)' in gate
@@ -174,7 +175,7 @@ def test_stages_table_matches_the_gate_annotations():
     assert "whose previous-report line offers the newest earlier report as its Enter default" in gates
     assert "| **Gates** |" not in _read(SKILL / "SKILL.md")
     # The envelope schema names the gate as its sibling copies do: no separate offer is left (#1200).
-    schema = _read(REPO / "src" / "shared" / "scripts" / "schemas" / "skf-verify-stack-result-envelope.v1.json")
+    schema = _read(REPO / "skills" / "bmod-skf" / "scripts" / "schemas" / "skf-verify-stack-result-envelope.v1.json")
     assert "step 1's offer" not in schema
     assert ("step 1's default of comparing against the newest earlier report (the previous-report line's Enter "
             "default)") in schema
@@ -188,7 +189,7 @@ def test_the_slug_rule_lives_in_the_shared_helper():
     assert "slugify `project_name` (lowercase" not in skill, "SKILL.md still slugifies in prose"
     assert "never slugify `project_name` by hand" in skill
     init = _read(REFERENCES / "init.md")
-    assert "validateFeasibilityReportProbeOrder:" in init.split("\n---\n", 1)[0]
+    assert "validateFeasibilityReportHelper:" in init.split("\n---\n", 1)[0]
     bind = _section(init, "**Bind `{project_slug}`.**", "**Pre-flight: skills folder existence.**")
     call = next(line for line in bind.splitlines() if line.startswith("uv run {validateFeasibilityReportHelper}"))
     assert call == 'uv run {validateFeasibilityReportHelper} --locate "{outputFolderPath}" --project-name "{project_name}"'
@@ -352,14 +353,14 @@ def _latest_name():
 
 
 def test_module_help_names_the_written_report():
-    with (REPO / "src" / "module-help.csv").open(encoding="utf-8", newline="") as handle:
+    with (REPO / "skills" / "module-help.csv").open(encoding="utf-8", newline="") as handle:
         rows = [row for row in csv.DictReader(handle) if row["skill"] == "skf-verify-stack"]
     assert len(rows) == 1
     assert rows[0]["outputs"] == _latest_name() == "feasibility-report-{project_slug}-latest.md"
 
 
 def test_skill_lifecycle_names_the_written_report():
-    lifecycle = _read(REPO / "src" / "knowledge" / "skill-lifecycle.md")
+    lifecycle = _read(REPO / "skills" / "bmod-skf" / "scripts" / "knowledge" / "skill-lifecycle.md")
     [line] = [line for line in lifecycle.splitlines() if line.startswith("VS → ")]
     assert "feasibility-report-{project_slug}-{timestamp}.md" in line
     assert _latest_name() in line

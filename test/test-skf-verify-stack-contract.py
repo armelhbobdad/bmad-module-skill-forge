@@ -92,10 +92,10 @@ import jsonschema
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 SKILL = SRC / "skf-verify-stack"
 REFERENCES = SKILL / "references"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 SCHEMA_PATH = SCRIPTS / "schemas" / "skf-verify-stack-result-envelope.v1.json"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 ENUMERATE = SCRIPTS / "skf-enumerate-stack-skills.py"
@@ -218,11 +218,9 @@ def _frontmatter(text: str) -> str:
     return text.split("\n---\n", 1)[0]
 
 
-EMIT_PROBES = (
-    "emitEnvelopeProbeOrder:\n"
-    "  - '{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py'\n"
-    "  - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'\n"
-)
+# Each stage names the emitter by its one module-root path: SKF 13 has no development-checkout path.
+EMIT_PATH = "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py"
+EMIT_HELPER = f"emitEnvelopeHelper: '{EMIT_PATH}'\n"
 
 
 def test_each_stage_that_runs_the_emitter_binds_it_itself():
@@ -233,12 +231,14 @@ def test_each_stage_that_runs_the_emitter_binds_it_itself():
         "init.md", "coverage.md", "integrations.md", "requirements.md", "synthesize.md", "report.md"}
     for path in stages:
         text = _read(path)
-        assert EMIT_PROBES in _frontmatter(text) + "\n", _rel(path)
-        assert "resolve `{emitEnvelopeHelper}` from `{emitEnvelopeProbeOrder}` if it is not bound" in text, _rel(path)
+        assert EMIT_HELPER in _frontmatter(text) + "\n", _rel(path)
+        assert "emitEnvelopeProbeOrder" not in text, _rel(path)
+        assert "read `{emitEnvelopeHelper}` from the frontmatter if it is not bound" in text, _rel(path)
     halt = _section(_read(EXIT_CODES), "## Emitting a Halt", "```bash")
-    for line in EMIT_PROBES.splitlines()[1:]:
-        candidate = line.split("'")[1]
-        assert f"`{candidate}`" in halt, line
+    assert EMIT_PATH in halt
+    # One module-root path: no list to take the first existing entry of.
+    for stale in ("the first of", "that exists", "lists both"):
+        assert stale not in halt, stale
     assert "resolved at SKILL.md" not in _read(EXIT_CODES)
 
 
@@ -596,7 +596,7 @@ def test_stages_1_to_5_write_only_the_timestamped_report(name):
     assert "outputFileLatest:" not in frontmatter
     # Stages 2 to 5 write their keys, rows and sections through the report-update
     # helper, which edits only its own part: none pipes the whole report by hand.
-    assert "{atomicWriteHelper}" not in text and "atomicWriteProbeOrder" not in frontmatter
+    assert "{atomicWriteHelper}" not in text and "atomicWriteHelper" not in frontmatter
     assert "reportUpdateScript: 'scripts/skf-report-update.py'" in frontmatter
     calls = REPORT_UPDATE_CALL.findall(text)
     assert calls, name
@@ -649,7 +649,9 @@ def test_skill_md_states_the_latest_timing_and_the_run_folder():
     outputs = next(line for line in contract.splitlines() if line.startswith("| **Outputs** |"))
     assert "written by step 6 once the finished report passes the feasibility-report check" in outputs
     assert "`run_dir` ← `{project-root}/_bmad-output/.skf-run/skf-verify-stack-{timestamp}`" in skill
-    assert "`{emitEnvelopeHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py`" in skill
+    assert ("resolve `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py. If it is "
+            "missing, HALT (exit code 3, `halt_reason: \"resolution-failure\"`) at phase `on-activation:emitter`") \
+        in skill
     # init.md creates the run folder and probes the output folder before its
     # first prompt, so a halt there stages its payload in the folder.
     init = _read(REFERENCES / "init.md")
@@ -811,7 +813,7 @@ def test_synthesize_reads_this_runs_tiers_from_the_inventory():
 def test_integrations_takes_check_4_and_the_edges_from_the_scanner():
     text = _read(REFERENCES / "integrations.md")
     frontmatter = text.split("\n---\n", 1)[0]
-    for probe in ("scanSkillMdStructureProbeOrder:", "enumerateStackSkillsProbeOrder:", "cycleFinderProbeOrder:"):
+    for probe in ("scanSkillMdStructureHelper:", "enumerateStackSkillsHelper:", "cycleFinderHelper:"):
         assert probe in frontmatter, probe
     # The scanner reads the inventory itself, so no stage copies it by hand.
     assert ('uv run {scanSkillMdStructureHelper} cross-reference --skills "{inventoryFile}" '
@@ -885,13 +887,11 @@ def _terms(inventory_file: Path, run_dir: Path) -> list[dict]:
 def test_coverage_names_skills_through_the_mentions_helper(tmp_path):
     coverage = _read(REFERENCES / "coverage.md")
     frontmatter = _frontmatter(coverage)
-    assert ("comentionProbeOrder:\n"
-            "  - '{project-root}/_bmad/skf/shared/scripts/skf-comention-pairs.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-comention-pairs.py'\n") in frontmatter
+    assert "comentionHelper: '{project-root}/_bmad/skf/scripts/skf-comention-pairs.py'\n" in frontmatter
     assert "docMentionsFile: '{run_dir}/doc-mentions.json'" in frontmatter
-    assert ("enumerateStackSkillsProbeOrder:\n"
-            "  - '{project-root}/_bmad/skf/shared/scripts/skf-enumerate-stack-skills.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-enumerate-stack-skills.py'\n") in frontmatter
+    assert "enumerateStackSkillsHelper: '{project-root}/_bmad/skf/scripts/skf-enumerate-stack-skills.py'\n" \
+        in frontmatter
+    assert "ProbeOrder" not in frontmatter
     extract = _section(coverage, "### 2. Extract Technology References", "### 3.")
     assert MENTIONS_CALL in extract
     # #1177: the enumerate helper writes the array the mentions call reads, so no stage builds it by hand.
@@ -1101,7 +1101,7 @@ def test_a_contained_name_or_an_empty_list_matches_no_skill(tmp_path):
     match = _section(coverage, "### 3. Cross-Reference Against Skills", "**Detect a deliberate-removal")
     assert TECHNOLOGIES_CALL in match
     extract = _section(coverage, "### 2. Extract Technology References", "### 3.")
-    assert ('If no candidate exists, or the command exits non-zero, HALT (exit code 3, `halt_reason: '
+    assert ('If either helper is missing, or the command exits non-zero, HALT (exit code 3, `halt_reason: '
             '"resolution-failure"`) at phase `coverage:mentions`, naming its first stderr line') in extract
 
     doc = tmp_path / "architecture.md"
@@ -1405,7 +1405,9 @@ def test_the_rules_file_says_the_scanner_runs_check_4():
     assert "the next step" in check4
     # What a hit matches is the scanner's rule (its docstring), not restated here.
     assert "never inside a longer name" not in check4 and "`source_repo`" not in check4
-    assert "`{project-root}/_bmad/skf/shared/references/feasibility-report-schema.md`" in rules
+    assert ("canonically in the SKF shared feasibility report schema "
+            "({project-root}/_bmad/skf/scripts/shared/references/feasibility-report-schema.md);") in rules
+    assert "dev checkout" not in rules and "src/shared/" not in rules
 
 
 # --- The customization surface keeps only settings that take effect (#596) -------------

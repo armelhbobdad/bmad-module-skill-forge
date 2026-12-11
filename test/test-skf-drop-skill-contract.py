@@ -73,25 +73,25 @@ import yaml
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 DROP = SRC / "skf-drop-skill"
-SKILL = "src/skf-drop-skill/SKILL.md"
-SELECT = "src/skf-drop-skill/references/select.md"
-EXECUTE = "src/skf-drop-skill/references/execute.md"
-REPORT = "src/skf-drop-skill/references/report.md"
-CUSTOMIZE = "src/skf-drop-skill/customize.toml"
+SKILL = "skills/skf-drop-skill/SKILL.md"
+SELECT = "skills/skf-drop-skill/references/select.md"
+EXECUTE = "skills/skf-drop-skill/references/execute.md"
+REPORT = "skills/skf-drop-skill/references/report.md"
+CUSTOMIZE = "skills/skf-drop-skill/customize.toml"
 # The one contract file: the Invocation Contract, Exit Codes, Result Contract
 # and Halt Envelope lifted out of SKILL.md (the old headless-contract.md).
-CONTRACT = "src/skf-drop-skill/references/invocation-contract.md"
+CONTRACT = "skills/skf-drop-skill/references/invocation-contract.md"
 CONTRACTS = (CONTRACT,)
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 INVENTORY = SCRIPTS / "skf-skill-inventory.py"
 ROSTER = DROP / "scripts" / "drop-roster.py"
 MANIFEST_OPS = SCRIPTS / "skf-manifest-ops.py"
 # Export Skill's steps, which the active-version guard's recovery runs.
-EXPORT_LOAD = "src/skf-export-skill/references/load-skill.md"
-EXPORT_UPDATE = "src/skf-export-skill/references/update-context.md"
+EXPORT_LOAD = "skills/skf-export-skill/references/load-skill.md"
+EXPORT_UPDATE = "skills/skf-export-skill/references/update-context.md"
 SCHEMA_PATH = SCRIPTS / "schemas" / "skf-drop-skill-result-envelope.v1.json"
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 SETTINGS = SCHEMA["$defs"]["skf-envelope"]["const"]
@@ -539,55 +539,61 @@ def test_the_emitter_stamps_the_time_and_writes_the_result_files():
 # #594: helpers before the first prompt; arguments answer their gates
 # --------------------------------------------------------------------------
 
-# #1116: the helpers SKILL.md On-Activation §4 resolves, by probe-order stem, with the script each one runs.
+# #1116: the helpers SKILL.md On-Activation §4 binds, by `<stem>Helper` stem, with the script each one runs.
 ACTIVATION_HELPERS = {"emitEnvelope": "skf-emit-result-envelope.py", "manifestOps": "skf-manifest-ops.py",
                       "rebuildManagedSections": "skf-rebuild-managed-sections.py"}
-# The ones each stage runs, and so declares a probe order for.
+# The ones each stage runs, and so declares in its frontmatter.
 STAGE_HELPERS = {SELECT: ("emitEnvelope", "rebuildManagedSections"),
                  EXECUTE: ("emitEnvelope", "manifestOps", "rebuildManagedSections"),
                  REPORT: ("emitEnvelope",)}
-LOST_BINDING_RULE = "- When a helper is not bound, it resolves to the first existing path in its probe order: "
+LOST_BINDING_RULE = "- When a helper is not bound, read it again from this file's frontmatter: "
 
 
-def _probe_order(script: str) -> list[str]:
-    """The installed path, then the development tree's, as On Activation probes them."""
-    return [f"{{project-root}}/_bmad/skf/shared/scripts/{script}", f"{{project-root}}/src/shared/scripts/{script}"]
+def _module_root_path(script: str) -> str:
+    """The one path a stage's frontmatter gives a helper, under the installed module root, as On Activation binds it."""
+    return f"{{project-root}}/_bmad/skf/scripts/{script}"
 
 
 def test_required_helpers_resolve_before_the_first_prompt():
-    """#594: On Activation resolves the helpers and halts on a missing one before the first prompt. #1116: each
-    stage still declares the probe order of every helper it runs, and its Rules resolve one from it when the
+    """#594: On Activation binds the helpers and halts on a missing one before the first prompt. #1116: each
+    stage still declares the path of every helper it runs, and its Rules read one again from it when the
     binding is lost, so a stage a context compaction reached finds its helpers again from its own file."""
     activation = _section(_read(SKILL), "## On Activation", None)
     preflight = _section(activation, "**Pre-flight: helpers", "and then execute `references/select.md`")
-    resolve = next(line for line in preflight.splitlines() if line.startswith("   First, resolve "))
+    resolve = next(line for line in preflight.splitlines() if line.startswith("   First, bind "))
     for helper, script in (("emitEnvelopeHelper", "skf-emit-result-envelope.py"),
                            ("manifestOpsHelper", "skf-manifest-ops.py"),
                            ("rebuildManagedSectionsHelper", "skf-rebuild-managed-sections.py")):
         assert f"`{{{helper}}}`" in resolve and f"`{script}`" in resolve, helper
-        installed = REPO / "src" / "shared" / "scripts" / script  # where _bmad/skf/shared/scripts/ comes from
+        installed = REPO / "skills" / "bmod-skf" / "scripts" / script  # where _bmad/skf/scripts/ comes from
         assert installed.is_file(), script
-    assert ("the first that exists of `{project-root}/_bmad/skf/shared/scripts/<script>` (installed) and "
-            "`{project-root}/src/shared/scripts/<script>` (development tree)") in resolve
-    missing = next(line for line in preflight.splitlines() if "resolved to no path" in line)
+    assert ("each ← {project-root}/_bmad/skf/scripts/<script>, where `<script>` is `skf-emit-result-envelope.py`, "
+            "`skf-manifest-ops.py` and `skf-rebuild-managed-sections.py` in turn.") in resolve
+    for gone in ("skills/bmod-skf/", "development tree", "the first that exists"):
+        assert gone not in activation, gone
+    missing = next(line for line in preflight.splitlines() if "When a helper is missing, HALT" in line)
     assert 'HALT (exit code 4, `halt_reason: "write-failed"`, phase `on-activation:helpers`)' in missing
-    assert preflight.index("resolved to no path") < preflight.index("check that `{skills_output_folder}` is writable")
-    # A step finds a lost helper again from its own probe order, but never halts on a missing one after the
+    assert (preflight.index("When a helper is missing")
+            < preflight.index("check that `{skills_output_folder}` is writable"))
+    # A step reads a lost helper again from its own frontmatter, but never halts on a missing one after the
     # manifest changed or keeps an in-prompt fallback that no run can reach.
     execute = _read(EXECUTE)
-    assert "If no candidate exists, HALT" not in execute
-    assert "HALT (exit code 4, `halt_reason: \"manifest-write-failed\"`) if no candidate exists" not in execute
+    for halt in ("If no candidate exists, HALT", "If it is missing, HALT",
+                 "HALT (exit code 4, `halt_reason: \"manifest-write-failed\"`) if no candidate exists",
+                 "HALT (exit code 4, `halt_reason: \"manifest-write-failed\"`) if it is missing"):
+        assert halt not in execute, halt
     for rel, stems in STAGE_HELPERS.items():
         text = _read(rel)
         front, body = text.removeprefix("---\n").split("\n---\n", 1)
         bindings = yaml.safe_load(front)
+        assert not [key for key in bindings if key.endswith("ProbeOrder")], rel
         [rule] = [line for line in _section(text, "## Rules", "## MANDATORY SEQUENCE").splitlines()
                   if line.startswith(LOST_BINDING_RULE)]
-        assert re.findall(r"`\{(\w+)Helper\}` in `\{\1ProbeOrder\}`", rule) == list(stems), rel
+        assert re.findall(r"`\{(\w+)Helper\}`", rule) == list(stems), rel
         for stem, script in ACTIVATION_HELPERS.items():
-            # A stage declares the probe order of exactly the helpers its body runs.
+            # A stage declares the path of exactly the helpers its body runs.
             assert (f"{{{stem}Helper}}" in body.replace(rule, "")) == (stem in stems), (rel, stem)
-            assert bindings.get(f"{stem}ProbeOrder") == (_probe_order(script) if stem in stems else None), (rel, stem)
+            assert bindings.get(f"{stem}Helper") == (_module_root_path(script) if stem in stems else None), (rel, stem)
         for gone in ("On-Activation §4 resolved", "SKILL.md On Activation §3", "come from SKILL.md On-Activation",
                      "manifest file in-prompt", "the in-prompt computation", "manifest in-prompt",
                      "by comparing version components numerically"):
@@ -601,32 +607,32 @@ def test_required_helpers_resolve_before_the_first_prompt():
     assert "A missing On-Activation §4 helper halts the run before the first prompt" in rule
 
 
-def test_a_stage_that_lost_a_helper_runs_the_one_its_probe_order_finds(tmp_path):
-    """#1116, restated as code: a stage resolves a helper whose binding a compaction dropped to the first path of its
-    probe order that exists, the installed copy when SKF is installed and the development tree's otherwise, and to
-    none when neither exists (the helper's command then fails, and the step's own branch for that applies). The
-    copy execute.md's order finds runs §2's documented skill-level purge."""
-    installed, dev = tmp_path / "installed", tmp_path / "dev"
-    for root, folders in ((installed, ("_bmad/skf/shared/scripts", "src/shared/scripts")),
-                          (dev, ("src/shared/scripts",))):
-        for folder in folders:
-            (root / folder).mkdir(parents=True)
-            for script in ACTIVATION_HELPERS.values():
-                shutil.copyfile(SCRIPTS / script, root / folder / script)
+def test_a_stage_that_lost_a_helper_runs_the_one_its_frontmatter_names(tmp_path):
+    """#1116, restated as code: a stage reads a helper whose binding a compaction dropped from its own frontmatter,
+    one path under the installed module root, so it finds the installed copy when SKF is installed, and none in a
+    checkout that only holds skills/bmod-skf/scripts/ or a project without SKF (the helper's command then fails, and
+    the step's own branch for that applies). The copy execute.md's path finds runs §2's documented skill-level purge."""
+    installed, checkout = tmp_path / "installed", tmp_path / "checkout"
+    for root, folder in ((installed, "_bmad/skf/scripts"), (checkout, "skills/bmod-skf/scripts")):
+        (root / folder).mkdir(parents=True)
+        for script in ACTIVATION_HELPERS.values():
+            shutil.copyfile(SCRIPTS / script, root / folder / script)
 
-    def first(probe: list[str], root: Path) -> Path | None:
-        paths = [Path(entry.replace("{project-root}", root.as_posix())) for entry in probe]
-        return next((path for path in paths if path.is_file()), None)
+    def found(entry: str, root: Path) -> Path | None:
+        path = Path(entry.replace("{project-root}", root.as_posix()))
+        return path if path.is_file() else None
 
     for rel, stems in STAGE_HELPERS.items():
         bindings = yaml.safe_load(_read(rel).removeprefix("---\n").split("\n---\n", 1)[0])
         for stem in stems:
-            script, probe = ACTIVATION_HELPERS[stem], bindings[f"{stem}ProbeOrder"]
-            assert first(probe, installed) == installed / "_bmad" / "skf" / "shared" / "scripts" / script, (rel, stem)
-            assert first(probe, dev) == dev / "src" / "shared" / "scripts" / script, (rel, stem)
-            assert first(probe, tmp_path / "neither") is None, (rel, stem)
+            script, entry = ACTIVATION_HELPERS[stem], bindings[f"{stem}Helper"]
+            assert isinstance(entry, str), (rel, stem)  # one path, not a list to probe
+            assert found(entry, installed) == installed / "_bmad" / "skf" / "scripts" / script, (rel, stem)
+            assert found(entry, checkout) is None, (rel, stem)
+            assert found(entry, tmp_path / "neither") is None, (rel, stem)
     execute = _read(EXECUTE)
-    helper = first(yaml.safe_load(execute.removeprefix("---\n").split("\n---\n", 1)[0])["manifestOpsProbeOrder"], dev)
+    helper = found(yaml.safe_load(execute.removeprefix("---\n").split("\n---\n", 1)[0])["manifestOpsHelper"],
+                   installed)
     skills = tmp_path / "skills"
     skills.mkdir()
     _write_manifest(skills, "cognee", "0.6.0", {"0.6.0": "active", "0.5.0": "deprecated"})
@@ -673,7 +679,7 @@ def test_activation_runs_the_resolver_through_uv_and_records_its_failure():
               '"$(cat "{run_dir}/resolver-warning.txt")"` from `{project-root}`')
     assert record in preflight
     # After the helper check (the emitter exists), before the write probe and the purge guard can halt.
-    assert (preflight.index("resolved to no path") < preflight.index(record)
+    assert (preflight.index("When a helper is missing") < preflight.index(record)
             < preflight.index("check that `{skills_output_folder}` is writable")
             < preflight.index("Last, the headless-purge guard."))
     warnings = next(line for line in _read(CONTRACT).splitlines() if line.startswith("- `warnings`:"))
@@ -707,7 +713,8 @@ def test_conventions_say_how_module_and_sibling_paths_resolve():
     assert ("- Bare paths (e.g. `references/<name>.md`) resolve from the skill root, inside a `references/` file too: "
             "only a stage's frontmatter `nextStepFile` names a file beside it.") in conventions
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
-            "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root.") in conventions
+            "SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root.") in conventions
+    assert "src/" not in conventions and "in dev" not in conventions
     assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
             "`shared/references/`.") in conventions
     assert "`shared/references/managed-section-format.md`" in conventions
@@ -770,7 +777,7 @@ def test_the_version_argument_answers_the_scope_gate():
     assert "needs `version=all` or the one version to drop (or `version=older` for the older versions)" in safety
     [ds] = [line for line in _read("docs/workflows.md").splitlines() if line.startswith("- **`/skf-drop-skill` (DS)**")]
     assert "a `keep` that names no version the drop can keep, and `version=older` with no older version left" in ds
-    paths = _read("src/knowledge/version-paths.md")
+    paths = _read("skills/bmod-skf/scripts/knowledge/version-paths.md")
     assert "Drops a specific version, every version but the active one (Older versions), or the entire skill" in paths
     assert "a version-level purge (one version, or Older versions) whose every version is marked" in paths
 
@@ -1129,7 +1136,7 @@ def test_the_guard_refusal_names_a_recovery_that_works(recovery):
     headless refusal names the `keep=` value to re-run with."""
     guard = _section(_read(SELECT), "### 7. Active Version Guard", "### 8. ")
     safety = _section(_read("docs/workflows.md"), "### Drop Skill (DS)", "**Preview first:**")
-    drop = _section(_read("src/knowledge/version-paths.md"), "### Drop (DS - Drop Skill)", "**Skill-level drop:**")
+    drop = _section(_read("skills/bmod-skf/scripts/knowledge/version-paths.md"), "### Drop (DS - Drop Skill)", "**Skill-level drop:**")
     for text in (guard, safety, drop):
         assert "ln -s" not in text, "Git Bash without symlink rights turns `ln -s` into a copy of the folder"
         assert "flip-link" not in text, "Export Skill moves the link: no recovery asks for a flip by hand"
@@ -1179,7 +1186,7 @@ def test_the_guard_refusal_names_a_recovery_that_works(recovery):
     assert ("its Keep option (`keep=<version>` in a headless run) points `active` at that version and records it as "
             "the manifest's active version, then drops the old one in the same run") in drop
     # Lane review: the Manifest-lag guard names Keep, a backward flip that records `active_version` in the same run.
-    [lag] = [line for line in _read("src/knowledge/version-paths.md").splitlines() if "**Manifest-lag guard.**" in line]
+    [lag] = [line for line in _read("skills/bmod-skf/scripts/knowledge/version-paths.md").splitlines() if "**Manifest-lag guard.**" in line]
     assert "only changes when `export-skill` runs or `drop-skill` keeps another version" in lag
     assert ("and `drop-skill`'s Keep, which halts in that case too, and whose re-run with the same arguments reconciles "
             "them") in lag
@@ -1303,14 +1310,13 @@ def test_the_repair_is_one_helper_call_with_one_fallback_fix():
     assert ("A non-null `manual_fix` is the manual repair: record it in `verification_errors`, record the warning "
             "`active_link_dangling: {skills_output_folder}/{target_skill}/active: {the manual repair}`, and continue."
             ) in delete
-    assert ('When no candidate exists, or the helper prints no JSON, record the same way the manual repair "if `active` '
+    assert ('When the helper is missing, or it prints no JSON, record the same way the manual repair "if `active` '
             'still names `{version}`, run `uv run {atomicWriteHelper} flip-link --link '
             '"{skills_output_folder}/{target_skill}/active" --target <the version the manifest lists as active, else the '
             'newest one it does not list as deprecated>`, or remove the link when there is none", followed by its last '
             'stderr line in parentheses, or '
             "by `(exit <code>)` when it prints nothing on stderr.") in delete
-    assert ("`{atomicWriteHelper}` is the first existing path in `{atomicWriteProbeOrder}`, or its first entry when "
-            "neither exists.") in delete
+    assert "`{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root." in delete
     assert _read(EXECUTE).count("flip-link") == 1, "the flip-link fix is stated once"
     assert "ln -sfn" not in delete and "rm {skills_output_folder}" not in delete
     for gone in ("{updateActiveSymlinkHelper} update", "Record a `busy` exit", "mismatch`/`missing-target`"):
@@ -1459,7 +1465,7 @@ def test_the_frontmatter_names_each_helper_in_one_line(rel):
     """leanness-4: the body wires each helper where it runs; the frontmatter only binds it."""
     front = _read(rel).split("\n---\n", 1)[0]
     comments = [line for line in front.splitlines() if line.startswith("#")]
-    bindings = re.findall(r"^(\w+)(?:ProbeOrder)?:", front, flags=re.M)
+    bindings = re.findall(r"^(\w+):", front, flags=re.M)
     assert len(comments) == len(bindings) - 1, "one comment per helper, none for nextStepFile"
     for comment in comments:
         assert re.fullmatch(r"# \{\w+\}: the §\d+b? .+\.", comment), comment
@@ -1992,7 +1998,7 @@ def test_a_keep_whose_link_cannot_move_halts_before_any_change(tmp_path, broken)
     so the manifest and the link are as they were."""
     level = _section(_read(EXECUTE), "**If `is_skill_level == false` (version-level drop):**",
                      "**If `is_skill_level == true`")
-    assert ('When no candidate exists, or `update` exits non-zero or prints no JSON, HALT (exit code 4, '
+    assert ('When the helper is missing, or `update` exits non-zero or prints no JSON, HALT (exit code 4, '
             '`halt_reason: "write-failed"`, phase `execute:keep-active`) in every mode, before `set` runs, with the '
             'resolved `skill`, `drop_mode` and `versions_affected` in the halt envelope') in level
     assert "Nothing was changed. Re-run the drop once the cause is fixed." in level

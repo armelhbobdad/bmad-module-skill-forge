@@ -57,8 +57,8 @@
   CCC Index:
   {if ccc_index_result is "fresh": up to date, semantic discovery ready}
   {if ccc_index_result is "created": indexed this run, semantic discovery ready}
-  {if ccc_index_result is "skipped" and ccc_index_deferred is false: skipped (--ccc-skip-index). Run `/skf-setup` without --ccc-skip-index to build or refresh the index when you're ready}
-  {if ccc_index_result is "skipped" and ccc_index_deferred is true: skipped (--require-tier not met). The next `/skf-setup` run that meets the required tier builds or refreshes the index}
+  {if ccc_index_result is "skipped" and ccc_index_deferred is false: skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to build or refresh the index when you're ready}
+  {if ccc_index_result is "skipped" and ccc_index_deferred is true: skipped (--require-tier not met). The next `/skf-init-forge` run that meets the required tier builds or refreshes the index}
   {if ccc_index_result is "failed": indexing failed, semantic discovery unavailable this session ({ccc_indexing_failed_reason})}
   {if ccc_exclusion_warnings is non-empty:}
   CCC exclusion notes:

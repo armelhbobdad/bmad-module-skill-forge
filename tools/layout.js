@@ -14,9 +14,13 @@
  *   installs to `_bmad/skf/scripts/`, the module root at runtime. So
  *   `_bmad/skf/<p>` is `skills/bmod-skf/<p>`, and only `scripts/` installs.
  *
- * A tree is v13 when `skills/bmod-skf/bmod.toml` exists, else v12 when
- * `src/module.yaml` exists; a tree with neither marker (a test fixture that
- * holds a few files) is read as v12, the layout every tool knew before.
+ * A tree is v13 when `skills/bmod-skf/bmod.toml` exists, or
+ * `skills/bmod-skf/retired.toml`: the layout move writes retired.toml and
+ * leaves `src/module.yaml` at `skills/module.yaml` until Toolsmith turns it
+ * into bmod.toml, and in that window the config keys come from module.yaml
+ * (`legacyModuleConfig`). Else a tree is v12 when `src/module.yaml` exists;
+ * a tree with no marker (a test fixture that holds a few files) is read as
+ * v12, the layout every tool knew before.
  *
  * bmod.toml and retired.toml are TOML. package.json has no TOML reader, so
  * parseToml below reads the TOML these files use: tables, arrays of tables,
@@ -424,20 +428,26 @@ function layout(fields) {
  * - helpersDir: the shared Python helpers (and schemas/ under them);
  * - recordDir / recordName: the v13 record folder (null in v12);
  * - moduleConfig: where the install config keys are declared;
+ * - legacyModuleConfig: v13's module.yaml, read for those keys while the
+ *   record has no bmod.toml yet (null in v12);
  * - retiredFile: the record's retired.toml (null in v12);
  * - installedPrefix / installedPrefixRepo: `_bmad/skf/<p>` in a project is
- *   `<installedPrefixRepo>/<p>` in the repository.
+ *   `<installedPrefixRepo>/<p>` in the repository;
+ * - markers: the files whose presence makes a tree this layout (`marker` is
+ *   the first).
  */
 const LAYOUTS = Object.freeze({
   v12: layout({
     name: 'v12',
     marker: 'src/module.yaml',
+    markers: ['src/module.yaml'],
     skillsRoot: 'src',
     moduleRoot: 'src',
     helpersDir: 'src/shared/scripts',
     recordDir: null,
     recordName: null,
     moduleConfig: 'src/module.yaml',
+    legacyModuleConfig: null,
     retiredFile: null,
     installedModuleRoot: INSTALLED_PREFIX,
     installedPrefix: INSTALLED_PREFIX,
@@ -446,12 +456,14 @@ const LAYOUTS = Object.freeze({
   v13: layout({
     name: 'v13',
     marker: `skills/${RECORD_NAME}/bmod.toml`,
+    markers: [`skills/${RECORD_NAME}/bmod.toml`, `skills/${RECORD_NAME}/retired.toml`],
     skillsRoot: 'skills',
     moduleRoot: `skills/${RECORD_NAME}/scripts`,
     helpersDir: `skills/${RECORD_NAME}/scripts`,
     recordDir: `skills/${RECORD_NAME}`,
     recordName: RECORD_NAME,
     moduleConfig: `skills/${RECORD_NAME}/bmod.toml`,
+    legacyModuleConfig: 'skills/module.yaml',
     retiredFile: `skills/${RECORD_NAME}/retired.toml`,
     installedModuleRoot: `${INSTALLED_PREFIX}/scripts`,
     installedPrefix: INSTALLED_PREFIX,
@@ -459,10 +471,10 @@ const LAYOUTS = Object.freeze({
   }),
 });
 
-/** The layout whose marker `has` finds, v13 first, or null. */
+/** The layout one of whose markers `has` finds, v13 first, or null. */
 function pickLayout(has) {
-  if (has(LAYOUTS.v13.marker)) return LAYOUTS.v13;
-  if (has(LAYOUTS.v12.marker)) return LAYOUTS.v12;
+  if (LAYOUTS.v13.markers.some(has)) return LAYOUTS.v13;
+  if (LAYOUTS.v12.markers.some(has)) return LAYOUTS.v12;
   return null;
 }
 
@@ -495,8 +507,9 @@ function layoutOfFiles(files) {
  */
 function skillRoots(root) {
   const roots = [];
-  if (fs.existsSync(path.join(root, LAYOUTS.v12.marker))) roots.push(LAYOUTS.v12.skillsRoot);
-  if (fs.existsSync(path.join(root, LAYOUTS.v13.marker))) roots.push(LAYOUTS.v13.skillsRoot);
+  const has = (target) => target.markers.some((rel) => fs.existsSync(path.join(root, rel)));
+  if (has(LAYOUTS.v12)) roots.push(LAYOUTS.v12.skillsRoot);
+  if (has(LAYOUTS.v13)) roots.push(LAYOUTS.v13.skillsRoot);
   return roots.length > 0 ? roots : [LAYOUTS.v12.skillsRoot];
 }
 

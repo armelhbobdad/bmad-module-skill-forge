@@ -43,8 +43,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
-SCHEMA_DIR = SRC / "shared" / "scripts" / "schemas"
+SRC = REPO / "skills"
+SCHEMA_DIR = SRC / "bmod-skf" / "scripts" / "schemas"
 WORKFLOWS = sorted(d.name for d in SRC.iterdir()
                    if d.is_dir() and d.name.startswith("skf-") and d.name != "skf-forger")
 
@@ -62,7 +62,7 @@ SCHEMAS = _settings()
 
 # The emit commands a workflow's halts run.
 EMIT = {workflow: (f"emit-halt --workflow {workflow}",) for workflow in WORKFLOWS}
-EMIT["skf-setup"] = ("emit-blocked",)
+EMIT["skf-init-forge"] = ("emit-blocked",)
 # Update's halt helper prints the line; an activation halt before the run
 # folder exists calls the emitter itself.
 EMIT["skf-update-skill"] = ("{runStateHelper} halt", "emit-halt --workflow skf-update-skill")
@@ -78,7 +78,7 @@ RULE_HOMES = {
     "skf-campaign": ("`references/campaign-contracts.md`",),
     "skf-drop-skill": ("Halt Envelope section of `references/invocation-contract.md`",),
     "skf-export-skill": ("`references/result-envelope.md`",),
-    "skf-setup": ("`references/halt-contract.md`",),
+    "skf-init-forge": ("`references/halt-contract.md`",),
     "skf-verify-stack": ("`references/exit-codes.md`",),
 }
 
@@ -94,8 +94,9 @@ WORKFLOW_WIDE_RULES = {
 # value: a helper with no installed path, or On Activation's config halt
 # (before the run folder exists), HALTs with no halt_reason.
 EMITS_NOTHING = {
-    "skf-brief-skill": ("A HALT that names no `halt_reason`, such as a helper with no installed path",
-                        re.compile(r"HALT if (?:no candidate|neither) exists|SKF cannot load its config")),
+    "skf-brief-skill": ("A HALT that names no `halt_reason`, such as a missing helper or the config halt",
+                        re.compile(r"helper under the module root[.;] HALT if it is missing"
+                                   r"|SKF cannot load its config")),
 }
 
 # A HALT that fires before the emitter is resolved names its reason and
@@ -237,7 +238,7 @@ def _names_its_halt(workflow: str, text: str) -> bool:
     reasons = _halt_reasons(workflow)
     if workflow == "skf-update-skill":
         return bool(STATUS_RE.search(text) or "halt procedure" in text)
-    if workflow == "skf-setup":
+    if workflow == "skf-init-forge":
         return bool(PHASE_RE.search(text))
     return bool("halt_reason" in text or HALT_CODE_RE.search(text) or EXIT_CODE_RE.search(text)
                 or any(_token(r).search(text) for r in reasons))
@@ -248,7 +249,7 @@ def _halt_sites(workflow: str):
     for path in _files(workflow):
         blocks = _blocks(_read(path))
         for index, (line, heading, text) in enumerate(blocks):
-            if HALT_RE.search(text) or (workflow == "skf-setup" and re.search(r"\bhalt\b[^.\n]*\bwith phase\b", text)):
+            if HALT_RE.search(text) or (workflow == "skf-init-forge" and re.search(r"\bhalt\b[^.\n]*\bwith phase\b", text)):
                 yield path, line, heading, _with_followers(blocks, index)
 
 
@@ -326,7 +327,7 @@ def _reason_problem(workflow: str, text: str) -> str | None:
         stated = {m.group(1) for m in STATUS_RE.finditer(text)}
         unknown = sorted(s for s in stated - named if s not in ("ok", "flipped", "missing-target", "mismatch", "busy"))
         return f"statuses {unknown} are not in the schema" if unknown and not named else None
-    if workflow == "skf-setup":
+    if workflow == "skf-init-forge":
         return None
     codes = _halt_reasons(workflow)
     stated = {a or b for a, b in EXPLICIT_REASON_RE.findall(text)}

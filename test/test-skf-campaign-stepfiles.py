@@ -61,7 +61,7 @@ import pytest
 import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-CAMPAIGN_DIR = REPO_ROOT / "src" / "skf-campaign"
+CAMPAIGN_DIR = REPO_ROOT / "skills" / "skf-campaign"
 REFERENCES_DIR = CAMPAIGN_DIR / "references"
 
 # Numbered pipeline step files (step-01-*.md … step-11-*.md). Routing/reference
@@ -478,9 +478,9 @@ def test_provenance_hint_sits_above_the_errors() -> None:
 )
 def test_sub_skill_envelopes_point_at_their_schema(name: str, schema: str) -> None:
     text = _step(name)
-    assert f"`shared/scripts/schemas/{schema}`" in _section(text, 4)
+    assert f"`schemas/{schema}` (in the SKF module root: {{project-root}}/_bmad/skf/scripts/)" in _section(text, 4)
     assert '{"status":"' not in text
-    assert (CAMPAIGN_DIR.parent / "shared" / "scripts" / "schemas" / schema).is_file()
+    assert (CAMPAIGN_DIR.parent / "bmod-skf" / "scripts" / "schemas" / schema).is_file()
 
 
 def test_maintenance_terminal_sequence() -> None:
@@ -506,7 +506,7 @@ def test_success_envelope_has_one_definition() -> None:
     assert "## Campaign Headless Envelope" not in contracts
     assert "SKF_CAMPAIGN_RESULT_JSON: {" not in contracts
     assert "emit-halt --workflow skf-campaign" in contracts
-    schema = CAMPAIGN_DIR.parent / "shared" / "scripts" / "schemas" / "skf-campaign-result-envelope.v1.json"
+    schema = CAMPAIGN_DIR.parent / "bmod-skf" / "scripts" / "schemas" / "skf-campaign-result-envelope.v1.json"
     assert json.loads(schema.read_text(encoding="utf-8"))["$defs"]["skf-envelope"]["const"]["workflow"] == "skf-campaign"
     for name in ("campaign-contracts.md", "step-11-maintenance.md"):
         assert "skf-campaign-result-envelope.v1.json" in _step(name), name
@@ -514,7 +514,7 @@ def test_success_envelope_has_one_definition() -> None:
 
 
 def test_exit_codes_table_matches_the_envelope_schema() -> None:
-    schema = json.loads((CAMPAIGN_DIR.parent / "shared" / "scripts" / "schemas"
+    schema = json.loads((CAMPAIGN_DIR.parent / "bmod-skf" / "scripts" / "schemas"
                          / "skf-campaign-result-envelope.v1.json").read_text(encoding="utf-8"))
     codes = schema["$defs"]["skf-envelope"]["const"]["exit_codes"]
     table = dict(
@@ -702,8 +702,9 @@ def test_halt_payload_comes_from_the_helper() -> None:
         "uv run {emitEnvelopeHelper} emit-halt --workflow skf-campaign --target stderr"
     ) in result
     assert "campaign-status.py" not in result and "<completed>" not in result
-    # The contract survives compaction without SKILL.md: it names the emitter's path itself.
-    assert "`{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py` when installed" in result
+    # The contract survives compaction without SKILL.md: it names the emitter's one path itself.
+    assert "That helper is {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py." in result
+    assert "skills/bmod-skf/" not in result and "when installed" not in result
     assert "Exit code 0 is never an error halt" in result
     halt = _state_parser().parse_args(["halt-payload", "--state-file", "s", "--phase", "setup",
                                        "--halt-reason", "invalid-input"])
@@ -893,7 +894,7 @@ def test_the_activation_halt_prints_an_exit_2_line_and_writes_nothing(tmp_path: 
          "--phase", phase.group(1), "--halt-reason", "invalid-input"],
         input=message + "\n", capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert payload.returncode == 0, payload.stderr
-    emitter = CAMPAIGN_DIR.parent / "shared" / "scripts" / "skf-emit-result-envelope.py"
+    emitter = CAMPAIGN_DIR.parent / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
     line = subprocess.run([sys.executable, str(emitter), "emit-halt", "--workflow", "skf-campaign", "--target",
                            "stderr"], input=payload.stdout, capture_output=True, text=True, encoding="utf-8",
                           timeout=60)

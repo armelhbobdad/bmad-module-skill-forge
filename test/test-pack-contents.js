@@ -4,8 +4,8 @@
  * What ships is decided by .npmignore, written as an allowlist: package.json
  * has no `files` list, so .npmignore ignores every top-level entry and lets
  * back the helper CLI, the npx wrapper and the public API contract. Skill
- * Forge 13 installs through the skills CLI, so src/ and the docs site no
- * longer ship. This file packs the working tree with `npm pack --dry-run
+ * Forge 13 installs through the skills CLI, so skills/ (src/ in Skill Forge
+ * 12) and the docs site no longer ship. This file packs the working tree with `npm pack --dry-run
  * --json --ignore-scripts`, leaves out the files git ignores there, and fails
  * on every packed path outside ALLOWED, and on every REQUIRED file missing
  * from the pack, naming each one. `npm run test:install` runs it, so the
@@ -23,7 +23,7 @@
  * cannot do without it.
  *
  * The plugin's skills list in .claude-plugin/marketplace.json, which the
- * skills CLI also reads as an install source, must name each src/skf-*
+ * skills CLI also reads as an install source, must name each skills/skf-*
  * folder that holds a SKILL.md, once, and nothing else.
  */
 
@@ -300,21 +300,21 @@ test('a new file outside the shipped folders stays out, a new CLI file ships, an
 
 // --- The marketplace skills list ---
 
-test('the marketplace skills list names each src/skf-* skill folder once, and nothing else', () => {
+test('the marketplace skills list names each skills/skf-* skill folder once, and nothing else', () => {
   const marketplace = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'marketplace.json'), 'utf8'));
   const listed = marketplace.plugins[0].skills;
   const skills = fs
-    .readdirSync(path.join(REPO, 'src'), { withFileTypes: true })
+    .readdirSync(path.join(REPO, 'skills'), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name.startsWith('skf-'))
-    .filter((entry) => fs.existsSync(path.join(REPO, 'src', entry.name, 'SKILL.md')))
-    .map((entry) => `./src/${entry.name}`);
+    .filter((entry) => fs.existsSync(path.join(REPO, 'skills', entry.name, 'SKILL.md')))
+    .map((entry) => `./skills/${entry.name}`);
   const duplicated = listed.filter((entry, index) => listed.indexOf(entry) !== index);
   assert.deepStrictEqual(duplicated, [], `listed more than once in .claude-plugin/marketplace.json: ${duplicated.join(', ')}`);
   const missing = skills.filter((entry) => !listed.includes(entry));
   const extra = listed.filter((entry) => !skills.includes(entry));
   assert.ok(
     missing.length === 0 && extra.length === 0,
-    `.claude-plugin/marketplace.json plugins[0].skills is out of step with src/: missing ${missing.join(', ') || 'none'}; not a src/skf-* folder with a SKILL.md: ${extra.join(', ') || 'none'}`,
+    `.claude-plugin/marketplace.json plugins[0].skills is out of step with skills/: missing ${missing.join(', ') || 'none'}; not a skills/skf-* folder with a SKILL.md: ${extra.join(', ') || 'none'}`,
   );
 });
 

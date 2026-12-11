@@ -5,7 +5,7 @@ name: Quality & Validation
 # - ESLint (linting)
 # - markdownlint (markdown quality, and the CHANGELOG.md a release would write
 #   from the change fragments)
-# - LintLang (agent instructions under src/)
+# - LintLang (agent instructions under skills/)
 # - No em dashes (published docs, and the lines and commit messages a PR adds)
 # - Change fragments (changes/*.yaml), the fragments a PR needs (pull
 #   requests only), and the release-notes tools
@@ -16,7 +16,7 @@ name: Quality & Validation
 # - Knowledge base tests
 # - Skill structure validation
 # - File reference validation
-# - Tool versions (src/shared/tool-requirements.yaml against the prerequisites
+# - Tool versions (skills/bmod-skf/scripts/shared/tool-requirements.yaml against the prerequisites
 #   table and every copy of those versions)
 # - Action pins (every `uses:` in .github/workflows/ names a commit SHA)
 # - Python script tests (pytest via uv, on the minimum Python)
@@ -92,10 +92,10 @@ jobs:
         run: npm run lint:md
 
   # Lints the text SKF hands a model (the SKILL.md files and the step and
-  # reference files under src/) with LintLang, a deterministic linter for agent
+  # reference files under skills/) with LintLang, a deterministic linter for agent
   # instructions. Gates on HIGH and CRITICAL findings only: its MEDIUM and LOW
   # findings on this tree are advisory, and validate:skills already owns the
-  # description and naming rules. The scan is limited to src/ because a scan of
+  # description and naming rules. The scan is limited to skills/ because a scan of
   # the whole checkout ignores .gitignore and fails on the malformed YAML
   # fixtures under test/. Linux only: the scan reads text, so a Windows run
   # would only repeat it.
@@ -176,8 +176,8 @@ jobs:
       - name: Validate change fragments
         run: npm run validate:changes
 
-      # A pull request that changes the code the package ships (src/,
-      # tools/cli/, tools/skf-npx-wrapper.js) or .npmignore adds a change
+      # A pull request that changes the code SKF ships (skills/, or src/ on
+      # an SKF 12 base, tools/cli/, tools/skf-npx-wrapper.js) or .npmignore adds a change
       # fragment, or says why no user notices it in a
       # "Changelog: none (<reason>)" line of one of its commit messages. A
       # covered item it removes or adds always needs a fragment
@@ -266,14 +266,14 @@ jobs:
       - name: Test the file reference validator
         run: npm run test:file-refs-tool
 
-      # src/shared/tool-requirements.yaml is the one list of tool versions:
+      # skills/bmod-skf/scripts/shared/tool-requirements.yaml is the one list of tool versions:
       # the check compares the prerequisites table it generates and every
       # copy (docs, engines.node, .nvmrc, the workflows' Node and Python
       # versions, the ast-grep-cli pin) with it. No network, so it runs here.
       - name: Test the tool versions check
         run: npm run test:tool-requirements-tool
 
-      - name: Check tool versions against src/shared/tool-requirements.yaml
+      - name: Check tool versions against skills/bmod-skf/scripts/shared/tool-requirements.yaml
         run: npm run validate:tool-requirements
 
       # The owner of an action can move its tag to other code, and the next
@@ -361,7 +361,7 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL }}
         run: node tools/validate-docs-links.js --strict --require-build
 
-  # Runs the Python tests on SKF's minimum Python (src/shared/tool-requirements.yaml),
+  # Runs the Python tests on SKF's minimum Python (skills/bmod-skf/scripts/shared/tool-requirements.yaml),
   # so the minimum has a run behind it; the release workflow runs them on a
   # newer one. tools/tool-requirements.js fails when no workflow runs the
   # minimum or a python-version is not one of Python's tested versions.

@@ -50,32 +50,32 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
-INVENTORY_PY = SRC / "shared" / "scripts" / "skf-skill-inventory.py"
+SRC = REPO / "skills"
+INVENTORY_PY = SRC / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
 
 MIGRATE_SITES = {
-    "src/skf-update-skill/references/init.md": "update",
-    "src/skf-export-skill/references/load-skill.md": "export",
-    "src/skf-audit-skill/references/init.md": "audit",
-    "src/skf-test-skill/references/init.md": "test",
+    "skills/skf-update-skill/references/init.md": "update",
+    "skills/skf-export-skill/references/load-skill.md": "export",
+    "skills/skf-audit-skill/references/init.md": "audit",
+    "skills/skf-test-skill/references/init.md": "test",
 }
-DROP_SELECT = "src/skf-drop-skill/references/select.md"
-DROP_EXECUTE = "src/skf-drop-skill/references/execute.md"
-DROP_SKILL = "src/skf-drop-skill/SKILL.md"
-RENAME_SELECT = "src/skf-rename-skill/references/select.md"
-RENAME_EXECUTE = "src/skf-rename-skill/references/execute.md"
-DROP_REPORT = "src/skf-drop-skill/references/report.md"
-DROP_CONTRACT = "src/skf-drop-skill/references/invocation-contract.md"
-CS_GENERATE = "src/skf-create-skill/references/generate-artifacts.md"
-CS_REPORT = "src/skf-create-skill/references/report.md"
-CS_SKILL = "src/skf-create-skill/SKILL.md"
-CS_SCHEMA = "src/shared/scripts/schemas/skf-create-skill-result-envelope.v1.json"
-QS_WRITE = "src/skf-quick-skill/references/write-and-validate.md"
-QS_HALT_CONTRACT = "src/skf-quick-skill/references/halt-contract.md"
-SS_GENERATE = "src/skf-create-stack-skill/references/generate-output.md"
-SS_INIT = "src/skf-create-stack-skill/references/init.md"
-SS_SKILL = "src/skf-create-stack-skill/SKILL.md"
-SS_CONTRACT = "src/skf-create-stack-skill/references/invocation-contract.md"
+DROP_SELECT = "skills/skf-drop-skill/references/select.md"
+DROP_EXECUTE = "skills/skf-drop-skill/references/execute.md"
+DROP_SKILL = "skills/skf-drop-skill/SKILL.md"
+RENAME_SELECT = "skills/skf-rename-skill/references/select.md"
+RENAME_EXECUTE = "skills/skf-rename-skill/references/execute.md"
+DROP_REPORT = "skills/skf-drop-skill/references/report.md"
+DROP_CONTRACT = "skills/skf-drop-skill/references/invocation-contract.md"
+CS_GENERATE = "skills/skf-create-skill/references/generate-artifacts.md"
+CS_REPORT = "skills/skf-create-skill/references/report.md"
+CS_SKILL = "skills/skf-create-skill/SKILL.md"
+CS_SCHEMA = "skills/bmod-skf/scripts/schemas/skf-create-skill-result-envelope.v1.json"
+QS_WRITE = "skills/skf-quick-skill/references/write-and-validate.md"
+QS_HALT_CONTRACT = "skills/skf-quick-skill/references/halt-contract.md"
+SS_GENERATE = "skills/skf-create-stack-skill/references/generate-output.md"
+SS_INIT = "skills/skf-create-stack-skill/references/init.md"
+SS_SKILL = "skills/skf-create-stack-skill/SKILL.md"
+SS_CONTRACT = "skills/skf-create-stack-skill/references/invocation-contract.md"
 # Each writer step file, with the markers of its first write: the ownership
 # check must come before every one of them.
 WRITER_SITES = {
@@ -83,49 +83,58 @@ WRITER_SITES = {
     QS_WRITE: ("create the skill output directories", "`{skill_package}/metadata.json` exists, confirm with user"),
     SS_GENERATE: ("stage-dir --target {skill_package}", "mkdir -p {forge_version}"),
 }
-WRITER_SKILLS = ("src/skf-create-skill/SKILL.md", "src/skf-quick-skill/SKILL.md", SS_SKILL)
+WRITER_SKILLS = ("skills/skf-create-skill/SKILL.md", "skills/skf-quick-skill/SKILL.md", SS_SKILL)
 CONTRACT_FILES = {
-    "src/skf-drop-skill/references/invocation-contract.md": ("not-skf-output",),
-    "src/skf-rename-skill/references/invocation-contract.md": ("not-skf-output", "flat-layout"),
-    "src/skf-rename-skill/references/exit-codes.md": ("not-skf-output", "flat-layout"),
-    "src/skf-export-skill/references/result-envelope.md": ("not-skf-output",),
-    "src/skf-export-skill/references/invocation-contract.md": ("not-skf-output",),
-    "src/skf-audit-skill/references/headless-contract.md": ("not-skf-output",),
-    "src/skf-test-skill/references/invocation-contract.md": ("not-skf-output",),
+    "skills/skf-drop-skill/references/invocation-contract.md": ("not-skf-output",),
+    "skills/skf-rename-skill/references/invocation-contract.md": ("not-skf-output", "flat-layout"),
+    "skills/skf-rename-skill/references/exit-codes.md": ("not-skf-output", "flat-layout"),
+    "skills/skf-export-skill/references/result-envelope.md": ("not-skf-output",),
+    "skills/skf-export-skill/references/invocation-contract.md": ("not-skf-output",),
+    "skills/skf-audit-skill/references/headless-contract.md": ("not-skf-output",),
+    "skills/skf-test-skill/references/invocation-contract.md": ("not-skf-output",),
     QS_HALT_CONTRACT: ("not-skf-output", "flat-layout"),
     SS_CONTRACT: ("not-skf-output", "flat-layout"),
     CS_SCHEMA: ("not-skf-output", "flat-layout", "description-angle-brackets"),
 }
-PROBE_ORDER = (
-    "skillInventoryProbeOrder:\n"
-    "  - '{project-root}/_bmad/skf/shared/scripts/skf-skill-inventory.py'\n"
-    "  - '{project-root}/src/shared/scripts/skf-skill-inventory.py'\n"
-)
+# The inventory helper's one path, under the module root: SKF 13 keeps no checkout fallback.
+INVENTORY_HELPER = "\nskillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'\n"
+CHECKOUT_PATHS = ("{project-root}/skills/", "{project-root}/src/")
+ONE_PATH = "the one module-root path, and no checkout path"
+# A writer whose inventory helper is missing fails closed: it goes on only into a folder that does not exist.
+MISSING_GATE_RE = re.compile(r"[Ww]hen the helper is missing, (?:continue )?only when nothing exists at "
+                             r"`\{skill_group\}`")
+
+
+def _binds_the_inventory_helper(frontmatter: str) -> bool:
+    """The frontmatter binds `{skillInventoryHelper}` to its module-root path and names no checkout path."""
+    return INVENTORY_HELPER in frontmatter and not any(path in frontmatter for path in CHECKOUT_PATHS)
+
+
 # A migrate site whose SKILL.md resolves the inventory helper On Activation,
 # which halts before any prompt when it is missing.
-ACTIVATION_INVENTORY = {"src/skf-export-skill/references/load-skill.md": "src/skf-export-skill/SKILL.md"}
+ACTIVATION_INVENTORY = {"skills/skf-export-skill/references/load-skill.md": "skills/skf-export-skill/SKILL.md"}
 # The call every migrate site makes, and the halt each takes when it exits 1:
 # Export and Audit name the rung of their own resolve failure (with its number
 # and halt_reason), Test its any-other-error case, Update its own blocked halt.
 MIGRATE_CALL = "{skillInventoryHelper} migrate"
 MIGRATE_HALTS = {
-    "src/skf-update-skill/references/init.md": 'The halt procedure takes `status: "blocked"`, `phase: "init:migrate"`',
-    "src/skf-export-skill/references/load-skill.md": "When `migrate` exits 1, HALT as item 5 says, with its `error`.",
-    "src/skf-audit-skill/references/init.md": "When `migrate` exits 1, HALT as item 6 says, with its `error`.",
-    "src/skf-test-skill/references/init.md": ("When `migrate` exits 1, HALT as the any-other-error case says, with its "
+    "skills/skf-update-skill/references/init.md": 'The halt procedure takes `status: "blocked"`, `phase: "init:migrate"`',
+    "skills/skf-export-skill/references/load-skill.md": "When `migrate` exits 1, HALT as item 5 says, with its `error`.",
+    "skills/skf-audit-skill/references/init.md": "When `migrate` exits 1, HALT as item 6 says, with its `error`.",
+    "skills/skf-test-skill/references/init.md": ("When `migrate` exits 1, HALT as the any-other-error case says, with its "
                                               "`error`."),
 }
 MIGRATE_HALT_RUNGS = {
-    "src/skf-export-skill/references/load-skill.md": (5, "resolution-failure"),
-    "src/skf-audit-skill/references/init.md": (6, "skill-not-found"),
+    "skills/skf-export-skill/references/load-skill.md": (5, "resolution-failure"),
+    "skills/skf-audit-skill/references/init.md": (6, "skill-not-found"),
 }
 # The halt maps that name what each exit code or halt_reason covers, and the
 # reason a refused migrate halts with there (#1121 review): a pipeline that
 # reads `skill-not-found` learns it can also mean a flat skill SKF could not move.
 MIGRATE_HALT_MAPS = {
-    "src/skf-export-skill/references/result-envelope.md": (
+    "skills/skf-export-skill/references/result-envelope.md": (
         "or its `migrate` refuses to move a flat SKF skill into the versioned layout", "`resolution-failure`"),
-    "src/skf-audit-skill/references/headless-contract.md": (
+    "skills/skf-audit-skill/references/headless-contract.md": (
         "or `skf-skill-inventory.py migrate` refuses to move a flat SKF skill into the versioned layout",
         "`skill-not-found`"),
 }
@@ -192,12 +201,12 @@ def test_migrate_site_gates_before_migrating(rel):
     frontmatter = text.split("\n---\n", 1)[0] + "\n"
     rung = _flat_rung(text)
     if rel in ACTIVATION_INVENTORY:
-        assert ("`{skillInventoryHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-skill-inventory.py`, "
-                "else `{project-root}/src/shared/scripts/skf-skill-inventory.py`") in _read(ACTIVATION_INVENTORY[rel])
-        assert "skillInventoryProbeOrder" not in frontmatter and "no helper candidate" not in rung
+        assert ("- `{skillInventoryHelper}` ← {project-root}/_bmad/skf/scripts/skf-skill-inventory.py (step 1)."
+                in _read(ACTIVATION_INVENTORY[rel]))
+        assert "skillInventoryHelper" not in frontmatter and "the helper is missing" not in rung
     else:
-        assert PROBE_ORDER in frontmatter, "installed path first, then the src/ path"
-        assert "no helper candidate resolves" in rung, "a missing helper must fail closed"
+        assert _binds_the_inventory_helper(frontmatter), ONE_PATH
+        assert "or the helper is missing)" in rung, "a missing helper must fail closed"
     binding = "`{group_flat_skf}` ← `skills[0].flat_skf`"
     assert binding in rung
     assert "--skill" in rung
@@ -212,7 +221,7 @@ def test_migrate_site_gates_before_migrating(rel):
     assert 'halt_reason: "not-skf-output"' in rung or '"halt_reason":"not-skf-output"' in rung
     assert "`{group_errors}` ← `skills[0].errors`" in rung, "a link is not a missing marker"
     assert "in place of the marker sentence" in rung
-    assert "`skills_output_folder`" in rung and "/skf-setup" in rung
+    assert "`skills_output_folder`" in rung and "/skf-init-forge" in rung
     assert f"will not move or {MIGRATE_SITES[rel]} it" in rung
 
 
@@ -262,7 +271,7 @@ def test_migrate_site_calls_run_and_resolve_names_the_version(rel, tmp_path):
     text = _read(rel)
     rung = _flat_rung(text)
     [migrate] = _inline_calls(rung, "migrate")
-    if rel == "src/skf-update-skill/references/init.md":
+    if rel == "skills/skf-update-skill/references/init.md":
         [resolve] = _inline_calls(rung, "resolve")
         assert "bind from its `resolve` object `{active_version}` ← `chosen_version` and " \
             "`{skill_package}` ← `skill_package`" in rung
@@ -296,8 +305,8 @@ def test_migrate_site_calls_run_and_resolve_names_the_version(rel, tmp_path):
 
 
 @pytest.mark.parametrize("rel, flags", [
-    ("src/skf-update-skill/references/init.md", ("`--detect-only`", "`--dry-run`")),
-    ("src/skf-export-skill/references/load-skill.md", ("`--dry-run`",)),
+    ("skills/skf-update-skill/references/init.md", ("`--detect-only`", "`--dry-run`")),
+    ("skills/skf-export-skill/references/load-skill.md", ("`--dry-run`",)),
 ])
 def test_read_only_modes_never_migrate(rel, flags):
     rung = _flat_rung(_read(rel))
@@ -309,13 +318,13 @@ def test_read_only_modes_never_migrate(rel, flags):
 
 def test_export_dry_run_reads_the_flat_package_in_place():
     """Every later export step reads {resolved_skill_package}, with flat fallbacks."""
-    rung = _flat_rung(_read("src/skf-export-skill/references/load-skill.md"))
+    rung = _flat_rung(_read("skills/skf-export-skill/references/load-skill.md"))
     assert "use the flat folder as the resolved path" in rung and "would migrate" in rung
 
 
 def test_update_read_only_modes_halt_on_a_flat_skill():
     """Update's later steps read {forge_version}, which a flat skill does not have yet."""
-    text = _read("src/skf-update-skill/references/init.md")
+    text = _read("skills/skf-update-skill/references/init.md")
     rung = _flat_rung(text)
     assert "do not migrate and HALT" in rung
     assert "use the flat folder as the resolved path" not in rung
@@ -326,7 +335,7 @@ def test_update_read_only_modes_halt_on_a_flat_skill():
 
 
 def test_update_gate_runs_before_the_lock_and_emits_blocked():
-    text = _read("src/skf-update-skill/references/init.md")
+    text = _read("skills/skf-update-skill/references/init.md")
     rung = _flat_rung(text)
     assert 'status: "blocked"' in rung and 'phase: "init:ownership-gate"' in rung
     assert text.index(rung) < text.index("### 1b. Concurrency Guard")
@@ -335,7 +344,7 @@ def test_update_gate_runs_before_the_lock_and_emits_blocked():
 def test_export_discovery_keeps_only_skf_skills():
     """#1163: the inventory's `exportable` action filters, so the prose keeps no filter of its own
     (the action's own tests, in test-skf-skill-inventory.py, keep a flat SKF skill with no version)."""
-    text = _read("src/skf-export-skill/references/load-skill.md")
+    text = _read("skills/skf-export-skill/references/load-skill.md")
     discovery = _section(text, "**Skill Path Discovery", "**Flag Parsing:**")
     assert 'uv run {skillInventoryHelper} exportable "{skills_output_folder}" [--all]' in discovery
     assert "passing `--all` only when the run's `--all` flag was passed" in discovery
@@ -347,7 +356,7 @@ def test_export_discovery_keeps_only_skf_skills():
                   "versions.{active_version}.status", "First-export fallback"):
         assert stale not in discovery, stale
     # On Activation halts when the helper is missing, so discovery has no scan without it.
-    assert "no helper candidate" not in discovery and "skip the flat path" not in discovery
+    assert "helper is missing" not in discovery and "skip the flat path" not in discovery
     # A batch halts whole when one skill is not SKF output (load-skill.md §1c).
     halt = _section(text, "### 1c. ", "### 2. ")
     assert "`not-skf-output`" in halt and "no skill of the batch is exported" in halt
@@ -447,7 +456,7 @@ def test_drop_purge_guard_reads_the_purge_check():
 
 def test_drop_purge_deletes_through_the_guarded_delete():
     text = _read(DROP_EXECUTE)
-    assert PROBE_ORDER in text.split("\n---\n", 1)[0] + "\n"
+    assert _binds_the_inventory_helper(text.split("\n---\n", 1)[0] + "\n"), ONE_PATH
     delete = _section(text, "### 4. Delete Files (Purge Mode Only)", "### 5. Verify Final State")
     assert ('uv run {skillInventoryHelper} guarded-delete --root "{skills_output_folder}" '
             '--root "{forge_data_folder}" {each path in affected_directories, quoted, space-separated}') in delete
@@ -512,7 +521,7 @@ def test_drop_purge_with_nothing_on_disk_succeeds(tmp_path):
 
 
 def test_orphan_row_gate_never_sends_external_skills_to_export():
-    text = _read("src/skf-export-skill/references/orphan-row-detection.md")
+    text = _read("skills/skf-export-skill/references/orphan-row-detection.md")
     assert "against each external skill" not in text
     assert "Run export-skill against each to migrate" not in text
     assert "each of these skills that SKF generated" in text
@@ -587,7 +596,7 @@ def test_rename_recreates_active_with_flip_link():
     # skf-update-active-symlink.py has no flip-link, and rename no longer calls it.
     assert "updateActiveSymlink" not in execute
     resolve = _section(execute, "### 0. Resolve Helpers", "### 1. ")
-    assert "`{atomicWriteHelper}` ← first existing path in `{atomicWriteProbeOrder}` (used in §4" in resolve
+    assert "`{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root (used in §4" in resolve
     copy = _section(execute, "### 1. Copy skill_group and forge_group", "### 2. ")
     assert "the copy follows no link;" not in copy
     assert "§4 creates `{new_skill_group}/active` again either way" in copy
@@ -632,7 +641,7 @@ def test_rename_recreates_active_with_flip_link():
     assert "§3 + §6" not in execute.split("\n---\n", 1)[0]
     drop = _read(DROP_EXECUTE)
     assert "skf-rename-skill/references/execute.md" not in drop, "rename no longer uses the symlink helper"
-    assert "When no candidate exists, or the helper prints no JSON, record the same way the manual repair" in drop, (
+    assert "When the helper is missing, or it prints no JSON, record the same way the manual repair" in drop, (
         "drop §4 records a missing helper, it does not halt")
 
 
@@ -674,7 +683,7 @@ def test_rename_reads_the_active_link_through_resolve(tmp_path, case):
         # §2's record names only the versions whose package it moved, so §4's check refuses 0.7.0.
         copy = skills / "cognee-ai"
         shutil.copytree(skills / "cognee", copy, symlinks=True)
-        moved = _run_py(SRC / "shared" / "scripts" / "skf-rewrite-skill-name.py",
+        moved = _run_py(SRC / "bmod-skf" / "scripts" / "skf-rewrite-skill-name.py",
                         ["--skill-group", str(copy), "--versions", "0.7.0,0.6.0", "--old-name", "cognee",
                          "--new-name", "cognee-ai", "--moved-folder", str(skills)])
         assert moved.returncode == 0, moved.stderr
@@ -721,7 +730,7 @@ def test_contract_files_list_the_reasons(rel):
 
 
 def test_version_paths_migration_names_the_gate():
-    text = _read("src/knowledge/version-paths.md")
+    text = _read("skills/bmod-skf/scripts/knowledge/version-paths.md")
     migration = _section(text, "## Migration: Flat to Versioned", "## Anti-Patterns")
     for needle in ("Ownership gate", "flat_skf", "generated_by", "tool_versions", "skill_type",
                    "not-skf-output", "--dry-run", "--detect-only", "`1.0.0`", "stays where it is",
@@ -744,7 +753,7 @@ def test_version_paths_migration_names_the_gate():
 REFUSAL_SITES = sorted(MIGRATE_SITES) + [DROP_SELECT, RENAME_SELECT] + sorted(WRITER_SITES)
 
 
-@pytest.mark.parametrize("rel", REFUSAL_SITES + ["src/knowledge/version-paths.md"])
+@pytest.mark.parametrize("rel", REFUSAL_SITES + ["skills/bmod-skf/scripts/knowledge/version-paths.md"])
 def test_refusal_remedy_supports_a_shared_skills_folder(rel):
     """A shared skills folder is supported: relocate only a folder holding a module's own source."""
     text = _read(rel)
@@ -774,7 +783,7 @@ def test_troubleshooting_entry_matches_the_gate_scope():
 
 
 def test_analyze_source_merges_only_skf_skills():
-    gate = _read("src/skf-analyze-source/references/step-auto-scope-coexistence.md")
+    gate = _read("skills/skf-analyze-source/references/step-auto-scope-coexistence.md")
     assert "`skf_skill` is true when SKF generated the matched skill" in gate
     merge = _section(gate, "- **[M]erge:**", "- **[S]kip:**")
     assert "`matches[].skf_skill` is true" in merge
@@ -784,11 +793,12 @@ def test_analyze_source_merges_only_skf_skills():
 def test_writer_sites_check_ownership_before_writing(rel):
     text = _read(rel)
     frontmatter = text.split("\n---\n", 1)[0] + "\n"
-    assert PROBE_ORDER in frontmatter, "installed path first, then the src/ path"
+    assert _binds_the_inventory_helper(frontmatter), ONE_PATH
+    assert MISSING_GATE_RE.search(text), "a missing helper continues only when nothing exists at the folder"
     for needle in ("--write-check", "--forge-data-folder {forge_data_folder}", "--write-version {version}",
                    "`{write_verdict}` ← `write_check.verdict`", "`{write_folder}` ← `write_check.folder`",
                    "`{write_detail}` ← `write_check.detail`",
-                   "no helper candidate resolves", "not even a broken link", "no `write_check`",
+                   "not even a broken link", "no `write_check`",
                    'halt_reason: "not-skf-output"', 'halt_reason: "flat-layout"'):
         assert needle in text, needle
     # An older helper has no --write-check and answers a new skill with SKILL_NOT_FOUND:
@@ -817,7 +827,7 @@ def test_writer_ownership_halt_writes_nothing_on_disk():
     assert "leaves out `--result-dir`" in refusal and "--result-dir" not in refusal.split("`)")[0]
     rule = next(line for line in _read(CS_SKILL).splitlines() if "Every HARD HALT in steps 1 to 7" in line)
     assert 'adding `--result-dir "{forge_version}"` once step 7 has created `{forge_version}`' in rule
-    assert "ownership halt" in _read("src/skf-quick-skill/references/batch-mode.md")
+    assert "ownership halt" in _read("skills/skf-quick-skill/references/batch-mode.md")
     assert ('(exit 5, `halt_reason: "not-skf-output"`, or `halt_reason: "flat-layout"` for the flat-layout refusal'
             in _read(SS_GENERATE))
 
@@ -842,7 +852,7 @@ def test_create_skill_swaps_the_whole_package_in():
     interrupted run leaves a package without its metadata.json marker."""
     promote = _section(_read(CS_GENERATE), "### 3. Promote the Staged Skill", "### 4. ")
     assert "The package is built beside its target and swapped in, so a reader never sees half of it." in promote
-    helper = _read("src/shared/scripts/skf-promote-staged.py")
+    helper = _read("skills/bmod-skf/scripts/skf-promote-staged.py")
     assert '_atomic(["stage-dir", "--target", str(package)])' in helper
     assert '_atomic(["commit-dir", "--target", str(package)])' in helper
 
@@ -854,9 +864,9 @@ def test_create_skill_batch_advances_past_a_refused_brief():
     so the refusal repeats no copy of it."""
     first = _section(_read(CS_GENERATE), "### 1. Check Ownership", "### 2. ")
     assert "--batch" not in first and "batch-state.yaml" not in first
-    rules = _read("src/skf-create-skill/SKILL.md")
+    rules = _read("skills/skf-create-skill/SKILL.md")
     assert "under `--batch` the halt ends only its brief: go to `references/batch-mode.md` §3" in rules
-    batch = _read("src/skf-create-skill/references/batch-mode.md")
+    batch = _read("skills/skf-create-skill/references/batch-mode.md")
     record = _section(batch, "### 3. Record the Brief", "### 4. ")
     assert "every HARD HALT of steps 1 to 7 returns here after its envelope" in record
 
@@ -875,7 +885,7 @@ def test_stack_gate_runs_in_two_phases():
     """#1152: step 1 checks the stack's folder right after it binds the stack name, before any prior metadata is
     read or any import counted; step 7 reuses step 1's read and checks only the version folder it writes."""
     init = _read(SS_INIT)
-    assert PROBE_ORDER in init.split("\n---\n", 1)[0] + "\n", "installed path first, then the src/ path"
+    assert _binds_the_inventory_helper(init.split("\n---\n", 1)[0] + "\n"), ONE_PATH
     zero = _section(init, "### 0. Validate Project Config", "### 0b. ")
     phase_1 = zero.index("uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check "
                          "--forge-data-folder {forge_data_folder}\n")
@@ -884,8 +894,9 @@ def test_stack_gate_runs_in_two_phases():
     for needle in ("`{write_verdict}` ← `write_check.verdict`", "`{write_folder}` ← `write_check.folder`",
                    "`{write_detail}` ← `write_check.detail`",
                    "`{prior_active_version}` ← `write_check.marked_active_version`",
-                   "no helper candidate resolves", "not even a broken link", "no `write_check`", "`SKILL_NOT_FOUND`"):
+                   "not even a broken link", "no `write_check`", "`SKILL_NOT_FOUND`"):
         assert needle in zero, needle
+    assert MISSING_GATE_RE.search(zero), "a missing helper continues only when nothing exists at the folder"
     assert phase_1 < zero.index("{stack_name}/{prior_active_version}/{stack_name}/metadata.json") \
         < zero.index("bind `{prior_stack_version}` ← its `version` and `{prior_libraries}` ← its `libraries`")
     ownership = zero[zero.index("**Ownership, phase 1.**"):]
@@ -925,7 +936,7 @@ def test_stack_refusals_share_one_message():
     assert [clause.split(":", 1)[0] for clause in clauses] == [
         '- `{write_verdict}` is `"flat-layout"`', '- `{write_verdict}` is `"not-skf-output"`',
         "- The status is not `ok`, or the output has no `write_check` (an older helper with no `--write-check` "
-        "reports a new skill as `SKILL_NOT_FOUND`)", "- No helper candidate resolved"]
+        "reports a new skill as `SKILL_NOT_FOUND`)", "- The helper is missing"]
     assert not [clause for clause in clauses if "nothing was written" in clause], "a clause repeats the template"
     # Every case but the flat layout ends with the one remedy the shared-folder pins read.
     assert [("{remedy}" in clause) for clause in clauses] == [False, True, True, True]
@@ -1017,15 +1028,17 @@ def test_rename_moves_only_an_skf_forge_folder():
     rewrite = _section(execute, "### 2. Rename the Packages and Rewrite the Name", "### 3. ")
     assert "Pass the bracketed group only when `{forge_move}` or `{same_folder}` is true" in rewrite
     assert ("when `{forge_move}` or `{same_folder}` is true, provenance-map.json"
-            in _read("src/skf-rename-skill/references/report.md"))
+            in _read("skills/skf-rename-skill/references/report.md"))
 
 
 def test_rename_deletes_the_old_folders_through_the_guarded_delete():
     """determinism-2: the checked delete drop uses, resolved in §0 so a missing helper halts before the copy."""
     execute = _read(RENAME_EXECUTE)
-    assert PROBE_ORDER in execute.split("\n---\n", 1)[0] + "\n"
+    assert _binds_the_inventory_helper(execute.split("\n---\n", 1)[0] + "\n"), ONE_PATH
     resolve = _section(execute, "### 0. Resolve Helpers", "### 1. ")
-    assert "`{skillInventoryHelper}` ← first existing path in `{skillInventoryProbeOrder}` (used in §4 and §8)" in resolve
+    assert ("`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root "
+            "(used in §4 and §8)") in resolve
+    assert "If any helper is missing, HALT" in resolve
     assert 'HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `execute:resolve-helpers`)' in resolve
     delete = _section(execute, "### 8. Delete Old Directories", "### 9. ")
     assert _inventory_call(RENAME_EXECUTE, "### 8. Delete Old Directories", "### 9. ") == (
@@ -1084,7 +1097,7 @@ def test_getting_started_ownership_sentence():
 
 
 def test_ccc_bridge_names_the_forge_rule():
-    text = _read("src/knowledge/ccc-bridge.md")
+    text = _read("skills/bmod-skf/scripts/knowledge/ccc-bridge.md")
     assert "before they write into, move or delete a skill" in text
     assert "a file `.gitignore` hides still counts" in text
 
@@ -1098,7 +1111,7 @@ def test_workflows_doc_quick_skill_codes():
 
 
 def test_version_paths_names_writers_and_forge_folders():
-    text = _read("src/knowledge/version-paths.md")
+    text = _read("skills/bmod-skf/scripts/knowledge/version-paths.md")
     writing = _section(text, "### Writing Workflows", "### Reading Workflows")
     assert "Ownership check (CS, QS, SS)" in writing and "--write-check" in writing
     assert writing.index("Ownership check (CS, QS, SS)") < writing.index("1. Create `{skill_group}` if it does not exist")
@@ -1119,8 +1132,8 @@ def test_version_paths_names_writers_and_forge_folders():
 # helper-less fallback. verify-stack and refine-architecture halt when the
 # helper is missing (#599).
 STACK_ROSTER_SITES = {
-    "src/skf-verify-stack/references/init.md": ((), False),
-    "src/skf-refine-architecture/references/init.md": ((), False),
+    "skills/skf-verify-stack/references/init.md": ((), False),
+    "skills/skf-refine-architecture/references/init.md": ((), False),
 }
 
 
@@ -1147,7 +1160,9 @@ def test_stack_rosters_read_only_skf_output(rel):
     if not has_fallback:
         # The helper is required: no subagent fan-out rebuilds the roster by hand.
         assert "**Fallback path" not in text and "subagents concurrently" not in text
-        resolve = _section(text, "**Resolve `{enumerateStackSkillsHelper}`**", "uv run {enumerateStackSkillsHelper}")
+        resolve = _section(text, "`{enumerateStackSkillsHelper}` is SKF's `skf-enumerate-stack-skills.py` helper under "
+                           "the module root.", "uv run {enumerateStackSkillsHelper}")
+        assert "If it is missing" in resolve
         assert '(exit code 3, `halt_reason: "resolution-failure"`)' in resolve
         return
     # The helper-less fallback applies the marker rule and binds the counts and
@@ -1161,7 +1176,7 @@ def test_stack_rosters_read_only_skf_output(rel):
 
 
 def test_compose_mode_reads_only_confirmed_skf_skills():
-    detect = _read("src/skf-create-stack-skill/references/compose-skills.md")
+    detect = _read("skills/skf-create-stack-skill/references/compose-skills.md")
     assert "(`skill`, `stack`" not in detect, "SKF writes skill_type single, never skill"
     # Explicitly named skills pass the same roster gate as discovered ones: the
     # enumerate helper's candidates mode gates both, and no step joins by hand.
@@ -1172,11 +1187,11 @@ def test_compose_mode_reads_only_confirmed_skf_skills():
                    "`skill_package_path` ← `{skills_output_folder}/{path}`", "one resolution"):
         assert needle in detect, needle
     # The keep rule lives once, in the helper the step renders.
-    helper = _read("src/shared/scripts/skf-enumerate-stack-skills.py")
+    helper = _read("skills/bmod-skf/scripts/skf-enumerate-stack-skills.py")
     assert "whose skill_type is single, individual or null (an early Quick Skill" in " ".join(helper.split())
     for stale in ("visited set", "try/except", "*/active/*/SKILL.md", "`{stack_roster}`"):
         assert stale not in detect, stale
-    extract = _read("src/skf-create-stack-skill/references/compose-extract.md")
+    extract = _read("skills/skf-create-stack-skill/references/compose-extract.md")
     for needle in ('"not_skf_output"', "Build a `per_library_extractions[]` entry for each confirmed skill",
                    "that name a confirmed skill", "If `cycles[]` names a confirmed skill",
                    "no longer an SKF skill package"):
@@ -1187,9 +1202,9 @@ def test_compose_mode_reads_only_confirmed_skf_skills():
 
 
 def test_test_skill_catalog_counts_folders_that_hold_a_skill():
-    text = _read("src/skf-test-skill/references/report.md")
+    text = _read("skills/skf-test-skill/references/report.md")
     frontmatter = text.split("\n---\n", 1)[0] + "\n"
-    assert PROBE_ORDER in frontmatter, "installed path first, then the src/ path"
+    assert _binds_the_inventory_helper(frontmatter), ONE_PATH
     discovery = _section(text, "### 4b. Discovery Testing", "### 4c.")
     assert "ls -1d" not in discovery and "wc -l" not in discovery, "no POSIX-only pipeline, and _batch holds no skill"
     for needle in ("`has_skill_md`", "`{not_skf_output}` ← `not_skf_output`", "`{discovery_catalog}`"):
@@ -1199,7 +1214,7 @@ def test_test_skill_catalog_counts_folders_that_hold_a_skill():
 
 
 def test_version_paths_names_the_roster_rule():
-    text = _read("src/knowledge/version-paths.md")
+    text = _read("skills/bmod-skf/scripts/knowledge/version-paths.md")
     ownership = _section(text, "## Ownership", "## Skill Management Operations")
     assert "VS, RA and SS compose-mode read only the skills SKF generated" in ownership
     assert "a folder whose `metadata.json` it cannot read is named in one warning instead" in ownership
@@ -1231,8 +1246,8 @@ def test_troubleshooting_explains_inventory_unreliable():
 def test_quick_skill_writes_the_error_result_only_beside_metadata():
     """SKILL.md and its contract must not promise a `-latest.json` at the ownership halt, which writes
     nothing: they promise none at all and leave the rule to halt-contract.md, which states it once."""
-    contract = _read("src/skf-quick-skill/references/invocation-contract.md")
-    for text in (_read("src/skf-quick-skill/SKILL.md"), contract):
+    contract = _read("skills/skf-quick-skill/references/invocation-contract.md")
+    for text in (_read("skills/skf-quick-skill/SKILL.md"), contract):
         assert "-latest.json" not in text
     assert "| **Exit codes** | See `references/halt-contract.md`" in contract
     assert "except the step 5 §1 ownership halt" in _read(QS_HALT_CONTRACT)
@@ -1242,10 +1257,10 @@ RENAME_FORGE_REFUSAL = "is a link, is not a folder, or cannot be listed"
 # Each surface that states rename's forge-folder refusal: how often it states
 # it, and the narrower wording (links only) it must no longer use.
 RENAME_FORGE_SURFACES = {
-    "src/knowledge/version-paths.md": (2, ('refuses one that is `"mixed"` or a link',
+    "skills/bmod-skf/scripts/knowledge/version-paths.md": (2, ('refuses one that is `"mixed"` or a link',
                                            "entries SKF did not write or is a link.")),
-    "src/skf-rename-skill/SKILL.md": (0, ("also holds other files or is a link,",)),
-    "src/skf-rename-skill/references/exit-codes.md": (1, ("or a linked forge folder",)),
+    "skills/skf-rename-skill/SKILL.md": (0, ("also holds other files or is a link,",)),
+    "skills/skf-rename-skill/references/exit-codes.md": (1, ("or a linked forge folder",)),
     "docs/workflows.md": (2, ("also holds other files or is a link",)),
     "docs/troubleshooting.md": (1, ("(rename also refuses one that is a link)",)),
 }
@@ -1264,19 +1279,19 @@ def test_rename_forge_refusal_matches_select(rel):
 
 
 def test_rename_forge_refusal_docs_name_the_remedy():
-    row = _row(_read("src/knowledge/version-paths.md"), '| `"foreign"` |')
+    row = _row(_read("skills/bmod-skf/scripts/knowledge/version-paths.md"), '| `"foreign"` |')
     assert "SKF cannot list it" in row
     entry = _section(_read("docs/troubleshooting.md"), '### "`<name>` is not SKF output"', "### My campaign")
     assert "for a path that is not a folder or cannot be listed, move it out of the way or fix its permissions" in entry
 
 
-CS_COMPILE = "src/skf-create-skill/references/compile.md"
+CS_COMPILE = "skills/skf-create-skill/references/compile.md"
 CS_STAGING = "_bmad-output/.skf-stage/{skill-name}/"
 CS_STAGING_READERS = (
-    "src/skf-create-skill/references/validate.md",
-    "src/skf-create-skill/references/step-doc-sources.md",
-    "src/skf-create-skill/references/step-doc-rot.md",
-    "src/shared/health-check.md",
+    "skills/skf-create-skill/references/validate.md",
+    "skills/skf-create-skill/references/step-doc-sources.md",
+    "skills/skf-create-skill/references/step-doc-rot.md",
+    "skills/bmod-skf/scripts/shared/health-check.md",
 )
 
 
@@ -1350,13 +1365,13 @@ def test_staging_never_reads_as_a_skill_or_forge_folder(tmp_path, setting):
 # through one helper, from one IDE mapping, and nothing else changes it
 # --------------------------------------------------------------------------
 
-EXPORT_SKILL = "src/skf-export-skill/SKILL.md"
-EXPORT_LOAD = "src/skf-export-skill/references/load-skill.md"
-EXPORT_UPDATE = "src/skf-export-skill/references/update-context.md"
-EXPORT_SNIPPET = "src/skf-export-skill/references/generate-snippet.md"
-SNIPPET_RULES = "src/shared/references/snippet-content-rules.md"
-RENAME_SKILL = "src/skf-rename-skill/SKILL.md"
-REBUILD_PY = SRC / "shared" / "scripts" / "skf-rebuild-managed-sections.py"
+EXPORT_SKILL = "skills/skf-export-skill/SKILL.md"
+EXPORT_LOAD = "skills/skf-export-skill/references/load-skill.md"
+EXPORT_UPDATE = "skills/skf-export-skill/references/update-context.md"
+EXPORT_SNIPPET = "skills/skf-export-skill/references/generate-snippet.md"
+SNIPPET_RULES = "skills/bmod-skf/scripts/shared/references/snippet-content-rules.md"
+RENAME_SKILL = "skills/skf-rename-skill/SKILL.md"
+REBUILD_PY = SRC / "bmod-skf" / "scripts" / "skf-rebuild-managed-sections.py"
 OVERRIDE_GROUP = '[--skill-root-override "{snippet_skill_root_override}"]'
 LIFECYCLE_SKILLS = ("skf-export-skill", "skf-drop-skill", "skf-rename-skill")
 
@@ -1399,7 +1414,7 @@ def test_a_known_context_file_that_no_ide_names_is_checked_with_the_helper():
         assert "`<!-- SKF:BEGIN -->` marker" not in _read(rel), rel
     # #1165: the gate it loads only lists a file to clear; §9 clears it after [C] and after the targets, so a
     # cancel or a halt before §9 leaves the file as it was. Its keep option sends a refresh through the IDE mapping.
-    gate = _read("src/skf-export-skill/references/orphan-context-detection.md")
+    gate = _read("skills/skf-export-skill/references/orphan-context-detection.md")
     clear_call = re.compile(r"\{rebuildManagedSectionsHelper\}\s+\S+\s+clear\b")
     for text in (orphaned, gate):
         assert not clear_call.search(text), "nothing is cleared before the §8 gate"
@@ -1421,7 +1436,7 @@ def test_a_known_context_file_that_no_ide_names_is_checked_with_the_helper():
             text = path.read_text(encoding="utf-8")
             for stale in ("orphans_rewritten", "rewrite_context_files", "rewrite_orphan_context", "(c) rewrite"):
                 assert stale not in text, f"{path.relative_to(REPO).as_posix()}: {stale}"
-    assert "updated ({case})" in _read("src/skf-export-skill/references/summary.md")
+    assert "updated ({case})" in _read("skills/skf-export-skill/references/summary.md")
 
 
 def test_export_records_the_manifest_with_passive_context_off():
@@ -1440,8 +1455,8 @@ def test_export_records_the_manifest_with_passive_context_off():
                   "confirm the final state matches expectations", "{skills_output_folder} get {skill-name}",
                   "confirmed when `get` returns", "or `get` does not confirm"):
         assert stale not in text, stale
-    assert "also when `passive_context` is off" in _read("src/skf-export-skill/references/invocation-contract.md")
-    exit_codes = _section(_read("src/skf-export-skill/references/result-envelope.md"), "## Exit Codes", None)
+    assert "also when `passive_context` is off" in _read("skills/skf-export-skill/references/invocation-contract.md")
+    exit_codes = _section(_read("skills/skf-export-skill/references/result-envelope.md"), "## Exit Codes", None)
     exit_4 = next(line for line in exit_codes.splitlines() if line.startswith("| 4 "))
     assert "step 3 §9b manifest write → `manifest-write-failed`" in exit_4
 
@@ -1513,10 +1528,10 @@ def test_export_step_4_deletes_the_stage_folder_on_every_exit():
     menu = _section(_read(EXPORT_UPDATE), "### 8. Present MENU OPTIONS", "**If NOT dry-run:**")
     assert ("§9 to §9c do not run: keep the `{export_stage_dir}` folder, whose drafts and previews step 4 measures, "
             "and auto-proceed to {nextStepFile}.") in menu
-    report = _read("src/skf-export-skill/references/token-report.md")
+    report = _read("skills/skf-export-skill/references/token-report.md")
     assert "On a dry run with passive context on, delete the `{export_stage_dir}` folder." in _section(
         report, "### 3. Proceed to Summary", None)
-    cancel = _section(_read("src/skf-export-skill/references/orphan-row-detection.md"), "### (c) Cancel", None)
+    cancel = _section(_read("skills/skf-export-skill/references/orphan-row-detection.md"), "### (c) Cancel", None)
     assert "- Delete the `{export_stage_dir}` folder" in cancel
 
 
@@ -1528,7 +1543,7 @@ def test_export_halts_on_a_malformed_target_before_the_orphan_gate():
             "and take its `malformed` HALT, before §4c.1 asks anything") in assemble
     check = _section(text, "### 5. Check Each Target File", "### 6. ")
     assert "`unreadable`" not in check, "§4b's assemble already halts on a context file SKF cannot read"
-    exit_codes = _section(_read("src/skf-export-skill/references/result-envelope.md"), "## Exit Codes", None)
+    exit_codes = _section(_read("skills/skf-export-skill/references/result-envelope.md"), "## Exit Codes", None)
     exit_5 = next(line for line in exit_codes.splitlines() if line.startswith("| 5 "))
     assert "step 3 §4b or §5" in exit_5
 
@@ -1549,8 +1564,8 @@ def test_rename_rolls_back_only_up_to_the_manifest_rekey():
     assert ("set `context_files_failed` to the one entry `all context files: resolve-targets failed: {error}`"
             in rebuild)
     assert "as the reason no context file was rebuilt" not in rebuild
-    assert "When `context_files_failed` is not empty, list it with:" in _read("src/skf-rename-skill/references/report.md")
-    assert "best-effort and never halts" in _read("src/skf-rename-skill/references/exit-codes.md")
+    assert "When `context_files_failed` is not empty, list it with:" in _read("skills/skf-rename-skill/references/report.md")
+    assert "best-effort and never halts" in _read("skills/skf-rename-skill/references/exit-codes.md")
     assert "§7 context-file rebuild is best-effort and never halts" in _read(RENAME_CONTRACT)
     assert "If any step fails before the final delete" not in _read(RENAME_SELECT)
 
@@ -1747,14 +1762,14 @@ def test_drop_and_rename_calls_name_what_the_operation_removed():
 # the counts its report states and the recovery after the manifest re-key
 # --------------------------------------------------------------------------
 
-RENAME_REPORT = "src/skf-rename-skill/references/report.md"
-RENAME_HEALTH = "src/skf-rename-skill/references/health-check.md"
-RENAME_EXIT_CODES = "src/skf-rename-skill/references/exit-codes.md"
-RENAME_CONTRACT = "src/skf-rename-skill/references/invocation-contract.md"
-RUN_LOCK_PY = SRC / "shared" / "scripts" / "skf-run-lock.py"
-EMITTER_PY = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
+RENAME_REPORT = "skills/skf-rename-skill/references/report.md"
+RENAME_HEALTH = "skills/skf-rename-skill/references/health-check.md"
+RENAME_EXIT_CODES = "skills/skf-rename-skill/references/exit-codes.md"
+RENAME_CONTRACT = "skills/skf-rename-skill/references/invocation-contract.md"
+RUN_LOCK_PY = SRC / "bmod-skf" / "scripts" / "skf-run-lock.py"
+EMITTER_PY = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
 VALIDATOR_PY = SRC / "skf-rename-skill" / "scripts" / "skf-validate-rename-name.py"
-RENAME_SCHEMA = SRC / "shared" / "scripts" / "schemas" / "skf-rename-skill-result-envelope.v1.json"
+RENAME_SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-rename-skill-result-envelope.v1.json"
 RENAME_RELEASE = ('uv run {runLockHelper} release --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" '
                   '--owner "{lock_owner}"')
 RENAME_EMIT_HALT = ('uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" '
@@ -2281,7 +2296,7 @@ def test_rename_contract_lists_the_schema_halt_reasons():
     listed = set(re.findall(r'`"([a-z-]+)"`', _section(contract, "`halt_reason` is one of:", "(§7")))
     enum = {r for r in _schema()["properties"]["halt_reason"]["enum"] if r is not None}
     assert listed == enum
-    assert "`shared/scripts/schemas/skf-rename-skill-result-envelope.v1.json`" in contract
+    assert "the module root's `schemas/skf-rename-skill-result-envelope.v1.json`" in contract
     assert "The model never types the line" in contract
 
 

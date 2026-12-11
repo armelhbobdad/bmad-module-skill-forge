@@ -36,7 +36,7 @@ run the commands it documents, filled in as an agent fills them:
   in the run sink; each documented decision passes the envelope schema's
   gate enum through the emitter and reaches `headless_decisions`.
 - Both [D] handlers load discover-additional-source.md, which declares the
-  probe order of every helper it calls, maps units through the same
+  `<stem>Helper` path of every helper it calls, maps units through the same
   map-unit-exports.md as map-and-detect, and leaves map-and-detect's
   sections for its own section 7 to write.
 - An interactive run defers the units outside the stated goal; a headless
@@ -68,10 +68,10 @@ import pytest
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 AN = SRC / "skf-analyze-source"
 REFS = AN / "references"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 WRITER = SCRIPTS / "skf-write-skill-brief.py"
 DISQUALIFY = SCRIPTS / "skf-disqualify-candidates.py"
@@ -421,16 +421,18 @@ def test_each_unit_takes_its_scope_patterns_and_its_component_library_evidence_f
         assert "{detectLanguageHelper}" not in _read(path) and "scope-patterns" not in _read(path), path.name
         frontmatter = _frontmatter(_read(path))
         assert "unitsFile: '{forge_data_folder}/analyze-source-units-{project_name}.json'" in frontmatter, path.name
-        assert "detectLanguageProbeOrder" not in frontmatter, path.name
-        assert "detectRegistryProbeOrder:\n  - '{project-root}/_bmad/skf/shared/scripts/skf-detect-registry.py'" \
-            in frontmatter, path.name
+        assert "detectLanguageHelper" not in frontmatter, path.name
+        assert "detectRegistryHelper: '{project-root}/_bmad/skf/scripts/skf-detect-registry.py'" \
+            in frontmatter.splitlines(), path.name
         text = _read(path)
         for call in ('uv run {detectRegistryHelper} demo --files-from "{the unit\'s tree_file}"',
                      'uv run {detectRegistryHelper} registry --files-from "{the unit\'s tree_file}" '
                      '--source-root "{scan_root}"'):
             assert call in _bash_lines(text), (path.name, call)
     identify = _read(IDENTIFY)
-    assert "**`{detectRegistryHelper}`** from `{detectRegistryProbeOrder}`" in identify
+    assert ("`{disqualifyCandidatesHelper}`, `{skillInventoryHelper}` and `{detectRegistryHelper}` are SKF's "
+            "`skf-disqualify-candidates.py`, `skf-skill-inventory.py` and `skf-detect-registry.py` helpers under the "
+            "module root.") in identify
     step_e = next(line for line in identify.splitlines() if line.startswith("Cite in the Signals column"))
     for needle in ("`demo {excluded}/{files_listed}`", "`qualifies` is true", "`score`"):
         assert needle in step_e, needle
@@ -532,7 +534,7 @@ def test_a_remote_shorthand_is_cloned_over_https(target):
     text = _read(SCAN_ROOT)
     assert 'git clone --quiet --depth 1 {ref_flag} "{clone_url}" "{run_dir}/source-{i}"' in text
     assert '"{path}" "{run_dir}/source-{i}"' not in text and '"{url}"' not in text
-    assert "skillInventoryProbeOrder:" in _frontmatter(text)
+    assert "skillInventoryHelper:" in _frontmatter(text)
     [call] = [line for line in _bash_lines(text) if "{skillInventoryHelper}" in line]
     assert call == 'uv run {skillInventoryHelper} derive-name --target "{path}" --probe-git'
     proc = _run(call, {"skillInventoryHelper": str(INVENTORY), "path": target})
@@ -744,7 +746,9 @@ def test_both_d_handlers_load_the_discover_file():
 
 def test_the_discover_file_declares_every_helper_it_calls():
     text = _read(DISCOVER)
-    declared = set(re.findall(r"^([A-Za-z]+)ProbeOrder:", _frontmatter(text), flags=re.M))
+    declared = set(re.findall(r"^([A-Za-z]+)Helper: '\{project-root\}/_bmad/skf/scripts/[^'/]+'$",
+                              _frontmatter(text), flags=re.M))
+    assert "ProbeOrder" not in _frontmatter(text)
     called = {m for m in re.findall(r"\{([A-Za-z]+)Helper\}", text.split("\n---\n", 1)[1])} - {"emitEnvelope"}
     assert called == declared, (called ^ declared)
     for needle in ("derive-name --from -", '--tree-dir "{run_dir}/unit-trees/{i}"', "{countImportsHelper} count",
@@ -999,7 +1003,7 @@ def test_the_candidates_come_from_the_scan_envelope():
 def test_the_project_scan_walks_no_tree_by_hand():
     text = _read(SCAN)
     front = _frontmatter(text)
-    assert "detectWorkspacesProbeOrder:" in front and "scanManifestsProbeOrder:" in front
+    assert "detectWorkspacesHelper:" in front and "scanManifestsHelper:" in front
     for gone in ("Map the top-level directory tree", "Identify workspace configuration files",
                  "Locate entry point files", "Delegate per-file scanning to subagents",
                  "**If subprocess unavailable:**", "Tier-aware scanning depth", "Deep tier additional scanning",
@@ -1058,7 +1062,7 @@ def test_the_auto_branches_load_from_their_own_files():
         assert f"{key}: 'references/{path.name}'" in front, key
         assert f"execute {{{key}}}" in text, key
         assert path.exists()
-    for gone in ("### 6b.", "### 4a.", "### 5a.", "### 6a.", "languageCorporaProbeOrder", "[A]longside \u2014 ",
+    for gone in ("### 6b.", "### 4a.", "### 5a.", "### 6a.", "languageCorporaHelper", "[A]longside \u2014 ",
                  "## Companion Corpora", "Decomposition ({N} skills)"):
         assert gone not in text, gone
     for path in (COEXIST, SPLIT, CORPORA):

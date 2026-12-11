@@ -54,10 +54,10 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 CS = SRC / "skf-create-skill"
 REFS = CS / "references"
-SHARED_REFS = SRC / "shared" / "references"  # the files several skills read
+SHARED_REFS = SRC / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 EXTRACT = REFS / "extract.md"
 # §2a's remote block, which §2a loads for a remote source at Forge tier and above (#1147).
 REMOTE_ACCESS = REFS / "remote-source-access.md"
@@ -70,7 +70,7 @@ REPORT = REFS / "report.md"
 CS_SKILL = CS / "SKILL.md"
 CS_CONTRACT = REFS / "invocation-contract.md"
 SKILL_SECTIONS = SHARED_REFS / "skill-sections.md"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 SOURCE_TREE = SCRIPTS / "skf-source-tree.py"
 FORGE_TIER_RW = SCRIPTS / "skf-forge-tier-rw.py"
 HYGIENE = SCRIPTS / "skf-ccc-git-hygiene.py"
@@ -185,7 +185,7 @@ def test_dispatch_covers_every_status_and_reason():
     unavailable = _slice(dispatch, "- **`unavailable`**", "\n")
     for reason in helper.OPEN_REASONS:
         assert f"`{reason}`" in unavailable, reason
-    assert "- **No candidate resolves, or the command exits 1 or 2, or prints no JSON:**" in dispatch
+    assert "- **The helper is missing, or the command exits 1 or 2, or prints no JSON:**" in dispatch
 
 
 def test_ready_reads_the_tree_and_records_the_clone():
@@ -316,9 +316,9 @@ def test_every_halt_after_resolution_removes_the_tree():
     assert "Every HARD HALT in steps 1 to 7 emits the result envelope" in rules[tree_rule + 1]
     assert "### Result Contract on HARD HALT" not in _read(REPORT)
     for path in (EXTRACT, GENERATE):
-        order = _frontmatter(path)["sourceTreeProbeOrder"]
-        assert order == ["{project-root}/_bmad/skf/shared/scripts/skf-source-tree.py",
-                         "{project-root}/src/shared/scripts/skf-source-tree.py"], path.name
+        helper = _frontmatter(path)["sourceTreeHelper"]
+        assert helper == "{project-root}/_bmad/skf/scripts/skf-source-tree.py", path.name
+        assert "{project-root}/skills/bmod-skf/scripts/" not in _read(path), path.name
 
 
 # --------------------------------------------------------------------------
@@ -493,7 +493,8 @@ def test_registry_changes_only_through_the_helper(path):
         if "flock" in line:  # only skf-atomic-write.py flip-link's own lock, in generate-artifacts §4
             assert "`{skill_group}/active.skf-lock`" in line, line[:100]
     frontmatter = _frontmatter(path)
-    assert frontmatter["forgeTierRwProbeOrder"][-1] == "{project-root}/src/shared/scripts/skf-forge-tier-rw.py"
+    assert frontmatter["forgeTierRwHelper"] == "{project-root}/_bmad/skf/scripts/skf-forge-tier-rw.py"
+    assert "{project-root}/skills/bmod-skf/scripts/" not in text and "{project-root}/src/" not in text
     assert frontmatter["forgeTierConfig"] == "{sidecar_path}/forge-tier.yaml"
     assert "holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write" in text
     if path == FETCH_DOCS:
@@ -501,7 +502,7 @@ def test_registry_changes_only_through_the_helper(path):
         calls = re.findall(r"\{atomicWriteHelper\} write --target (\S+)", text)
         assert calls == ['"{language_guide_json}"'], calls
     elif path != GENERATE:
-        assert "atomicWriteProbeOrder" not in frontmatter and "{atomicWriteHelper}" not in text
+        assert "atomicWriteHelper" not in frontmatter and "{atomicWriteHelper}" not in text
 
 
 @pytest.mark.parametrize("path", REGISTRY_FILES, ids=[p.name for p in REGISTRY_FILES])
@@ -513,10 +514,10 @@ def test_a_missing_registry_helper_never_halts(path):
     end = text.index("\n---\n", 4)
     comments = [line for line in text[:end].splitlines() if line.startswith("#")]
     assert not any("HALT" in line for line in comments), comments
-    stated = {"fetch-temporal.md": "If a registry command fails, or `{forgeTierRwHelper}` does not resolve: log the "
+    stated = {"fetch-temporal.md": "If a registry command fails, or `{forgeTierRwHelper}` is missing: log the "
                                    "error, continue.",
-              "fetch-docs.md": "# If neither path exists, §5b skips the registry change with a warning.",
-              "generate-artifacts.md": 'If no candidate exists, warn "forge-tier.yaml registry not updated: '
+              "fetch-docs.md": "# If `{forgeTierRwHelper}` is missing, §5b skips the registry change with a warning.",
+              "generate-artifacts.md": 'If the helper is missing, warn "forge-tier.yaml registry not updated: '
                                        'skf-forge-tier-rw.py is missing; re-install SKF"'}
     assert stated[path.name] in text, path.name
     for line in text[end:].splitlines():
@@ -562,7 +563,7 @@ def test_cache_and_embed_checks_read_the_helper_freshness():
     assert ('uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 168 '
             '--name "{skill-name}-temporal"') in cache
     assert ("Bind `{temporal_fresh}` ← its `fresh` and `{temporal_age_hours}` ← its `age_hours`: false and null "
-            "when the command fails or no candidate resolves.") in cache
+            "when the command fails or the helper is missing.") in cache
     assert "fresh ({temporal_age_hours} hours old)" in cache
     assert "Read `forge-tier.yaml` from the sidecar path." not in cache
     embed = _slice(_read(FETCH_TEMPORAL), "**Scope the embed:**", "\n")

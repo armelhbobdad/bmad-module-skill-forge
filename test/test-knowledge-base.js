@@ -75,7 +75,9 @@ function runTests() {
   console.log(`========================================${colors.reset}\n`);
 
   const projectRoot = path.join(__dirname, '..');
-  const kbRoot = path.join(projectRoot, 'src', 'knowledge');
+  // The module root, skills/bmod-skf/scripts/, holds knowledge/ (installed at _bmad/skf/scripts/knowledge/).
+  const moduleRoot = path.join(projectRoot, 'skills', 'bmod-skf', 'scripts');
+  const kbRoot = path.join(moduleRoot, 'knowledge');
   const indexPath = path.join(kbRoot, 'skf-knowledge-index.csv');
 
   // ============================================================
@@ -167,7 +169,7 @@ function runTests() {
       const href = match[1].trim();
       if (!href.endsWith('.md') || isExternalLink(href)) continue;
 
-      const resolved = resolveFragmentLink(path.join(projectRoot, 'src'), href);
+      const resolved = resolveFragmentLink(moduleRoot, href);
       if (!resolved) continue;
 
       linkCount++;
