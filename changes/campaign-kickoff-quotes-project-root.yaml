@@ -2,3 +2,4 @@ type: fixed
 scope: skf-campaign
 summary: |
   Campaign's skill loop now quotes the project root it passes to the kickoff renderer (`--project-root "{project-root}"`), so a campaign in a project whose path holds a space renders each skill's kickoff instead of failing on a split argument.
+prs: [1295]
