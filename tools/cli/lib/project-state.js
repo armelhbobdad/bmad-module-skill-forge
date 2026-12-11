@@ -39,6 +39,37 @@ const V12_SHARED = path.join(V12_MODULE_DIR, 'shared');
 const V12_LEARNING = '_skf-learn';
 /** What `bmad setup skf` installs under _bmad/skf/: the only entry SKF 13 keeps there. */
 const V13_SCRIPTS = 'scripts';
+/**
+ * The helper every SKF 13 workflow starts with, which only `bmad setup skf`
+ * installs. A [modules.skf] table alone is no setup: BMAD v6's custom-module
+ * installer writes one for SKF 12 too.
+ */
+const V13_PREFLIGHT = path.join(V12_MODULE_DIR, V13_SCRIPTS, 'skf-preflight.py');
+// The template BMAD v6.12 wrote unfilled for a key it never asked about ("{project-root}/{value}").
+const UNFILLED = '{value}';
+
+/** Whether a config value is BMAD v6's unfilled template, which reads as unset. */
+function isUnfilled(value) {
+  return typeof value === 'string' && value.includes(UNFILLED);
+}
+
+// skf-preflight.py's resolve_folder: a {...} token left once a leading {project-root} segment is taken off.
+const PROJECT_ROOT_LEAD = /^\{project-root\}(?:[/\\]+|$)/;
+const PLACEHOLDER = /\{[^{}]*\}/;
+const FOLDERS = new Set(['skills_output_folder', 'forge_data_folder', 'sidecar_path']);
+
+/**
+ * Whether Skill Forge 13 cannot use a [modules.skf] value, which then reads as
+ * unset: a sidecar_path that is empty or not set (skf-preflight.py halts on it
+ * with SIDECAR_UNDEFINED, as on a placeholder), a folder holding a placeholder
+ * such as BMAD v6's unfilled "{project-root}/{value}", and that template in
+ * any other key.
+ */
+function isUnusable(key, value) {
+  if (key === 'sidecar_path' && (value === undefined || value === null || value === '' || typeof value === 'object')) return true;
+  if (FOLDERS.has(key)) return typeof value === 'string' && PLACEHOLDER.test(value.replace(PROJECT_ROOT_LEAD, ''));
+  return isUnfilled(value);
+}
 
 const SIDECAR_DIR = path.join('_bmad', '_memory', 'forger-sidecar');
 
@@ -197,6 +228,7 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
   }
 
   const moduleEntries = (await namesIn(path.join(root, V12_MODULE_DIR))).filter((name) => name !== V13_SCRIPTS);
+  const v13Preflight = await isFile(path.join(root, V13_PREFLIGHT));
 
   return {
     projectDir: root,
@@ -206,6 +238,8 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
     v6Only: v6Manifest && v7Markers.length === 0,
     resolver: await isFile(path.join(root, RESOLVER)),
     moduleTableIn,
+    // Set up by bmad setup skf: its [modules.skf] table, and the scripts it installs.
+    setUp: moduleTableIn.length > 0 && v13Preflight,
     records,
     v13: records.length > 0,
     v12Signals,
@@ -215,6 +249,7 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
       (await fs.pathExists(path.join(root, V12_MANIFEST))) ||
       (await fs.pathExists(path.join(root, V12_LEARNING))),
     v13Scripts: await isDirectory(path.join(root, V12_MODULE_DIR, V13_SCRIPTS)),
+    v13Preflight,
   };
 }
 
@@ -226,10 +261,13 @@ module.exports = {
   V12_LEARNING,
   V12_MANIFEST,
   V12_MODULE_DIR,
+  V13_PREFLIGHT,
   V13_SCRIPTS,
   V6_MANIFEST,
   definesModuleTable,
   isFile,
+  isUnfilled,
+  isUnusable,
   posix,
   readProjectState,
   recordVersion,

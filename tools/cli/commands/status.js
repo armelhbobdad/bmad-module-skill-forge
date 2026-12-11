@@ -4,7 +4,8 @@
  * from the npm installer, both, or none), the record version, the
  * [modules.skf] config, the forge tier, the tools installed now against the
  * installed tool-requirements.yaml, and the Skill Forge 12 files migrate
- * would move. It changes nothing.
+ * would move (its own plan of the moves, which only reads), with any detect
+ * signal of migration-1.toml that plan leaves. It changes nothing.
  */
 
 const path = require('node:path');
@@ -12,8 +13,9 @@ const chalk = require('chalk');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
 const { readManifest } = require('../lib/manifest');
+const { planMoves } = require('../lib/migrate');
 const { resolveProjectFolder } = require('../lib/project-folders');
-const { V12_CONFIG, V12_LEARNING, V12_MODULE_DIR, readProjectState } = require('../lib/project-state');
+const { V12_CONFIG, V12_MODULE_DIR, V13_PREFLIGHT, isUnfilled, isUnusable, posix, readProjectState } = require('../lib/project-state');
 const { findPython, resolveConfig } = require('../lib/python');
 const { commands } = require('../lib/steps');
 const { startToolCheck } = require('../lib/tool-check');
@@ -52,17 +54,23 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
   }
 
   const v12Config = state.v12 ? await readYaml(path.join(root, V12_CONFIG)) : null;
-  const manifest = state.v12 ? await readManifest(root) : null;
+  const manifest = state.v12 || state.v12Leftovers ? await readManifest(root) : null;
   let v12Version = manifest?.version ?? null;
   if (!v12Version) v12Version = (await fs.readFile(path.join(root, V12_MODULE_DIR, 'VERSION'), 'utf8').catch(() => '')).trim() || null;
 
-  // The sidecar the workflows read: [modules.skf] first, then SKF 12's config, then the default.
-  const sidecarValue = config?.sidecar_path ?? v12Config?.sidecar_path ?? MODULE_DEFAULTS.sidecar_path;
+  // The sidecar the workflows read: [modules.skf] first, then SKF 12's config, then the default. An
+  // empty value is no folder (the workflows halt on it), and BMAD v6's unfilled "{project-root}/{value}"
+  // template is no value, so each falls through.
+  const given = (value) => (isUnusable('sidecar_path', value) ? null : value);
+  const sidecarValue = given(config?.sidecar_path) || given(v12Config?.sidecar_path) || MODULE_DEFAULTS.sidecar_path;
   const sidecarDir = resolveProjectFolder(root, sidecarValue);
   const forgeTier = await readYaml(path.join(sidecarDir, 'forge-tier.yaml'));
 
-  const leftovers = [...state.v12Signals];
-  if (await fs.pathExists(path.join(root, V12_LEARNING))) leftovers.push(`${V12_LEARNING}/`);
+  // What migrate would move, then each detect signal it would leave in place.
+  const moves = state.v12 || state.v12Leftovers ? (await planMoves(root, manifest)).moves : [];
+  const leftovers = moves.map((move) => `${move.path}${move.type === 'folder' ? '/' : ''}`);
+  const covered = (signal) => moves.some((move) => signal === move.path || signal.startsWith(`${move.path}/`));
+  leftovers.push(...state.v12Signals.filter((signal) => !covered(signal)));
 
   return {
     projectDir: root,
@@ -110,10 +118,25 @@ function statusLines(status) {
     );
   } else {
     lines.push(`${label('In:')}${state.moduleTableIn.join(', ')}`);
+    if (!state.setUp) {
+      lines.push(
+        `    ${chalk.yellow('not set up')}${chalk.dim(`: no ${posix(V13_PREFLIGHT)} (BMAD v6 can write this table for Skill Forge 12); ask the bmad skill to run "bmad setup skf"`)}`,
+      );
+    }
     if (status.config) {
+      // One column for every key, the longest (snippet_skill_root_override:) included, with two spaces after it.
+      const width = Math.max(...Object.keys(MODULE_DEFAULTS).map((key) => key.length + 1)) + 2;
+      let unusable = false;
       for (const key of Object.keys(MODULE_DEFAULTS)) {
-        if (key in status.config) lines.push(`    ${`${key}:`.padEnd(26)}${JSON.stringify(status.config[key])}`);
+        if (!(key in status.config)) continue;
+        const why = isUnfilled(status.config[key]) ? 'a template BMAD v6 left unfilled' : 'a value Skill Forge 13 cannot use';
+        const mark = isUnusable(key, status.config[key]) ? chalk.dim(`  (${why}: read as unset)`) : '';
+        unusable ||= mark !== '';
+        lines.push(`    ${`${key}:`.padEnd(width)}${JSON.stringify(status.config[key])}${mark}`);
       }
+      // bmad setup keeps an existing value, so migrate is what replaces it.
+      if (unusable && state.setUp)
+        lines.push(chalk.dim(`    Run ${commands().migrateCli} --dry-run, then --yes: it sets each such value to its default.`));
     } else if (status.configError) {
       lines.push(chalk.dim(`    values not read: ${status.configError}`));
     }
@@ -135,7 +158,7 @@ function leftoverLines(status) {
   if (status.kind === 'both') {
     lines.push(
       chalk.dim(
-        status.state.moduleTableIn.length > 0
+        status.state.setUp
           ? `    Move them into a backup: ${c.migrateCli} --dry-run, then --yes`
           : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateCli}`,
       ),

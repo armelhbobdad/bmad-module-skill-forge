@@ -5,7 +5,8 @@
  * is pinned: BMAD's core tools to the version SKF requires, Skill Forge to
  * this package's own version. So is every command of this package it prints:
  * npx can reuse a cached Skill Forge 12 copy, which has no migrate, and npm's
- * latest can still be a 12 release.
+ * latest can still be a 12 release. `--skill "*"` is quoted with double
+ * quotes, which bash, zsh, PowerShell and cmd.exe all pass on as `*`.
  */
 
 const chalk = require('chalk');
@@ -18,8 +19,8 @@ const brand = { amber: chalk.hex('#F59E0B'), gold: chalk.hex('#FBBF24') };
 function commands(version = PACKAGE_VERSION) {
   const core = REQUIRED_BMAD.source.replace(/^github:/, '');
   return {
-    bmad: `npx skills add ${core}#v${REQUIRED_BMAD.version} --skill '*'`,
-    skf: `npx skills add ${REPOSITORY}#v${version} --skill '*'`,
+    bmad: `npx skills add ${core}#v${REQUIRED_BMAD.version} --skill "*"`,
+    skf: `npx skills add ${REPOSITORY}#v${version} --skill "*"`,
     skfThroughBmad: `npx bmad-method install -m ${REPOSITORY}/skills#v${version}`,
     setup: 'bmad setup skf',
     migrate: 'bmad migrate skf',
@@ -31,6 +32,8 @@ function commands(version = PACKAGE_VERSION) {
     stayOn12Update: 'npx bmad-module-skill-forge@12 update',
     skillsUpdate: 'npx skills update',
     setupAll: 'bmad setup',
+    // BMAD v7's own installer, as BMAD-METHOD 7.2.1 documents the move from v6 (it asks which modules and agents).
+    bmadV7Install: 'npx bmad-method@7 install',
     skillsRemove: 'npx skills remove',
     removeModule: 'bmad remove module skf',
   };
@@ -46,19 +49,33 @@ function cmd(text) {
 }
 
 /**
- * The install steps. `bmadFound` drops the core-tools step; `v12` adds the
- * migrate step after setup.
+ * The install steps. `bmadFound` drops the core-tools step; `installed`
+ * (Skill Forge 13 is in a skills folder already) drops the Skill Forge step;
+ * `v12` adds the migrate step after setup, and to setup the advice to accept
+ * its defaults, which the migration then replaces with the SKF 12 answers.
  */
-function installSteps({ version, bmadFound, v12 }) {
+function installSteps({ version, bmadFound, v12, installed = false }) {
   const c = commands(version);
   const lines = [];
   let number = 1;
   if (!bmadFound) {
     lines.push(...step(number++, 'Install the bmad skill (BMAD v7 core tools):', [cmd(c.bmad)]));
   }
+  if (!installed) {
+    lines.push(
+      ...step(number++, `Install Skill Forge ${version}:`, [
+        cmd(c.skf),
+        chalk.dim('or, through the BMAD installer:'),
+        cmd(c.skfThroughBmad),
+      ]),
+    );
+  }
   lines.push(
-    ...step(number++, `Install Skill Forge ${version}:`, [cmd(c.skf), chalk.dim('or, through the BMAD installer:'), cmd(c.skfThroughBmad)]),
-    ...step(number++, `Set it up: ask your agent to run ${cmd(c.setup)} ${chalk.dim('(Claude Code: /bmad setup skf)')}`),
+    ...step(
+      number++,
+      `Set it up: ask your agent to run ${cmd(c.setup)} ${chalk.dim('(Claude Code: /bmad setup skf)')}`,
+      v12 ? [chalk.dim('Accept the defaults it proposes: the migrate step puts back each Skill Forge 12 answer you had changed.')] : [],
+    ),
   );
   if (v12) {
     lines.push(
@@ -71,22 +88,54 @@ function installSteps({ version, bmadFound, v12 }) {
   return lines;
 }
 
-/** The lines telling a BMAD v6 project to stay on Skill Forge 12. */
-function stayOn12Lines({ command }) {
+/** The steps that move a BMAD v6 project to BMAD v7, as BMAD-METHOD 7.2.1 documents them. */
+function v6UpgradeSteps() {
+  const c = commands('0');
+  return [
+    ...step(1, 'Back up _bmad/ and _bmad-output/, or commit them.'),
+    ...step(2, `Install BMAD v7: ${cmd(c.bmadV7Install)}`),
+    ...step(3, `Ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}: it cleans up what BMAD v6 left.`),
+  ];
+}
+
+/** The BMAD v6 advice as one paragraph, for migrate's refusal. */
+function v6UpgradeText(version = PACKAGE_VERSION) {
+  const c = commands(version);
+  return (
+    'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), and Skill Forge 13 is a BMAD v7 module, ' +
+    `so it cannot be set up here. Stay on Skill Forge 12 ("${c.stayOn12Update}"), or move the project to BMAD v7 first: ` +
+    `back up _bmad/ and _bmad-output/ (or commit them), run "${c.bmadV7Install}", then ask your agent to run "${c.setupAll}", ` +
+    `which cleans up what BMAD v6 left. Then "${c.helperInstall}" prints the Skill Forge 13 steps, from installing Skill Forge on.`
+  );
+}
+
+/** The lines telling a BMAD v6 project to stay on Skill Forge 12, or how to move it to BMAD v7. */
+function stayOn12Lines({ command, version = PACKAGE_VERSION }) {
   const c = commands('0');
   return [
     'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools).',
     'Skill Forge 13 is a BMAD v7 module. Stay on Skill Forge 12:',
     `    ${cmd(command === 'update' ? c.stayOn12Update : c.stayOn12Install)}`,
-    chalk.dim('To move to Skill Forge 13, upgrade the project to BMAD v7 first, then run this command again.'),
+    '',
+    'To move to Skill Forge 13, upgrade the project to BMAD v7 first:',
+    ...v6UpgradeSteps(),
+    chalk.dim(
+      `Then run ${commands(version).helperInstall} again: it prints the Skill Forge 13 steps, from installing Skill Forge on (the bmad skill is in place by then).`,
+    ),
   ];
 }
 
-/** The update steps for a Skill Forge 13 install. */
+/**
+ * The update steps for a Skill Forge 13 install. Re-adding at this version
+ * comes first: the skills CLI keeps an install pinned to a tag, as the
+ * printed install command is, on that tag.
+ */
 function updateSteps({ version, v12 }) {
   const c = commands(version);
   const lines = [
-    ...step(1, 'Update the installed skills:', [cmd(c.skillsUpdate), chalk.dim(`or re-add them at this version: ${c.skf}`)]),
+    ...step(1, `Add Skill Forge again at this version: ${cmd(c.skf)}`, [
+      chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate} updates it.`),
+    ]),
     ...step(2, `Apply the update: ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}`),
   ];
   if (v12) {
@@ -108,4 +157,4 @@ function removeSteps() {
   ];
 }
 
-module.exports = { commands, installSteps, removeSteps, stayOn12Lines, updateSteps };
+module.exports = { commands, installSteps, removeSteps, stayOn12Lines, updateSteps, v6UpgradeSteps, v6UpgradeText };

@@ -12,6 +12,8 @@ const { installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
 
 /** The lines update prints for a project's state. */
 function updateLines(state, version) {
+  // First: a BMAD v6 project stays on 12, even when Skill Forge 13 is installed for the user, in the home folder.
+  if (state.v6Only) return stayOn12Lines({ command: state.v12 ? 'update' : 'install', version });
   if (state.v13) {
     const record = state.records[0];
     const installed = record.version ? `Skill Forge ${record.version}` : 'Skill Forge 13 or later';
@@ -20,7 +22,6 @@ function updateLines(state, version) {
       ...updateSteps({ version, v12: state.v12 || state.v12Leftovers }),
     ];
   }
-  if (state.v12 && state.v6Only) return stayOn12Lines({ command: 'update' });
   if (state.v12) {
     return [
       `Skill Forge 12 is installed here (${state.v12Signals[0]}). Skill Forge ${version} replaces it through the skills CLI and BMAD v7:`,
@@ -28,7 +29,6 @@ function updateLines(state, version) {
       ...installSteps({ version, bmadFound: state.bmadSkill.length > 0, v12: true }),
     ];
   }
-  if (state.v6Only) return stayOn12Lines({ command: 'install' });
   return [
     'Skill Forge is not installed in this directory. To install it:',
     '',
