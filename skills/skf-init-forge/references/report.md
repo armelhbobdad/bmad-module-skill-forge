@@ -63,7 +63,7 @@ uv run {emitEnvelopeHelper} emit --run-dir "{run_dir}" --project-root "{project-
 After the forge status report and any failure block have been displayed (when `{quiet_mode}` is true, once section 4 has run), delete the helper outputs in the run folder, and the folder itself when `{quiet_mode}` is false:
 
 ```bash
-rm -f "{run_dir}/detect-tools.json" "{run_dir}/detect-tools.err" "{run_dir}/ccc-exclusions.json" "{run_dir}/write-tools.err" "{run_dir}/forge-data-dir.err" "{run_dir}/qmd-classify.json" "{run_dir}/qmd-remove.json" "{run_dir}/clean-stale.json" "{run_dir}/resolver.err" [&& rmdir "{run_dir}"]
+rm -f "{run_dir}/detect-tools.json" "{run_dir}/detect-tools.err" "{run_dir}/ccc-exclusions.json" "{run_dir}/write-tools.err" "{run_dir}/seed-sidecar.err" "{run_dir}/forge-data-dir.err" "{run_dir}/qmd-classify.json" "{run_dir}/qmd-remove.json" "{run_dir}/clean-stale.json" "{run_dir}/resolver.err" [&& rmdir "{run_dir}"]
 ```
 
 Keep the bracket only when `{quiet_mode}` is false: a quiet run still holds `{run_dir}/envelope.line`, which its last tool call below prints before it deletes the file and the folder.

@@ -951,7 +951,7 @@ class TestPreflightHelpers:
 
 SKILL_ROOTS = sorted(p for p in (REPO / "skills").glob("skf-*") if (p / "references").is_dir())
 SETUP_HELPERS = ["detectTools", "emitEnvelope", "forgeTierRw", "mergeCccExclusions", "qmdClassify",
-                 "resolveCustomization"]
+                 "resolveCustomization", "seedSidecar"]
 HELPER_KEY = re.compile(r"^([A-Za-z][A-Za-z0-9]*)Helper:", re.M)
 
 

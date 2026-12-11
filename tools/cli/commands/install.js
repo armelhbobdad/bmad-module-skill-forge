@@ -27,7 +27,7 @@ function installLines(state, version) {
   const lines = [`Skill Forge ${version} installs through the skills CLI and BMAD v7. Run these steps in the project folder:`];
   if (state.bmadSkill.length > 0) lines.push(chalk.dim(`The bmad skill is installed (${state.bmadSkill[0]}): no core-tools step.`));
   if (state.v12)
-    lines.push(chalk.dim(`Skill Forge 12 is installed here (${state.v12Signals[0]}): the steps end by moving its files aside.`));
+    lines.push(chalk.dim(`Skill Forge 12 is installed here (${state.v12Signals[0]}): one of the steps moves its files aside.`));
   lines.push('', ...installSteps({ version, bmadFound: state.bmadSkill.length > 0, v12: state.v12 }));
   return lines;
 }

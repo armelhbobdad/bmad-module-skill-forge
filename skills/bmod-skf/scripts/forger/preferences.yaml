@@ -1,5 +1,6 @@
 # Ferris Sidecar: User Preferences
-# Created by the SKF installer (setup reads it, and never writes it)
+# Setup Forge (/skf-init-forge) creates this file from these defaults when the sidecar has none,
+# and never changes it once it exists
 # Edit this file to set the preferences SKF workflows read
 
 # Override detected tier (set to Quick, Forge, Forge+, or Deep to force a tier)
@@ -18,7 +19,7 @@ headless_mode: false
 # review spends Tessl credits.
 tessl_review_workspace: ~
 
-# Reserved for future use — these fields are not yet consumed by any workflow step
+# Reserved for future use: these fields are not yet consumed by any workflow step
 # output_language: ~
 # skill_format_version: ~
 # citation_style: ~
