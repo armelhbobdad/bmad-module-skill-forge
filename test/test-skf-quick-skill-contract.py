@@ -862,6 +862,37 @@ def test_the_run_folder_removal_takes_the_fetched_files_and_nothing_else(tmp_pat
     assert (other / "src").is_dir(), "the guard deletes nothing outside a quick-skill run folder"
 
 
+def _run_folder_files() -> set[str]:
+    """Every file a Quick Skill run writes in its run folder: each `{run_dir}/<name>` its steps name (a `<n>` or
+    `{name}` part filled in, src/ as the folder step 3 fetches into), and the envelope helper's own files."""
+    names = set()
+    for path in [SKILL, *sorted((QS / "references").glob("*.md"))]:
+        for name in re.findall(r"\{run_dir\}/([A-Za-z0-9_.<>{}/-]+)", _read(path)):
+            name = re.sub(r"<[^>]+>", "1", re.sub(r"\{[^}]+\}", "x", name)).rstrip(".")
+            names.add("src/x" if name.rstrip("/") == "src" else name)
+    emitter = _read(EMITTER)
+    for constant in ("SINK_DECISIONS", "SINK_WARNINGS", "HALT_STATE"):
+        names.add(re.search(rf'^{constant} = "([^"]+)"$', emitter, re.MULTILINE).group(1))
+    return names
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's command through a POSIX shell")
+def test_the_run_folder_removal_takes_every_file_the_steps_write(tmp_path):
+    """A finished run deletes its run folder (SKILL.md): finalize's removal must take each file a step writes
+    there, or `rmdir` fails and the folder stays, looking like a halted run's. step 5 writes skill-check's stderr."""
+    names = _run_folder_files()
+    assert {"skill-check.stderr", "skill-check.json", "metadata.json", "src/package.json", "warnings.jsonl",
+            "resolver-warning.txt", "SKILL.md", "extract-module-1.json"} <= names, sorted(names)
+    run_dir = tmp_path / "_bmad-output" / ".skf-run" / "skf-quick-skill-ef56ab78"
+    for name in names:
+        (run_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (run_dir / name).write_text("x", encoding="utf-8")
+    removal = _bash_block(_read(FINALIZE), "rmdir").replace("{run_dir}", run_dir.as_posix())
+    result = subprocess.run([_tool("bash"), "-c", removal], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert not run_dir.exists(), sorted(p.relative_to(run_dir).as_posix() for p in run_dir.rglob("*"))
+
+
 # --------------------------------------------------------------------------
 # #594: the hint flags, the language pick and the hints the retry gates take
 # --------------------------------------------------------------------------

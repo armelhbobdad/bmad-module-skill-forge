@@ -139,7 +139,7 @@ When the emitter failed twice, `{emitEnvelopeHelper}` is missing, `result_path` 
 In a single-target run, then delete the run folder, which a finished run no longer needs: the files step 3 fetched into it, and the files the steps staged (if `rmdir` reports it is not empty, leave it). The `case` guard deletes nothing unless the path is a quick-skill run folder:
 
 ```bash
-case "{run_dir}" in */.skf-run/skf-quick-skill-*) rm -rf "{run_dir}/src" && rm -f "{run_dir}"/*.json "{run_dir}"/*.jsonl "{run_dir}"/*.txt "{run_dir}"/*.md && rmdir "{run_dir}" ;; esac
+case "{run_dir}" in */.skf-run/skf-quick-skill-*) rm -rf "{run_dir}/src" && rm -f "{run_dir}"/*.json "{run_dir}"/*.jsonl "{run_dir}"/*.txt "{run_dir}"/*.md "{run_dir}"/*.stderr && rmdir "{run_dir}" ;; esac
 ```
 
 Under `--batch`, leave it: batch mode §3 records the target from it, then removes it.
