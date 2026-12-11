@@ -61,4 +61,4 @@ With knowledge files:
 - [skill-lifecycle.md](skill-lifecycle.md) — the end-to-end pipeline connecting all workflows
 - [progressive-capability.md](progressive-capability.md) — tier philosophy that affects every workflow
 
-_Source: synthesized from module.yaml, README.md, and workflow README_
+_Source: synthesized from the v6 module.yaml, README.md, and workflow README_

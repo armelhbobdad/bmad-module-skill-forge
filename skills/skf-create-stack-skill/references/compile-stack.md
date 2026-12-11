@@ -57,7 +57,7 @@ Otherwise fill the template's Integration Patterns section from `{bundleFile}`: 
 
 ### 4. Compile Per-Library Sections
 
-**Catalog placement (decide once, applies to this section and §6).** By the template's Sizing Guidance, a large stack authors the `Per-Library Summaries` and `Library Reference Index` into `references/stack-catalog.md`, whose per-library links read `[ref]({name}.md)`, and leaves the inline pointer in SKILL.md; a small stack keeps both inline, its links reading `[ref](references/{name}.md)`. A link resolves from the file that holds it.
+**Catalog placement (decide once, applies to this section and §6).** By the template's Sizing Guidance, a large stack authors the `Per-Library Summaries` and `Library Reference Index` into the package's references/stack-catalog.md, whose per-library links read `[ref]({name}.md)`, and leaves the inline pointer in SKILL.md; a small stack keeps both inline, its links reading `[ref](references/{name}.md)`. A link resolves from the file that holds it.
 
 Order the libraries as §1's `{library_order}` lists them.
 
@@ -76,7 +76,7 @@ uv run {renderStackMetadataHelper} references --mode code --bundle "{bundleFile}
 uv run {renderStackMetadataHelper} references --mode compose --bundle "{bundleFile}"
 ```
 
-Write its `index.header` lines, then each `index.rows[]` entry's `inline` line, `[ref](references/{name}.md)`, when the index stays in SKILL.md, or its `catalog` line, `[ref]({name}.md)`, when §4's placement moves it to `references/stack-catalog.md`. On exit `2`, fix the bundle or record field its stderr names and run it again.
+Write its `index.header` lines, then each `index.rows[]` entry's `inline` line, `[ref](references/{name}.md)`, when the index stays in SKILL.md, or its `catalog` line, `[ref]({name}.md)`, when §4's placement moves it to the package's references/stack-catalog.md. On exit `2`, fix the bundle or record field its stderr names and run it again.
 
 ### 7. Write the Draft and Its Stats
 
