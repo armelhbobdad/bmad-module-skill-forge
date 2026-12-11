@@ -534,10 +534,11 @@ Metadata (update-skill write.md §3b):
   tool_versions names the tools this run used: the old tool_versions
   ({"ast_grep": null, "qmd": null} when absent, or when it is not an
   object, which adds a warning), with skf set to the version
-  skf-render-quick-metadata.py's probe_skf_version reads under
-  --skf-root (package.json, else VERSION), never the old value, or to
-  "unknown" with a warning, one when no --skf-root is given and another
-  naming the folder when it holds no version; ast_grep set to the
+  skf-render-quick-metadata.py's probe_skf_version reads from
+  --skf-root (SKF's record bmod-skf/bmod.toml, else package.json, else
+  VERSION), never the old value, or to "unknown" with a warning, one
+  when no --skf-root is given and another naming the folder when no
+  version is found; ast_grep set to the
   ast_grep.version of --extraction (the recipe runner's output), or to
   "unknown" with a warning when that is null but an export of it has
   extraction_method ast-grep; qmd set to --qmd-version, a leading "qmd "
@@ -2656,8 +2657,8 @@ def _tool_version(value: object) -> str | None:
 
 
 def _skf_unknown(skf_root: str | Path) -> str:
-    return (f"metadata: tool_versions.skf is unknown: {Path(skf_root).as_posix()} holds no package.json or VERSION "
-            f"file with a version")
+    return ("metadata: tool_versions.skf is unknown: no SKF record (bmod-skf/bmod.toml) gives a version, and "
+            f"{Path(skf_root).as_posix()} holds no package.json or VERSION file with one")
 
 
 def _kept_warning(key: str) -> str:

@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -25,6 +26,31 @@ spec = importlib.util.spec_from_file_location(
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
+
+_hc_spec = importlib.util.spec_from_file_location(
+    "skf_health_check_seen_for_parity",
+    Path(__file__).parents[2] / "skills" / "bmod-skf" / "scripts" / "skf-health-check-seen.py",
+)
+health_check = importlib.util.module_from_spec(_hc_spec)
+_hc_spec.loader.exec_module(health_check)
+
+
+def _skf_record(skills: Path, version: str | None = None, text: str | None = None) -> None:
+    """SKF's record, bmod-skf/bmod.toml, in the skills folder `skills`, as the skills CLI installs it."""
+    record = skills / "bmod-skf" / "bmod.toml"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(text if text is not None else f'[bmod]\nname = "bmod-skf"\nversion = "{version}"\n',
+                      encoding="utf-8")
+
+
+def _install(project: Path, version_file: str | None = "12.0.1") -> Path:
+    """An install's module folder, <project>/_bmad/skf, with the module root `bmad setup skf` writes and, unless
+    None, SKF 12's VERSION file a project that has not run the migration still holds."""
+    skf_root = project / "_bmad" / "skf"
+    (skf_root / "scripts").mkdir(parents=True)
+    if version_file is not None:
+        (skf_root / "VERSION").write_text(version_file + "\n", encoding="utf-8")
+    return skf_root
 
 
 FROZEN_TS = "2026-05-01T12:00:00Z"
@@ -409,6 +435,110 @@ class TestSkfVersion:
     def test_else_unknown(self, tmp_path):
         assert mod.probe_skf_version(tmp_path / "missing") == "unknown"
         assert mod.probe_skf_version(None) == "unknown"
+
+    def test_an_install_reads_the_record_in_the_projects_skills_folder_first(self, tmp_path):
+        """SKF 13 writes its version only in the record the skills CLI installs: a skills-CLI install has no
+        package.json or VERSION of SKF 13's in _bmad/skf/, and SKF 12's VERSION there is not the SKF that runs."""
+        skf_root = _install(tmp_path / "project")
+        _skf_record(tmp_path / "project" / ".claude" / "skills", "13.0.0-rc.1")
+        assert mod.probe_skf_version(skf_root, home=tmp_path / "home") == "13.0.0-rc.1"
+        assert mod.probe_skf_version(str(skf_root), home=tmp_path / "home") == "13.0.0-rc.1"
+
+    def test_a_global_install_reads_the_home_folders_record(self, tmp_path):
+        """`npx skills add -g` puts the record in the home folder's agent skills folder."""
+        skf_root = _install(tmp_path / "project", version_file=None)
+        _skf_record(tmp_path / "home" / ".agents" / "skills", "13.0.1")
+        assert mod.probe_skf_version(skf_root, home=tmp_path / "home") == "13.0.1"
+
+    def test_the_projects_record_before_the_home_folders(self, tmp_path):
+        skf_root = _install(tmp_path / "project")
+        _skf_record(tmp_path / "home" / ".agents" / "skills", "13.0.1")
+        _skf_record(tmp_path / "project" / ".cursor" / "skills", "13.0.0")
+        assert mod.probe_skf_version(skf_root, home=tmp_path / "home") == "13.0.0"
+
+    def test_the_home_folder_defaults_to_the_users(self, tmp_path, monkeypatch):
+        home = tmp_path / "home"
+        _skf_record(home / ".claude" / "skills", "13.2.0")
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        assert mod.probe_skf_version(_install(tmp_path / "project", version_file=None)) == "13.2.0"
+
+    @pytest.mark.parametrize("text", [
+        "[bmod\nversion = 1\n",                       # not TOML
+        'version = "13.0.0"\n',                        # no [bmod]
+        'bmod = "13.0.0"\n',                           # [bmod] not a table
+        '[bmod]\nname = "bmod-skf"\n',                # no version
+        '[bmod]\nversion = ""\n',
+        '[bmod]\nversion = 13\n',
+        '[bmod]\nversion = "unknown"\n',              # the sentinel the probe returns
+    ])
+    def test_a_record_with_no_usable_version_falls_through(self, tmp_path, text):
+        skf_root = _install(tmp_path / "project")
+        _skf_record(tmp_path / "project" / ".claude" / "skills", text=text)
+        assert mod.probe_skf_version(skf_root, home=tmp_path / "home") == "12.0.1"
+        _skf_record(tmp_path / "project" / ".cursor" / "skills", "13.0.0")
+        assert mod.probe_skf_version(skf_root, home=tmp_path / "home") == "13.0.0"
+
+    def test_with_no_record_an_install_reads_its_version_file(self, tmp_path):
+        assert mod.probe_skf_version(_install(tmp_path / "project"), home=tmp_path / "home") == "12.0.1"
+        assert mod.probe_skf_version(_install(tmp_path / "bare", None), home=tmp_path / "home") == "unknown"
+
+    @pytest.mark.parametrize("parts", [("skf",), ("_bmad", "other"), ("bmad", "skf")])
+    def test_only_an_installs_module_folder_reads_records(self, tmp_path, parts):
+        """A record beside any other folder is not this install's: package.json and VERSION decide there."""
+        root = tmp_path.joinpath(*parts)
+        root.mkdir(parents=True)
+        (root / "VERSION").write_text("3.0.0\n", encoding="utf-8")
+        for base in (tmp_path, root.parent, tmp_path / "home"):
+            _skf_record(base / ".claude" / "skills", "13.0.0")
+        assert mod.record_version(root, home=tmp_path / "home") is None
+        assert mod.probe_skf_version(root, home=tmp_path / "home") == "3.0.0"
+
+    @pytest.mark.parametrize("layout", ["project", "home", "both", "none", "broken-first", "home-is-project",
+                                        "sorted"])
+    def test_the_same_record_as_the_health_check(self, tmp_path, layout):
+        """skf-health-check-seen.py's record_version, from the module root, finds the record the probe finds
+        from the module folder above it: issues and metadata.json name the same SKF version."""
+        project, home = tmp_path / "project", tmp_path / "home"
+        skf_root = _install(project)
+        if layout in ("project", "both"):
+            _skf_record(project / ".claude" / "skills", "13.0.0")
+        if layout in ("home", "both"):
+            _skf_record(home / ".agents" / "skills", "13.0.1")
+        if layout == "broken-first":
+            _skf_record(project / ".agents" / "skills", text="[bmod\n")
+            _skf_record(project / ".claude" / "skills", "13.0.2")
+        if layout == "home-is-project":
+            home = project
+            _skf_record(project / ".claude" / "skills", "13.0.3")
+        if layout == "sorted":
+            _skf_record(project / ".windsurf" / "skills", "13.0.5")
+            _skf_record(project / ".agents" / "skills", "13.0.4")
+        ours = mod.record_version(skf_root, home=home)
+        assert ours == health_check.record_version(skf_root / "scripts", home=home)
+        assert ours == {"project": "13.0.0", "home": "13.0.1", "both": "13.0.0", "none": None,
+                        "broken-first": "13.0.2", "home-is-project": "13.0.3", "sorted": "13.0.4"}[layout]
+
+    @pytest.mark.skipif(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0,
+                        reason="POSIX permissions; root reads anything")
+    def test_a_skills_folder_it_cannot_read_holds_no_record(self, tmp_path):
+        skf_root = _install(tmp_path / "project")
+        locked = tmp_path / "project" / ".agents"
+        _skf_record(locked / "skills", "99.0.0")
+        _skf_record(tmp_path / "project" / ".claude" / "skills", "13.0.0")
+        locked.chmod(0)
+        try:
+            assert mod.probe_skf_version(skf_root, home=tmp_path / "home") == "13.0.0"
+            assert health_check.record_version(skf_root / "scripts", home=tmp_path / "home") == "13.0.0"
+        finally:
+            locked.chmod(0o755)
+
+    def test_the_render_carries_the_record_of_a_skills_cli_install(self, tmp_path):
+        skf_root = _install(tmp_path / "project")
+        _skf_record(tmp_path / "project" / ".claude" / "skills", "13.0.0-rc.1")
+        assert _render_files(tmp_path, skf_root=skf_root) == 0
+        written = json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))
+        assert written["tool_versions"]["skf"] == "13.0.0-rc.1"
 
     def test_the_render_carries_it(self, tmp_path, capsys):
         root = tmp_path / "skf"

@@ -689,9 +689,13 @@ def _run(block: str, run_dir: Path, codes: tuple[int, ...] = (0, 3)) -> str:
 def _render(run_dir: Path, tmp_path: Path) -> dict:
     """compile §3's staging heredoc and renderer call, filled in, with DESCRIPTION as the description."""
     block = _bash_block(_section(_read(COMPILE), "### 3. Generate Metadata JSON", "### 4. "), "SKF_JSON")
+    # A skills-CLI install: `bmad setup skf` writes only the module root under _bmad/skf/, and the version is in
+    # the record the skills CLI put in the project's agent skills folder.
     skf_root = tmp_path / "project" / "_bmad" / "skf"
-    skf_root.mkdir(parents=True)
-    (skf_root / "VERSION").write_text("3.0.0\n", encoding="utf-8")
+    (skf_root / "scripts").mkdir(parents=True)
+    record = tmp_path / "project" / ".claude" / "skills" / "bmod-skf" / "bmod.toml"
+    record.parent.mkdir(parents=True)
+    record.write_text('[bmod]\nname = "bmod-skf"\nversion = "3.0.0"\n', encoding="utf-8")
     values = {'"{repo_name}"': '"acme-module"', '"<the SKILL.md frontmatter description>"': json.dumps(DESCRIPTION),
               '<"{target_version}" or null>': "null", '"{language}"': '"python"',
               '"{resolved_url}"': '"https://github.com/acme/lib"', '"<path or empty>"': '""',

@@ -2421,6 +2421,20 @@ class TestUpdateMetadata:
         assert summary["tool_versions"] == stamped
         assert not [w for w in summary["warnings"] if "tool_versions" in w], summary["warnings"]
 
+    def test_a_skills_cli_install_stamps_its_records_version(self, tmp_path: Path) -> None:
+        """SKF 13 writes its version only in the record the skills CLI installs (bmod-skf/bmod.toml in the
+        project's agent skills folder), not in _bmad/skf/, the --skf-root Update Skill passes."""
+        skf_root = tmp_path / "project" / "_bmad" / "skf"
+        (skf_root / "scripts").mkdir(parents=True)
+        record = tmp_path / "project" / ".claude" / "skills" / "bmod-skf" / "bmod.toml"
+        record.parent.mkdir(parents=True)
+        record.write_text('[bmod]\nname = "bmod-skf"\nversion = "13.0.0-rc.1"\n', encoding="utf-8")
+        target, argv = _metadata_files(tmp_path)
+        result = _run_cli(*argv, "--skf-root", str(skf_root))
+        assert result.returncode == 0, result.stderr
+        assert json.loads(target.read_bytes())["tool_versions"]["skf"] == "13.0.0-rc.1"
+        assert not [w for w in json.loads(result.stdout)["warnings"] if "tool_versions.skf" in w]
+
     def test_an_skf_root_with_no_version_stamps_unknown_never_the_old_one(self, tmp_path: Path) -> None:
         (tmp_path / "skf").mkdir()
         target, argv = _metadata_files(tmp_path)
@@ -2430,6 +2444,7 @@ class TestUpdateMetadata:
         warning = json.loads(result.stdout)["warnings"][0]
         # the folder it read, so the user can see which install holds no version
         assert warning == mod._skf_unknown(tmp_path / "skf") and (tmp_path / "skf").as_posix() in warning
+        assert "no SKF record (bmod-skf/bmod.toml) gives a version" in warning
 
     def test_no_skf_root_says_so(self, tmp_path: Path) -> None:
         target, argv = _metadata_files(tmp_path)
