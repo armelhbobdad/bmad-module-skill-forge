@@ -20,7 +20,7 @@ Through `{detectToolsHelper}`, verify the four forge tools (ast-grep, gh, qmd, c
 - Never reimplement tool probes or the tier rules in prose: the script is authoritative
 - Display messages only when `{quiet_mode}` is false; the one exception is the envelope line a halt displays
 - When `{quiet_mode}` is true, write no assistant text at all between tool calls: no status, progress or step-transition notes, however brief
-- If `{detectToolsHelper}` is missing, halt with phase `step 1:helper-missing`, `path` set to its frontmatter path, and reason `Setup cannot proceed: skf-detect-tools.py was not found. Reinstall SKF, then re-run /skf-init-forge.`
+- If `{detectToolsHelper}` is missing, halt with phase `step 1:helper-missing`, `path` set to its frontmatter path, and reason `Setup cannot proceed: skf-detect-tools.py was not found. Ask the bmad skill to run bmad setup skf from the project root, then re-run /skf-init-forge.`
 - Every halt follows `references/halt-contract.md`: when `{quiet_mode}` is true, run `uv run {emitEnvelopeHelper} emit-blocked --phase '<phase>' --reason '<reason>' --path "<path>"`, which builds the payload itself (no `--path` for a halt without one, `--stderr-from` where the halt names it, and `--customization-resolver-unavailable-from "{run_dir}/resolver.err"` once SKILL.md On Activation item 6 bound `{customization_resolver_unavailable}` to a reason), and display its stdout line verbatim and nothing else (the reason alone if `{emitEnvelopeHelper}` resolves to no path, or the helper exits non-zero or prints no line); otherwise display the reason
 
 ## MANDATORY SEQUENCE

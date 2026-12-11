@@ -807,7 +807,8 @@ class TestPreflightHelpers:
         assert out["helpers"]["detectTools"] is None and out["helpers"]["emitEnvelope"] is None
         assert out["helpers_missing"] == ["skf-detect-tools.py", "skf-emit-result-envelope.py"]
         assert out["error"] == ("Cannot initialize. SKF helpers not found: skf-detect-tools.py, "
-                                "skf-emit-result-envelope.py. Reinstall SKF, then retry.")
+                                "skf-emit-result-envelope.py. Ask the bmad skill to run bmad setup skf from the "
+                                "project root, then retry.")
         assert out["config"]["project_name"] == "test-project"
         assert out["derived"]["headless_mode"] is True
         assert out["sidecar"]["missing"] is False
@@ -882,7 +883,8 @@ class TestPreflightHelpers:
         assert done.returncode == 1, done.stdout
         out = json.loads(done.stdout)
         assert out["status"] == "hard-halt" and out["code"] == "HELPERS_MALFORMED"
-        assert out["error"].startswith("Cannot initialize. ") and out["error"].endswith(". Reinstall SKF, then retry.")
+        assert out["error"].startswith("Cannot initialize. ") and out["error"].endswith(
+            ". Ask the bmad skill to run bmad setup skf from the project root, then retry.")
         assert "\n" not in out["error"]
         assert str(skill if stages is None else skill / "references" / "a.md") in out["error"]
         assert out["config"]["project_name"] == "test-project"
@@ -1232,6 +1234,36 @@ class TestForgerActivation:
         assert [command for command in INSTALLERS if command in _read(FORGER_SKILL)] == []
         assert "to initialize your forge environment" not in _read(FORGER_SKILL)
         assert "suggest running SF" not in _read(FORGER_SKILL)
+
+
+# What ships: the skills the skills CLI installs (the module root `bmad setup skf` installs among them), the npm
+# helper CLI and its wrapper, and the docs. CHANGELOG.md and changes/ are records of the past, never shipped prose.
+SHIPPED = ("skills", "tools/cli", "tools/skf-npx-wrapper.js", "docs", "README.md")
+SHIPPED_SUFFIXES = {".md", ".mdx", ".py", ".js", ".cjs", ".mjs", ".json", ".yaml", ".yml", ".toml", ".csv", ".txt"}
+
+
+def _shipped_files():
+    for entry in SHIPPED:
+        path = REPO / entry
+        if path.is_file():
+            yield path
+        else:
+            yield from (p for p in sorted(path.rglob("*")) if p.is_file() and p.suffix in SHIPPED_SUFFIXES
+                        and "node_modules" not in p.parts)
+
+
+def test_no_shipped_file_says_reinstall_skf():
+    """SKF 12's remedy for a missing helper. In SKF 13 the helpers sit in the module root, _bmad/skf/scripts/, which
+    `bmad setup skf` installs, so every helper-missing halt names that command instead (HELPERS_REMEDY and each
+    step's own halt)."""
+    hits = [f"{p.relative_to(REPO).as_posix()}:{n}" for p in _shipped_files()
+            for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+            if re.search(r"(?i)\breinstall skf\b", line)]
+    assert hits == []
+    assert mod.HELPERS_REMEDY == "Ask the bmad skill to run bmad setup skf from the project root, then retry."
+    files = list(_shipped_files())
+    assert REPO / "skills" / "bmod-skf" / "scripts" / "skf-preflight.py" in files
+    assert REPO / "skills" / "skf-init-forge" / "references" / "report.md" in files
 
 
 class TestForgerMenu:

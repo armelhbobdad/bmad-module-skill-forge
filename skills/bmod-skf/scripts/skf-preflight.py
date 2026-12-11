@@ -138,7 +138,8 @@ FRONTMATTER_RE = re.compile(r"\A---\n(.*?)^---[ \t]*$", re.MULTILINE | re.DOTALL
 BUILT_IN_HELPERS = {
     "resolveCustomization": "{project-root}/_bmad/skf/scripts/skf-resolve-customization.py",
 }
-HELPERS_REMEDY = "Reinstall SKF, then retry."
+# The helpers sit in the module root, _bmad/skf/scripts/, which `bmad setup skf` installs.
+HELPERS_REMEDY = "Ask the bmad skill to run bmad setup skf from the project root, then retry."
 
 
 def _json_default(value):
