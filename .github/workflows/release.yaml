@@ -12,13 +12,14 @@ name: Release
 # 2. After the tests, a dispatch from main compares the required checks of
 #    the Default ruleset with the jobs of quality.yaml
 #    (tools/check-required-checks.js) and stops when they differ. Then the
-#    version is bumped in package.json, package-lock.json,
-#    .claude-plugin/marketplace.json and docs/_data/pinned.yaml, and the
-#    fragments added since the last stable tag are rendered into
-#    release_notes.md (the GitHub Release body), release_review.md (the
-#    "Review before approving" section of the bot PR, given in full in the
-#    run summary) and, for a stable release only, a new block in
-#    CHANGELOG.md.
+#    version is bumped in its five places: package.json, package-lock.json,
+#    .claude-plugin/marketplace.json, docs/_data/pinned.yaml and
+#    skills/bmod-skf/bmod.toml (tools/stamp-bmod.js, which then checks
+#    that all five agree), and the fragments added since the last stable
+#    tag are rendered into release_notes.md (the GitHub Release body),
+#    release_review.md (the "Review before approving" section of the bot
+#    PR, given in full in the run summary) and, for a stable release only,
+#    a new block in CHANGELOG.md.
 # 3. From main, the release commit goes to a temp branch and a bot PR, because
 #    the Default ruleset refuses a direct push to main. The run dispatches the
 #    required checks on that branch, waits for them, then waits for a
@@ -187,6 +188,14 @@ jobs:
       # allowed as the ship-forward when it cannot be published. It runs
       # before the gate, whose own refusal of such a bump (no fragment since
       # a kept tag, or no breaking one) would point the wrong way.
+      #
+      # It also refuses a stable bump (patch, minor, major) whose version is
+      # not above npm's latest dist-tag (`npm view <package> dist-tags`):
+      # stable releases come only from main and always move latest forward
+      # (12.x ends at 13.0.0), and a version at or below latest would either
+      # fail to publish after the bot PR merged or move every user back. The
+      # gate step refuses a stable bump from any other ref, so every stable
+      # publish but a resumed one passes here.
       - name: Refuse to bump past an unpublished release
         if: github.ref == 'refs/heads/main' && github.event.inputs.version_bump != 'resume'
         env:
@@ -263,12 +272,12 @@ jobs:
           esac
 
       # Every later step takes the version and the npm dist-tag from here, so
-      # this step fails before marketplace.json, pinned.yaml or CHANGELOG.md
-      # is written when either one is wrong. The version goes into a plain
-      # assignment first: the default `bash -e` shell stops the step when
-      # node fails there, where a failed command substitution inside echo's
-      # argument would not, and an empty new_version would reach the file
-      # writes, the commit and the tag.
+      # this step fails before marketplace.json, pinned.yaml, bmod.toml or
+      # CHANGELOG.md is written when either one is wrong. The version goes
+      # into a plain assignment first: the default `bash -e` shell stops the
+      # step when node fails there, where a failed command substitution
+      # inside echo's argument would not, and an empty new_version would
+      # reach the file writes, the commit and the tag.
       #
       # dist_tag is the one npm dist-tag rule, read by the dry-run, the
       # publish, the GitHub Release's prerelease flag, the docs deploy and
@@ -362,6 +371,26 @@ jobs:
             echo "::error::docs/_data/pinned.yaml skf_version write failed: expected $VERSION, got $WROTE"; exit 1
           fi
 
+      # skills/bmod-skf/bmod.toml's [bmod] version is the fifth version
+      # place: the version of the BMAD v7 module record, which BMAD's update
+      # check reads from main (update_source), so main's copy is what every
+      # installed SKF is compared with. tools/stamp-bmod.js rewrites only the
+      # version line of the [bmod] table, with the rule of BMAD's
+      # stamp_release.py: exactly one such line, a SemVer version with no
+      # build metadata and no -dev, and the parsed file otherwise unchanged;
+      # anything else stops the run before the commit. Its --check then
+      # reads all five places and stops the run when one differs from
+      # package.json. Every bump runs it, prereleases included: a
+      # prerelease's release commit reaches main only when the prerelease is
+      # cut from main.
+      - name: Stamp the version into skills/bmod-skf/bmod.toml
+        if: github.event.inputs.version_bump != 'resume'
+        env:
+          VERSION: ${{ steps.version.outputs.new_version }}
+        run: |
+          node tools/stamp-bmod.js --version "$VERSION"
+          node tools/stamp-bmod.js --check
+
       # Renders the change fragments added since the last stable tag
       # (tools/changes.js; the format is in changes/README.md). A stable
       # release inserts the block under the empty "## [Unreleased]" of
@@ -435,7 +464,7 @@ jobs:
         env:
           NEW_VERSION: ${{ steps.version.outputs.new_version }}
         run: |
-          git add package.json package-lock.json .claude-plugin/marketplace.json docs/_data/pinned.yaml CHANGELOG.md
+          git add package.json package-lock.json .claude-plugin/marketplace.json docs/_data/pinned.yaml skills/bmod-skf/bmod.toml CHANGELOG.md
           git commit --no-verify -m "release: bump to v$NEW_VERSION"
 
       # -----------------------------------------------------------------

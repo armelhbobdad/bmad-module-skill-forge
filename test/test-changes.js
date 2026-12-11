@@ -508,7 +508,7 @@ const GATE_MATRIX = [
     bump: 'rc',
     fragments: [breakingNamed()],
     refuse:
-      /\(package\.json, package-lock\.json, \.claude-plugin\/marketplace\.json and docs\/_data\/pinned\.yaml\), then dispatch rc: the first rc published is 3\.0\.0-rc\.1\. Or release major directly\./,
+      /in all five version places \(package\.json, package-lock\.json, \.claude-plugin\/marketplace\.json, docs\/_data\/pinned\.yaml and skills\/bmod-skf\/bmod\.toml; `node tools\/stamp-bmod\.js --version 3\.0\.0-rc\.0` writes the last one and `node tools\/stamp-bmod\.js --check` confirms all five agree\), then dispatch rc: the first rc published is 3\.0\.0-rc\.1\. Or release major directly\./,
   },
   {
     name: 'alpha names an alpha hand bump',
