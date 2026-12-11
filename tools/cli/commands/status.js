@@ -15,6 +15,7 @@ const { readManifest } = require('../lib/manifest');
 const { resolveProjectFolder } = require('../lib/project-folders');
 const { V12_CONFIG, V12_LEARNING, V12_MODULE_DIR, readProjectState } = require('../lib/project-state');
 const { findPython, resolveConfig } = require('../lib/python');
+const { commands } = require('../lib/steps');
 const { startToolCheck } = require('../lib/tool-check');
 const { MODULE_CODE, MODULE_DEFAULTS } = require('../lib/v13-defaults');
 
@@ -129,19 +130,18 @@ function statusLines(status) {
 
 function leftoverLines(status) {
   if (status.leftovers.length === 0) return [];
+  const c = commands();
   const lines = [chalk.white.bold('  Skill Forge 12 files'), ...status.leftovers.map((entry) => `    ${entry}`)];
   if (status.kind === 'both') {
     lines.push(
       chalk.dim(
         status.state.moduleTableIn.length > 0
-          ? '    Move them into a backup: npx bmad-module-skill-forge migrate --dry-run, then --yes'
-          : '    Ask the bmad skill to run "bmad setup skf", then run npx bmad-module-skill-forge migrate',
+          ? `    Move them into a backup: ${c.migrateCli} --dry-run, then --yes`
+          : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateCli}`,
       ),
     );
   } else {
-    lines.push(
-      chalk.dim('    npx bmad-module-skill-forge install prints the steps to Skill Forge 13 (or to stay on 12 in a BMAD v6 project).'),
-    );
+    lines.push(chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge 13 (or to stay on 12 in a BMAD v6 project).`));
   }
   lines.push('');
   return lines;

@@ -10,7 +10,7 @@
 const chalk = require('chalk');
 const { bannerLines, brand } = require('../lib/banner');
 const { readProjectState } = require('../lib/project-state');
-const { installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
+const { commands, installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
 
 /** The lines install prints for a project's state, after the banner. */
 function installLines(state, version) {
@@ -45,7 +45,7 @@ module.exports = {
     for (const line of installLines(state, version)) console.log(line);
     console.log('');
     console.log(
-      chalk.dim(`  This command installed nothing. ${brand.amber('npx bmad-module-skill-forge status')} shows what the project holds.`),
+      chalk.dim(`  This command installed nothing. ${brand.amber(commands(version).helperStatus)} shows what the project holds.`),
     );
     console.log('');
   },

@@ -3,16 +3,19 @@
  * 13 is a BMAD v7 module: the skills CLI installs it and `bmad setup skf`
  * sets it up, so this package only says what to run. Every install command
  * is pinned: BMAD's core tools to the version SKF requires, Skill Forge to
- * this package's own version.
+ * this package's own version. So is every command of this package it prints:
+ * npx can reuse a cached Skill Forge 12 copy, which has no migrate, and npm's
+ * latest can still be a 12 release.
  */
 
 const chalk = require('chalk');
+const { version: PACKAGE_VERSION } = require('../../../package.json');
 const { REPOSITORY, REQUIRED_BMAD } = require('./v13-defaults');
 
 const brand = { amber: chalk.hex('#F59E0B'), gold: chalk.hex('#FBBF24') };
 
-/** The pinned install commands, by this package's version. */
-function commands(version) {
+/** The pinned commands, by a package version: this package's own when none is given. */
+function commands(version = PACKAGE_VERSION) {
   const core = REQUIRED_BMAD.source.replace(/^github:/, '');
   return {
     bmad: `npx skills add ${core}#v${REQUIRED_BMAD.version} --skill '*'`,
@@ -20,7 +23,9 @@ function commands(version) {
     skfThroughBmad: `npx bmad-method install -m ${REPOSITORY}/skills#v${version}`,
     setup: 'bmad setup skf',
     migrate: 'bmad migrate skf',
-    migrateCli: 'npx bmad-module-skill-forge migrate',
+    migrateCli: `npx bmad-module-skill-forge@${version} migrate`,
+    helperInstall: `npx bmad-module-skill-forge@${version} install`,
+    helperStatus: `npx bmad-module-skill-forge@${version} status`,
     initForge: '/skf-init-forge',
     stayOn12Install: 'npx bmad-module-skill-forge@12 install',
     stayOn12Update: 'npx bmad-module-skill-forge@12 update',
