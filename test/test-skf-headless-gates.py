@@ -525,7 +525,7 @@ FOREGROUND_RULE = (
     "a subagent in the background when the flag is left out), with parallel ones as several such calls in one "
     "message, and wait for every long-running command to exit before the next instruction; in a headless run, never "
     "end a turn while either still runs, since under `claude -p` a run stops when its turn ends.")
-SKILLS = sorted(d.name for d in SRC.iterdir() if (d / "SKILL.md").is_file())
+SKILLS = sorted(d.name for d in SRC.iterdir() if d.name.startswith("skf-") and (d / "SKILL.md").is_file())
 # Ferris, the agent, states his standing rules under Critical Actions; each workflow under Workflow Rules.
 RULES_HEADING = {skill: "## Critical Actions" if skill == "skf-forger" else "## Workflow Rules" for skill in SKILLS}
 # What the scan refuses anywhere under src/: the background flag set, a background agent, a detached process, and any

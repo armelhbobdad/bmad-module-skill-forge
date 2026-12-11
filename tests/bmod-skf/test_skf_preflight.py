@@ -996,7 +996,6 @@ def test_setup_and_quick_skill_resolve_the_helpers_their_stages_declare(tmp_path
 # ---------------------------------------------------------------- Ferris runs this script
 
 FORGER_SKILL = REPO / "skills" / "skf-forger" / "SKILL.md"
-FORGER_MANIFEST = REPO / "skills" / "skf-forger" / "bmad-skill-manifest.yaml"
 # Setup Forge lists each On Activation halt's path and reason in its halt contract (#1184).
 SETUP_HALTS = REPO / "skills" / "skf-init-forge" / "references" / "halt-contract.md"
 LIFECYCLE = REPO / "skills" / "bmod-skf" / "scripts" / "knowledge" / "skill-lifecycle.md"
@@ -1250,9 +1249,6 @@ class TestForgerMenu:
                          if line.startswith("- Zero hallucination tolerance"))
         assert principle == ("- Zero hallucination tolerance: every claim traces to the source, with a line-level "
                              "citation wherever the forge parses it and a T1-low label where it only reads it")
-        # The install-time roster copy of the persona says the same (lane review finding 12).
-        manifest = next(line for line in _read(FORGER_MANIFEST).splitlines() if line.startswith("principles:"))
-        assert manifest.startswith(f'principles: "{principle[2:]}. ')
         greeting = _step("Greet, then dispatch or wait.")
         assert ("**QS** (fastest trial: a skill from a GitHub URL or package name in under a minute, its public API "
                 "read from the source)") in greeting
@@ -1398,10 +1394,8 @@ class TestForgerMenu:
     def test_modes_match_the_agents_doc(self):
         """docs/agents.md maps Management to RS, DS and Campaign, and Delivery to EX."""
         identity = next(line for line in _read(FORGER_SKILL).splitlines() if "five modes" in line)
-        manifest = next(line for line in _read(FORGER_MANIFEST).splitlines() if line.startswith("identity:"))
-        for line in (identity, manifest):
-            management = re.search(r"Management \(([^)]*)\)", line).group(1)
-            assert "rename" in management and "drop" in management and "campaigns" in management, line
+        management = re.search(r"Management \(([^)]*)\)", identity).group(1)
+        assert "rename" in management and "drop" in management and "campaigns" in management, identity
         roles = {"skf-export-skill": "Delivery", "skf-rename-skill": "Management",
                  "skf-drop-skill": "Management", "skf-campaign": "Management"}
         for skill, mode in roles.items():

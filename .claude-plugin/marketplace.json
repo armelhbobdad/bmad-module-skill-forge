@@ -35,22 +35,23 @@
         "name": "Armel"
       },
       "skills": [
+        "./skills/bmod-skf",
+        "./skills/skf-analyze-source",
+        "./skills/skf-audit-skill",
+        "./skills/skf-brief-skill",
+        "./skills/skf-campaign",
+        "./skills/skf-create-skill",
+        "./skills/skf-create-stack-skill",
+        "./skills/skf-drop-skill",
+        "./skills/skf-export-skill",
         "./skills/skf-forger",
         "./skills/skf-init-forge",
-        "./skills/skf-analyze-source",
-        "./skills/skf-brief-skill",
-        "./skills/skf-create-skill",
         "./skills/skf-quick-skill",
-        "./skills/skf-create-stack-skill",
-        "./skills/skf-update-skill",
-        "./skills/skf-audit-skill",
-        "./skills/skf-test-skill",
-        "./skills/skf-export-skill",
-        "./skills/skf-rename-skill",
-        "./skills/skf-drop-skill",
-        "./skills/skf-verify-stack",
         "./skills/skf-refine-architecture",
-        "./skills/skf-campaign"
+        "./skills/skf-rename-skill",
+        "./skills/skf-test-skill",
+        "./skills/skf-update-skill",
+        "./skills/skf-verify-stack"
       ]
     }
   ]

@@ -31,7 +31,7 @@ description: >
 {List of public exports with brief descriptions. For a skills module: each skill with its description, then each menu code with its description, display name and the skill it runs}
 
 ## Usage Patterns
-{Common usage patterns extracted from README examples. For a skills module with module-help.csv: one entry per row, giving the menu code, display name and description, the skill and action it runs, its args, and the skills it follows or precedes}
+{Common usage patterns extracted from README examples. For a skills module with a BMAD v6 module-help.csv: one entry per row, giving the menu code, display name and description, the skill and action it runs, its args, and the skills it follows or precedes}
 ```
 
 ### Optional Sections (include when data available)

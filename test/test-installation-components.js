@@ -2,8 +2,8 @@
  * Installation Component Tests - SKF Module
  *
  * Tests SKF module installation components in isolation:
- * - Module.yaml structure validation
- * - Agent YAML structure validation
+ * - The module record (skills/bmod-skf) and its roster
+ * - The agent skill skf-forger and its customize.toml [agent] block
  * - Path references validation
  * - Workflow existence verification
  * - The SKF 13 module defaults the CLI carries (tools/cli/lib/v13-defaults.js)
@@ -45,7 +45,7 @@ function readTomlTable(text, table) {
   return values;
 }
 
-// skf-forger's [agent] block: the metadata a BMAD Method install reads.
+// skf-forger's [agent] block: the metadata the roster copies.
 const AGENT_KEYS = ['code', 'name', 'title', 'icon', 'description'];
 
 // ANSI colors
@@ -92,37 +92,64 @@ async function runTests() {
   const moduleRoot = path.join(skillsDir, 'bmod-skf', 'scripts');
 
   // ============================================================
-  // Test 1: Module.yaml Structure
+  // Test 1: Module Record (skills/bmod-skf)
   // ============================================================
-  console.log(`${colors.yellow}Test Suite 1: Module Configuration${colors.reset}\n`);
+  // The record `bmad setup skf` reads: its bmod.toml names every member, each
+  // member's bmod.toml names the record, and roster.toml offers Ferris with the
+  // values of skf-forger's [agent] block. The old-format module.yaml and
+  // module-help.csv are gone.
+  console.log(`${colors.yellow}Test Suite 1: Module Record${colors.reset}\n`);
 
   try {
-    const moduleYamlPath = path.join(skillsDir, 'module.yaml');
-    const moduleYaml = yaml.load(await fs.readFile(moduleYamlPath, 'utf8'));
+    const { parseToml } = require('../tools/layout.js');
+    const recordDir = path.join(skillsDir, 'bmod-skf');
+    const bmod = parseToml(await fs.readFile(path.join(recordDir, 'bmod.toml'), 'utf8')).bmod ?? {};
 
-    assert(moduleYaml.code === 'skf', 'module.yaml has correct code: skf');
-    assert(typeof moduleYaml.name === 'string' && moduleYaml.name.length > 0, 'module.yaml has name');
-    assert(typeof moduleYaml.description === 'string' && moduleYaml.description.length > 0, 'module.yaml has description');
-    assert(typeof moduleYaml.default_selected === 'boolean', 'module.yaml has boolean default_selected');
-
-    // The agent roster a BMAD Method install writes to _bmad/config.toml as
-    // [agents.<code>]: one entry, the same values as skf-forger's [agent] block.
-    const agents = Array.isArray(moduleYaml.agents) ? moduleYaml.agents : [];
+    assert(bmod.code === 'skf', 'bmod.toml [bmod] code is skf', JSON.stringify(bmod.code));
     assert(
-      agents.length === 1 && agents[0].code === 'skf-forger',
-      'module.yaml agents list has one entry, skf-forger',
-      JSON.stringify(moduleYaml.agents),
+      bmod.update_source === 'github:armelhbobdad/bmad-module-skill-forge/skills',
+      'bmod.toml [bmod] update_source is the repository skills folder',
+      JSON.stringify(bmod.update_source),
+    );
+    const memberFolders = (await fs.readdir(skillsDir, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith('skf-'))
+      .map((entry) => entry.name)
+      .sort();
+    assert(
+      JSON.stringify(bmod.skills) === JSON.stringify(memberFolders),
+      `bmod.toml [bmod] skills lists every skf-* member folder, sorted (${memberFolders.length})`,
+      JSON.stringify(bmod.skills),
+    );
+    const strays = [];
+    for (const member of memberFolders) {
+      const skill = parseToml(await fs.readFile(path.join(skillsDir, member, 'bmod.toml'), 'utf8')).skill ?? {};
+      if (skill.bmod !== 'bmod-skf' || skill.source !== bmod.update_source) strays.push(member);
+    }
+    assert(strays.length === 0, "every member's bmod.toml names bmod-skf and the record's update_source", strays.join(', '));
+    assert(
+      !(await pathExists(path.join(skillsDir, 'module.yaml'))) && !(await pathExists(path.join(skillsDir, 'module-help.csv'))),
+      'the old-format module.yaml and module-help.csv are gone',
+    );
+
+    // The roster: one member, skf-forger, with the values of its [agent] block (description as persona).
+    const roster = parseToml(await fs.readFile(path.join(recordDir, 'roster.toml'), 'utf8')).members ?? [];
+    assert(
+      roster.length === 1 && roster[0].code === 'skf-forger' && roster[0].skill === 'skf-forger',
+      'roster.toml has one member, skf-forger',
+      JSON.stringify(roster),
     );
     const agentBlock = readTomlTable(await fs.readFile(path.join(skillsDir, 'skf-forger', 'customize.toml'), 'utf8'), 'agent');
+    const member = roster[0] ?? {};
+    const copied = { code: member.code, name: member.name, title: member.title, icon: member.icon, description: member.persona };
     for (const key of AGENT_KEYS) {
       assert(
-        typeof agentBlock[key] === 'string' && agents[0]?.[key] === agentBlock[key],
-        `module.yaml agents entry ${key} matches skf-forger/customize.toml [agent]`,
-        `module.yaml: ${JSON.stringify(agents[0]?.[key])}, customize.toml: ${JSON.stringify(agentBlock[key])}`,
+        typeof agentBlock[key] === 'string' && copied[key] === agentBlock[key],
+        `roster.toml skf-forger ${key === 'description' ? 'persona' : key} matches skf-forger/customize.toml [agent] ${key}`,
+        `roster.toml: ${JSON.stringify(copied[key])}, customize.toml: ${JSON.stringify(agentBlock[key])}`,
       );
     }
   } catch (error) {
-    assert(false, 'module.yaml loads and validates', error.message);
+    assert(false, 'the module record loads and validates', error.message);
   }
 
   console.log('');
@@ -135,49 +162,25 @@ async function runTests() {
   try {
     const agentSkillDir = path.join(skillsDir, 'skf-forger');
     const agentSkillMd = path.join(agentSkillDir, 'SKILL.md');
-    const agentManifest = path.join(agentSkillDir, 'bmad-skill-manifest.yaml');
 
     assert(await pathExists(agentSkillMd), 'skf-forger/SKILL.md exists');
-    assert(await pathExists(agentManifest), 'skf-forger/bmad-skill-manifest.yaml exists');
+    assert(
+      !(await pathExists(path.join(agentSkillDir, 'bmad-skill-manifest.yaml'))),
+      'skf-forger ships no bmad-skill-manifest.yaml (roster.toml offers Ferris)',
+    );
 
-    if (await pathExists(agentManifest)) {
-      const manifest = yaml.load(await fs.readFile(agentManifest, 'utf8'));
-
-      assert(manifest.type === 'agent', 'Agent manifest has type: agent');
-      assert(manifest.name === 'skf-forger', 'Agent manifest has name: skf-forger');
-      assert(manifest.module === 'skf', 'Agent manifest has module: skf');
-      assert(typeof manifest.displayName === 'string', 'Agent manifest has displayName');
-      assert(typeof manifest.title === 'string', 'Agent manifest has title');
-      assert(typeof manifest.icon === 'string', 'Agent manifest has icon');
-
-      // customize.toml's [agent] block mirrors the manifest. A BMAD Method
-      // install counts a skill as an agent only when its customize.toml has
-      // an [agent] section at the start of a line.
-      const customizePath = path.join(agentSkillDir, 'customize.toml');
-      assert(await pathExists(customizePath), 'skf-forger/customize.toml exists');
-      const customize = (await pathExists(customizePath)) ? await fs.readFile(customizePath, 'utf8') : '';
-      assert(/^\[agent\]/m.test(customize), 'skf-forger/customize.toml has an [agent] section');
-      const agentBlock = readTomlTable(customize, 'agent');
-      const mirrored = {
-        code: manifest.name,
-        name: manifest.displayName,
-        title: manifest.title,
-        icon: manifest.icon,
-        description: manifest.role,
-      };
-      for (const key of AGENT_KEYS) {
-        assert(
-          agentBlock[key] === mirrored[key],
-          `customize.toml [agent] ${key} matches bmad-skill-manifest.yaml`,
-          `customize.toml: ${JSON.stringify(agentBlock[key])}, manifest: ${JSON.stringify(mirrored[key])}`,
-        );
-      }
-      assert(
-        agentBlock.agent_type === 'stateless',
-        'customize.toml [agent] agent_type is stateless',
-        JSON.stringify(agentBlock.agent_type),
-      );
+    // BMAD counts a skill as an agent only when its customize.toml has an
+    // [agent] section at the start of a line; Test 1 holds roster.toml to it.
+    const customizePath = path.join(agentSkillDir, 'customize.toml');
+    assert(await pathExists(customizePath), 'skf-forger/customize.toml exists');
+    const customize = (await pathExists(customizePath)) ? await fs.readFile(customizePath, 'utf8') : '';
+    assert(/^\[agent\]/m.test(customize), 'skf-forger/customize.toml has an [agent] section');
+    const agentBlock = readTomlTable(customize, 'agent');
+    assert(agentBlock.code === 'skf-forger', 'customize.toml [agent] code is skf-forger', JSON.stringify(agentBlock.code));
+    for (const key of AGENT_KEYS) {
+      assert(typeof agentBlock[key] === 'string' && agentBlock[key].length > 0, `customize.toml [agent] has ${key}`);
     }
+    assert(agentBlock.agent_type === 'stateless', 'customize.toml [agent] agent_type is stateless', JSON.stringify(agentBlock.agent_type));
 
     if (await pathExists(agentSkillMd)) {
       const content = await fs.readFile(agentSkillMd, 'utf8');

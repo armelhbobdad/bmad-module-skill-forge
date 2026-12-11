@@ -8,12 +8,11 @@
 # files and applies the arrays below from them; the roster values above the
 # arrays stay as shipped.
 #
-# The roster values are the install-time roster contract. A BMAD Method
-# install counts a skill as an agent when its customize.toml has an [agent]
-# section, and the module.yaml `agents` entry copies these values into
-# [agents.skf-forger] of {project-root}/_bmad/config.toml. They mirror
-# bmad-skill-manifest.yaml (name is its displayName and description its role)
-# and are read-only at runtime: Ferris's persona and menu live in SKILL.md.
+# The roster values are the install-time roster contract. BMAD counts a
+# skill as an agent when its customize.toml has an [agent] section, and the
+# skf-forger member of the module record's roster.toml copies these values
+# (description as its persona) and are read-only at runtime: Ferris's
+# persona and menu live in SKILL.md.
 # To describe Ferris differently in the agent roster, override
 # [agents.skf-forger] in {project-root}/_bmad/custom/config.toml.
 

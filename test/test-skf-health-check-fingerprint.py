@@ -157,7 +157,7 @@ def test_the_step_says_how_to_name_the_step_file_and_the_section():
         # Round 1 architecture-2: the relays that hold an instruction of their own are step files too. Round 2: the
         # section comes from the innermost-section rule, since Update Skill's relay has three headings, and a defect in
         # its steps 1 to 1c named under the H1 or under `Steps` would get two fingerprints.
-        "A defect in what a workflow's own `references/health-check.md` does besides loading this step (Update "
+        "A defect in what a workflow's own `health-check.md` reference does besides loading this step (Update "
         "Skill's, Quick Skill's and Verify Stack's) takes that file, its section found by the innermost-section "
         "rule above.",
     ):

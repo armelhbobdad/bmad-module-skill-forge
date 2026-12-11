@@ -889,7 +889,7 @@ class TestStagesRecordTheirGaps:
                 "`reference_line`.") in contract
         assert '"other_file": "references/api-reference.md", "other_line": 40' in contract
         # #1035: a method pair also gives its entries' `owner`, which the Source reads, and the example shows one
-        assert ("Each file is its path in the package, such as `references/api-reference.md`. A pair of a "
+        assert ("Each file is its path in the package, such as references/api-reference.md. A pair of a "
                 "`method`'s forms also gives the `owner` its entries give (`agents` above), so the split-body Source "
                 "reads that owner's member, never a same-named declaration elsewhere; `owner` is not validated."
                 ) in contract

@@ -1,0 +1,10 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+phase = "anytime"
+when = "Initialize the forge: detect tools and set the capability tier (Quick, Forge, Forge+, Deep)"
+writes = "forge-tier.yaml"
+after = ["skf-analyze-source", "skf-brief-skill", "skf-quick-skill", "skf-verify-stack", "skf-campaign"]

@@ -1,0 +1,10 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+phase = "validate"
+when = "Cognitive completeness verification: the quality gate before export"
+writes = "completeness score"
+after = ["skf-export-skill"]

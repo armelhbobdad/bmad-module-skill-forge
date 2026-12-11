@@ -23,8 +23,9 @@
  * cannot do without it.
  *
  * The plugin's skills list in .claude-plugin/marketplace.json, which the
- * skills CLI also reads as an install source, must name each skills/skf-*
- * folder that holds a SKILL.md, once, and nothing else.
+ * skills CLI also reads as an install source, must name the module record
+ * skills/bmod-skf and each skills/skf-* folder that holds a SKILL.md, once,
+ * and nothing else.
  */
 
 const assert = require('node:assert');
@@ -300,12 +301,12 @@ test('a new file outside the shipped folders stays out, a new CLI file ships, an
 
 // --- The marketplace skills list ---
 
-test('the marketplace skills list names each skills/skf-* skill folder once, and nothing else', () => {
+test('the marketplace skills list names the record and each skills/skf-* skill folder once, and nothing else', () => {
   const marketplace = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'marketplace.json'), 'utf8'));
   const listed = marketplace.plugins[0].skills;
   const skills = fs
     .readdirSync(path.join(REPO, 'skills'), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name.startsWith('skf-'))
+    .filter((entry) => entry.isDirectory() && (entry.name.startsWith('skf-') || entry.name === 'bmod-skf'))
     .filter((entry) => fs.existsSync(path.join(REPO, 'skills', entry.name, 'SKILL.md')))
     .map((entry) => `./skills/${entry.name}`);
   const duplicated = listed.filter((entry, index) => listed.indexOf(entry) !== index);
@@ -314,7 +315,7 @@ test('the marketplace skills list names each skills/skf-* skill folder once, and
   const extra = listed.filter((entry) => !skills.includes(entry));
   assert.ok(
     missing.length === 0 && extra.length === 0,
-    `.claude-plugin/marketplace.json plugins[0].skills is out of step with skills/: missing ${missing.join(', ') || 'none'}; not a skills/skf-* folder with a SKILL.md: ${extra.join(', ') || 'none'}`,
+    `.claude-plugin/marketplace.json plugins[0].skills is out of step with skills/: missing ${missing.join(', ') || 'none'}; not skills/bmod-skf or a skills/skf-* folder with a SKILL.md: ${extra.join(', ') || 'none'}`,
   );
 });
 

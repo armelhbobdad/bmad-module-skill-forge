@@ -19,14 +19,15 @@ No test runs a stage file, so these pin what the stages promise:
   keeps Checks 1 to 3 short around its two nudges (#1199);
 - each fact has one home (the single-technology note, where each run
   variable is fixed);
-- module-help.csv and skill-lifecycle.md name the file the skill writes.
+- the skill's help (its bmod.toml) and skill-lifecycle.md name the file the
+  skill writes.
 """
 
 from __future__ import annotations
 
-import csv
 import importlib.util
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -352,11 +353,10 @@ def _latest_name():
     return template.group(1)
 
 
-def test_module_help_names_the_written_report():
-    with (REPO / "skills" / "module-help.csv").open(encoding="utf-8", newline="") as handle:
-        rows = [row for row in csv.DictReader(handle) if row["skill"] == "skf-verify-stack"]
-    assert len(rows) == 1
-    assert rows[0]["outputs"] == _latest_name() == "feasibility-report-{project_slug}-latest.md"
+def test_skill_help_names_the_written_report():
+    help_table = tomllib.loads((SKILL / "bmod.toml").read_text(encoding="utf-8"))["skill"]["help"]
+    assert _latest_name() == "feasibility-report-{project_slug}-latest.md"
+    assert help_table["writes"] == f"{_latest_name()} in forge_data_folder"
 
 
 def test_skill_lifecycle_names_the_written_report():

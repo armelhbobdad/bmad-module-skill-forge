@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import tomllib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SHARED_HEALTH_CHECK = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md"
@@ -428,7 +429,8 @@ def test_an_empty_repository_turns_the_check_off_before_anything_else():
     assert ("Otherwise §3 reads the rest of what it printed. Without a helper, or when the call fails or prints no "
             f"JSON, `{{healthCheckRepo}}` is `{DEFAULT_REPO}` and §3 treats the helper as missing.") in flow
     assert "wherever this step stops (the off switch below, the clean-run stop in §2," in _flow(arrival)
-    assert f'default: "{DEFAULT_REPO}"' in _read(REPO / "skills" / "module.yaml")
+    record = tomllib.loads(_read(REPO / "skills" / "bmod-skf" / "bmod.toml"))
+    assert record["bmod"]["config_defaults"]["health_check_repo"] == DEFAULT_REPO
     # §3 reads what the one settings call printed: it makes no second one, and an off state stopped the check in §0.
     settings = _flow(_slice(text, "**Read the settings.**", "**A refused call.**"))
     assert "**Read the settings.** §0's `settings` call printed" in settings
