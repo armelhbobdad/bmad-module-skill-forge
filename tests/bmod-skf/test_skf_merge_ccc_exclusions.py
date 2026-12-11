@@ -3209,6 +3209,48 @@ def test_cli_from_config_errors(tmp_project, isolated_home, project, extra, code
         assert needle in message, (needle, message)
 
 
+def test_cli_from_config_reads_the_folders_past_a_sidecar_halt(tmp_project, isolated_home):
+    """An unset sidecar_path halts preflight with SIDECAR_UNDEFINED, which still carries the config: the two folder
+    values are valid, so the merge goes on, as the help says."""
+    v7.make_v7_project(tmp_project, skf={**v7.SKF, "sidecar_path": ""})
+    _seed_ccc_settings(tmp_project)
+    argv = [sys.executable, str(SCRIPT_PATH), "--project-root", str(tmp_project), "--from-config",
+            "--no-ccc-init"]
+    result = subprocess.run(argv, capture_output=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert {"skills", "forge-data"} <= set(json.loads(result.stdout)["effective_patterns"])
+
+
+@pytest.mark.parametrize("preflight", [b"def load_config(\n", b"import skf_no_such_module\n",
+                                       b"raise SystemExit(3)\n", b"x = 1\n"],
+                         ids=["syntax-error", "import-error", "exits", "no-load-config"])
+def test_cli_from_config_with_a_preflight_that_cannot_load_exits_1(tmp_path, isolated_home, preflight):
+    """A broken skf-preflight.py beside the script is a --from-config failure like the others (exit 1, its JSON
+    error naming the sibling), not an unexpected error (exit 2)."""
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    copied = scripts / SCRIPT_PATH.name
+    copied.write_bytes(SCRIPT_PATH.read_bytes())
+    (scripts / "skf-preflight.py").write_bytes(preflight)
+    project = tmp_path / "project"
+    v7.make_v7_project(project)
+    _seed_ccc_settings(project)
+    argv = [sys.executable, str(copied), "--project-root", str(project), "--from-config", "--no-ccc-init"]
+    result = subprocess.run(argv, capture_output=True, timeout=60)
+    assert result.returncode == 1, result.stderr
+    message = json.loads(result.stderr)["message"]
+    assert "--from-config cannot load skf-preflight.py beside this script" in message, message
+    assert "unexpected error" not in message
+
+
+def test_the_from_config_help_says_which_halts_stop_the_run():
+    text = SCRIPT_PATH.read_text(encoding="utf-8")
+    assert "a project preflight halts on is an error" not in text
+    assert "SIDECAR_UNDEFINED halt, which still read both" in text
+    result = subprocess.run([sys.executable, str(SCRIPT_PATH), "--help"], capture_output=True, text=True, timeout=60)
+    assert "an unset sidecar_path does not stop the run" in " ".join(result.stdout.split())
+
+
 def test_the_config_option_is_gone(tmp_project):
     """SKF 13 reads no config file by path: `--config` is refused as an unknown option."""
     argv = [sys.executable, str(SCRIPT_PATH), "--project-root", str(tmp_project), "--no-ccc-init",

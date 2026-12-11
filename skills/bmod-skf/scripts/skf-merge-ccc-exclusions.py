@@ -52,7 +52,11 @@ Flags:
   --from-config           instead of the two folder flags: read both raw
                           values from SKF's config through skf-preflight.py
                           beside this script, so no caller forwards them by
-                          hand (a project preflight halts on is an error)
+                          hand. A config preflight cannot read (SKF not set
+                          up, SKF 12's config only, a resolver failure) or a
+                          preflight that cannot be loaded exits 1; a
+                          SIDECAR_UNDEFINED halt, which still read both
+                          values, does not stop the run
   --prior-state-from      forge-tier.yaml; its ccc_index.exclude_patterns is
                           the record of the patterns SKF owns
   --index-fresh           true|false (case-insensitive); the prior index is
@@ -485,8 +489,8 @@ Exit codes:
   0 success, including "not ready" (warnings stay on the success path)
   1 --project-root (or --clone-root, --check-index) is not a directory; settings.yml
     cannot be parsed, is not a mapping, or has an exclude_patterns (clone
-    mode: or include_patterns) that is neither a list nor null (JSON error
-    on stderr)
+    mode: or include_patterns) that is neither a list nor null; --from-config
+    cannot read SKF's config or load skf-preflight.py (JSON error on stderr)
   2 usage error (including a non-boolean --index-fresh / --skip-index, an
     --include-ext that is not a plain extension, a setup flag or
     --include-ext given in the other mode, and a --language without
@@ -2340,13 +2344,22 @@ PREFLIGHT_HELPER = Path(__file__).resolve().parent / "skf-preflight.py"
 
 
 def read_config_folders(project_root: Path) -> tuple[str, str]:
-    """The raw skills_output_folder and forge_data_folder values of SKF's config, read through preflight."""
+    """The raw skills_output_folder and forge_data_folder values of SKF's config, read through preflight.
+
+    A halt that still carries `config` (SIDECAR_UNDEFINED: sidecar_path is unset, the folder values are valid) gives
+    them; any other halt, and a preflight that cannot be loaded, raises HelperError (exit 1).
+    """
     spec = importlib.util.spec_from_file_location("skf_preflight", PREFLIGHT_HELPER)
     if spec is None or spec.loader is None or not PREFLIGHT_HELPER.is_file():
         raise HelperError(1, f"--from-config needs skf-preflight.py beside this script: {PREFLIGHT_HELPER}")
     preflight = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preflight)
-    loaded = preflight.load_config(project_root)
+    try:
+        spec.loader.exec_module(preflight)
+        load_config = preflight.load_config
+    except (Exception, SystemExit) as e:  # noqa: BLE001 - a broken sibling, even one that exits on load
+        raise HelperError(1, f"--from-config cannot load skf-preflight.py beside this script ({PREFLIGHT_HELPER}): "
+                             f"{type(e).__name__}: {e}") from e
+    loaded = load_config(project_root)
     config = loaded.get("config")
     if not isinstance(config, dict):
         raise HelperError(1, f"--from-config cannot read SKF's config: {loaded.get('error')}")
@@ -2503,7 +2516,8 @@ def main() -> None:
     parser.add_argument(
         "--from-config", action="store_true",
         help="Setup mode, instead of the two folder flags: read the raw skills_output_folder "
-             "and forge_data_folder values from SKF's config through skf-preflight.py.",
+             "and forge_data_folder values from SKF's config through skf-preflight.py. A config "
+             "it cannot read exits 1; an unset sidecar_path does not stop the run.",
     )
     parser.add_argument(
         "--prior-state-from", type=Path, default=None,
