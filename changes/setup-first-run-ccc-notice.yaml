@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  Setup Forge's first-run notice now says that ccc builds the project's index with the embedding provider ccc's own settings name, which may be a remote API that receives the project's files SKF does not exclude, and that `--ccc-skip-index` sets up without building it. Its ccc line also says that a run with `--ccc-skip-index` skips the index: it used to promise an index that such a run does not build.
