@@ -157,9 +157,10 @@ def _activation_halts() -> str:
 # ---------------------------------------------------------------- setup step files
 
 
-# Step files that display nothing outside their halts: write-config.md's one
-# display was its "Proceeding to ..." banner, gone with the other banners.
-NO_DISPLAY_STEPS = {"write-config.md"}
+# Step files that display nothing outside their halts. write-config.md's
+# "Proceeding to ..." banner went with the other banners; its one display now
+# is the quiet-guarded line saying what the sidecar seeder created.
+NO_DISPLAY_STEPS: set[str] = set()
 
 
 @pytest.mark.parametrize("name", STEP_FILES)
@@ -739,6 +740,7 @@ def test_item_6_leaves_the_reason_in_the_file_the_halts_read(tmp_path, case):
 STDERR_HALTS = {
     "step 1:detect-tools": ("detect-and-tier.md", "{run_dir}/detect-tools.err"),
     "step 2:write-tools": ("write-config.md", "{run_dir}/write-tools.err"),
+    "step 2:seed-sidecar": ("write-config.md", "{run_dir}/seed-sidecar.err"),
     "step 2:forge-data-dir": ("write-config.md", "{run_dir}/forge-data-dir.err"),
 }
 
@@ -1824,7 +1826,7 @@ def test_no_surface_promises_the_retired_write_failure_status():
 def test_write_failure_phases_named_wherever_a_write_failure_is_described():
     phases = set(re.findall(r'[`"](step 2:[a-z-]+)[`"]', _read(REFS / "write-config.md")))
     phases.discard("step 2:helper-missing")  # an install fault, not a write failure
-    assert phases == {"step 2:write-tools", "step 2:forge-data-dir"}
+    assert phases == {"step 2:write-tools", "step 2:seed-sidecar", "step 2:forge-data-dir"}
     contract = _section(_read(INVOCATION_CONTRACT), "## Invocation Contract")
     failure = next(line for line in contract.splitlines() if line.startswith("| **Failure modes**"))
     doc = next(l for l in _read(WORKFLOWS_DOC).splitlines() if "Branch on the top-level `status` field (" in l)
@@ -1992,20 +1994,63 @@ def test_a_tier_miss_skips_the_due_index_build_and_the_hygiene():
     assert "require_tier" not in _read(REFS / "write-config.md")
 
 
-def test_preferences_yaml_is_left_to_the_installer():
-    """Setup no longer writes preferences.yaml: the installer's setupSidecar
-    creates it, and every read falls back to defaults without it."""
+SEED_CALL = ('uv run {seedSidecarHelper} --sidecar "{sidecar_path}" --project-root "{project-root}" '
+             '2> "{run_dir}/seed-sidecar.err"')
+
+
+def test_setup_creates_a_missing_preferences_yaml_and_never_edits_one():
+    """SKF 13 has no installer that writes into the project, so step 2's seeder copies the
+    defaults the module root ships into a sidecar with no preferences.yaml, never over one,
+    and adds the sidecar's .gitignore line; no step writes the file by hand."""
     for path in SETUP_PROSE:
-        assert "init-prefs" not in _read(path), path.name
+        text = _read(path)
+        assert "init-prefs" not in text, path.name
+        assert "installer" not in text, path.name
     write = _read(REFS / "write-config.md")
-    assert "Never create or edit `{sidecar_path}/preferences.yaml`: the installer writes it" in write
+    frontmatter, body = _split_frontmatter(write)
+    assert "seedSidecarHelper: '{project-root}/_bmad/skf/scripts/skf-seed-sidecar.py'" in frontmatter
+    rules = _section(body, "## Rules")
+    assert ("Never write `{sidecar_path}/preferences.yaml` yourself: `{seedSidecarHelper}` creates it from the "
+            "defaults Skill Forge ships when it is missing and never edits one that exists") in rules
+    assert "If `{seedSidecarHelper}` is missing, halt with phase `step 2:helper-missing`" in rules
+    seed = _section(body, "### 2.")
+    assert seed.startswith("### 2. Seed the Sidecar")
+    assert [b.strip() for b in re.findall(r"```bash\n(.*?)```", seed, re.S) if "{seedSidecarHelper}" in b] == [SEED_CALL]
+    # After forge-tier.yaml is written, before step 3 loads.
+    assert body.index("### 1. Write forge-tier.yaml") < body.index("### 2. Seed the Sidecar") < \
+        body.index("### 3. Ensure the Forge Data Folder") < body.index("### 4. Auto-Proceed")
     assert "### 2. Initialize preferences.yaml" not in write and "preferences_yaml_created" not in write
     preamble = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
     assert "preferences.yaml" not in preamble
     outputs = next(line for line in _section(_read(INVOCATION_CONTRACT), "## Invocation Contract").splitlines()
                    if line.startswith("| **Outputs**"))
-    assert "setup never writes `preferences.yaml`: the installer creates it" in outputs
+    assert ("`{sidecar_path}/preferences.yaml`, created from the defaults Skill Forge ships when it is missing "
+            "(setup never edits one that exists)") in outputs
+    assert "a `_bmad/_memory/` line in `.gitignore`" in outputs
     assert (SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml").is_file()
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
+def test_the_seed_call_runs_as_written(tmp_path):
+    """Step 2's seeder call, run as written: preferences.yaml created and the .gitignore line
+    added, then kept and covered by a second run, which changes nothing."""
+    project = tmp_path / "project"
+    run_dir = project / "_bmad-output" / ".skf-run" / "skf-setup-test"
+    run_dir.mkdir(parents=True)
+    sidecar = project / "_bmad" / "_memory" / "forger-sidecar"
+    command = (SEED_CALL.replace("{seedSidecarHelper}", shlex.quote(str(SRC / "bmod-skf" / "scripts" / "skf-seed-sidecar.py")))
+               .replace("{sidecar_path}", sidecar.as_posix()).replace("{project-root}", project.as_posix())
+               .replace("{run_dir}", run_dir.as_posix()).replace("uv run ", f"{shlex.quote(sys.executable)} ", 1))
+    seen = []
+    for _ in range(2):
+        done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert (run_dir / "seed-sidecar.err").read_text(encoding="utf-8") == ""
+        result = json.loads(done.stdout)
+        seen.append((result["preferences"], result["gitignore"]))
+    assert seen == [("created", "added"), ("kept", "covered")]
+    assert (sidecar / "preferences.yaml").read_bytes() == (SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml").read_bytes()
+    assert (project / ".gitignore").read_text(encoding="utf-8") == "_bmad/_memory/\n"
 
 
 def test_step_1b_stages_the_helper_result_and_binds_nothing():

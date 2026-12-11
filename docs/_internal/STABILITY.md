@@ -56,7 +56,7 @@ Skill Forge 13 installs in two steps: the skills CLI (`npx skills add armelhbobd
 - `_bmad/_memory/forger-sidecar/` (the `sidecar_path` default): Ferris agent runtime state directory, which `skf-init-forge` writes. The directory's existence and location are covered. File formats inside are `@internal` (not a downstream-consumable schema); state there is kept when SKF is updated, and `migrate` never touches it.
 - `{skills_output_folder}/`: default `{project-root}/skills`, set by `bmad setup skf` under `[modules.skf]`.
 - `{forge_data_folder}/`: default `{project-root}/forge-data`, set by `bmad setup skf` under `[modules.skf]`.
-- `.gitignore` at project root: SKF keeps the sidecar out of git with the entry `_bmad/_memory/`, which it appends (or creates the file with) when no line already ignores that folder, as `migrate` does when the sidecar exists. Existing content is preserved. The entry name is part of the contract.
+- `.gitignore` at project root: SKF keeps the sidecar out of git with the entry `_bmad/_memory/`, which `skf-init-forge` appends (or creates the file with) when the sidecar lies under `_bmad/_memory/` and no line already ignores that folder, as `migrate` does when the sidecar exists. Existing content is preserved. The entry name is part of the contract.
 - `.skf-v12-backup-<YYYYMMDD-HHMM>/` (with `-2`, `-3` and so on appended when that minute's folder already exists) at project root: written by `migrate` only, holding every Skill Forge 12 file it moved at its path from the project root, `skf-migrate-report.json` and a `.gitignore` of `*`. The folder name in that form, suffix included, and that `.gitignore` are covered; the report's format is `@internal`.
 
 ### User-Facing Command Output Formats

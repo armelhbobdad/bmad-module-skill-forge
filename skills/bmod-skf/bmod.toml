@@ -151,6 +151,7 @@ scripts = [
   "scripts/skf-scan-manifests.py",
   "scripts/skf-scan-skill-md-structure.py",
   "scripts/skf-security-scan.py",
+  "scripts/skf-seed-sidecar.py",
   "scripts/skf-setup-args.py",
   "scripts/skf-severity-classify.py",
   "scripts/skf-shape-detect.py",
