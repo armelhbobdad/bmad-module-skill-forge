@@ -35,8 +35,10 @@
 # .claude-plugin/marketplace.json, this line and `[bmod] version` in
 # skills/bmod-skf/bmod.toml. Enforced two ways: (1) release.yaml writes all
 # five in the same release commit on every release; (2) validate-docs-drift.js
-# and test/test-version-sync.js check that each equals package.json.version
-# and fail on a mismatch.
+# (and `node tools/stamp-bmod.js --check`) check that each equals
+# package.json.version and fail on a mismatch. In the tests,
+# test/test-version-sync.js checks package-lock.json, this line and bmod.toml,
+# and test/test-bmod-record.js checks marketplace.json.
 skf_version: "12.0.1"
 
 # Path to the oh-my-skills repo, resolved relative to this repo's root.

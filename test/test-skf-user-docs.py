@@ -355,19 +355,29 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
         for command in INSTALLERS:
             assert command not in text, (name, command)
     troubleshooting = _read(TROUBLESHOOTING)
-    entry = _slice(troubleshooting, '### "Setup cannot proceed: SKF is not set up in this project"', "\n### ")
-    for halt in ("Cannot initialize. SKF is not set up in this project",
-                 "Cannot initialize. SKF is not set up in this project (`skf-preflight.py` not found)"):
-        assert f'"{halt}' in entry, halt
-    for command in INSTALLERS:
-        assert command not in entry, ("troubleshooting", command)
-    for token in ("SKF never writes its own config, `bmad setup skf` does, so both messages name it",
+    # With SKF's scripts missing, setup stops on its flag parser before the preflight, and Ferris on the preflight.
+    scripts_entry = _slice(troubleshooting,
+                           '### "Setup cannot proceed: skf-setup-args.py could not read the flags"', "\n### ")
+    assert '"Cannot initialize. SKF is not set up in this project (`skf-preflight.py` not found)"' in scripts_entry
+    for token in ("Setup cannot proceed: skf-preflight.py was not found, so SKF is not set up in this project",
                   "ask your agent to run `bmad setup skf`", "start Ferris again and give him SF",
-                  "KI says so when the knowledge index is missing", "`CONFIG_MISSING`", "`CONFIG_MALFORMED`",
-                  "`SIDECAR_UNDEFINED`"):
+                  "KI says so when the knowledge index is missing", "since Skill Forge 12 had no `_bmad/skf/scripts/`"):
+        assert token in scripts_entry, token
+    entry = _slice(troubleshooting, '### "Setup cannot proceed: SKF is not set up in this project"', "\n### ")
+    assert '"Cannot initialize. SKF is not set up in this project"' in entry
+    for text in (scripts_entry, entry):
+        for command in INSTALLERS:
+            assert command not in text, ("troubleshooting", command)
+    for token in ("`bmad setup skf` writes SKF's config", "ask your agent to run `bmad setup skf`",
+                  "start Ferris again and give him SF",
+                  "(Test Skill and Audit Skill also show its code, `CONFIG_MISSING`)",
+                  "\"SKF cannot load its config:\"", "`CONFIG_MALFORMED`", "`SIDECAR_UNDEFINED`"):
         assert token in entry, token
+    assert "SKF never writes its own config" not in entry
     legacy = _slice(troubleshooting, '### "Setup cannot proceed: this project holds the SKF 12 config"', "\n### ")
     for token in ("`_bmad/skf/config.yaml`", "`CONFIG_LEGACY`", "SKF 12 files remain in this project",
+                  "when SKF 13's scripts are installed but BMAD's config has no `[modules.skf]` table",
+                  "stops earlier, on the missing scripts",
                   "then `bmad migrate skf`, which moves the Skill Forge 12 files into a backup",
                   "[Upgrading to SKF 13](/docs/upgrading-to-13.md)", "stay on Skill Forge 12"):
         assert token in legacy, token
@@ -611,7 +621,9 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
         assert token in report, token
     commands = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
     install = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
-    assert "print the install or update steps above, pinned to the helper's version, and change nothing" in install
+    assert ("print the install or update steps above, with Skill Forge pinned to the helper's version, and change "
+            "nothing") in install
+    assert "they add the migration step after setup" in install
     status = next(line for line in commands.splitlines() if "skill-forge status" in line)
     for token in ("your `[modules.skf]` settings and your forge tier. Below them it prints the "
                   "[tool report](#the-tool-report)",
@@ -2197,9 +2209,12 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
                   "uses the bundled defaults, ignoring `_bmad/custom/`",
                   "adds a warning naming `customization_resolver_unavailable` and its reason to the run's warnings",
                   "Campaign logs it in its decision log", "an interactive Export Skill run only prints it",
-                  # SKF 13 needs BMAD core's resolver: with none, the helper stops and names the setup.
-                  "In a project where `bmad setup` has not run, that script is missing",
-                  "SKF's helper then stops with `not found` and names `bmad setup skf`",
+                  # Without `bmad setup skf` a workflow stops at its config check; the warning needs SKF's scripts.
+                  "Where `bmad setup skf` has not run, a workflow stops at its config check before it reads any "
+                  "override",
+                  "If BMAD's `_bmad/scripts/resolve_customization.py` alone is missing, SKF's helper stops with "
+                  "`not found` and names `bmad setup skf`",
+                  "Either way the run uses the bundled defaults",
                   "`customization_resolver_unavailable: not found`",
                   # #965: a missing SKF helper names itself, so it never reads as a missing core resolver.
                   "`customization_resolver_unavailable: SKF helper skf-resolve-customization.py not found`",

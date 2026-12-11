@@ -1763,9 +1763,12 @@ def test_docs_state_when_no_envelope_arrives():
     assert "SKF's scripts are not installed in the project" in exception
     assert "the run's one line is the bare halt reason" in exception
     assert "Pipelines should treat a missing envelope as a failure" in exception
+    # With SKF's scripts missing, setup halts on its flag parser and nothing can build the envelope.
+    scripts_entry = _section(_read(TROUBLESHOOTING),
+                             '### "Setup cannot proceed: skf-setup-args.py could not read the flags"')
+    assert "the run's one line is the message alone" in scripts_entry
+    assert "Pipelines should treat a run with no `SKF_SETUP_RESULT_JSON` line as a failure" in scripts_entry
     entry = _section(_read(TROUBLESHOOTING), '### "Setup cannot proceed: SKF is not set up in this project"')
-    assert "the run's one line is the message alone" in entry
-    assert "Pipelines should treat a run with no `SKF_SETUP_RESULT_JSON` line as a failure" in entry
     contract = _section(_read(INVOCATION_CONTRACT), "## Invocation Contract")
     failure = next(line for line in contract.splitlines() if line.startswith("| **Failure modes**"))
     assert "bare halt reason with no envelope" in failure

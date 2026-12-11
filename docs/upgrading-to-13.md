@@ -43,7 +43,7 @@ Run each command from the project root, in this order.
 
    The skills CLI asks which agents to install it for. `npx bmad-module-skill-forge@13 install` prints these two commands, pinned to its own version, with the steps below.
 
-3. **Set it up:** ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Setup asks where Skill Forge should save the skills it compiles and keep its forge workspace. Accept the defaults it proposes: step 4 puts back each Skill Forge 12 answer you had changed. Setup writes `[modules.skf]` into `_bmad/config.toml`, installs SKF's scripts into `_bmad/skf/scripts/` and, when it finds the old `skf-setup` skill, offers to remove it, since Skill Forge 13 [renamed it](#renamed-skf-init-forge). Setup then offers the migration of step 4.
+3. **Set it up:** ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Setup asks where Skill Forge should save the skills it compiles and keep its forge workspace. Accept the defaults it proposes: step 4 puts back each Skill Forge 12 answer you had changed. Setup writes `[modules.skf]` into `_bmad/config.toml`, installs SKF's scripts into `_bmad/skf/scripts/` and, when it finds the old `skf-setup` skill, offers to remove it, since Skill Forge 13 [renamed it](#renamed-skf-init-forge). Removing it deletes it; decline, and step 4 moves it into the backup instead. Setup then offers the migration of step 4.
 
 4. **Migrate:** accept the migration setup offers, or ask your agent to run `bmad migrate skf` later. The `bmad` skill reads Skill Forge's migration and runs `npx bmad-module-skill-forge@13 migrate --project-root <project> --dry-run`, shows you the plan, and applies it with `--yes` once you approve. It then runs the [checklist](#the-checklist) and names the backup folder.
 
@@ -58,7 +58,7 @@ Run each command from the project root, in this order.
 
 5. **Run Setup Forge again:** `/skf-init-forge`, or `@Ferris SF`. It checks your tools and confirms your capability tier.
 
-Started a workflow between steps 2 and 4? Before step 3, every SKF 13 workflow stops with `CONFIG_LEGACY` ("This project holds an SKF 12 install ... but SKF 13 is not set up"), naming `bmad setup skf`, then `bmad migrate skf`. After step 3 and before step 4, workflows run, and each warns that Skill Forge 12 files remain in the project.
+Started a workflow between steps 2 and 4? Before step 3, Skill Forge 13's scripts are not installed yet, so every SKF 13 workflow stops and names `bmad setup skf`: Setup Forge with "skf-setup-args.py could not read the flags", Ferris with "SKF is not set up in this project (`skf-preflight.py` not found)". After step 3 and before step 4, workflows run, and each warns that Skill Forge 12 files remain in the project.
 
 ---
 
@@ -91,7 +91,7 @@ The backup folder is `.skf-v12-backup-<YYYYMMDD-HHMM>/` in the project root. Eac
 - every entry of `_bmad/skf/` except `scripts/`: Skill Forge 12's `config.yaml`, its `shared/` and `knowledge/` folders and its workflow folders;
 - `_bmad/_config/skf-manifest.yaml`, Skill Forge 12's install manifest;
 - `_skf-learn/`, the learning material, when you installed it;
-- from every agent skills folder in the project (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/` and the others): each `skf-*` folder that holds no `bmod.toml`, which is a Skill Forge 12 copy (every Skill Forge 13 skill has one), `skf-setup` included, and the files Skill Forge 12 installed in `shared/`;
+- from every agent skills folder in the project (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/` and the others): each `skf-*` folder that holds no `bmod.toml`, which is a Skill Forge 12 copy (every Skill Forge 13 skill has one), `skf-setup` included when setup did not remove it, and the files Skill Forge 12 installed in `shared/`;
 - `skf-migrate-report.json`, the record of what the migration did, and, when a restore changed a `_bmad/custom/config.toml` that already existed, a copy of that file as it was;
 - a `.gitignore` holding `*`, so git never lists the backup.
 
@@ -105,7 +105,7 @@ Nothing is deleted. The only folders removed are the ones a move left empty insi
 - The SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`.
 - Your workflow overrides in `_bmad/custom/skf-*.toml`. `bmad setup` moves the overrides of the renamed skill, `_bmad/custom/skf-setup.toml` and `_bmad/custom/skf-setup.user.toml`, to the `skf-init-forge` names.
 
-When Skill Forge 12 was installed for several IDEs and you added Skill Forge 13 for fewer agents, the plan warns about each IDE left with no SKF skill. Add Skill Forge for it with `npx skills add armelhbobdad/bmad-module-skill-forge --skill '*'`, choosing that agent.
+When Skill Forge 12 was installed for several IDEs and you added Skill Forge 13 for fewer agents, the plan warns about each IDE left with no SKF skill, and prints the command that adds Skill Forge for it at the version you installed in step 2: `npx skills add armelhbobdad/bmad-module-skill-forge#v13.x.y --skill '*'`, choosing that agent. That version is `version` under `[bmod]` in `bmod-skf/bmod.toml`, in any skills folder Skill Forge 13 was installed into.
 
 ### The checklist
 
@@ -142,14 +142,15 @@ Run `npx skills update`, then ask your agent to run `bmad setup` (in Claude Code
 
 ## Rolling back
 
-Nothing was deleted, so the backup holds everything Skill Forge 12 needs. To go back to Skill Forge 12:
+The migration deleted nothing. The backup holds Skill Forge 12's module files, its manifest, `_skf-learn/` and the Skill Forge 12 skill copies the migration moved. It does not hold the Skill Forge 12 skills that step 2 replaced in the agents you installed Skill Forge 13 for, or `skf-setup` if you let setup remove it: step 5 below reinstalls those. To go back to Skill Forge 12:
 
 1. **Remove Skill Forge 13:** ask your agent to run `bmad remove module skf`, then remove what is left with `npx skills remove` (pick `bmod-skf` and the `skf-*` skills). Skill Forge 12's installer refuses to run while a Skill Forge 13 record is in a skills folder.
-2. **Move the backup's entries back,** each to the same path from the project root: `.skf-v12-backup-<YYYYMMDD-HHMM>/_bmad/skf/config.yaml` back to `_bmad/skf/config.yaml`, and so on for `_bmad/skf/`, `_bmad/_config/skf-manifest.yaml`, `_skf-learn/` and each skills folder. Where those files were committed, `git restore` puts them back too.
-3. **Put `_bmad/custom/config.toml` back:** copy it from the backup when the backup holds one, or else delete the `[modules.skf]` lines the migration added.
-4. **Refresh Skill Forge 12:** `npx bmad-module-skill-forge@12 update`, then `@Ferris SF`.
+2. **Move the backup's entries back,** each to the same path from the project root: `.skf-v12-backup-<YYYYMMDD-HHMM>/_bmad/skf/config.yaml` back to `_bmad/skf/config.yaml`, and so on for `_bmad/skf/`, `_bmad/_config/skf-manifest.yaml`, `_skf-learn/` and each skills folder the backup holds. Where those files were committed, `git restore` puts them back too.
+3. **Rename Setup Forge's overrides back:** `bmad setup` renamed `_bmad/custom/skf-setup.toml` and `_bmad/custom/skf-setup.user.toml` to the `skf-init-forge` names in step 3. If `_bmad/custom/skf-init-forge.toml` or `_bmad/custom/skf-init-forge.user.toml` exists, rename it back to `skf-setup.toml` or `skf-setup.user.toml`: Skill Forge 12 reads only those names.
+4. **Put `_bmad/custom/config.toml` back:** copy it from the backup when the backup holds one, or else delete the `[modules.skf]` lines the migration added.
+5. **Refresh Skill Forge 12:** `npx bmad-module-skill-forge@12 update`, which installs Skill Forge 12's skills again for the IDEs its config names, then `@Ferris SF`.
 
-Your skills, your forge workspace and Ferris's memory were never moved, so nothing else needs restoring. Once you are sure you will stay on Skill Forge 13, delete the backup folder yourself.
+Your skills, your forge workspace and Ferris's memory were never moved. Once you are sure you will stay on Skill Forge 13, delete the backup folder yourself.
 
 ## Not supported in 13.0.0
 

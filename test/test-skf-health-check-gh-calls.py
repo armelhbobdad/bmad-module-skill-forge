@@ -815,7 +815,7 @@ def test_the_docs_cover_the_off_switch_what_is_sent_the_gate_autosubmit_and_the_
                    # SKF 13 reads [modules.skf] through BMAD's resolver; overrides live in _bmad/custom/, which
                    # neither `bmad setup` nor an SKF update rewrites, so a hand-set key stays.
                    "under `[modules.skf]` in `_bmad/custom/config.toml`",
-                   "`bmad setup` and SKF updates keep it, since they never rewrite `_bmad/custom/`",
+                   "`bmad setup` and SKF updates keep it: setup asks only for the two folders",
                    "Only the TOML boolean `true` turns it on"):
         assert needle in flow, needle
     assert "_bmad/skf/config.yaml" not in flow
