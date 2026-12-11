@@ -394,3 +394,45 @@ jobs:
 
       - name: Run Python tests
         run: npm run test:python
+
+      # The Toolsmith gate (tools/toolsmith-gate.js) runs BMAD-METHOD's own
+      # validators over skills/ (validate_manifests, then init_skill --check,
+      # scan_paths and scan_scripts on every skill, then scan_config_reads)
+      # and fails on a finding test/toolsmith-baseline.json does not hold or
+      # an entry of it no validator reports any more. It runs here, where uv
+      # is set up, and not in a job of its own, so the required checks stay
+      # as they are. These steps run even when the Python tests fail, so one
+      # run reports both. The comparison's own tests come first.
+      - name: Test the Toolsmith gate
+        if: ${{ !cancelled() }}
+        run: npm run test:toolsmith-gate
+
+      # BMAD-METHOD at the release the baseline names (bmad_version), by its
+      # commit, since a tag can move: the two script folders, the records
+      # whose version the gate checks, the memory-agent templates init_skill
+      # and scan_scripts compare copies with, and every
+      # skills/<module>/<skill>/retired.toml, where scan_paths reads the
+      # retired skill names. Read-only, so no credentials are kept. The
+      # checkout lands inside the workspace (the action allows no other
+      # place), after the Python tests have run.
+      - name: Check out BMAD-METHOD for the Toolsmith gate
+        if: ${{ !cancelled() }}
+        # Held on v5: v6 changes how it stores the git credentials, and release.yaml pushes with them.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: bmad-code-org/BMAD-METHOD
+          ref: 5b9138e610fb5f9d16e302b4be3f5f031f440864 # v7.2.1
+          path: bmad-method
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /skills/core-tools/bmad/scripts/
+            /skills/core-tools/bmod-core-tools/bmod.toml
+            /skills/toolsmith/bmad-toolsmith/scripts/
+            /skills/toolsmith/bmad-toolsmith/shapes/memory-agent/assets/
+            /skills/toolsmith/bmod-toolsmith/bmod.toml
+            /skills/*/*/retired.toml
+
+      - name: Toolsmith gate
+        if: ${{ !cancelled() }}
+        run: npm run toolsmith:gate -- --bmad-root bmad-method

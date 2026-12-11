@@ -1,0 +1,87 @@
+{
+  "bmad_version": "7.2.1",
+  "notes": [
+    "Findings that tools/toolsmith-gate.js accepts from BMAD-METHOD's validators, keyed by skill, path, rule and text. The gate fails on a finding not listed here and on an entry no validator reports any more.",
+    "Only the network-call findings of the five helpers that must reach the network are held: each docstring says why. Fix any other finding rather than list it.",
+    "scan_config_reads does not read the record folder (skills/bmod-skf/), where skf-preflight.py reads the config, so it counts SKF's 7 config keys as read only through the `resolve_config.py --key core --key modules.skf` parenthetical in skills/skf-quick-skill/SKILL.md (Load config). Without it, 7 unread findings appear; test/test-toolsmith-gate.js pins that a member still names the whole-table read."
+  ],
+  "findings": [
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-check-urls.py",
+      "rule": "network-call",
+      "text": "http.client",
+      "reason": "Brief Skill asks whether documentation URLs answer, with HEAD then GET."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-check-urls.py",
+      "rule": "network-call",
+      "text": "socket",
+      "reason": "Brief Skill asks whether documentation URLs answer, with HEAD then GET."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-check-urls.py",
+      "rule": "network-call",
+      "text": "urllib.request",
+      "reason": "Brief Skill asks whether documentation URLs answer, with HEAD then GET."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-detect-docs.py",
+      "rule": "network-call",
+      "text": "socket",
+      "reason": "Discovers a GitHub repository's documentation URLs from its metadata, README, Pages site and docs folder."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-detect-docs.py",
+      "rule": "network-call",
+      "text": "urllib.request",
+      "reason": "Discovers a GitHub repository's documentation URLs from its metadata, README, Pages site and docs folder."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-github-fetch.py",
+      "rule": "network-call",
+      "text": "socket",
+      "reason": "Quick Skill reads the files of a GitHub repository it never clones."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-github-fetch.py",
+      "rule": "network-call",
+      "text": "urllib.request",
+      "reason": "Quick Skill reads the files of a GitHub repository it never clones."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-github-probe.py",
+      "rule": "network-call",
+      "text": "socket",
+      "reason": "Tells whether a GitHub repository can be read, and why not."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-github-probe.py",
+      "rule": "network-call",
+      "text": "urllib.request",
+      "reason": "Tells whether a GitHub repository can be read, and why not."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-resolve-package.py",
+      "rule": "network-call",
+      "text": "socket",
+      "reason": "Resolves a package name to its GitHub repository through the npm, PyPI and crates.io registries."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-resolve-package.py",
+      "rule": "network-call",
+      "text": "urllib.request",
+      "reason": "Resolves a package name to its GitHub repository through the npm, PyPI and crates.io registries."
+    }
+  ]
+}
