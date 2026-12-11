@@ -60,11 +60,12 @@ const { LAYOUTS, layoutOf } = require('./layout.js');
 // --src-dir points the tool at another tree (its own tests use fixture trees);
 // the parent of that directory becomes the root for displayed paths. The
 // scanned folder (SRC_DIR) is src/ in the v12 layout and skills/ in the v13
-// one; a --src-dir that holds the record (bmod-skf/bmod.toml) is a v13 tree.
+// one; a --src-dir that holds the record (bmod-skf/bmod.toml, or its
+// retired.toml before Toolsmith writes bmod.toml) is a v13 tree.
 const SRC_DIR_FLAG = process.argv.indexOf('--src-dir');
 const SRC_DIR_ARG = SRC_DIR_FLAG === -1 ? null : process.argv[SRC_DIR_FLAG + 1];
 const LAYOUT = SRC_DIR_ARG
-  ? fs.existsSync(path.join(path.resolve(SRC_DIR_ARG), LAYOUTS.v13.recordName, 'bmod.toml'))
+  ? ['bmod.toml', 'retired.toml'].some((name) => fs.existsSync(path.join(path.resolve(SRC_DIR_ARG), LAYOUTS.v13.recordName, name)))
     ? LAYOUTS.v13
     : LAYOUTS.v12
   : layoutOf(path.resolve(__dirname, '..'));
@@ -479,14 +480,19 @@ function resolveRef(ref) {
   }
 
   if (ref.type === 'workflow-data') {
-    // Two resolution conventions:
+    // Three resolution conventions:
     //  1. Bare path starting with a workflow name (e.g., 'skf-create-skill/references/foo.md')
     //     → resolve relative to src/ (cross-workflow reference).
-    //  2. Bare path starting with 'assets/' or 'references/' (or any other directory that is
+    //  2. v13: a bare path starting with 'shared/' or 'knowledge/' resolves from the module
+    //     root (skills/bmod-skf/scripts/), where `bmad setup` installs both.
+    //  3. Bare path starting with 'assets/' or 'references/' (or any other directory that is
     //     NOT a sibling workflow) → resolve relative to the current workflow root.
     const stepParent = path.dirname(ref.file); // src/{workflow}/steps-c
     const workflowRoot = path.dirname(stepParent); // src/{workflow}
     const firstSegment = ref.raw.split('/')[0];
+    if (V13 && (firstSegment === 'shared' || firstSegment === 'knowledge')) {
+      return path.resolve(SRC_DIR, LAYOUT.recordName, 'scripts', ref.raw);
+    }
     const crossWorkflowCandidate = path.join(SRC_DIR, firstSegment);
     if (firstSegment && fs.existsSync(crossWorkflowCandidate) && fs.statSync(crossWorkflowCandidate).isDirectory()) {
       // First segment is a real directory under src/ — treat as cross-workflow reference.

@@ -62,7 +62,7 @@ import yaml
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 AUDIT = SRC / "skf-audit-skill"
 REFS = AUDIT / "references"
 SKILL = AUDIT / "SKILL.md"
@@ -75,12 +75,12 @@ COMPOSE = REFS / "constituent-freshness.md"
 DOC_DRIFT = REFS / "doc-drift.md"
 CHECKOUT = REFS / "upstream-checkout.md"
 REPORT = REFS / "report.md"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 SCHEMA = SCRIPTS / "schemas" / "skf-audit-result-envelope.v1.json"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 DRIFT = SCRIPTS / "skf-check-workspace-drift.py"
 TREE = SCRIPTS / "skf-source-tree.py"
-CONTRACTS = SRC / "shared" / "references" / "pipeline-contracts.md"
+CONTRACTS = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"
 PIPELINE_MODE = SRC / "skf-forger" / "references" / "pipeline-mode.md"
 RESULT_CONTEXT = AUDIT / "scripts" / "build-result-context.py"
 URL = "https://github.com/acme/lib"
@@ -208,11 +208,9 @@ def test_every_halt_after_the_tree_closes_it():
         envelope = _flow(_slice(_read(path), "**Halt envelope.**", "```bash"))
         assert 'first run `uv run {sourceTreeHelper} close --tree "{source_tree}"`' in envelope, path.name
         # each stage binds the helper itself, so a compacted session still resolves it
-        assert "with `{sourceTreeHelper}` resolved from `{sourceTreeProbeOrder}` when it is not bound" in envelope, \
+        assert "with `{sourceTreeHelper}` read from the frontmatter when it is not bound" in envelope, path.name
+        assert _frontmatter(path)["sourceTreeHelper"] == "{project-root}/_bmad/skf/scripts/skf-source-tree.py", \
             path.name
-        assert _frontmatter(path)["sourceTreeProbeOrder"] == [
-            "{project-root}/_bmad/skf/shared/scripts/skf-source-tree.py",
-            "{project-root}/src/shared/scripts/skf-source-tree.py"], path.name
     contract = _flow(_slice(_read(REPORT), "**Remove the private source tree first.**", "The shared emitter"))
     assert 'run `uv run {sourceTreeHelper} close --tree "{source_tree}"`' in contract
     assert "source_tree_not_removed" in contract
@@ -227,8 +225,7 @@ def test_the_upstream_gate_is_loaded_only_when_upstream_moved():
     assert _frontmatter(INIT)["upstreamCheckoutFile"] == CHECKOUT.name
     checkout = _frontmatter(CHECKOUT)
     assert "nextStepFile" not in checkout and checkout["resumeStepFile"] == INIT.name
-    assert checkout["sourceTreeProbeOrder"] == ["{project-root}/_bmad/skf/shared/scripts/skf-source-tree.py",
-                                               "{project-root}/src/shared/scripts/skf-source-tree.py"]
+    assert checkout["sourceTreeHelper"] == "{project-root}/_bmad/skf/scripts/skf-source-tree.py"
     init = _read(INIT)
     for moved in ("**User gate: upstream moved.**", "**Gate handling:**", "{sourceTreeHelper} resolve",
                   "upstream_drift_choice", "**Select:** [C] / [S] / [X]"):
@@ -568,14 +565,17 @@ def test_the_gates_record_the_decisions_the_schema_names():
 def test_activation_resolves_the_emitter_and_creates_the_run_folder():
     activation = _flow(_slice(_read(SKILL), "## On Activation", "5. Load, read the full file"))
     assert "`run_dir` ← `{project-root}/_bmad-output/.skf-run/skf-audit-skill-{timestamp}`" in activation
-    assert ("`{emitEnvelopeHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py`, "
-            "else `{project-root}/src/shared/scripts/skf-emit-result-envelope.py`") in activation
+    assert ("Bind `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py (step 4 "
+            "binds the same path)") in activation
+    assert ("resolve `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py. If it is "
+            "missing, HALT (exit code 3, `halt_reason: \"helper-missing\"`)") in activation
+    assert "skills/bmod-skf/" not in activation and "else `{project-root}" not in activation
     assert 'mkdir -p "{project-root}/_bmad-output/.skf-run" && mkdir "{run_dir}"' in activation
     assert "rm -rf \"{run_dir}\"" in _read(REPORT)
 
 
-# The helpers every route of the stages shares, each with the stage file that
-# resolves it from its probe order and the placeholder it binds.
+# The helpers every route of the stages shares, each with the stage file whose
+# `<stem>Helper` scalar names it and the placeholder it binds.
 SHARED_HELPERS = [
     (INIT, "loadProvenance", "skf-load-provenance.py"),
     (INIT, "forgeTierRw", "skf-forge-tier-rw.py"),
@@ -595,14 +595,18 @@ def test_activation_checks_uv_and_the_shared_helpers():
     for path, stem, script in SHARED_HELPERS:
         assert f"`{script}`" in activation, script
         assert (SCRIPTS / script).is_file(), script
-        assert _frontmatter(path)[f"{stem}ProbeOrder"] == [
-            f"{{project-root}}/_bmad/skf/shared/scripts/{script}",
-            f"{{project-root}}/src/shared/scripts/{script}"], path.name
+        frontmatter = _frontmatter(path)
+        assert frontmatter[f"{stem}Helper"] == f"{{project-root}}/_bmad/skf/scripts/{script}", path.name
+        assert f"{stem}ProbeOrder" not in frontmatter, path.name
         body = _read(path).split("\n---\n", 1)[1]
-        resolve = _flow(_slice(body, f"Resolve `{{{stem}Helper}}`", "\n"))
+        [resolve] = [line for line in body.splitlines() if f"SKF's `{script}` helper under the module root" in line]
+        assert f"`{{{stem}Helper}}`" in resolve, path.name
         assert "On Activation checked that one exists" in resolve, path.name
-        assert "If no candidate exists" not in resolve, path.name
-    assert ('If `uv --version` fails, or a helper is in neither folder, HALT (exit code 3, '
+        assert "If no candidate exists" not in resolve and "If it is missing" not in resolve, path.name
+    assert ("check that `skf-load-provenance.py`, `skf-forge-tier-rw.py`, `skf-structural-diff.py`, "
+            "`skf-severity-classify.py` and `skf-detect-docs.py` each exist in {project-root}/_bmad/skf/scripts/.") \
+        in activation
+    assert ('If `uv --version` fails, or a helper is missing, HALT (exit code 3, '
             '`halt_reason: "helper-missing"`) at phase `on-activation:helpers`') in activation
     assert "python3" not in activation
     # The customize.toml comment names the order On Activation runs in.
@@ -716,7 +720,8 @@ def test_skill_md_names_every_stage_and_folder_it_uses():
     assert "§5b has bound" not in rules and "init.md §5b" not in skill
     conventions = _slice(skill, "## Conventions", "## Role")
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
-            "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root") in conventions
+            "SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root.") in conventions
+    assert "in dev" not in conventions and "src/" not in conventions
     assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
             "`shared/references/`.") in conventions
     assert "`scripts/` holds `render-drift-tables.py`" in conventions
@@ -801,8 +806,8 @@ def test_activation_loads_the_config_through_preflight(tmp_path, isolated_home):
     first = _flow(_slice(skill, "1. **Load the config.**", "2. **Resolve `{headless_mode}`**"))
     second = _flow(_slice(skill, "2. **Resolve `{headless_mode}`**", "\n"))
     assert _fenced(skill, "{preflightHelper}") == 'uv run "{preflightHelper}" --project-root "{project-root}"'
-    assert ("`{preflightHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-preflight.py`, else "
-            "`{project-root}/src/shared/scripts/skf-preflight.py`") in first
+    assert "`{preflightHelper}` ← {project-root}/_bmad/skf/scripts/skf-preflight.py." in first
+    assert "skills/bmod-skf/" not in first
     assert ("bind `project_name` and `author_name` from its `config`, and `output_folder`, `skills_output_folder`, "
             "`forge_data_folder` and `sidecar_path` from `config.<name>_resolved`") in first
     assert "Display each `warnings` entry on one line." in first
@@ -815,7 +820,7 @@ def test_activation_loads_the_config_through_preflight(tmp_path, isolated_home):
     for code, reason in PREFLIGHT_CLASSES.items():
         clause = re.search(rf"`{code}`[^;]*?take `halt_reason: \"([a-z-]+)\"`", first)
         assert clause and clause.group(1) == reason, code
-    assert ("`CONFIG_MISSING`, `CONFIG_LEGACY`, `CONFIG_MALFORMED`, any other code, no JSON and no preflight path "
+    assert ("`CONFIG_MISSING`, `CONFIG_LEGACY`, `CONFIG_MALFORMED`, any other code, no JSON and a missing preflight "
             "take `halt_reason: \"helper-missing\"`") in first
     assert "ask the bmad skill to run `bmad setup skf`" in first
     assert set(PREFLIGHT_CLASSES.values()) <= set(_settings()["exit_codes"])

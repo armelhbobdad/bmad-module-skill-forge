@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SKILL_DIR = REPO / "src" / "skf-brief-skill"
+SKILL_DIR = REPO / "skills" / "skf-brief-skill"
 REFERENCES = SKILL_DIR / "references"
 
 
@@ -100,7 +100,7 @@ def test_ratify_hydration_keeps_the_component_library_fields():
     assert holders == ["gather-intent-ratify.md"], holders
     for route in ("gather-intent.md", "headless-args.md"):
         assert re.search(r"^ratifyFile: 'references/gather-intent-ratify\.md'$", _read(REFERENCES / route), re.M), route
-    writer = (REPO / "src" / "shared" / "scripts" / "skf-write-skill-brief.py").read_text(encoding="utf-8")
+    writer = (REPO / "skills" / "bmod-skf" / "scripts" / "skf-write-skill-brief.py").read_text(encoding="utf-8")
     flat_keys = writer[writer.index("_FLAT_SCOPE_KEYS = ("):]
     flat_keys = flat_keys[:flat_keys.index(")")]
     for field in ("registry_path", "ui_variants", "demo_patterns"):
@@ -194,7 +194,8 @@ def test_a_derive_run_that_overwrites_a_brief_keeps_its_amendments():
     writer as `scope_amendments`, which a headless `force` overwrite does too. A ratify run writes from its own base
     brief, which keeps its log."""
     write = _read(REFERENCES / "write-brief.md")
-    assert re.search(r"^validateBriefSchemaProbeOrder:$", write, re.M)
+    assert re.search(r"^validateBriefSchemaHelper: '\{project-root\}/_bmad/skf/scripts/skf-validate-brief-schema\.py'$",
+                     write, re.M)
     overwrite = write[write.index("### 2b. Existing Brief"):write.index("### 3. Write the Brief")]
     derive = overwrite[overwrite.index("**Derive run** (any run but a ratify run), when the file exists:"):]
     assert derive.index("**Derive run**") < derive.index("**Interactive (`{headless_mode}` is false)")

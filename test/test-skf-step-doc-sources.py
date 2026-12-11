@@ -30,14 +30,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-CS_DIR = REPO_ROOT / "src" / "skf-create-skill"
-SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
+CS_DIR = REPO_ROOT / "skills" / "skf-create-skill"
+SHARED_REFS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 STEP_FILE = CS_DIR / "references" / "step-doc-sources.md"
 COMPILE_FILE = CS_DIR / "references" / "compile.md"
 SKILL_MD = CS_DIR / "SKILL.md"
 SECTIONS_FILE = SHARED_REFS / "skill-sections.md"
 FETCH_DOCS_FILE = CS_DIR / "references" / "fetch-docs.md"
-DETECT_DOCS_SCRIPT = REPO_ROOT / "src" / "shared" / "scripts" / "skf-detect-docs.py"
+DETECT_DOCS_SCRIPT = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-detect-docs.py"
 
 
 # ---------------------------------------------------------------------------

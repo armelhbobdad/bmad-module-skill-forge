@@ -6,17 +6,19 @@
  * prose minimums and the README badge, engines.node, .nvmrc, the workflows'
  * node-version and python-version, written out or in a matrix, the
  * ast-grep-cli pin, the README Acknowledgements rows, the list's own schema),
- * --write, and the PEP 723 requires-python headers under src/.
+ * --write, and the PEP 723 requires-python headers under skills/.
  *
  * Each case copies the files the tool reads into a throwaway folder, changes
  * one thing and runs the tool there through --root. Expected line numbers are
  * looked up in the copy, so an unrelated docs edit does not break a test.
  *
- * The SKF 13 layout (a copy with skills/bmod-skf/bmod.toml): the list is read
- * at skills/bmod-skf/scripts/shared/tool-requirements.yaml (or at src/shared/
- * while it is still there), each message and the table's generated note name
- * that path, a workflows entry needs a skills/skf-<name> folder, and the
- * requires-python headers are read under skills/.
+ * The checkout is in the SKF 13 layout (a skills/bmod-skf/ record marker):
+ * the list is read at skills/bmod-skf/scripts/shared/tool-requirements.yaml
+ * (or at src/shared/ while it is still there), each message and the table's
+ * generated note name that path, a workflows entry needs a skills/skf-<name>
+ * folder, and the requires-python headers are read under skills/. A copy in
+ * the SKF 12 layout (no marker) reads src/shared/tool-requirements.yaml and
+ * src/skf-<name> folders.
  */
 
 const assert = require('node:assert');
@@ -40,10 +42,12 @@ const {
   requirementsFile,
 } = require(TOOL);
 
+const { LAYOUTS } = require(path.join(REPO, 'tools', 'layout.js'));
+
 const V13_REQUIREMENTS = 'skills/bmod-skf/scripts/shared/tool-requirements.yaml';
 
 const FIXTURE_FILES = [
-  REQUIREMENTS,
+  V13_REQUIREMENTS,
   PREREQUISITES_DOC,
   'docs/index.md',
   'README.md',
@@ -71,18 +75,40 @@ function test(name, fn) {
   }
 }
 
-/** A copy of the files the tool reads, with an empty folder per workflow. */
+/**
+ * A copy of the files the tool reads in the checkout's SKF 13 layout: its
+ * record marker, and an empty skills/skf-<name> folder per workflow.
+ */
 function makeRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'toolreq-'));
   tmpRoots.push(root);
-  for (const file of FIXTURE_FILES) {
+  const markers = LAYOUTS.v13.markers.filter((file) => fs.existsSync(path.join(REPO, file)));
+  for (const file of [...FIXTURE_FILES, ...markers]) {
     const target = path.join(root, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(path.join(REPO, file), target);
   }
-  for (const entry of fs.readdirSync(path.join(REPO, 'src'), { withFileTypes: true })) {
-    if (entry.isDirectory() && entry.name.startsWith('skf-')) fs.mkdirSync(path.join(root, 'src', entry.name), { recursive: true });
-  }
+  for (const name of skillFolders()) fs.mkdirSync(path.join(root, 'skills', name), { recursive: true });
+  return root;
+}
+
+/** The checkout's skf-<name> skill folders. */
+function skillFolders() {
+  return fs
+    .readdirSync(path.join(REPO, 'skills'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith('skf-'))
+    .map((entry) => entry.name);
+}
+
+/**
+ * makeRoot() in the SKF 12 layout: the list at src/shared/, no record, and a
+ * src/skf-<name> folder for each skills/skf-<name> one.
+ */
+function makeV12Root() {
+  const root = makeRoot();
+  write(root, REQUIREMENTS, read(root, V13_REQUIREMENTS));
+  fs.rmSync(path.join(root, 'skills'), { recursive: true });
+  for (const name of skillFolders()) fs.mkdirSync(path.join(root, 'src', name), { recursive: true });
   return root;
 }
 
@@ -179,7 +205,7 @@ test('renderTable: one row per tool with its minimum and tested versions, then t
 test('the repository agrees with its tool list', () => {
   const { status, out } = run(REPO);
   assert.strictEqual(status, 0, out);
-  assert.match(out, /Tool versions agree with src\/shared\/tool-requirements\.yaml/);
+  assert.match(out, /Tool versions agree with skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml/);
 });
 
 test('a copy of the repository passes', () => {
@@ -349,9 +375,9 @@ jobs:
   assert.deepStrictEqual(
     out.split('\n').filter((line) => /^\S+:\d+: /.test(line)),
     [
-      `${file}:${lineOf(root, file, '- node: "20"')}: node-version 20 is not a Node.js tested version in ${REQUIREMENTS} (22, 24)`,
-      `${file}:${lineOf(root, file, 'python: ["3.11", "3.10"]')}: python-version 3.10 is not a Python tested version in ${REQUIREMENTS} (3.11, 3.12)`,
-      `${file}:${lineOf(root, file, '["3.12", "3.13"]')}: python-version 3.13 is not a Python tested version in ${REQUIREMENTS} (3.11, 3.12)`,
+      `${file}:${lineOf(root, file, '- node: "20"')}: node-version 20 is not a Node.js tested version in ${V13_REQUIREMENTS} (22, 24)`,
+      `${file}:${lineOf(root, file, 'python: ["3.11", "3.10"]')}: python-version 3.10 is not a Python tested version in ${V13_REQUIREMENTS} (3.11, 3.12)`,
+      `${file}:${lineOf(root, file, '["3.12", "3.13"]')}: python-version 3.13 is not a Python tested version in ${V13_REQUIREMENTS} (3.11, 3.12)`,
     ],
   );
 });
@@ -389,9 +415,9 @@ jobs:
   assert.deepStrictEqual(
     out.split('\n').filter((line) => /^\S+:\d+: /.test(line)),
     [
-      `${file}:${lineOf(root, file, 'node-version: "21"')}: node-version 21 is not a Node.js tested version in ${REQUIREMENTS} (22, 24)`,
-      `${file}:${lineOf(root, file, 'python-version: |')}: python-version 3.9 is not a Python tested version in ${REQUIREMENTS} (3.11, 3.12)`,
-      `${file}:${lineOf(root, file, '&python "3.8"')}: python-version 3.8 is not a Python tested version in ${REQUIREMENTS} (3.11, 3.12)`,
+      `${file}:${lineOf(root, file, 'node-version: "21"')}: node-version 21 is not a Node.js tested version in ${V13_REQUIREMENTS} (22, 24)`,
+      `${file}:${lineOf(root, file, 'python-version: |')}: python-version 3.9 is not a Python tested version in ${V13_REQUIREMENTS} (3.11, 3.12)`,
+      `${file}:${lineOf(root, file, '&python "3.8"')}: python-version 3.8 is not a Python tested version in ${V13_REQUIREMENTS} (3.11, 3.12)`,
     ],
   );
 });
@@ -442,7 +468,7 @@ test('a hand edit to the table is reported, and --write puts it back', () => {
 
 test('a new minimum: --write regenerates the table, and every stale copy is still reported', () => {
   const root = makeRoot();
-  edit(root, REQUIREMENTS, 'minimum: "3.11"\n    tested: ["3.11", "3.12"]', 'minimum: "3.12"\n    tested: ["3.12"]');
+  edit(root, V13_REQUIREMENTS, 'minimum: "3.11"\n    tested: ["3.11", "3.12"]', 'minimum: "3.12"\n    tested: ["3.12"]');
   const checked = run(root);
   assert.strictEqual(checked.status, 1, checked.out);
   assert.match(checked.out, /docs\/getting-started\.md:\d+: the prerequisites table differs/);
@@ -474,54 +500,59 @@ test('missing markers: --check and --write both report them', () => {
 
 test('schema: an unknown key, named at its line', () => {
   const root = makeRoot();
-  edit(root, REQUIREMENTS, '    upgrade: uv self update\n', '    upgrade: uv self update\n    minimun: "0.5"\n');
-  expectFinding(root, REQUIREMENTS, lineOf(root, REQUIREMENTS, 'minimun:'), /tools\.uv: unknown key "minimun"/);
+  edit(root, V13_REQUIREMENTS, '    upgrade: uv self update\n', '    upgrade: uv self update\n    minimun: "0.5"\n');
+  expectFinding(root, V13_REQUIREMENTS, lineOf(root, V13_REQUIREMENTS, 'minimun:'), /tools\.uv: unknown key "minimun"/);
 });
 
 test('schema: a version written as a number', () => {
   const root = makeRoot();
-  edit(root, REQUIREMENTS, 'minimum: "3.11"', 'minimum: 3.11');
-  expectFinding(root, REQUIREMENTS, lineOf(root, REQUIREMENTS, 'minimum: 3.11'), /tools\.python\.minimum must be null or a quoted version/);
+  edit(root, V13_REQUIREMENTS, 'minimum: "3.11"', 'minimum: 3.11');
+  expectFinding(
+    root,
+    V13_REQUIREMENTS,
+    lineOf(root, V13_REQUIREMENTS, 'minimum: 3.11'),
+    /tools\.python\.minimum must be null or a quoted version/,
+  );
 });
 
 test('schema: a kind, a tier list and a workflow that do not exist', () => {
   const root = makeRoot();
-  edit(root, REQUIREMENTS, 'kind: optional', 'kind: required');
-  edit(root, REQUIREMENTS, 'tiers: [Forge+]', 'tiers: [Forge Plus]');
-  edit(root, REQUIREMENTS, 'workflows: [create-skill, test-skill]', 'workflows: [create-skill, test-skills]');
+  edit(root, V13_REQUIREMENTS, 'kind: optional', 'kind: required');
+  edit(root, V13_REQUIREMENTS, 'tiers: [Forge+]', 'tiers: [Forge Plus]');
+  edit(root, V13_REQUIREMENTS, 'workflows: [create-skill, test-skill]', 'workflows: [create-skill, test-skills]');
   const { status, out } = run(root);
   assert.strictEqual(status, 1, out);
   assert.match(out, /tools\.tessl\.kind must be one of runtime, tier, optional/);
   assert.match(out, /tools\.ccc\.tiers must be a list of Quick, Forge, Forge\+, Deep/);
-  assert.match(out, /tools\.tessl\.workflows names no src\/skf-<name> folder: test-skills/);
+  assert.match(out, /tools\.tessl\.workflows names no skills\/skf-<name> folder: test-skills/);
 });
 
 test('schema: a minimum above every tested version', () => {
   const root = makeRoot();
-  edit(root, REQUIREMENTS, 'minimum: "0.45.3"', 'minimum: "0.46.0"');
+  edit(root, V13_REQUIREMENTS, 'minimum: "0.45.3"', 'minimum: "0.46.0"');
   expectFinding(
     root,
-    REQUIREMENTS,
-    lineOf(root, REQUIREMENTS, 'minimum: "0.46.0"'),
+    V13_REQUIREMENTS,
+    lineOf(root, V13_REQUIREMENTS, 'minimum: "0.46.0"'),
     /minimum 0\.46\.0 is above every tested version \(0\.45\.3\)/,
   );
 });
 
 test('schema: Node and Python need a minimum, since the copy checks compare with it', () => {
   const root = makeRoot();
-  edit(root, REQUIREMENTS, 'minimum: "22"', 'minimum: null');
-  edit(root, REQUIREMENTS, 'minimum: "3.11"', 'minimum: null');
-  const lines = read(root, REQUIREMENTS).split('\n');
+  edit(root, V13_REQUIREMENTS, 'minimum: "22"', 'minimum: null');
+  edit(root, V13_REQUIREMENTS, 'minimum: "3.11"', 'minimum: null');
+  const lines = read(root, V13_REQUIREMENTS).split('\n');
   const minimumLine = (key) => lines.findIndex((line, index) => index > lines.indexOf(`  ${key}:`) && line.startsWith('    minimum:')) + 1;
-  expectFinding(root, REQUIREMENTS, minimumLine('node'), /tools\.node\.minimum must be a version: the copy checks need it/);
-  expectFinding(root, REQUIREMENTS, minimumLine('python'), /tools\.python\.minimum must be a version: the copy checks need it/);
+  expectFinding(root, V13_REQUIREMENTS, minimumLine('node'), /tools\.node\.minimum must be a version: the copy checks need it/);
+  expectFinding(root, V13_REQUIREMENTS, minimumLine('python'), /tools\.python\.minimum must be a version: the copy checks need it/);
   assert.doesNotMatch(run(root).out, /null/);
 });
 
 test('schema: a tier tool with no Acknowledgements row name, and a tool the checks need', () => {
   const root = makeRoot();
-  edit(root, REQUIREMENTS, '    acknowledged_as: QMD\n', '');
-  edit(root, REQUIREMENTS, '  node:\n', '  nodejs:\n');
+  edit(root, V13_REQUIREMENTS, '    acknowledged_as: QMD\n', '');
+  edit(root, V13_REQUIREMENTS, '  node:\n', '  nodejs:\n');
   const { status, out } = run(root);
   assert.strictEqual(status, 1, out);
   assert.match(out, /tools\.qmd\.acknowledged_as is missing/);
@@ -530,18 +561,23 @@ test('schema: a tier tool with no Acknowledgements row name, and a tool the chec
 
 test('schema: every tool needs a version_command but skill-check, tessl and snyk-agent-scan, which must leave it out', () => {
   const root = makeRoot();
-  edit(root, REQUIREMENTS, '    version_command: [qmd, --version]\n', '');
-  edit(root, REQUIREMENTS, 'version_command: [gh, --version]', 'version_command: []');
+  edit(root, V13_REQUIREMENTS, '    version_command: [qmd, --version]\n', '');
+  edit(root, V13_REQUIREMENTS, 'version_command: [gh, --version]', 'version_command: []');
   edit(
     root,
-    REQUIREMENTS,
+    V13_REQUIREMENTS,
     '    upgrade: npm install -g skill-check@latest\n',
     '    upgrade: npm install -g skill-check@latest\n    version_command: [skill-check, --version]\n',
   );
-  edit(root, REQUIREMENTS, '    upgrade: tessl cli update\n', '    upgrade: tessl cli update\n    version_command: [tessl, --version]\n');
   edit(
     root,
-    REQUIREMENTS,
+    V13_REQUIREMENTS,
+    '    upgrade: tessl cli update\n',
+    '    upgrade: tessl cli update\n    version_command: [tessl, --version]\n',
+  );
+  edit(
+    root,
+    V13_REQUIREMENTS,
     '    acknowledged_as: Snyk Agent Scan\n',
     '    acknowledged_as: Snyk Agent Scan\n    version_command: [snyk-agent-scan, --version]\n',
   );
@@ -551,31 +587,31 @@ test('schema: every tool needs a version_command but skill-check, tessl and snyk
   assert.match(out, /tools\.gh_cli\.version_command must be a non-empty list of strings/);
   expectFinding(
     root,
-    REQUIREMENTS,
-    lineOf(root, REQUIREMENTS, 'version_command: [skill-check, --version]'),
+    V13_REQUIREMENTS,
+    lineOf(root, V13_REQUIREMENTS, 'version_command: [skill-check, --version]'),
     /tools\.skill_check\.version_command must be left out: the tool check reads its version from its package\.json/,
   );
   expectFinding(
     root,
-    REQUIREMENTS,
-    lineOf(root, REQUIREMENTS, 'version_command: [tessl, --version]'),
+    V13_REQUIREMENTS,
+    lineOf(root, V13_REQUIREMENTS, 'version_command: [tessl, --version]'),
     /tools\.tessl\.version_command must be left out: the tool check reads its version from the name of the binary tessl installs/,
   );
   expectFinding(
     root,
-    REQUIREMENTS,
-    lineOf(root, REQUIREMENTS, 'version_command: [snyk-agent-scan, --version]'),
+    V13_REQUIREMENTS,
+    lineOf(root, V13_REQUIREMENTS, 'version_command: [snyk-agent-scan, --version]'),
     /tools\.snyk_agent_scan\.version_command must be left out: SKF runs it through uvx at the version skf-security-scan\.py pins/,
   );
 });
 
 test('a list that is not YAML, a missing list and no mode exit 2', () => {
   const root = makeRoot();
-  write(root, REQUIREMENTS, 'tools: [\n');
+  write(root, V13_REQUIREMENTS, 'tools: [\n');
   const broken = run(root);
   assert.strictEqual(broken.status, 2, broken.out);
   assert.match(broken.out, /not valid YAML/);
-  fs.rmSync(path.join(root, REQUIREMENTS));
+  fs.rmSync(path.join(root, V13_REQUIREMENTS));
   const missing = run(root);
   assert.strictEqual(missing.status, 2, missing.out);
   assert.match(missing.out, /tool-requirements\.yaml not found/);
@@ -596,62 +632,61 @@ test('in GitHub Actions each finding is also an error annotation', () => {
 test('a requires-python header below the Python minimum, at its file and line; a docstring that quotes one is not read', () => {
   const root = makeRoot();
   const header = (spec) => `# /// script\n# requires-python = "${spec}"\n# dependencies = []\n# ///\n`;
-  write(root, 'src/shared/scripts/old.py', `${header('>=3.9')}"""Quotes requires-python = ">=3.8" in its docstring."""\n`);
-  write(root, 'src/skf-campaign/scripts/shebang.py', `#!/usr/bin/env python3\n${header('>=3.10')}import tomllib\n`);
-  write(root, 'src/skf-setup/scripts/new.py', `${header('>=3.11,<4')}print("ok")\n`);
-  write(root, 'src/shared/scripts/plain.py', 'print("no header")\n');
-  expectFinding(root, 'src/shared/scripts/old.py', 2, /requires-python = ">=3\.9" is below the Python minimum .*: declare ">=3\.11"/);
-  expectFinding(root, 'src/skf-campaign/scripts/shebang.py', 3, /requires-python = ">=3\.10"/);
+  write(root, 'skills/bmod-skf/scripts/old.py', `${header('>=3.9')}"""Quotes requires-python = ">=3.8" in its docstring."""\n`);
+  write(root, 'skills/skf-campaign/scripts/shebang.py', `#!/usr/bin/env python3\n${header('>=3.10')}import tomllib\n`);
+  write(root, 'skills/skf-init-forge/scripts/new.py', `${header('>=3.11,<4')}print("ok")\n`);
+  write(root, 'skills/bmod-skf/scripts/plain.py', 'print("no header")\n');
+  expectFinding(root, 'skills/bmod-skf/scripts/old.py', 2, /requires-python = ">=3\.9" is below the Python minimum .*: declare ">=3\.11"/);
+  expectFinding(root, 'skills/skf-campaign/scripts/shebang.py', 3, /requires-python = ">=3\.10"/);
   assert.deepStrictEqual(
     checkAll(root, loadRequirements(root)).map((finding) => `${finding.file}:${finding.line}`),
-    ['src/shared/scripts/old.py:2', 'src/skf-campaign/scripts/shebang.py:3'],
+    ['skills/bmod-skf/scripts/old.py:2', 'skills/skf-campaign/scripts/shebang.py:3'],
   );
 });
 
-test('every requires-python header under src/ declares the Python minimum', () => {
+test('every requires-python header under skills/ declares the Python minimum', () => {
   const minimum = loadRequirements(REPO).data.tools.python.minimum;
   const below = checkAll(REPO, loadRequirements(REPO)).filter((finding) => /requires-python/.test(finding.message));
   assert.deepStrictEqual(below, [], `headers below ">=${minimum}"`);
 });
 
-// --- The SKF 13 layout ---
+// --- The two layouts ---
 
-/**
- * makeRoot() in the SKF 13 layout: the list moved under the record's
- * scripts/shared/, the record's bmod.toml, and a skills/skf-<name> folder
- * for each src/skf-<name> one.
- */
-function makeV13Root() {
-  const root = makeRoot();
-  write(root, V13_REQUIREMENTS, read(root, REQUIREMENTS));
-  write(root, 'skills/bmod-skf/bmod.toml', '[bmod]\ncode = "skf"\n');
-  fs.renameSync(path.join(root, 'src'), path.join(root, 'skills-src'));
-  for (const name of fs.readdirSync(path.join(root, 'skills-src'))) {
-    if (name.startsWith('skf-')) fs.mkdirSync(path.join(root, 'skills', name), { recursive: true });
-  }
-  fs.rmSync(path.join(root, 'skills-src'), { recursive: true });
-  return root;
-}
+const makeV13Root = makeRoot;
 
-test('v13: the list is read under the record, and --write moves the table note to it', () => {
-  const root = makeV13Root();
-  assert.strictEqual(requirementsFile(root), V13_REQUIREMENTS);
-  assert.strictEqual(requirementsFile(makeRoot()), REQUIREMENTS);
+test("the list is read in the checkout's layout, and --write moves the table note to it", () => {
+  assert.strictEqual(requirementsFile(makeV13Root()), V13_REQUIREMENTS);
+  const root = makeV12Root();
+  assert.strictEqual(requirementsFile(root), REQUIREMENTS);
   expectFinding(
     root,
     PREREQUISITES_DOC,
     lineOf(root, PREREQUISITES_DOC, START),
-    /the prerequisites table differs from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml: run node tools\/tool-requirements\.js --write/,
+    /the prerequisites table differs from src\/shared\/tool-requirements\.yaml: run node tools\/tool-requirements\.js --write/,
   );
   const wrote = run(root, ['--write']);
   assert.strictEqual(wrote.status, 0, wrote.out);
   assert.match(
     read(root, PREREQUISITES_DOC),
-    /<!-- Generated from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml by `node tools\/tool-requirements\.js --write`/,
+    /<!-- Generated from src\/shared\/tool-requirements\.yaml by `node tools\/tool-requirements\.js --write`/,
   );
   const checked = run(root);
   assert.strictEqual(checked.status, 0, checked.out);
-  assert.match(checked.out, /Tool versions agree with skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml\./);
+  assert.match(checked.out, /Tool versions agree with src\/shared\/tool-requirements\.yaml\./);
+});
+
+test('v12: a workflows entry needs a src/skf-<name> folder, and headers are read under src/', () => {
+  const root = makeV12Root();
+  run(root, ['--write']);
+  edit(root, REQUIREMENTS, 'workflows: [create-skill, test-skill]', 'workflows: [create-skill, test-skills]');
+  const { status, out } = run(root);
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /tools\.tessl\.workflows names no src\/skf-<name> folder: test-skills/);
+  const headers = makeV12Root();
+  run(headers, ['--write']);
+  const header = (spec) => `# /// script\n# requires-python = "${spec}"\n# dependencies = []\n# ///\n`;
+  write(headers, 'src/shared/scripts/old.py', `${header('>=3.9')}print("old")\n`);
+  expectFinding(headers, 'src/shared/scripts/old.py', 2, /below the Python minimum in src\/shared\/tool-requirements\.yaml/);
 });
 
 test('v13: a finding in a copy names the list under the record', () => {
@@ -670,8 +705,8 @@ test('v13: a workflows entry needs a skills/skf-<name> folder', () => {
   assert.strictEqual(status, 1, out);
   assert.match(out, /tools\.tessl\.workflows names no skills\/skf-<name> folder: test-skills/);
   // A renamed workflow folder needs its new name in the list.
-  fs.renameSync(path.join(root, 'skills', 'skf-setup'), path.join(root, 'skills', 'skf-init-forge'));
-  assert.match(run(root).out, /names no skills\/skf-<name> folder: setup/);
+  fs.renameSync(path.join(root, 'skills', 'skf-init-forge'), path.join(root, 'skills', 'skf-setup'));
+  assert.match(run(root).out, /names no skills\/skf-<name> folder: init-forge/);
 });
 
 test('v13: requires-python headers are read under skills/, not under a src/ folder left beside it', () => {
@@ -679,7 +714,7 @@ test('v13: requires-python headers are read under skills/, not under a src/ fold
   run(root, ['--write']);
   const header = (spec) => `# /// script\n# requires-python = "${spec}"\n# dependencies = []\n# ///\n`;
   write(root, 'skills/bmod-skf/scripts/old.py', `${header('>=3.9')}print("old")\n`);
-  write(root, 'skills/skf-setup/scripts/ok.py', `${header('>=3.11')}print("ok")\n`);
+  write(root, 'skills/skf-init-forge/scripts/ok.py', `${header('>=3.11')}print("ok")\n`);
   write(root, 'src/shared/scripts/left.py', `${header('>=3.8')}print("left")\n`);
   assert.deepStrictEqual(
     checkAll(root, loadRequirements(root)).map((finding) => `${finding.file}:${finding.line}`),
@@ -698,6 +733,8 @@ test('v13: a list still at src/shared/ is read there; with neither, the v13 path
   fs.renameSync(path.join(root, V13_REQUIREMENTS), path.join(root, 'kept.yaml'));
   write(root, REQUIREMENTS, read(root, 'kept.yaml'));
   assert.strictEqual(requirementsFile(root), REQUIREMENTS);
+  // The table's note names the list it is generated from: --write moves it to src/shared/.
+  run(root, ['--write']);
   assert.strictEqual(run(root).status, 0);
   fs.rmSync(path.join(root, REQUIREMENTS));
   assert.strictEqual(requirementsFile(root), V13_REQUIREMENTS);

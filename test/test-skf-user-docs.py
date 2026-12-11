@@ -65,7 +65,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 DOCS = REPO_ROOT / "docs"
 WORKFLOWS = DOCS / "workflows.md"
 SKILL_MODEL = DOCS / "skill-model.md"
@@ -80,7 +80,7 @@ ARCHITECTURE = DOCS / "architecture.md"
 TEST_SKILL = SRC / "skf-test-skill"
 SCORING_RULES = TEST_SKILL / "references" / "scoring-rules.md"
 HARD_GATE = TEST_SKILL / "references" / "step-hard-gate.md"
-SCHEMAS = SRC / "shared" / "scripts" / "schemas"
+SCHEMAS = SRC / "bmod-skf" / "scripts" / "schemas"
 QUICK = SRC / "skf-quick-skill"
 QUICK_EXTRACT = QUICK / "references" / "quick-extract.md"
 BATCH_MODE = QUICK / "references" / "batch-mode.md"
@@ -88,7 +88,7 @@ HALT_CONTRACT = QUICK / "references" / "halt-contract.md"
 RA_REFS = SRC / "skf-refine-architecture" / "references"
 FORGER_SKILL = SRC / "skf-forger" / "SKILL.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "write.md"
-VALIDATE_OUTPUT = SRC / "shared" / "scripts" / "skf-validate-output.py"
+VALIDATE_OUTPUT = SRC / "bmod-skf" / "scripts" / "skf-validate-output.py"
 
 INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
 EXIT_ROW_RE = re.compile(r"^\s*\| (\d+)\s+\| ([a-z-]+)\s+\|", re.M)
@@ -153,7 +153,7 @@ def test_quick_skill_documents_the_skills_module_shape():
         assert token in shape, token
     # #1173: the sniff reads the skills-module helper's answer, so the signals are the helper's rules.
     assert "Read its answer; do not re-derive it from the listing." in sniff
-    rules = " ".join(_read(SRC / "shared" / "scripts" / "skf-skills-module.py").split())
+    rules = " ".join(_read(SRC / "bmod-skf" / "scripts" / "skf-skills-module.py").split())
     for signal in ("module.yaml or module-help.csv, which makes it a BMAD v6 module",
                    "a BMAD v7 record folder and a member skill folder", "With --scope-hint, that folder is the only"):
         assert signal in rules, signal
@@ -564,7 +564,7 @@ def test_docs_say_what_the_hard_gate_reads_and_a_blocked_run_writes():
 
 
 def _ast_grep_minimum() -> str:
-    tools = yaml.safe_load(_read(SRC / "shared" / "tool-requirements.yaml"))["tools"]
+    tools = yaml.safe_load(_read(SRC / "bmod-skf" / "scripts" / "shared" / "tool-requirements.yaml"))["tools"]
     assert tools["ast_grep"]["kind"] == "tier"
     return tools["ast_grep"]["minimum"]
 
@@ -572,12 +572,12 @@ def _ast_grep_minimum() -> str:
 def test_docs_hold_a_tier_tool_to_its_minimum():
     """#577: a tier tool below its minimum counts toward no tier, so an old ast-grep leaves you at Quick."""
     older = f"an ast-grep older than {_ast_grep_minimum()} leaves you at Quick"
-    detect = _read(SRC / "skf-setup" / "references" / "detect-and-tier.md")
+    detect = _read(SRC / "skf-init-forge" / "references" / "detect-and-tier.md")
     assert "A tier tool below its minimum version binds `false` here, like a missing one" in detect
-    assert "tool_below_minimum: " in _read(SRC / "shared" / "scripts" / "skf-emit-result-envelope.py")
+    assert "tool_below_minimum: " in _read(SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py")
     purpose = _paragraph(_slice(_read(WORKFLOWS), "### Setup Forge (SF)", "**Agent:**"), "**Purpose:**")
     for token in ("counts only at its minimum version or newer", older, "an upgrade line in FORGE STATUS",
-                  "a `tool_below_minimum` warning in `SKF_SETUP_RESULT_JSON`", "src/shared/tool-requirements.yaml"):
+                  "a `tool_below_minimum` warning in `SKF_SETUP_RESULT_JSON`", "skills/bmod-skf/scripts/shared/tool-requirements.yaml"):
         assert token in purpose, token
     started = _read(GETTING_STARTED)
     assert started.count(older) == 2  # step 1 of "Your first skill" and the prerequisites
@@ -612,10 +612,10 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
 def test_setup_flag_lines_name_the_halts_setup_raises():
     """#594: a mistyped tier or orphan action halts, and `--quiet` is an alias of `--headless`."""
     # The flag rows moved to the lifted Invocation Contract (#600); the halt stays in SKILL.md.
-    contract = _read(SRC / "skf-setup" / "references" / "invocation-contract.md")
+    contract = _read(SRC / "skf-init-forge" / "references" / "invocation-contract.md")
     for token in ("`--quiet` (an alias of `--headless`", "`--require-tier <tier>`", "`step 1:detect-tools`"):
         assert token in contract, token
-    assert "on-activation:orphan-action-invalid" in _read(SRC / "skf-setup" / "SKILL.md")
+    assert "on-activation:orphan-action-invalid" in _read(SRC / "skf-init-forge" / "SKILL.md")
     lines = _slice(_read(WORKFLOWS), "### Setup Forge (SF)", "**Agent:**").splitlines()
     require = next(line for line in lines if line.startswith("- `--require-tier="))
     for token in ("(or `--require-tier <tier>`)", "one of the four tier names exactly", "is no miss",
@@ -815,7 +815,7 @@ def test_quick_skill_headless_block_names_the_success_envelope():
     items = re.findall(r"^(\d)\. \*\*", block, re.M)
     assert items == ["1", "2", "3", "4"]
     assert f"{NUMBER_WORDS[len(items)].capitalize()} operational contracts" in block
-    schema_path = "src/shared/scripts/schemas/skf-quick-skill-result-envelope.v1.json"
+    schema_path = "skills/bmod-skf/scripts/schemas/skf-quick-skill-result-envelope.v1.json"
     schema = json.loads(_read(REPO_ROOT / schema_path))
     third = _slice(block, "3. **Error-variant result contract", "4. **Success result contract.**")
     assert f"[`{schema_path}`]" in third and "§ \"Result Contract on HARD HALT\"" in third
@@ -953,7 +953,7 @@ EXAMPLES = DOCS / "examples.md"
 HOW_IT_WORKS = DOCS / "how-it-works.md"
 INDEX = DOCS / "index.md"
 README = REPO_ROOT / "README.md"
-METADATA_STATS = SRC / "shared" / "scripts" / "skf-render-metadata-stats.py"
+METADATA_STATS = SRC / "bmod-skf" / "scripts" / "skf-render-metadata-stats.py"
 COMPUTE_SCORE = TEST_SKILL / "scripts" / "compute-score.py"
 CAMPAIGN = SRC / "skf-campaign"
 LABEL_TABLE = "Provenance label differences (not drift)"
@@ -998,7 +998,7 @@ def test_verifying_example_entry_carries_the_labels_its_tool_implies():
                   "A source read is `T1-low` with an `[SRC:]` citation, and its line is 27, the `def` line",
                   "[line, label and citation checks](#workflow-time-enforcement)"):
         assert token in step, token
-    relabel = _read(SRC / "shared" / "references" / "relabel-rule.md")
+    relabel = _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "relabel-rule.md")
     assert ("Set the entry's `confidence`, `signature_source` and `ast_node_type` to the violation's `expected`"
             in relabel)
     bullet = "- **Line, label and citation checks.**"
@@ -1012,7 +1012,7 @@ def test_verifying_example_entry_carries_the_labels_its_tool_implies():
 def test_docs_say_labels_follow_the_tool_and_t1_counts_drop():
     """A label names the tool that read the export, at every tier, and Audit Skill lists label changes apart."""
     assert "The label follows the tool that produced the claim, not the forge tier" in _read(
-        SRC / "knowledge" / "confidence-tiers.md")
+        SRC / "bmod-skf" / "scripts" / "knowledge" / "confidence-tiers.md")
     audit = SRC / "skf-audit-skill" / "references"
     # Step 3 writes the table, by hand or through its renderer script once one ships.
     renderer = SRC / "skf-audit-skill" / "scripts" / "render-drift-tables.py"
@@ -1038,13 +1038,13 @@ def test_docs_say_labels_follow_the_tool_and_t1_counts_drop():
     assert '"t1": 36' in _read(SKILL_MODEL) and "read by eye (`source-read`)" in excerpt and "count as `t1_low`" in excerpt
     # compile.md §4's `metadata` writes it: the inventory helper's rule (v4.0.0 quality gate run 1)
     assert "ast_node_count and tool_versions.ast_grep, only when ast-grep ran:" in " ".join(_read(
-        SRC / "shared" / "scripts" / "skf-extraction-inventory.py").split())
+        SRC / "bmod-skf" / "scripts" / "skf-extraction-inventory.py").split())
     assert '"ast_node_count": 42' in _read(SKILL_MODEL) and "`ast_node_count` (42) counts every export an ast-grep rule matched" in excerpt
 
 
 def test_tier_text_promises_t1_only_for_an_ast_grep_match():
     """No tier makes every signature T1 and `[AST:]`: an export ast-grep cannot match stays T1-low at any tier."""
-    rule = _read(SRC / "shared" / "references" / "tier-degradation-rules.md")
+    rule = _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "tier-degradation-rules.md")
     assert "Label the export by the tool that produced it, not by the tier" in rule
     model, examples, trouble, concepts = (_read(p) for p in (SKILL_MODEL, EXAMPLES, TROUBLESHOOTING, CONCEPTS))
     [forge] = [line for line in model.splitlines() if line.startswith("| **Forge** |")]
@@ -1086,7 +1086,7 @@ def test_receipt_pages_say_ast_means_an_ast_grep_match():
 
 def test_ccc_ranks_the_files_a_step_reads_one_at_a_time():
     """CCC orders the files a step reads by hand; the recipe runner reads every file in scope."""
-    bridge = _read(SRC / "knowledge" / "ccc-bridge.md")
+    bridge = _read(SRC / "bmod-skf" / "scripts" / "knowledge" / "ccc-bridge.md")
     assert "The ranking orders the files a step reads by hand; the recipe runner reads every file in scope" in bridge
     [forge_plus] = [line for line in _read(SKILL_MODEL).splitlines() if line.startswith("| **Forge+** |")]
     entry = _slice(_read(TROUBLESHOOTING), "### Want semantic discovery for large codebases?", "\n### ")
@@ -1480,7 +1480,7 @@ def test_pipeline_docs_name_the_circuit_breakers_the_gate_applies():
     pipeline-contracts.md's Circuit Breakers rows are what pipeline-gate.py applies, and an alias given without its
     argument asks for it, or halts a headless run; workflows.md and forge-auto.md say the same.
     """
-    breakers = _slice(_read(SRC / "shared" / "references" / "pipeline-contracts.md"), "## Circuit Breakers",
+    breakers = _slice(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"), "## Circuit Breakers",
                       "### Bracket Syntax")
     [ts] = [row for row in breakers.splitlines() if row.startswith("| TS |")]
     [vs] = [row for row in breakers.splitlines() if row.startswith("| VS |")]
@@ -1519,7 +1519,7 @@ def test_forge_auto_says_the_manual_repair_chain_tests_at_the_default_bar():
     assert ("the table's value for `{pipeline_alias}` when the table lists it (`\"pipeline default ({pipeline_alias} "
             "→ {N}%)\"`) and `80` (`\"bundled default (80%)\"`)") in thresholds
     assert re.search(r'^default_threshold = ""$', _read(TEST_SKILL / "customize.toml"), re.M)
-    routes = _slice(_read(SRC / "shared" / "references" / "pipeline-contracts.md"), "### Repair Routes",
+    routes = _slice(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"), "### Repair Routes",
                     "## Anti-Patterns")
     assert "TS, at the recorded threshold" in routes
     [repair] = [line for line in _read(FORGE_AUTO).splitlines() if "To fix the gaps, run" in line]
@@ -1536,7 +1536,7 @@ def test_pipeline_docs_say_a_resume_comes_from_the_journal():
     The pipeline result in the sidecar stays the chain's outcome, a quality halt offers its repair route, the offer
     can be dropped, and a headless start that names nothing to run stops.
     """
-    contracts = _read(SRC / "shared" / "references" / "pipeline-contracts.md")
+    contracts = _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md")
     state = _slice(contracts, "## Pipeline State", "## Pipeline Result")
     assert "`pipeline-journal.json`" in state and "`{project-root}/_bmad-output/.skf-run/skf-forger-<run_id>/`" in state
     assert "`{sidecar_path}/pipeline-result-latest.json`" in _slice(contracts, "## Pipeline Result",
@@ -1603,7 +1603,7 @@ def test_the_resume_pick_takes_a_stopped_chains_offer_headless_too():
             "with its `message` (or what it printed, when that is no JSON object) as the halt reason") in reopen
     # The three headless halts each write it with step 1's call: no third finish call.
     assert resume.count("the failed pipeline result as step 1 does") == 3
-    contracts = _slice(_read(SRC / "shared" / "references" / "pipeline-contracts.md"), "## Resume and Repair",
+    contracts = _slice(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"), "## Resume and Repair",
                        "### Repair Routes")
     for token in ("`resume` also prints the journal's `started_at` and `updated_at`, its last write",
                   "A headless `resume` pick that takes no offer writes a failed pipeline result with no step",
@@ -1637,7 +1637,7 @@ def test_headless_docs_name_every_workflow_whose_line_is_the_last():
     setup's envelope is; a Drop Skill dry run displays its own line last. #1113: so do Analyze Source, Create
     Skill, Stack Skill, Refine Architecture, Rename Skill and Verify Stack, and a Rename Skill dry run ends on its
     own line."""
-    assert "it displays that line verbatim as its very last line" in _read(SRC / "shared" / "health-check.md")
+    assert "it displays that line verbatim as its very last line" in _read(SRC / "bmod-skf" / "scripts" / "shared" / "health-check.md")
     assert "bind `{result_envelope_line}`" in _read(TEST_SKILL / "references" / "report.md")
     assert "bound `{result_envelope_line}`" in _read(SRC / "skf-campaign" / "references" / "health-check.md")
     export = SRC / "skf-export-skill" / "references"
@@ -1674,7 +1674,7 @@ def test_headless_docs_name_every_workflow_whose_line_is_the_last():
         relay = _read(refs / "health-check.md")
         assert "bound `{result_envelope_line}` to the " in relay, skill
         assert f"`{line}` line without displaying it" in relay, skill
-    setup = _slice(_read(WORKFLOWS), "**Exception: `/skf-setup` headless", "**Exception: `/skf-quick-skill` headless")
+    setup = _slice(_read(WORKFLOWS), "**Exception: `/skf-init-forge` headless", "**Exception: `/skf-quick-skill` headless")
     final = _paragraph(setup, "Setup is not the only workflow whose result line is the run's final message")
     for token in ("`SKF_TEST_RESULT_JSON`", "`SKF_CAMPAIGN_RESULT_JSON`", "displays it last",
                   "Export Skill (a `--dry-run` too)", "`SKF_EXPORT_RESULT_JSON`",
@@ -1857,7 +1857,7 @@ def test_stack_skill_documents_its_inputs_run_state_and_result_fields():
     assert "the folder `stack_name` names (by default `<project>-stack`) when SKF generated it" in safety
     assert "at its first step, before counting or writing anything" in safety
     doc = _read(WORKFLOWS)
-    assert "[`src/shared/scripts/schemas/skf-stack-result-envelope.v1.json`]" in _paragraph(
+    assert "[`skills/bmod-skf/scripts/schemas/skf-stack-result-envelope.v1.json`]" in _paragraph(
         doc, "**Other workflows emit result envelopes too.**")
     schema = _schema("skf-stack-result-envelope.v1.json")
     [row] = [line for line in doc.splitlines() if line.startswith("| SS | `SKF_STACK_RESULT_JSON`")]
@@ -1903,7 +1903,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     for reason in ("no-baseline", "source-unreadable", "helper-missing"):
         assert reason in schema["properties"]["halt_reason"]["enum"], reason
     assert "upstream_moved is true" in schema["properties"]["next_workflow"]["description"]
-    diff = " ".join(_read(SRC / "shared" / "scripts" / "skf-structural-diff.py").split())
+    diff = " ".join(_read(SRC / "bmod-skf" / "scripts" / "skf-structural-diff.py").split())
     assert "label_changes" in diff and "so a difference in them is not drift" in diff
     section = _section("Audit Skill (AS)")
     upstream = _paragraph(section, "**Upstream:**")
@@ -2007,7 +2007,7 @@ def test_refine_architecture_documents_the_promotion_and_its_exit_codes():
                   "lack one of their six tables or break a tier rule (phase `init:rules`)", "phase `init:inventory`",
                   "phase `init:feasibility-validator`", "phase `gap-analysis:comention`", "`preservation-failed`",
                   "a record of the draft's build or promotion is missing",
-                  "src/skf-refine-architecture/references/exit-codes.md"):
+                  "skills/skf-refine-architecture/references/exit-codes.md"):
         assert token in line, token
     for gone in ("`## Refinement Summary`", "SKILL.md) §"):
         assert gone not in line, gone
@@ -2051,7 +2051,7 @@ def test_rename_docs_name_the_run_lock_and_the_interrupted_rename():
         assert token in contract, token
     select = _read(SRC / "skf-rename-skill" / "references" / "select.md")
     assert "interrupted_after_rekey" in select and "guarded-delete" in select
-    lock = _read(SRC / "shared" / "scripts" / "skf-run-lock.py")
+    lock = _read(SRC / "bmod-skf" / "scripts" / "skf-run-lock.py")
     assert "if no run is active, delete {path}" in lock and "or wait until {stale_at}" in lock
     assert "step 2 §1 (this run's lock went stale while it waited at a step 1 gate) → `halted-for-concurrent-run`" \
         in _read(SRC / "skf-rename-skill" / "references" / "exit-codes.md")
@@ -2061,9 +2061,9 @@ def test_rename_docs_name_the_run_lock_and_the_interrupted_rename():
                   "When this run's own lock went stale at a prompt, nothing was changed: run the rename again.",
                   "`.skf-rename-<name>.lock` in `forge_data_folder`", "60 minutes after it was taken or renewed",
                   "delete the lock file the message names, or wait until the time it gives",
-                  "src/skf-rename-skill/references/invocation-contract.md) § \"Result Contract (Headless)\""):
+                  "skills/skf-rename-skill/references/invocation-contract.md) § \"Result Contract (Headless)\""):
         assert token in line, token
-    assert "src/skf-rename-skill/SKILL.md" not in line
+    assert "skills/skf-rename-skill/SKILL.md" not in line
     safety = _paragraph(_section("Rename Skill (RS)"), "**Safety:**")
     for token in ("stops with `source-authority-blocked` unless you pass `--acknowledge-official`",
                   "Names given with the invocation", "ask only for a name that is missing or invalid",
@@ -2132,7 +2132,7 @@ RESOLVER_WARNING = "`[activation/warn] customization_resolver_unavailable: <reas
 # The workflows whose on_complete is not called with --result-path, and what their customize.toml says instead.
 HOOK_FORMS = {
     "skf-campaign": "<on_complete> --report-path=",
-    "skf-setup": "An instruction the agent carries out",
+    "skf-init-forge": "An instruction the agent carries out",
     "skf-verify-stack": "Instruction executed at the end of step 6, before the health check",
 }
 # #1109: the sentence the docs add, that the shell meaning departs from BMad core's.
@@ -2228,7 +2228,7 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
 
     settings = _slice(doc, "Settings every workflow has:", "Useful settings in specific workflows:")
     [facts] = [line for line in settings.splitlines() if line.startswith("- `persistent_facts`:")]
-    for skill in ("skf-setup", "skf-drop-skill", "skf-campaign"):
+    for skill in ("skf-init-forge", "skf-drop-skill", "skf-campaign"):
         assert _settings(skill)["persistent_facts"] == [], skill
     for token in ("Every workflow except Setup Forge, Drop Skill and Campaign loads any `project-context.md` in your "
                   "project by default. In a team or personal override, an entry that starts with `!` drops each "
@@ -2312,7 +2312,7 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
 
 
 PARSE_PIPELINE = SRC / "skf-forger" / "scripts" / "parse-pipeline.py"
-CONTRACTS = SRC / "shared" / "references" / "pipeline-contracts.md"
+CONTRACTS = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"
 CHAIN_TOKEN_RE = re.compile(r"^[A-Z]{2}(?:\[[^\]]*\])?$")
 
 
@@ -2425,7 +2425,7 @@ def test_docs_follow_the_tier_miss_the_audit_baseline_stop_and_the_drop_warnings
     Each docs line is checked against the contract it describes: setup's invocation contract, audit's init.md
     section 7 and exit-code table, and drop's `warnings` field rule.
     """
-    contract = _read(SRC / "skf-setup" / "references" / "invocation-contract.md")
+    contract = _read(SRC / "skf-init-forge" / "references" / "invocation-contract.md")
     for token in ("builds no ccc index that is due", "runs no registry hygiene, so it removes no QMD collection, "
                   "even under `--orphan-action=remove`"):
         assert token in contract, token

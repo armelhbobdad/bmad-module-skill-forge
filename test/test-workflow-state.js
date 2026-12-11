@@ -50,7 +50,8 @@ async function runTests() {
   console.log(`========================================${colors.reset}\n`);
 
   const projectRoot = path.join(__dirname, '..');
-  const srcDir = path.join(projectRoot, 'src');
+  // The skills folder: each skf-* skill beside the record bmod-skf/.
+  const srcDir = path.join(projectRoot, 'skills');
 
   // ============================================================
   // Test Suite 1: VS Feasibility Report Frontmatter Fields
@@ -67,7 +68,7 @@ async function runTests() {
 
   // Key fields step 6 must read.
   // Producer-local bookkeeping uses camelCase to match the shared
-  // schema at src/shared/references/feasibility-report-schema.md (v1.0).
+  // schema at skills/bmod-skf/scripts/shared/references/feasibility-report-schema.md (v1.0).
   const requiredStep06Fields = [
     'skillsAnalyzed',
     'coveragePercentage',
@@ -252,7 +253,7 @@ async function runTests() {
   // ============================================================
   console.log(`${colors.yellow}Test Suite 3: Compose-Mode Confidence Tier Consistency${colors.reset}\n`);
 
-  const composeModeRules = await readFile(path.join(srcDir, 'shared/references/compose-mode-rules.md'));
+  const composeModeRules = await readFile(path.join(srcDir, 'bmod-skf/scripts/shared/references/compose-mode-rules.md'));
   const cssStep05 = await readFile(path.join(srcDir, 'skf-create-stack-skill/references/detect-integrations.md'));
 
   // One pair-tier rule: compose-mode-rules points at the helper that holds it

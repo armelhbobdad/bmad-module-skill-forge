@@ -71,15 +71,15 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-CS = REPO / "src" / "skf-create-skill"
+CS = REPO / "skills" / "skf-create-skill"
 REFS = CS / "references"
-SHARED_REFS = REPO / "src" / "shared" / "references"  # the files several skills read
+SHARED_REFS = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 SKILL = CS / "SKILL.md"
 # #1148: the Invocation Contract table lives beside the stages; SKILL.md keeps a pointer line
 CONTRACT = REFS / "invocation-contract.md"
-VALIDATOR = REPO / "src" / "shared" / "scripts" / "skf-validate-brief-schema.py"
-SCHEMA_PATH = REPO / "src" / "shared" / "scripts" / "schemas" / "skf-create-skill-result-envelope.v1.json"
-EMITTER = REPO / "src" / "shared" / "scripts" / "skf-emit-result-envelope.py"
+VALIDATOR = REPO / "skills" / "bmod-skf" / "scripts" / "skf-validate-brief-schema.py"
+SCHEMA_PATH = REPO / "skills" / "bmod-skf" / "scripts" / "schemas" / "skf-create-skill-result-envelope.v1.json"
+EMITTER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
 STEP_FILES = sorted(p for p in REFS.rglob("*.md"))
 EMIT_HALT = ('`uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" '
              '--target stderr < "{run_dir}/halt.json"`')
@@ -94,10 +94,10 @@ PHASES = {"load-brief", "extract", "component-extraction", "fetch-docs", "compil
 # its own Rules.
 TREE_HALT_STAGES = ("extract.md", "fetch-docs.md", "compile.md", "step-doc-sources.md", "step-auto-shard.md",
                     "validate.md", "generate-artifacts.md")
-TREE_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-source-tree.py",
-              "{project-root}/src/shared/scripts/skf-source-tree.py"]
-EMIT_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py",
-              "{project-root}/src/shared/scripts/skf-emit-result-envelope.py"]
+TREE_HELPER = "{project-root}/_bmad/skf/scripts/skf-source-tree.py"
+EMIT_HELPER = "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py"
+# The dev-checkout path a helper key once listed second: no stage names it any more.
+CHECKOUT_SCRIPTS = "{project-root}/skills/bmod-skf/scripts/"
 BATCH_RETURN = "return to `references/batch-mode.md` §3, even when the halt reads as the end of the run"
 
 
@@ -159,9 +159,9 @@ def _halt_rules(path: Path) -> list[str]:
 def test_skill_md_resolves_the_emitter_at_activation():
     text = _read(SKILL)
     activation = _section(text, "## On Activation", None)
-    assert ("Resolve `{emitEnvelopeHelper}` ← the first existing path of "
-            "`{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py` and "
-            "`{project-root}/src/shared/scripts/skf-emit-result-envelope.py`") in activation
+    assert ("Resolve `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py, the "
+            "shared emitter") in activation
+    assert CHECKOUT_SCRIPTS not in text and "{project-root}/src/" not in text
     assert activation.index("{emitEnvelopeHelper}") < activation.index("references/load-brief.md")
 
 
@@ -199,8 +199,8 @@ def test_every_hard_halt_names_a_mapped_code_and_its_file_states_the_emit():
             continue
         rules = _halt_rules(path)
         assert len(rules) == 1 and HALT_PAYLOAD in rules[0], where
-        assert ("displays the line it prints (the halt message alone when no path resolves) and stops with the "
-                "HALT's exit code") in rules[0], where
+        assert ("displays the line it prints (the halt message alone when the emitter is missing) and stops with "
+                "the HALT's exit code") in rules[0], where
 
 
 def test_no_halt_is_left_without_its_envelope():
@@ -241,25 +241,26 @@ def test_every_halting_stage_closes_the_tree_and_returns_to_the_batch():
                  if line.startswith("- A HARD HALT, once step 3 §2a has bound `{source_tree}`")]
         assert len(rules) == 1, name
         for token in ('first runs `uv run {sourceTreeHelper} close --tree "{source_tree}"` from `{project-root}` '
-                      "(resolved from `{sourceTreeProbeOrder}`) and goes on whatever it prints",
-                      "emits through `{emitEnvelopeHelper}`, resolved from `{emitEnvelopeProbeOrder}` when it is not "
-                      "bound", f"After its envelope, under `--batch` it ends only this brief: {BATCH_RETURN}."):
+                      "and goes on whatever it prints",
+                      "emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound",
+                      f"After its envelope, under `--batch` it ends only this brief: {BATCH_RETURN}."):
             assert token in rules[0], (name, token)
         frontmatter = _frontmatter(REFS / name)
-        assert frontmatter["sourceTreeProbeOrder"] == TREE_PROBE, name
-        assert frontmatter["emitEnvelopeProbeOrder"] == EMIT_PROBE, name
+        assert frontmatter["sourceTreeHelper"] == TREE_HELPER, name
+        assert frontmatter["emitEnvelopeHelper"] == EMIT_HELPER, name
+        assert CHECKOUT_SCRIPTS not in _read(REFS / name), name
     # step 1 halts before the tree exists, but its halts find the emitter and, under --batch, end only the brief
     load_brief = [line for line in _rules(REFS / "load-brief.md").splitlines() if line.startswith("- A HARD HALT")]
-    assert load_brief == ["- A HARD HALT emits through `{emitEnvelopeHelper}`, resolved from "
-                          f"`{{emitEnvelopeProbeOrder}}` when it is not bound: {HALT_PAYLOAD}, displays the line it "
-                          "prints (the halt message alone when no path resolves) and stops with the HALT's exit code. "
+    assert load_brief == ["- A HARD HALT emits through `{emitEnvelopeHelper}`, read again from the frontmatter "
+                          f"when it is not bound: {HALT_PAYLOAD}, displays the line it prints (the halt message "
+                          "alone when the emitter is missing) and stops with the HALT's exit code. "
                           f"After its envelope, under `--batch` it ends only this brief: {BATCH_RETURN}."], load_brief
     # batch-mode.md, the loop every halt returns to, halts through the emitter too
     execution = _section(_read(REFS / "batch-mode.md"), "## Execution", "### 1.")
-    assert ("`{emitEnvelopeHelper}`, which every HARD HALT here emits through, ← the first existing path in "
-            "`{emitEnvelopeProbeOrder}` when it is not bound") in execution
+    assert ("`{emitEnvelopeHelper}`, which every HARD HALT here emits through, read again from the frontmatter "
+            "when it is not bound") in execution
     for name in ("load-brief.md", "batch-mode.md"):
-        assert _frontmatter(REFS / name)["emitEnvelopeProbeOrder"] == EMIT_PROBE, name
+        assert _frontmatter(REFS / name)["emitEnvelopeHelper"] == EMIT_HELPER, name
     record = _section(_read(REFS / "batch-mode.md"), "### 3. Record the Brief", "### 4.")
     assert "every HARD HALT of steps 1 to 7 returns here after its envelope (each stage's Rules say so)" in record
     five = _section(_read(REFS / "report.md"), "### 5. Result Contract", "### 6.")
@@ -276,18 +277,19 @@ def test_the_report_step_binds_the_emitter_and_the_hook_itself():
     frontmatter and Rules, so a compaction that dropped SKILL.md's binding
     never sends a healthy install down §5's incomplete-install branch (no
     result contract, metadata.json set to schema-unavailable): only an install
-    where neither path exists takes it. The hook resolves `{onCompleteCommand}`
+    where the emitter is missing takes it. The hook resolves `{onCompleteCommand}`
     the way activation does, with the resolver's dotted key, so a lost binding
     never skips a team's hook as if it were the empty default. No line of the
     step points back at SKILL.md for either."""
     report = _read(REFS / "report.md")
     rules = _rules(REFS / "report.md")
-    assert _frontmatter(REFS / "report.md")["emitEnvelopeProbeOrder"] == EMIT_PROBE
-    assert ("- §5 emits through `{emitEnvelopeHelper}`, resolved from `{emitEnvelopeProbeOrder}` when it is not "
-            "bound.") in rules.splitlines()
+    assert _frontmatter(REFS / "report.md")["emitEnvelopeHelper"] == EMIT_HELPER
+    assert CHECKOUT_SCRIPTS not in report
+    assert "- §5 emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound." in (
+        rules.splitlines())
     assert "SKILL.md On Activation" not in report
     five = _section(_body(REFS / "report.md"), "### 5. Result Contract", "### 6.")
-    assert ("**If no path in `{emitEnvelopeProbeOrder}` exists** (an incomplete install), write no result "
+    assert ("**If `{emitEnvelopeHelper}` is missing** (an incomplete install), write no result "
             "contract") in five
     hook = _section(five, "**Post-completion hook.**", "{onCompleteCommand} --result-path=")
     assert hook.startswith("**Post-completion hook.** When `{onCompleteCommand}` is not bound, bind it to the "
@@ -306,7 +308,8 @@ def test_the_report_step_binds_the_emitter_and_the_hook_itself():
     assert hook.index(hook_call) < hook.index("When `{onCompleteCommand}` is non-empty")
     # One wording for the incomplete install, wherever the step names it.
     assert "resolved no path" not in report and "no `{emitEnvelopeHelper}`" not in report
-    assert "(no path in `{emitEnvelopeProbeOrder}` exists, `emit` failed twice, or the run folder is lost)" in five
+    assert "no path in `{emitEnvelopeHelper}`" not in report
+    assert "(`{emitEnvelopeHelper}` is missing, `emit` failed twice, or the run folder is lost)" in five
 
 
 def test_the_refine_exit_stops_the_run_at_both_zero_export_gates():
@@ -474,8 +477,8 @@ def test_validate_writes_metadata_through_the_stats_helper():
     one = _section(report, "### 1. Display Forge Completion Banner", "### 2.")
     assert "Bind `{primary_confidence}` ← its `primary_confidence`" in one
     assert "counted from the entries' own labels" not in report
-    assert _frontmatter(REFS / "report.md")["renderMetadataStatsProbeOrder"][-1] == (
-        "{project-root}/src/shared/scripts/skf-render-metadata-stats.py")
+    assert _frontmatter(REFS / "report.md")["renderMetadataStatsHelper"] == (
+        "{project-root}/_bmad/skf/scripts/skf-render-metadata-stats.py")
 
 
 def test_every_decision_site_spells_out_its_record_command():
@@ -703,7 +706,7 @@ def test_on_complete_is_a_shell_command_run_only_after_a_result_contract():
     # the -latest copy
     assert ("When `{onCompleteCommand}` is non-empty but the hook does not run, `--result-path` would name a missing "
             "file or an earlier compile's: skip the hook and display the line for its case:\n\n") in five
-    assert ('- No `emit` succeeded (no path in `{emitEnvelopeProbeOrder}` exists, `emit` failed twice, or the run '
+    assert ('- No `emit` succeeded (`{emitEnvelopeHelper}` is missing, `emit` failed twice, or the run '
             'folder is lost): '
             '"on_complete skipped for `{name}`: no result contract was written ({the reason})".\n') in five
     assert ("- `emit` exited 0, but the line's `result_path` is null (the per-run record was not written) or a "
@@ -713,7 +716,7 @@ def test_on_complete_is_a_shell_command_run_only_after_a_result_contract():
     assert ("a brief that halts, or whose result file or its -latest copy was\n# not written, gets no call"
             in toml)
     rules = _section(_read(REFS / "report.md"), "## Rules", "## MANDATORY SEQUENCE")
-    assert "except in §5's fallback when no path in `{emitEnvelopeProbeOrder}` exists" in rules
+    assert "except in §5's fallback when `{emitEnvelopeHelper}` is missing" in rules
     load_rules = _section(_read(REFS / "load-brief.md"), "## Rules", "## MANDATORY SEQUENCE")
     # the batch's state is the batch helper's, in its run folder: no sidecar checkpoint is written
     assert "batch-state.yaml" not in load_rules
@@ -825,7 +828,7 @@ def test_the_inventory_is_written_at_the_end_of_extraction():
                  f"{helper}summary {inventory}"):
         assert call in five, call
     # the runner's records reach the inventory through init, never typed again
-    assert "{atomicWriteHelper}" not in extract and "atomicWriteProbeOrder" not in extract
+    assert "{atomicWriteHelper}" not in extract and "atomicWriteHelper" not in extract
     for runner_field in ('"citation": ""', '"ast_recipe": null', '"extraction_rules": {', '"aggregates": {}'):
         assert runner_field not in five, runner_field
     assert "From the runner's JSON, `init` writes each export as the runner recorded it" in five
@@ -918,9 +921,8 @@ def test_step_7_promotes_instead_of_rewriting():
 # The run record: step 3 §2a writes it, compile §1 and report §5 read it back (#1144)
 # --------------------------------------------------------------------------
 
-INVENTORY_HELPER = REPO / "src" / "shared" / "scripts" / "skf-extraction-inventory.py"
-INVENTORY_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-extraction-inventory.py",
-                   "{project-root}/src/shared/scripts/skf-extraction-inventory.py"]
+INVENTORY_HELPER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-extraction-inventory.py"
+INVENTORY_PATH = "{project-root}/_bmad/skf/scripts/skf-extraction-inventory.py"
 RUN_KEYS = ["run_dir", "source_ref", "source_commit", "tag_resolution", "source_tree", "resolved_source_path",
             "version"]
 
@@ -968,10 +970,10 @@ def test_step_3_records_the_run_right_after_it_resolves_the_source(tmp_path, mod
     assert ("skip the rest of §2a but **Record the run** below, with every source field `null` and `version` the "
             "brief's `target_version`, else its `version`") in skip
     record = _record_the_run(two_a)
-    assert ("resolve `{extractionInventoryHelper}` ← first existing path in `{extractionInventoryProbeOrder}` (halt "
-            "as §5 does when neither exists)") in record
+    assert ("use `{extractionInventoryHelper}` (SKF's `skf-extraction-inventory.py` helper under the module root; "
+            "halt as §5 does when it is missing)") in record
     assert "§3's and §5's `init` keep this `run` when they start the inventory again." in record
-    assert _frontmatter(REFS / "extract.md")["extractionInventoryProbeOrder"] == INVENTORY_PROBE
+    assert _frontmatter(REFS / "extract.md")["extractionInventoryHelper"] == INVENTORY_PATH
     [fence] = re.findall(r"```bash\n(.*?)```", record, re.S)
     mkdir_line, init_line, set_line, payload, end = fence.strip("\n").split("\n")
     assert end == "SKF_INVENTORY" and set_line.endswith(" <<'SKF_INVENTORY'")
@@ -1057,11 +1059,11 @@ def test_report_binds_a_lost_run_folder_back_or_writes_no_contract():
     """#1144: report §5 binds a lost `{run_dir}` from the inventory's run before it reads the sink, never
     `{source_tree}` (step 7 removed the tree); a run folder it still cannot find gets no result contract, the
     hook's "No `emit` succeeded" case and no `rm -rf`, never a count of 0 decisions."""
-    assert _frontmatter(REFS / "report.md")["extractionInventoryProbeOrder"] == INVENTORY_PROBE
+    assert _frontmatter(REFS / "report.md")["extractionInventoryHelper"] == INVENTORY_PATH
     five = _section(_read(REFS / "report.md"), "### 5. Result Contract", "### 6.")
     find = _section(five, "**Find the run folder.**", "Otherwise first read the run sink")
-    assert ("When `{run_dir}` is not bound, resolve `{extractionInventoryHelper}` ← first existing path in "
-            "`{extractionInventoryProbeOrder}` and bind `{run_dir}` ← the `run.run_dir` this prints, from "
+    assert ("When `{run_dir}` is not bound, use `{extractionInventoryHelper}` (SKF's `skf-extraction-inventory.py` "
+            "helper under the module root) and bind `{run_dir}` ← the `run.run_dir` this prints, from "
             "`{project-root}` (never `{source_tree}`: step 7 removed the tree)") in find
     assert ('uv run {extractionInventoryHelper} summary --inventory '
             '"{project-root}/_bmad-output/.skf-stage/{skill-name}.inventory.json"') in find
@@ -1163,9 +1165,9 @@ def test_create_and_update_detect_the_same_paths(tmp_path):
     """#697: §4c's documented detector call and update-skill Category D's documented pipe (the unscoped
     detector into skf-new-file-diff.py --brief), run on one tree and brief with an empty map, keep the same
     paths."""
-    scripts = REPO / "src" / "shared" / "scripts"
+    scripts = REPO / "skills" / "bmod-skf" / "scripts"
     detector = scripts / "skf-detect-scripts-assets.py"
-    new_file_diff = REPO / "src" / "skf-update-skill" / "scripts" / "skf-new-file-diff.py"
+    new_file_diff = REPO / "skills" / "skf-update-skill" / "scripts" / "skf-new-file-diff.py"
     source = tmp_path / "src"
     for rel, text in {"scripts/build.sh": "#!/bin/bash\n", "scripts/dev/release.sh": "#!/bin/bash\n",
                       "api.schema.json": "{}\n", "pkg/__init__.py": "", "pkg/scripts/run.sh": "echo\n",
@@ -1186,7 +1188,7 @@ def test_create_and_update_detect_the_same_paths(tmp_path):
     inventory = json.loads(created.stdout)
     create_paths = sorted(r["source_file"] for key in ("scripts_inventory", "assets_inventory")
                           for r in inventory[key])
-    category_d = _section(_read(REPO / "src" / "skf-update-skill" / "references" / "detect-changes.md"),
+    category_d = _section(_read(REPO / "skills" / "skf-update-skill" / "references" / "detect-changes.md"),
                           "**Category D:", "**Write the category JSON**")
     left, right = _fenced_call(category_d, "{detectScriptsAssetsHelper} detect").split("|", 1)
     found = subprocess.run([sys.executable, str(detector), *_argv(left, "detectScriptsAssetsHelper", values)],
@@ -1199,7 +1201,7 @@ def test_create_and_update_detect_the_same_paths(tmp_path):
 
 @pytest.mark.parametrize("flag", ["--scripts-intent", "--assets-intent"])
 def test_the_detector_refuses_free_text(tmp_path, flag):
-    detector = REPO / "src" / "shared" / "scripts" / "skf-detect-scripts-assets.py"
+    detector = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-scripts-assets.py"
     proc = subprocess.run([sys.executable, str(detector), "detect", str(tmp_path), flag, "the CLI tools in bin/"],
                           capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert proc.returncode == 1 and "must be detect|none" in proc.stderr
@@ -1272,9 +1274,9 @@ def test_validate_tells_a_fix_from_the_file_hash():
     validate = _read(REFS / "validate.md")
     sections = _read(SHARED_REFS / "skill-sections.md")
     assert "fixed[]" not in validate and "fixed[]" not in sections
-    assert _frontmatter(REFS / "validate.md")["hashContentProbeOrder"] == [
-        "{project-root}/_bmad/skf/shared/scripts/skf-hash-content.py",
-        "{project-root}/src/shared/scripts/skf-hash-content.py"]
+    assert _frontmatter(REFS / "validate.md")["hashContentHelper"] == (
+        "{project-root}/_bmad/skf/scripts/skf-hash-content.py")
+    assert CHECKOUT_SCRIPTS not in validate
     # Advisory: the helper is not one the step halts without.
     (helpers,) = [line for line in _body(REFS / "validate.md").splitlines() if line.startswith("**Helpers.**")]
     assert "hashContent" not in helpers
@@ -1287,11 +1289,11 @@ def test_validate_tells_a_fix_from_the_file_hash():
     for guard_line in (GUARD_CAPTURE, GUARD_VERIFY):  # #951: the snapshot goes by file
         assert two.count(guard_line) == 1, guard_line
     assert "--captured-description" not in validate
-    assert "`{hashContentHelper}` (resolve it ← first existing path in `{hashContentProbeOrder}`)" in two
+    assert "`{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root)" in two
     for needle in ("Run the second `hash` call after the last `verify-restore`, a §0 re-run included.",
                    "When `skill_md_hash_before` and `skill_md_hash_after` differ, record "
                    "`skill_check_fix_changed: true` for §8.",
-                   "When no `{hashContentProbeOrder}` path exists (skip both `hash` calls) or a `hash` call prints no "
+                   "When `{hashContentHelper}` is missing (skip both `hash` calls) or a `hash` call prints no "
                    "`content_hash`, record `skill_check_fix_changed: unchecked`"):
         assert needle in two, needle
     line = ('- {"skill-check --fix rewrote SKILL.md" when §2 recorded `skill_check_fix_changed: true`, "SKILL.md may '
@@ -1302,7 +1304,7 @@ def test_validate_tells_a_fix_from_the_file_hash():
     assert "`## Auto-Fixed Issues`" in _section(validate, "### 8. Update Evidence Report", "### 9.")
 
 
-QUICK_WRITE = REPO / "src" / "skf-quick-skill" / "references" / "write-and-validate.md"
+QUICK_WRITE = REPO / "skills" / "skf-quick-skill" / "references" / "write-and-validate.md"
 
 
 def _scan_reading(text: str) -> str:
@@ -1327,7 +1329,7 @@ def test_the_security_scan_reads_the_helpers_result():
                    "record each `findings[]` entry's `text` under the evidence report's Remaining Warnings as an "
                    "advisory warning: security findings do not block artifact generation",
                    'For `skipped`, log "security scan skipped: {security_note}" there.',
-                   "When no `{securityScanProbeOrder}` path exists, bind `{security_result}` ← `skipped` and "
+                   "When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and "
                    "`{security_note}` ← `skf-security-scan.py missing`"):
         assert needle in five, needle
     row = _section(five, "**Security row.**", "\n")
@@ -1427,8 +1429,8 @@ def test_the_hook_comments_name_the_steps_that_run_them():
 # --------------------------------------------------------------------------
 
 PROTOCOLS = SHARED_REFS / "source-resolution-protocols.md"
-UPDATE_INIT = REPO / "src" / "skf-update-skill" / "references" / "load-baseline.md"  # its §6c (#1196)
-EXTRACTOR = REPO / "src" / "shared" / "scripts" / "skf-extract-public-api.py"
+UPDATE_INIT = REPO / "skills" / "skf-update-skill" / "references" / "load-baseline.md"  # its §6c (#1196)
+EXTRACTOR = REPO / "skills" / "bmod-skf" / "scripts" / "skf-extract-public-api.py"
 
 
 def _reconciliation() -> str:
@@ -1468,22 +1470,20 @@ def test_version_reconciliation_reads_the_version_through_the_extractor():
                           '--dest "{run_dir}/files" "<version file>"')
     assert ('then run the call above with `--source-root "{run_dir}/files"` and `--manifest-file "<version file>"` '
             'in place of `--package-name`') in text
-    assert ("`{githubFetchHelper}` (resolve it ← the first existing path of "
-            "`{project-root}/_bmad/skf/shared/scripts/skf-github-fetch.py` and "
-            "`{project-root}/src/shared/scripts/skf-github-fetch.py`)") in text
+    assert "`{githubFetchHelper}` (bind it ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py)" in text
+    assert CHECKOUT_SCRIPTS not in text and "{project-root}/src/" not in text
     extract = _frontmatter(REFS / "extract.md")
-    assert extract["extractPublicApiProbeOrder"] == ["{project-root}/_bmad/skf/shared/scripts/skf-extract-public-api.py",
-                                                     "{project-root}/src/shared/scripts/skf-extract-public-api.py"]
+    assert extract["extractPublicApiHelper"] == "{project-root}/_bmad/skf/scripts/skf-extract-public-api.py"
     # A tag implicit resolution matched need not hold brief.version in its files: semantic-release commits a placeholder.
     implicit = _section(_read(PROTOCOLS), "**Interaction with Version Reconciliation (below):**", "\n")
     assert ("the tree's version file should carry `brief.version`, unless it holds a release-time placeholder, which "
             "the extractor reports as no version") in implicit
     six_c = _section(_read(UPDATE_INIT), "### 6c. Detect the Source Version", "### 7.")
     assert ("by the Version Reconciliation section of `shared/references/source-resolution-protocols.md` "
-            "(its `{extractPublicApiHelper}` call, from `{extractPublicApiProbeOrder}`)") in six_c
+            "(its `{extractPublicApiHelper}` call, read from this file's frontmatter)") in six_c
     assert "`__version__`" not in six_c and "`go.mod`" not in six_c
     assert "with `{skill_name}` as `{brief.name}`" in six_c
-    assert _frontmatter(UPDATE_INIT)["extractPublicApiProbeOrder"] == extract["extractPublicApiProbeOrder"]
+    assert _frontmatter(UPDATE_INIT)["extractPublicApiHelper"] == extract["extractPublicApiHelper"]
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")

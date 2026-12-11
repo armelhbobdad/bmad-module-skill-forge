@@ -6,9 +6,9 @@ SKF is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) module. For BMAD p
 
 ## What You Can Contribute
 
-- **Workflows** (`src/skf-*/`) — new skill-compilation or lifecycle flows. Example: a `skf-diff-skill` that compares two versions of the same skill and emits a migration note.
-- **Knowledge fragments** (`src/knowledge/`) — cross-workflow principles Ferris loads just-in-time. Example: a new `security-review.md` that captures rules reused by CS, QS, and AS.
-- **Forger assets** (`src/forger/`, `src/shared/`) — shared agent memory, preferences, or helpers (e.g. tier detection, health-check templates).
+- **Workflows** (`skills/skf-*/`): new skill-compilation or lifecycle flows. Example: a `skf-diff-skill` that compares two versions of the same skill and emits a migration note.
+- **Knowledge fragments** (`skills/bmod-skf/scripts/knowledge/`): cross-workflow principles Ferris loads just-in-time. Example: a new `security-review.md` that captures rules reused by CS, QS, and AS.
+- **Forger assets** (`skills/bmod-skf/scripts/forger/`, `skills/bmod-skf/scripts/shared/`): shared agent memory, preferences, or helpers (e.g. tier detection, health-check templates).
 - **Validators** (`tools/validate-*.js`) — deterministic checks that run in `npm run quality`. Example: a new validator that flags `{installed_path}` leaks in step files.
 - **Docs** (`docs/`, `website/`): tutorial / reference / explanation content surfaced at [armelhbobdad.github.io/bmad-module-skill-forge](https://armelhbobdad.github.io/bmad-module-skill-forge/). The site is deployed from the latest stable release, not from `main`, so a merged docs change goes live with the next stable release.
 - **Ecosystem integrations** — new tool bridges (ast-grep, cocoindex, QMD, tessl, Snyk, graphify-style indexers) wired through the tier-aware discovery path.
@@ -51,7 +51,7 @@ The `npm run quality` script is your contract with CI. It runs:
 
 `test:python` runs every `test/test-*.py` file with pytest under `uv`, so a new Python test file runs as soon as it exists: there is no list to add it to.
 
-`test:install` also runs `test/test-pack-contents.js`, which packs the package from your working tree (`npm pack --dry-run`), leaving out the files git ignores, and fails, naming each file, on every packed file outside the list the package may ship (`src/`, `tools/cli/`, `tools/skf-npx-wrapper.js`, `docs/` without `docs/_internal/RELEASING.md`, `.claude-plugin/marketplace.json`, `package.json`, `README.md` and `LICENSE`) and on every file it must ship that the pack lacks (the CLI and its npx wrapper, `src/module.yaml`, `src/shared/tool-requirements.yaml` and `docs/_internal/STABILITY.md`). The `.npmignore` blocklist decides what ships, so a new maintainer-only file needs a rule there; a new file the package must ship outside that list goes into the test's `ALLOWED` list, and into `REQUIRED` when the package cannot do without it.
+`test:install` also runs `test/test-pack-contents.js`, which packs the package from your working tree (`npm pack --dry-run`), leaving out the files git ignores, and fails, naming each file, on every packed file outside the list the package may ship (`src/`, `tools/cli/`, `tools/skf-npx-wrapper.js`, `docs/` without `docs/_internal/RELEASING.md`, `.claude-plugin/marketplace.json`, `package.json`, `README.md` and `LICENSE`) and on every file it must ship that the pack lacks (the CLI and its npx wrapper, `skills/module.yaml`, `skills/bmod-skf/scripts/shared/tool-requirements.yaml` and `docs/_internal/STABILITY.md`). The `.npmignore` blocklist decides what ships, so a new maintainer-only file needs a rule there; a new file the package must ship outside that list goes into the test's `ALLOWED` list, and into `REQUIRED` when the package cannot do without it.
 
 If `npm run quality` passes locally, CI should too. The same steps run in [`.github/workflows/quality.yaml`](.github/workflows/quality.yaml) on every pull request. A pull request also runs `npm run changes:pr`, which compares your branch with its base branch and so is not part of `npm run quality`: see [The pull request check](#the-pull-request-check).
 
@@ -59,9 +59,9 @@ Write no em dashes (U+2014) in anything you add, including commit messages: use 
 
 ### Tool Versions
 
-[`src/shared/tool-requirements.yaml`](src/shared/tool-requirements.yaml) is the one list of the tools SKF uses (Node.js, Python, uv, git, gh, ast-grep, ccc, qmd, tessl, skill-check, snyk-agent-scan), with each tool's minimum and tested versions. Its header says how those numbers are set: `tested` names versions a run actually used, and a minimum starts at a tested version and comes down only after a run on an older one passes. The prerequisites table in `docs/getting-started.md` is generated from it, so to change a version:
+[`skills/bmod-skf/scripts/shared/tool-requirements.yaml`](skills/bmod-skf/scripts/shared/tool-requirements.yaml) is the one list of the tools SKF uses (Node.js, Python, uv, git, gh, ast-grep, ccc, qmd, tessl, skill-check, snyk-agent-scan), with each tool's minimum and tested versions. Its header says how those numbers are set: `tested` names versions a run actually used, and a minimum starts at a tested version and comes down only after a run on an older one passes. The prerequisites table in `docs/getting-started.md` is generated from it, so to change a version:
 
-1. Edit `src/shared/tool-requirements.yaml`, not the table.
+1. Edit `skills/bmod-skf/scripts/shared/tool-requirements.yaml`, not the table.
 2. Run `node tools/tool-requirements.js --write` to regenerate the table.
 3. Run `npm run validate:tool-requirements` (`node tools/tool-requirements.js --check`). It names the file and line of every copy that no longer agrees with the list: the Node.js and Python minimums in `README.md` (its install line and Python badge), `docs/` and this file, `engines.node` in `package.json`, `.nvmrc`, the `node-version` and `python-version` values in `.github/workflows/`, the `ast-grep-cli==` pin in `test:python`, the README Acknowledgements rows, and a PEP 723 `requires-python` header under `src/` below the Python minimum (a new script declares that minimum). Fix those copies by hand.
 4. Add a change fragment when a `minimum` changes, as [Which type](changes/README.md#which-type) in `changes/README.md` says. Raising a minimum, or giving a tool its first one, needs a `breaking` fragment that names the tool by its `name` in backticks, such as `ast-grep`: `npm run changes:pr` refuses the branch without one. Lowering or removing a minimum needs an `added` fragment (or a `breaking` one): the check takes no other type for it. A change to `tested` alone is no covered item, but the file ships, so the branch still needs a fragment or a `Changelog: none (<reason>)` line (see [The pull request check](#the-pull-request-check)).
@@ -180,10 +180,10 @@ See [docs/\_internal/RELEASING.md](docs/_internal/RELEASING.md) for the full pro
 
 ## Adding a New Workflow Skill
 
-The `src/skf-*/` directories each follow the same shape:
+The `skills/skf-*/` directories each follow the same shape:
 
 ```
-src/skf-<name>/
+skills/skf-<name>/
   SKILL.md            # frontmatter (name, description, "Use when ..."), stages table
   references/            # one file per step, loaded one-at-a-time by Ferris
   references/         # step-scoped rules, protocols, decision tables
@@ -193,34 +193,34 @@ src/skf-<name>/
 - **Start from an existing skill** with similar shape — `skf-quick-skill` is the simplest, `skf-create-skill` is the reference for the full pipeline.
 - **Or scaffold with BMAD tooling:** the `bmad-toolsmith` skill (Smithy, which replaces the retired BMad Builder skills) builds, edits and converts skills interactively; `@Ferris CS` (skf-create-skill) is the content-extraction pattern SKF uses for its own skills in the wild.
 - **Frontmatter matters.** `validate:skills` enforces SKILL-01 through STEP-07 (see [`tools/validate-skills.js`](tools/validate-skills.js)): SKILL.md must have `name` + `description`, whose trigger clause follows the SKILL-06 rule that [STABILITY.md](docs/_internal/STABILITY.md) states (Skill Manifest & Frontmatter Contract); step files must not have `name`/`description`; step count must be 2–10; step filenames must match `step-NN-<slug>.md`.
-- **Manifest.** Agent-facing skills (e.g. `skf-forger`) require a `bmad-skill-manifest.yaml`. Copy the one from `src/skf-forger/` and adapt.
-- **Knowledge JiT.** If your workflow shares a principle with others, factor it into `src/knowledge/` and load it from the step rather than inlining the rule.
-- **Quality review.** Before shipping, ask BMAD v7's Toolsmith (`bmad-toolsmith`) to review the changed skill folder: its review mode runs architecture, determinism, leanness, customization and trigger lenses and reports findings without changing anything. It replaces BMad Builder's retired `quality-analysis` workflow. With a [Tessl](https://tessl.io) account, `tessl review run <skill-folder>` adds an AI-judge review of the whole skill folder (each fresh review spends Tessl credits); `src/shared/references/tessl-review.md` lists the suggestions SKF does not follow.
-- **Register the workflow** in `src/module-help.csv` (ordering / preceded-by / followed-by fields) and in the `docs/workflows.md` reference table.
+- **Manifest.** Agent-facing skills (e.g. `skf-forger`) require a `bmad-skill-manifest.yaml`. Copy the one from `skills/skf-forger/` and adapt.
+- **Knowledge JiT.** If your workflow shares a principle with others, factor it into `skills/bmod-skf/scripts/knowledge/` and load it from the step rather than inlining the rule.
+- **Quality review.** Before shipping, ask BMAD v7's Toolsmith (`bmad-toolsmith`) to review the changed skill folder: its review mode runs architecture, determinism, leanness, customization and trigger lenses and reports findings without changing anything. It replaces BMad Builder's retired `quality-analysis` workflow. With a [Tessl](https://tessl.io) account, `tessl review run <skill-folder>` adds an AI-judge review of the whole skill folder (each fresh review spends Tessl credits); `skills/bmod-skf/scripts/shared/references/tessl-review.md` lists the suggestions SKF does not follow.
+- **Register the workflow** in `skills/module-help.csv` (ordering / preceded-by / followed-by fields) and in the `docs/workflows.md` reference table.
 
 ## Adding Knowledge Fragments
 
-Knowledge lives in [`src/knowledge/`](src/knowledge/) and is loaded just-in-time by workflow steps — never preloaded.
+Knowledge lives in [`skills/bmod-skf/scripts/knowledge/`](skills/bmod-skf/scripts/knowledge/) and is loaded just-in-time by workflow steps, never preloaded.
 
 - Keep each file single-concern: zero-hallucination, confidence-tiers, provenance-tracking, version-paths, etc.
-- Add the new file to the **Knowledge Map** table in [`src/knowledge/overview.md`](src/knowledge/overview.md) with its purpose and the workflow codes (CS, QS, US, ...) that consume it.
+- Add the new file to the **Knowledge Map** table in [`skills/bmod-skf/scripts/knowledge/overview.md`](skills/bmod-skf/scripts/knowledge/overview.md) with its purpose and the workflow codes (CS, QS, US, ...) that consume it.
 - Reference it from the step that needs it with a `Load:` directive (see any `references/step-*.md` for the pattern).
 - If the principle cuts across ≥2 workflows, it belongs in `knowledge/`. If it's step-scoped, it belongs in the workflow's `references/` instead.
 
-Forger-sidecar (`src/forger/`) is Ferris's own memory: `preferences.yaml` and `forge-tier.yaml`. Changes here should be rare and tied to a real behavioural change in a workflow.
+Forger-sidecar (`skills/bmod-skf/scripts/forger/`) is Ferris's own memory: `preferences.yaml` and `forge-tier.yaml`. Changes here should be rare and tied to a real behavioural change in a workflow.
 
 ## Reporting Bugs
 
 - **Normal bugs:** open a GitHub issue with a reproducer — input (URL / package / brief), SKF version (`npm ls bmad-module-skill-forge`), capability tier Ferris reported at setup, the error or wrong output, and what you expected. The bug-report template in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/) prompts you for the rest.
 - **Workflow friction:** every SKF workflow ends with a health-check reflection step that can file a GitHub issue on your behalf. Reports are **auto-deduped by fingerprint**: the [`.github/workflows/health-check-dedup.yaml`](.github/workflows/health-check-dedup.yaml) Action extracts the `fp-XXXXXXX` label on a new issue, finds the earliest open issue numbered below it with the same fingerprint, comments "duplicate of #N", upvotes that canonical issue to preserve the signal count, and closes the duplicate. A report filed without labels (its reporter has no push access, so the health check filed it again without `--label`, or a template filing whose labels were dropped) is labelled first, from its `[health-check][{severity}][{fp}]` title or else from its `## Fingerprint` and `## Severity` sections. Only `opened` and the labels it reads (`health-check`, `fp-*`) start it, so a triage label never re-closes a reopened duplicate; the Action's header comment gives the rules. Re-reporting is safe. If you skipped the terminal step in-session, ask Ferris: `@Ferris please run the workflow health check for this session`.
 - **What the health check sends, and when.** It drafts each finding's issue body under `{forge_data_folder}/improvement-queue/bodies/` and shows the drafts at its review gate, which names the repository it files on: **[Y]** files the bug findings, **[A]** every finding. Evidence cites only SKF's own files, and `skf-health-check-seen.py check-draft` refuses a draft that names the project's folder or the home folder before anything is posted. `skf-health-check-seen.py settings` reads `health_check_repo` and `health_check_autosubmit`. A headless run queues every finding unless `health_check_autosubmit: true` is in `_bmad/skf/config.yaml`, and then files bug findings only; an empty `health_check_repo` there (`''`, `""`, a YAML null, or nothing or only a comment after the colon, as [docs/workflows.md](docs/workflows.md#turning-it-off) lists them) turns the check off, which keeps a development checkout from filing at all. A BMAD Method install or update rewrites that file and drops either key set by hand. A queued finding is its draft, with no frontmatter, saved as `hc-<workflow>-<UTC time>.md` by `skf-health-check-seen.py queue`, which prints the `gh` commands that submit it. [docs/workflows.md](docs/workflows.md#terminal-step-health-check) gives the `gh` allow rules a headless run needs.
-- **A finding about the health check itself.** A defect in `src/shared/health-check.md`, in its helper or in a `gh` command it runs takes the workflow `health-check` and the step file `src/shared/health-check.md`: the helper's `fingerprint` call is given `health-check` as its workflow and `shared/health-check.md` as its step file, with the severity and a names file on stdin as for any finding. The step never files one: it queues it, at most one per run, so the run's last step never posts a report about itself. Review such a queue file before you submit it with the commands it was listed with.
+- **A finding about the health check itself.** A defect in `skills/bmod-skf/scripts/shared/health-check.md`, in its helper or in a `gh` command it runs takes the workflow `health-check` and the step file `skills/bmod-skf/scripts/shared/health-check.md`: the helper's `fingerprint` call is given `health-check` as its workflow and `shared/health-check.md` as its step file, with the severity and a names file on stdin as for any finding. The step never files one: it queues it, at most one per run, so the run's last step never posts a report about itself. Review such a queue file before you submit it with the commands it was listed with.
 - **Closing out a health-check finding.** The reporter's machine keeps a global seen-cache at `$HOME/.skf/health-check-seen.json` that stops the same fingerprint being re-reported. Once a finding is fixed, that entry must stop suppressing, or a later **regression** of the same defect is silently swallowed — the one report the loop most needs to surface. Two mechanisms, in the order they actually fire:
   - **Close the issue as completed, and nothing else is required.** The health check reads the issue's own `state` and `stateReason`, and treats `CLOSED/COMPLETED` (or a `MERGED` PR link) as a regression trigger on the next sighting. Issue state is shared, so this works for every reporter, on every machine, with no action on their part. Closing as *not planned* deliberately does not count: that is how the dedup Action closes duplicates and how a wontfix is closed, neither of which is a fix.
   - **Only when there is no issue to close** (a finding that was only ever queued locally, or one whose issue the health check cannot read), record the fix in your own cache with the helper, never by hand, the fingerprint being the one the finding records:
 
     ```bash
-    uv run src/shared/scripts/skf-health-check-seen.py record \
+    uv run skills/bmod-skf/scripts/skf-health-check-seen.py record \
       --fp fp-XXXXXXX --action resolved \
       --issue-url "<the fixing issue's or pull request's https:// URL, or empty>" --date YYYY-MM-DD
     ```

@@ -33,10 +33,10 @@ A workflow directory holds some or all of these files, and each has a specific j
 
 | File                      | What it does                                                                                                        | When it loads                                     |
 |---------------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------|
-| `skf-forger/SKILL.md`     | Ferris's persona: identity, principles, critical actions, and the menu of workflow codes | Loaded when you talk to Ferris. A workflow you start directly, such as `/skf-setup`, runs without it |
+| `skf-forger/SKILL.md`     | Ferris's persona: identity, principles, critical actions, and the menu of workflow codes | Loaded when you talk to Ferris. A workflow you start directly, such as `/skf-init-forge`, runs without it |
 | `knowledge/skf-knowledge-index.csv` | Knowledge fragment index with columns id, name, description, tags, tier, and fragment file path                                                          | Read by steps to decide which fragments to load   |
 | `knowledge/*.md`          | 14 reusable fragments plus the overview.md index: cross-cutting principles and patterns (for example `zero-hallucination.md`, `confidence-tiers.md`, `ccc-bridge.md`) | Selectively read into context when a step directs |
-| `shared/scripts/*.py`     | Cross-workflow Python scripts: preflight checks, manifest operations, managed-section rebuilds, frontmatter and output validation, severity classification, structural diffing, skill inventory, result-envelope emission, language, docs and tools detection, content hashing, and atomic writes (see [`src/shared/scripts/`](https://github.com/armelhbobdad/bmad-module-skill-forge/tree/main/src/shared/scripts)) | Invoked by any workflow that needs deterministic computation |
+| `shared/scripts/*.py`     | Cross-workflow Python scripts: preflight checks, manifest operations, managed-section rebuilds, frontmatter and output validation, severity classification, structural diffing, skill inventory, result-envelope emission, language, docs and tools detection, content hashing, and atomic writes (see [`skills/bmod-skf/scripts/`](https://github.com/armelhbobdad/bmad-module-skill-forge/tree/main/skills/bmod-skf/scripts)) | Invoked by any workflow that needs deterministic computation |
 | `shared/health-check.md`  | The last step of every workflow. It looks back at the run and records any problems in SKF's own instructions | After the workflow's final report |
 | `shared/references/*.md`  | Rules several workflows follow, such as pipeline contracts, the result-file format, headless gate handling and Tessl Review | Read by steps on demand |
 
@@ -94,7 +94,7 @@ Ferris operates in five workflow-driven modes (mode is determined by which workf
 | **`qmd_bridge`** | QMD (local search) | BM25 keyword search, vector semantic search, collection indexing |
 | **`doc_fetcher`** | Environment web tools | Fetches remote documentation using whatever web tool your environment has (Firecrawl, WebFetch, curl, and so on). Everything it returns is labeled T3, the lowest confidence tier, and never overrides facts read from the code. |
 
-Bridge names are **conceptual interfaces** used throughout workflow steps. Each bridge resolves to concrete MCP tools, CLI commands, or fallback behavior depending on the IDE environment. See [`src/knowledge/tool-resolution.md`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/src/knowledge/tool-resolution.md) for the complete resolution table.
+Bridge names are **conceptual interfaces** used throughout workflow steps. Each bridge resolves to concrete MCP tools, CLI commands, or fallback behavior depending on the IDE environment. See [`skills/bmod-skf/scripts/knowledge/tool-resolution.md`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/bmod-skf/scripts/knowledge/tool-resolution.md) for the complete resolution table.
 
 ### Conflict Resolution
 
@@ -111,7 +111,7 @@ When tools disagree, the claim with the higher confidence tier wins. Lower-tier 
 
 ### Manifest Detection
 
-Stack Skill (SS) finds a project's dependencies by looking for package manifest files, and Analyze Source (AN) runs the same scan to list a project's manifests. A shared script, [`shared/scripts/skf-scan-manifests.py`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/src/shared/scripts/skf-scan-manifests.py), does the scan, so every run finds the same files. It reads only runtime dependencies and skips development-only ones such as `devDependencies`:
+Stack Skill (SS) finds a project's dependencies by looking for package manifest files, and Analyze Source (AN) runs the same scan to list a project's manifests. A shared script, [`shared/scripts/skf-scan-manifests.py`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/bmod-skf/scripts/skf-scan-manifests.py), does the scan, so every run finds the same files. It reads only runtime dependencies and skips development-only ones such as `devDependencies`:
 
 | Ecosystem | Manifest Files |
 |-----------|----------------|
@@ -160,8 +160,8 @@ Pipeline-facing workflows write a machine-readable result JSON file alongside th
 
 SKF relies on a curated skill compilation knowledge base:
 
-- Index: [`src/knowledge/skf-knowledge-index.csv`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/src/knowledge/skf-knowledge-index.csv)
-- Fragments: [`src/knowledge/`](https://github.com/armelhbobdad/bmad-module-skill-forge/tree/main/src/knowledge)
+- Index: [`skills/bmod-skf/scripts/knowledge/skf-knowledge-index.csv`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/bmod-skf/scripts/knowledge/skf-knowledge-index.csv)
+- Fragments: [`skills/bmod-skf/scripts/knowledge/`](https://github.com/armelhbobdad/bmad-module-skill-forge/tree/main/skills/bmod-skf/scripts/knowledge)
 
 Workflows load only the fragments required for the current task to stay focused and compliant.
 
@@ -172,7 +172,7 @@ Workflows load only the fragments required for the current task to stay focused 
 ```
 src/
 ├── skf-forger/               # Agent skill (SKILL.md + manifest)
-├── skf-setup/                # Setup skill (forge initialization)
+├── skf-init-forge/                # Setup skill (forge initialization)
 ├── skf-analyze-source/
 ├── skf-brief-skill/
 ├── skf-create-skill/

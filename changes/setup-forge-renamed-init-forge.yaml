@@ -1,0 +1,7 @@
+type: breaking
+scope: all workflows
+summary: |
+  Setup Forge's skill is renamed from `skf-setup` to `skf-init-forge`: run `/skf-init-forge`, and Ferris's `SF` menu item, `module-help.csv` and every workflow's prerequisite messages name it. Its result envelope keeps its schema and wrapper key (`skf-setup-result-envelope.v1.json`, `skf_setup`), and the health check keeps filing its findings under the fingerprints they had before the rename.
+migration: |
+  Run `/skf-init-forge` where you ran `/skf-setup`. `bmad setup skf` lists `skf-setup` as a renamed skill: it offers to remove the old `skf-setup` folder from your agent skills folders and moves your `_bmad/custom/skf-setup*.toml` overrides to `skf-init-forge`.
+prs: [1294]

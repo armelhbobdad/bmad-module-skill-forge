@@ -2657,17 +2657,23 @@ test('covered-surfaces CLI: a ref that does not resolve exits 2', () => {
 
 // --- Floors on this checkout ---
 
+/** The folder this checkout keeps its skills in: skills/ (SKF 13) or src/ (SKF 12). */
+const CHECKOUT_SKILLS = require(path.join(ROOT, 'tools', 'layout.js')).layoutOf(ROOT).skillsRoot;
+
 test('real tree: all 16 workflow SKILL.md files and every references/invocation-contract.md are read', () => {
   const found = surfaces.extractSurfaces(surfaces.workingTree(ROOT));
   const onDisk = (file) =>
     fs
-      .readdirSync(path.join(ROOT, 'src'))
-      .filter((name) => name.startsWith('skf-') && fs.existsSync(path.join(ROOT, 'src', name, file)))
-      .map((name) => `src/${name}/${file}`)
+      .readdirSync(path.join(ROOT, CHECKOUT_SKILLS))
+      .filter((name) => name.startsWith('skf-') && fs.existsSync(path.join(ROOT, CHECKOUT_SKILLS, name, file)))
+      .map((name) => `${CHECKOUT_SKILLS}/${name}/${file}`)
       .sort();
   assert.strictEqual(onDisk('SKILL.md').length, 16);
   assert.deepStrictEqual(found.skillFiles, onDisk('SKILL.md'));
-  assert.ok(found.contractFiles.includes('src/skf-brief-skill/references/invocation-contract.md'), found.contractFiles.join(', '));
+  assert.ok(
+    found.contractFiles.includes(`${CHECKOUT_SKILLS}/skf-brief-skill/references/invocation-contract.md`),
+    found.contractFiles.join(', '),
+  );
   assert.deepStrictEqual(found.contractFiles, onDisk('references/invocation-contract.md'));
 });
 
@@ -2683,12 +2689,12 @@ function liftEveryInvocationContract() {
   for (const file of tree.files.filter((name) => surfaces.isSurfaceFile(name))) before[file] = tree.read(file);
   const after = { ...before };
   for (const [file, text] of Object.entries(before)) {
-    const skill = /^src\/(skf-[^/]+)\/SKILL\.md$/.exec(file);
+    const skill = new RegExp(`^${CHECKOUT_SKILLS}/(skf-[^/]+)/SKILL\\.md$`).exec(file);
     const start = skill ? text.search(/^## Invocation Contract[ \t]*$/m) : -1;
     if (start === -1) continue;
     const next = text.slice(start + 3).search(/^## /m);
     const end = next === -1 ? text.length : start + 3 + next;
-    const contract = `src/${skill[1]}/references/invocation-contract.md`;
+    const contract = `${CHECKOUT_SKILLS}/${skill[1]}/references/invocation-contract.md`;
     after[file] =
       `${text.slice(0, start)}## Invocation Contract\n\nHeadless callers: see \`references/invocation-contract.md\`.\n\n${text.slice(end)}`;
     after[contract] = `${before[contract] ?? '# Invocation Contract\n'}\n${text.slice(start, end)}`;
@@ -2712,7 +2718,10 @@ test('real tree: lifting every Invocation Contract section into references/invoc
 });
 
 test('real tree: CA, --target-ref and the other surfaces v3.0.0 adds are found, write_failure is gone', () => {
-  const items = [...surfaces.extractSurfaces(surfaces.workingTree(ROOT)).items.values()];
+  const found = surfaces.extractSurfaces(surfaces.workingTree(ROOT));
+  const items = [...found.items.values()];
+  // Setup Forge is skf-init-forge from SKF 13 on; its envelope keeps the skf_setup key.
+  const setup = found.workflows.includes('skf-init-forge') ? 'skf-init-forge' : 'skf-setup';
   const has = (kind, workflow, token) => items.some((item) => item.kind === kind && item.workflow === workflow && item.token === token);
   assert.ok(has('menu-code', 'skf-forger', 'CA'), 'menu code CA');
   assert.ok(has('flag', 'skf-update-skill', '--target-ref'), 'skf-update-skill --target-ref');
@@ -2726,7 +2735,7 @@ test('real tree: CA, --target-ref and the other surfaces v3.0.0 adds are found, 
   );
   assert.ok(!items.some((item) => item.token === 'write_failure'), 'write_failure is gone');
   const status = items.filter(
-    (item) => item.kind === 'schema-enum' && item.workflow === 'skf-setup' && item.where.endsWith('/skf_setup/properties/status'),
+    (item) => item.kind === 'schema-enum' && item.workflow === setup && item.where.endsWith('/skf_setup/properties/status'),
   );
   assert.deepStrictEqual(status.map((item) => item.token).sort(), ['blocked', 'success', 'tier_failure']);
 });
@@ -2760,8 +2769,11 @@ test(`real tree: every workflow with flags at ${PINNED_COMMIT} still has flags (
       ...new Set([...surfaces.extractSurfaces(tree).items.values()].filter((item) => item.kind === 'flag').map((item) => item.workflow)),
     ].sort();
   assert.deepStrictEqual(withFlags(surfaces.refTree(ROOT, PINNED_COMMIT)), FLAG_WORKFLOWS_AT_PIN);
-  const now = new Set(withFlags(surfaces.workingTree(ROOT)));
-  const blind = FLAG_WORKFLOWS_AT_PIN.filter((workflow) => !now.has(workflow));
+  const head = surfaces.workingTree(ROOT);
+  const now = new Set(withFlags(head));
+  // A workflow renamed since (skf-setup is skf-init-forge from SKF 13 on) keeps its flags under its new name.
+  const renamed = new Map(surfaces.extractSurfaces(head).renames.map(({ from, to }) => [from, to]));
+  const blind = FLAG_WORKFLOWS_AT_PIN.filter((workflow) => !now.has(renamed.get(workflow) ?? workflow));
   assert.deepStrictEqual(blind, [], `no flag is read from ${blind.join(', ')}: was its Flags or Inputs row renamed?`);
 });
 

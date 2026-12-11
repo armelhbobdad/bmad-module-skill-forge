@@ -84,14 +84,14 @@ import jsonschema
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 SKILL = SRC / "skf-refine-architecture"
 REFERENCES = SKILL / "references"
-SCHEMA_PATH = SRC / "shared" / "scripts" / "schemas" / "skf-refine-architecture-result-envelope.v1.json"
-EMITTER = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
+SCHEMA_PATH = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-refine-architecture-result-envelope.v1.json"
+EMITTER = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
 PRESERVATION = SKILL / "scripts" / "skf-check-preservation.py"
-ENUMERATE = SRC / "shared" / "scripts" / "skf-enumerate-stack-skills.py"
-HASH_CONTENT = SRC / "shared" / "scripts" / "skf-hash-content.py"
+ENUMERATE = SRC / "bmod-skf" / "scripts" / "skf-enumerate-stack-skills.py"
+HASH_CONTENT = SRC / "bmod-skf" / "scripts" / "skf-hash-content.py"
 SKILL_MD = SKILL / "SKILL.md"
 EXIT_CODES = REFERENCES / "exit-codes.md"
 INIT = REFERENCES / "init.md"
@@ -108,11 +108,8 @@ EMIT_HALT = (
     'uv run {emitEnvelopeHelper} emit-halt --workflow skf-refine-architecture --run-dir "{run_dir}" '
     '--target stderr < "{run_dir}/halt.json"'
 )
-EMIT_PROBES = (
-    "emitEnvelopeProbeOrder:\n"
-    "  - '{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py'\n"
-    "  - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'\n"
-)
+# Each stage names the emitter by its one module-root path: SKF 13 has no development-checkout path.
+EMIT_HELPER = "emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'\n"
 PHASE_PREFIX = {
     "SKILL.md": "on-activation",
     "init.md": "init",
@@ -316,14 +313,16 @@ def test_each_halting_stage_binds_the_emitter_and_shows_the_command():
                                                "report.md"}
     for path in stages:
         text = _read(path)
-        assert EMIT_PROBES in _frontmatter(text) + "\n", _rel(path)
+        assert EMIT_HELPER in _frontmatter(text) + "\n", _rel(path)
+        assert "emitEnvelopeProbeOrder" not in text, _rel(path)
         assert "**Halt envelope.**" in text and EMIT_HALT in text, _rel(path)
-        assert "resolve `{emitEnvelopeHelper}` from `{emitEnvelopeProbeOrder}` if it is not bound" in text
+        assert "read `{emitEnvelopeHelper}` from the frontmatter if it is not bound" in text, _rel(path)
     # SKILL.md resolves it before init.md §0, whose halts run before the first prompt (#1179).
     activation = _section(_read(SKILL_MD), "5. **Pre-flight", "6. Load")
     assert activation.startswith("5. **Pre-flight: the emitter.** Resolve `{emitEnvelopeHelper}`")
-    assert ("Resolve `{emitEnvelopeHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py`, "
-            "else `{project-root}/src/shared/scripts/skf-emit-result-envelope.py`") in activation
+    assert ("Resolve `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py, so every "
+            "halt can print its envelope. If it is missing, HALT") in activation
+    assert "skills/bmod-skf/" not in activation
     pre = _init_pre_flight()
     order = ["**Config-completeness (exit 3).**", "**Write probe (exit 4).**", "**Run folder (exit 4).**"]
     assert [pre.index(block) for block in order] == sorted(pre.index(block) for block in order)
@@ -892,14 +891,13 @@ def test_the_run_block_saves_no_hook_and_the_report_resolves_it_again():
     reset = _section(_read(INIT), "### 3c. Reset RA State File", "### 4.")
     assert "`on_complete` as `{onCompleteCommand}`" not in reset
     assert "so Step 06 binds a lost `{onCompleteCommand}` from the customization resolver instead" in reset
-    assert ("resolveCustomizationProbeOrder:\n"
-            "  - '{project-root}/_bmad/skf/shared/scripts/skf-resolve-customization.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-resolve-customization.py'") in _frontmatter(_read(REPORT))
+    assert ("resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-customization.py'"
+            in _frontmatter(_read(REPORT)).splitlines())
     hook = _section(_read(REPORT), "### 5. Post-Completion Hook", "### 6.")
     assert hook.split("\n\n")[1] == (
         "When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, or to the "
-        "one in `{skill-root}/customize.toml` when the resolver cannot run (resolve `{resolveCustomizationHelper}` "
-        "from `{resolveCustomizationProbeOrder}` when it is not bound, first existing path wins):")
+        "one in `{skill-root}/customize.toml` when the resolver cannot run (read `{resolveCustomizationHelper}` "
+        "from the frontmatter when it is not bound):")
     assert hook.split("\n\n")[2] == ('```bash\nuv run {resolveCustomizationHelper} --skill "{skill-root}" '
                                      '--project-root "{project-root}" --key workflow.on_complete\n```')
     assert "[RA-RUN]" not in hook and "RA state file" not in hook
@@ -978,10 +976,8 @@ def test_a_review_resumes_only_on_the_document_its_run_read(tmp_path):
     the document, records the hash, and offers a resume only while the document hashes the same; an edited one
     gets one line and a new run. The documented call gives one document one hash and an edit another."""
     init = _read(INIT)
-    probes = ("hashContentProbeOrder:\n"
-              "  - '{project-root}/_bmad/skf/shared/scripts/skf-hash-content.py'\n"
-              "  - '{project-root}/src/shared/scripts/skf-hash-content.py'\n")
-    assert probes in _frontmatter(init) + "\n" and HASH_CONTENT.is_file()
+    helper = "hashContentHelper: '{project-root}/_bmad/skf/scripts/skf-hash-content.py'\n"
+    assert helper in _frontmatter(init) + "\n" and HASH_CONTENT.is_file()
     first = _section(init, "### 1b. Set Aside an Earlier Refinement Pass", "### 2.")
     hashed = first[first.index("**Hash the document.**"):]
     assert "Bind `{architecture_doc_hash}` ← the `content_hash` it prints" in hashed

@@ -65,9 +65,9 @@ import pytest
 import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-TS_DIR = REPO_ROOT / "src" / "skf-test-skill"
+TS_DIR = REPO_ROOT / "skills" / "skf-test-skill"
 REFS = TS_DIR / "references"
-SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
+SHARED_REFS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 STEP_FILE = REFS / "step-hard-gate.md"
 INIT_FILE = REFS / "init.md"
 DETECT_FILE = REFS / "detect-mode.md"
@@ -92,7 +92,7 @@ SCORE_SIGNATURES = TS_DIR / "scripts" / "score-signatures.py"
 COMBINE = TS_DIR / "scripts" / "combine-external-scores.py"
 BUILD_CONTEXT = TS_DIR / "scripts" / "build-result-context.py"
 CONTRACT_FILE = REFS / "invocation-contract.md"
-VERIFY_PROVENANCE = REPO_ROOT / "src" / "shared" / "scripts" / "skf-verify-provenance-completeness.py"
+VERIFY_PROVENANCE = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py"
 
 LEDGER_BINDING = "{forge_version}/test-findings-{run_id}.json"
 GATE_CMD = (
@@ -1289,10 +1289,11 @@ class TestStaleNameLineCheck:
         text = _read(COVERAGE_FILE)
         return text[text.index("- **Stale names**"):text.index("### 4. The Denominator Record")]
 
-    def test_the_call_is_fenced_with_its_probe_order(self, section: str) -> None:
+    def test_the_call_is_fenced_with_its_helper_path(self, section: str) -> None:
         assert self.CALL in _fence(section, self.CALL)
-        assert _frontmatter(COVERAGE_FILE)["verifyProvenanceCompletenessProbeOrder"][-1] == \
-            "{project-root}/src/shared/scripts/skf-verify-provenance-completeness.py"
+        # One path, under the module root: SKF 13 keeps no checkout fallback.
+        assert _frontmatter(COVERAGE_FILE)["verifyProvenanceCompletenessHelper"] == \
+            "{project-root}/_bmad/skf/scripts/skf-verify-provenance-completeness.py"
         # #1007: the brief's scope narrows the walk, and a skill with no brief runs the call without it
         assert "and run once (leave `--brief` out with no brief):" in _flow(section)
 

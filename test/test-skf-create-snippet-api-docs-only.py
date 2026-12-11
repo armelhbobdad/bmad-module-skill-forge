@@ -23,11 +23,11 @@ from pathlib import Path
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 FRAGMENT = REPO / "changes" / "create-snippet-api-docs-only.yaml"
 COMPILE = SRC / "skf-create-skill" / "references" / "compile.md"
 # The snippet's content rules: export's snippet step and update-skill's write.md §5 both follow them.
-SNIPPET = SRC / "shared" / "references" / "snippet-content-rules.md"
+SNIPPET = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md"
 
 CODE = "- **api**: Top 10 exports from extraction inventory, append `()` to function names. "
 DOCS_ONLY = ("For a `docs-only` brief (`source_type: \"docs-only\"`), take instead the first 10 names of the rows of the "

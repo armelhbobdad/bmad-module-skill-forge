@@ -75,17 +75,19 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
+# The SKF module root, where the frontmatter's bare `shared/` and `knowledge/` paths resolve from.
+MODULE_ROOT = SRC / "bmod-skf" / "scripts"
 AUDIT = SRC / "skf-audit-skill"
 RE_INDEX = AUDIT / "references" / "re-index.md"
 SEMANTIC_DIFF = AUDIT / "references" / "semantic-diff.md"
 STRUCTURAL_DIFF = AUDIT / "references" / "structural-diff.md"
 AUDIT_SKILL = AUDIT / "SKILL.md"
-PATTERNS = SRC / "shared" / "references" / "extraction-patterns.md"
-TOOL_RESOLUTION = SRC / "knowledge" / "tool-resolution.md"
-DIFF_HELPER = SRC / "shared" / "scripts" / "skf-structural-diff.py"
-EXTRACT = SRC / "shared" / "scripts" / "skf-extract-public-api.py"
-SNAPSHOT_HELPER = SRC / "shared" / "scripts" / "skf-extraction-snapshot.py"
+PATTERNS = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "extraction-patterns.md"
+TOOL_RESOLUTION = SRC / "bmod-skf" / "scripts" / "knowledge" / "tool-resolution.md"
+DIFF_HELPER = SRC / "bmod-skf" / "scripts" / "skf-structural-diff.py"
+EXTRACT = SRC / "bmod-skf" / "scripts" / "skf-extract-public-api.py"
+SNAPSHOT_HELPER = SRC / "bmod-skf" / "scripts" / "skf-extraction-snapshot.py"
 
 PATTERNS_PATH = "shared/references/extraction-patterns.md"
 DEGRADATION_PATH = "shared/references/tier-degradation-rules.md"
@@ -260,7 +262,7 @@ def test_frontmatter_names_the_protocol_and_every_data_path_resolves() -> None:
     data_keys = {key for key in frontmatter if key.endswith("Data")}
     assert data_keys == set(re.findall(r"\{(\w+Data)\}", _body(text))), "a Data key unused, or used undeclared"
     for key in data_keys:
-        assert (SRC / frontmatter[key]).is_file(), frontmatter[key]
+        assert (MODULE_ROOT / frontmatter[key]).is_file(), frontmatter[key]
 
 
 def test_forge_tier_follows_the_protocol() -> None:
@@ -318,7 +320,7 @@ def test_a_runner_run_reads_only_the_protocol_part_of_the_patterns() -> None:
         assert body.count(only) == no_runner.count(only) == 1, only
     # the by-hand heading is named twice: as the Forge line's bound and where the no-runner branch reads on
     assert body.count(BY_HAND_HEADING) == 2
-    degradation = _read(SRC / DEGRADATION_PATH)
+    degradation = _read(MODULE_ROOT / DEGRADATION_PATH)
     for heading in ("## AST Tool Unavailable", "## Per-File AST Failure"):
         assert heading in degradation, heading
 
@@ -560,7 +562,7 @@ def test_a_runner_error_line_is_warned_and_recorded() -> None:
     assert "warn \"**Recipe runner failed:** {that line}." in _read(PATTERNS)
     assert "with the warning \"**AST fallback:** ast-grep could not parse" in _flow(
         _slice(_read(RE_INDEX), "**3. What the runner leaves.**", "**The snapshot.**"))
-    schema = json.loads((SRC / "shared" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
+    schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
                         .read_text(encoding="utf-8"))
     assert "recipe_runner_failed (with the recipe runner's error line)" in schema["properties"]["warnings"]["description"]
 
@@ -641,7 +643,7 @@ def test_a_public_api_build_marks_the_surface_and_warns_once_without_one() -> No
                   "Any other scope type, and no flag, mark nothing and give `public_surface` null",
                   '"marked_not_public": N}'):
         assert token in doc, token
-    schema = json.loads((SRC / "shared" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
+    schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
                         .read_text(encoding="utf-8"))
     assert "public_surface_not_applied (with the rule's problem)" in schema["properties"]["warnings"]["description"]
 

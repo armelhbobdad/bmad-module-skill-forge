@@ -20,9 +20,9 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-CS = REPO / "src" / "skf-create-skill"
+CS = REPO / "skills" / "skf-create-skill"
 REFS = CS / "references"
-SHARED_REFS = REPO / "src" / "shared" / "references"  # the files several skills read
+SHARED_REFS = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 STAGE_FILES = sorted(p for p in REFS.rglob("*.md") if p.read_text(encoding="utf-8").startswith("---\n"))
 CREATE_SKILL_FILES = sorted(CS.rglob("*.md"))
 
@@ -37,13 +37,14 @@ BRANCH_FILES = {
 # The frontmatter comments a stage keeps, each a rule its body does not state.
 KEPT_COMMENTS = {
     ("health-check.md", "# `shared/health-check.md` resolves from the SKF module root, not from this step file."),
-    ("compile.md", "# Bind `{extractionPatternsData}` to its first existing path: the Relabel Rule's `kind-at` "
-                   "reads the recipes there."),
-    ("validate.md", "# Bind `{extractionPatternsData}` to its first existing path: the Relabel Rule's `kind-at` "
-                    "reads the recipes there."),
-    ("validate.md", "# Advisory: with no path, §2 hashes nothing and records `skill_check_fix_changed: unchecked`."),
-    ("validate.md", "# Advisory: with no path, §5 records the scan as skipped and continues."),
-    ("fetch-docs.md", "# If neither path exists, §5b skips the registry change with a warning."),
+    ("compile.md", "# Bind `{extractionPatternsData}` to this path: the Relabel Rule's `kind-at` reads the recipes "
+                   "there."),
+    ("validate.md", "# Bind `{extractionPatternsData}` to this path: the Relabel Rule's `kind-at` reads the recipes "
+                    "there."),
+    ("validate.md", "# Advisory: if `{hashContentHelper}` is missing, §2 hashes nothing and records "
+                    "`skill_check_fix_changed: unchecked`."),
+    ("validate.md", "# Advisory: if `{securityScanHelper}` is missing, §5 records the scan as skipped and continues."),
+    ("fetch-docs.md", "# If `{forgeTierRwHelper}` is missing, §5b skips the registry change with a warning."),
 }
 EMIT_HALT = ('`uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" '
              '--target stderr < "{run_dir}/halt.json"`')
@@ -124,7 +125,7 @@ def test_the_collect_file_loads_only_after_a_review_was_submitted():
             "evidence report's Remaining Warnings and continue to §7: the `## Tessl Review` section holds only its "
             "Result line.") in load
     # the missing-helper branch and an `off` review never load it
-    assert six_b.index("If neither path exists, set `{tessl_summary}`") < six_b.index("{tesslReviewCollectData}")
+    assert six_b.index("If it is missing, set `{tessl_summary}`") < six_b.index("{tesslReviewCollectData}")
     collect = _read(REFS / "tessl-review-collect.md")
     assert re.findall(r"^## (.+)$", collect, re.M) == ["Collect the Review", "Report the Review"]
     # the stopped summary keeps the `failed` prefix the shared reference and the helper write, its dash in words
@@ -166,9 +167,10 @@ def test_compile_loads_at_most_one_override_file():
 
 def test_step_doc_sources_resolves_the_helper_once():
     _, body = _split(REFS / "step-doc-sources.md")
-    assert body.count("**Resolve `{detectDocsHelper}`**") == 1
+    resolve = "`{detectDocsHelper}` is SKF's `skf-detect-docs.py` helper under the module root: §2, §2a and §3 run it."
+    assert body.count(resolve) == 1
     one = _section(body, "### 1. Check for Upstream Doc Detection Results", "### 2.")
-    assert one.index("**Resolve `{detectDocsHelper}`**") < one.index("skip to step 3")
+    assert one.index(resolve) < one.index("skip to step 3")
     assert body.count("**HARD HALT** (exit code 3, `helper-missing`") == 1
 
 
@@ -200,7 +202,7 @@ def test_validate_fills_the_evidence_report_blocks_by_name():
 ])
 def test_a_shared_rule_has_one_home(token, home):
     """One home among create-skill's files and the shared references it reads."""
-    src = REPO / "src"
+    src = REPO / "skills"
     files = [*CREATE_SKILL_FILES, *sorted(SHARED_REFS.glob("*.md"))]
     holders = [p.relative_to(src).as_posix() for p in files if token in _read(p)]
     assert holders == [home.relative_to(src).as_posix()], holders

@@ -59,7 +59,7 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 
 
 def _load(name: str, path: Path):
@@ -72,15 +72,15 @@ def _load(name: str, path: Path):
 # The ten workflows' steps and the strings they share, from their own test.
 AC = _load("skf_activation_customization", REPO / "test" / "test-skf-activation-customization.py")
 # The helper's own test keeps the stand-ins for BMAD core before and from 6.11.0.
-RC = _load("skf_resolve_customization_test", REPO / "test" / "test-skf-resolve-customization.py")
-HELPER = SRC / "shared" / "scripts" / AC.HELPER
+RC = _load("skf_resolve_customization_test", REPO / "tests" / "bmod-skf" / "test_skf_resolve_customization.py")
+HELPER = SRC / "bmod-skf" / "scripts" / AC.HELPER
 
 # Each activation's customization step heading and the heading of the step after it.
 STEPS = {
     **AC.STEPS,
     "skf-audit-skill": ("3. **Resolve workflow customization.**", "4. **Pre-flight"),
     "skf-update-skill": ("4. **Resolve workflow customization.**", "5. Load"),
-    "skf-setup": ("6. **Resolve workflow customization.**", "7. Execute"),
+    "skf-init-forge": ("6. **Resolve workflow customization.**", "7. Execute"),
     "skf-export-skill": ("3. **Resolve workflow customization.**", "4. **Resolve the helpers"),
     "skf-drop-skill": ("3. **Resolve workflow customization.**", "4. **Pre-flight"),
     "skf-forger": ("3. **Resolve agent customization.**", "4. **Resolve `{headless_mode}`**"),
@@ -102,15 +102,15 @@ ROUTE_EXCEPTIONS = {
     **{skill: AC.ROUTES[skill][:1] for skill in ("skf-test-skill", "skf-refine-architecture",
                                                   "skf-create-stack-skill")},
     "skf-audit-skill": ("keep the reason as `{customization_resolver_unavailable}`",),
-    "skf-setup": ("Bind `{customization_resolver_unavailable}` ← that reason (null when the resolver ran)",
+    "skf-init-forge": ("Bind `{customization_resolver_unavailable}` ← that reason (null when the resolver ran)",
                   "print the warning only when `{quiet_mode}` is false"),
     "skf-forger": ("Ferris keeps no run log of his own, so that line opens the greeting",),
 }
 # The activations that bind the helper from skf-preflight.py --helpers instead of probing for it.
-ITEM_4_BINDS = {"skf-setup": "With `{resolveCustomizationHelper}` bound in item 4, run:",
+ITEM_4_BINDS = {"skf-init-forge": "With `{resolveCustomizationHelper}` bound in item 4, run:",
                 "skf-quick-skill": AC.HELPERS_BINDINGS["skf-quick-skill"] + ", and run:"}
 # The activations that save the resolver's stderr for the emitter to read the reason from (#1119).
-STDERR_FILES = {"skf-setup": ' 2> "{run_dir}/resolver.err"'}
+STDERR_FILES = {"skf-init-forge": ' 2> "{run_dir}/resolver.err"'}
 CREATE_STACK_INIT = SRC / "skf-create-stack-skill" / "references" / "init.md"
 PIPELINE_MODE = SRC / "skf-forger" / "references" / "pipeline-mode.md"
 
@@ -157,7 +157,7 @@ def _shared(skill: str) -> str:
 
 
 def test_every_activation_is_compared():
-    """The fifteen workflows and Ferris: every skill folder under src/."""
+    """The fifteen workflows and Ferris: every skill folder under skills/."""
     assert ACTIVATIONS == sorted(p.name for p in SRC.glob("skf-*") if (p / "SKILL.md").is_file())
     assert len(ACTIVATIONS) == 16
 
@@ -167,13 +167,15 @@ def test_the_resolver_runs_through_uv_with_the_project_root(skill):
     step = _step(skill)
     fences = re.findall(r"```bash\n(.*?)```", step, re.S)
     assert [line.strip() for fence in fences for line in fence.splitlines() if line.strip()] == [_command(skill)]
-    # #770: the installed-else-src binding, on one line, before the fence. Setup binds the
-    # helper with the rest of its helpers from item 4's one preflight call (#1117).
+    # #770: the binding to the one module-root path, on one line, before the fence, with no checkout path. Setup
+    # binds the helper with the rest of its helpers from item 4's one preflight call (#1117).
+    for checkout in AC.CHECKOUT_PATHS:
+        assert checkout not in step, (skill, checkout)
     if skill in ITEM_4_BINDS:
         assert AC.BINDING not in step, skill
         binding = ITEM_4_BINDS[skill]
         assert step.index(binding) < step.index("```bash"), skill
-        if skill == "skf-setup":
+        if skill == "skf-init-forge":
             ok = next(line for line in _skill_md(skill).splitlines() if "`status` `ok`" in line)
             assert "`{resolveCustomizationHelper}` from `helpers.<stem>`" in ok
     else:
@@ -184,27 +186,32 @@ def test_the_resolver_runs_through_uv_with_the_project_root(skill):
 
 # The eight calls outside an activation: the on_complete hooks of the report steps of Create, Drop, Update, Audit,
 # Test and Rename Skill (#1116) and Refine Architecture (#1178), and Campaign's kickoff pipe, each with the key it
-# reads and a probe list for the helper, since a compaction may have lost the activation's binding.
+# reads and the helper's path in its own frontmatter, since a compaction may have lost the activation's binding.
 STAGE_CALLS = {
-    "src/skf-create-skill/references/report.md": "workflow.on_complete",
-    "src/skf-drop-skill/references/report.md": "workflow.on_complete",
-    "src/skf-update-skill/references/report.md": "workflow.on_complete",
-    "src/skf-audit-skill/references/report.md": "workflow.on_complete",
-    "src/skf-test-skill/references/report.md": "workflow.on_complete",
-    "src/skf-rename-skill/references/report.md": "workflow.on_complete",
-    "src/skf-refine-architecture/references/report.md": "workflow.on_complete",
-    "src/skf-campaign/references/step-05-skill-loop.md": "workflow.persistent_facts",
+    "skills/skf-create-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-drop-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-update-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-audit-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-test-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-rename-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-refine-architecture/references/report.md": "workflow.on_complete",
+    "skills/skf-campaign/references/step-05-skill-loop.md": "workflow.persistent_facts",
 }
-PROBE_ORDER = [f"{{project-root}}/_bmad/skf/shared/scripts/{AC.HELPER}",
-               f"{{project-root}}/src/shared/scripts/{AC.HELPER}"]
+# The one path under the module root: SKF 13 keeps no checkout fallback.
+HELPER_PATH = f"{{project-root}}/_bmad/skf/scripts/{AC.HELPER}"
+# The rule that rebinds a lost helper names the frontmatter it reads the path from.
+REREAD = re.compile(r"`\{resolveCustomizationHelper\}`[^\n]*\bfrom (?:the|this file's) frontmatter "
+                    r"when it is not bound")
 
 
 @pytest.mark.parametrize("rel", sorted(STAGE_CALLS))
 def test_the_stage_calls_run_the_helper_with_their_key(rel):
     text = _read(REPO / rel)
-    assert yaml.safe_load(text.split("---", 2)[1])["resolveCustomizationProbeOrder"] == PROBE_ORDER
-    [rule] = [line for line in text.splitlines() if "`{resolveCustomizationProbeOrder}` when it is not bound" in line]
-    assert "`{resolveCustomizationHelper}`" in rule
+    assert yaml.safe_load(text.split("---", 2)[1])["resolveCustomizationHelper"] == HELPER_PATH
+    assert "{project-root}/skills/" not in text and "{project-root}/src/" not in text, rel
+    [rule] = [line for line in text.splitlines()
+              if "`{resolveCustomizationHelper}`" in line and "when it is not bound" in line]
+    assert REREAD.search(rule), f"{rel}: the rule does not read the helper from the frontmatter: {rule}"
     assert text.count(RESOLVE_KEY + STAGE_CALLS[rel]) == 1
     assert f"{RESOLVE_KEY}{STAGE_CALLS[rel]} --facts" not in text, rel
 
@@ -214,8 +221,8 @@ def test_the_stage_calls_run_the_helper_with_their_key(rel):
 HOOK_BINDING = ("When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, "
                 "or to the one in `{skill-root}/customize.toml` when the resolver cannot run")
 EMPTY_HOOK = {
-    "src/skf-update-skill/references/report.md": "Empty `{onCompleteCommand}` = no-op, no log entry.",
-    "src/skf-test-skill/references/report.md": "If `{onCompleteCommand}` is empty, this hook is a no-op",
+    "skills/skf-update-skill/references/report.md": "Empty `{onCompleteCommand}` = no-op, no log entry.",
+    "skills/skf-test-skill/references/report.md": "If `{onCompleteCommand}` is empty, this hook is a no-op",
 }
 HOOK_STEPS = sorted(rel for rel, key in STAGE_CALLS.items() if key == "workflow.on_complete")
 
@@ -266,7 +273,7 @@ def test_the_hook_call_returns_a_team_on_complete(tmp_path, rel):
 
 
 def test_no_step_runs_core_s_resolver_directly():
-    """Every customization call goes through the helper: core's resolver is named in no src/ Markdown file, and the helper runs at the sixteen activations and the
+    """Every customization call goes through the helper: core's resolver is named in no skills/ Markdown file, and the helper runs at the sixteen activations and the
     eight stage calls."""
     direct, calls = [], 0
     for md in sorted(SRC.rglob("*.md")):
@@ -292,9 +299,9 @@ def test_the_warning_and_the_fallback_are_the_same_everywhere(skill):
 def test_a_missing_helper_and_a_missing_core_give_different_reasons():
     """#965: the helper prints `not found` when BMAD core's resolver is missing, the documented SKF-alone warning,
     so the reason an activation gives when the helper itself is missing names the helper by its file name, the
-    one the stage calls probe for, with no path and never core's resolver."""
+    one the stage calls read from their frontmatter, with no path and never core's resolver."""
     assert _load("skf_resolve_customization_helper", HELPER).MISSING == "not found"
-    assert all(probe.endswith("/" + AC.HELPER) for probe in PROBE_ORDER)
+    assert HELPER_PATH.endswith("/" + AC.HELPER)
     expected = f"SKF helper {AC.HELPER} not found"
     assert expected == MISSING_HELPER
     assert f"`{expected}` when the script is missing" in REASON

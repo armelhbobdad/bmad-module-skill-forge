@@ -13,6 +13,7 @@ const { execSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const archiver = require('archiver');
+const { layoutOf } = require('./layout.js');
 
 // =============================================================================
 // Configuration
@@ -266,6 +267,16 @@ function validateLlmSize(content) {
 // Download Bundle Generation
 // =============================================================================
 
+// The skills tree of this checkout's layout (tools/layout.js): src/ in SKF 12,
+// skills/ in SKF 13. llms.txt links both bundles, so a missing tree is an error.
+function bundleSourceDir() {
+  const dir = path.join(PROJECT_ROOT, layoutOf(PROJECT_ROOT).skillsRoot);
+  if (!fs.existsSync(dir)) {
+    throw new Error(`download bundles: no skills tree at ${path.relative(PROJECT_ROOT, dir)}/`);
+  }
+  return dir;
+}
+
 async function generateDownloadBundles(outputDir) {
   console.log('  → Generating download bundles...');
 
@@ -277,8 +288,7 @@ async function generateDownloadBundles(outputDir) {
 }
 
 async function generateSourcesBundle(downloadsDir) {
-  const srcDir = path.join(PROJECT_ROOT, 'src');
-  if (!fs.existsSync(srcDir)) return;
+  const srcDir = bundleSourceDir();
 
   const zipPath = path.join(downloadsDir, 'skf-sources.zip');
   await createZipArchive(srcDir, zipPath, ['__pycache__', '.pyc', '.DS_Store', 'node_modules']);
@@ -288,8 +298,7 @@ async function generateSourcesBundle(downloadsDir) {
 }
 
 async function generatePromptsBundle(downloadsDir) {
-  const srcDir = path.join(PROJECT_ROOT, 'src');
-  if (!fs.existsSync(srcDir)) return;
+  const srcDir = bundleSourceDir();
 
   const zipPath = path.join(downloadsDir, 'skf-prompts.zip');
   await createZipArchive(srcDir, zipPath, ['docs', '.DS_Store', '__pycache__', 'node_modules']);

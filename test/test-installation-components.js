@@ -86,6 +86,10 @@ async function runTests() {
   console.log(`========================================${colors.reset}\n`);
 
   const projectRoot = path.join(__dirname, '..');
+  // The SKF 13 layout: the member skills in skills/, beside the record bmod-skf/, whose scripts/ folder is what
+  // `bmad setup skf` installs to _bmad/skf/scripts/, the module root.
+  const skillsDir = path.join(projectRoot, 'skills');
+  const moduleRoot = path.join(skillsDir, 'bmod-skf', 'scripts');
 
   // ============================================================
   // Test 1: Module.yaml Structure
@@ -93,7 +97,7 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 1: Module Configuration${colors.reset}\n`);
 
   try {
-    const moduleYamlPath = path.join(projectRoot, 'src/module.yaml');
+    const moduleYamlPath = path.join(skillsDir, 'module.yaml');
     const moduleYaml = yaml.load(await fs.readFile(moduleYamlPath, 'utf8'));
 
     assert(moduleYaml.code === 'skf', 'module.yaml has correct code: skf');
@@ -109,7 +113,7 @@ async function runTests() {
       'module.yaml agents list has one entry, skf-forger',
       JSON.stringify(moduleYaml.agents),
     );
-    const agentBlock = readTomlTable(await fs.readFile(path.join(projectRoot, 'src/skf-forger/customize.toml'), 'utf8'), 'agent');
+    const agentBlock = readTomlTable(await fs.readFile(path.join(skillsDir, 'skf-forger', 'customize.toml'), 'utf8'), 'agent');
     for (const key of AGENT_KEYS) {
       assert(
         typeof agentBlock[key] === 'string' && agents[0]?.[key] === agentBlock[key],
@@ -129,7 +133,7 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 2: SKF Agent Structure${colors.reset}\n`);
 
   try {
-    const agentSkillDir = path.join(projectRoot, 'src/skf-forger');
+    const agentSkillDir = path.join(skillsDir, 'skf-forger');
     const agentSkillMd = path.join(agentSkillDir, 'SKILL.md');
     const agentManifest = path.join(agentSkillDir, 'bmad-skill-manifest.yaml');
 
@@ -179,7 +183,7 @@ async function runTests() {
       const content = await fs.readFile(agentSkillMd, 'utf8');
       assert(content.includes('## Capabilities'), 'Agent SKILL.md has Capabilities section');
       assert(content.includes('## On Activation'), 'Agent SKILL.md has On Activation section');
-      assert(content.includes('skf-setup'), 'Agent capabilities reference skf-setup');
+      assert(content.includes('skf-init-forge'), 'Agent capabilities reference skf-init-forge');
       assert(content.includes('skf-create-skill'), 'Agent capabilities reference skf-create-skill');
     }
   } catch (error) {
@@ -194,7 +198,7 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 3: Knowledge Base${colors.reset}\n`);
 
   try {
-    const skfIndexPath = path.join(projectRoot, 'src/knowledge/skf-knowledge-index.csv');
+    const skfIndexPath = path.join(moduleRoot, 'knowledge', 'skf-knowledge-index.csv');
 
     if (await pathExists(skfIndexPath)) {
       const csvContent = await fs.readFile(skfIndexPath, 'utf8');
@@ -203,7 +207,7 @@ async function runTests() {
       assert(lines.length >= 2, 'skf-knowledge-index.csv has header + at least 1 record', `Found ${lines.length} lines`);
       assert(lines[0].includes('id,name,description,tags,tier,fragment_file'), 'skf-knowledge-index.csv has correct header format');
     } else {
-      assert(false, 'Knowledge index exists', 'src/knowledge/skf-knowledge-index.csv not found');
+      assert(false, 'Knowledge index exists', 'skills/bmod-skf/scripts/knowledge/skf-knowledge-index.csv not found');
     }
   } catch (error) {
     assert(false, 'Knowledge base structure validates', error.message);
@@ -217,7 +221,7 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 4: Workflow Structure${colors.reset}\n`);
 
   const workflowNames = [
-    'setup',
+    'init-forge',
     'analyze-source',
     'brief-skill',
     'create-skill',
@@ -234,7 +238,7 @@ async function runTests() {
   ];
 
   for (const workflowName of workflowNames) {
-    const skillMdPath = path.join(projectRoot, `src/skf-${workflowName}/SKILL.md`);
+    const skillMdPath = path.join(skillsDir, `skf-${workflowName}`, 'SKILL.md');
 
     if (await pathExists(skillMdPath)) {
       const content = await fs.readFile(skillMdPath, 'utf8');
@@ -243,7 +247,7 @@ async function runTests() {
       const hasOverview = content.includes('## Overview');
       assert(hasOverview, `${workflowName}/SKILL.md has Overview section`);
     } else {
-      assert(false, `${workflowName}/SKILL.md exists`, `src/skf-${workflowName}/SKILL.md not found`);
+      assert(false, `${workflowName}/SKILL.md exists`, `skills/skf-${workflowName}/SKILL.md not found`);
     }
   }
 
@@ -255,7 +259,7 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 5: Step-File and Resource File Validation${colors.reset}\n`);
 
   const stepFileChains = {
-    setup: {
+    'init-forge': {
       steps: ['detect-and-tier.md', 'ccc-index.md', 'write-config.md', 'auto-index.md', 'report.md', 'health-check.md'],
     },
     'analyze-source': {
@@ -410,17 +414,17 @@ async function runTests() {
 
   for (const [workflow, files] of Object.entries(stepFileChains)) {
     for (const step of files.steps) {
-      const stepPath = path.join(projectRoot, `src/skf-${workflow}/references/${step}`);
+      const stepPath = path.join(skillsDir, `skf-${workflow}`, 'references', step);
       const exists = await pathExists(stepPath);
       assert(exists, `${workflow}/references/${step} exists`, `Missing step file: ${stepPath}`);
     }
     for (const refFile of files.references || []) {
-      const refPath = path.join(projectRoot, `src/skf-${workflow}/references/${refFile}`);
+      const refPath = path.join(skillsDir, `skf-${workflow}`, 'references', refFile);
       const exists = await pathExists(refPath);
       assert(exists, `${workflow}/references/${refFile} exists`, `Missing reference file: ${refPath}`);
     }
     for (const assetFile of files.assets || []) {
-      const assetPath = path.join(projectRoot, `src/skf-${workflow}/assets/${assetFile}`);
+      const assetPath = path.join(skillsDir, `skf-${workflow}`, 'assets', assetFile);
       const exists = await pathExists(assetPath);
       assert(exists, `${workflow}/assets/${assetFile} exists`, `Missing asset file: ${assetPath}`);
     }
@@ -445,7 +449,7 @@ async function runTests() {
     'tier-rules.md',
   ];
   for (const refFile of sharedReferences) {
-    const refPath = path.join(projectRoot, 'src', 'shared', 'references', refFile);
+    const refPath = path.join(moduleRoot, 'shared', 'references', refFile);
     assert(await pathExists(refPath), `shared/references/${refFile} exists`, `Missing shared reference: ${refPath}`);
   }
 
@@ -521,21 +525,18 @@ async function runTests() {
   // ============================================================
   // Test 7: Paths Resolve in the Installed Layout
   // ============================================================
-  // An installed project has _bmad/skf/ and no src/ tree. Copy the module into
-  // a temp project the way the 12.x installer did, then resolve
-  // what the step files point at against that layout rather than against src/.
-  // A probe order may end with a third entry, the path relative to the SKF
-  // module root (the shared health check's helper, for a plugin install, which
-  // has neither {project-root} path): it must name the same file.
+  // An SKF 13 project has the record's scripts/ at _bmad/skf/scripts/ (the
+  // module root `bmad setup skf` installs) and the skills in an agent skills
+  // folder (the skills CLI's copy), and no skills/ tree of SKF's. Copy both
+  // into a temp project that way, then resolve what the step files point at
+  // against that layout rather than against the checkout.
   console.log(`${colors.yellow}Test Suite 7: Paths Resolve in the Installed Layout${colors.reset}\n`);
 
   try {
-    const { findSrcPathRefs, PAIR_SCAN_EXTENSIONS } = require('../tools/validate-file-refs.js');
-
-    const INSTALLED = '{project-root}/_bmad/skf/';
-    const DEV = '{project-root}/src/';
+    const MODULE_ROOT = '{project-root}/_bmad/skf/scripts/';
     const PROJECT_ROOT_PATH = /\{project-root\}\/[^\s'"<>})\]`]+/g;
     const RUNTIME_PART = /[{*]/;
+    const HELPER_KEY = /^[A-Za-z][A-Za-z0-9]*Helper$/;
 
     const walkFiles = async (dir) => {
       const out = [];
@@ -556,40 +557,40 @@ async function runTests() {
 
     const tmpProject = await fs.mkdtemp(path.join(os.tmpdir(), 'skf-install-layout-'));
     try {
-      const skfDir = path.join(tmpProject, '_bmad', 'skf');
-      // The 12.x installer's copy: each skf-* skill folder, knowledge/, shared/, module.yaml and module-help.csv.
-      const srcDir = path.join(projectRoot, 'src');
-      for (const entry of await fs.readdir(srcDir, { withFileTypes: true })) {
-        const keep = entry.isDirectory()
-          ? entry.name.startsWith('skf-') || entry.name === 'knowledge' || entry.name === 'shared'
-          : entry.name === 'module.yaml' || entry.name === 'module-help.csv';
-        if (keep) await require('fs-extra').copy(path.join(srcDir, entry.name), path.join(skfDir, entry.name));
+      const installedRoot = path.join(tmpProject, '_bmad', 'skf', 'scripts');
+      const agentSkills = path.join(tmpProject, '.claude', 'skills');
+      await require('fs-extra').copy(moduleRoot, installedRoot);
+      for (const entry of await fs.readdir(skillsDir, { withFileTypes: true })) {
+        if (entry.isDirectory() && (entry.name.startsWith('skf-') || entry.name === 'bmod-skf')) {
+          await require('fs-extra').copy(path.join(skillsDir, entry.name), path.join(agentSkills, entry.name));
+        }
       }
       const inProject = (ref) => path.join(tmpProject, ...ref.slice('{project-root}/'.length).split('/'));
       const relTo = (file) => path.relative(tmpProject, file).split(path.sep).join('/');
-      const files = await walkFiles(skfDir);
+      const files = await walkFiles(agentSkills);
 
-      assert(!(await pathExists(path.join(tmpProject, 'src'))), 'installed project has no src/ tree');
+      assert(!(await pathExists(path.join(tmpProject, 'skills'))), 'installed project has no skills/ tree of SKF');
 
-      // The health check's helper finds the step files two folders above itself, never through {project-root}:
-      // installed, that is _bmad/skf/, which must hold each workflow it fingerprints with its references/ folder.
-      const seenHelper = path.join(skfDir, 'shared', 'scripts', 'skf-health-check-seen.py');
-      assert(await pathExists(seenHelper), 'the health-check helper is at _bmad/skf/shared/scripts/ when installed');
+      // The health check's helper runs from the module root and finds each workflow it fingerprints in the
+      // project's agent skills folders, never through {project-root}.
+      const seenHelper = path.join(installedRoot, 'skf-health-check-seen.py');
+      assert(await pathExists(seenHelper), 'the health-check helper is at _bmad/skf/scripts/ when installed');
       const workflowsTuple = (await fs.readFile(seenHelper, 'utf8')).match(/^WORKFLOWS = \(([\s\S]*?)\n\)/m);
       const workflows = workflowsTuple ? [...workflowsTuple[1].matchAll(/"(skf-[a-z-]+)"/g)].map((m) => m[1]) : [];
       const missingReferences = [];
       for (const workflow of workflows) {
-        if (!(await pathExists(path.join(skfDir, workflow, 'references')))) missingReferences.push(workflow);
+        if (!(await pathExists(path.join(agentSkills, workflow, 'references')))) missingReferences.push(workflow);
       }
       assert(
         workflows.length === 15 && missingReferences.length === 0,
-        `every workflow the health-check helper names has _bmad/skf/<workflow>/references/ (${workflows.length})`,
+        `every workflow the health-check helper names has .claude/skills/<workflow>/references/ (${workflows.length})`,
         missingReferences.join(', '),
       );
 
-      const probeFailures = [];
+      const helperFailures = [];
       const valueFailures = [];
-      const probeKeys = new Set();
+      const probeOrders = [];
+      let helperCount = 0;
       for (const file of files.filter((f) => f.endsWith('.md'))) {
         const rel = relTo(file);
         const match = (await fs.readFile(file, 'utf8')).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
@@ -604,16 +605,20 @@ async function runTests() {
         if (!fm || typeof fm !== 'object') continue;
 
         for (const [key, value] of Object.entries(fm)) {
-          if (key.endsWith('ProbeOrder')) {
-            probeKeys.add(`${rel}#${key}`);
-            const suffix = typeof value?.[0] === 'string' && value[0].startsWith(INSTALLED) ? value[0].slice(INSTALLED.length) : null;
-            const moduleRoot = Array.isArray(value) && value.length === 3 && value[2] === suffix;
-            if (!Array.isArray(value) || (value.length !== 2 && !moduleRoot) || suffix === null || value[1] !== DEV + suffix) {
-              probeFailures.push(`${rel} ${key}: not [${INSTALLED}<path>, ${DEV}<path>(, <path>)]: ${JSON.stringify(value)}`);
-            } else if (!(await pathExists(inProject(value[0])))) {
-              probeFailures.push(`${rel} ${key}: missing when installed: ${value[0]}`);
-            } else if (!(await pathExists(path.join(projectRoot, 'src', ...suffix.split('/'))))) {
-              probeFailures.push(`${rel} ${key}: missing in the dev checkout: ${value[1]}`);
+          if (key.endsWith('ProbeOrder')) probeOrders.push(`${rel} ${key}`);
+          if (HELPER_KEY.test(key)) {
+            helperCount++;
+            if (typeof value !== 'string' || value === '') {
+              helperFailures.push(`${rel} ${key}: not one path: ${JSON.stringify(value)}`);
+            } else if (value.startsWith('{project-root}/')) {
+              if (!value.startsWith(MODULE_ROOT)) helperFailures.push(`${rel} ${key}: not under ${MODULE_ROOT}: ${value}`);
+              else if (!(await pathExists(inProject(value)))) helperFailures.push(`${rel} ${key}: missing when installed: ${value}`);
+            } else {
+              // A skill's own script, relative to its skill root.
+              const skillRoot = path.join(agentSkills, rel.split('/')[2]);
+              if (!(await pathExists(path.join(skillRoot, ...value.split('/'))))) {
+                helperFailures.push(`${rel} ${key}: missing in its skill: ${value}`);
+              }
             }
             continue;
           }
@@ -627,29 +632,18 @@ async function runTests() {
         }
       }
 
-      assert(probeKeys.size > 0, `found *ProbeOrder lists to check (${probeKeys.size})`);
-      assert(probeFailures.length === 0, 'every *ProbeOrder is [installed, src] and resolves when installed', probeFailures.join('\n  '));
+      assert(probeOrders.length === 0, 'no *ProbeOrder list is left: each helper is one <stem>Helper path', probeOrders.join('\n  '));
+      assert(helperCount > 0, `found *Helper paths to check (${helperCount})`);
+      assert(
+        helperFailures.length === 0,
+        'every *Helper is one module-root or skill path and resolves when installed',
+        helperFailures.join('\n  '),
+      );
       assert(
         valueFailures.length === 0,
         'every other {project-root}/ frontmatter path resolves when installed',
         valueFailures.join('\n  '),
       );
-
-      // Every paired {project-root}/src/<path> in any shipped file, fenced code
-      // included, has an installed twin the installed layout holds.
-      const twinFailures = [];
-      let pairedCount = 0;
-      for (const file of files.filter((f) => PAIR_SCAN_EXTENSIONS.has(path.extname(f)))) {
-        for (const ref of findSrcPathRefs(await fs.readFile(file, 'utf8'))) {
-          if (!ref.paired || RUNTIME_PART.test(ref.path)) continue;
-          pairedCount++;
-          if (!(await pathExists(path.join(skfDir, ...ref.path.split('/'))))) {
-            twinFailures.push(`${relTo(file)}:${ref.line} ${INSTALLED}${ref.path}`);
-          }
-        }
-      }
-      assert(pairedCount > 0, `found paired src/ paths to check (${pairedCount})`);
-      assert(twinFailures.length === 0, 'every installed twin of a src/ path exists when installed', twinFailures.join('\n  '));
     } finally {
       await fs.rm(tmpProject, { recursive: true, force: true });
     }

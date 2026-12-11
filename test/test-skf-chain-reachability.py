@@ -1,6 +1,6 @@
 """Chain reachability lint for SKF workflow skills.
 
-For each `src/skf-*/` workflow skill, asserts:
+For each `skills/skf-*/` workflow skill, asserts:
 
 1. Every step-file path listed in SKILL.md's Stages table exists on disk.
 2. Every `nextStepFile` value in step-file frontmatter resolves to an existing
@@ -67,7 +67,9 @@ import pytest
 import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
+# The SKF module root: the record's scripts/ folder, installed at {project-root}/_bmad/skf/scripts/.
+MODULE_ROOT = SRC / "bmod-skf" / "scripts"
 
 WORKFLOW_SKILLS = sorted(
     d.name
@@ -76,8 +78,8 @@ WORKFLOW_SKILLS = sorted(
 )
 
 # `nextStepFile` values that resolve outside the skill directory.
-# `shared/health-check.md` resolves from the SKF module root (src/ in dev,
-# {project-root}/_bmad/skf/ when installed), per the comment in
+# `shared/health-check.md` resolves from the SKF module root (skills/bmod-skf/scripts/
+# in a checkout, {project-root}/_bmad/skf/scripts/ when installed), per the comment in
 # `references/health-check.md` step files.
 EXTERNAL_TARGETS = {"shared/health-check.md"}
 
@@ -181,7 +183,7 @@ def test_next_step_files_resolve(skill: str, skills: dict[str, dict]) -> None:
         if nx is None:
             continue
         if nx in EXTERNAL_TARGETS:
-            external = SRC / nx
+            external = MODULE_ROOT / nx
             if not external.exists():
                 broken.append(
                     f"{step.relative_to(info['skill_dir']).as_posix()} → {nx} "
@@ -312,7 +314,7 @@ def test_the_bare_path_rule_names_every_key_that_points_beside_the_stage(skill: 
     ("sub/fetch-temporal.md", True),
     ("references/finding-storage.md", False),
     ("shared/health-check.md", False),
-    ("{project-root}/_bmad/skf/shared/health-check.md", False),
+    ("{project-root}/_bmad/skf/scripts/shared/health-check.md", False),
     ("_campaign-directive.md", False),
 ])
 def test_the_scan_counts_only_a_file_beside_the_stage(value: str, counted: bool, tmp_path: pathlib.Path) -> None:
@@ -374,7 +376,7 @@ def test_a_file_named_beside_this_file_is_there_and_the_rule_says_so(skill: str)
 # ---------------------------------------------------------------------------
 
 
-SCHEMA_DIR = SRC / "shared" / "scripts" / "schemas"
+SCHEMA_DIR = SRC / "bmod-skf" / "scripts" / "schemas"
 NAMED_MD_RE = re.compile(r"(?<![\w/.-])((?:references/)?[\w./-]+\.md)\b")
 
 
@@ -394,7 +396,7 @@ HOOKS = {skill: "{onCompleteCommand}" for skill in WORKFLOW_SKILLS}
 HOOKS["skf-campaign"] = "{onComplete}"
 HOOKS["skf-verify-stack"] = "{workflow.on_complete}"
 # Workflows that write no result file and call their hook after the envelope.
-NO_RESULT_FILE = {"skf-brief-skill", "skf-setup"}
+NO_RESULT_FILE = {"skf-brief-skill", "skf-init-forge"}
 # Campaign's hook runs after the report and the final state write, before
 # the headless envelope (its customize.toml says so).
 HOOK_BEFORE_ENVELOPE = {"skf-campaign"}
@@ -402,7 +404,7 @@ HOOK_BEFORE_ENVELOPE = {"skf-campaign"}
 
 def _success_emit_re(skill: str) -> re.Pattern:
     """The command that prints a run's success envelope (not a halt's)."""
-    if skill == "skf-setup":
+    if skill == "skf-init-forge":
         return re.compile(r"\{emitEnvelopeHelper\} emit --run-dir")
     return re.compile(rf"\{{emitEnvelopeHelper\}} emit --workflow {re.escape(skill)}\b")
 
@@ -593,7 +595,7 @@ def test_no_step_file_ends_the_workflow_early(skill: str) -> None:
 
 
 def test_only_the_shared_health_check_ends_the_run():
-    shared = (SRC / "shared" / "health-check.md").read_text(encoding="utf-8")
+    shared = (SRC / "bmod-skf" / "scripts" / "shared" / "health-check.md").read_text(encoding="utf-8")
     assert EARLY_END_RE.search(shared), "the shared health check no longer says the workflow is done"
 
 
@@ -632,7 +634,7 @@ def test_banner_pattern_matches_a_completion_banner_and_not_the_hook():
                  '"Batch summary: {succeeded} of {targets_total} briefs compiled."', '`"on_complete"`',
                  '"**Campaign summary:** {skills_completed} completed, {skills_failed} failed"'):
         assert not COMPLETE_BANNER_RE.search(line), line
-    shared = (SRC / "shared" / "health-check.md").read_text(encoding="utf-8")
+    shared = (SRC / "bmod-skf" / "scripts" / "shared" / "health-check.md").read_text(encoding="utf-8")
     assert "Workflow complete." in shared, "the shared health check no longer prints the run's completion line"
 
 
@@ -651,7 +653,7 @@ RELAY_PADDING = ("Delegate directly", "additional commentary", "Do not attempt a
 
 def _relays_with_instructions() -> tuple[str, ...]:
     import importlib.util
-    spec = importlib.util.spec_from_file_location("skf_hc_seen_chain", SRC / "shared" / "scripts" /
+    spec = importlib.util.spec_from_file_location("skf_hc_seen_chain", SRC / "bmod-skf" / "scripts" /
                                                   "skf-health-check-seen.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

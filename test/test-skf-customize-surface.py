@@ -42,7 +42,7 @@ that owns its rule, or it changes nothing, so:
   scalars, and its comments say a bare path resolves from the skill root;
 - the project-context default (the maintainer's 2026-11-12 decision, #1107):
   the twelve workflows that read the project context ship it, and Audit,
-  Brief and Test Skill say it is kept on purpose; skf-setup, skf-drop-skill
+  Brief and Test Skill say it is kept on purpose; skf-init-forge, skf-drop-skill
   and skf-campaign ship `[]`, and the comment of the last two shows the
   two-line `[workflow]` override that loads those files anyway; campaign's
   kickoff loader applies it, and a later `!` entry drops it again.
@@ -65,7 +65,7 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 
 ARRAYS = ("activation_steps_prepend", "activation_steps_append", "persistent_facts")
 
@@ -127,7 +127,7 @@ ALLOWED = {
         "on_complete": ("onCompleteCommand", "hook"),
         "force_source_authority_in_headless": ("forceSourceAuthorityInHeadless", "setting"),
     },
-    "skf-setup": {
+    "skf-init-forge": {
         "on_complete": ("onCompleteCommand", "hook"),
     },
     "skf-test-skill": {
@@ -248,7 +248,7 @@ def test_each_scalar_reaches_a_stage(skill, key):
 # this workflow departs from that.
 HOOK_CONTRAST = ('Unlike BMad core, where on_complete is an instruction, this workflow hands the value to the shell, '
                  'so an instruction such as "run Test Skill" fails.')
-INSTRUCTION_HOOKS = {"skf-setup", "skf-verify-stack"}
+INSTRUCTION_HOOKS = {"skf-init-forge", "skf-verify-stack"}
 # Each command-style terminal stage, by workflow: (file under references/, the
 # heading or lead that opens it, what follows it, the skip it states).
 HOOK_STAGES = {
@@ -402,11 +402,11 @@ def _opt_in(skill: str) -> dict:
 
 
 def test_only_setup_drop_and_campaign_ship_no_project_context_default():
-    assert sorted(set(WORKFLOWS) - set(FACT_SKILLS)) == sorted(("skf-setup", *NO_DEFAULT))
+    assert sorted(set(WORKFLOWS) - set(FACT_SKILLS)) == sorted(("skf-init-forge", *NO_DEFAULT))
     assert len(FACT_SKILLS) == 12, FACT_SKILLS
     for skill in FACT_SKILLS:
         assert _workflow_table(skill)["persistent_facts"] == [DEFAULT_FACT], skill
-    for skill in ("skf-setup", *NO_DEFAULT):
+    for skill in ("skf-init-forge", *NO_DEFAULT):
         assert _workflow_table(skill)["persistent_facts"] == [], skill
 
 

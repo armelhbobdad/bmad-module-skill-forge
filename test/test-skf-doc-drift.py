@@ -22,7 +22,7 @@ import re
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-AS_DIR = REPO_ROOT / "src" / "skf-audit-skill"
+AS_DIR = REPO_ROOT / "skills" / "skf-audit-skill"
 STEP_FILE = AS_DIR / "references" / "doc-drift.md"
 SEVERITY_CLASSIFY_FILE = AS_DIR / "references" / "severity-classify.md"
 REPORT_FILE = AS_DIR / "references" / "report.md"

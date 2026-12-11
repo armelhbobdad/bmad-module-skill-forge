@@ -11,7 +11,7 @@ When your project depends on many libraries, building one skill at a time is slo
 
 ## Before You Start
 
-- Run `skf-setup` first, so SKF knows your tools and folders.
+- Run `skf-init-forge` first, so SKF knows your tools and folders.
 - Install the GitHub CLI (`gh`) and sign in. Pin Validation and Provenance use it to check every repository, and without it the campaign stops before any skill is built. Each library's repository must be on GitHub.
 - An architecture document is optional. Only the Capstone, Verification and Refinement stages use it (see [Stages](#stages)).
 
@@ -104,7 +104,7 @@ The single source of truth for campaign progress. Every write goes through one h
 
 ### _campaign-directive.md
 
-An optional Markdown file of standing instructions for the whole campaign. You give its path at Setup. Each stage that uses it re-reads it when the stage starts, so edits you make between stages take effect. It can hold `## Quality Overrides` and `## Skip List` sections, and any other heading is read as general guidance, which changes no sub-skill's flags or inputs. See the [campaign directive spec](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/src/skf-campaign/references/campaign-directive-spec.md) for the full format.
+An optional Markdown file of standing instructions for the whole campaign. You give its path at Setup. Each stage that uses it re-reads it when the stage starts, so edits you make between stages take effect. It can hold `## Quality Overrides` and `## Skip List` sections, and any other heading is read as general guidance, which changes no sub-skill's flags or inputs. See the [campaign directive spec](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/skf-campaign/references/campaign-directive-spec.md) for the full format.
 
 ### Where Campaign Files Live
 
@@ -140,7 +140,7 @@ Campaign ships a `customize.toml` file that you can tune without forking the ski
 
 These overrides need BMAD Method's customization script, which the BMAD Method installer adds. In a project with SKF alone, the campaign uses the bundled values. When `_bmad/custom/skf-campaign.toml` or `_bmad/custom/skf-campaign.user.toml` exists there, it ignores that file, prints `[activation/warn] customization_resolver_unavailable: not found` and, except for `campaign status`, logs that event in its decision log. See [Workflows: Customizing a Workflow](/docs/workflows.md#customizing-a-workflow) for the settings every workflow shares.
 
-See the skill's [SKILL.md](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/src/skf-campaign/SKILL.md) for the full merge contract.
+See the skill's [SKILL.md](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/skf-campaign/SKILL.md) for the full merge contract.
 
 ---
 
@@ -196,14 +196,14 @@ The Export stage (stage 9) asks before it writes anything. It lists each complet
 
 ## Headless / Automation
 
-Campaign can run unattended across several sessions. Add `--headless` / `-H`, or set `headless_mode: true` in `_bmad/_memory/forger-sidecar/preferences.yaml`. `--brief` and `--manifest` turn headless mode on for you and supply the targets: a seeded run is meant for CI, so it takes every default. To review the plan and the export, give the same file at the Setup question of an interactive run instead. In headless mode every question takes its default answer. Each step prints a one-line JSON progress event to **stderr** when it starts and when it ends (`{"stage":N,"name":"<slug>","status":"start|done"}`), or `{"stage":N,"name":"<slug>","status":"halt","exit":<code>}` when it stops on an error. At the end, the health check displays the `SKF_CAMPAIGN_RESULT_JSON` line as the run's last line. The line follows [`skf-campaign-result-envelope.v1.json`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/src/shared/scripts/schemas/skf-campaign-result-envelope.v1.json), and its success form carries `exit_code` 0 and a null `halt_reason`.
+Campaign can run unattended across several sessions. Add `--headless` / `-H`, or set `headless_mode: true` in `_bmad/_memory/forger-sidecar/preferences.yaml`. `--brief` and `--manifest` turn headless mode on for you and supply the targets: a seeded run is meant for CI, so it takes every default. To review the plan and the export, give the same file at the Setup question of an interactive run instead. In headless mode every question takes its default answer. Each step prints a one-line JSON progress event to **stderr** when it starts and when it ends (`{"stage":N,"name":"<slug>","status":"start|done"}`), or `{"stage":N,"name":"<slug>","status":"halt","exit":<code>}` when it stops on an error. At the end, the health check displays the `SKF_CAMPAIGN_RESULT_JSON` line as the run's last line. The line follows [`skf-campaign-result-envelope.v1.json`](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/bmod-skf/scripts/schemas/skf-campaign-result-envelope.v1.json), and its success form carries `exit_code` 0 and a null `halt_reason`.
 
 - **Cancel**: at any question between Setup and the Export gate, type `cancel`, `exit` or `:q` to stop cleanly. The campaign stops with exit code 12 (`user-cancelled`), logs the cancel, and leaves its state ready to resume. The Export gate is the exception: its own `[C]ancel` exits with code 11 (`export-cancelled`).
 - **Unattended**: an interactive run can carry on past a skill whose dependencies have not completed. Choose `[U]nattended` at the Strategy plan, or resume with `campaign resume --unattended`. From then on the Skill Loop takes the default a headless run takes there, skipping the skill or halting with exit code 13, and logs it as `auto`, while every other question, the Export gate included, still waits for you.
 - **Exit codes**: every stop on an error exits with a fixed code, so scripts can branch on the kind of failure without reading the message: `0` success, `2` invalid-input (for example no targets, a target Setup rejects, `gh` not available, or an unknown `--from` skill), `3` invalid-state, `4` circular-deps (a dependency cycle, an unknown dependency, or a Tier A skill that depends on a Tier B skill), `5` invalid-pin, `6` inaccessible-repo, `7` dependency-deadlock, `8` missing-brief, `9` corrupt-state, `10` report-failure (the campaign still completes; only the report is missing), `11` export-cancelled, `12` user-cancelled, `13` dependency-blocked (a `[H]alt` at a skill whose dependency has not completed; the campaign can resume).
 - **Error line**: when the campaign stops on an error, it prints the `SKF_CAMPAIGN_RESULT_JSON` line on stderr in its error form. The line carries every field the schema requires, with `status: "error"`, `exit_code` and `halt_reason`, the counts so far and the other fields empty or null, plus `phase` (the step where it stopped) and an `error` object holding `code` and `message`, which only a halt carries.
 
-The full exit-code table and result-line formats are in the skill's [campaign contracts](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/src/skf-campaign/references/campaign-contracts.md), under "Exit Codes" and "Result Contract on HARD HALT".
+The full exit-code table and result-line formats are in the skill's [campaign contracts](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/skills/skf-campaign/references/campaign-contracts.md), under "Exit Codes" and "Result Contract on HARD HALT".
 
 ---
 

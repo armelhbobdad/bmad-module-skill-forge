@@ -24,8 +24,8 @@ import pytest
 import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-CS_DIR = REPO_ROOT / "src" / "skf-create-skill"
-SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
+CS_DIR = REPO_ROOT / "skills" / "skf-create-skill"
+SHARED_REFS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 STEP_DOC_ROT = CS_DIR / "references" / "step-doc-rot.md"
 STEP_AUTO_SHARD = CS_DIR / "references" / "step-auto-shard.md"
 VALIDATE_FILE = CS_DIR / "references" / "validate.md"
@@ -34,7 +34,7 @@ FETCH_TEMPORAL = CS_DIR / "references" / "fetch-temporal.md"
 GENERATE_ARTIFACTS = CS_DIR / "references" / "generate-artifacts.md"
 SKILL_SECTIONS = SHARED_REFS / "skill-sections.md"
 SCAN_DOC_ROT_PY = CS_DIR / "scripts" / "scan-doc-rot.py"
-INVENTORY_PY = REPO_ROOT / "src" / "shared" / "scripts" / "skf-skill-inventory.py"
+INVENTORY_PY = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +67,7 @@ def _load_script(path: pathlib.Path, name: str):
 class TestStepDocRotExists:
     def test_file_exists(self) -> None:
         assert STEP_DOC_ROT.exists(), (
-            "src/skf-create-skill/references/step-doc-rot.md must exist"
+            "skills/skf-create-skill/references/step-doc-rot.md must exist"
         )
 
 
@@ -282,8 +282,8 @@ class TestJudgmentPass:
         assert "{corrections_capped} over the cap of 10" in log
 
 
-CAMPAIGN_SKILL_LOOP = REPO_ROOT / "src" / "skf-campaign" / "references" / "step-05-skill-loop.md"
-CAMPAIGN_STATE_PY = REPO_ROOT / "src" / "skf-campaign" / "scripts" / "campaign-state.py"
+CAMPAIGN_SKILL_LOOP = REPO_ROOT / "skills" / "skf-campaign" / "references" / "step-05-skill-loop.md"
+CAMPAIGN_STATE_PY = REPO_ROOT / "skills" / "skf-campaign" / "scripts" / "campaign-state.py"
 CORRECTIONS_WRITE_RE = re.compile(r'cat > "([^"]+)" <<\'SKF_JSON\'\n(.+?)\nSKF_JSON', re.S)
 DOC_ROT_CALL_RE = re.compile(r"`(uv run \{stateScript\} append-workarounds [^`]*--doc-rot-file \"([^\"]+)\")`")
 
@@ -745,7 +745,7 @@ FEEDER_BINDING_RE = re.compile(
 )
 NOTICE_BINDING_RE = re.compile(r"bind `\{temporal_feeder_notice\}` ← `([^`]+)`")
 FEEDER_FILES = ("issues.md", "prs.md", "releases.md", "changelog.md", "targeted-issues.md")
-FETCH_TEMPORAL_PY = REPO_ROOT / "src" / "shared" / "scripts" / "skf-fetch-temporal.py"
+FETCH_TEMPORAL_PY = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-fetch-temporal.py"
 # One issue, as `gh issue list --json` prints it.
 ONE_ISSUE = (
     '[{"number": 1, "title": "t", "state": "OPEN", "labels": [], '
@@ -825,7 +825,7 @@ class TestTemporalFeederLocation:
         assert f'"{{forge_data_folder}}/{{skill-name}}/{_feeder_name()}/"*.md' in command
 
     def test_nothing_reads_the_old_staging_folder(self) -> None:
-        for path in sorted((REPO_ROOT / "src").rglob("*")):
+        for path in sorted((REPO_ROOT / "skills").rglob("*")):
             if path.is_file() and path.suffix in {".md", ".py", ".yaml", ".json"}:
                 assert "_bmad-output/{skill-name}-temporal" not in _read(path), path
 

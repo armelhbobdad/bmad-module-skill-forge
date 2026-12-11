@@ -55,12 +55,13 @@ skills-lock.json
 .kilocodemodes
 .claude
 .codex
+# Agent skills folder the skills CLI writes for some agents (per machine)
+.agents/
 
 # Astro / Documentation Build
 website/.astro/
 website/dist/
 build/
-skills
 
 # Playwright MCP session artifacts
 .playwright-mcp/

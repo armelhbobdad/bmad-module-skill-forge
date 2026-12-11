@@ -40,9 +40,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / "src" / "shared" / "scripts"
+SCRIPTS = ROOT / "skills" / "bmod-skf" / "scripts"
 SCHEMA_PATH = SCRIPTS / "schemas" / "skf-setup-result-envelope.v1.json"
-TIER_RULES = ROOT / "src" / "shared" / "references" / "tier-rules.md"
+TIER_RULES = ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "tier-rules.md"
 
 
 def _load(name: str, filename: str):
@@ -681,10 +681,10 @@ def _section(text: str, heading: str) -> str:
 
 
 def test_the_docs_say_what_setup_does_with_the_mark():
-    registry = (ROOT / "src" / "knowledge" / "qmd-registry.md").read_text(encoding="utf-8")
+    registry = (ROOT / "skills" / "bmod-skf" / "scripts" / "knowledge" / "qmd-registry.md").read_text(encoding="utf-8")
     assert "should flag" not in registry
     assert "pending (" in _section(registry, "### Example 3")
-    hygiene = (ROOT / "src" / "skf-setup" / "references" / "auto-index.md").read_text(encoding="utf-8")
+    hygiene = (ROOT / "skills" / "skf-init-forge" / "references" / "auto-index.md").read_text(encoding="utf-8")
     assert "`pending_cleared`" in _section(hygiene, "### 2.")
     [call] = [block for block in _section(hygiene, "### 4.").split("```")
               if block.startswith("bash") and "clean-stale" in block]

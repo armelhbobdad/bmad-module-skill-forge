@@ -16,7 +16,7 @@ skipped on Windows), so the prose cannot drift from commands that work: a
 skills module from its listing to its metadata.json, a library whose
 source holds an apostrophe, and a run that fetched no source file, whose
 empty envelope still reaches the renderer. The skills-module rule itself
-lives in skf-skills-module.py (test/test-skf-skills-module.py runs the
+lives in skf-skills-module.py (tests/bmod-skf/test_skf_skills_module.py runs the
 real repository layouts); the step reads its answer. The batch rule, the halt
 contract entry, the hint flags, the language pick and the preview are
 pinned where each file states them.
@@ -95,7 +95,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-QS = REPO / "src" / "skf-quick-skill"
+QS = REPO / "skills" / "skf-quick-skill"
 QUICK_EXTRACT = QS / "references" / "quick-extract.md"
 COMPILE = QS / "references" / "compile.md"
 TEMPLATE = QS / "assets" / "skill-template.md"
@@ -107,10 +107,10 @@ INVOCATION_CONTRACT = QS / "references" / "invocation-contract.md"
 DOCS = REPO / "docs" / "workflows.md"
 FINALIZE = QS / "references" / "finalize.md"
 HEALTH_CHECK = QS / "references" / "health-check.md"
-RESOLVER = REPO / "src" / "shared" / "scripts" / "skf-resolve-package.py"
-GITHUB_PROBE = REPO / "src" / "shared" / "scripts" / "skf-github-probe.py"
-EMITTER = REPO / "src" / "shared" / "scripts" / "skf-emit-result-envelope.py"
-ENVELOPE_SCHEMA = REPO / "src" / "shared" / "scripts" / "schemas" / "skf-quick-skill-result-envelope.v1.json"
+RESOLVER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-resolve-package.py"
+GITHUB_PROBE = REPO / "skills" / "bmod-skf" / "scripts" / "skf-github-probe.py"
+EMITTER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+ENVELOPE_SCHEMA = REPO / "skills" / "bmod-skf" / "scripts" / "schemas" / "skf-quick-skill-result-envelope.v1.json"
 _V7_SPEC = importlib.util.spec_from_file_location("v7_project", REPO / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
 v7 = importlib.util.module_from_spec(_V7_SPEC)
 _V7_SPEC.loader.exec_module(v7)
@@ -160,7 +160,7 @@ def _tool(name: str) -> str:
 # #592: one listing, files fetched raw into the run folder, passed by path
 # --------------------------------------------------------------------------
 
-SCRIPTS = REPO / "src" / "shared" / "scripts"
+SCRIPTS = REPO / "skills" / "bmod-skf" / "scripts"
 GITHUB_FETCH = SCRIPTS / "skf-github-fetch.py"
 SKILLS_MODULE = SCRIPTS / "skf-skills-module.py"
 EXTRACTOR = SCRIPTS / "skf-extract-public-api.py"
@@ -217,8 +217,8 @@ def test_every_step_3_read_goes_through_the_fetch_helper():
     text = _read(QUICK_EXTRACT)
     frontmatter = text.split("---\n", 2)[1]
     for stem, script in (("githubFetch", "skf-github-fetch.py"), ("skillsModule", "skf-skills-module.py")):
-        assert (f"{stem}ProbeOrder:\n  - '{{project-root}}/_bmad/skf/shared/scripts/{script}'\n"
-                f"  - '{{project-root}}/src/shared/scripts/{script}'\n") in frontmatter, stem
+        assert f"{stem}Helper: '{{project-root}}/_bmad/skf/scripts/{script}'\n" in frontmatter, stem
+    assert "ProbeOrder" not in frontmatter and "skills/bmod-skf/" not in frontmatter
     calls = [line for block in _bash_blocks(text) for line in block.splitlines() if "{githubFetch}" in line]
     assert len(calls) == 4, calls
     parser = _load(GITHUB_FETCH, "skf_github_fetch_for_quick_contract")._build_parser()
@@ -829,8 +829,7 @@ def test_metadata_is_rendered_from_files_and_installed_by_the_atomic_writer():
     [edit] = [line for line in compile_md.splitlines() if line.startswith("- **IF E**")]
     assert "run §3's renderer command again" in edit and "Do not edit `metadata.json` by hand" in edit
     write = _read(WRITE_AND_VALIDATE)
-    assert ("atomicWriteProbeOrder:\n  - '{project-root}/_bmad/skf/shared/scripts/skf-atomic-write.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-atomic-write.py'\n") in write.split("---\n", 2)[1]
+    assert "atomicWriteHelper: '{project-root}/_bmad/skf/scripts/skf-atomic-write.py'\n" in write.split("---\n", 2)[1]
     assert _nested_bash_block(write, "metadata.json") == \
         'uv run {atomicWriteHelper} write --target "{skill_package}/metadata.json" < "{run_dir}/metadata.json"\n'
     assert "Resolve `{version}` ← the `version` of `{run_dir}/metadata.json`" in write
@@ -1116,7 +1115,7 @@ def test_the_fallthrough_branch_holds_only_the_web_search():
     for stale in ("registry.npmjs.org", "pypi.org/pypi", "crates.io/api", "by hand", "{registryResolutionData}"):
         assert stale not in fallthrough, stale
     assert "registryResolutionData" not in _read(RESOLVE_TARGET).split("---\n", 2)[1]
-    assert "`src/skf-quick-skill/references/resolve-target.md` §3" in _resolver().__doc__
+    assert "`skills/skf-quick-skill/references/resolve-target.md` §3" in _resolver().__doc__
     # The Go and Maven examples it names parse as the kinds that reach the search.
     parse = _resolver().parse_target
     assert parse("go.uber.org/zap")["kind"] == "other-host"
@@ -1131,15 +1130,17 @@ def test_a_missing_helper_halts_instead_of_a_hand_walk():
                   "single source of truth"):
         assert stale not in text, stale
     parse = _step("### 1b. Parse the Target", "### 2. ")
-    [resolve] = [line for line in parse.splitlines() if line.startswith("**Resolve `{packageResolver}`**")]
-    for needle in ("If no candidate exists, or a call to it prints no JSON on stdout, HARD HALT with **exit code 3 "
+    [resolve] = [line for line in parse.splitlines()
+                 if line.startswith("`{packageResolver}` is `{packageResolverHelper}`, SKF's `skf-resolve-package.py` "
+                                    "helper under the module root.")]
+    for needle in ("If it is missing, or a call to it prints no JSON on stdout, HARD HALT with **exit code 3 "
                    "(resolution-failure)**, in interactive mode too", "`skf-resolve-package.py`",
                    '"details": {"cause": "<package-resolver-missing'):
         assert needle in resolve, needle
     detect = _step("### 4. Detect Language", "### 5. ")
     [delegate] = [line for line in detect.splitlines() if line.startswith("2. **Delegate the rule walk")]
-    for needle in ("If no candidate exists, or its call below prints no JSON on stdout, HARD HALT with **exit code 3 "
-                   "(resolution-failure)**", "{the call's first stderr line, or with no candidate:",
+    for needle in ("If it is missing, or its call below prints no JSON on stdout, HARD HALT with **exit code 3 "
+                   "(resolution-failure)**", "{the call's first stderr line, or with the helper missing:",
                    "`skf-detect-language.py`",
                    '"details": {"cause": "<detect-language-missing, or detect-language-error after a call that '
                    'printed no JSON>"}'):
@@ -1249,8 +1250,7 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
 def test_the_tag_check_reads_the_github_probe_listing():
     text = _read(RESOLVE_TARGET)
     frontmatter = text.split("---\n", 2)[1]
-    assert ("githubProbeProbeOrder:\n  - '{project-root}/_bmad/skf/shared/scripts/skf-github-probe.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-github-probe.py'\n") in frontmatter
+    assert "githubProbeHelper: '{project-root}/_bmad/skf/scripts/skf-github-probe.py'\n" in frontmatter
     check = _step("### 3a. Verify Target Version Tag", "### 4. ")
     assert "gh api" not in check
     block = _bash_block(check, " tags ")
@@ -1264,7 +1264,9 @@ def test_the_tag_check_reads_the_github_probe_listing():
     assert "{the probe's `nearest`, else its `tags`" in check
     [unavailable] = [line for line in check.splitlines() if line.startswith('- **`status: "unavailable"`')]
     for needle in ("any other exit", "Do not report it missing.", "the probe's `message`",
-                   "exit code 3 (resolution-failure)", "probe-error", "`{project-root}/_bmad/skf/shared/scripts/`"):
+                   "exit code 3 (resolution-failure)", "probe-error",
+                   "or with the helper missing: SKF's GitHub probe (`skf-github-probe.py`) is missing from "
+                   "{project-root}/_bmad/skf/scripts/, so re-install SKF."):
         assert needle in unavailable, needle
 
 
@@ -1556,12 +1558,14 @@ def test_a_missing_shipped_helper_halts_instead_of_a_fallback(name, placeholder,
     [site] = [segment for file, code, reason, segment in _halt_sites()
               if file == name and f'"cause": "{cause}"' in segment]
     assert site.startswith("HARD HALT with **exit code 3 (resolution-failure)**, in interactive mode too")
-    assert f"(`{script}`) is missing from `{{project-root}}/_bmad/skf/shared/scripts/`" in site
-    assert f"is missing from `{{project-root}}/_bmad/skf/shared/scripts/`, so re-install SKF" in site
+    assert f"(`{script}`) is missing from {{project-root}}/_bmad/skf/scripts/" in site
+    assert f"is missing from {{project-root}}/_bmad/skf/scripts/, so re-install SKF" in site
     before = text[:text.index(site)]
     resolve = before[before.rindex(f"`{placeholder}`"):]
-    assert re.search(r"Resolve (?:\*\*)?`" + re.escape(placeholder) + "`", before), placeholder
-    assert "first existing path" in resolve, resolve[:200]
+    # The last mention before the halt binds the placeholder to the one module-root helper.
+    assert re.match("`" + re.escape(placeholder) + r"` (?:is (?:`\{\w+Helper\}`, )?|\()SKF's `" + re.escape(script)
+                    + "` helper under the module root", resolve), resolve[:200]
+    assert "first existing path" not in resolve and "candidate" not in resolve, resolve[:200]
 
 
 def test_the_activation_halts_name_their_codes_in_order():
@@ -1591,11 +1595,12 @@ def test_the_output_validator_runs_through_uv():
 def test_the_emitter_is_resolved_and_the_run_folder_made_before_the_first_halt():
     text = _read(SKILL)
     step1 = _section(text, STEP_1, "\n2. ")
-    for needle in ("`{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py`",
-                   "`{project-root}/src/shared/scripts/skf-emit-result-envelope.py`",
+    for needle in ("Then resolve `{emitEnvelopeHelper}` ← "
+                   "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py, the shared emitter",
                    'mktemp -d "{project-root}/_bmad-output/.skf-run/skf-quick-skill-XXXXXXXX"',
                    "Bind `{run_dir}` ← the path it prints"):
         assert needle in step1, needle
+    assert "skills/bmod-skf/" not in step1 and "first existing path" not in step1
     assert text.index("Bind `{run_dir}`") < text.index("5. **If `--batch` is set**")
 
 
@@ -1610,17 +1615,23 @@ HELPERS_CALL = ('uv run "{preflightHelper}" --project-root "{project-root}" --al
                 '"{skill-root}" > "{run_dir}/helpers.json"\n')
 HELPERS_RULE = ("- Bind each `{<stem>}` or `{<stem>Helper}` this step runs ← `helpers.<stem>` in the `helpers.json` "
                 "SKILL.md On Activation step 1 wrote: in `{run_dir}`, or under `--batch` in the batch folder that holds "
-                "it, the parent folder of `{run_dir}`. Take the first existing path in the `<stem>ProbeOrder` array "
-                "above only when that file holds no `<stem>`. Each step below that resolves a helper from its probe "
-                "order binds it by this rule; its halt or fallback for a helper with no path still applies, and fires "
-                "only when neither the file nor the probe order names a path that exists, as when the helper was "
-                "removed after activation.")
+                "it, the parent folder of `{run_dir}`. Take the `<stem>Helper` path above only when that file holds "
+                "no `<stem>`. Each step below that resolves a helper from its frontmatter key binds it by this rule; "
+                "its halt or fallback for a missing helper still applies, and fires only when neither the file nor "
+                "the frontmatter key names a path that exists, as when the helper was removed after activation.")
 
 
 def _probe_stems() -> dict[str, set[str]]:
-    """Each stage file's `<stem>ProbeOrder` stems."""
-    return {md.name: set(re.findall(r"^([A-Za-z]+)ProbeOrder:", _read(md), re.M))
-            for md in sorted((QS / "references").glob("*.md"))}
+    """Each stage file's `<stem>Helper` stems, from the scalar keys of its frontmatter."""
+    stems = {}
+    for md in sorted((QS / "references").glob("*.md")):
+        text = _read(md)
+        frontmatter = text.split("---\n", 2)[1] if text.startswith("---\n") else ""
+        assert "ProbeOrder" not in frontmatter, md.name
+        stems[md.name] = set(re.findall(r"^([A-Za-z]+)Helper: '\{project-root\}/_bmad/skf/scripts/[\w.-]+\.py'$",
+                                        frontmatter, re.M))
+        assert len(stems[md.name]) == len(re.findall(r"^\w+Helper:", frontmatter, re.M)), md.name
+    return stems
 
 
 def _run_call(block: str, project: Path, run_dir: Path, home: Path) -> subprocess.CompletedProcess:
@@ -1649,8 +1660,9 @@ def test_activation_runs_both_pre_passes_before_a_stage_loads():
     step1 = _section(text, STEP_1, "\n2. ")
     assert _nested_bash_block(step1, "--allow-missing-sidecar\n") == CONFIG_CALL
     assert _nested_bash_block(step1, "--helpers") == HELPERS_CALL
-    assert ("`{preflightHelper}` ← `{project-root}/_bmad/skf/shared/scripts/skf-preflight.py`, else "
-            "`{project-root}/src/shared/scripts/skf-preflight.py` (the first that exists)") in step1
+    assert ("Then load the config: `{preflightHelper}` ← {project-root}/_bmad/skf/scripts/skf-preflight.py. "
+            "Run:") in step1
+    assert "skills/bmod-skf/" not in step1 and "the first that exists" not in step1
     config, helpers = text.index(CONFIG_CALL), text.index(HELPERS_CALL)
     assert text.index("command -v uv") < config < text.index("mktemp -d") < text.index("Bind `{run_dir}`") < helpers
     assert helpers < text.index("5. **If `--batch` is set**") < text.index("6. Load, read the full file, and then "
@@ -1712,7 +1724,7 @@ def test_a_missing_batch_helper_stops_at_activation_with_exit_3():
     a batch helper gone after activation."""
     start = _section(_read(BATCH_MODE), "### 1. Start the Batch", "### 2. ")
     [refused] = [line for line in start.splitlines() if line.startswith("- **`input-invalid`**")]
-    assert ("or no path in `{quickBatchProbeOrder}` exists (an incomplete install): HARD HALT with **exit code 2 "
+    assert ("or `{quickBatchHelper}` is missing (an incomplete install): HARD HALT with **exit code 2 "
             "(input-invalid)**") in refused
     batch = _paragraph(_read(DOCS), "**Batch mode (`--batch <file>`).**")
     assert ("or `3` when it stops as it starts, on a missing `uv` or `python3`, a config it cannot load or a missing "
@@ -1724,14 +1736,15 @@ def test_a_missing_batch_helper_stops_at_activation_with_exit_3():
 def test_the_helpers_pre_pass_maps_every_stage_helper(tmp_path):
     """Run as written against this repository, the pre-pass writes one key for every stem the stages
     declare, plus the customization resolver step 3 runs, each an existing file. The project links this
-    repository's src/, so the development paths resolve."""
+    repository's module root as its installed _bmad/skf/scripts/, so the one path each stem names resolves."""
     project = _v7(tmp_path / "project")
-    (project / "src").symlink_to(REPO / "src", target_is_directory=True)
+    (project / "_bmad" / "skf").mkdir(parents=True, exist_ok=True)
+    (project / "_bmad" / "skf" / "scripts").symlink_to(SCRIPTS, target_is_directory=True)
     done = _run_call(HELPERS_CALL, project, tmp_path, tmp_path / "home")
     assert done.returncode == 0, done.stderr
     helpers = json.loads(_read(tmp_path / "helpers.json"))["helpers"]
     stems = set().union(*_probe_stems().values())
-    # No fixed count: a stage that gains a probe order (#1120) needs no edit here.
+    # No fixed count: a stage that gains a helper (#1120) needs no edit here.
     assert stems and "resolveCustomization" not in stems
     assert sorted(helpers) == sorted(stems | {"resolveCustomization"})
     for stem, path in helpers.items():
@@ -1777,7 +1790,8 @@ def test_a_config_the_preflight_cannot_load_halts_before_the_run_folder():
     assert "{its `error`, else its first stderr line, else: SKF's preflight (`skf-preflight.py`) is missing" in site
     assert "--run-dir" not in site[:site.index("Then create the run folder")]
     payload = _filled(_staged(site, "halt.json"))
-    assert payload["details"]["cause"].startswith("<its code, preflight-missing with no path, or preflight-error")
+    assert payload["details"]["cause"].startswith("<its code, preflight-missing when the preflight is missing, or "
+                                                  "preflight-error")
     # preflight's error names an absolute path, so only the display quotes it: the payload's reason is typed text.
     assert payload["reason"] == "Quick Skill cannot load its config."
     assert "The payload's `reason` is the message's first sentence alone" in site
@@ -1793,7 +1807,7 @@ def test_the_run_folder_halt_stages_a_reason_it_wrote():
 
 
 def test_every_stage_binds_its_helpers_from_helpers_json():
-    """Each stage that declares a probe order reads the activation's map first; its own halts stay."""
+    """Each stage that declares a helper reads the activation's map first; its own halts stay."""
     declaring = {name for name, stems in _probe_stems().items() if stems}
     assert declaring == {"resolve-target.md", "quick-extract.md", "compile.md", "write-and-validate.md",
                          "finalize.md", "batch-mode.md"}
@@ -1802,9 +1816,9 @@ def test_every_stage_binds_its_helpers_from_helpers_json():
         assert rules.count(HELPERS_RULE) == 1, name
     execution = _section(_read(BATCH_MODE), "## Execution", "### 1. Start the Batch")
     assert ("Bind `{quickBatchHelper}` ← `helpers.quickBatch` in `{batch_dir}/helpers.json`, which SKILL.md On "
-            "Activation step 1 wrote; take the first existing path in `{quickBatchProbeOrder}` only when that file "
+            "Activation step 1 wrote; take the path the frontmatter's `quickBatchHelper` names only when that file "
             "holds no `quickBatch`.") in execution
-    assert "Resolve `{quickBatchHelper}` from `{quickBatchProbeOrder}`" not in execution
+    assert "Resolve `{quickBatchHelper}` from `{quickBatchHelper}`" not in execution
 
 
 def test_the_halt_contract_defines_the_payload_and_the_batch_rule():
@@ -1813,22 +1827,22 @@ def test_the_halt_contract_defines_the_payload_and_the_batch_rule():
     assert block.startswith("cat > \"{run_dir}/halt.json\" <<'SKF_JSON'\n")
     assert block.endswith('uv run {emitEnvelopeHelper} emit-halt --workflow skf-quick-skill --run-dir "{run_dir}" '
                           '--target stderr < "{run_dir}/halt.json"\n')
-    assert "`shared/scripts/schemas/skf-quick-skill-result-envelope.v1.json`" in text
-    # A halt whose emitter fails twice, or has no path, still shows its message (#1173's matrix: a Rules-command site).
+    assert "`schemas/skf-quick-skill-result-envelope.v1.json` in the module root" in text
+    # A halt whose emitter fails twice, or is missing, still shows its message (#1173's matrix: a Rules-command site).
     assert ("If it exits non-zero, fix `halt.json` once (its `message` names the problem) and run it again; if it "
-            "still fails, or no path resolved for `{emitEnvelopeHelper}`, display the halt message alone.") in text
+            "still fails, or `{emitEnvelopeHelper}` is missing, display the halt message alone.") in text
     batch = text[text.index("## In `--batch`"):]
     for needle in ("ends the current target, not the batch", "return to `references/batch-mode.md` §3",
                    "control returns there even when the halt message reads as the end of the run",
                    "never exits the process", "under `--fail-fast`"):
         assert needle in batch, needle
-    # A halt after a compaction resolves the emitter again from here, in SKILL.md's order.
+    # A halt after a compaction resolves the emitter again from here, at the one path SKILL.md names.
     contract = _section(text, "## Result Contract on HARD HALT", "```bash")
-    paths = re.findall(r"`(\{project-root\}/[^`]+/skf-emit-result-envelope\.py)`", contract)
-    assert paths == re.findall(r"`(\{project-root\}/[^`]+/skf-emit-result-envelope\.py)`",
+    paths = re.findall(r"(\{project-root\}/\S+?/skf-emit-result-envelope\.py)", contract)
+    assert paths == re.findall(r"(\{project-root\}/\S+?/skf-emit-result-envelope\.py)",
                                _section(_read(SKILL), STEP_1, "\n2. "))
-    assert paths == ["{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py",
-                     "{project-root}/src/shared/scripts/skf-emit-result-envelope.py"]
+    assert paths == ["{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py"]
+    assert "when a compaction lost it, it is {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py." in contract
 
 
 @pytest.mark.parametrize("stage", STAGES)
@@ -1891,8 +1905,7 @@ VALIDATION_ISSUES = '`{"skill_md": <n>, "context_snippet": <n>, "metadata": <n>,
 
 
 SUMMARIZER = SCRIPTS / "skf-summarize-validation.py"
-SUMMARY_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-summarize-validation.py",
-                 "{project-root}/src/shared/scripts/skf-summarize-validation.py"]
+SUMMARY_HELPER = "{project-root}/_bmad/skf/scripts/skf-summarize-validation.py"
 SUMMARY_CALL = ('uv run {validationSummaryHelper} --skill-check "{run_dir}/skill-check.json" '
                 '--frontmatter "{run_dir}/frontmatter.json" --output "{run_dir}/output.json" '
                 '--security "{run_dir}/security.json" --skill-dir "{skill_package}" '
@@ -1905,11 +1918,11 @@ def test_step_5_counts_the_validation_issues_in_the_schema_shape():
     keeps no rule for the score or the counts, and finalize copies both values from that file."""
     text = _read(WRITE_AND_VALIDATE)
     frontmatter = text.split("---\n", 2)[1]
-    assert "validationSummaryProbeOrder:\n" + "".join(f"  - '{path}'\n" for path in SUMMARY_PROBE) in frontmatter
+    assert f"validationSummaryHelper: '{SUMMARY_HELPER}'\n" in frontmatter
     report = _section(text, "### 6. Report Validation Results", "### 7. ")
     assert _bash_block(report, "{validationSummaryHelper}") == SUMMARY_CALL
-    assert report.index("Resolve `{validationSummaryHelper}` ← first existing path in `{validationSummaryProbeOrder}`") \
-        < report.index("HARD HALT") < report.index(SUMMARY_CALL)
+    assert report.index("Use `{validationSummaryHelper}` (SKF's `skf-summarize-validation.py` helper under the module "
+                        "root). If it is missing, HARD HALT") < report.index(SUMMARY_CALL)
     assert "Pass every flag on every path: a file no check wrote counts nothing." in report
     assert ("Bind `{quality_score}` ← `quality_score` (skill-check's score for this skill, null when skill-check did "
             "not validate it or reported no score) and `{validation_issues}` ← `validation_issues` from "
@@ -2096,8 +2109,7 @@ def test_every_target_of_a_batch_returns_to_batch_mode():
     assert summary.index(empty) < summary.index("load, read in full and execute `{healthCheckStepFile}`")
     frontmatter = batch.split("---\n", 2)[1]
     assert "healthCheckStepFile: 'health-check.md'" in frontmatter
-    assert ("quickBatchProbeOrder:\n  - '{project-root}/_bmad/skf/shared/scripts/skf-quick-batch.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-quick-batch.py'\n") in frontmatter
+    assert "quickBatchHelper: '{project-root}/_bmad/skf/scripts/skf-quick-batch.py'\n" in frontmatter
     finalize = _read(FINALIZE)
     chain = finalize[finalize.index("### 4. Chain to Health Check"):]
     assert "return to `references/batch-mode.md` §3 instead of {nextStepFile}" in chain
@@ -2136,7 +2148,7 @@ def test_batch_start_halts_on_the_reason_the_helper_names():
     for reason, code in (("input-invalid", 2), ("write-failure", 4)):
         [branch] = [line for line in start.splitlines() if line.startswith(f"- **`{reason}`**")]
         assert f"HARD HALT with **exit code {code} ({reason})**" in branch, reason
-    assert "or no path in `{quickBatchProbeOrder}` exists (an incomplete install)" in start
+    assert "or `{quickBatchHelper}` is missing (an incomplete install)" in start
 
 
 def test_a_bad_batch_line_is_refused_at_start(tmp_path, capsys):
@@ -2393,7 +2405,7 @@ def test_the_on_complete_comment_is_the_call_finalize_makes():
         '{onCompleteCommand} --result-path="{skill_package}/quick-skill-result-latest.json"\n')
     assert ("and the emitter wrote the result contract (the line it printed has a non-null `result_path` and no "
             "`result_file_write_failed` warning naming `quick-skill-result-latest.json`)") in hook
-    assert ("When the emitter failed twice, no path resolved for `{emitEnvelopeHelper}`, `result_path` is null, or a "
+    assert ("When the emitter failed twice, `{emitEnvelopeHelper}` is missing, `result_path` is null, or a "
             "`result_file_write_failed` warning names `quick-skill-result-latest.json` (the copy alone failed), "
             "skip the hook and say so") in hook
     assert "Under `--batch` it runs once per target that reaches this section." in hook
@@ -2532,7 +2544,7 @@ def test_step_5_does_not_retell_its_validators():
     for stale in ("The validator covers:", "### 6. Security Scan", "npx startup cost", "It checks frontmatter",
                   "skill-check is a file-based CLI", "go back to adjust", "Run [QS] with a different skill name"):
         assert stale not in text, stale
-    assert "\n#" not in "\n" + text.split("---\n", 2)[1], "the probe orders carry no comments"
+    assert "\n#" not in "\n" + text.split("---\n", 2)[1], "the helper paths carry no comments"
     headings = re.findall(r"^### (\d+)\. ", text, flags=re.M)
     assert headings == [str(n) for n in range(1, 8)], headings
     assert "the security scan at the end of section 4 still runs" in text
@@ -2563,7 +2575,7 @@ def test_step_5_reads_the_security_scan_from_the_helper():
                    "advisory validation issues: security findings do not block output",
                    "when the file holds no JSON object, bind `skipped` and `skf-security-scan.py printed no result`",
                    'For `skipped`, log "security scan skipped: {security_note}" in the validation results.',
-                   "When no `{securityScanProbeOrder}` path exists, bind `{security_result}` ← `skipped` and "
+                   "When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and "
                    "`{security_note}` ← `skf-security-scan.py missing`",
                    "rely on the JSON it prints, never on an exit code"):
         assert needle in scan, needle
@@ -2599,7 +2611,7 @@ def test_step_5_captures_skill_check_and_reads_a_run_with_no_json():
                    "so a description `--fix` rewrote is restored, then run the second `hash` command."):
         assert needle in stopped, needle
     assert four.index("```bash") < four.index(stopped) < four.index("**Guard outputs.**")
-    fallback = _section(four, "**If no `{descriptionGuardProbeOrder}` path exists**", "\n")
+    fallback = _section(four, "**If `{descriptionGuardHelper}` is missing**", "\n")
     assert f"with the same capture (`{capture}`, its exit code noted)" in fallback
     # stdout can carry a "Wrote <path>" line after the JSON; §6's summarizer reads the object at its start (#1120).
     no_json = _section(four, "**If `{run_dir}/skill-check.json` does not start with a JSON object**", "\n")
@@ -2614,8 +2626,7 @@ def test_step_5_captures_skill_check_and_reads_a_run_with_no_json():
     assert four.index(no_json) < four.index("**If skill-check is not available**")
 
 
-HASH_PROBE = ["{project-root}/_bmad/skf/shared/scripts/skf-hash-content.py",
-              "{project-root}/src/shared/scripts/skf-hash-content.py"]
+HASH_HELPER = "{project-root}/_bmad/skf/scripts/skf-hash-content.py"
 
 
 def test_step_5_tells_a_fix_from_the_file_hash():
@@ -2624,9 +2635,9 @@ def test_step_5_tells_a_fix_from_the_file_hash():
     text = _read(WRITE_AND_VALIDATE)
     assert "fixed[]" not in text
     frontmatter = text.split("---\n", 2)[1]
-    assert "hashContentProbeOrder:\n" + "".join(f"  - '{path}'\n" for path in HASH_PROBE) in frontmatter
+    assert f"hashContentHelper: '{HASH_HELPER}'\n" in frontmatter
     four = _section(text, "### 4. Validate SKILL.md via skill-check", "### 5. ")
-    assert "`{hashContentHelper}` ← first existing path in `{hashContentProbeOrder}`" in four
+    assert "`{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root)" in four
     lines = _bash_block(four, "npx skill-check check").splitlines()
     assert len(lines) == 5
     hash_call = 'uv run {hashContentHelper} hash "{skill_package}/SKILL.md" > "{run_dir}/skill-md-hash-%s.json"'
@@ -2637,7 +2648,7 @@ def test_step_5_tells_a_fix_from_the_file_hash():
                    "differs from the one in `{run_dir}/skill-md-hash-after.json`, taken after the last `verify-restore`",
                    "run the second `hash` command again after a `verify-restore` re-run",
                    # Not hashed: no helper, or a file with no hash, is a change nobody saw, said so, acted on alike.
-                   "When no `{hashContentProbeOrder}` path exists (leave both `hash` commands out) or either file holds "
+                   "When `{hashContentHelper}` is missing (leave both `hash` commands out) or either file holds "
                    "no `content_hash`, SKILL.md was not hashed: bind `{skill_md_changed}` ← true as well.",
                    'record the validation note "skill-check --fix rewrote SKILL.md", or "SKILL.md may have been '
                    'rewritten (not hashed) by skill-check --fix" when it was not hashed, which §6 lists with the '
@@ -2646,8 +2657,8 @@ def test_step_5_tells_a_fix_from_the_file_hash():
                    "the guard below is missing), `--fix` did not run: hash nothing and bind `{skill_md_changed}` ← "
                    "false."):
         assert needle in note, needle
-    assert four.index("**Guard outputs.**") < four.index(note) < four.index("**If no `{descriptionGuardProbeOrder}`")
-    unguarded = _section(four, "**If no `{descriptionGuardProbeOrder}` path exists**", "\n")
+    assert four.index("**Guard outputs.**") < four.index(note) < four.index("**If `{descriptionGuardHelper}` is missing**")
+    unguarded = _section(four, "**If `{descriptionGuardHelper}` is missing**", "\n")
     assert "hash" not in unguarded
     report = _section(text, "### 6. Report Validation Results", "### 7. ")
     assert ("{list the auto-fixed issues: the §4 rewrite note when `{skill_md_changed}` is true, and the §4 "
@@ -2682,7 +2693,8 @@ def test_the_active_pointer_gate_keeps_another_generators_build():
                                                "When step 5 §1 bound `{prior_active_version}` and it is neither "
                                                "`{version}` nor `active`",
                                                "Select: [F] Point it at this quick skill · [K] Keep it",
-                                               "**Resolve `{atomicWriteHelper}`**")]
+                                               "`{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under "
+                                               "the module root.")]
     assert order == sorted(order), "--no-active-pointer, then the gate, then the helper"
     for needle in ("bind `{prior_generator}` ← `generated_by` and `{prior_tier}` ← `confidence_tier` of "
                    "`{skill_group}/{prior_active_version}/{repo_name}/metadata.json` (each null when absent)",
@@ -2741,14 +2753,14 @@ def test_the_active_pointer_gate_keeps_another_generators_build():
                    "quick skill"):
         assert needle in safety, needle
     # A pipeline runs QS headless and hands TS and EX the skill name alone, so they act on the kept build.
-    [row] = [line for line in _read(REPO / "src" / "shared" / "references" / "pipeline-contracts.md").splitlines()
+    [row] = [line for line in _read(REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md").splitlines()
              if line.startswith("| QS | TS |")]
     assert "QS keeps it there (`summary.active_pointer` `kept-prior-active`) and TS tests that build" in row
     assert "so `forge-quick` on such a skill tests and exports that build, not the quick skill" in _read(DOCS)
     # The cancel rule and the writers' list name this question's exception.
     [cancel] = [line for line in _rules("SKILL.md").splitlines() if line.startswith("- **Universal cancel-line")]
     assert cancel.endswith("Step 6 §1 comes after the write: a cancel there keeps the pointer, as its [K] does.")
-    [writer] = [line for line in _read(REPO / "src" / "knowledge" / "version-paths.md").splitlines()
+    [writer] = [line for line in _read(REPO / "skills" / "bmod-skf" / "scripts" / "knowledge" / "version-paths.md").splitlines()
                 if line.startswith("6. Create or update the `active` symlink")]
     assert writer.endswith("(QS asks first when `active` names another workflow's build, and a headless run keeps "
                            "it there)")
@@ -2882,7 +2894,7 @@ def test_a_headless_run_hands_its_envelope_line_to_the_health_check():
         assert needle in envelope, needle
     relay = _read(HEALTH_CHECK)
     assert "step 6 §3 bound `{result_envelope_line}` to the `SKF_QUICK_SKILL_RESULT_JSON` line" in relay
-    shared = _read(REPO / "src" / "shared" / "health-check.md")
+    shared = _read(REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md")
     assert "may bind `{result_envelope_line}`" in shared
     docs = _read(REPO / "docs" / "workflows.md")
     final = next(line for line in docs.splitlines()
@@ -2978,7 +2990,7 @@ def test_batch_mode_keeps_only_what_the_batch_does():
            "**Reading the result lines**" in _read(INVOCATION_CONTRACT)
     assert docs.index("**Batch mode (`--batch <file>`).**") < docs.index("**Batch summary file.**") \
         < docs.index("**Batch events.**") < docs.index("**Exception: `/skf-brief-skill`")
-    assert "Full input grammar in [`src/skf-quick-skill/references/batch-mode.md`]" in docs
+    assert "Full input grammar in [`skills/skf-quick-skill/references/batch-mode.md`]" in docs
 
 
 def test_no_file_names_the_registry_data_file():

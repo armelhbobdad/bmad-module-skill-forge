@@ -1,4 +1,4 @@
-"""Prose-contract tests: /skf-setup --quiet and --headless display only the envelope.
+"""Prose-contract tests: /skf-init-forge --quiet and --headless display only the envelope.
 
 No test executes the step files, so these check the wording the agent follows:
 every display instruction in a setup step carries the `{quiet_mode}` guard,
@@ -31,24 +31,24 @@ import sys
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
-SETUP_DIR = SRC / "skf-setup"
+SRC = REPO_ROOT / "skills"
+SETUP_DIR = SRC / "skf-init-forge"
 REFS = SETUP_DIR / "references"
 SKILL_MD = SETUP_DIR / "SKILL.md"
 # The headless contract lifted out of SKILL.md (#600).
 INVOCATION_CONTRACT = REFS / "invocation-contract.md"
 # The halt contract, which only a halt that names a phase loads (#1184).
 HALT_CONTRACT = REFS / "halt-contract.md"
-SHARED_HEALTH_CHECK = SRC / "shared" / "health-check.md"
-EMIT_HELPER = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
-PREFLIGHT = SRC / "shared" / "scripts" / "skf-preflight.py"
+SHARED_HEALTH_CHECK = SRC / "bmod-skf" / "scripts" / "shared" / "health-check.md"
+EMIT_HELPER = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+PREFLIGHT = SRC / "bmod-skf" / "scripts" / "skf-preflight.py"
 CUSTOMIZE = SETUP_DIR / "customize.toml"
-SCHEMA = SRC / "shared" / "scripts" / "schemas" / "skf-setup-result-envelope.v1.json"
+SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-setup-result-envelope.v1.json"
 TROUBLESHOOTING = REPO_ROOT / "docs" / "troubleshooting.md"
 WORKFLOWS_DOC = REPO_ROOT / "docs" / "workflows.md"
 CAMPAIGN_RELAY = SRC / "skf-campaign" / "references" / "health-check.md"
 PIPELINE_MODE = SRC / "skf-forger" / "references" / "pipeline-mode.md"
-HEADLESS_CONVENTION = SRC / "shared" / "references" / "headless-gate-convention.md"
+HEADLESS_CONVENTION = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "headless-gate-convention.md"
 # SKF 13 reads [modules.skf] of a BMAD v7 project through BMAD's resolver (test/fixtures/bmad-v7/).
 _v7_spec = importlib.util.spec_from_file_location(
     "v7_project", REPO_ROOT / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
@@ -89,10 +89,8 @@ DISPLAY_RE = re.compile(
     r'(?:\s+(?!nothing\b)[\w-]+){0,3}?\s*(?::|"|`"|\bthis\b)'
 )
 LIST_ITEM_RE = re.compile(r"^(?:[-*]|\d+\.)\s")
-EMIT_PROBE_PATHS = (
-    "'{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py'",
-    "'{project-root}/src/shared/scripts/skf-emit-result-envelope.py'",
-)
+# The one module-root path each step's `emitEnvelopeHelper` scalar names: SKF 13 has no development-checkout path.
+EMIT_HELPER_PATH = "'{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'"
 
 
 def _read(path: pathlib.Path) -> str:
@@ -191,12 +189,12 @@ def test_step_headless_conditions_also_name_quiet(name):
 
 
 @pytest.mark.parametrize("name", STEP_FILES)
-def test_every_setup_step_declares_envelope_probe_order_and_helper_missing_halt(name):
+def test_every_setup_step_declares_the_envelope_helper_and_helper_missing_halt(name):
     frontmatter, body = _split_frontmatter(_read(REFS / name))
-    m = re.search(r"^emitEnvelopeProbeOrder:\n((?:  - .*\n?)+)", frontmatter + "\n", re.MULTILINE)
-    assert m, f"{name}: frontmatter lacks emitEnvelopeProbeOrder"
-    entries = [line.strip()[2:] for line in m.group(1).splitlines()]
-    assert entries == list(EMIT_PROBE_PATHS)
+    entries = re.findall(r"^emitEnvelopeHelper:(.*)$", frontmatter, re.MULTILINE)
+    assert entries, f"{name}: frontmatter lacks emitEnvelopeHelper"
+    assert [entry.strip() for entry in entries] == [EMIT_HELPER_PATH], f"{name}: not one module-root scalar"
+    assert "ProbeOrder" not in frontmatter and "skills/bmod-skf/" not in frontmatter
     assert "{emitEnvelopeHelper}" in body
     rules = _section(body, "## Rules")
     assert DISPLAY_RULE in rules
@@ -204,37 +202,40 @@ def test_every_setup_step_declares_envelope_probe_order_and_helper_missing_halt(
 
 
 def test_skill_md_routes_unresolved_helpers_through_halt_contract():
-    """#1117: activation resolves every step's probe order at once, so a
+    """#1117: activation resolves every step's `*Helper` path at once, so a
     missing helper halts before any step runs; the step halts stay as a backstop."""
     conventions = _section(_read(SKILL_MD), "## Conventions")
-    probe_line = next(line for line in conventions.splitlines() if "ProbeOrder" in line)
+    probe_line = next(line for line in conventions.splitlines() if "`<stem>Helper` scalar" in line)
     assert ("On Activation item 4 resolves them all and halts (`on-activation:helper-missing`) on any helper "
-            "with neither path.") in probe_line
+            "that is missing.") in probe_line
     # The Done when shortens the bullet: shorter than its 389 bytes before #1117.
     assert len(probe_line.encode("utf-8")) < 389
     assert "Run the first that exists" not in probe_line
 
 
 def test_conventions_say_where_each_path_resolves():
-    """#601: the installed helper folder carries {project-root}; module-level
+    """#601: the helper folder carries {project-root}; module-level
     paths resolve from the SKF module root and no stage reads another skill's
     folder; tier-rules.md, which no stage chains to, is named in the shared
-    folder the emitter reads it from."""
+    folder the emitter reads it from. SKF 13 names one module-root path, with
+    no dev path beside it."""
     conventions = _section(_read(SKILL_MD), "## Conventions")
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
-            "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root") in conventions
+            "SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root.") in conventions
     assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
             "`shared/references/`.") in conventions
-    probe = next(line for line in conventions.splitlines() if "ProbeOrder" in line)
-    assert ("installed path (`{project-root}/_bmad/skf/shared/scripts/<name>`) then its dev path "
-            "(`{project-root}/src/shared/scripts/<name>`)") in probe
+    probe = next(line for line in conventions.splitlines() if "`<stem>Helper` scalar" in line)
+    assert ("each step's frontmatter names every helper it runs by one module-root path, a `<stem>Helper` scalar "
+            "({project-root}/_bmad/skf/scripts/<name>) that `skf-preflight.py --helpers` resolves.") in probe
+    for gone in ("dev path", "in dev", "src/", "skills/bmod-skf/", "ProbeOrder"):
+        assert gone not in conventions, gone
     assert "installed as `_bmad/" not in conventions
     assert "The tier table the emitter's banner reads is `shared/references/tier-rules.md`." in conventions
     assert "--tier-rules" not in _read(REFS / "report.md")
     assert "\u2014" not in conventions
     toml = _read(CUSTOMIZE)
-    assert "# Team overrides:     {project-root}/_bmad/custom/skf-setup.toml" in toml
-    assert "# Personal overrides: {project-root}/_bmad/custom/skf-setup.user.toml" in toml
+    assert "# Team overrides:     {project-root}/_bmad/custom/skf-init-forge.toml" in toml
+    assert "# Personal overrides: {project-root}/_bmad/custom/skf-init-forge.user.toml" in toml
 
 
 def test_the_preference_sets_headless_mode_alone():
@@ -279,7 +280,7 @@ def test_halts_display_only_the_blocked_envelope():
 def test_halt_contract_falls_back_to_the_reason_when_the_helper_fails():
     """A payload emit-blocked rejects must not leave a quiet run with no line at all."""
     halt_contract = _halt_contract()
-    assert ("If neither path exists, `uv` is missing, or the command does not exit 0 and print that line, "
+    assert ("If the helper is missing, `uv` is missing, or the command does not exit 0 and print that line, "
             "display the reason alone as that one line.") in halt_contract
     fallback = _section(_read(REFS / "write-config.md"), "### 1.")
     assert "If the helper exits non-zero or prints no line, display the reason alone." in fallback
@@ -309,9 +310,10 @@ def test_halt_contract_runs_one_uv_command_for_the_activation_halts():
     prefix = re.search(r'^ENVELOPE_PREFIX = "(.+)"$', _read(EMIT_HELPER), re.M).group(1)
     assert f"it prints the line the helper prints when that line starts `{prefix.strip()}`" in halt_contract
     assert ("`<helper>` is `{emitEnvelopeHelper}` once item 4 bound it, and for the halts of items 1 to 4 "
-            "`skf-emit-result-envelope.py` at its installed path, else its dev path "
-            "(`{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py`, else "
-            "`{project-root}/src/shared/scripts/skf-emit-result-envelope.py`)") in halt_contract
+            "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py, SKF's emitter under the module root.") \
+        in halt_contract
+    # One module-root path: no dev path to fall back on.
+    assert "dev path" not in halt_contract and "skills/bmod-skf/" not in halt_contract
     # #1184: the file a halt loads names the emitter's paths and the items it means, not SKILL.md's Conventions.
     assert "(Conventions)" not in halt_contract
     assert "Item numbers name SKILL.md On Activation items." in halt_contract
@@ -394,9 +396,9 @@ def test_the_halt_command_prints_one_envelope_through_uv(tmp_path):
     bash = shutil.which("bash")
     message = "it's \"read-only\" $(touch pwned) `touch pwned2` C:\\x ( unbalanced"
     command = _filled_command("on-activation:helper-missing", "Setup cannot proceed: <message>",
-                              "/project/_bmad/skf/shared/scripts", message)
+                              "/project/_bmad/skf/scripts", message)
     expected = {"phase": "on-activation:helper-missing", "reason": "Setup cannot proceed: " + message,
-                "path": "/project/_bmad/skf/shared/scripts"}
+                "path": "/project/_bmad/skf/scripts"}
     done = subprocess.run([bash, "-c", command], capture_output=True, timeout=30, cwd=tmp_path, env=env)
     assert _blocked_error(done) == expected
     assert not (tmp_path / "pwned").exists() and not (tmp_path / "pwned2").exists()
@@ -486,7 +488,7 @@ def test_config_halts_name_bmad_setup(phase, code, start, commands):
     path, reason = m.groups()
     assert path == "{project-root}/_bmad"
     assert reason.startswith(start)
-    assert reason.endswith(", then re-run /skf-setup.")
+    assert reason.endswith(", then re-run /skf-init-forge.")
     assert "_bmad/" not in reason and "npx" not in reason and "config.yaml" not in reason
     for command in commands:
         assert command in reason, command
@@ -660,7 +662,7 @@ def test_item_6_runs_the_resolver_through_uv_and_binds_its_reason():
             "--project-root \"{project-root}\" --key workflow --facts 2> \"{run_dir}/resolver.err\"") in item
     assert "{project-root}/_bmad/scripts/resolve_customization.py" not in item
     flat = " ".join(item.split())
-    assert ("It merges the bundled `{skill-root}/customize.toml` with `{project-root}/_bmad/custom/skf-setup.toml` "
+    assert ("It merges the bundled `{skill-root}/customize.toml` with `{project-root}/_bmad/custom/skf-init-forge.toml` "
             "(team overrides, committed) and `.user.toml` (personal overrides, gitignored).") in flat
     # Item 4 halts when the script is missing (#1117), so item 6 names no reason for that case.
     assert ("When it exits non-zero or prints no JSON, print one line, "
@@ -1013,7 +1015,7 @@ def test_orphan_resolution_sources_named_in_envelope_helper_and_schema():
 
 def test_only_setup_reads_quiet_mode():
     """#1183: a quiet run runs no health check, so the shared health check has no quiet branch,
-    and no file outside skf-setup names `{quiet_mode}`."""
+    and no file outside skf-init-forge names `{quiet_mode}`."""
     readers = sorted(
         p.relative_to(SRC).as_posix() for p in SRC.rglob("*.md")
         if QUIET in _read(p) and SETUP_DIR not in p.parents
@@ -1061,8 +1063,8 @@ def test_queue_fingerprint_has_a_portable_form():
     call = ('uv run {seenCacheHelper} fingerprint --severity "{severity}" --workflow "{workflow}" '
             '--step-file "{step_file}" --stdin < "{localFallbackFolder}/bodies/names-{timestamp}-{i}.json"')
     assert call in section.splitlines()
-    helper = SRC / "shared" / "scripts" / "skf-health-check-seen.py"
-    values = {"{severity}": "bug", "{workflow}": "skf-setup", "{step_file}": "references/report.md"}
+    helper = SRC / "bmod-skf" / "scripts" / "skf-health-check-seen.py"
+    values = {"{severity}": "bug", "{workflow}": "skf-init-forge", "{step_file}": "references/report.md"}
     for placeholder, value in values.items():
         call = call.replace(placeholder, value)
     # The names file the step writes with the Write tool: the section's heading and the thing the fix would change.
@@ -1070,6 +1072,8 @@ def test_queue_fingerprint_has_a_portable_form():
     argv = shlex.split(call.split(" < ", 1)[0])[3:]
     out = subprocess.run([sys.executable, str(helper), *argv], capture_output=True, text=True, encoding="utf-8",
                          input=names, check=True).stdout
+    # Setup Forge hashes under its SKF 12 name and src/ path, so a finding filed before the rename keeps its
+    # fingerprint (the helper's HASHED_NAMES).
     key = "bug|skf-setup|src/skf-setup/references/report.md|emit-headless-json-envelope|result-envelope"
     assert json.loads(out)["fp"] == "fp-" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:7]
 
@@ -1137,7 +1141,7 @@ def test_forger_and_pipeline_state_name_pipeline_mode():
     the marker (above), and the Pipeline State contract forwards it too."""
     forger = _section(_read(SRC / "skf-forger" / "SKILL.md"), "## Pipeline Mode")
     assert "`references/pipeline-mode.md`" in forger
-    state = _section(_read(SRC / "shared" / "references" / "pipeline-contracts.md"), "## Pipeline State")
+    state = _section(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"), "## Pipeline State")
     assert "data context carries `pipeline_mode: true`" in state
 
 
@@ -1152,7 +1156,7 @@ def test_pipeline_mode_reads_the_setup_envelope_status():
 def test_setup_binds_pipeline_mode_only_from_the_forger():
     parse = _parse_flags_item()
     assert "`{pipeline_mode}` is not a flag" in parse
-    assert "false otherwise, including every direct `/skf-setup` run" in parse
+    assert "false otherwise, including every direct `/skf-init-forge` run" in parse
 
 
 def test_final_message_rule_is_scoped_to_a_standalone_run():
@@ -1211,7 +1215,7 @@ def test_unprompted_orphan_removals_are_recorded_by_name():
 # ---------------------------------------------------------------- activation inputs fail closed
 
 
-DETECT_HELPER = SRC / "shared" / "scripts" / "skf-detect-tools.py"
+DETECT_HELPER = SRC / "bmod-skf" / "scripts" / "skf-detect-tools.py"
 
 
 def _parse_flags_item() -> str:
@@ -1221,7 +1225,7 @@ def _parse_flags_item() -> str:
     return activation[start:activation.index("\n2. **Probe `uv` runtime.**", start)]
 
 
-ARGS_HELPER = SRC / "shared" / "scripts" / "skf-setup-args.py"
+ARGS_HELPER = SRC / "bmod-skf" / "scripts" / "skf-setup-args.py"
 
 
 def _parsed_flags(arguments: str) -> dict:
@@ -1254,7 +1258,7 @@ def test_require_tier_is_bound_raw_and_checked_by_the_detector():
 
 
 def test_a_wrong_case_require_tier_ends_blocked_naming_the_valid_tiers(tmp_path):
-    """`/skf-setup --headless --require-tier=deep`: step 1's detector call
+    """`/skf-init-forge --headless --require-tier=deep`: step 1's detector call
     fails, and its halt emits a blocked envelope whose reason names the tiers."""
     proc = subprocess.run([sys.executable, str(DETECT_HELPER), "--project-root", str(tmp_path),
                            "--require-tier", "deep"], capture_output=True, text=True, timeout=60)
@@ -1412,7 +1416,7 @@ def test_run_folder_is_made_at_activation_and_removed_in_step_4():
     detect = _section(_read(REFS / "detect-and-tier.md"), "### 1.")
     assert "mktemp" not in detect and "run-folder" not in detect
     assert "Run the detector into `{run_dir}`, the run folder SKILL.md On Activation item 5b made:" in detect
-    for path in [SKILL_MD, *sorted(REFS.glob("*.md")), *sorted((SRC / "shared").rglob("*"))]:
+    for path in [SKILL_MD, *sorted(REFS.glob("*.md")), *sorted((SRC / "bmod-skf" / "scripts" / "shared").rglob("*"))]:
         if path.is_file() and path.suffix in (".md", ".py", ".json"):
             assert RETIRED_PHASE not in _read(path), path.name
     report = _read(REFS / "report.md")
@@ -1542,7 +1546,7 @@ def test_report_passes_options_and_no_payload_to_the_banner_and_the_envelope():
     # The emitter reads the tier table from shared/references/ beside its own folder, so the call names none.
     assert (f'render-report --run-dir "{{run_dir}}" {paths} '
             f"{REPORT_GROUP}{NO_STDIN}\n") in banner
-    assert (SRC / "shared" / "references" / "tier-rules.md").is_file()
+    assert (SRC / "bmod-skf" / "scripts" / "shared" / "references" / "tier-rules.md").is_file()
     # The script owns the banner's lines: no template of them is left to drift from it.
     assert "kept for reference only" not in report and "{if " not in report
     emit = _joined(_section(report, "### 4."))
@@ -1562,13 +1566,13 @@ def test_a_banner_that_cannot_render_is_one_line_not_a_halt():
     only the envelope-only run halts without the helper."""
     report = _read(REFS / "report.md")
     halt = next(line for line in _section(report, "## Rules").splitlines() if "`step 4:helper-missing`" in line)
-    assert halt.startswith("- If section 4 finds no existing path in `emitEnvelopeProbeOrder`")
+    assert halt.startswith("- If section 4 finds `{emitEnvelopeHelper}` missing")
     frontmatter, _ = _split_frontmatter(report)
-    assert "halt if neither exists when section 4 emits the envelope" in " ".join(
+    assert "HALT if it is missing when section 4 emits the envelope" in " ".join(
         line.lstrip("# ") for line in frontmatter.splitlines())
     banner = _section(report, "### 2.")
     fallback = next(b for _, _, b in _prose_blocks(banner) if "could not be rendered" in b)
-    assert "or no path in `emitEnvelopeProbeOrder` exists" in fallback
+    assert "or `{emitEnvelopeHelper}` is missing" in fallback
     assert "`skf-emit-result-envelope.py was not found`" in fallback
     assert "continue: the forge is configured either way" in fallback
     assert "helper-missing" not in banner
@@ -1708,11 +1712,11 @@ PREFERENCE_ONLY_GATES = ("`headless_mode: true` in `{sidecar_path}/preferences.y
 
 
 def test_convention_names_every_switch_that_makes_setup_envelope_only():
-    """The convention's skf-setup exception names each switch the contract's
+    """The convention's skf-init-forge exception names each switch the contract's
     Headless row names, the flag and its alias, and both say the preference
     only resolves the gates (#1183)."""
     exception = next(paragraph for paragraph in _read(HEADLESS_CONVENTION).split("\n\n")
-                     if paragraph.startswith("Exception: skf-setup"))
+                     if paragraph.startswith("Exception: skf-init-forge"))
     headless = next(line for line in _section(_read(INVOCATION_CONTRACT), "## Invocation Contract").splitlines()
                     if line.startswith("| **Headless**"))
     for text in (exception, headless):
@@ -1731,7 +1735,7 @@ def test_workflows_doc_promises_only_the_final_message():
                       "SUPPRESSES all other output", "no progress messages"):
         assert overclaim not in doc, overclaim
     exception = next(line for line in doc.splitlines()
-                     if line.startswith("**Exception: `/skf-setup` headless"))
+                     if line.startswith("**Exception: `/skf-init-forge` headless"))
     assert "this line is the run's final message, so it is exactly what `claude -p` prints" in exception
 
 
@@ -1739,24 +1743,24 @@ def test_workflows_doc_places_the_health_check_by_outcome():
     """#1183: a `--headless`, `-H` or `--quiet` run runs no health check, whatever its outcome, and
     the preference alone keeps the banner and the health check."""
     doc = _read(WORKFLOWS_DOC)
-    exception = next(line for line in doc.splitlines() if line.startswith("**Exception: `/skf-setup` headless"))
+    exception = next(line for line in doc.splitlines() if line.startswith("**Exception: `/skf-init-forge` headless"))
     assert "after the health check has run, so" not in exception
     assert "On success the health check runs first" not in exception
-    assert "`/skf-setup` with `--headless`, `-H` or `--quiet` skips its status banner" in exception
+    assert "`/skf-init-forge` with `--headless`, `-H` or `--quiet` skips its status banner" in exception
     assert ('Such a run runs no health check: the `status: "success"` or `status: "tier_failure"` envelope, or a '
             '`status: "blocked"` envelope') in exception
     preference = next(line for line in doc.splitlines() if line.startswith("You can also set `headless_mode: true`"))
-    assert ("For `/skf-setup` the preference only answers the orphan question: setup keeps its banner and health "
+    assert ("For `/skf-init-forge` the preference only answers the orphan question: setup keeps its banner and health "
             "check, so a script that reads its envelope line passes `--headless` or `--quiet`.") in preference
     health = next(line for line in doc.splitlines() if line.startswith("In headless mode the review gate takes"))
-    assert "A `/skf-setup --headless` or `--quiet` run runs no health check" in health
+    assert "A `/skf-init-forge --headless` or `--quiet` run runs no health check" in health
 
 
 def test_docs_state_when_no_envelope_arrives():
     """With SKF's scripts absent there is no helper to build an envelope, so
     the one line is the bare reason; pipelines must treat that as a failure."""
     exception = next(line for line in _read(WORKFLOWS_DOC).splitlines()
-                     if line.startswith("**Exception: `/skf-setup` headless"))
+                     if line.startswith("**Exception: `/skf-init-forge` headless"))
     assert "SKF's scripts are not installed in the project" in exception
     assert "the run's one line is the bare halt reason" in exception
     assert "Pipelines should treat a missing envelope as a failure" in exception
@@ -1852,10 +1856,10 @@ def test_skill_md_lifts_its_invocation_contract():
     rows = re.findall(r"^\| \*\*([A-Za-z ]+)\*\* \|", contract, re.MULTILINE)
     assert rows == ["Inputs", "Flags", "Gates", "Outputs", "Headless", "Failure modes"]
     headless = next(line for line in contract.splitlines() if line.startswith("| **Headless**"))
-    assert "Schema: `shared/scripts/schemas/skf-setup-result-envelope.v1.json`" in headless
+    assert "Schema: the module root's `schemas/skf-setup-result-envelope.v1.json`" in headless
     assert "report.md` §4" not in contract
     convention = _read(HEADLESS_CONVENTION)
-    assert "skf-setup's `references/invocation-contract.md` states this" in convention
+    assert "skf-init-forge's `references/invocation-contract.md` states this" in convention
     assert "Its SKILL.md Invocation Contract" not in convention
 
 
@@ -1882,7 +1886,9 @@ def test_every_activation_halt_has_its_path_and_reason_in_the_halt_contract():
     assert sorted(set(named) - {("on-activation:orphan-action-invalid", "")}) == sorted(listed)
     for line in _activation_halts().splitlines():
         if line.startswith("- `on-activation:"):
-            assert "`path` `{project-root}/" in line or "no `path`" in line, line
+            # A helper's halt names its module-root path; the others name a project folder.
+            assert any(path in line for path in ("`path` `{project-root}/", "`path` {project-root}/_bmad/skf/scripts",
+                                                 "no `path`")), line
             assert "reason `Setup cannot proceed: " in line, line
 
 
@@ -1916,8 +1922,8 @@ def test_each_rule_is_stated_once():
         assert gone not in report, gone
     frontmatter, _ = _split_frontmatter(report)
     assert frontmatter.splitlines()[1:3] == [
-        "# `{emitEnvelopeHelper}` = first existing path in `{emitEnvelopeProbeOrder}`;",
-        "# halt if neither exists when section 4 emits the envelope."]
+        "# `{emitEnvelopeHelper}`: builds the result envelope. HALT if it is",
+        "# missing when section 4 emits the envelope."]
     assert "control then returns to the forger" not in _section(report, "### 4.")
     assert "File write failures are errors" not in _read(REFS / "write-config.md")
 
@@ -1997,7 +2003,7 @@ def test_preferences_yaml_is_left_to_the_installer():
     outputs = next(line for line in _section(_read(INVOCATION_CONTRACT), "## Invocation Contract").splitlines()
                    if line.startswith("| **Outputs**"))
     assert "setup never writes `preferences.yaml`: the installer creates it" in outputs
-    assert (SRC / "forger" / "preferences.yaml").is_file()
+    assert (SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml").is_file()
 
 
 def test_step_1b_stages_the_helper_result_and_binds_nothing():
@@ -2057,16 +2063,18 @@ def _item_4() -> str:
 
 
 def test_item_4_resolves_every_helper_the_step_files_run(tmp_path):
-    """#1117: item 4's one preflight call, run as written against a v7 project whose dev path holds this
-    repository's scripts, binds every `{...Helper}` the step files and item 6 run, none of them null."""
+    """#1117: item 4's one preflight call, run as written against a v7 project whose module root,
+    `_bmad/skf/scripts`, links to this repository's scripts as `bmad setup skf` installs them, binds every
+    `{...Helper}` the step files and item 6 run, none of them null."""
     item = _item_4()
     [call] = re.findall(r'Run `(uv run "<preflight>" [^`]+)`', item)
     assert call == 'uv run "<preflight>" --project-root "{project-root}" --allow-missing-sidecar --helpers "{skill-root}"'
     project = v7.make_v7_project(tmp_path / "project")
+    (project / "_bmad" / "skf").mkdir(parents=True, exist_ok=True)
     try:
-        (project / "src").symlink_to(SRC, target_is_directory=True)
+        (project / "_bmad" / "skf" / "scripts").symlink_to(SRC / "bmod-skf" / "scripts", target_is_directory=True)
     except OSError:
-        pytest.skip("this platform cannot create the symlink to src/")
+        pytest.skip("this platform cannot create the symlink to the module root")
     argv = shlex.split(call.replace('uv run "<preflight>"', "").replace("{project-root}", project.as_posix())
                        .replace("{skill-root}", SETUP_DIR.as_posix()))
     done = subprocess.run([sys.executable, str(PREFLIGHT), *argv], capture_output=True, text=True, timeout=30)
@@ -2094,7 +2102,7 @@ def test_a_missing_helper_halts_at_item_4_naming_it(tmp_path):
     assert "halt with phase `on-activation:helper-missing` for the helpers. No step file loads." in bullet
     [halt] = [line for line in _activation_halts().splitlines()
               if line.startswith("- `on-activation:helper-missing` for the helpers")]
-    for needle in ("`path` `{project-root}/_bmad/skf/shared/scripts`",
+    for needle in ("`path` {project-root}/_bmad/skf/scripts, reason",
                    "reason `Setup cannot proceed: <message>`: its `error` without the leading `Cannot initialize. `"):
         assert needle in halt, needle
     assert item.index(bullet) < item.index("`code` `CONFIG_MISSING`")
@@ -2107,7 +2115,7 @@ def test_a_missing_helper_halts_at_item_4_naming_it(tmp_path):
     assert "skf-detect-tools.py" in out["helpers_missing"] and "skf-detect-tools.py" in out["error"]
     message = out["error"].removeprefix("Cannot initialize. ")
     assert message != out["error"]
-    path = (project / "_bmad" / "skf" / "shared" / "scripts").as_posix()
+    path = (project / "_bmad" / "skf" / "scripts").as_posix()
     error = _blocked_error(_stdin_blocked("on-activation:helper-missing", "Setup cannot proceed: <message>", message,
                                           path))
     assert error == {"phase": "on-activation:helper-missing", "reason": "Setup cannot proceed: " + message,

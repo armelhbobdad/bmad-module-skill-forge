@@ -14,7 +14,7 @@ workflows:
   first stage does (stage 1 and its lettered sub-stages, `0` for campaign),
   which is where an init step binds what the invocation passed;
 - every flag On Activation parses is in the contract, apart from the shared
-  `--headless` / `-H` pair, which src/shared/references/headless-gate-convention.md
+  `--headless` / `-H` pair, which skills/bmod-skf/scripts/shared/references/headless-gate-convention.md
   defines for every workflow, the customization helper's own flags (the
   step names `--facts` when it says what the resolved list holds), and the
   KNOWN_UNLISTED flags below;
@@ -36,10 +36,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 WORKFLOWS = sorted(d.name for d in SRC.iterdir()
                    if d.is_dir() and d.name.startswith("skf-") and d.name != "skf-forger")
-CONVENTION = SRC / "shared" / "references" / "headless-gate-convention.md"
+CONVENTION = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "headless-gate-convention.md"
 
 # The flags every workflow takes, defined once by the headless gate convention.
 SHARED_FLAGS = {"--headless", "-H"}
@@ -228,9 +228,8 @@ def test_the_named_input_scan_reads_the_contracts():
 # --------------------------------------------------------------------------
 
 EXPORT_REFS = SRC / "skf-export-skill" / "references"
-ATOMIC_WRITE_PROBE_ORDER = ("atomicWriteProbeOrder:\n"
-                            "  - '{project-root}/_bmad/skf/shared/scripts/skf-atomic-write.py'\n"
-                            "  - '{project-root}/src/shared/scripts/skf-atomic-write.py'\n")
+# The flip helper's one path, under the module root: SKF 13 keeps no checkout fallback.
+ATOMIC_WRITE_HELPER = "\natomicWriteHelper: '{project-root}/_bmad/skf/scripts/skf-atomic-write.py'\n"
 FLIP_CALL = ('uv run {atomicWriteHelper} flip-link --link "{skills_output_folder}/{skill-name}/active" '
              '--target "{requested_version}"')
 SET_CALL = "uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} [--ides {ides_written}]"
@@ -256,7 +255,9 @@ def test_export_version_runs_from_the_contract_to_the_flip():
                   "refused with `--all` or with several skills, with exit code 3, `resolution-failure`"):
         assert token in flag, token
     load = _read(EXPORT_REFS / "load-skill.md")
-    assert ATOMIC_WRITE_PROBE_ORDER in load.split("\n---\n", 1)[0] + "\n"
+    frontmatter = load.split("\n---\n", 1)[0] + "\n"
+    assert ATOMIC_WRITE_HELPER in frontmatter
+    assert "{project-root}/skills/" not in frontmatter and "{project-root}/src/" not in frontmatter
     parsing = _between(load, "**Flag Parsing:**", "**Context File Resolution:**")
     [bullet] = [line for line in parsing.splitlines() if line.startswith("- `--version` flag:")]
     assert "bind `{requested_version}` ← its value, else null" in bullet
@@ -265,9 +266,10 @@ def test_export_version_runs_from_the_contract_to_the_flip():
     # The flip helper is found before the skill-selection prompt, as On Activation finds every other helper
     # before any prompt (lane review finding 8).
     early = _between(load, "**Read the export manifest**", "**Skill Path Discovery")
-    for token in ("**With `--version`**, resolve `{atomicWriteHelper}` ← the first existing path in "
-                  "`{atomicWriteProbeOrder}` now, before the skill-selection prompt below",
-                  'HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `load-skill §1`)'):
+    for token in ("**With `--version`**, use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the "
+                  "module root) now, before the skill-selection prompt below",
+                  'When it is missing, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, '
+                  "phase `load-skill §1`)"):
         assert token in early, token
     assert "{atomicWriteHelper}" not in parsing
     resolve = _between(load, "### 2. Load and Validate Skill Artifacts", "**Validation (the export gate):**")

@@ -57,7 +57,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 EXTRACT = SRC / "skf-create-skill" / "references" / "extract.md"
 # Extract §2a's remote block and its Deferred CCC Discovery, loaded only for a remote source at Forge tier and
 # above (#1147).
@@ -65,20 +65,20 @@ REMOTE_ACCESS = SRC / "skf-create-skill" / "references" / "remote-source-access.
 GENERATE = SRC / "skf-create-skill" / "references" / "generate-artifacts.md"
 CCC_CHECK = SRC / "skf-create-skill" / "references" / "ccc-index-check.md"
 CCC_DISCOVER = SRC / "skf-create-skill" / "references" / "ccc-discover.md"
-CCC_BRIDGE = SRC / "knowledge" / "ccc-bridge.md"
-SOURCE_RESOLUTION = SRC / "shared" / "references" / "source-resolution-protocols.md"
-TIER_DEGRADATION = SRC / "shared" / "references" / "tier-degradation-rules.md"
+CCC_BRIDGE = SRC / "bmod-skf" / "scripts" / "knowledge" / "ccc-bridge.md"
+SOURCE_RESOLUTION = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "source-resolution-protocols.md"
+TIER_DEGRADATION = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "tier-degradation-rules.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "verify-publish.md"  # §9, split out of write.md (#1196)
 AUDIT_INIT = SRC / "skf-audit-skill" / "references" / "init.md"
 # The upstream-moved gate step 1 §5b loads, whose [C] reads the private tree.
 AUDIT_CHECKOUT = SRC / "skf-audit-skill" / "references" / "upstream-checkout.md"
 TROUBLESHOOTING = REPO_ROOT / "docs" / "troubleshooting.md"
-HYGIENE_HELPER = SRC / "shared" / "scripts" / "skf-ccc-git-hygiene.py"
-SETUP_ENVELOPE_SCHEMA = SRC / "shared" / "scripts" / "schemas" / "skf-setup-result-envelope.v1.json"
+HYGIENE_HELPER = SRC / "bmod-skf" / "scripts" / "skf-ccc-git-hygiene.py"
+SETUP_ENVELOPE_SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-setup-result-envelope.v1.json"
 STEP_FILES = sorted(SRC.glob("skf-*/references/**/*.md"))
 # Every markdown file a workflow can load: SKILL.md files, step files and the
 # shared references. The reset and citation guards scan all of them.
-WORKFLOW_FILES = sorted({*SRC.glob("skf-*/**/*.md"), *SRC.glob("shared/**/*.md")})
+WORKFLOW_FILES = sorted({*SRC.glob("skf-*/**/*.md"), *(SRC / "bmod-skf" / "scripts").glob("shared/**/*.md")})
 
 FORBID = "Do not run `ccc reset`"
 # A YAML list item whose value starts with an unquoted `*` (an alias).
@@ -148,8 +148,8 @@ def test_step_file_glob_is_recursive():
     assert CCC_DISCOVER in STEP_FILES
     assert set(STEP_FILES) <= set(WORKFLOW_FILES)
     assert SRC / "skf-create-skill" / "SKILL.md" in WORKFLOW_FILES
-    assert SRC / "skf-setup" / "SKILL.md" in WORKFLOW_FILES
-    assert any(p.is_relative_to(SRC / "shared") for p in WORKFLOW_FILES)
+    assert SRC / "skf-init-forge" / "SKILL.md" in WORKFLOW_FILES
+    assert any(p.is_relative_to(SRC / "bmod-skf" / "scripts" / "shared") for p in WORKFLOW_FILES)
 
 
 def test_no_step_file_prescribes_ccc_reset():
@@ -206,7 +206,7 @@ def test_standard_exclusions_are_merged_by_the_helper():
                         "append one single-quoted"):
             assert by_hand not in text, (path.relative_to(REPO_ROOT), by_hand)
     frontmatter = yaml.safe_load(_frontmatter(_read(EXTRACT)))
-    assert frontmatter["mergeCccExclusionsProbeOrder"][-1] == "{project-root}/src/shared/scripts/skf-merge-ccc-exclusions.py"
+    assert frontmatter["mergeCccExclusionsHelper"] == "{project-root}/_bmad/skf/scripts/skf-merge-ccc-exclusions.py"
 
 
 def test_unquoted_yaml_glob_item_breaks_settings():
@@ -320,7 +320,8 @@ def test_the_check_branches_on_the_helper_verdict():
     assert "Branch on its `verdict`:" in check
     assert "- **`verified`:** return **verified**." in check
     unverified = _slice(check, "- **`unverified`**", "\n")
-    assert "also when no path resolves or the call prints no JSON: return **index unverified** to the caller and skip §2" in unverified
+    assert ("also when the helper is missing or the call prints no JSON: return **index unverified** to the caller "
+            "and skip §2") in unverified
     assert "- **`degraded`:** repair the settings in §2." in check
     # The helper may run `ccc index` 3 times: a call the shell's default timeout stops prints no JSON.
     assert ("up to 3 times, so run the call in the foreground with the shell's longest timeout: "
@@ -355,7 +356,7 @@ def test_project_root_without_settings_is_not_initialized_in_6b():
     assert "`{ccc_root}` is `{project-root}`" in guard
     assert "`{project-root}/.cocoindex_code/settings.yml` does not exist" in guard
     assert "do not run `ccc init` or `ccc index`" in guard
-    assert "`/skf-setup`" in guard
+    assert "`/skf-init-forge`" in guard
     assert "registry update" in guard
     assert "before running any ccc command" in guard
     exception = section.index("**Project root without settings:**")
@@ -388,7 +389,7 @@ def _function_text(path: Path, name: str) -> str:
 def _setup_written_statuses() -> set[str]:
     """Every `ccc_index.status` value setup records (#592: helpers, not step prose, set it):
     the merge helper's index result, and the none and failed write-tools records."""
-    scripts = SRC / "shared" / "scripts"
+    scripts = SRC / "bmod-skf" / "scripts"
     found = set(re.findall(r'"status": "([a-z]+)"', _function_text(scripts / "skf-merge-ccc-exclusions.py",
                                                                    "build_index")))
     found |= set(re.findall(r'"status": "([a-z]+)"', _function_text(scripts / "skf-forge-tier-rw.py",
@@ -404,7 +405,7 @@ OTHER_STATUS = "*"
 # route away from the refresh search.
 NO_INDEX = {"none", "failed"}
 DETECT_INTEGRATIONS = SRC / "skf-create-stack-skill" / "references" / "detect-integrations.md"
-EXTRACTION_PATTERNS = SRC / "shared" / "references" / "extraction-patterns.md"
+EXTRACTION_PATTERNS = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "extraction-patterns.md"
 
 
 def _discover_state_branches() -> dict[str, str]:
@@ -475,7 +476,7 @@ def test_skipped_index_searches_like_fresh():
     assert "`--ccc-skip-index`" in branch
     assert "`settings.yml` with the SKF exclusions" in branch
     assert "only defers the indexing cost" in branch
-    for gone in ("Run no ccc command", "{ccc_discovery: []}", "Re-run `/skf-setup` without it",
+    for gone in ("Run no ccc command", "{ccc_discovery: []}", "Re-run `/skf-init-forge` without it",
                  "ensure_index"):
         assert gone not in branch, gone
 
@@ -585,19 +586,15 @@ def test_no_ccc_source_line_citations_in_step_prose():
 # ccc's index folders and SKF's workspace lock stay out of git
 # --------------------------------------------------------------------------
 
-HYGIENE_PROBE_BLOCK = (
-    "# Resolve `{cccGitHygieneHelper}` to the first existing path. It keeps ccc's\n"
+HYGIENE_HELPER_BLOCK = (
+    "# `{cccGitHygieneHelper}` keeps ccc's\n"
     "# index folders and SKF's workspace lock out of git, and undoes the\n"
-    "# `.gitignore` edit `ccc init` makes in a workspace clone. If neither path\n"
-    "# exists, skip the call and continue: it never gates the workflow.\n"
-    "cccGitHygieneProbeOrder:\n"
-    "  - '{project-root}/_bmad/skf/shared/scripts/skf-ccc-git-hygiene.py'\n"
-    "  - '{project-root}/src/shared/scripts/skf-ccc-git-hygiene.py'\n"
+    "# `.gitignore` edit `ccc init` makes in a workspace clone. If the helper is\n"
+    "# missing, skip the call and continue: it never gates the workflow.\n"
+    "cccGitHygieneHelper: '{project-root}/_bmad/skf/scripts/skf-ccc-git-hygiene.py'\n"
 )
-HYGIENE_PROBE_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-ccc-git-hygiene.py",
-    "{project-root}/src/shared/scripts/skf-ccc-git-hygiene.py",
-]
+# The one module-root path the scalar names: SKF 13 has no development-checkout path.
+HYGIENE_HELPER_PATH = "{project-root}/_bmad/skf/scripts/skf-ccc-git-hygiene.py"
 NESTED_CMD = 'uv run {cccGitHygieneHelper} nested --dir "{source_root}" --project-root "{project-root}"'
 GENERATE_NESTED_CMD = 'uv run {cccGitHygieneHelper} nested --dir "{ccc_root}" --project-root "{project-root}"'
 NOTICE_BINDING = "`{ccc_ignore_notice}` ← `notice`"
@@ -627,20 +624,22 @@ def _line_starting(text: str, prefix: str) -> str:
     ],
     ids=["extract", "update-write", "generate", "ccc-discover"],
 )
-def test_hygiene_probe_order_declared(loader, users, commented):
+def test_hygiene_helper_declared(loader, users, commented):
     """Create Skill's stages keep no frontmatter comment their body states (#1147): the call site says the
     helper never gates the run."""
     frontmatter = _frontmatter(_read(loader))
-    assert (HYGIENE_PROBE_BLOCK in frontmatter) is commented
-    assert yaml.safe_load(frontmatter)["cccGitHygieneProbeOrder"] == HYGIENE_PROBE_PATHS
-    assert "never gates the workflow" in HYGIENE_PROBE_BLOCK
-    assert "HALT" not in HYGIENE_PROBE_BLOCK
+    assert (HYGIENE_HELPER_BLOCK in frontmatter) is commented
+    assert yaml.safe_load(frontmatter)["cccGitHygieneHelper"] == HYGIENE_HELPER_PATH
+    assert "cccGitHygieneProbeOrder" not in frontmatter
+    assert "never gates the workflow" in HYGIENE_HELPER_BLOCK
+    assert "HALT" not in HYGIENE_HELPER_BLOCK
     for user in users:
         assert "{cccGitHygieneHelper}" in _read(user), user.relative_to(REPO_ROOT)
     if not commented:
         body = "".join(_read(user) for user in users)
-        assert any(skip in body for skip in ("if neither path exists or the command fails, continue",
-                                             "If no candidate exists, or the helper exits non-zero or prints no JSON"))
+        assert any(skip in body for skip in ("if it is missing or the command fails, continue",
+                                             "If it is missing, or the helper exits non-zero or prints no JSON",
+                                             "If the helper is missing, or it exits non-zero or prints no JSON"))
 
 
 def _resolve_command() -> str:

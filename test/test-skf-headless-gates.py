@@ -2,7 +2,7 @@
 """Every gate of the 15 workflows names its headless default or a coded HALT (#594).
 
 A headless run must never wait for a reply that cannot come, make up a
-value or widen what it acts on. src/shared/references/headless-gate-convention.md
+value or widen what it acts on. skills/bmod-skf/scripts/shared/references/headless-gate-convention.md
 gives every gate a `**GATE [default: <option>]**` annotation, so this file
 scans SKILL.md and the step files (references/, code blocks included, tables
 left out):
@@ -84,10 +84,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 WORKFLOWS = sorted(d.name for d in SRC.iterdir()
                    if d.is_dir() and d.name.startswith("skf-") and d.name != "skf-forger")
-CONVENTION = SRC / "shared" / "references" / "headless-gate-convention.md"
+CONVENTION = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "headless-gate-convention.md"
 
 WAIT_RE = re.compile(
     r"(?i)\bwait for (?:the )?(?:user|operator)|\bwait for (?:their|a reply|input)|\bhalt and wait\b"
@@ -137,7 +137,7 @@ INTERACTIVE_ONLY = {
 NO_RECORD = {
     ("skf-analyze-source", "references/step-auto-scope-coexistence.md"):
         "The envelope's `coexistence` field carries the choice",
-    ("skf-setup", "references/auto-index.md"):
+    ("skf-init-forge", "references/auto-index.md"):
         "step 4 passes the flags that decided it, and the emitter records the decision with its `source`",
     # Update's §4b test-report offer: headless keeps normal mode and warns.
     ("skf-update-skill", "references/load-baseline.md"):
@@ -264,7 +264,7 @@ def test_an_interactive_only_gate_is_one_headless_runs_skip(key):
 def test_brief_envelope_has_no_headless_decisions():
     """Why brief's gates log their choices instead of recording them: its
     schema has nowhere to put them."""
-    schema = json.loads(_read(SRC / "shared" / "scripts" / "schemas" / "skf-brief-result-envelope.v1.json"))
+    schema = json.loads(_read(SRC / "bmod-skf" / "scripts" / "schemas" / "skf-brief-result-envelope.v1.json"))
     assert "headless_decisions" not in schema["properties"]
 
 
@@ -413,7 +413,7 @@ EXPORT_STEP_FILES = ("load-skill", "generate-snippet", "update-context")
 CODE_RE = re.compile(r"\bcodes? ((?:`[a-z_]+`(?:, | and )?)+)")
 EXPORT_SECTION_RE = re.compile(r"^##+ (\d+(?:\.\d+)?[a-z]?)\.", re.M)
 # The snippet step runs §2.5 and §3 from the shared content rules, which keep its section numbers.
-SNIPPET_RULES = SRC / "shared" / "references" / "snippet-content-rules.md"
+SNIPPET_RULES = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md"
 
 
 def _export_named_codes() -> dict[str, str]:
@@ -503,7 +503,7 @@ def test_the_run_log_command_records_the_detail_as_it_is(tmp_path):
     [command] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*'<code>: <skill>: <detail>')`", rule)
     detail = "SKF could not check this skill`s test report: $(touch pwned) cost $HOME and `id`"
     run_dir = tmp_path / ".skf-run" / "skf-export-skill-abcd1234"
-    emitter = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
+    emitter = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
     line = (command.replace("uv run {emitEnvelopeHelper}", f'"{sys.executable}" "{emitter.as_posix()}"')
             .replace("{run_dir}", run_dir.as_posix())
             .replace("<code>", "test_report_unchecked").replace("<skill>", "zod").replace("<detail>", detail))
@@ -551,10 +551,11 @@ FLAG_DEFAULT = ("passing `run_in_background: false` on every Agent call (Claude 
 SCANNED = {".md", ".py", ".yaml", ".toml", ".json", ".csv"}
 # The sites that recommended a background run, or a timeout only a background run enforces, and what they say now.
 FORMER_BACKGROUND_SITES = {
-    "knowledge/tool-resolution.md": ("Several Agent calls in one message, each with `run_in_background: false`",
-                                     "`xargs -P` (it waits for every job)",
-                                     "Agent tool with `run_in_background: false`, sequential per unit"),
-    "skf-setup/references/ccc-index.md": (
+    "bmod-skf/scripts/knowledge/tool-resolution.md": (
+        "Several Agent calls in one message, each with `run_in_background: false`",
+        "`xargs -P` (it waits for every job)",
+        "Agent tool with `run_in_background: false`, sequential per unit"),
+    "skf-init-forge/references/ccc-index.md": (
         f"Run the call in the foreground with the shell's longest timeout ({INTERACTIVE_INDEX}); a call the shell "
         "stops at that timeout goes on as the paragraph after the command says:",
         "Go on to section 3 however the call ends: a non-zero exit, or a call the shell stopped, is no workflow error "
@@ -595,7 +596,7 @@ HEADLESS_CONTRACTS = {
     "skf-quick-skill": "references/invocation-contract.md",
     "skf-refine-architecture": "SKILL.md",
     "skf-rename-skill": "references/invocation-contract.md",
-    "skf-setup": "references/invocation-contract.md",
+    "skf-init-forge": "references/invocation-contract.md",
     "skf-test-skill": "references/invocation-contract.md",
     "skf-update-skill": "references/invocation-contract.md",
     "skf-verify-stack": "references/invocation-contract.md",
@@ -896,7 +897,7 @@ def test_create_skill_checks_the_runtime_before_its_first_uv_run():
     assert runtime.startswith("**Check the runtime.** Every helper, the customization resolver, every envelope and "
                               "every Python snippet a stage runs go through `uv run`, so confirm that `uv` is on "
                               "`$PATH` (`command -v uv`).")
-    codes = json.loads(_read(SRC / "shared" / "scripts" / "schemas" / "skf-create-skill-result-envelope.v1.json"))
+    codes = json.loads(_read(SRC / "bmod-skf" / "scripts" / "schemas" / "skf-create-skill-result-envelope.v1.json"))
     assert codes["$defs"]["skf-envelope"]["const"]["exit_codes"]["helper-missing"] == 3
     # the schema's phase list names the new phase for a pipeline author
     assert ("generate-artifacts, on-activation:runtime when On Activation's runtime check finds no uv, or batch-mode "

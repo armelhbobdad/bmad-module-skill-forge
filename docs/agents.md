@@ -12,7 +12,7 @@ description: Ferris agent reference covering modes, capabilities, menu, and comm
 The only agent in SKF. Manages the entire skill compilation lifecycle. Ferris extracts, compiles, validates, and packages agent skills from code repositories, documentation, and developer discourse.
 
 **When to Use:**
-Start Ferris with his skill command: `/skf-forger` in Claude Code, Cursor and most other IDEs, `$skf-forger` in Codex, or `/skill:skf-forger` in Pi. In an IDE with no skill command, such as GitHub Copilot, ask your assistant to talk to Ferris. The installer prints the right command for each IDE you picked, and these docs write a request to Ferris as `@Ferris <code>`. He is the front door to every SKF workflow: pick one from his menu, or name it in the same message (`@Ferris QS cognee`), and he switches to the mode that fits it. You can also run a workflow skill directly by name, such as `/skf-setup`, without opening Ferris first.
+Start Ferris with his skill command: `/skf-forger` in Claude Code, Cursor and most other IDEs, `$skf-forger` in Codex, or `/skill:skf-forger` in Pi. In an IDE with no skill command, such as GitHub Copilot, ask your assistant to talk to Ferris. The installer prints the right command for each IDE you picked, and these docs write a request to Ferris as `@Ferris <code>`. He is the front door to every SKF workflow: pick one from his menu, or name it in the same message (`@Ferris QS cognee`), and he switches to the mode that fits it. You can also run a workflow skill directly by name, such as `/skf-init-forge`, without opening Ferris first.
 
 **Key Capabilities:**
 - Code extraction with ast-grep, which reads source code as a syntax tree (AST) so each extracted function cites its real file and line (Forge tier and up)
@@ -50,7 +50,7 @@ Ferris shows his menu as a numbered table and waits for your choice. A code, ali
 
 | # | Code | What it does | Skill |
 |---|------|--------------|-------|
-| 1 | SF | Set up the forge: detect your tools and set your capability tier | `skf-setup` |
+| 1 | SF | Set up the forge: detect your tools and set your capability tier | `skf-init-forge` |
 | 2 | AN | Find what to turn into skills in a large repo, and write recommended skill briefs | `skf-analyze-source` |
 | 3 | BS | Design a skill's scope through guided questions | `skf-brief-skill` |
 | 4 | CS | Compile a skill from a brief (`--batch` compiles several briefs) | `skf-create-skill` |

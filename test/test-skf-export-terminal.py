@@ -91,9 +91,9 @@ import pytest
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 EXPORT = SRC / "skf-export-skill"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 INVENTORY = SCRIPTS / "skf-skill-inventory.py"
 ATOMIC_WRITE = SCRIPTS / "skf-atomic-write.py"
@@ -112,7 +112,7 @@ SKILL_MD = "SKILL.md"
 LOAD = "references/load-skill.md"
 SNIPPET = "references/generate-snippet.md"
 # The snippet's content rules, which the snippet step's §2.5 and §3 load and update-skill's write.md §5 follows too.
-RULES = "../shared/references/snippet-content-rules.md"
+RULES = "../bmod-skf/scripts/shared/references/snippet-content-rules.md"
 UPDATE = "references/update-context.md"
 SUMMARY = "references/summary.md"
 ENVELOPE = "references/result-envelope.md"
@@ -242,16 +242,15 @@ def test_no_export_file_types_the_envelope_or_a_timestamp():
     skill = _read(SKILL_MD)
     assert "captured at activation time" not in skill
     activation = _section(skill, "## On Activation", None)
-    assert ("`{emitEnvelopeHelper}` ← the first existing path of "
-            "`{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py` and "
-            "`{project-root}/src/shared/scripts/skf-emit-result-envelope.py`") in activation
+    assert "   - `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py.\n" in activation
+    assert "skills/bmod-skf/" not in activation and "first existing path" not in activation
     # #1166 architecture-7: the headless-only run folder lives in the envelope contract, behind one line.
     assert "mktemp -d" not in activation
     assert ("When `{headless_mode}` is true, create the run folder (`references/result-envelope.md`, Run Folder)."
             in activation)
     assert 'mktemp -d "{project-root}/_bmad-output/.skf-run/skf-export-skill-XXXXXXXX"' in _run_folder()
     envelope = _read(ENVELOPE)
-    assert "`shared/scripts/schemas/skf-export-result-envelope.v1.json` describes each field" in envelope
+    assert "the module root's `schemas/skf-export-result-envelope.v1.json` describes each field" in envelope
     for stale in ("stands alone", "back-references no other file", "## Fields"):
         assert stale not in envelope, stale
     # Every payload travels as JSON text: a raw Windows backslash is an invalid escape.
@@ -717,7 +716,8 @@ def test_conventions_route_every_reference_file():
     skill = _read(SKILL_MD)
     conventions = _section(skill, "## Conventions", "## Role")
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
-            "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root") in conventions
+            "SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root") in conventions
+    assert "src/" not in conventions and "in dev" not in conventions
     assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
             "`shared/references/`.") in conventions
     # Export holds no scripts/ folder: the Conventions name only the folders it has.
@@ -922,8 +922,8 @@ def test_the_exit_4_row_names_the_preview_and_the_clear():
     assert "§3b" not in exit_4, "§3b runs nothing that can fail on a clear"
 
 
-@pytest.mark.parametrize("rel, keys", [(LOAD, ["nextStepFile", "findTestReportProbeOrder",
-                                                "atomicWriteProbeOrder"]),
+@pytest.mark.parametrize("rel, keys", [(LOAD, ["nextStepFile", "findTestReportHelper",
+                                                "atomicWriteHelper"]),
                                        (SNIPPET, ["nextStepFile", "snippetFormatData", "snippetContentRulesData"]),
                                        (UPDATE, ["nextStepFile"])])
 def test_the_step_frontmatters_hold_no_comment(rel, keys):
@@ -987,9 +987,7 @@ def test_load_skill_resolves_the_version_through_the_inventory_helper():
 def test_the_test_report_comes_from_the_shared_helper_for_the_resolved_version():
     load = _read(LOAD)
     frontmatter = load.split("\n---\n", 1)[0]
-    assert ("findTestReportProbeOrder:\n"
-            "  - '{project-root}/_bmad/skf/shared/scripts/skf-find-test-report.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-find-test-report.py'") in frontmatter
+    assert "findTestReportHelper: '{project-root}/_bmad/skf/scripts/skf-find-test-report.py'\n" in frontmatter
     report = _section(load, "### 4b. Check Test Report (Quality Gate)", "### 5. ")
     assert [line for block in _fenced_blocks(report) for line in block] == [
         'uv run {findTestReportHelper} find --forge-data-folder "{forge_data_folder}" --skill-name {skill-name} '
@@ -1219,7 +1217,7 @@ def test_the_snippet_step_loads_the_shared_content_rules():
     text = _read(SNIPPET)
     front = text[len("---\n"):text.index("\n---\n")]
     assert "snippetContentRulesData: 'shared/references/snippet-content-rules.md'" in front
-    assert (EXPORT / RULES).resolve() == (SRC / "shared" / "references" / "snippet-content-rules.md").resolve()
+    assert (EXPORT / RULES).resolve() == (SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md").resolve()
     assert ("as §2.5 of `{snippetContentRulesData}` says, binding `prior_gotchas`, `prior_api` and `is_first_export`"
             in _section(text, "### 2.5. Check Existing Snippet", "### 2.7. "))
     assert ("Generate the snippet's content by §3 of `{snippetContentRulesData}`: §3a for the gotchas of both skill "
@@ -1692,7 +1690,7 @@ def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
     assert "in a single skill" in CARRY_RESTATE and \
         "For a stack skill, which update-skill does not update," in CARRY_RESTATE
     assert "Stack skills cannot be surgically updated" in \
-        _read(REPO / "src" / "skf-update-skill" / "references" / "init.md")
+        _read(REPO / "skills" / "skf-update-skill" / "references" / "init.md")
     drop = _line(shared, "- **When `dropped` is not empty**")
     assert _in_order(drop, DROP_REASONS, DROP_COMES_BACK, DROP_JOINED_ADVICE)
     assert "re-forge the skill with update-skill so its SKILL.md states it, or" not in drop
@@ -2066,8 +2064,7 @@ def test_a_failed_gotchas_call_halts(workflow):
                 'procedure: `phase: "write:context-snippet"`, `path: "{skill_package}/context-snippet.md"`') in five
         write = UPDATE_WRITE.read_text(encoding="utf-8")
         frontmatter = write.split("\n---\n", 1)[0]
-        assert ("rebuildManagedSectionsProbeOrder:\n"
-                "  - '{project-root}/_bmad/skf/shared/scripts/skf-rebuild-managed-sections.py'\n"
-                "  - '{project-root}/src/shared/scripts/skf-rebuild-managed-sections.py'\n") in frontmatter
-        assert "resolve `{rebuildManagedSectionsHelper}` ← first existing path in " \
-               "`{rebuildManagedSectionsProbeOrder}`" in five
+        assert ("rebuildManagedSectionsHelper: '{project-root}/_bmad/skf/scripts/skf-rebuild-managed-sections.py'\n"
+                in frontmatter)
+        assert "use `{rebuildManagedSectionsHelper}` (SKF's `skf-rebuild-managed-sections.py` helper under the " \
+               "module root)" in five

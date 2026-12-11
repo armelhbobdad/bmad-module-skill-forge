@@ -28,11 +28,11 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).parent.parent
-SCRIPTS = REPO_ROOT / "src" / "shared" / "scripts"
+SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
 MANIFEST_PATH = SCRIPTS / "skf-build-change-manifest.py"
 DETECT_DOCS_PATH = SCRIPTS / "skf-detect-docs.py"
-RE_EXTRACT = REPO_ROOT / "src" / "skf-update-skill" / "references" / "re-extract.md"
-WRITE_META = REPO_ROOT / "src" / "skf-update-skill" / "references" / "write-metadata.md"
+RE_EXTRACT = REPO_ROOT / "skills" / "skf-update-skill" / "references" / "re-extract.md"
+WRITE_META = REPO_ROOT / "skills" / "skf-update-skill" / "references" / "write-metadata.md"
 ENVELOPE_SCHEMA = SCRIPTS / "schemas" / "skf-update-result-envelope.v1.json"
 
 

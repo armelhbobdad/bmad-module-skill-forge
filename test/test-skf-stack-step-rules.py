@@ -82,7 +82,7 @@ compose branch of the sections they govern.
   project root.
 - Every HARD HALT names its exit code, `halt_reason` and phase, and each
   halting step shows the shared emitter's emit-halt command; no step types
-  an `SKF_STACK_RESULT_JSON` line. A shared helper that resolves to no path
+  an `SKF_STACK_RESULT_JSON` line. A shared helper that is missing
   halts `helper-missing` (exit 3), an unknown verdict token
   `unknown-verdict-token` (exit 2), and the schema lists exactly the
   reasons the steps raise. Each headless gate records its decision in the
@@ -209,9 +209,9 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-STACK = REPO_ROOT / "src" / "skf-create-stack-skill"
+STACK = REPO_ROOT / "skills" / "skf-create-stack-skill"
 REFS = STACK / "references"
-SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
+SHARED_REFS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 TEMPLATE = STACK / "assets" / "stack-skill-template.md"
 SCHEMA = STACK / "assets" / "provenance-map-schema.md"
 COMPILE = REFS / "compile-stack.md"
@@ -233,8 +233,8 @@ CONTRACT = REFS / "invocation-contract.md"
 METADATA_CONTRACT = STACK / "assets" / "metadata-contract.md"
 CUSTOMIZE = STACK / "customize.toml"
 STEP_FILES = sorted(REFS.glob("*.md"))
-TIERS = REPO_ROOT / "src" / "knowledge" / "confidence-tiers.md"
-SCRIPTS = REPO_ROOT / "src" / "shared" / "scripts"
+TIERS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "knowledge" / "confidence-tiers.md"
+SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
 STATS_HELPER = SCRIPTS / "skf-render-metadata-stats.py"
 VERIFIER = SCRIPTS / "skf-verify-provenance-completeness.py"
 ENUMERATE = SCRIPTS / "skf-enumerate-stack-skills.py"
@@ -255,8 +255,8 @@ PAIR_INTERSECT = SCRIPTS / "skf-pair-intersect.py"
 FRONTMATTER = SCRIPTS / "skf-validate-frontmatter.py"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 ENVELOPE_SCHEMA = SCRIPTS / "schemas" / "skf-stack-result-envelope.v1.json"
-RECONCILE = REPO_ROOT / "src" / "skf-test-skill" / "scripts" / "reconcile-coverage.py"
-NUMERATOR = REPO_ROOT / "src" / "skf-test-skill" / "scripts" / "verify-declared-numerator.py"
+RECONCILE = REPO_ROOT / "skills" / "skf-test-skill" / "scripts" / "reconcile-coverage.py"
+NUMERATOR = REPO_ROOT / "skills" / "skf-test-skill" / "scripts" / "verify-declared-numerator.py"
 
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 HEADING_RE = re.compile(r"^(#{1,6}) (.+)$", re.MULTILINE)
@@ -296,7 +296,8 @@ TIER_ORDER = ("T1", "T1-low", "T2", "T3")
 TIER = r"(T1-low|T1|T2|T3)"
 # A worked pair case of the compose rule: "a T1 + T2 or T1-low + T2 pair is T2".
 PAIR_CASE_RE = re.compile(rf"{TIER} \+ {TIER}(?: or {TIER} \+ {TIER})? pair is {TIER}")
-PROBE_ITEM_RE = re.compile(r"^\s+-\s*'\{project-root\}/src/([^']+)'\s*$")
+# The one module-root path a `<stem>Helper` frontmatter scalar names, as the installed module lays it out.
+HELPER_PATH_RE = re.compile(r"^'\{project-root\}/_bmad/skf/scripts/([^'/]+)'$")
 # One export label pairing of step 4 §1.
 PAIRING_RE = re.compile(
     r'`extraction_method: "(\w+)"`, `confidence: "([\w-]+)"`, `signature_source: "([\w-]+)"`')
@@ -513,7 +514,7 @@ def test_security_scan_notes_a_scan_that_could_not_run():
             "block the report.") in nine
     assert ('Record its `note` in the §10 validation results, as "security scan: {note}" for `pass` and `warn` and '
             'as "security scan skipped: {note}" for `skipped`.') in nine
-    assert ('When no `{securityScanProbeOrder}` path exists, record no finding, only the §10 note "security scan '
+    assert ('When `{securityScanHelper}` is missing, record no finding, only the §10 note "security scan '
             'skipped: skf-security-scan.py missing"') in nine
     for stale in ("finding code", "skill-check.stderr", "(#892)", "**Could not run:**", "**If unavailable:**",
                   "security[]", "mcp-scan"):
@@ -566,10 +567,12 @@ def test_report_rules_allow_the_result_contract():
 def test_report_missing_writer_warns_instead_of_halting():
     text = _read(REPORT)
     frontmatter = text.split("\n---\n", 1)[0]
-    assert "atomicWriteProbeOrder" in frontmatter
+    assert "atomicWriteHelper" in frontmatter
     assert not re.search(r"\bHALT\b", frontmatter), "a missing atomic writer still halts the report"
-    missing = [paragraph for paragraph in _body(text).split("\n\n") if "{atomicWriteProbeOrder}" in paragraph]
+    missing = [paragraph for paragraph in _body(text).split("\n\n")
+               if "`{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root" in paragraph]
     assert len(missing) == 1, "no single paragraph handles a missing atomic writer"
+    assert "If it is missing, append" in missing[0]
     assert not re.search(r"\bHALT\b", missing[0])
     assert "workflow_warnings[]" in missing[0], "a skipped result contract leaves no warning entry"
 
@@ -629,18 +632,16 @@ def _frontmatter(text: str) -> str:
     return text[4:text.index("\n---\n", 4)]
 
 
-def _probe_script(text: str, stem: str) -> Path:
-    """The src/ script a step file's `<stem>ProbeOrder` frontmatter list binds."""
-    lines = _frontmatter(text).splitlines()
-    starts = [k for k, line in enumerate(lines) if line == f"{stem}ProbeOrder:"]
-    assert len(starts) == 1, f"no single {stem}ProbeOrder list"
-    for line in lines[starts[0] + 1:]:
-        match = PROBE_ITEM_RE.match(line)
-        if match:
-            return REPO_ROOT / "src" / match.group(1)
-        if not line.startswith(" "):
-            break
-    raise AssertionError(f"{stem}ProbeOrder names no src/ script")
+def _helper_script(text: str, stem: str) -> Path:
+    """The module-root script a step file's one `<stem>Helper` frontmatter scalar binds, with no list and no
+    development-checkout path beside it."""
+    frontmatter = _frontmatter(text)
+    assert f"{stem}ProbeOrder" not in frontmatter, f"{stem}ProbeOrder is still a frontmatter list"
+    lines = [line for line in frontmatter.splitlines() if line.startswith(f"{stem}Helper:")]
+    assert len(lines) == 1, f"no single {stem}Helper scalar"
+    match = HELPER_PATH_RE.match(lines[0].split(":", 1)[1].strip())
+    assert match, f"{stem}Helper names no module-root script: {lines[0]}"
+    return SCRIPTS / match.group(1)
 
 
 def _fence_lines(section: str) -> list[str]:
@@ -793,8 +794,8 @@ def _relabel_call() -> str:
 def test_the_label_check_runs_between_extraction_and_the_summary():
     text = _read(EXTRACT)
     # The stack helper runs the stats helper's check itself (W5 handoff, determinism-5).
-    assert "renderMetadataStatsProbeOrder" not in _frontmatter(text)
-    assert _probe_script(text, "renderStackMetadata") == STACK_METADATA
+    assert "renderMetadataStatsHelper" not in _frontmatter(text)
+    assert _helper_script(text, "renderStackMetadata") == STACK_METADATA
     sections = _sections(_body(text))
     order = list(sections)
     assert order.index("3") + 1 == order.index("3a") == order.index("4") - 1
@@ -918,7 +919,7 @@ def test_the_schema_holds_step_4_labels_and_no_node_kind():
 
 def test_step_7_runs_the_verifier_on_the_code_mode_map():
     text = _read(GENERATE)
-    assert _probe_script(text, "verifyProvenanceCompleteness") == VERIFIER
+    assert _helper_script(text, "verifyProvenanceCompleteness") == VERIFIER
     check = _from(_sections(_body(text))["7"], "**Source lines (code mode only).**")
     verify = _call(check, "verifyProvenanceCompletenessHelper", "verify")
     assert "--source-root {project_root}" in verify and "--skill-dir" not in verify, verify
@@ -1141,7 +1142,7 @@ def test_stack_distribution_counts_each_library_once():
     assert "read by eye" not in note, "the metadata contract re-derives the tier step 4 sets"
     assert "constituent count" not in _read(STATS_HELPER), "the helper still says a stack sums to its constituents"
     # create-skill never builds a stack, so its steps give no stack carve-out.
-    create = REPO_ROOT / "src" / "skf-create-skill" / "references"
+    create = REPO_ROOT / "skills" / "skf-create-skill" / "references"
     assert "--shape stack" not in _read(create / "compile.md")
     assert "**stack** distribution" not in _read(create / "validate.md")
 
@@ -1251,7 +1252,7 @@ def test_the_evidence_report_bins_the_final_map(run_dir, tmp_path):
     """#528, #1156: §8b writes the report with the stack helper, which bins the final map's entries as
     skf-render-metadata-stats.py --shape stack does, so the step resolves the stats helper no more."""
     text = _read(GENERATE)
-    assert "renderMetadataStatsProbeOrder" not in _frontmatter(text) and "{renderMetadataStatsHelper}" not in text
+    assert "renderMetadataStatsHelper" not in _frontmatter(text) and "{renderMetadataStatsHelper}" not in text
     report = _sections(_body(text))["8b"]
     assert "counts libraries" in report
     for mode, call in _mode_calls(report, "evidence-report").items():
@@ -1367,7 +1368,7 @@ def _pair_tiers_call(mode: str = "code") -> str:
 
 def test_step_5_takes_each_pair_tier_from_the_helper():
     text = _read(DETECT)
-    assert _probe_script(text, "renderStackMetadata") == STACK_METADATA
+    assert _helper_script(text, "renderStackMetadata") == STACK_METADATA
     three = _sections(_body(text))["3"]
     # #1154 determinism-8: the helper reads the tiers from the bundle; only code mode pipes its pairs.
     assert '--bundle "{bundleFile}"' in _pair_tiers_call() and "--input" not in _pair_tiers_call()
@@ -1382,7 +1383,7 @@ def test_step_5_takes_each_pair_tier_from_the_helper():
 def test_a_missing_tier_helper_halts_with_its_envelope():
     """Every HARD HALT carries an exit code, a halt_reason and an envelope (invocation-contract.md)."""
     three = _sections(_body(_read(DETECT)))["3"]
-    halt = _slice(three, "If no candidate exists, HALT", "When at least one pair qualifies")
+    halt = _slice(three, "If it is missing, HALT", "When at least one pair qualifies")
     assert '(exit 3, `halt_reason: "helper-missing"`, phase `detect-integrations:pair-tiers`)' in halt
     # Step 7 §3 resolves the same helper after staging: it rolls back with the same code, not as a write failure.
     three = _sections(_body(_read(GENERATE)))["3"]
@@ -1475,7 +1476,7 @@ def _metadata_call() -> str:
 
 def test_step_7_writes_the_metadata_projection(run_dir):
     text = _read(GENERATE)
-    assert _probe_script(text, "renderStackMetadata") == STACK_METADATA
+    assert _helper_script(text, "renderStackMetadata") == STACK_METADATA
     six = _sections(_body(text))["6"]
     # §6 writes the fields the contract takes from the helper, and lists them no second time.
     assert "write the fields the contract takes from it verbatim" in six and "rollback contract" in six
@@ -1637,15 +1638,16 @@ def test_section_3_tells_a_fix_from_the_file_hash():
     a SKILL.md left unhashed, raises one S15 WARNING with fixed text and runs the §1 validator again."""
     text = _read(VALIDATE)
     assert "fixed[]" not in text
-    assert _probe_script(text, "hashContent") == HASH_CONTENT
+    assert _helper_script(text, "hashContent") == HASH_CONTENT
     three = _sections(_body(text))["3"]
     hash_call = "`uv run {hashContentHelper} hash <skill-dir>/SKILL.md`"
     fix_call = "`npx skill-check check <skill-dir> --fix --format json --no-security-scan`"
     assert three.count(hash_call) == 2 and three.count(fix_call) == 1
     assert three.index(hash_call) < three.index(fix_call) < three.rindex(hash_call), "hash, call, hash"
-    assert "resolve `{hashContentHelper}` ← first existing path in `{hashContentProbeOrder}`" in three
+    assert "use `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run in " \
+        "order" in three
     for needle in ("SKILL.md changed across the `--fix` call when the two `content_hash` values differ",
-                   "taken as changed, not hashed, when no `{hashContentProbeOrder}` path exists (run the skill-check "
+                   "taken as changed, not hashed, when `{hashContentHelper}` is missing (run the skill-check "
                    "call alone) or a `hash` call prints no `content_hash`"):
         assert needle in three, needle
     s15 = _slice(three, "**Post-fix provenance drift guard:**", "\n")
@@ -1925,7 +1927,7 @@ def test_step_7_writes_the_reference_files_with_the_helper(mode, run_dir, tmp_pa
     lines §3 and §4 fill; the files land in the staging folder §1 made, under `references/`."""
     sections = _sections(_body(_read(GENERATE)))
     three, four = sections["3"], sections["4"]
-    assert three.index("{renderStackMetadataProbeOrder}") < three.index("uv run {renderStackMetadataHelper}")
+    assert three.index("{renderStackMetadataHelper}") < three.index("uv run {renderStackMetadataHelper}")
     assert "Resolve `{renderStackMetadataHelper}`" not in sections["6"] and "the helper §3 resolved" in sections["6"]
     call = _mode_calls(three, "references")[mode]
     assert '--out "{skill_staging}/references"' in call and ('--pairs "{pairsFile}"' in call) == (mode == "code")
@@ -2218,7 +2220,7 @@ def _names_check() -> str:
 
 def test_compose_export_names_are_checked_before_the_commit():
     text = _read(GENERATE)
-    assert _probe_script(text, "namesPresent") == NAMES_HELPER
+    assert _helper_script(text, "namesPresent") == NAMES_HELPER
     sections = _sections(_body(text))
     order = list(sections)
     assert order.index("8") < order.index("8b") < order.index("9")
@@ -2402,7 +2404,7 @@ def test_the_stack_name_check_runs_as_written(given, verdict):
     # the run cannot rename, so step 1 checks the bound name before anything runs.
     init = _read(INIT)
     zero = _sections(_body(init))["0"]
-    assert _probe_script(init, "frontmatterValidator") == FRONTMATTER
+    assert _helper_script(init, "frontmatterValidator") == FRONTMATTER
     call = _call(zero, "frontmatterValidator")
     assert call.strip() == "uv run {frontmatterValidator} --check-name {stack_name}"
     stack_name = given if given.endswith("-stack") else f"{given}-stack"
@@ -2435,10 +2437,10 @@ def test_step_1_binds_the_scan_root():
 def test_steps_2_3_and_5_stay_inside_the_scan_root():
     init, manifests, rank = _read(INIT), _read(MANIFESTS), _read(RANK)
     scan = "uv run {scanManifestsHelper} scan {scan_root} --include-dev"
-    assert _probe_script(init, "scanManifests") == SCAN_MANIFESTS == _probe_script(manifests, "scanManifests")
+    assert _helper_script(init, "scanManifests") == SCAN_MANIFESTS == _helper_script(manifests, "scanManifests")
     assert _call(_sections(_body(init))["3"], "scanManifestsHelper", "scan").strip() == scan
     assert _call(_sections(_body(manifests))["2"], "scanManifestsHelper", "scan").strip() == scan
-    assert _probe_script(rank, "countImports") == COUNT_IMPORTS
+    assert _helper_script(rank, "countImports") == COUNT_IMPORTS
     count = _call(_sections(_body(rank))["1"], "countImportsHelper", "count").strip()
     assert count == ('uv run {countImportsHelper} count {scan_root} --deps - --relative-to {project_root}'
                      ' > "{importCountsFile}"')
@@ -2459,7 +2461,7 @@ def test_the_monorepo_note_points_back_to_step_1():
 
 def test_compose_candidates_come_from_the_helper():
     skills = _read(COMPOSE_SKILLS)
-    assert _probe_script(skills, "enumerateStackSkills") == ENUMERATE
+    assert _helper_script(skills, "enumerateStackSkills") == ENUMERATE
     zero = _sections(_body(skills))["1"]
     call = _call(zero, "enumerateStackSkillsHelper", "candidates").strip()
     assert call == 'uv run {enumerateStackSkillsHelper} candidates {skills_output_folder} [--explicit "<names>"]'
@@ -2474,7 +2476,7 @@ def test_compose_candidates_come_from_the_helper():
     assert "An exit `1` (no skills folder) counts as an empty `kept[]`" in zero
     init = _read(INIT)
     three = _sections(_body(init))["3"]
-    assert _probe_script(init, "enumerateStackSkills") == ENUMERATE
+    assert _helper_script(init, "enumerateStackSkills") == ENUMERATE
     # Step 1 runs the call step 2 would, explicit list included, and step 2 reuses its result.
     assert _call(three, "enumerateStackSkillsHelper", "candidates").strip() == call
     assert "When step 1 kept `{skill_candidates}`, use that result: it ran this same call." in zero
@@ -2806,7 +2808,7 @@ def test_every_halting_step_shows_the_emit_command(path):
     text = _read(path)
     if not _halts(_sequence(path)):
         return
-    assert _probe_script(text, "emitEnvelope") == EMITTER
+    assert _helper_script(text, "emitEnvelope") == EMITTER
     envelope = _from(_body(text), "**Halt envelope.**").split("###", 1)[0]
     assert HALT_COMMAND in _fence_lines(envelope), f"{path.name} does not show the emit-halt command"
     assert "display the halt message alone" in envelope
@@ -2921,7 +2923,7 @@ def test_the_scope_is_confirmed_at_one_gate():
 
 def test_the_run_folder_is_created_before_anything_can_halt(tmp_path):
     init = _read(INIT)
-    assert _probe_script(init, "emitEnvelope") == EMITTER
+    assert _helper_script(init, "emitEnvelope") == EMITTER
     preflight = _slice(_body(init), "**Pre-flight: the emitter and the run folder.**", "### 0.")
     (mktemp,) = [line for line in _fence_lines(preflight) if "mktemp -d" in line]
     filled = mktemp.replace("{project-root}", tmp_path.as_posix())
@@ -3000,7 +3002,7 @@ def test_the_compile_stats_come_from_the_metadata_helper(run_dir):
     """W3 handoff: Libraries, Integration pairs and the tier line come from one helper run, on the bundle file, which
     also gives §3 its hubs and §4 its library order (#1154)."""
     text = _read(COMPILE)
-    assert _probe_script(text, "renderStackMetadata") == STACK_METADATA
+    assert _helper_script(text, "renderStackMetadata") == STACK_METADATA
     sections = _sections(_body(text))
     one = sections["1"]
     call = _call(one, "renderStackMetadataHelper", "metadata")
@@ -3108,7 +3110,7 @@ def test_the_success_envelope_and_result_files_come_from_the_emitter(tmp_path):
     from jsonschema import Draft202012Validator
 
     report = _read(REPORT)
-    assert _probe_script(report, "emitEnvelope") == EMITTER
+    assert _helper_script(report, "emitEnvelope") == EMITTER
     two_b = _sections(_body(report))["2b"]
     for stale in ("{pid}", "{rand}", "{YYYYMMDD-HHmmss}", "Append `-{pid}"):
         assert stale not in report, stale
@@ -3181,7 +3183,7 @@ def test_the_security_scan_outcome_reaches_the_envelope(tmp_path):
                        "`skipped` when the helper is missing or printed no JSON object. Step 9 puts it in the result "
                        "envelope and the result contract.")
     # a paragraph of its own, after the helper call and the missing-helper case it names
-    for part in ("uv run {securityScanHelper} run", "When no `{securityScanProbeOrder}` path exists"):
+    for part in ("uv run {securityScanHelper} run", "When `{securityScanHelper}` is missing"):
         assert nine.index(part) < nine.index(binding), part
     two_b = _sections(_body(_read(REPORT)))["2b"]
     assert "Both `security_result` fields are `{security_result}`, the scan outcome step 8 §9 bound." in two_b
@@ -3357,11 +3359,9 @@ def test_the_co_import_shape_is_the_pair_helpers():
 RECORD_WARNING = ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" '
                   '--warning "$(cat "{run_dir}/warning.txt")"')
 FILE_WRITE = "`{run_dir}/warning.txt` with a file write, never an `echo`"
-# #1150: a stage after step 1 may have lost the emitter's binding, so it names the probe list it resolves from.
-EMITTER_FALLBACK = "resolving `{emitEnvelopeHelper}` from `{emitEnvelopeProbeOrder}` if it is not bound"
-EMITTER_PROBES = ("emitEnvelopeProbeOrder:\n"
-                  "  - '{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py'\n"
-                  "  - '{project-root}/src/shared/scripts/skf-emit-result-envelope.py'")
+# #1150: a stage after step 1 may have lost the emitter's binding, so it reads the path from its own frontmatter.
+EMITTER_FALLBACK = "reading `{emitEnvelopeHelper}` from the frontmatter if it is not bound"
+EMITTER_HELPER = "emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'"
 
 
 def test_a_warning_reaches_the_sink_as_text(tmp_path):
@@ -3406,7 +3406,7 @@ def test_every_step_that_warns_records_in_the_sink(path):
         assert FILE_WRITE in clause, f"{path.name}: a record command with no file-write rule"
         if path != INIT:
             assert EMITTER_FALLBACK in clause, f"{path.name}: a record command with no emitter fallback"
-    assert EMITTER_PROBES in _frontmatter(text), f"{path.name} declares no emitEnvelopeProbeOrder"
+    assert EMITTER_HELPER in _frontmatter(text), f"{path.name} declares no emitEnvelopeHelper"
     assert "Workflow state contract shows" not in text, f"{path.name} defers the rule to SKILL.md"
 
 
@@ -3577,7 +3577,7 @@ def test_step_1_saves_its_bindings_to_run_json(tmp_path):
     atomic writer, and a missing writer or a failed write halts there."""
     init = _read(INIT)
     assert "runFile: '{run_dir}/run.json'" in _frontmatter(init)
-    assert _probe_script(init, "atomicWrite") == ATOMIC_WRITER
+    assert _helper_script(init, "atomicWrite") == ATOMIC_WRITER
     sections = _sections(_body(init))
     assert list(sections)[-3:] == ["4", "5", "6"] and "{nextStepFile}" in sections["6"]
     five = sections["5"]
@@ -3669,7 +3669,7 @@ def test_steps_7_and_8_take_the_run_tier_from_run_json():
 def test_step_2_saves_a_binding_it_changes():
     """enhancement-5: the no-manifests answer rebinds `explicit_deps` or `{scan_root}`, so run.json follows it."""
     text = _read(MANIFESTS)
-    assert _probe_script(text, "atomicWrite") == ATOMIC_WRITER
+    assert _helper_script(text, "atomicWrite") == ATOMIC_WRITER
     two = _sections(_body(text))["2"]
     options = _from(two, "STOP and wait").split("\n\n")[0]
     assert "Option 1 binds `explicit_deps` to the names the user gives" in options
@@ -3681,7 +3681,7 @@ def test_step_2_saves_a_binding_it_changes():
     save = save[:save.index("When `manifests` is not empty")]
     for token in ("When option 1 binds `explicit_deps` or option 2 sets `{scan_root}`", "read `{runFile}`",
                   "stage the whole object as `{run_dir}/run-bindings.json` with a file write",
-                  "resolving `{atomicWriteHelper}` from `{atomicWriteProbeOrder}` if it is not bound"):
+                  "reading `{atomicWriteHelper}` from the frontmatter if it is not bound"):
         assert token in save, token
     assert RUN_WRITE in _fence_lines(save)
     assert _halts(save) == [(4, "write-failure", "detect-manifests:run-state")]
@@ -3790,7 +3790,7 @@ def test_detect_integrations_fits_its_budget():
     goal = _slice(text, "## STEP GOAL:\n", "\n## Rules")
     assert ("Find the library pairs whose co-imports show where and how they connect in this codebase, classify every "
             "pair, compose mode's included, and build the integration graph.") in goal
-    for gone in ("comentionProbeOrder", "validateFeasibilityReportProbeOrder", "{comentionHelper}",
+    for gone in ("comentionHelper", "validateFeasibilityReportHelper", "{comentionHelper}",
                  "{validateFeasibilityReportHelper}", "`docs-mention`", "- `architecture-co-mention`:"):
         assert gone not in text, gone
     assert "composeModeRulesPath: 'shared/references/compose-mode-rules.md'" in _frontmatter(text)
@@ -4021,7 +4021,7 @@ def test_step_1_reads_the_published_stack():
     """enhancement-2: step 1 §0 checks the stack's folder and binds the published version and libraries once the
     stack name is bound; step 3 and step 7 read them, from `{runFile}` when lost."""
     init = _read(INIT)
-    assert _probe_script(init, "skillInventory") == INVENTORY
+    assert _helper_script(init, "skillInventory") == INVENTORY
     zero = _sections(_body(init))["0"]
     phase_1 = _paragraph(zero, "**Ownership, phase 1.**")
     assert zero.index("--check-name {stack_name}") < zero.index("**Ownership, phase 1.**")
@@ -4381,8 +4381,8 @@ def test_compose_layers_come_from_the_mentions_helper(tmp_path):
     """determinism-11, leanness-7: compose-scope.md takes each skill's layer candidates from the co-mention
     helper's `mentions`, warns when it cannot run, and states goals rather than a parse to emulate."""
     text = _read(COMPOSE_SCOPE)
-    assert _probe_script(text, "comention") == COMENTION
-    assert _probe_script(text, "countImports") == COUNT_IMPORTS
+    assert _helper_script(text, "comention") == COMENTION
+    assert _helper_script(text, "countImports") == COUNT_IMPORTS
     one = _sections(_body(text))["1"]
     assert _call(one, "comentionHelper", "mentions") == MENTIONS_CALL
     # Every skill step 2 picked gets its candidates, so one the user adds at the gate has a layer too.
@@ -4390,7 +4390,7 @@ def test_compose_layers_come_from_the_mentions_helper(tmp_path):
         "its layer too" in one
     layers = _paragraph(one, "A skill's layer candidates are")
     for token in ("the non-null `paragraphs[].header` values of its `skills[]` entry", "`Unclassified`",
-                  "When no candidate path exists or the call exits non-zero, list the skills by name",
+                  "When the helper is missing or the call exits non-zero, list the skills by name",
                   "With no `architecture_doc_path`, or a document whose paragraphs have no header, list the skills "
                   "by name, with no warning."):
         assert token in layers, token

@@ -110,9 +110,9 @@ from pathlib import Path
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TEST_SKILL = REPO_ROOT / "src" / "skf-test-skill"
+TEST_SKILL = REPO_ROOT / "skills" / "skf-test-skill"
 REFS = TEST_SKILL / "references"
-SHARED_REFS = REPO_ROOT / "src" / "shared" / "references"  # the files several skills read
+SHARED_REFS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 RULES = REFS / "signature-comparison-rules.md"
 COVERAGE = REFS / "coverage-check.md"
 COVERAGE_TIERS = REFS / "coverage-check-tiers.md"
@@ -120,9 +120,9 @@ COVERAGE_TIERS = REFS / "coverage-check-tiers.md"
 COHERENCE = REFS / "coherence-contextual.md"
 SCORING = REFS / "scoring-rules.md"
 SCORE_SIGNATURES = TEST_SKILL / "scripts" / "score-signatures.py"
-COMPONENT_EXTRACTION = REPO_ROOT / "src" / "skf-create-skill" / "references" / "component-extraction.md"
+COMPONENT_EXTRACTION = REPO_ROOT / "skills" / "skf-create-skill" / "references" / "component-extraction.md"
 # Create Skill's props table, whose empty Default cells must never read a prop as required.
-COMPILE_ASSEMBLY = REPO_ROOT / "src" / "skf-create-skill" / "references" / "assembly-component-library.md"
+COMPILE_ASSEMBLY = REPO_ROOT / "skills" / "skf-create-skill" / "references" / "assembly-component-library.md"
 
 SECTIONS = ["Reading a form", "Components", "Annotations", "Equivalent spellings", "Overload sets",
             "Difference tags"]
