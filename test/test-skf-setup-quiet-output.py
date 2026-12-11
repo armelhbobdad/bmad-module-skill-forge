@@ -1406,6 +1406,16 @@ def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_ou
     assert first_run.index("then create or refresh the project ccc index") < first_run.index(line)
 
 
+def test_the_first_run_preamble_says_a_run_with_ccc_skip_index_builds_no_index():
+    """A first run given `--ccc-skip-index` prepares settings.yml but builds no index (ccc-index.md passes
+    `--skip-index`): the ccc bullet the preamble displays says so, rather than promising an index."""
+    notice = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
+    first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
+    bullet = next(l for l in first_run.splitlines() if l.startswith("- When ccc is available:"))
+    assert bullet.endswith("then create or refresh the project ccc index, which a run with `--ccc-skip-index` "
+                           "skips"), bullet
+
+
 # Every file a setup step writes into the run folder, by redirect (a helper's
 # stdout, or its stderr for a halt to quote) or --result-to.
 RUN_DIR_WRITE_RE = re.compile(r'(?:>|--result-to) "\{run_dir\}/([a-z-]+\.(?:json|err))"')

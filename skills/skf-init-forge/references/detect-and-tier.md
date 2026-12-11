@@ -72,7 +72,7 @@ Now that section 2 has bound `{previous_tier}` and `{previous_detection_date}`, 
 
 - Write `{sidecar_path}/forge-tier.yaml` (capability tier + tool state)
 - Create `{forge_data_folder}/` if missing
-- When ccc is available: prepare `{project-root}/.cocoindex_code/settings.yml` (run `ccc init` if it is missing, which in a git checkout also adds `/.cocoindex_code/` to `.gitignore`; merge the SKF exclusion patterns and remove ones a previous folder config left behind), then create or refresh the project ccc index
+- When ccc is available: prepare `{project-root}/.cocoindex_code/settings.yml` (run `ccc init` if it is missing, which in a git checkout also adds `/.cocoindex_code/` to `.gitignore`; merge the SKF exclusion patterns and remove ones a previous folder config left behind), then create or refresh the project ccc index, which a run with `--ccc-skip-index` skips
 
 **About the ccc index:** ccc builds it with the embedding provider its own settings name, which may be a remote API that receives the project's files SKF does not exclude; to set up without building it, run it with `--ccc-skip-index`.
 
