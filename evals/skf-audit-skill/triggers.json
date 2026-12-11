@@ -1,0 +1,37 @@
+[
+  { "query": "audit the httpx skill for drift", "should_trigger": true },
+  { "query": "has the zod skill drifted from the current zod source since we compiled it?", "should_trigger": true },
+  {
+    "query": "check my cocoindex skill against upstream, they shipped a lot of changes",
+    "should_trigger": true
+  },
+  { "query": "run a drift report on skills/date-fns", "should_trigger": true },
+  {
+    "query": "the library moved two functions and renamed a class, find where my rich skill is now wrong",
+    "should_trigger": true
+  },
+  { "query": "audit skill: pydantic-settings, I think what it says about the API is stale", "should_trigger": true },
+  {
+    "query": "compare the execa skill to the latest source and grade the drift by severity",
+    "should_trigger": true
+  },
+  { "query": "is my compose-mode stack skill still in sync with its constituent skills?", "should_trigger": true },
+  { "query": "audit a skill for me: tenacity. Did any public signatures change?", "should_trigger": true },
+  { "query": "drift check on every function my valibot skill cites", "should_trigger": true },
+  { "query": "review this skill for BMad compliance", "should_trigger": false },
+  { "query": "run a security audit on this repo", "should_trigger": false },
+  { "query": "npm audit says 3 high vulnerabilities, what should I do?", "should_trigger": false },
+  { "query": "test my httpx skill's completeness before export", "should_trigger": false },
+  {
+    "query": "regenerate the zod skill now that drift is confirmed, keep the [MANUAL] sections",
+    "should_trigger": false
+  },
+  {
+    "query": "refine our architecture doc against the generated skills and the verify-stack report",
+    "should_trigger": false
+  },
+  { "query": "check whether this repo's dependencies have drifted from the lockfile", "should_trigger": false },
+  { "query": "evaluate my skill's trigger accuracy", "should_trigger": false },
+  { "query": "audit the git history for who changed the auth module", "should_trigger": false },
+  { "query": "check my module for config reads and legacy paths", "should_trigger": false }
+]

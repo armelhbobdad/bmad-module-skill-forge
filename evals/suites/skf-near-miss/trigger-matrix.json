@@ -1,0 +1,302 @@
+[
+  {
+    "query": "write a skill brief for the httpx package so we can compile it properly later",
+    "expect": "skf-brief-skill",
+    "also_ok": []
+  },
+  {
+    "query": "compile the skill from the brief at forge-data/httpx/skill-brief.yaml",
+    "expect": "skf-create-skill",
+    "also_ok": []
+  },
+  {
+    "query": "build a BMad skill that runs our release checklist",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "quick question: what does the httpx package do differently from requests?",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "my zod skill is out of date after their 4.0 release, regenerate it and keep my manual notes",
+    "expect": "skf-update-skill",
+    "also_ok": []
+  },
+  {
+    "query": "turn this prompt into a reusable skill: 'summarize the diff and list risky changes'",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "summarize the README at https://github.com/sindresorhus/execa for me",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "package my finished date-fns skill and update the managed section in AGENTS.md",
+    "expect": "skf-export-skill",
+    "also_ok": []
+  },
+  {
+    "query": "which packages in this repo would be worth turning into skills?",
+    "expect": "skf-analyze-source",
+    "also_ok": []
+  },
+  {
+    "query": "check whether my rich skill still matches the library's current source",
+    "expect": "skf-audit-skill",
+    "also_ok": []
+  },
+  {
+    "query": "create a BMad skill that drafts our weekly status update",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "scaffold a new skill folder for my deploy workflow with a SKILL.md and a scripts/ dir",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "help me write the brief for an httpx skill, I'm not sure what scope it should have",
+    "expect": "skf-brief-skill",
+    "also_ok": []
+  },
+  {
+    "query": "quick skill from https://github.com/encode/httpx, no brief",
+    "expect": "skf-quick-skill",
+    "also_ok": []
+  },
+  {
+    "query": "why does tsc say TS2304: Cannot find name 'SkillBrief' in src/brief.ts?",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "create a stack skill for this project from its package.json and requirements.txt",
+    "expect": "skf-create-stack-skill",
+    "also_ok": []
+  },
+  {
+    "query": "update the cocoindex skill after their 0.3 release, keep my [MANUAL] notes",
+    "expect": "skf-update-skill",
+    "also_ok": []
+  },
+  {
+    "query": "convert this prompt into a skill: 'review a PR for security issues'",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "write a project brief for a habit-tracking app",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "test the httpx skill I compiled yesterday for completeness before export",
+    "expect": "skf-test-skill",
+    "also_ok": []
+  },
+  {
+    "query": "talk to Winston about our service architecture",
+    "expect": "bmad-agent-architect",
+    "also_ok": []
+  },
+  {
+    "query": "hey bmad, what should I do next?",
+    "expect": "bmad",
+    "also_ok": []
+  },
+  {
+    "query": "I want Smithy to help me build a new BMad agent",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "what is a code forge, like GitHub versus Gitea?",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "write an agent persona file for a customer-support bot",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "Ferris the crab is Rust's mascot, right? Where does the name come from?",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "explain how the Minecraft Forge mod loader differs from Fabric",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "list the agents BMad has in this project",
+    "expect": "bmad",
+    "also_ok": []
+  },
+  {
+    "query": "talk to the architect agent about our API gateway",
+    "expect": "bmad-agent-architect",
+    "also_ok": []
+  },
+  {
+    "query": "I'd like an agent that compiles my LaTeX docs whenever I save",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "bmad, what's the status of my installation?",
+    "expect": "bmad",
+    "also_ok": []
+  },
+  {
+    "query": "initialize a new git repository here",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "detect which linters this project uses and tell me",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "explain what `bmad setup skf` writes into _bmad/config.toml",
+    "expect": "bmad",
+    "also_ok": []
+  },
+  {
+    "query": "compare self-hosted code forges like Gitea and Forgejo for a small team",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "initialize a campaign that builds skills for the 12 libraries in our stack",
+    "expect": "skf-campaign",
+    "also_ok": []
+  },
+  {
+    "query": "detect the tech stack in this repo and make a stack skill for it",
+    "expect": "skf-create-stack-skill",
+    "also_ok": []
+  },
+  {
+    "query": "write a config.toml for my Rust CLI's user settings",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "verify our tech stack is feasible before we start coding",
+    "expect": "skf-verify-stack",
+    "also_ok": []
+  },
+  {
+    "query": "configure the bmad-eval harness for the claude CLI",
+    "expect": "bmad-eval",
+    "also_ok": []
+  },
+  {
+    "query": "test whether my skill's description triggers on the right prompts",
+    "expect": "bmad-eval",
+    "also_ok": []
+  },
+  {
+    "query": "run the evals for my brainstorming skill and compare it against the bare model",
+    "expect": "bmad-eval",
+    "also_ok": []
+  },
+  {
+    "query": "write unit tests for the parse_brief function in tools/brief.py",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "audit my httpx skill for drift against the latest source",
+    "expect": "skf-audit-skill",
+    "also_ok": []
+  },
+  {
+    "query": "review this skill and make it BMad compliant",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "validate my module's bmod.toml",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "verify our tech stack against the PRD before coding",
+    "expect": "skf-verify-stack",
+    "also_ok": []
+  },
+  {
+    "query": "run the test suite and tell me what fails",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "export the httpx skill now that it passed testing",
+    "expect": "skf-export-skill",
+    "also_ok": []
+  },
+  {
+    "query": "check my SKILL.md frontmatter has a Use when clause and stays under 1024 characters",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "review this skill for BMad compliance",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "run a security audit on this repo",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "npm audit says 3 high vulnerabilities, what should I do?",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "test my httpx skill's completeness before export",
+    "expect": "skf-test-skill",
+    "also_ok": []
+  },
+  {
+    "query": "regenerate the zod skill now that drift is confirmed, keep the [MANUAL] sections",
+    "expect": "skf-update-skill",
+    "also_ok": []
+  },
+  {
+    "query": "refine our architecture doc against the generated skills and the verify-stack report",
+    "expect": "skf-refine-architecture",
+    "also_ok": []
+  },
+  {
+    "query": "check whether this repo's dependencies have drifted from the lockfile",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "evaluate my skill's trigger accuracy",
+    "expect": "bmad-eval",
+    "also_ok": []
+  },
+  {
+    "query": "audit the git history for who changed the auth module",
+    "expect": null,
+    "also_ok": []
+  },
+  {
+    "query": "check my module for config reads and legacy paths",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  }
+]

@@ -1,0 +1,31 @@
+[
+  { "query": "talk to Ferris", "should_trigger": true },
+  { "query": "Ferris, what can you do?", "should_trigger": true },
+  { "query": "open the Skill Forge agent menu", "should_trigger": true },
+  { "query": "hey ferris, I'm new to the skill forge, where should I start?", "should_trigger": true },
+  {
+    "query": "I want the forge master to walk me through turning my libraries into skills",
+    "should_trigger": true
+  },
+  { "query": "Ferris, show me your capabilities menu", "should_trigger": true },
+  {
+    "query": "let me talk to the skill forge agent about which workflow fits a monorepo",
+    "should_trigger": true
+  },
+  {
+    "query": "ask the Skill Forge agent what the difference is between a quick skill and a full forge compile",
+    "should_trigger": true
+  },
+  { "query": "@Ferris TS cocoindex", "should_trigger": true },
+  { "query": "bring in Ferris, I want to plan the skills for our stack", "should_trigger": true },
+  { "query": "talk to Winston about our service architecture", "should_trigger": false },
+  { "query": "hey bmad, what should I do next?", "should_trigger": false },
+  { "query": "I want Smithy to help me build a new BMad agent", "should_trigger": false },
+  { "query": "what is a code forge, like GitHub versus Gitea?", "should_trigger": false },
+  { "query": "write an agent persona file for a customer-support bot", "should_trigger": false },
+  { "query": "Ferris the crab is Rust's mascot, right? Where does the name come from?", "should_trigger": false },
+  { "query": "explain how the Minecraft Forge mod loader differs from Fabric", "should_trigger": false },
+  { "query": "list the agents BMad has in this project", "should_trigger": false },
+  { "query": "talk to the architect agent about our API gateway", "should_trigger": false },
+  { "query": "I'd like an agent that compiles my LaTeX docs whenever I save", "should_trigger": false }
+]
