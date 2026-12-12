@@ -44,7 +44,7 @@ That install stays on your machine: git ignores `_bmad/`, `_bmad-output/`, `.cla
 
 ### Trying a change in a project
 
-`skills/` is the module's source: the skills CLI installs Skill Forge from it, and the npm package ships no skills. To try a change as a user gets it, install your checkout into a scratch project outside it, never into the checkout itself:
+`skills/` is the module's source: the skills CLI installs Skill Forge from it, and the npm package ships no skills. To try a change as a user gets it, install your checkout into a scratch project outside it, not into the checkout itself (the one exception is dogfooding a release, below):
 
 ```bash
 mkdir -p ~/skf-scratch && cd ~/skf-scratch && git init
@@ -53,6 +53,14 @@ npx skills add /path/to/bmad-module-skill-forge --skill '*'
 ```
 
 Then ask your agent in that project to run `bmad setup skf`, which installs the record's scripts into `_bmad/skf/scripts/` and writes `[modules.skf]`, and start Ferris. After each change, run the second `npx skills add` again, then `bmad setup skf` again, so the project gets your new skills and scripts.
+
+**Dogfooding a release in the checkout.** To forge skills with Skill Forge inside this repository, for example skills for the tools SKF itself uses, install a released version from its tag, never from the working tree:
+
+```bash
+npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill '*' -a claude-code --copy -y
+```
+
+When `bmad setup skf` asks, set the skills folder to `{project-root}/_bmad-output/skf-skills` and the forge workspace to `{project-root}/_bmad-output/forge-data`. The default skills folder, `{project-root}/skills`, is SKF's own source tree, where `npm test` rejects any skill that is not SKF's. git and the linters ignore `_bmad-output/`, the installed skills under `.claude/`, the `CLAUDE.md` that Export Skill writes, and the `.cocoindex_code/` folder Setup Forge's `ccc init` creates, so a dogfood install leaves `git status` clean.
 
 ### The Toolsmith gate
 

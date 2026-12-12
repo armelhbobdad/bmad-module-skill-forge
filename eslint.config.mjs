@@ -25,6 +25,7 @@ export default [
       // Gitignored patterns
       'z*/**', // z-samples, z1, z2, etc.
       '.claude/**',
+      '.cocoindex_code/**', // cocoindex-code's index (a dogfood install's Setup Forge runs ccc init)
       '.iwe/claude/**', // IWE's local session records
       '.codex/**',
       '.github/chatmodes/**',
