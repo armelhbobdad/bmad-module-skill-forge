@@ -1110,6 +1110,9 @@ async function testInstallAndUpdateSteps() {
           output.includes('stay on it by pinning that source to v12.0.1') &&
           output.includes('BMAD v6 removes an installed module it leaves out') &&
           output.includes('Quick Update, which skips --custom-source') &&
+          output.includes(
+            "Every later BMAD v6 run in this project must keep Skill Forge selected (pass its @v12.0.1 source again, as this command does, or include it): a run that leaves it out, such as -y with another module's --custom-source and no --modules, deletes _bmad/skf/, and Skill Forge 12 is as affected as 13.",
+          ) &&
           !output.includes('npx bmad-module-skill-forge@12'),
         `BMAD v6 custom module: ${command} pins the source to v12.0.1 with -y, every other module and the IDEs, not the Skill Forge 12 package`,
         output,
