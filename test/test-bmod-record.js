@@ -298,6 +298,17 @@ test('migration-1.toml parses and has every key bmad migrate reads, for this rec
   assert.strictEqual(new Set(numbers).size, numbers.length, 'two migration files share a number');
 });
 
+// `target` and the manual fallback replace a value SKF 13 cannot use whatever it is, and migrate does too; a
+// precaution limiting config writes to keys still at their default would forbid that repair.
+test('the precaution on config writes allows the repair of a value SKF 13 cannot use, as target requires', () => {
+  const table = migration();
+  assert.match(table.target, /one SKF 13 cannot use/, '`target` no longer asks for the repair');
+  const rule = table.precautions.split('\n').find((line) => line.includes('Write config only'));
+  assert.ok(rule, 'the precautions hold no rule on config writes');
+  assert.match(rule, /still equals the SKF 13 default, or is one SKF 13 cannot use/, `the rule forbids the repair: ${rule}`);
+  assert.match(rule, /`target`/, 'the rule does not point to `target` for the repair');
+});
+
 /** The bmad skill's scripts folder (BMAD v7 core tools) on this machine, or null: CI has none. */
 function bmadScripts() {
   const roots = [
