@@ -429,7 +429,9 @@ function layout(fields) {
  * - recordDir / recordName: the v13 record folder (null in v12);
  * - moduleConfig: where the install config keys are declared;
  * - legacyModuleConfig: v13's module.yaml, read for those keys while the
- *   record has no bmod.toml yet (null in v12);
+ *   record has no bmod.toml yet (null in v12). Once bmod.toml exists the
+ *   file is only BMAD v6's stop, which no tool reads for keys
+ *   (test/test-installation-components.js);
  * - retiredFile: the record's retired.toml (null in v12);
  * - installedPrefix / installedPrefixRepo: `_bmad/skf/<p>` in a project is
  *   `<installedPrefixRepo>/<p>` in the repository;

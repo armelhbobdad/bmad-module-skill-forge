@@ -174,6 +174,7 @@ const MAINTAINER_ONLY = [
   'eslint.config.mjs',
   'memory/some-note.md',
   'release-audits/v1.0.0-launch-audit.md',
+  'skills/module.yaml',
   'skills/reports/report.md',
   'src/module.yaml',
   'src/shared/scripts/__pycache__/helper.cpython-311.pyc',
