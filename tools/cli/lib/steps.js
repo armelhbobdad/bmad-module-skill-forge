@@ -232,44 +232,56 @@ function helperTag(installed) {
 /**
  * The update steps for a Skill Forge 13 install. Re-adding at this version
  * comes first: the skills CLI keeps an install pinned to a tag, as the
- * printed install command is, on that tag. When the installed record's
- * version (`installed`) is this package's or newer, re-adding at this version
- * updates nothing or goes back, so the steps name a newer helper instead
- * (npx can serve an older cached copy of this package), and the migrate step
- * runs the installed version's.
+ * printed install command is, on that tag. Then bmad setup applies it. When
+ * the installed record's version (`installed`) is this package's or newer,
+ * re-adding at this version updates nothing or goes back (npx can serve an
+ * older cached copy of this package), so the steps leave it out. bmad setup
+ * still comes first, since the re-add at a tag that put that version there
+ * needs it, the migrate step runs the installed version's, and a last line
+ * names a newer helper's update for a later release.
  */
 function updateSteps({ version, v12, installed = null }) {
   const c = commands(version);
   const order = installed ? compareReleases(installed, version) : null;
-  if (order !== null && order >= 0) {
-    const lines = [
-      ...step(1, `Run a newer helper's update: ${cmd(`npx bmad-module-skill-forge@${helperTag(installed)} update`)}`, [
-        chalk.dim(
-          order > 0
-            ? `Skill Forge ${installed} is newer than this helper (${version}): adding Skill Forge again at ${version} would put an older one back.`
-            : `Skill Forge ${installed} is this helper's own version: it has no newer one to add.`,
-        ),
-        chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate}, then ${c.setupAll}, updates it.`),
+  const atOrPast = order !== null && order >= 0;
+  const lines = [];
+  let number = 1;
+  if (atOrPast) {
+    lines.push(
+      ...step(
+        number++,
+        `Apply Skill Forge ${installed}: ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}`,
+        [
+          chalk.dim(
+            "Needed after adding Skill Forge again at a tag: it installs that version's scripts and offers any migration it brings.",
+          ),
+          chalk.dim(`Installed from the default branch, not a tag? Run ${c.skillsUpdate} first.`),
+        ],
+      ),
+    );
+  } else {
+    lines.push(
+      ...step(number++, `Add Skill Forge again at this version: ${cmd(c.skf)}`, [
+        chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate} updates it.`),
       ]),
-    ];
-    if (v12) {
-      lines.push(
-        ...step(2, `Move the Skill Forge 12 files aside: ask your agent to run ${cmd(c.migrate)}`, [
-          chalk.dim(`It runs ${commands(installed).migrateCli}.`),
-        ]),
-      );
-    }
-    return lines;
+      ...step(number++, `Apply the update: ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}`),
+    );
   }
-  const lines = [
-    ...step(1, `Add Skill Forge again at this version: ${cmd(c.skf)}`, [
-      chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate} updates it.`),
-    ]),
-    ...step(2, `Apply the update: ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}`),
-  ];
   if (v12) {
     lines.push(
-      ...step(3, `Move the Skill Forge 12 files aside: ask your agent to run ${cmd(c.migrate)}`, [chalk.dim(`It runs ${c.migrateCli}.`)]),
+      ...step(number++, `Move the Skill Forge 12 files aside: ask your agent to run ${cmd(c.migrate)}`, [
+        chalk.dim(`It runs ${(atOrPast ? commands(installed) : c).migrateCli}.`),
+      ]),
+    );
+  }
+  if (atOrPast) {
+    lines.push(
+      chalk.dim(
+        order > 0
+          ? `Skill Forge ${installed} is newer than this helper (${version}), so there is no step adding it again: at ${version} that would put an older one back.`
+          : `Skill Forge ${installed} is this helper's own version, so there is no step adding it again: this helper has no newer one.`,
+      ),
+      `${chalk.dim("For a later release, run a newer helper's update: ")}${cmd(`npx bmad-module-skill-forge@${helperTag(installed)} update`)}`,
     );
   }
   return lines;

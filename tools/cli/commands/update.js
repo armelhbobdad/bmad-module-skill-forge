@@ -1,12 +1,14 @@
 /**
  * SKF Update Command
  * Prints the steps that update Skill Forge and changes nothing. Skill Forge
- * 13 updates through the skills CLI (npx skills update) and bmad setup. A
- * Skill Forge 12 install moves to 13 with the install steps and migrate, or,
- * in a BMAD v6 project, updates with the Skill Forge 12 package.
+ * 13 updates through the skills CLI (adding it again at the newer tag) and
+ * bmad setup; one not set up yet gets the steps left, as install prints
+ * them. A Skill Forge 12 install moves to 13 with the install steps and
+ * migrate, or, in a BMAD v6 project, updates with the Skill Forge 12 package.
  */
 
 const chalk = require('chalk');
+const { installLines } = require('./install');
 const { readProjectState } = require('../lib/project-state');
 const { installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
 
@@ -14,6 +16,8 @@ const { installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
 function updateLines(state, version) {
   // First: a BMAD v6 project stays on 12, even when Skill Forge 13 is installed for the user, in the home folder.
   if (state.v6Only) return stayOn12Lines({ command: state.v12 ? 'update' : 'install', version, v6Install: state.v6Install });
+  // Installed by the skills CLI and not set up yet: bmad setup skf comes before any update, and migrate refuses until then.
+  if (state.v13 && !state.setUp) return installLines(state, version);
   if (state.v13) {
     const record = state.records[0];
     const installed = record.version ? `Skill Forge ${record.version}` : 'Skill Forge 13 or later';

@@ -1167,25 +1167,37 @@ async function testInstallAndUpdateSteps() {
         output,
       );
     }
-    // Installed by the skills CLI, not set up yet: install prints the steps left, not the update steps.
+    // Installed by the skills CLI, not set up yet: install and update print the steps left, not the update steps,
+    // whatever the record's version (here this package's own). Migrate refuses until bmad setup skf has run.
     for (const [label, v12] of [
       ['Skill Forge 13 not set up', false],
       ['Skill Forge 13 not set up, beside 12', true],
     ]) {
       const notSetUp = await project(label.replaceAll(/\W+/g, '-'), async (dir) => {
         await makeV13Project(dir, { v12, setUp: false });
+        await recordAt(dir, version);
       });
-      const output = await run('install', notSetUp, label);
-      assert(
-        output.includes('is installed through the skills CLI (.claude/skills/bmod-skf/bmod.toml), and not set up yet.') &&
-          inOrder(output, ['bmad setup skf', ...(v12 ? ['Accept the defaults', 'bmad migrate skf'] : []), '/skf-init-forge']) &&
-          !output.includes('npx skills update') &&
-          !output.includes(skf) &&
-          !output.includes(core) &&
-          output.includes('bmad migrate skf') === v12,
-        `${label}: install prints setup${v12 ? ', the migrate step' : ''} and /skf-init-forge, and no update or install step`,
-        output,
-      );
+      for (const command of ['install', 'update']) {
+        const output = await run(command, notSetUp, label);
+        assert(
+          output.includes(
+            `Skill Forge ${version} is installed through the skills CLI (.claude/skills/bmod-skf/bmod.toml), and not set up yet.`,
+          ) &&
+            inOrder(output, [
+              '1. Set it up',
+              'bmad setup skf',
+              ...(v12 ? ['Accept the defaults', 'bmad migrate skf'] : []),
+              '/skf-init-forge',
+            ]) &&
+            !output.includes('npx skills update') &&
+            !output.includes('newer helper') &&
+            !output.includes(skf) &&
+            !output.includes(core) &&
+            output.includes('bmad migrate skf') === v12,
+          `${label}: ${command} prints setup${v12 ? ', then the migrate step,' : ''} and /skf-init-forge, and no update or install step`,
+          output,
+        );
+      }
     }
     const both = await project('v13-and-v12', async (dir) => {
       await makeV13Project(dir);
@@ -1198,7 +1210,9 @@ async function testInstallAndUpdateSteps() {
       bothUpdate,
     );
     // Installed at this package's version or a newer one (npx can serve an older cached copy): adding Skill Forge
-    // again at this version would update nothing or go back, so the steps name a newer helper's update instead.
+    // again at this version would update nothing or go back, so there is no re-add step. bmad setup, which the
+    // re-add at a tag that put that version there needs, comes first, then the installed version's migrate, and a
+    // last line names a newer helper's update for a later release, never as a step.
     const tag = /^\d+\.\d+\.\d+-(alpha|beta|rc)\b/.exec(version)?.[1] ?? 'latest';
     for (const [label, recordVersion, why] of [
       ['newer', '99.0.0', `Skill Forge 99.0.0 is newer than this helper (${version})`],
@@ -1212,14 +1226,23 @@ async function testInstallAndUpdateSteps() {
         for (const command of ['install', 'update']) {
           const output = await run(command, dir, `Skill Forge 13 at ${label} version${v12 ? ', beside 12' : ''}`);
           const newerTag = recordVersion === version ? tag : 'latest';
+          const what = `Skill Forge 13 at ${label} version${v12 ? ', beside 12' : ''}`;
           assert(
-            !output.includes(skf) &&
-              !output.includes('Add Skill Forge again') &&
-              output.includes(why) &&
-              output.includes(`1. Run a newer helper's update: npx bmad-module-skill-forge@${newerTag} update`) &&
+            !output.includes(skf) && !output.includes('Add Skill Forge again') && output.includes(why),
+            `${what}: ${command} does not re-add this version, and says why`,
+            output,
+          );
+          assert(
+            inOrder(output, [
+              `1. Apply Skill Forge ${recordVersion}: ask your agent to run bmad setup (Claude Code: /bmad setup)`,
+              'Needed after adding Skill Forge again at a tag',
+              ...(v12 ? ['2. Move the Skill Forge 12 files aside: ask your agent to run bmad migrate skf'] : []),
+              `For a later release, run a newer helper's update: npx bmad-module-skill-forge@${newerTag} update`,
+            ]) &&
+              !/\d\. Run a newer helper/.test(output) &&
               output.includes('bmad migrate skf') === v12 &&
               (!v12 || output.includes(`It runs npx bmad-module-skill-forge@${recordVersion} migrate.`)),
-            `Skill Forge 13 at ${label} version${v12 ? ', beside 12' : ''}: ${command} does not re-add this version, it names a newer helper's update`,
+            `${what}: ${command} leads with bmad setup${v12 ? ", then the installed version's migrate," : ''} and names a newer helper's update only for a later release`,
             output,
           );
         }

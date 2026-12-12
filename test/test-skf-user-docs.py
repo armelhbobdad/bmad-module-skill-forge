@@ -2732,8 +2732,9 @@ def test_stability_covers_every_migrate_status_and_key_bmad_migrate_reads():
 
 
 def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
-    """The install and update steps lead with the re-add at the tag the skills CLI keeps, every `--skill` is "*",
-    and the exit codes and uninstall refusals are the helper's."""
+    """The install and update steps lead with the re-add at the tag the skills CLI keeps, or, at or past the
+    helper's version, with `bmad setup`; every `--skill` is "*", and the exit codes and uninstall refusals are the
+    helper's."""
     contract = _read(STABILITY)
     assert "--skill '*'" not in contract
     assert contract.count('--skill "*"') == 3
@@ -2742,7 +2743,8 @@ def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
     assert install.index("a re-add at `#v<version>`") < install.index("`npx skills update`")
     for token in ("the skills CLI keeps an install pinned to a tag on that tag",
                   "`npx skills update` updates only an install from the default branch",
-                  "a newer helper's `update` instead of the re-add",
+                  "they print no re-add: `bmad setup` comes first",
+                  "a newer helper's `update` for a later release",
                   "the BMAD v6 install command that pins that source to `v12.0.1`"):
         assert token in install, token
     [migrate] = [line for line in surface.splitlines() if line.startswith("  - `migrate` converts")]
