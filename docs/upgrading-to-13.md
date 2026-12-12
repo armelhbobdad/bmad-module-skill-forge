@@ -65,7 +65,7 @@ Run each command from the project root, in this order.
    npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"
    ```
 
-   The skills CLI asks which agents to install it for. Write `"*"` in double quotes, as here: Windows' cmd.exe passes single quotes on, and the skills CLI then finds no skill named `'*'`. `npx bmad-module-skill-forge@13 install` prints these two commands, pinned to its own version, with the steps below.
+   The skills CLI asks which agents to install it for. Write `"*"` in double quotes, as here: Windows' cmd.exe passes single quotes on, and the skills CLI then finds no skill named `'*'`. `npx bmad-module-skill-forge@13 install` prints these two commands, pinned to its own version, with the steps below. The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.
 
 3. **Set it up:** ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Setup asks where Skill Forge should save the skills it compiles and keep its forge workspace. Accept the defaults it proposes: step 4 puts back each Skill Forge 12 answer you had changed. Setup writes `[modules.skf]` into `_bmad/config.toml`, installs SKF's scripts into `_bmad/skf/scripts/` and, when it finds the old `skf-setup` skill, offers to remove it, since Skill Forge 13 [renamed it](#renamed-skf-init-forge). Removing it deletes it; decline, and step 4 moves it into the backup instead. Setup then offers the migration of step 4.
 

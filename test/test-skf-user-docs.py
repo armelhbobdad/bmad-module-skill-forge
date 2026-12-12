@@ -3050,3 +3050,18 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     for name, text in (("getting-started", receipt), ("README", readme), ("verifying-a-skill", audit), ("why-skf", why)):
         assert "`metadata.json` records the commit SHA" not in text, name
         assert "the exact commit SHA the skill was compiled from" not in text, name
+
+
+def test_the_upgrade_guide_gives_the_advice_of_the_install_message_it_never_shows():
+    """BMAD v7's `bmad` skill shows a module's pre_install_message only when it installs or updates the module
+    itself, so the skills CLI install of step 2 shows none of it: the guide says so, and steps 3 and 4 carry its
+    advice (accept setup's defaults, then `bmad migrate skf` restores the SKF 12 settings)."""
+    message = tomllib.loads(_read(SRC / "bmod-skf" / "bmod.toml"))["bmod"]["pre_install_message"]
+    assert "`bmad migrate skf`" in message and "restores each SKF 12 setting" in message
+    steps = _slice(_read(UPGRADING), "## The steps", "## What the migration does")
+    install = _slice(steps, "2. **Install Skill Forge 13**", "3. **Set it up:**")
+    assert ("The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge "
+            "itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.") in install
+    setup = _slice(steps, "3. **Set it up:**", "4. **Migrate:**")
+    assert "Accept the defaults it proposes: step 4 puts back each Skill Forge 12 answer you had changed." in setup
+    assert "accept the migration setup offers, or ask your agent to run `bmad migrate skf` later" in steps
