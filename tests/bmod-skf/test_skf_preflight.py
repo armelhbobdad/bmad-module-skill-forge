@@ -543,7 +543,8 @@ class TestPreflightProjectRootPlaceholder:
                          '"{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
                          "_bmad/custom/config.toml, or run Skill Forge's migration "
                          "(npx bmad-module-skill-forge@13 migrate --dry-run, then the same with --yes, from the "
-                         "project folder), and retry.")
+                         "project folder), and retry. If _bmad/custom/config.user.toml sets sidecar_path, set it "
+                         "there instead: that file overrides the others, and the migration does not write it.")
         assert "bmad setup skf" not in error
         assert mod.DEFAULT_SIDECAR_PATH == tomllib.loads(
             (REPO / "skills" / "bmod-skf" / "bmod.toml").read_text(encoding="utf-8"))["bmod"]["config_defaults"][
@@ -562,6 +563,64 @@ class TestPreflightProjectRootPlaceholder:
         assert result["status"] == "ok"
         assert result["sidecar"]["missing"] is False
         assert result["derived"]["tier"] == "Forge"
+
+
+class TestPreflightSidecarInUserLayer:
+    """An unusable sidecar_path set in _bmad/custom/config.user.toml, the top layer: the line in
+    _bmad/custom/config.toml and Skill Forge's migration both sit under it, so the error also says to set the line
+    in that file when it sets sidecar_path (#1315). The script does not read the file to find out: override files
+    are BMAD's resolver's to read (Toolsmith's custom-io rule). The helper CLI's migrate relays the same error as
+    its config-error."""
+
+    USER_REMEDY = ("If _bmad/custom/config.user.toml sets sidecar_path, set it there instead: that file overrides "
+                   "the others, and the migration does not write it.")
+
+    @staticmethod
+    def user_layer(root, text):
+        custom = root / "_bmad" / "custom"
+        custom.mkdir(parents=True, exist_ok=True)
+        (custom / "config.user.toml").write_text(text, encoding="utf-8")
+
+    @pytest.mark.parametrize("text", [
+        '[modules.skf]\nsidecar_path = ""\n',
+        '[modules.skf]\nsidecar_path = "{project-root}/{value}"\n',
+        'modules.skf.sidecar_path = ""\n',
+    ], ids=["empty", "placeholder", "dotted"])
+    def test_the_error_says_to_set_it_in_config_user_toml(self, tmp_path, text):
+        root = make_project(tmp_path, **RETURNING_USER)
+        self.user_layer(root, text)
+        result = run_preflight(str(root), allow_missing_sidecar=True)
+        assert result["code"] == "SIDECAR_UNDEFINED"
+        assert result["error"].endswith(mod.SIDECAR_REMEDY)
+        assert mod.SIDECAR_REMEDY.endswith(self.USER_REMEDY)
+
+    def test_following_the_user_layer_advice_reads_the_sidecar(self, tmp_path):
+        root = make_project(tmp_path, **RETURNING_USER)
+        self.user_layer(root, '[modules.skf]\nsidecar_path = ""\n')
+        error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
+        line = re.search(r'Set (sidecar_path = "\S+?") under \[modules\.skf\]', error).group(1)
+        assert "If _bmad/custom/config.user.toml sets sidecar_path, set it there instead" in error
+        self.user_layer(root, f"[modules.skf]\n{line}\n")
+        assert run_preflight(str(root), allow_missing_sidecar=True)["status"] == "ok"
+
+    def test_the_config_only_cli_prints_it(self, tmp_path):
+        """The helper CLI's migrate runs --config-only and relays `error` as is."""
+        root = make_project(tmp_path, **RETURNING_USER)
+        self.user_layer(root, '[modules.skf]\nsidecar_path = ""\n')
+        run = subprocess.run([sys.executable, str(SCRIPT), "--project-root", str(root), "--config-only"],
+                             capture_output=True, text=True, encoding="utf-8")
+        assert run.returncode == 1
+        assert json.loads(run.stdout)["error"].endswith(self.USER_REMEDY)
+
+    def test_the_script_names_no_override_file_to_read(self):
+        """Toolsmith's custom-io rule, which CI's Toolsmith gate runs: no string literal without whitespace (a
+        path, not a message) names _bmad/custom or a .user.toml file, so the script reads neither."""
+        tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
+        named = [node.value for node in ast.walk(tree)
+                 if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                 and re.search(r"_bmad/custom|\.user\.toml", node.value)
+                 and not any(char.isspace() for char in node.value)]
+        assert named == []
 
 
 class TestPreflightHeadlessMode:

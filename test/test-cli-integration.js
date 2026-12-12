@@ -5048,6 +5048,15 @@ async function testMigrateLeftoversAndUserFiles() {
       'config-error, as text: it says SKF cannot start and gives the preflight code and message',
       userText.output,
     );
+    // The preflight message migrate relays names the file that can fix a value there: neither the line in
+    // _bmad/custom/config.toml nor migrate reaches past config.user.toml (#1315).
+    const userRemedy =
+      'If _bmad/custom/config.user.toml sets sidecar_path, set it there instead: that file overrides the others, and the migration does not write it.';
+    assert(
+      userText.stdout.includes(userRemedy) && userJson?.preflight?.error?.endsWith(userRemedy),
+      'config-error, a value in config.user.toml: the relayed preflight remedy says to set it in that file',
+      userText.stdout,
+    );
     // status's hint follows what migrate does: a value in config.user.toml is the user's to fix there, and migrate
     // puts the Skill Forge 12 value, when usable, or else the default in place of one in a lower layer.
     const { getStatus, statusLines } = require('../tools/cli/commands/status');

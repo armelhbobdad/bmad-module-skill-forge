@@ -1,0 +1,5 @@
+type: fixed
+scope: all workflows
+summary: |
+  The `SIDECAR_UNDEFINED` halt, which every workflow and `migrate`'s `config-error` give for an empty or placeholder `sidecar_path`, now also says that when `_bmad/custom/config.user.toml` sets `sidecar_path`, the line belongs there instead, since that file overrides the others and Skill Forge's migration never writes it. It said only to set the key in `_bmad/custom/config.toml` or to run the migration, and neither reaches past `config.user.toml`. The migration it names is now `npx bmad-module-skill-forge@13 migrate --dry-run`, then the same with `--yes`, from the project folder, the form the helper and the docs give.
+issues: [1315]
