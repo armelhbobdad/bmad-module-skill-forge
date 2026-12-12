@@ -17,7 +17,7 @@ const { commands, installSteps, stayOn12Lines, updateSteps } = require('../lib/s
 
 /** The lines install prints for a project's state, after the banner. */
 function installLines(state, version) {
-  if (state.v6Only) return stayOn12Lines({ command: 'install', version });
+  if (state.v6Only) return stayOn12Lines({ command: 'install', version, v6Install: state.v6Install });
   if (state.v13) {
     const record = state.records[0];
     const installed = record.version ? `Skill Forge ${record.version}` : 'Skill Forge 13 or later';

@@ -546,7 +546,7 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   if (!rootStat || !rootStat.isDirectory()) throw new MigrateRefusal('no-project', `The project folder ${root} does not exist.`);
   // Before the setup checks: a BMAD v6 project cannot set Skill Forge 13 up at all.
   const state = await readProjectState(root);
-  if (state.v6Only) throw new MigrateRefusal('bmad-v6', v6UpgradeText());
+  if (state.v6Only) throw new MigrateRefusal('bmad-v6', v6UpgradeText(undefined, state.v6Install));
   if (!(await isFile(path.join(root, RESOLVER)))) throw new MigrateRefusal('not-set-up', NO_RESOLVER);
   if (!state.v13Preflight) throw new MigrateRefusal('not-set-up', NO_SCRIPTS);
 

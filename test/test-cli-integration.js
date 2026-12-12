@@ -1063,6 +1063,66 @@ async function testInstallAndUpdateSteps() {
         output,
       );
     }
+    // Skill Forge 12 as a custom module of BMAD v6's installer: staying on 12 means pinning that source to
+    // v12.0.1, non-interactively (-y), with every other module the BMAD v6 manifest records in --modules, since
+    // BMAD v6 removes an installed module --modules leaves out, and its IDEs in --tools. Not the Skill Forge 12
+    // package, which leaves the source unpinned, so BMAD v6 would install Skill Forge 13 from it.
+    const pin = 'npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1';
+    const v6Custom = await project('v6-custom-module', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        [
+          'installation:',
+          '  version: 6.12.4',
+          'modules:',
+          '  - name: core',
+          '    source: built-in',
+          '  - name: bmm',
+          '    source: built-in',
+          '  - name: tea',
+          '    source: external',
+          '  - name: skf',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: https://github.com/armelhbobdad/bmad-module-skill-forge',
+          '  - name: skill-forge',
+          '    version: main',
+          '    source: custom',
+          'ides:',
+          '  - claude-code',
+          '  - cursor',
+          '',
+        ].join('\n'),
+      );
+      await fs.outputFile(path.join(dir, '_bmad', 'skf', 'config.yaml'), 'skills_output_folder: "{project-root}/skills"\n');
+      await fs.outputFile(path.join(dir, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+    });
+    for (const command of ['install', 'update']) {
+      const output = await run(command, v6Custom, 'BMAD v6 custom module');
+      assert(
+        output.includes(`${pin} --modules bmm,tea --tools claude-code,cursor -y`) &&
+          output.includes('stay on it by pinning that source to v12.0.1') &&
+          output.includes('BMAD v6 removes an installed module it leaves out') &&
+          output.includes('Quick Update, which skips --custom-source') &&
+          !output.includes('npx bmad-module-skill-forge@12'),
+        `BMAD v6 custom module: ${command} pins the source to v12.0.1 with -y, every other module and the IDEs, not the Skill Forge 12 package`,
+        output,
+      );
+    }
+    // A manifest that names no other module and no IDE: placeholders, which the shell refuses to run as they are.
+    const v6CustomBare = await project('v6-custom-module-bare', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        'installation:\n  version: 6.12.4\nmodules:\n  - name: core\n  - name: skf\n    source: custom\n',
+      );
+    });
+    const bare = await run('update', v6CustomBare, 'BMAD v6 custom module, no other module or IDE recorded');
+    assert(
+      bare.includes(`${pin} --modules <modules> --tools <tools> -y`) &&
+        bare.includes('Put in --modules every module the project has but core and skf'),
+      'BMAD v6 custom module, no other module or IDE recorded: the pin command holds placeholders and says what goes there',
+      bare,
+    );
     for (const [label, marker] of [
       ['_bmad/scripts/bmod_utils.py', path.join('_bmad', 'scripts', 'bmod_utils.py')],
       ['bmod-core-tools/bmod.toml in .agents/skills', path.join('.agents', 'skills', 'bmod-core-tools', 'bmod.toml')],
@@ -1415,6 +1475,24 @@ async function testMigrateRefuses() {
         await fs.outputFile(path.join(dir, '_bmad', 'config.toml'), SETUP_CONFIG);
       },
       { reason: 'bmad-v6', says: 'Stay on Skill Forge 12 ("npx bmad-module-skill-forge@12 update"), or move the project to BMAD v7 first' },
+    );
+    // A Skill Forge 12 custom module of BMAD v6's installer: the refusal says to pin that source, with -y and the
+    // project's other modules and IDEs.
+    await refuses(
+      'a BMAD v6 project with Skill Forge 12 as a custom module',
+      async (dir) => {
+        await fs.copy(FIXTURE, dir);
+        await fs.outputFile(
+          path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+          'installation:\n  version: 6.12.4\nmodules:\n  - name: core\n  - name: bmm\n  - name: skf\n    source: custom\nides:\n  - claude-code\n',
+        );
+      },
+      {
+        reason: 'bmad-v6',
+        says:
+          'Stay on Skill Forge 12 by pinning its BMAD v6 custom source to v12.0.1: "npx bmad-method@6 install --custom-source ' +
+          'https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm --tools claude-code -y"',
+      },
     );
     // BMAD v6's custom-module installer writes [modules.skf] for Skill Forge 12: that table is no setup.
     await refuses('a BMAD v6 custom-module table, before bmad setup skf', (dir) => makeV6CustomModuleProject(dir), {

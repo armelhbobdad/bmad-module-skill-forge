@@ -13,7 +13,7 @@ const { installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
 /** The lines update prints for a project's state. */
 function updateLines(state, version) {
   // First: a BMAD v6 project stays on 12, even when Skill Forge 13 is installed for the user, in the home folder.
-  if (state.v6Only) return stayOn12Lines({ command: state.v12 ? 'update' : 'install', version });
+  if (state.v6Only) return stayOn12Lines({ command: state.v12 ? 'update' : 'install', version, v6Install: state.v6Install });
   if (state.v13) {
     const record = state.records[0];
     const installed = record.version ? `Skill Forge ${record.version}` : 'Skill Forge 13 or later';

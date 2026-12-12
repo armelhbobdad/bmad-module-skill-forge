@@ -1,8 +1,9 @@
 /**
  * SKF Project State - What a project holds, read without changing anything:
- * the bmad skill, BMAD v7 and v6 markers, a Skill Forge 13 record installed
- * through the skills CLI, its [modules.skf] table, and the footprint a
- * Skill Forge 12 install left.
+ * the bmad skill, BMAD v7 and v6 markers (with the modules and IDEs a BMAD
+ * v6 manifest records), a Skill Forge 13 record installed through the skills
+ * CLI, its [modules.skf] table, and the footprint a Skill Forge 12 install
+ * left.
  *
  * Skills folders are the target_dir of every platform in platform-codes.yaml,
  * in the project and in the home folder (the skills CLI installs there with
@@ -13,6 +14,7 @@
 const os = require('node:os');
 const path = require('node:path');
 const fs = require('fs-extra');
+const yaml = require('js-yaml');
 const { loadPlatforms } = require('./ide-skills');
 const { MODULE_CODE, RECORD_FOLDER } = require('./v13-defaults');
 
@@ -166,6 +168,28 @@ function definesModuleTable(text) {
 }
 
 /**
+ * What a BMAD v6 manifest records: the code of each module it installed, the
+ * IDEs it set up, and whether Skill Forge came from a custom source (`npx
+ * bmad-method@6 install --custom-source <repository>`). Null when the file is
+ * missing or does not parse.
+ */
+async function readV6Install(root) {
+  let data;
+  try {
+    data = yaml.load(await fs.readFile(path.join(root, V6_MANIFEST), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== 'object') return null;
+  const entries = Array.isArray(data.modules) ? data.modules.filter((entry) => entry && typeof entry.name === 'string') : [];
+  return {
+    modules: entries.map((entry) => entry.name),
+    ides: Array.isArray(data.ides) ? data.ides.filter((ide) => typeof ide === 'string') : [],
+    customSkf: entries.some((entry) => entry.name === MODULE_CODE && entry.source === 'custom'),
+  };
+}
+
+/**
  * Read a project's state. `homeDir` is the folder the skills CLI's global
  * installs sit under (os.homedir() unless given).
  *
@@ -236,6 +260,8 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
     v7Markers,
     v6Manifest,
     v6Only: v6Manifest && v7Markers.length === 0,
+    // The BMAD v6 manifest's modules and IDEs, and whether Skill Forge is one of its custom modules.
+    v6Install: v6Manifest ? await readV6Install(root) : null,
     resolver: await isFile(path.join(root, RESOLVER)),
     moduleTableIn,
     // Set up by bmad setup skf: its [modules.skf] table, and the scripts it installs.

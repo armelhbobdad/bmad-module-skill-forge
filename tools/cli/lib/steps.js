@@ -11,9 +11,19 @@
 
 const chalk = require('chalk');
 const { version: PACKAGE_VERSION } = require('../../../package.json');
-const { REPOSITORY, REQUIRED_BMAD } = require('./v13-defaults');
+const { MODULE_CODE, REPOSITORY, REQUIRED_BMAD } = require('./v13-defaults');
 
 const brand = { amber: chalk.hex('#F59E0B'), gold: chalk.hex('#FBBF24') };
+
+/** The last Skill Forge 12 release: the tag a BMAD v6 custom source stays on. */
+const LAST_V12_TAG = 'v12.0.1';
+/**
+ * The module codes the pin's --modules leaves out: core, which BMAD v6
+ * always installs; skf, which the pinned source provides; and skill-forge,
+ * the code BMAD v6 gives Skill Forge 13 from an unpinned source, which cannot
+ * run there, so the pin lets BMAD v6 remove it.
+ */
+const NOT_LISTED = new Set(['core', MODULE_CODE, 'skill-forge']);
 
 /** The pinned commands, by a package version: this package's own when none is given. */
 function commands(version = PACKAGE_VERSION) {
@@ -99,24 +109,80 @@ function v6UpgradeSteps() {
   ];
 }
 
-/** The BMAD v6 advice as one paragraph, for migrate's refusal. */
-function v6UpgradeText(version = PACKAGE_VERSION) {
+/**
+ * The command that keeps a BMAD v6 project's Skill Forge custom module on
+ * Skill Forge 12, by pinning its source to the last 12 tag (BMAD v6 takes the
+ * tag as an @ suffix), as checked against bmad-method 6.12.4. `v6Install` is
+ * what the project's BMAD v6 manifest records (project-state.js). -y makes
+ * BMAD v6 apply the source: without it, an existing install defaults to
+ * Quick Update, which skips --custom-source. --modules lists every other
+ * module the manifest records, since BMAD v6 removes an installed module
+ * --modules leaves out, and --tools its IDEs. A list the manifest cannot
+ * give is a placeholder the user fills in.
+ */
+function v6PinCommand(v6Install) {
+  const modules = [...new Set((v6Install?.modules ?? []).filter((code) => !NOT_LISTED.has(code)))];
+  const ides = [...new Set(v6Install?.ides ?? [])];
+  const list = (values, placeholder) => (values.length > 0 ? values.join(',') : placeholder);
+  return (
+    `npx bmad-method@6 install --custom-source https://github.com/${REPOSITORY}@${LAST_V12_TAG} ` +
+    `--modules ${list(modules, '<modules>')} --tools ${list(ides, '<tools>')} -y`
+  );
+}
+
+/** What the pin command's lists and -y do, and where BMAD v6 keeps the pin. */
+function v6PinNotes(v6Install) {
+  const command = v6PinCommand(v6Install);
+  const filled = !command.includes('<');
+  return [
+    filled
+      ? '--modules names every other module _bmad/_config/manifest.yaml records, since BMAD v6 removes an installed module it leaves out, and --tools its IDEs.'
+      : 'Put in --modules every module the project has but core and skf, comma-separated, since BMAD v6 removes an installed module it leaves out, and in --tools its IDEs, such as claude-code.',
+    '-y makes BMAD v6 apply the source: without it, BMAD v6 defaults to Quick Update, which skips --custom-source.',
+    'BMAD v6 keeps the pin in its cache on this machine (~/.bmad/cache/custom-modules/): run the command once on each machine.',
+  ];
+}
+
+/**
+ * The BMAD v6 advice as one paragraph, for migrate's refusal. `v6Install`:
+ * what the project's BMAD v6 manifest records, so a Skill Forge custom module
+ * is told to pin its source.
+ */
+function v6UpgradeText(version = PACKAGE_VERSION, v6Install = null) {
   const c = commands(version);
+  const stay = v6Install?.customSkf
+    ? `Stay on Skill Forge 12 by pinning its BMAD v6 custom source to ${LAST_V12_TAG}: "${v6PinCommand(v6Install)}" (${v6PinNotes(v6Install).join(' ')})`
+    : `Stay on Skill Forge 12 ("${c.stayOn12Update}")`;
   return (
     'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), and Skill Forge 13 is a BMAD v7 module, ' +
-    `so it cannot be set up here. Stay on Skill Forge 12 ("${c.stayOn12Update}"), or move the project to BMAD v7 first: ` +
+    `so it cannot be set up here. ${stay}, or move the project to BMAD v7 first: ` +
     `back up _bmad/ and _bmad-output/ (or commit them), run "${c.bmadV7Install}", then ask your agent to run "${c.setupAll}", ` +
     `which cleans up what BMAD v6 left. Then "${c.helperInstall}" prints the Skill Forge 13 steps, from installing Skill Forge on.`
   );
 }
 
-/** The lines telling a BMAD v6 project to stay on Skill Forge 12, or how to move it to BMAD v7. */
-function stayOn12Lines({ command, version = PACKAGE_VERSION }) {
+/**
+ * The lines telling a BMAD v6 project to stay on Skill Forge 12, or how to
+ * move it to BMAD v7. When Skill Forge is a custom module of BMAD v6's
+ * installer (`v6Install.customSkf`), staying on 12 means pinning that source:
+ * the Skill Forge 12 package does not, and from an unpinned source BMAD v6
+ * installs Skill Forge 13.
+ */
+function stayOn12Lines({ command, version = PACKAGE_VERSION, v6Install = null }) {
   const c = commands('0');
+  const stay = v6Install?.customSkf
+    ? [
+        `Skill Forge 13 is a BMAD v7 module. Skill Forge 12 is a custom module of BMAD v6's installer here: stay on it by pinning that source to ${LAST_V12_TAG}:`,
+        `    ${cmd(v6PinCommand(v6Install))}`,
+        ...v6PinNotes(v6Install).map((note) => chalk.dim(`    ${note}`)),
+      ]
+    : [
+        'Skill Forge 13 is a BMAD v7 module. Stay on Skill Forge 12:',
+        `    ${cmd(command === 'update' ? c.stayOn12Update : c.stayOn12Install)}`,
+      ];
   return [
     'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools).',
-    'Skill Forge 13 is a BMAD v7 module. Stay on Skill Forge 12:',
-    `    ${cmd(command === 'update' ? c.stayOn12Update : c.stayOn12Install)}`,
+    ...stay,
     '',
     'To move to Skill Forge 13, upgrade the project to BMAD v7 first:',
     ...v6UpgradeSteps(),
@@ -220,4 +286,14 @@ function removeSteps() {
   ];
 }
 
-module.exports = { commands, compareReleases, installSteps, removeSteps, stayOn12Lines, updateSteps, v6UpgradeSteps, v6UpgradeText };
+module.exports = {
+  commands,
+  compareReleases,
+  installSteps,
+  removeSteps,
+  stayOn12Lines,
+  updateSteps,
+  v6PinCommand,
+  v6UpgradeSteps,
+  v6UpgradeText,
+};
