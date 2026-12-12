@@ -462,6 +462,144 @@ def test_an_anchor_may_be_defined_again(tmp_path):
     assert check_json(tmp_path, "skills")[1]["diagnostics"] == []
 
 
+# --------------------------------------------------------------------------- discovery
+
+
+def test_symlinked_skill_folder_is_checked_per_path_in_parity_and_once_in_skf(tmp_path):
+    skill(tmp_path, "real", f"name: real\ndescription: {GOOD}")
+    symlink_or_skip("real", tmp_path / "skills" / "alias", is_dir=True)
+    code, report = check_json(tmp_path, "skills")
+    assert report["summary"]["skillCount"] == 2 and code == 1  # fast-glob lists both paths
+    assert ("skills/alias/SKILL.md", "frontmatter.name_matches_directory") in {
+        (d["file"], d["ruleId"]) for d in report["diagnostics"]}
+    code, out, err = run(["check", "skills", "--profile", "skf", "--format", "json"], tmp_path)
+    report = json.loads(out)
+    assert report["summary"]["skillCount"] == 1 and code == 0 and report["diagnostics"] == []
+    assert [s["relativePath"] for s in report["scores"]] == ["skills/real/SKILL.md"]
+    assert err == ("skf-skill-check: skills/alias/SKILL.md is the same file as skills/real/SKILL.md; "
+                   "checked once (skf profile)\n")
+
+
+def test_symlink_cycle_is_not_followed_forever(tmp_path):
+    skill(tmp_path, "a", f"name: a\ndescription: {GOOD}")
+    symlink_or_skip("..", tmp_path / "skills" / "a" / "loop", is_dir=True)
+    started = time.monotonic()
+    code, report = check_json(tmp_path, "skills")
+    assert time.monotonic() - started < 5
+    assert code == 0 and [s["relativePath"] for s in report["scores"]] == ["skills/a/SKILL.md"]
+
+
+@pytest.mark.parametrize("pattern, found", [
+    ("skills/b", False), ("**/b", False), ("skills/b/**", False), ("**/b/**", False),
+    ("**/b*", True),  # a dynamic last segment does not stop the walk; no file matches it
+    ("skills/[b]", True),
+])
+def test_exclude_that_matches_a_folder_prunes_it(tmp_path, pattern, found):
+    skill(tmp_path, "a", f"name: a\ndescription: {GOOD}")
+    skill(tmp_path, "b", f"name: b\ndescription: {GOOD} too")
+    code, report = check_json(tmp_path, ".", "--exclude", pattern)
+    assert [s["relativePath"] for s in report["scores"]] == ["skills/a/SKILL.md"] + (["skills/b/SKILL.md"] * found)
+
+
+@pytest.mark.parametrize("pattern", ["**/!(x)/SKILL.md", "**/+(a|b)/SKILL.md", "**/@(a)/SKILL.md", "**/(a|b)/SKILL.md"])
+def test_extglobs_are_refused(tmp_path, pattern):
+    skill(tmp_path, "a")
+    for flag in ("--include", "--exclude"):
+        code, out, err = run(["check", ".", flag, pattern], tmp_path)
+        assert (code, out) == (2, "") and f'Unsupported {flag[2:]} pattern "{pattern}"' in err
+
+
+@pytest.mark.parametrize("pattern, matches", [
+    ("skills/a{1..3}/SKILL.md", ["a1", "a2", "a3"]),
+    ("skills/a{3..1..2}/SKILL.md", ["a1", "a3"]),
+    ("skills/{a..b}1/SKILL.md", ["a1", "b1"]),
+    ("skills/[[:alpha:]][[:digit:]]/SKILL.md", ["a1", "a2", "a3", "b1"]),
+    ("skills//a1/SKILL.md", ["a1"]),
+    ("skills/[z-a]1/SKILL.md", []),
+])
+def test_glob_ranges_classes_and_slashes(tmp_path, pattern, matches):
+    for slug in ("a1", "a2", "a3", "b1"):
+        skill(tmp_path, slug)
+    code, report = check_json(tmp_path, ".", "--include", pattern)
+    assert [s["relativePath"] for s in report["scores"]] == [f"skills/{m}/SKILL.md" for m in matches]
+
+
+def test_brace_range_past_the_limit_is_refused(tmp_path):
+    skill(tmp_path, "a")
+    code, out, err = run(["check", ".", "--include", "skills/{1..5000}/SKILL.md"], tmp_path)
+    assert (code, out) == (2, "") and "exceeds range limit" in err
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="needs POSIX permissions that bind the user")
+def test_unreadable_folder_stops_parity_and_is_reported_in_skf(tmp_path):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    locked = tmp_path / "skills" / "locked"
+    write(locked / "inner" / "SKILL.md", f"---\nname: inner\ndescription: {GOOD}\n---\n")
+    locked.chmod(0)
+    try:
+        code, out, err = run(["check", "skills", "--format", "json"], tmp_path)
+        assert (code, out) == (2, "") and err == f"EACCES: permission denied, scandir '{locked}'\n"
+        code, out, err = run(["check", "skills", "--format", "json", "--profile", "skf"], tmp_path)
+        report = json.loads(out)
+        assert code == 1 and report["summary"]["skillCount"] == 1
+        assert [(d["ruleId"], d["file"]) for d in report["diagnostics"]] == [("skf.unreadable_path", "skills/locked")]
+        assert err == "skf-skill-check: cannot read skills/locked: Permission denied\n"
+    finally:
+        locked.chmod(0o755)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs a file system that takes any bytes as a name")
+def test_name_that_is_not_utf8_is_skipped_with_a_warning(tmp_path):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    bad = os.path.join(os.fsencode(tmp_path / "skills"), b"bad\xff")
+    os.makedirs(bad)
+    with open(os.path.join(bad, b"SKILL.md"), "wb") as handle:
+        handle.write(b"---\nname: bad\n---\n")
+    code, out, err = run(["check", "skills", "--format", "json"], tmp_path)
+    assert code == 0 and json.loads(out)["summary"]["skillCount"] == 1
+    assert err == "skf-skill-check: skipped bad\ufffd: the name is not valid UTF-8\n"
+
+
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_missing_roots_and_diff_targets(tmp_path, profile):
+    skill(tmp_path, "a")
+    cfg = write(tmp_path / "c.json", json.dumps({"roots": ["skills", "gone"]}))
+    code, out, err = run(["check", "--config", str(cfg), "--profile", profile, "--format", "json"], tmp_path)
+    code_diff, out_diff, err_diff = run(["diff", "skills", "gone", "--profile", profile], tmp_path)
+    if profile == "skf":
+        assert (code, out, err) == (2, "", "Target not found: gone\n")
+        assert (code_diff, out_diff, err_diff) == (2, "", "Target not found: gone\n")
+    else:  # 1.2.0 skips a missing root
+        assert code == 0 and json.loads(out)["summary"]["skillCount"] == 1
+        assert code_diff == 0 and "Only in skills: 0 diagnostic(s)" in out_diff
+
+
+# --------------------------------------------------------------------------- links
+
+
+def test_unc_and_drive_link_targets_are_reported_without_a_lookup(tmp_path, monkeypatch):
+    skill(tmp_path, "a", f"name: a\ndescription: {GOOD}",
+          body="\n# A\n\n[x](\\\\host\\share\\x.md) [y](C:\\docs\\y.md) [z](c:/z.md) [w](\\w.md)\n")
+    probed: list[str] = []
+    real_exists = os.path.exists
+    monkeypatch.setattr(os.path, "exists", lambda p: probed.append(str(p)) or real_exists(p))
+    code, report = check_json(tmp_path, "skills")
+    assert [d["message"].split(": ", 1)[1] for d in report["diagnostics"]] == [
+        "\\\\host\\share\\x.md", "C:\\docs\\y.md", "c:/z.md", "\\w.md"]
+    assert not [p for p in probed if "host" in p or "docs" in p or "z.md" in p or "w.md" in p]
+
+
+def test_link_positions_are_computed_in_linear_time(tmp_path):
+    lines = [f"line {i} [l{i}](missing-{i}.md)" for i in range(20000)]
+    skill(tmp_path, "a", f"name: a\ndescription: {GOOD}", body="\n" + "\r\n".join(lines) + "\n")
+    started = time.monotonic()
+    code, report = check_json(tmp_path, "skills")
+    assert time.monotonic() - started < 20
+    positions = [(d["line"], d["column"]) for d in report["diagnostics"] if d["ruleId"].startswith("links.")]
+    assert len(positions) == 20000 and positions[0] == (6, 8) and positions[-1] == (20005, 12)
+
+
 # --------------------------------------------------------------------------- the skf profile
 
 
@@ -511,7 +649,11 @@ def test_skf_profile_known_fields_and_known_field_flag(tmp_path):
     assert skf["diagnostics"][0]["message"] == "unknown frontmatter field: allowed_tools"
     assert check_json(tmp_path, "skills", "--profile", "skf", "--known-field", "allowed_tools")[1]["diagnostics"] == []
     cfg = write(tmp_path / "c.json", json.dumps({"frontmatter": {"extraKnownFields": ["allowed_tools"]}}))
-    assert rule_ids(check_json(tmp_path, "skills", "--config", str(cfg))[1]) == ["frontmatter.unknown_fields"]
+    assert check_json(tmp_path, "skills", "--config", str(cfg), "--profile", "skf")[1]["diagnostics"] == []
+    # 1.2.0 has no frontmatter key, so the parity profile rejects it as 1.2.0 does.
+    code, out, err = run(["check", "skills", "--config", str(cfg), "--format", "json"], tmp_path)
+    assert (code, out) == (2, "")
+    assert err == f'Invalid config ({cfg}): unknown key "frontmatter"\n'
 
 
 def test_skf_angle_brackets_rule_has_no_score_weight(tmp_path):
@@ -824,9 +966,24 @@ def test_rules_command(tmp_path):
     assert len([line for line in out.splitlines() if line.startswith("  ") and not line.startswith("   ")]) == 20
     code, out, _ = run(["rules", "--format", "json", "--profile", "skf"], tmp_path)
     data = json.loads(out)["rules"]
-    assert len(data) == 23 and {r["id"] for r in data if r["crossSkill"]} == {"duplicates.name", "duplicates.description"}
+    assert len(data) == 24 and {r["id"] for r in data if r["crossSkill"]} == {
+        "duplicates.name", "duplicates.description", "skf.unreadable_path"}
     code, out, err = run(["rules", "nope"], tmp_path)
     assert code == 2 and out == "" and "Unknown rule: nope" in err
+
+
+@pytest.mark.parametrize("rule_id, profile, found", [
+    ("skf.description_angle_brackets", "parity", False),
+    ("skf.description_angle_brackets", "skf", True),
+    ("duplicates.name", "parity", False),  # 1.2.0 looks among its 20 core rules only
+    ("frontmatter.name_required", "skf", True),
+])
+def test_rules_lookup_honours_the_profile(tmp_path, rule_id, profile, found):
+    code, out, err = run(["rules", rule_id, "--profile", profile], tmp_path)
+    if found:
+        assert code == 0 and out.startswith(rule_id + "\n") and err == ""
+    else:
+        assert (code, out, err) == (2, "", f"Unknown rule: {rule_id}\n")
 
 
 @pytest.mark.parametrize("args, message", [
@@ -942,7 +1099,7 @@ def test_text_output_groups_each_file_once(tmp_path):
         skill(tmp_path, slug, "name: a\ndescription: Use when two skills share a name and the same description.")
     code, out, _ = run(["check", "skills", "--format", "text"], tmp_path)
     headers = [line for line in out.splitlines() if line.startswith("skills/")]
-    assert headers == ["skills/a/SKILL.md", "skills/b/SKILL.md"]
+    assert headers == ["skills/b/SKILL.md", "skills/a/SKILL.md"]  # b has the first, sorted, finding
     assert out.count("duplicates.name") == 2 and code == 1
 
 

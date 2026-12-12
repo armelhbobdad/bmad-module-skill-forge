@@ -84,8 +84,11 @@ Differences from skill-check 1.2.0 that hold in both profiles:
 from __future__ import annotations
 
 import argparse
+import bisect
+import errno
 import json
 import math
+import ntpath
 import os
 import re
 import stat
@@ -782,6 +785,33 @@ def build_skill(file_path: str, config: "Config") -> Skill:
 # ---------------------------------------------------------------------------
 
 
+_BRACE_RANGE_RE = re.compile(r"^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(?:\.\.(-?\d+))?$")
+_BRACE_RANGE_LIMIT = 1000  # braces' rangeLimit, as fast-glob expands patterns
+
+
+def _brace_range(body: str) -> list[str] | None:
+    """{1..3}, {a..c}, {01..10}, {1..9..2}: brace-expansion's sequences."""
+    match = _BRACE_RANGE_RE.match(body)
+    if not match:
+        return None
+    first, last, step_text = match.groups()
+    step = abs(int(step_text)) if step_text else 1
+    step = step or 1
+    if first.lstrip("-").isdigit() != last.lstrip("-").isdigit():
+        return None
+    numeric = first.lstrip("-").isdigit()
+    lo, hi = (int(first), int(last)) if numeric else (ord(first), ord(last))
+    if abs(hi - lo) / step >= _BRACE_RANGE_LIMIT:
+        raise CliError(f"Brace range {{{body}}}: expanded array length exceeds range limit ({_BRACE_RANGE_LIMIT}).")
+    if numeric:
+        padded = re.match(r"^-?0\d", first) or re.match(r"^-?0\d", last)
+        width = max(len(first), len(last)) if padded else 0
+        values = range(lo, hi + 1, step) if lo <= hi else range(lo, hi - 1, -step)
+        return [f"{v:0{width}d}" if width else str(v) for v in values]
+    values = range(lo, hi + 1, step) if lo <= hi else range(lo, hi - 1, -step)
+    return [chr(v) for v in values]
+
+
 def _split_braces(body: str) -> list[str] | None:
     parts, depth, start = [], 0, 0
     for idx, ch in enumerate(body):
@@ -793,7 +823,48 @@ def _split_braces(body: str) -> list[str] | None:
             parts.append(body[start:idx])
             start = idx + 1
     parts.append(body[start:])
-    return parts if len(parts) > 1 else None
+    if len(parts) > 1:
+        return parts
+    return _brace_range(body)
+
+
+# POSIX bracket classes as picomatch and minimatch read them (ASCII).
+_POSIX_CLASSES = {
+    "alnum": "a-zA-Z0-9", "alpha": "a-zA-Z", "ascii": "\\x00-\\x7f", "blank": " \\t", "cntrl": "\\x00-\\x1f\\x7f",
+    "digit": "0-9", "graph": "\\x21-\\x7e", "lower": "a-z", "print": "\\x20-\\x7e",
+    "punct": "!-/:-@\\[-`{-~", "space": " \\t\\r\\n\\v\\f", "upper": "A-Z", "word": "a-zA-Z0-9_", "xdigit": "0-9A-Fa-f",
+}
+
+
+def _bracket(pattern: str, i: int) -> tuple[str, int] | None:
+    """The regex class for the bracket expression at pattern[i] == "[" and the
+    index after it, or None when the bracket is not closed (a literal "[")."""
+    n, j = len(pattern), i + 1
+    out = []
+    if j < n and pattern[j] in "!^":
+        out.append("^")
+        j += 1
+    first = True
+    while j < n:
+        ch = pattern[j]
+        if ch == "]" and not first:
+            return "[" + "".join(out) + "]", j + 1
+        if ch == "[" and pattern.startswith("[:", j):
+            end = pattern.find(":]", j + 2)
+            name = pattern[j + 2:end] if end != -1 else ""
+            if name in _POSIX_CLASSES:
+                out.append(_POSIX_CLASSES[name])
+                j = end + 2
+                first = False
+                continue
+        if ch == "\\" and j + 1 < n:
+            out.append(re.escape(pattern[j + 1]))
+            j += 2
+        else:
+            out.append("\\" + ch if ch in "\\]^[" else ch)
+            j += 1
+        first = False
+    return None
 
 
 def _glob_source(pattern: str) -> str:
@@ -820,16 +891,13 @@ def _glob_source(pattern: str) -> str:
             out.append("[^/]")
             i += 1
         elif ch == "[":
-            end = pattern.find("]", i + 2)
-            if end == -1:
+            bracket = _bracket(pattern, i)
+            if bracket is None:
                 out.append(re.escape(ch))
                 i += 1
                 continue
-            inner = pattern[i + 1:end]
-            if inner[:1] in ("!", "^"):
-                inner = "^" + inner[1:]
-            out.append("[" + inner.replace("\\", "\\\\") + "]")
-            i = end + 1
+            out.append(bracket[0])
+            i = bracket[1]
         elif ch == "{":
             depth, j = 0, i
             while j < n:
@@ -856,26 +924,104 @@ def _glob_source(pattern: str) -> str:
     return "".join(out)
 
 
+_NEVER = re.compile(r"(?!)")
+
+
 def glob_regex(pattern: str) -> re.Pattern:
     if pattern.startswith("./"):
         pattern = pattern[2:]
-    return re.compile("^(?:" + _glob_source(pattern) + ")$", re.DOTALL)
+    pattern = re.sub(r"/{2,}", "/", pattern)
+    try:
+        return re.compile("^(?:" + _glob_source(pattern) + ")$", re.DOTALL)
+    except re.error:  # an invalid class such as [z-a] matches nothing, as in picomatch
+        return _NEVER
 
 
 def glob_match(path_text: str, pattern: str) -> bool:
     negate = False
-    while pattern.startswith("!"):
+    while pattern.startswith("!") and not pattern.startswith("!("):
         negate, pattern = not negate, pattern[1:]
     return bool(glob_regex(pattern).match(path_text)) != negate
 
 
-def discover_skill_files(config: "Config") -> list[str]:
+# fast-glob's tests for a pattern with glob characters (utils/pattern.js).
+_DYNAMIC_RES = (
+    re.compile(r"[*?]|^!"),
+    re.compile(r"\[[^\[]*\]"),
+    re.compile(r"(?:^|[^!*+?@])\([^(]*\|[^|]*\)"),
+    re.compile(r"[!*+?@]\([^(]*\)"),
+    re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}"),
+)
+# Extglobs (!(x), +(x), *(x), ?(x), @(x)) and regex groups ((a|b)) were not ported.
+_UNSUPPORTED_GLOB_RES = (re.compile(r"[!*+?@]\("), re.compile(r"(?:^|[^!*+?@])\([^(]*\|[^|]*\)"))
+
+
+def check_globs(patterns: list[str], where: str) -> None:
+    """Refuse a glob feature the port does not implement (exit 2), rather than
+    match it differently from skill-check 1.2.0."""
+    for pattern in patterns:
+        if any(rx.search(pattern) for rx in _UNSUPPORTED_GLOB_RES):
+            raise CliError(
+                f'Unsupported {where} pattern "{pattern}": extglobs such as !(...), +(...), @(...) and '
+                "(a|b) groups are not supported by skf-skill-check; use {a,b} braces instead."
+            )
+
+
+def _is_dynamic(pattern: str) -> bool:
+    return "\\" in pattern or any(rx.search(pattern) for rx in _DYNAMIC_RES)
+
+
+def _prunes_directories(pattern: str) -> bool:
+    """fast-glob's isAffectDepthOfReadingPattern: an ignore pattern stops the
+    walk at a matching folder when it ends in /** or its last segment is static."""
+    return pattern.endswith("/**") or not _is_dynamic(pattern.rstrip("/").rsplit("/", 1)[-1])
+
+
+def _node_error(exc: OSError, syscall: str = "scandir") -> str:
+    """An OSError as Node words it: "EACCES: permission denied, scandir '<path>'"."""
+    code = errno.errorcode.get(exc.errno or 0, "EIO")
+    return f"{code}: {(exc.strerror or 'error').lower()}, {syscall} '{exc.filename}'"
+
+
+def _has_bad_utf8(path_text: str) -> bool:
+    """A name that is not valid UTF-8 (os.walk decodes it with surrogateescape)."""
+    return bool(_SURROGATE_RE.search(path_text))
+
+
+def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
+    """SKILL.md files under the roots, as fast-glob finds them (dot: true, links
+    followed), and the diagnostics discovery itself raises (skf profile).
+
+    Each path is checked as found: a skill folder reached through a symlink is
+    checked once per path, as 1.2.0 does, except that a link back to a folder
+    already on the walk (a cycle) is not followed again. The skf profile then
+    keeps one path per real file and says so on stderr. A folder that cannot
+    be read ends the run with exit 2, as in 1.2.0; the skf profile reports it
+    as skf.unreadable_path instead and goes on. A name that is not valid UTF-8
+    is skipped, as Node cannot open it either.
+    """
     found: dict[str, None] = {}
+    problems: list[dict] = []
     include = [p for p in config.include if not p.startswith("!")]
     exclude = list(config.exclude) + [p[1:] for p in config.include if p.startswith("!")]
     include_res = [glob_regex(p) for p in include]
     exclude_res = [glob_regex(p) for p in exclude]
-    prune_res = [glob_regex(p[:-3]) for p in exclude if p.endswith("/**")]
+    prune_res = [glob_regex(p[:-3] if p.endswith("/**") else p.rstrip("/")) for p in exclude if _prunes_directories(p)]
+
+    def unreadable(exc: OSError) -> None:
+        if isinstance(exc, FileNotFoundError):  # gone since it was listed; fast-glob skips it too
+            return
+        if config.profile != "skf":
+            raise CliError(_node_error(exc))
+        rel = to_posix(os.path.relpath(str(exc.filename), config.cwd))
+        sys.stderr.write(f"skf-skill-check: cannot read {safe_text(rel)}: {exc.strerror}\n")
+        problems.append(make_diagnostic(
+            "skf.unreadable_path", "error",
+            Finding(f"cannot read folder: {rel} ({exc.strerror})",
+                    "Fix the folder's permissions, or exclude it with --exclude."),
+            rel,
+        ))
+
     for root in config.roots_abs:
         if os.path.isfile(root):
             if os.path.basename(root) == "SKILL.md":
@@ -883,26 +1029,72 @@ def discover_skill_files(config: "Config") -> list[str]:
             continue
         if not os.path.isdir(root):
             continue
-        visited: set[str] = set()
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+        chains: dict[str, frozenset[str]] = {}
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=True, onerror=unreadable):
             real = os.path.realpath(dirpath)
-            if real in visited:
+            chain = chains.get(os.path.dirname(dirpath), frozenset())
+            if real in chain:  # a link back to a folder on this walk: do not loop
                 dirnames[:] = []
                 continue
-            visited.add(real)
+            chains[dirpath] = chain | {real}
             rel_dir = to_posix(os.path.relpath(dirpath, root))
             rel_dir = "" if rel_dir == "." else rel_dir + "/"
+            for name in [n for n in dirnames + filenames if _has_bad_utf8(n)]:
+                shown = name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+                sys.stderr.write(f"skf-skill-check: skipped {safe_text(rel_dir + shown)}: the name is not valid UTF-8\n")
             dirnames[:] = sorted(
-                d for d in dirnames if not any(rx.match(rel_dir + d) for rx in prune_res)
+                d for d in dirnames
+                if not _has_bad_utf8(d) and not any(rx.match(rel_dir + d) for rx in prune_res)
             )
             for name in filenames:
                 rel = rel_dir + name
                 full = os.path.join(dirpath, name)
-                if not os.path.isfile(full):
+                if _has_bad_utf8(name) or not os.path.isfile(full):
                     continue
                 if any(rx.match(rel) for rx in include_res) and not any(rx.match(rel) for rx in exclude_res):
                     found[os.path.abspath(full)] = None
-    return sorted(found, key=js_sort_key)
+    files = sorted(found, key=js_sort_key)
+    if config.profile == "skf":
+        files = _one_path_per_real_file(files, config)
+    return files, problems
+
+
+def _link_below_root(path: str, roots_abs: list[str]) -> bool:
+    """Whether a folder or file between the root and `path` is a symlink."""
+    for root in roots_abs:
+        try:
+            rel = os.path.relpath(path, root)
+        except ValueError:  # another drive on Windows
+            continue
+        if rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+            continue
+        current = root
+        for part in rel.split(os.sep):
+            current = os.path.join(current, part)
+            if os.path.islink(current):
+                return True
+        return False
+    return False
+
+
+def _one_path_per_real_file(files: list[str], config: "Config") -> list[str]:
+    """skf profile: keep one path per real file, preferring a path with no
+    symlink below its root, else the first in order; name the others on stderr."""
+    by_real: dict[str, list[str]] = {}
+    for path in files:
+        by_real.setdefault(os.path.normcase(os.path.realpath(path)), []).append(path)
+    keep: set[str] = set()
+    for paths in by_real.values():
+        direct = [p for p in paths if not _link_below_root(p, config.roots_abs)]
+        kept = (direct or paths)[0]
+        keep.add(kept)
+        for other in paths:
+            if other != kept:
+                sys.stderr.write(
+                    f"skf-skill-check: {safe_text(relative_path(config.cwd, other))} is the same file as "
+                    f"{safe_text(relative_path(config.cwd, kept))}; checked once (skf profile)\n"
+                )
+    return [p for p in files if p in keep]
 
 
 # ---------------------------------------------------------------------------
@@ -977,6 +1169,9 @@ class MarkdownLink:
 def extract_links(content: str, skip_code_spans: bool = False) -> list[MarkdownLink]:
     fences = _fence_ranges(content)
     spans = _code_span_ranges(content) if skip_code_spans else []
+    # skill-check splits the text before each link on \r?\n; a table of line
+    # starts gives the same line and column without re-reading the text.
+    line_starts = [0] + [m.end() for m in re.finditer("\n", content)]
     links, consumed_cp, consumed_u16 = [], 0, 0
     for match in _LINK_RE.finditer(content):
         index = match.start()
@@ -986,10 +1181,9 @@ def extract_links(content: str, skip_code_spans: bool = False) -> list[MarkdownL
             continue
         if any(start <= index < end for start, end in spans):
             continue
-        prior_lines = js_split_lines(content[:index])
-        links.append(
-            MarkdownLink(match.group(1), normalize_target(match.group(1)), len(prior_lines), js_len(prior_lines[-1]) + 1)
-        )
+        line = bisect.bisect_right(line_starts, index)
+        column = js_len(content[line_starts[line - 1]:index]) + 1
+        links.append(MarkdownLink(match.group(1), normalize_target(match.group(1)), line, column))
     return links
 
 
@@ -1352,13 +1546,21 @@ def _link_target(link: MarkdownLink, config: "Config") -> str:
     return target
 
 
+def _may_probe(target: str) -> bool:
+    """A target to look up on disk: not a UNC path (\\\\host\\share, which Windows
+    would open over the network) nor a drive path (C:\\...). These are reported
+    as broken without a lookup, as skill-check reports them on Linux."""
+    path_text = strip_query_and_fragment(target)
+    return not (path_text.startswith("\\") or ntpath.splitdrive(path_text)[0])
+
+
 def _broken_links(skill: Skill, config: "Config", references: bool) -> list[tuple[MarkdownLink, str]]:
     out = []
     for link in extract_links(skill.content, skip_code_spans=config.profile == "skf"):
         target = _link_target(link, config)
         if not is_local_resolvable(target) or target.startswith("references/") != references:
             continue
-        if not os.path.exists(resolve_local_target(skill.file_path, link.target)):
+        if not _may_probe(link.target) or not os.path.exists(resolve_local_target(skill.file_path, link.target)):
             out.append((link, link.target))
     return out
 
@@ -1449,6 +1651,9 @@ RULES: tuple[Rule, ...] = (
     Rule("skf.description_angle_brackets",
          "Description must hold no angle brackets: the Claude platform rejects XML tags there.", "error", None,
          r_skf_description_angle_brackets, profiles=("skf",)),
+    Rule("skf.unreadable_path",
+         "Every folder under a root must be readable: skf reports one it cannot read and goes on (1.2.0 stops).",
+         "error", None, None, profiles=("skf",), cross_skill=True),
 )
 RULES_BY_ID = {rule.id: rule for rule in RULES}
 
@@ -1488,16 +1693,18 @@ class Config:
     extra_known_fields: list[str] = field(default_factory=list)
 
 
-_CONFIG_KEYS = ("roots", "include", "exclude", "limits", "rules", "allowlist", "plugins", "output", "frontmatter")
+_CONFIG_KEYS = ("roots", "include", "exclude", "limits", "rules", "allowlist", "plugins", "output")
+_SKF_CONFIG_KEYS = _CONFIG_KEYS + ("frontmatter",)
 
 
 def _is_string_list(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
-def read_config_file(path: str) -> dict:
+def read_config_file(path: str, profile: str = "parity") -> dict:
     """Read and validate a skill-check.config.json (same checks and messages as
-    skill-check 1.2.0, plus `frontmatter.extraKnownFields` from its PR #5)."""
+    skill-check 1.2.0). The skf profile also reads `frontmatter.extraKnownFields`
+    (from skill-check PR #5); 1.2.0, and so the parity profile, rejects that key."""
     if not os.path.exists(path):
         raise CliError(f"Config file not found: {path}")
     try:
@@ -1509,7 +1716,7 @@ def read_config_file(path: str) -> dict:
     if not isinstance(data, dict):
         raise CliError(f"Invalid config{where}: config must be an object")
     for key in data:
-        if key not in _CONFIG_KEYS:
+        if key not in (_SKF_CONFIG_KEYS if profile == "skf" else _CONFIG_KEYS):
             raise CliError(f'Invalid config{where}: unknown key "{key}"')
     for key in ("roots", "include", "exclude", "allowlist", "plugins"):
         if key in data and not _is_string_list(data[key]):
@@ -1557,7 +1764,8 @@ def resolve_config(cwd: str, target: str | None, opts: argparse.Namespace) -> Co
         raise CliError("Cannot use --strict and --lenient together.")
     file_config: dict = {}
     if getattr(opts, "config", None):
-        file_config = read_config_file(os.path.abspath(os.path.join(cwd, opts.config)))
+        file_config = read_config_file(os.path.abspath(os.path.join(cwd, opts.config)),
+                                       getattr(opts, "profile", None) or "parity")
     include = getattr(opts, "include", None) or file_config.get("include")
     exclude = getattr(opts, "exclude", None) or file_config.get("exclude")
     limits = dict(DEFAULT_LIMITS)
@@ -1574,6 +1782,12 @@ def resolve_config(cwd: str, target: str | None, opts: argparse.Namespace) -> Co
     if getattr(opts, "lenient", False):
         rules["frontmatter.name_matches_directory"] = "off"
     roots = [target] if target else _normalize_list(file_config.get("roots"), ["."])
+    include_list = _normalize_list(include, DEFAULT_INCLUDE)
+    exclude_list = _normalize_list(exclude, DEFAULT_EXCLUDE)
+    allowlist = list(file_config.get("allowlist") or [])
+    check_globs(include_list, "include")
+    check_globs(exclude_list, "exclude")
+    check_globs(allowlist, "allowlist")
     extra = list((file_config.get("frontmatter") or {}).get("extraKnownFields") or [])
     extra += [f for f in (getattr(opts, "known_field", None) or []) if f]
     report_path = output.get("reportPath")
@@ -1581,11 +1795,11 @@ def resolve_config(cwd: str, target: str | None, opts: argparse.Namespace) -> Co
         cwd=cwd,
         roots=roots,
         roots_abs=[os.path.abspath(os.path.join(cwd, r)) for r in roots],
-        include=_normalize_list(include, DEFAULT_INCLUDE),
-        exclude=_normalize_list(exclude, DEFAULT_EXCLUDE),
+        include=include_list,
+        exclude=exclude_list,
         limits=limits,
         rules=rules,
-        allowlist=list(file_config.get("allowlist") or []),
+        allowlist=allowlist,
         output_format=fmt,
         report_path=os.path.abspath(os.path.join(cwd, report_path)) if report_path else None,
         fail_on_warning=bool(getattr(opts, "fail_on_warning", False) or getattr(opts, "strict", False)),
@@ -1635,10 +1849,12 @@ def run_engine(skills: list[Skill], config: Config) -> list[dict]:
                 if config.strict and severity == "warn":
                     severity = "error"
                 diagnostics.append(make_diagnostic(rule.id, severity, finding, skill.relative_path))
-    diagnostics.sort(
-        key=lambda d: (locale_key(d["file"]), d["line"], d["column"], locale_key(d["ruleId"]))
-    )
+    diagnostics.sort(key=_diagnostic_order)
     return diagnostics
+
+
+def _diagnostic_order(diag: dict) -> tuple:
+    return (locale_key(diag["file"]), diag["line"], diag["column"], locale_key(diag["ruleId"]))
 
 
 @dataclass
@@ -1649,8 +1865,15 @@ class Analysis:
 
 
 def analyze(config: Config) -> Analysis:
-    skills = [build_skill(path, config) for path in discover_skill_files(config)]
-    return Analysis(config, skills, run_engine(skills, config))
+    files, problems = discover_skill_files(config)
+    skills = [build_skill(path, config) for path in files]
+    diagnostics = run_engine(skills, config)
+    level = config.rules.get("skf.unreadable_path") or "error"
+    if problems and level != "off":
+        for diag in problems:
+            diag["severity"] = "error" if level == "error" or config.strict else "warn"
+        diagnostics = sorted(diagnostics + problems, key=_diagnostic_order)
+    return Analysis(config, skills, diagnostics)
 
 
 def summarize(skill_count: int, diagnostics: list[dict]) -> dict:
@@ -2270,9 +2493,13 @@ def render_text(summary: dict, diagnostics: list[dict], scores: list[dict], fixe
             out.append(f"  {state} {safe_text(fix['file'])} {fix['ruleId']}{reason}")
         out.append("")
     # One header per file: the duplicates findings come after the sorted ones,
-    # so group by file (a stable sort keeps each file's own order).
+    # so group them under the file's first header (a stable sort keeps the
+    # engine's order of files and each file's own order).
+    first_seen: dict[str, int] = {}
+    for index, diag in enumerate(diagnostics):
+        first_seen.setdefault(diag["file"], index)
     current = None
-    for diag in sorted(diagnostics, key=lambda d: js_sort_key(d["file"])):
+    for diag in sorted(diagnostics, key=lambda d: first_seen[d["file"]]):
         if diag["file"] != current:
             current = diag["file"]
             out.append(safe_text(current))
@@ -2301,11 +2528,20 @@ def render_text(summary: dict, diagnostics: list[dict], scores: list[dict], fixe
 # ---------------------------------------------------------------------------
 
 
+def require_roots(config: Config) -> None:
+    """skf profile: a root that does not exist is an error (exit 2). 1.2.0, and
+    so the parity profile, skips it silently and reports zero skills."""
+    if config.profile != "skf":
+        return
+    for root, root_abs in zip(config.roots, config.roots_abs):
+        if not os.path.exists(root_abs):
+            raise CliError(f"Target not found: {root}")
+
+
 def cmd_check(opts: argparse.Namespace) -> int:
     cwd = os.getcwd()
     config = resolve_config(cwd, opts.target, opts)
-    if config.profile == "skf" and opts.target and not os.path.exists(config.roots_abs[0]):
-        raise CliError(f"Target not found: {opts.target}")
+    require_roots(config)
     if opts.fix_description and not opts.fix:
         raise CliError("--fix-description requires --fix.")
     analysis = analyze(config)
@@ -2353,8 +2589,10 @@ def cmd_check(opts: argparse.Namespace) -> int:
 def cmd_diff(opts: argparse.Namespace) -> int:
     cwd = os.getcwd()
     results = []
-    for target in (opts.a, opts.b):
-        config = resolve_config(cwd, target, opts)
+    configs = [resolve_config(cwd, target, opts) for target in (opts.a, opts.b)]
+    for config in configs:
+        require_roots(config)
+    for config in configs:
         results.append(analyze(config).diagnostics)
 
     def key(diag: dict) -> str:
@@ -2409,7 +2647,8 @@ def cmd_rules(opts: argparse.Namespace) -> int:
     profile = opts.profile or "parity"
     listed = [r for r in RULES if profile in r.profiles and (opts.format == "json" or not r.cross_skill)]
     if opts.rule_id:
-        rule = RULES_BY_ID.get(opts.rule_id)
+        # 1.2.0 finds only its 20 core rules; a rule outside the profile is unknown too.
+        rule = {r.id: r for r in listed}.get(opts.rule_id)
         if rule is None:
             sys.stderr.write(f"Unknown rule: {opts.rule_id}\n")
             return 2
@@ -2487,8 +2726,9 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--profile", choices=PROFILES, default="parity",
                        help="parity (default) reproduces skill-check 1.2.0; skf fixes its quirks")
         p.add_argument("--config", help="skill-check.config.json to read (no config file is read without it)")
-        p.add_argument("--no-security-scan", action="store_true", help=argparse.SUPPRESS)
-        p.add_argument("--skip-security", action="store_true", help=argparse.SUPPRESS)
+        p.add_argument("--no-security-scan", action="store_true",
+                       help="accepted for skill-check compatibility; no effect (this port runs no security scan)")
+        p.add_argument("--skip-security", action="store_true", help="the same as --no-security-scan")
 
     check = sub.add_parser("check", help="validate, score and optionally fix skills", allow_abbrev=False)
     check.add_argument("target", nargs="?", help="a skill folder, a SKILL.md, or a folder of skills")
