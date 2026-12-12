@@ -1444,9 +1444,9 @@ def _stack_bundle(run_dir: Path, mode: str = "compose", *, with_pairs: bool = Tr
 def _run_stack_metadata(call: str, payload: dict | None = None, *, run_dir: Path, mode: str = "compose",
                         with_pairs: bool = True) -> dict:
     """Run a documented stack helper call as written on the bundle of `_stack_input(mode)`, in a run folder whose
-    path holds a space; `payload` is what the call pipes on stdin."""
+    path holds a space, its project root `run_dir / "project"`; `payload` is what the call pipes on stdin."""
     bundle = _stack_bundle(run_dir, mode, with_pairs=with_pairs)
-    argv = _filled_argv(call, {"{bundleFile}": str(bundle)})
+    argv = _filled_argv(call, {"{bundleFile}": str(bundle), "{project-root}": str(run_dir / "project")})
     result = subprocess.run([sys.executable, str(STACK_METADATA), *argv],
                             input=None if payload is None else json.dumps(payload), capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
@@ -1489,6 +1489,22 @@ def test_step_7_writes_the_metadata_projection(run_dir):
         assert f"`{field}`" not in six, f"§6 restates the contract's field {field}"
 
 
+def test_step_7_writes_the_installed_skf_version(run_dir):
+    """#1315: the contract's `tool_versions.skf` was a `{skf_version}` nothing set, so a model could write the
+    placeholder itself. §6's call now reads the installed Skill Forge's version from `--skf-root`, as Quick Skill
+    does: SKF's record, bmod-skf/bmod.toml, in the project's agent skills folder."""
+    assert '--skf-root "{project-root}/_bmad/skf"' in _metadata_call()
+    contract = _read(METADATA_CONTRACT)
+    assert '"skf": "{skf_version}"' in contract
+    note = _h2_section(contract, "## metadata.json Structure").split("```")[-1]
+    assert "`tool_versions.skf` from its `skf_version`" in note
+    record = run_dir / "project" / ".claude" / "skills" / "bmod-skf" / "bmod.toml"
+    record.parent.mkdir(parents=True)
+    (run_dir / "project" / "_bmad" / "skf").mkdir(parents=True)
+    record.write_text('[bmod]\nname = "bmod-skf"\nversion = "13.0.1"\n', encoding="utf-8")
+    assert _run_stack_metadata(_metadata_call(), run_dir=run_dir)["skf_version"] == "13.0.1"
+
+
 def test_the_metadata_call_runs_as_written(run_dir):
     """The distribution counts each library once and sums to library_count (#528), read from the bundle (#1154)."""
     assert '--bundle "{bundleFile}"' in _metadata_call() and "Pipe it" not in _sections(_body(_read(GENERATE)))["6"]
@@ -1500,10 +1516,11 @@ def test_the_metadata_call_runs_as_written(run_dir):
     assert out["integration_pairs"] == [["react", "express"], ["react", "zod"]]
     code = _run_stack_metadata(_metadata_call(), run_dir=run_dir, mode="code")
     assert code["confidence_tier"] == out["confidence_tier"]
-    # The bundle form prints what the stack form prints for the same data.
+    # The bundle form prints what the stack form prints for the same data, and --skf-root adds only skf_version.
     stack = subprocess.run([sys.executable, str(STACK_METADATA), "metadata", "--input", "-"],
                            input=json.dumps(_stack_input()), capture_output=True, text=True)
-    assert json.loads(stack.stdout) == out
+    assert "skf_version" in out
+    assert json.loads(stack.stdout) == {key: value for key, value in out.items() if key != "skf_version"}
 
 
 VALIDATE_CHECKS = {"4": "skill_md", "5": "metadata", "6": "references", "7": "tier_labels"}

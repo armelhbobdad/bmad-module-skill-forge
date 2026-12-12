@@ -136,10 +136,10 @@ It writes the snippet lines of the bundled `assets/stack-skill-template.md` from
 Write `{skill_staging}/metadata.json` to `assets/metadata-contract.md`, with `version` ← `{version}` and `forge_tier` ← the `forge_tier` of `{runFile}`, the run tier step 1 saved. Run the helper §3 resolved:
 
 ```bash
-uv run {renderStackMetadataHelper} metadata --bundle "{bundleFile}"
+uv run {renderStackMetadataHelper} metadata --bundle "{bundleFile}" --skf-root "{project-root}/_bmad/skf"
 ```
 
-It reads every library of `{bundleFile}`, with its `per_library_extractions[].confidence` and, in compose mode, the constituent's authority step 4 wrote, and every pair of its `integrations[]`, each named as its `references/integrations/{a}-{b}.md` file is: write the fields the contract takes from it verbatim. On exit `2`, fix the bundle field its stderr names and run it again; any other failure invokes the rollback contract from §1.
+It reads every library of `{bundleFile}`, with its `per_library_extractions[].confidence` and, in compose mode, the constituent's authority step 4 wrote, and every pair of its `integrations[]`, each named as its `references/integrations/{a}-{b}.md` file is, and the installed Skill Forge's version from `--skf-root`: write the fields the contract takes from it verbatim. On exit `2`, fix the bundle field its stderr names and run it again; any other failure invokes the rollback contract from §1.
 
 ### 7. Write Forge Data Artifacts (Workspace)
 

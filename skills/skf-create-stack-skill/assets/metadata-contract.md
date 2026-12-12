@@ -48,4 +48,4 @@ The `metadata.json` every stack package carries, which step 7 §6 writes. This f
 }
 ```
 
-Step 7 §6 writes `library_count`, `integration_count`, `libraries`, `integration_pairs`, `confidence_distribution`, `confidence_tier` and `source_authority` verbatim from `skf-render-stack-metadata.py`. `confidence_distribution` counts libraries, each by its `per_library_extractions[].confidence`; the evidence report bins the provenance entries.
+Step 7 §6 writes `library_count`, `integration_count`, `libraries`, `integration_pairs`, `confidence_distribution`, `confidence_tier` and `source_authority` verbatim from `skf-render-stack-metadata.py`, and `tool_versions.skf` from its `skf_version`: the installed Skill Forge's version, read as Quick Skill reads it, or `"unknown"` when nothing installed gives one. `confidence_distribution` counts libraries, each by its `per_library_extractions[].confidence`; the evidence report bins the provenance entries.
