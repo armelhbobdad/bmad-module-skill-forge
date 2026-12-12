@@ -3020,3 +3020,33 @@ def test_the_docs_say_how_ides_lists_add_up_across_config_files(tmp_path):
     assert ides(["cursor"]) == ["claude-code", "cursor"]
     assert ides("cursor") == ["cursor"]
     assert ides("claude-code,cursor") == ["claude-code", "cursor"]
+
+
+def test_the_docs_say_which_workflows_record_a_commit_sha():
+    """Create Skill records the commit it read the source at in metadata.json and Stack Skill one per repository in
+    its provenance map, while Quick Skill stages the ref it read, empty on the default branch, as `source_commit`: the
+    README and docs say so instead of promising every skill a commit SHA."""
+    assert '"source_commit": "<source_ref or empty>"' in _read(QUICK / "references" / "compile.md")
+    assert '"source_commit": {"{repo_1}": "{hash_1}"' in _read(
+        SRC / "skf-create-stack-skill" / "assets" / "provenance-map-schema.md")
+    quick = "holds only the tag or ref it read (empty for the default branch)"
+    receipt = _slice(_read(GETTING_STARTED), "## In 60 seconds", "## Install")
+    for token in ("Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`",
+                  "and Stack Skill one per repository in its provenance map",
+                  "Quick Skill records only the tag or ref it read, and nothing when it read the default branch"):
+        assert token in receipt, token
+    readme = _slice(_read(README), "## Verifying a Skill", "## Help SKF Improve")
+    for token in (f"it keeps no provenance map, and its `source_commit` {quick}",
+                  "A stack skill lists them per repository in its `provenance-map.json` instead."):
+        assert token in readme, token
+    audit = _slice(_read(VERIFYING), "## The three-step audit", "### 2. Open the skill's `provenance-map.json`")
+    for token in ("their `source_commit` holds only the tag or ref Quick Skill read (empty for the default branch)",
+                  "- `source_commit`: the exact commit SHA Create Skill compiled the skill from"):
+        assert token in audit, token
+    why = _slice(_read(DOCS / "why-skf.md"), '## What "falsifiable in 60 seconds" actually means', "\n## ")
+    for token in ("A stack skill lists them per repository in its `provenance-map.json` instead.",
+                  f"no provenance map, and its `source_commit` {quick}"):
+        assert token in why, token
+    for name, text in (("getting-started", receipt), ("README", readme), ("verifying-a-skill", audit), ("why-skf", why)):
+        assert "`metadata.json` records the commit SHA" not in text, name
+        assert "the exact commit SHA the skill was compiled from" not in text, name

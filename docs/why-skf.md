@@ -36,7 +36,7 @@ SKF treats this as a citation problem, not a model problem. If a skill claims `c
 
 Pick any symbol in any SKF-compiled skill. Three clicks:
 
-1. Open the skill's `metadata.json`: it names the upstream repo (`source_repo`) and the exact commit (`source_commit`).
+1. Open the skill's `metadata.json`: it names the upstream repo (`source_repo`) and the exact commit (`source_commit`). A stack skill lists them per repository in its `provenance-map.json` instead.
 2. Open `provenance-map.json` in the skill's forge folder (`forge-data/{skill}/{version}/`, next to its test report) and find your symbol: it lists the file and line.
 3. Visit the upstream repo at that commit and that line. The signature in the skill should match.
 
@@ -44,7 +44,7 @@ For docs-only skills, the audit shape is the same, with two differences: `metada
 
 If it doesn't, **that's a bug.** For a skill from oh-my-skills, [open an issue there](https://github.com/armelhbobdad/oh-my-skills/issues) with the file and line. The fix ships publicly with a new commit SHA and a new provenance map. If a skill you compiled with SKF gets it wrong, [open a bug report](https://github.com/armelhbobdad/bmad-module-skill-forge/issues/new/choose) on SKF. SKF treats any disagreement between claim and source as a defect.
 
-Quick Skill (QS) is the exception. It makes a fast, best-effort skill with a `metadata.json` but no provenance map, so run Create Skill (CS) from a brief when you need this audit trail.
+Quick Skill (QS) is the exception. It makes a fast, best-effort skill with a `metadata.json` but no provenance map, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so run Create Skill (CS) from a brief when you need this audit trail.
 
 See the [Verifying a Skill](/docs/verifying-a-skill.md) page for the full three-step audit on real skills, the test reports that log *exactly* where coverage falls short, and the scoring formula behind the default 80% pass threshold.
 
