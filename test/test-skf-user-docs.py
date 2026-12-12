@@ -2809,9 +2809,10 @@ def test_bmad_v6_custom_module_advice_gives_the_pin_command_bmad_v6_prints():
     # --modules core where the manifest records no module but core and Skill Forge: -y alone would add bmm.
     assert "modules: others.length > 0 ? others.join(',') : 'core'," in steps
     # The stop's last two lines: the comment before the repeated key, and the key, which yaml prints after its error.
+    # They name the helper, which prints the pin with the project's lists, not the pin with neither.
     first, second = _read(V6_STOP).splitlines()[-2:]
-    assert first.startswith("# SKF 13 needs BMAD v7. On BMAD v6: ") and second.startswith("code: ")
-    assert f"{first.split(': ', 1)[1]} {second.removeprefix('code: ')}" == V6_PIN
+    assert first == "# SKF 13 needs BMAD v7. For the BMAD v6 command that keeps SKF 12, run:"
+    assert second == f"code: {V6_HELPER} (in the project folder)"
     for path in (GETTING_STARTED, UPGRADING, README, TROUBLESHOOTING):
         text = _read(path)
         assert V6_PIN in text, path.name
@@ -2868,10 +2869,15 @@ def test_release_notes_give_the_commands_the_docs_give():
     assert "BMAD v6's installer now reads Skill Forge 13, which cannot run on BMAD v6, and stops before it changes " \
            "the project" in record["summary"]
     stop = fragment("bmad-v6-stops-on-skill-forge-13")["summary"]
-    for token in (f"`{V6_PIN}`", "\"Installation failed: Map keys must be unique\"", "`skills/module.yaml`",
+    for token in ("\"Installation failed: Map keys must be unique\"", "`skills/module.yaml`",
                   "now named `skf`, the module code, in place of `skill-forge`", "on Modify or on Quick Update",
-                  "removes any other custom module, one added with `--custom-source`", f"`{V6_HELPER}`"):
+                  f"two lines that say Skill Forge 13 needs BMAD v7 and name the command that prints the BMAD v6 "
+                  f"command keeping Skill Forge 12: `{V6_HELPER}`, run from the project folder",
+                  "with every other module the project has in `--modules` (`core` alone when it has none)",
+                  "remove any other custom module, one added with `--custom-source`"):
         assert token in stop, token
+    # The stop names the helper, not the pin with no lists.
+    assert "@v12.0.1 -y`" not in stop
     helper = fragment("helper-cli-prints-install-steps")
     for name, entry in (("bmad-v7-module-record", record), ("helper-cli-prints-install-steps", helper)):
         assert f"`{V6_PIN}`" in entry["migration"], name

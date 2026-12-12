@@ -3,9 +3,11 @@
 # file as the module.yaml of plugin skf, from the folder of the first skill
 # .claude-plugin/marketplace.json lists. The repeated key is on purpose:
 # BMAD v6 fails to parse the file and stops before it changes the project,
-# printing its last two lines. The parser cuts the line it prints at 80
-# characters, and the line before it at 79. Keep ": " and " #" out of the
-# last line, which must stay a plain value.
+# printing its last two lines. They name the helper's update, which prints
+# the BMAD v6 command filled in from the project's manifest: the short form
+# with no --modules removes any other custom module. The parser cuts the line
+# it prints at 80 characters, and the line before it at 79. Keep ": " and
+# " #" out of the last line, which must stay a plain value.
 code: skf
-# SKF 13 needs BMAD v7. On BMAD v6: npx bmad-method@6 install --custom-source
-code: https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y
+# SKF 13 needs BMAD v7. For the BMAD v6 command that keeps SKF 12, run:
+code: npx bmad-module-skill-forge@13 update (in the project folder)

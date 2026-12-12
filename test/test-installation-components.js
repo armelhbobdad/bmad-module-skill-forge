@@ -16,9 +16,11 @@
 const os = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const { stripVTControlCharacters } = require('node:util');
 const yaml = require('js-yaml');
 // The YAML parser BMAD v6's installer uses (bmad-method 6.x depends on yaml ^2.7.0).
 const YAML = require('yaml');
+const { stayOn12Lines } = require('../tools/cli/lib/steps');
 
 async function pathExists(filePath) {
   try {
@@ -50,9 +52,11 @@ function readTomlTable(text, table) {
 
 // The two lines BMAD v6 prints when it stops on skills/module.yaml: yaml 2.x shows the line of the repeated key
 // and the one before it, cutting the first past 80 characters and the second past 79 (it counts its newline).
+// They name the helper's update, which prints the BMAD v6 pin with the project's --modules and --tools filled
+// in: the pin with neither list removes any other custom module, and adds bmm to a project without it.
 const V6_STOP_LINES = [
-  '# SKF 13 needs BMAD v7. On BMAD v6: npx bmad-method@6 install --custom-source',
-  'code: https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y',
+  '# SKF 13 needs BMAD v7. For the BMAD v6 command that keeps SKF 12, run:',
+  'code: npx bmad-module-skill-forge@13 update (in the project folder)',
 ];
 
 // skf-forger's [agent] block: the metadata the roster copies.
@@ -170,7 +174,8 @@ async function runTests() {
   // Named skf, the plugin resolves to the code a Skill Forge 12 install has, so
   // BMAD v6's Quick Update reads that file too, not only a run that adds the
   // source. Its parse error stops BMAD v6 before it changes the project, and
-  // the two lines it prints say what to run instead.
+  // the two lines it prints name the helper command that prints the BMAD v6
+  // command for the project.
   console.log(`${colors.yellow}Test Suite 1b: BMAD v6's stop${colors.reset}\n`);
 
   try {
@@ -219,10 +224,31 @@ async function runTests() {
       V6_STOP_LINES[0].length <= 79 && V6_STOP_LINES[1].length <= 80 && !text.includes('\r'),
       'the stop lines fit what yaml prints whole: 79 characters for the first, 80 for the second, LF line ends',
     );
+    const value = V6_STOP_LINES[1].replace(/^code: /, '');
     assert(
-      `${V6_STOP_LINES[0].split(': ').at(-1)} ${V6_STOP_LINES[1].replace(/^code: /, '')}` ===
-        'npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y',
-      'the stop lines give the BMAD v6 command that pins the source to v12.0.1, -y included',
+      !value.includes(': ') && !value.includes(' #') && YAML.parse(`code: ${value}\n`).code === value,
+      'the last stop line is a plain value, so the repeated key is the only error',
+      JSON.stringify(value),
+    );
+    assert(
+      value.startsWith('npx bmad-module-skill-forge@13 update ') &&
+        V6_STOP_LINES[0].startsWith('# SKF 13 needs BMAD v7. ') &&
+        V6_STOP_LINES[0].includes('BMAD v6 command that keeps SKF 12'),
+      "the stop lines say Skill Forge 13 needs BMAD v7 and name the helper's update for the BMAD v6 command",
+    );
+    // The helper prints that command with the lists filled in, never the short form with neither.
+    const printed = stripVTControlCharacters(
+      stayOn12Lines({
+        command: 'update',
+        v6Install: { modules: ['core', 'bmm', 'zzz', 'skf'], ides: ['claude-code'], customSkf: true },
+      }).join('\n'),
+    );
+    assert(
+      printed.includes(
+        'npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm,zzz --tools claude-code -y',
+      ),
+      "the helper's update prints the BMAD v6 pin with the project's modules and IDEs",
+      printed,
     );
   } catch (error) {
     assert(false, "BMAD v6's stop validates", error.message);
