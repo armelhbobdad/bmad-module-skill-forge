@@ -373,8 +373,9 @@ def test_bmad_v6_custom_module_is_pinned_to_skf_12():
 
     Without `@v12.0.1`, BMAD v6 clones the default branch, where Skill Forge 13 (BMAD v7 only) lands.
     The verified pin needs `-y` (an interactive run on an existing install defaults to Quick Update,
-    which ignores `--custom-source`), every other module in `--modules` and every IDE in `--tools`,
-    and holds for every project on the machine because it lives in BMAD v6's shared cache.
+    which ignores `--custom-source`), every other module in `--modules` and every IDE in `--tools`
+    (BMAD v6 removes, without asking, the modules and the IDE skills the lists leave out), and holds
+    for every project on the machine because it lives in BMAD v6's shared cache.
     """
     readme, started = _read(REPO_ROOT / "README.md"), _read(GETTING_STARTED)
     section = _slice(started, "### As a custom module during BMAD v6 installation",
@@ -389,6 +390,7 @@ def test_bmad_v6_custom_module_is_pinned_to_skf_12():
                  "**List every other module the project has in `--modules`,**",
                  "BMAD v6 removes an installed module that `--modules` leaves out",
                  "**List every IDE the project is set up for in `--tools`,**",
+                 "BMAD v6 removes its skills from an IDE that `--tools` leaves out",
                  "**Run it once on each machine.**", "`~/.bmad/cache/custom-modules/`"):
         assert rule in pin, rule
     check = _paragraph(section, "To check the pin")

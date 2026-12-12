@@ -68,7 +68,7 @@ npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-m
 
 - **Keep `-y`.** Without it, BMAD v6 offers Quick Update first on a project it already installed, and Quick Update ignores `--custom-source`, so it pins nothing.
 - **List every other module the project has in `--modules`,** comma-separated, such as `bmm,tea`. BMAD v6 removes an installed module that `--modules` leaves out.
-- **List every IDE the project is set up for in `--tools`,** comma-separated, such as `claude-code,cursor`. `_bmad/_config/manifest.yaml` lists the project's modules under `modules` and its IDEs under `ides`.
+- **List every IDE the project is set up for in `--tools`,** comma-separated, such as `claude-code,cursor`. BMAD v6 removes its skills from an IDE that `--tools` leaves out. `_bmad/_config/manifest.yaml` lists the project's modules under `modules` and its IDEs under `ides`.
 - **Run it once on each machine.** BMAD v6 keeps the pin in its shared cache, `~/.bmad/cache/custom-modules/`, which every project on that machine uses. Its later runs there, Quick Update included, stay on 12.0.1 until a run passes the URL without the tag again.
 
 To check the pin, open `~/.bmad/cache/custom-modules/github.com/armelhbobdad/bmad-module-skill-forge/.bmad-source.json`: `"version"` reads `"v12.0.1"` once pinned, and `null` without a pin. The installer's `SKF: Skill Forge ... v12.0.1` line shows the version it installed, which is 12.0.1 with or without a pin until Skill Forge 13 lands on `main`. Do not go by `_bmad/_config/manifest.yaml`: it still lists `skf` with `version: main` after the pin.
