@@ -1280,7 +1280,12 @@ def render_report(payload: dict, copy: dict) -> list[str]:
             blocks.append(["  Climb to next tier:"] + [f"  {hint}" for hint in hints])
 
     if hygiene == "completed":
-        qmd = ["  QMD Registry:", f"  {_count(payload.get('hygiene_healthy'))} collection(s) healthy"]
+        # One heading: a registry with no healthy, empty or pending collection
+        # reads empty, and what hygiene removed or kept follows under it.
+        if any(_count(payload.get(key)) > 0 for key in ("hygiene_healthy", "hygiene_empty", "hygiene_pending")):
+            qmd = ["  QMD Registry:", f"  {_count(payload.get('hygiene_healthy'))} collection(s) healthy"]
+        else:
+            qmd = ["  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill."]
         if _count(payload.get("hygiene_empty")) > 0:
             qmd += _empty_lines(payload)
         if _count(payload.get("hygiene_pending")) > 0:
@@ -1303,10 +1308,6 @@ def render_report(payload: dict, copy: dict) -> list[str]:
     if _count(payload.get("ccc_registry_stale_cleaned")) > 0:
         blocks.append([f"  CCC Registry: {_count(payload.get('ccc_registry_stale_cleaned'))} stale "
                        "entry/entries cleaned"])
-    if (hygiene == "completed" and _count(payload.get("hygiene_healthy")) == 0
-            and _count(payload.get("hygiene_empty")) == 0 and _count(payload.get("hygiene_pending")) == 0):
-        blocks.append(["  QMD Registry: empty. Collections are created automatically when you run "
-                       "/skf-create-skill."])
     if hygiene == "qmd_unavailable":
         blocks.append(["  QMD Registry: skipped (qmd unavailable; if the daemon is stopped, "
                        "`qmd start` restores it)."])

@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  On Deep tier, setup's FORGE STATUS no longer prints two "QMD Registry" headings in a row when the registry holds no collection to count. It used to show `QMD Registry:` with `0 collection(s) healthy`, then a second `QMD Registry: empty.` heading. Now `QMD Registry: empty.` is the only heading, and the orphaned collections setup removed or kept and the stale entries it cleaned are listed under it.
+issues: [1315]

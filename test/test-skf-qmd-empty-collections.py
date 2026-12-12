@@ -437,7 +437,10 @@ def test_the_banner_names_the_empty_collections_and_keeps_the_tier():
     assert "  Forge ready. Deep tier active." in lines
     # With no registered collection at all, the registry still reads empty.
     none = _report({**CLASSIFIED, "live_names": [], "healthy": [], "empty": []})
-    assert "  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill." in none
+    # It says so under one heading, with no "0 collection(s) healthy" line (#1315).
+    assert [line for line in none if line.startswith("  QMD Registry")] == [
+        "  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill."]
+    assert "  0 collection(s) healthy" not in none
     assert not [line for line in none if "hold no indexed files" in line]
 
 

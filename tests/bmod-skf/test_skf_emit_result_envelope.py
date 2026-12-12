@@ -2129,6 +2129,13 @@ BANNER_CASES = [
     ('tools.ccc and ccc_daemon is "error"', _ccc(daemon="error"), _ccc(),
      "  - The ccc daemon is reporting errors: run `ccc doctor` to diagnose. CCC index will fail until resolved"),
     ('hygiene_result is "completed"', _hygiene(), {}, "  QMD Registry:"),
+    ("hygiene_healthy, hygiene_empty and hygiene_pending are all 0",
+     _hygiene(hygiene_healthy=0),
+     _hygiene(hygiene_healthy=0, hygiene_empty=1, hygiene_empty_collections=["a-docs"]),
+     "  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill."),
+    ("hygiene_healthy, hygiene_empty or hygiene_pending is above 0",
+     _hygiene(hygiene_healthy=0, hygiene_pending=1, hygiene_pending_collections=["c-brief"]),
+     _hygiene(hygiene_healthy=0), "  0 collection(s) healthy"),
     ("hygiene_empty > 0", _hygiene(hygiene_empty=2, hygiene_empty_collections=["a-docs", "b-temporal"]), _hygiene(),
      "  2 registered collection(s) hold no indexed files, so Deep-tier searches find nothing in them: a-docs, "
      "b-temporal"),
@@ -2167,10 +2174,6 @@ BANNER_CASES = [
      "  1 collection(s) no longer marked pending, since QMD now lists files for them: d-brief"),
     ("ccc_registry_stale_cleaned > 0", {"ccc_registry_stale_cleaned": 2}, {"ccc_registry_stale_cleaned": 0},
      "  CCC Registry: 2 stale entry/entries cleaned"),
-    ('hygiene_result is "completed" and hygiene_healthy is 0 and hygiene_empty is 0 and hygiene_pending is 0',
-     _hygiene(hygiene_healthy=0),
-     _hygiene(hygiene_healthy=0, hygiene_empty=1, hygiene_empty_collections=["a-docs"]),
-     "  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill."),
     ('hygiene_result is "qmd_unavailable"', {"hygiene_result": "qmd_unavailable"}, {},
      "  QMD Registry: skipped (qmd unavailable; if the daemon is stopped, `qmd start` restores it)."),
     ("tools.ccc is true", _ccc(), {}, "  CCC Index:"),
@@ -2332,9 +2335,9 @@ def _shown(line: str, condition: str) -> str:
 
 
 def test_every_template_condition_has_its_case_in_template_order():
-    """The template is what render-report prints: 50 conditions, a case for each."""
+    """The template is what render-report prints: 51 conditions, a case for each."""
     entries = _template_entries()
-    assert len(entries) == 50
+    assert len(entries) == 51
     assert [condition for condition, _ in entries] == [case[0] for case in BANNER_CASES]
     assert "{headless_mode}" not in "\n".join(_template_lines())
 
@@ -2470,8 +2473,8 @@ def test_a_first_deep_run_renders_the_whole_banner():
         "  Tier:  Deep", f"  {COPY['Deep']}", "",
         "  Tools Detected:", "  - ast-grep 0.45.3", "  - gh 2.91.0 (2026-04-22)", "  - qmd 2.8.3 (facd35e)",
         "  - ccc (daemon healthy)", "",
-        "  QMD Registry:", "  0 collection(s) healthy", "  23 orphaned collection(s) kept", "",
-        "  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill.", "",
+        "  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill.",
+        "  23 orphaned collection(s) kept", "",
         "  CCC Index:", "  indexed this run, semantic discovery ready", "",
         "  Files written this run:",
         "  - forge-tier.yaml: /p/_bmad/_memory/forger-sidecar/forge-tier.yaml",
@@ -2483,6 +2486,22 @@ def test_a_first_deep_run_renders_the_whole_banner():
         RULE, "  Forge ready. Deep tier active.", RULE, "",
         mod.NEXT_STEPS,
     ]
+
+
+def test_the_banner_prints_one_qmd_registry_heading():
+    """#1315: a completed hygiene with no healthy, empty or pending collection
+    printed "QMD Registry:" and "0 collection(s) healthy", then a second
+    "QMD Registry: empty." heading. The empty heading is now the block's only
+    one, and what hygiene removed, kept or cleaned follows under it."""
+    for banner in _banners():
+        headings = [line for line in banner if line.startswith("  QMD Registry")]
+        assert len(headings) <= 1, headings
+    lines = _banner(**_hygiene(hygiene_healthy=0, hygiene_orphaned_removed=1, hygiene_orphaned_kept=2,
+                                hygiene_stale_cleaned=3))
+    start = lines.index("  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill.")
+    assert lines[start + 1:start + 5] == ["  1 orphaned collection(s) removed", "  2 orphaned collection(s) kept",
+                                          "  3 stale QMD registry entry/entries cleaned", ""]
+    assert "  0 collection(s) healthy" not in lines
 
 
 @pytest.mark.parametrize("key,probe,daemon,line", [
