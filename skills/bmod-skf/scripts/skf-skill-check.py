@@ -90,6 +90,7 @@ import os
 import re
 import stat
 import sys
+import tempfile
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -1961,19 +1962,33 @@ def fix_skill(skill: Skill, rule_ids: set[str], config: Config, fix_description:
     return FixOutcome(content, {r: r in applied for r in rule_ids}, reasons)
 
 
+def _current_umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
 def atomic_write_text(target: str, text: str) -> None:
-    """Write via a sibling temp file, fsync and rename (SKF's atomic-write idiom)."""
+    """Write text to target through a temporary file, fsync, then rename it over
+    the target (SKF's atomic-write idiom).
+
+    A symlinked target is written through: the real file is replaced and the
+    link is kept. The temporary file comes from tempfile.mkstemp in the real
+    file's folder (O_EXCL, an unpredictable name, binary mode on Windows), so
+    nothing planted in the folder can redirect the write, and it is removed
+    on any failure. The target's mode is copied with chmod, so the umask
+    cannot change it; a new file gets 0o666 minus the umask.
+    """
+    target = os.path.realpath(target)
     data = text.encode("utf-8")
-    tmp = target + ".skf-tmp"
-    # O_BINARY (Windows only; 0 elsewhere) stops the text-mode \n -> \r\n
-    # translation that would otherwise corrupt verbatim writes on Windows.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
     try:
         mode = stat.S_IMODE(os.stat(target).st_mode)
-    except OSError:
-        mode = 0o644
+    except FileNotFoundError:
+        mode = 0o666 & ~_current_umask()
+    fd, tmp = tempfile.mkstemp(
+        prefix=os.path.basename(target) + ".", suffix=".skf-tmp", dir=os.path.dirname(target)
+    )
     try:
-        fd = os.open(tmp, flags, mode)
         try:
             view = memoryview(data)
             while view:
@@ -1981,6 +1996,7 @@ def atomic_write_text(target: str, text: str) -> None:
             os.fsync(fd)
         finally:
             os.close(fd)
+        os.chmod(tmp, mode)
         deadline = time.monotonic() + _REPLACE_WAIT_SECONDS
         while True:
             try:
@@ -1990,12 +2006,32 @@ def atomic_write_text(target: str, text: str) -> None:
                 if not _IS_WINDOWS or time.monotonic() >= deadline:
                     raise
                 time.sleep(0.05)
-    except OSError:
+    except BaseException:
         try:
             os.unlink(tmp)
         except OSError:
             pass
         raise
+
+
+def _is_within(path: str, root: str) -> bool:
+    try:
+        common = os.path.commonpath([path, root])
+    except ValueError:  # another drive on Windows
+        return False
+    return os.path.normcase(common) == os.path.normcase(root)
+
+
+def _write_refusal(skill: Skill, real_roots: list[str]) -> str | None:
+    """Why --fix must not write this skill's file, or None. A file is written
+    only when its real path (links resolved) lies inside the real path of a
+    scanned root, and only when it is writable."""
+    real = os.path.realpath(skill.file_path)
+    if not any(_is_within(real, root) for root in real_roots):
+        return "its real path is outside the scanned root; the file is kept as is"
+    if not os.access(real, os.W_OK):
+        return "the file is read-only; it is kept as is"
+    return None
 
 
 def apply_fixes(analysis: Analysis, fix_description: bool) -> tuple[list[dict], list[str]]:
@@ -2009,16 +2045,22 @@ def apply_fixes(analysis: Analysis, fix_description: bool) -> tuple[list[dict], 
         if diag["ruleId"] not in ids:
             ids.append(diag["ruleId"])
     fixes, updated = [], []
+    real_roots = [os.path.realpath(root) for root in analysis.config.roots_abs]
     for rel, ids in by_file.items():
         skill = skills[rel]
         outcome = fix_skill(skill, set(ids), analysis.config, fix_description)
         if outcome.content != skill.content:
-            try:
-                atomic_write_text(skill.file_path, outcome.content)
-                updated.append(rel)
-            except OSError as exc:
+            refusal = _write_refusal(skill, real_roots)
+            if refusal is not None:
                 outcome.applied = dict.fromkeys(ids, False)
-                outcome.reasons = dict.fromkeys(ids, f"write failed: {exc}")
+                outcome.reasons = dict.fromkeys(ids, refusal)
+            else:
+                try:
+                    atomic_write_text(skill.file_path, outcome.content)
+                    updated.append(rel)
+                except OSError as exc:
+                    outcome.applied = dict.fromkeys(ids, False)
+                    outcome.reasons = dict.fromkeys(ids, f"write failed: {exc}")
         for rule_id in sorted(ids, key=FIX_ORDER.index):
             entry = {"ruleId": rule_id, "file": rel, "applied": outcome.applied[rule_id]}
             if not entry["applied"]:

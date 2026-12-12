@@ -611,6 +611,98 @@ def test_fix_reports_in_json_order(tmp_path):
         "frontmatter.field_order", "file.trailing_newline_single"]
 
 
+# --------------------------------------------------------------------------- --fix: where and how it writes
+
+
+def symlink_or_skip(target: str, link: Path, is_dir: bool = False) -> None:
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(target, link, target_is_directory=is_dir)
+    except (OSError, NotImplementedError) as exc:  # Windows without the symlink privilege
+        pytest.skip(f"symlinks are not available here: {exc}")
+
+
+NEEDS_FIX = "---\nname: {}\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n\n\n"
+
+
+def test_fix_ignores_a_planted_temp_file_symlink(tmp_path):
+    victim = write(tmp_path / "home" / "victim.txt", "precious user data\n")
+    path = write(tmp_path / "repo" / "skills" / "evil" / "SKILL.md", NEEDS_FIX.format("evil"))
+    for name in ("SKILL.md.skf-tmp", "SKILL.md.tmp", ".SKILL.md.skf-tmp"):
+        symlink_or_skip("../../../home/victim.txt", path.parent / name)
+    report = fix(tmp_path / "repo")
+    assert victim.read_bytes() == b"precious user data\n"
+    assert not path.is_symlink() and path.read_bytes().endswith(b"# B\n")
+    assert report["filesUpdated"] == ["skills/evil/SKILL.md"]
+    assert sorted(p.name for p in path.parent.iterdir()) == [".SKILL.md.skf-tmp", "SKILL.md", "SKILL.md.skf-tmp", "SKILL.md.tmp"]
+
+
+def test_fix_writes_through_a_symlinked_skill_file(tmp_path):
+    store = write(tmp_path / "store" / "linked.md", NEEDS_FIX.format("linked"))
+    link = tmp_path / "skills" / "linked" / "SKILL.md"
+    symlink_or_skip("../../store/linked.md", link)
+    code, out, _ = run(["check", ".", "--fix", "--format", "json"], tmp_path)
+    report = json.loads(out)
+    assert link.is_symlink() and os.readlink(link) == "../../store/linked.md"
+    assert store.read_bytes().endswith(b"# B\n") and not store.read_bytes().endswith(b"\n\n")
+    assert report["filesUpdated"] == ["skills/linked/SKILL.md"] and code == 0
+
+
+def test_fix_never_writes_outside_the_scanned_root(tmp_path):
+    store = write(tmp_path / "store" / "linked.md", NEEDS_FIX.format("linked"))
+    symlink_or_skip("../../store/linked.md", tmp_path / "skills" / "linked" / "SKILL.md")
+    victim = write(tmp_path / "other" / "skills" / "victim" / "SKILL.md", NEEDS_FIX.format("wrong-name"))
+    symlink_or_skip("../other", tmp_path / "skills" / "up", is_dir=True)
+    before = {p: p.read_bytes() for p in (store, victim)}
+    report = fix(tmp_path)
+    assert {p: p.read_bytes() for p in before} == before
+    assert report["filesUpdated"] == []
+    reasons = {(f["file"], f["applied"], f.get("reason")) for f in report["fixes"]}
+    outside = "its real path is outside the scanned root; the file is kept as is"
+    assert reasons == {
+        ("skills/linked/SKILL.md", False, outside),
+        ("skills/up/skills/victim/SKILL.md", False, outside),
+    }
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+@pytest.mark.parametrize("mode", [0o664, 0o755, 0o600])
+def test_fix_keeps_the_file_mode_whatever_the_umask(tmp_path, mode):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", NEEDS_FIX.format("fixme"))
+    os.chmod(path, mode)
+    old = os.umask(0o077)
+    try:
+        report = fix(tmp_path)
+    finally:
+        os.umask(old)
+    assert report["filesUpdated"] == ["skills/fixme/SKILL.md"]
+    assert stat.S_IMODE(path.stat().st_mode) == mode
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root can write a read-only file")
+def test_fix_refuses_a_read_only_file(tmp_path):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", NEEDS_FIX.format("fixme"))
+    original = path.read_bytes()
+    os.chmod(path, 0o444)
+    try:
+        report = fix(tmp_path)
+    finally:
+        os.chmod(path, 0o644)
+    assert path.read_bytes() == original and report["filesUpdated"] == []
+    assert report["fixes"] == [{"ruleId": "file.trailing_newline_single", "file": "skills/fixme/SKILL.md",
+                                "applied": False, "reason": "the file is read-only; it is kept as is"}]
+
+
+def test_report_path_write_ignores_a_planted_temp_file(tmp_path):
+    skill(tmp_path, "ok")
+    victim = write(tmp_path / "victim.txt", "keep\n")
+    symlink_or_skip("../victim.txt", tmp_path / "out" / "report.json.skf-tmp")
+    cfg = write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "out/report.json"}}))
+    code, out, _ = run(["check", "skills", "--config", str(cfg), "--format", "json"], tmp_path)
+    assert code == 0 and victim.read_text(encoding="utf-8") == "keep\n"
+    assert (tmp_path / "out" / "report.json").read_text(encoding="utf-8") == out
+
+
 # --------------------------------------------------------------------------- formats, commands, exit codes
 
 
