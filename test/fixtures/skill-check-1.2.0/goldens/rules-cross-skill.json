@@ -1,0 +1,10 @@
+{
+ "id": "rules-cross-skill",
+ "args": [
+  "rules",
+  "duplicates.name"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Unknown rule: duplicates.name\n"
+}

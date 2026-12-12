@@ -1131,6 +1131,356 @@
     "--fix"
    ],
    "fix": true
+  },
+  {
+   "id": "ctl-chars",
+   "args": [
+    "check",
+    "cases/ctl",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "alias-limits",
+   "args": [
+    "check",
+    "cases/alias",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "surrogates",
+   "args": [
+    "check",
+    "cases/surrogate",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "big-integers",
+   "args": [
+    "check",
+    "cases/bigint",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "exclude-dir-static",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--exclude",
+    "skills/b"
+   ]
+  },
+  {
+   "id": "exclude-dir-globstar",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--exclude",
+    "**/b"
+   ]
+  },
+  {
+   "id": "exclude-dir-slash-globstar",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--exclude",
+    "skills/b/**"
+   ]
+  },
+  {
+   "id": "exclude-dir-dynamic",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--exclude",
+    "**/b*"
+   ]
+  },
+  {
+   "id": "exclude-dir-braces",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--exclude",
+    "skills/{b,bx}"
+   ]
+  },
+  {
+   "id": "exclude-dir-brace-empty",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--exclude",
+    "skills/b{,x}"
+   ]
+  },
+  {
+   "id": "exclude-dir-class",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--exclude",
+    "skills/[b]"
+   ]
+  },
+  {
+   "id": "exclude-dir-config-braces",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--config",
+    "configs/exclude-braces.json"
+   ]
+  },
+  {
+   "id": "exclude-dir-config-brace-empty",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--config",
+    "configs/exclude-brace-empty.json"
+   ]
+  },
+  {
+   "id": "exclude-dir-config-brace-dynamic",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--config",
+    "configs/exclude-brace-dynamic.json"
+   ]
+  },
+  {
+   "id": "allowlist-glob-range",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--config",
+    "configs/allow-range.json"
+   ]
+  },
+  {
+   "id": "allowlist-glob-posix",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--config",
+    "configs/allow-posix.json"
+   ]
+  },
+  {
+   "id": "allowlist-glob-slashes",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--config",
+    "configs/allow-slashes.json"
+   ]
+  },
+  {
+   "id": "allowlist-glob-invalid-class",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--config",
+    "configs/allow-invalid-class.json"
+   ]
+  },
+  {
+   "id": "allowlist-glob-step",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--config",
+    "configs/allow-step.json"
+   ]
+  },
+  {
+   "id": "glob-include-range",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--include",
+    "**/order{1..2}/SKILL.md"
+   ]
+  },
+  {
+   "id": "glob-include-slashes",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--include",
+    "skills//order2/SKILL.md"
+   ]
+  },
+  {
+   "id": "glob-exclude-invalid-class",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--exclude",
+    "**/[z-a]/**"
+   ]
+  },
+  {
+   "id": "glob-include-letters",
+   "args": [
+    "check",
+    "cases/allow",
+    "--format",
+    "json",
+    "--include",
+    "**/{n..p}rder1/SKILL.md"
+   ]
+  },
+  {
+   "id": "symlinks-folder-and-file",
+   "args": [
+    "check",
+    "cases/sym",
+    "--format",
+    "json"
+   ],
+   "symlinks": true
+  },
+  {
+   "id": "symlinks-claude-folder",
+   "args": [
+    "check",
+    "cases/symclaude",
+    "--format",
+    "json"
+   ],
+   "symlinks": true
+  },
+  {
+   "id": "symlinks-root",
+   "args": [
+    "check",
+    "cases/symroot",
+    "--format",
+    "json"
+   ],
+   "symlinks": true
+  },
+  {
+   "id": "links-unc-and-drive",
+   "args": [
+    "check",
+    "cases/unc",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "config-error-frontmatter-key",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--config",
+    "configs/frontmatter-key.json"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "rules-skf-only",
+   "args": [
+    "rules",
+    "skf.description_angle_brackets"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "rules-cross-skill",
+   "args": [
+    "rules",
+    "duplicates.name"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "body-boundary",
+   "args": [
+    "check",
+    "cases/body-boundary",
+    "--format",
+    "json",
+    "--config",
+    "configs/body-boundary.json"
+   ]
+  },
+  {
+   "id": "duplicates-boundary",
+   "args": [
+    "check",
+    "cases/dup20",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "metadata-falsy",
+   "args": [
+    "check",
+    "cases/metafalsy",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "diff-matching",
+   "args": [
+    "diff",
+    "cases/diffm/a",
+    "cases/diffm/b"
+   ],
+   "compare": "text"
   }
  ]
 }

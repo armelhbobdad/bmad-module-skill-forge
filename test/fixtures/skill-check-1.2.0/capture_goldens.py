@@ -53,7 +53,7 @@ def build_corpus(dest: Path) -> None:
     for rel, target in json.loads((HERE / "symlinks.json").read_text(encoding="utf-8")).items():
         link = dest / rel
         link.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(target, link, target_is_directory=(link.parent / target).is_dir())
+        os.symlink(target.replace("/", os.sep), link, target_is_directory=(link.parent / target).is_dir())
 
 
 LOCALE = "en_US.UTF-8"

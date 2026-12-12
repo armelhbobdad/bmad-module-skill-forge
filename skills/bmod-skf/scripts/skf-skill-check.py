@@ -70,7 +70,11 @@ nothing on stdout).
 
 --fix edits lines in place: it never re-serializes the frontmatter, never
 discards frontmatter it cannot parse, verifies each edit by parsing the result
-and writes atomically. It changes `description` only with --fix-description.
+and writes atomically (a fresh temp file beside the real file, its mode kept).
+It changes `description` only with --fix-description. A symlinked SKILL.md is
+written through when its real path is inside a scanned root; one whose real
+path is outside every root, or a read-only file, is kept as is and listed in
+`fixes` as not applied, with the reason.
 
 Differences from skill-check 1.2.0 that hold in both profiles:
   - a `skill-check.config.json` in the current folder is read only when
@@ -78,7 +82,20 @@ Differences from skill-check 1.2.0 that hold in both profiles:
   - file paths in the output use `/` on every platform;
   - JavaScript plugins, the security scan, remote targets, html/github/share
     output, --interactive, split-body, new, watch, init and report are not
-    ported.
+    ported;
+  - extglobs and (a|b) groups in any pattern, and POSIX classes in include
+    and exclude patterns, are refused with exit 2 (1.2.0's picomatch misreads
+    POSIX classes; the allowlist, read by minimatch, accepts them);
+  - a symlink back to a folder already on the walk is not followed again
+    (fast-glob follows it until the system refuses the path);
+  - UNC and drive-letter link targets are reported as broken without a
+    lookup, so Windows never opens a network path;
+  - text output (`check --format text`) is the port's own layout, one header
+    per file, with control characters from skill files escaped.
+The skf profile also: keeps one path per real file when symlinks lead to the
+same SKILL.md, reports an unreadable folder as skf.unreadable_path and goes on
+(1.2.0 stops with exit 2), requires every root and both diff targets to exist,
+and reads the config key `frontmatter.extraKnownFields`, which 1.2.0 rejects.
 """
 
 from __future__ import annotations
@@ -958,17 +975,63 @@ _UNSUPPORTED_GLOB_RES = (re.compile(r"[!*+?@]\("), re.compile(r"(?:^|[^!*+?@])\(
 
 def check_globs(patterns: list[str], where: str) -> None:
     """Refuse a glob feature the port does not implement (exit 2), rather than
-    match it differently from skill-check 1.2.0."""
+    match it differently from skill-check 1.2.0.
+
+    POSIX classes ([[:alpha:]]) are refused in include and exclude patterns:
+    the picomatch 2.3.2 under 1.2.0's fast-glob drops text after them
+    ("[[:alpha:]]x/SKILL.md" compiles to "[a-zA-Z]x/.md"), a bug not worth
+    copying. The allowlist goes through minimatch, which reads them right.
+    """
     for pattern in patterns:
         if any(rx.search(pattern) for rx in _UNSUPPORTED_GLOB_RES):
             raise CliError(
                 f'Unsupported {where} pattern "{pattern}": extglobs such as !(...), +(...), @(...) and '
                 "(a|b) groups are not supported by skf-skill-check; use {a,b} braces instead."
             )
+        if where != "allowlist" and "[[:" in pattern:
+            raise CliError(
+                f'Unsupported {where} pattern "{pattern}": POSIX classes such as [[:alpha:]] are not supported '
+                "in include and exclude patterns (skill-check 1.2.0 misreads them); use a range such as [a-zA-Z]."
+            )
 
 
 def _is_dynamic(pattern: str) -> bool:
     return "\\" in pattern or any(rx.search(pattern) for rx in _DYNAMIC_RES)
+
+
+def expand_braces(pattern: str) -> list[str]:
+    """The patterns a brace expression stands for, as fast-glob expands every
+    pattern before it reads one ("skills/{a,b}" is "skills/a" and "skills/b")."""
+    i, n = 0, len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "{":
+            depth, j = 0, i
+            while j < n:
+                if pattern[j] == "\\":
+                    j += 2
+                    continue
+                if pattern[j] == "{":
+                    depth += 1
+                elif pattern[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            options = _split_braces(pattern[i + 1:j]) if j < n else None
+            if options is not None:
+                head, tail = pattern[:i], pattern[j + 1:]
+                out: list[str] = []
+                for option in options:
+                    for expanded in expand_braces(head + option + tail):
+                        if expanded not in out:
+                            out.append(expanded)
+                return out
+        i += 1
+    return [pattern]
 
 
 def _prunes_directories(pattern: str) -> bool:
@@ -1006,7 +1069,10 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     exclude = list(config.exclude) + [p[1:] for p in config.include if p.startswith("!")]
     include_res = [glob_regex(p) for p in include]
     exclude_res = [glob_regex(p) for p in exclude]
-    prune_res = [glob_regex(p[:-3] if p.endswith("/**") else p.rstrip("/")) for p in exclude if _prunes_directories(p)]
+    prune_res = [
+        glob_regex(p[:-3] if p.endswith("/**") else p.rstrip("/"))
+        for p in (e for pattern in exclude for e in expand_braces(pattern)) if _prunes_directories(p)
+    ]
 
     def unreadable(exc: OSError) -> None:
         if isinstance(exc, FileNotFoundError):  # gone since it was listed; fast-glob skips it too

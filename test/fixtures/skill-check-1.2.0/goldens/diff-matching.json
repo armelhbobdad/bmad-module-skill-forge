@@ -1,0 +1,11 @@
+{
+ "id": "diff-matching",
+ "args": [
+  "diff",
+  "cases/diffm/a",
+  "cases/diffm/b"
+ ],
+ "exitCode": 0,
+ "stdout": "Diff: cases/diffm/a vs cases/diffm/b\n  Only in cases/diffm/a: 1 diagnostic(s)\n  Only in cases/diffm/b: 1 diagnostic(s)\n  Shared: 2 diagnostic(s)\n\nOnly in cases/diffm/a:\n  ERR frontmatter.name_matches_directory name \"wrong\" does not match directory \"x\"\n\nOnly in cases/diffm/b:\n  ERR frontmatter.name_matches_directory name \"other\" does not match directory \"x\"\n",
+ "stderr": ""
+}

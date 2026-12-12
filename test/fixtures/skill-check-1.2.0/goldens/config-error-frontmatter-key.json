@@ -1,0 +1,14 @@
+{
+ "id": "config-error-frontmatter-key",
+ "args": [
+  "check",
+  "upstream/pass/basic",
+  "--format",
+  "json",
+  "--config",
+  "configs/frontmatter-key.json"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Invalid config (/tmp/skf-skill-check-golden-_cayyb9w/corpus/configs/frontmatter-key.json): unknown key \"frontmatter\"\n"
+}

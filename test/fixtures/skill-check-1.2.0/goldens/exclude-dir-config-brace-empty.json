@@ -1,0 +1,14 @@
+{
+ "id": "exclude-dir-config-brace-empty",
+ "args": [
+  "check",
+  "cases/excl",
+  "--format",
+  "json",
+  "--config",
+  "configs/exclude-brace-empty.json"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/excl\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"skills/b{,x}\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"excl/a\",\n      \"relativePath\": \"cases/excl/skills/a/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

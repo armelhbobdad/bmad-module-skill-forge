@@ -4,19 +4,23 @@
 Two layers:
 
 1. Parity: every golden in test/fixtures/skill-check-1.2.0/goldens was
-   captured once from the real `npx -y skill-check@1.2.0` (see the README
+   captured from the real `npx -y skill-check@1.2.0` (see the README
    there). The `parity` profile must reproduce each one with zero diff: JSON
-   (after dropping the port's additive keys `fixes`, `filesUpdated` and
-   `tool`), SARIF (after normalizing the tool driver), text output of `diff`
-   and `rules`, exit codes, and the files `--fix` leaves (frontmatter equal
-   as YAML, body byte-equal). YAML parse-error diagnostics are compared by
-   rule id and position only, since their text comes from a different
-   parser. `_javascript.json` holds JavaScript's own answers (the yaml
-   package's parse, localeCompare order, Number and String conversions)
-   that the port's primitives must match.
-2. Units: each rule, each JavaScript-parity hazard, surgical --fix (byte-exact
-   output, atomic writes, unparseable frontmatter kept), diff, rules, SARIF,
-   exit codes, config and the skf profile.
+   byte for byte (the golden's text, then the port's additive keys `fixes`,
+   `filesUpdated` and `tool`), SARIF byte for byte after normalizing the tool
+   driver, text output of `diff` and `rules`, exit codes, and the files
+   `--fix` leaves (frontmatter equal as YAML, body byte-equal, a second run
+   changes nothing). In a YAML parse-error diagnostic only the parser's own
+   words are masked, since they come from a different parser; its rule id
+   and position (always 1:1) are compared. `_javascript.json` holds
+   JavaScript's own answers (the yaml package's parse, localeCompare order,
+   Number and String conversions) that the port's primitives must match.
+2. Units: each rule, each JavaScript-parity hazard, hostile YAML (control
+   characters, alias bombs, cycles, huge integers, surrogates), surrogate-safe
+   UTF-8 output, discovery (symlinks, pruning, unreadable folders), surgical
+   --fix (byte-exact output, the parse-back guard, atomic and link-safe
+   writes, unparseable frontmatter kept), diff, rules, SARIF, exit codes,
+   config and the skf profile.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -55,13 +60,30 @@ EM_DASH = chr(0x2014)  # spelled without the character itself
 
 
 def build_corpus(dest: Path) -> Path:
+    """The capture's corpus: upstream/, synthetic.json, then the symlinks of
+    symlinks.json. Where symlinks cannot be made (Windows without the
+    privilege), dest/.no-symlinks is written and the symlink goldens skip."""
     shutil.copytree(FIXTURES / "upstream", dest / "upstream")
     synthetic = json.loads((FIXTURES / "synthetic.json").read_text(encoding="utf-8"))
     for rel, content in synthetic.items():
         path = dest / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content.encode("utf-8"))
+    for rel, target in json.loads((FIXTURES / "symlinks.json").read_text(encoding="utf-8")).items():
+        link = dest / rel
+        link.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            # Windows resolves a relative link target only with its own separator.
+            os.symlink(target.replace("/", os.sep), link, target_is_directory=(link.parent / target).is_dir())
+        except (OSError, NotImplementedError):
+            (dest / ".no-symlinks").write_text("symlinks are not available here\n", encoding="utf-8")
+            break
     return dest
+
+
+def skip_without_symlinks(entry: dict, root: Path) -> None:
+    if entry.get("symlinks") and (root / ".no-symlinks").exists():
+        pytest.skip("symlinks are not available here")
 
 
 def run(args: list[str], cwd: Path) -> tuple[int, str, str]:
@@ -105,6 +127,15 @@ def normalize_report(data: dict) -> dict:
         if diag["message"].startswith("invalid YAML frontmatter:"):
             diag["message"] = "invalid YAML frontmatter: <parser message>"
     return data
+
+
+# The parser's own words after "invalid YAML frontmatter: " differ (PyYAML is
+# not the yaml package), so they are masked; the rest is compared as bytes.
+_PARSER_MESSAGE_RE = re.compile(r'"invalid YAML frontmatter: (?:[^"\\]|\\.)*"')
+
+
+def mask_parser_messages(text: str) -> str:
+    return _PARSER_MESSAGE_RE.sub('"invalid YAML frontmatter: <parser message>"', text)
 
 
 def normalize_sarif(data: dict) -> dict:
@@ -151,6 +182,20 @@ def test_manifest_and_goldens_agree():
     assert sorted(JS["localeSort"]) == sorted(cases["locale"]) and len(JS["numbers"]) == len(cases["numbers"])
 
 
+_WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def test_corpus_paths_can_exist_on_windows():
+    """Windows refuses device names (nul, con...), some characters, and a
+    segment ending in a dot or a space; the corpus must build there too."""
+    paths = list(json.loads((FIXTURES / "synthetic.json").read_text(encoding="utf-8")))
+    paths += list(json.loads((FIXTURES / "symlinks.json").read_text(encoding="utf-8")))
+    for path in paths:
+        for segment in path.split("/"):
+            assert segment.split(".")[0].lower() not in _WINDOWS_RESERVED, path
+            assert not set(segment) & set('<>:"|?*\\') and not segment.endswith((".", " ")), path
+
+
 def test_corpus_holds_no_em_dash():
     for path in FIXTURES.rglob("*"):
         if path.is_file():
@@ -159,6 +204,7 @@ def test_corpus_holds_no_em_dash():
 
 @pytest.mark.parametrize("entry", [e for e in MANIFEST if not e.get("fix")], ids=lambda e: e["id"])
 def test_parity_golden(entry, corpus):
+    skip_without_symlinks(entry, corpus)
     gold = golden(entry)
     code, out, _ = run(port_args(entry), corpus)
     assert code == gold["exitCode"]
@@ -174,16 +220,20 @@ def test_parity_golden(entry, corpus):
     assert sc.to_json_text(expected) == gold["stdout"]
     actual = json.loads(out)
     if "--format" in entry["args"] and entry["args"][entry["args"].index("--format") + 1] == "sarif":
-        assert normalize_sarif(actual) == normalize_sarif(expected)
-    else:
-        assert list(actual)[-3:] == list(ADDITIVE_KEYS)
-        assert normalize_report(actual) == normalize_report(expected)
+        assert sc.to_json_text(normalize_sarif(actual)) == sc.to_json_text(normalize_sarif(expected))
+        return
+    # Byte for byte: the port's stdout is the golden's up to its closing brace,
+    # then the port's additive keys (fixes, filesUpdated, tool).
+    assert list(actual)[-3:] == list(ADDITIVE_KEYS)
+    assert gold["stdout"].endswith("\n}\n")
+    assert mask_parser_messages(out).startswith(mask_parser_messages(gold["stdout"][:-3]) + ',\n  "fixes": ')
 
 
 @pytest.mark.parametrize("entry", [e for e in MANIFEST if e.get("fix")], ids=lambda e: e["id"])
 def test_parity_fix_golden(entry, tmp_path):
     gold = golden(entry)
     root = build_corpus(tmp_path / "corpus")
+    skip_without_symlinks(entry, root)
     target = root / entry["args"][1]
     before = {p: p.read_bytes() for p in target.rglob("*") if p.is_file()}
     code, out, _ = run(port_args(entry), root)
@@ -208,6 +258,10 @@ def test_parity_fix_golden(entry, tmp_path):
             text = text.replace("---\n\n", "---\n", 1)
         assert split_skill(mine) == split_skill(text), rel
         assert (root / rel).with_name((root / rel).name + ".skf-tmp").exists() is False
+    # A second run finds nothing left to fix and leaves every byte alone.
+    after = {p: p.read_bytes() for p in target.rglob("*") if p.is_file()}
+    again = json.loads(run(port_args(entry), root)[1])
+    assert again["filesUpdated"] == [] and {p: p.read_bytes() for p in after} == after
 
 
 # --------------------------------------------------------------------------- JavaScript semantics
@@ -513,7 +567,7 @@ def test_extglobs_are_refused(tmp_path, pattern):
     ("skills/a{1..3}/SKILL.md", ["a1", "a2", "a3"]),
     ("skills/a{3..1..2}/SKILL.md", ["a1", "a3"]),
     ("skills/{a..b}1/SKILL.md", ["a1", "b1"]),
-    ("skills/[[:alpha:]][[:digit:]]/SKILL.md", ["a1", "a2", "a3", "b1"]),
+    ("skills/[a-z][0-9]/SKILL.md", ["a1", "a2", "a3", "b1"]),
     ("skills//a1/SKILL.md", ["a1"]),
     ("skills/[z-a]1/SKILL.md", []),
 ])
@@ -522,6 +576,14 @@ def test_glob_ranges_classes_and_slashes(tmp_path, pattern, matches):
         skill(tmp_path, slug)
     code, report = check_json(tmp_path, ".", "--include", pattern)
     assert [s["relativePath"] for s in report["scores"]] == [f"skills/{m}/SKILL.md" for m in matches]
+
+
+def test_posix_classes_are_refused_in_include_and_exclude_only(tmp_path):
+    skill(tmp_path, "a")
+    for flag in ("--include", "--exclude"):
+        code, out, err = run(["check", ".", flag, "**/[[:alpha:]]/SKILL.md"], tmp_path)
+        assert (code, out) == (2, "") and "POSIX classes" in err
+    assert sc.glob_match("cat/a1", "cat/[[:alpha:]][[:digit:]]") and not sc.glob_match("cat/11", "cat/[[:alpha:]]1")
 
 
 def test_brace_range_past_the_limit_is_refused(tmp_path):
@@ -656,6 +718,32 @@ def test_skf_profile_known_fields_and_known_field_flag(tmp_path):
     assert err == f'Invalid config ({cfg}): unknown key "frontmatter"\n'
 
 
+@pytest.mark.parametrize("name", ["My-Skill", "a--b", "-lead", "trail-", "a_b", "a.b", "a b"])
+def test_skf_profile_name_rule_rejects_what_skills_ref_rejects(tmp_path, name):
+    skill(tmp_path, name, f"name: '{name}'\ndescription: Use when the skills-ref name rule is checked here.")
+    code, report = check_json(tmp_path, "skills", "--profile", "skf")
+    assert rule_ids(report) == ["frontmatter.name_slug_format"] and code == 1
+
+
+def test_skf_profile_compares_names_after_nfkc(tmp_path):
+    nfd = "cafe\u0301"  # a decomposed name, as macOS writes it, in a folder spelled composed
+    skill(tmp_path, "caf\u00e9", f'name: "{nfd}"\ndescription: Use when a decomposed name sits in a composed folder.')
+    assert rule_ids(check_json(tmp_path, "skills")[1]) == [
+        "frontmatter.name_matches_directory", "frontmatter.name_slug_format"]
+    assert check_json(tmp_path, "skills", "--profile", "skf")[1]["diagnostics"] == []
+
+
+def test_diff_matches_on_rule_and_message(tmp_path):
+    for side, name in (("a", "wrong"), ("b", "other")):
+        write(tmp_path / side / "skills" / "x" / "SKILL.md", f"---\nname: {name}\ndescription: Short and shared.\n---\n")
+    code, out, _ = run(["diff", "a", "b", "--format", "json"], tmp_path)
+    data = json.loads(out)
+    assert code == 0 and data["counts"] == {"onlyA": 1, "onlyB": 1, "shared": 2}
+    assert data["onlyA"][0]["message"] == 'name "wrong" does not match directory "x"'
+    assert data["onlyB"][0]["message"] == 'name "other" does not match directory "x"'
+    assert [d["file"] for d in data["shared"]] == ["a/skills/x/SKILL.md"] * 2  # shared copies come from a
+
+
 def test_skf_angle_brackets_rule_has_no_score_weight(tmp_path):
     skill(tmp_path, "angles", "name: angles\ndescription: Use when a <placeholder> sits in the description text.")
     assert check_json(tmp_path, "skills")[1]["diagnostics"] == []
@@ -710,8 +798,16 @@ FM = "name: {}\ndescription: Use when the frontmatter of a skill must be fixed b
      "---\r\nname: fixme\r\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\r\n---\r\n\r\n# B\r\n\r\n"),
     ("# body only\n", "---\nname: fixme\n---\n\n# body only\n"),
     ("---\n\n---\n\n# B\n", "---\nname: fixme\n---\n\n# B\n"),
+    ("---\nname: wrong # keep this note\n\ndescription: Use when a blank line follows the name key in the frontmatter.\n---\n\n# B\n",
+     "---\nname: fixme # keep this note\n\ndescription: Use when a blank line follows the name key in the frontmatter.\n---\n\n# B\n"),
+    ("---\r\ndescription: Use when a CRLF file has no name key in its frontmatter yet.\r\n---\r\n\r\n# B\r\n",
+     "---\r\nname: fixme\r\ndescription: Use when a CRLF file has no name key in its frontmatter yet.\r\n---\r\n\r\n# B\r\n"),
+    ("---\nname: fixme\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n\n\n",
+     "---\nname: fixme\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n"),
+    ("---\nname: Fix_Me\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n",
+     "---\nname: fixme\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n"),
 ], ids=["name", "comments-kept", "folded-kept", "order", "name-missing", "name-empty-and-newline", "crlf", "no-frontmatter",
-        "empty-frontmatter"])
+        "empty-frontmatter", "blank-line-after-name", "crlf-name-inserted", "trailing-many", "slug"])
 def test_fix_is_surgical_and_byte_exact(tmp_path, before, after):
     path = write(tmp_path / "skills" / "fixme" / "SKILL.md", before)
     report = fix(tmp_path)
@@ -722,6 +818,54 @@ def test_fix_is_surgical_and_byte_exact(tmp_path, before, after):
         assert b"\r\n" not in path.read_bytes()
     again = fix(tmp_path)
     assert again["filesUpdated"] == [] and path.read_bytes().decode("utf-8") == after
+
+
+def test_fix_inserts_a_missing_description_after_name(tmp_path):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", "---\nname: fixme\nlicense: MIT\n---\n\n# B\n")
+    report = fix(tmp_path, "--fix-description")
+    assert path.read_bytes().decode("utf-8") == (
+        "---\nname: fixme\ndescription: Use when fixme should be selected for a task based on explicit user intent"
+        " and clear context.\nlicense: MIT\n---\n\n# B\n")
+    assert [(f["ruleId"], f["applied"]) for f in report["fixes"]] == [("frontmatter.description_required", True)]
+
+
+@pytest.mark.parametrize("content", [
+    '---\n{name: wrong, description: "Use when a flow mapping holds the frontmatter of this skill."}\n---\n\n# B\n',
+    "---\nname: &n wrong\ndescription: Use when an anchor on the name is reused by another key here.\n"
+    "metadata:\n  title: *n\n---\n\n# B\n",
+], ids=["flow-mapping", "anchored-name"])
+def test_fix_refuses_an_edit_it_cannot_parse_back(tmp_path, content):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", content)
+    report = fix(tmp_path)
+    assert path.read_bytes() == content.encode("utf-8") and report["filesUpdated"] == []
+    assert [(f["applied"], f["reason"]) for f in report["fixes"]] == [
+        (False, "the edit could not be verified by parsing it back; the file is kept as is")]
+
+
+@pytest.mark.parametrize("corrupt", [
+    lambda text: text.replace("# B", "# C"),
+    lambda text: text.replace("name: fixme", "name: fixmf"),
+    lambda text: text.replace("license: MIT\n", ""),
+    lambda text: text.replace("description: Use when", "description: Used when"),
+], ids=["body", "name", "other-key", "description"])
+def test_parse_back_guard_catches_each_kind_of_bad_edit(tmp_path, monkeypatch, corrupt):
+    """Each check of the guard on its own: a faulty editor must never reach the disk."""
+    content = "---\nname: wrong\ndescription: Short one.\nlicense: MIT\n---\n\n# B\n"
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", content)
+    render = sc.FrontmatterEditor.render
+    monkeypatch.setattr(sc.FrontmatterEditor, "render", lambda self: corrupt(render(self)))
+    report = fix(tmp_path, "--fix-description")
+    assert path.read_bytes() == content.encode("utf-8") and report["filesUpdated"] == []
+    assert all(not f["applied"] and "parsing it back" in f["reason"] for f in report["fixes"])
+
+
+def test_parse_back_guard_checks_the_field_order_it_claims(tmp_path, monkeypatch):
+    content = "---\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\nname: fixme\n---\n\n# B\n"
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", content)
+    monkeypatch.setattr(sc.FrontmatterEditor, "render", lambda self: content.replace("---\n", "---\n# note\n", 1))
+    report = fix(tmp_path)
+    assert [(f["ruleId"], f["applied"], f.get("reason")) for f in report["fixes"]] == [
+        ("frontmatter.field_order", False, "moving the name key did not fix the order")]
 
 
 def test_skf_profile_fixes_a_crlf_double_newline(tmp_path):
@@ -833,9 +977,11 @@ def test_fix_reports_in_json_order(tmp_path):
 
 
 def symlink_or_skip(target: str, link: Path, is_dir: bool = False) -> None:
+    """A relative link, written with the platform's separator (Windows leaves a
+    target spelled with / unresolved), or a skip where links cannot be made."""
     link.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.symlink(target, link, target_is_directory=is_dir)
+        os.symlink(target.replace("/", os.sep), link, target_is_directory=is_dir)
     except (OSError, NotImplementedError) as exc:  # Windows without the symlink privilege
         pytest.skip(f"symlinks are not available here: {exc}")
 
@@ -861,7 +1007,7 @@ def test_fix_writes_through_a_symlinked_skill_file(tmp_path):
     symlink_or_skip("../../store/linked.md", link)
     code, out, _ = run(["check", ".", "--fix", "--format", "json"], tmp_path)
     report = json.loads(out)
-    assert link.is_symlink() and os.readlink(link) == "../../store/linked.md"
+    assert link.is_symlink() and os.readlink(link) == os.path.join("..", "..", "store", "linked.md")
     assert store.read_bytes().endswith(b"# B\n") and not store.read_bytes().endswith(b"\n\n")
     assert report["filesUpdated"] == ["skills/linked/SKILL.md"] and code == 0
 

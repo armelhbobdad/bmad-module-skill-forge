@@ -1,1 +1,7 @@
-{}
+{
+ "cases/sym/skills/alias": "real",
+ "cases/sym/skills/broken/SKILL.md": "missing.md",
+ "cases/sym/skills/linked/SKILL.md": "../../shared/SKILL.md",
+ "cases/symclaude/.claude/skills": "../skills",
+ "cases/symroot": "symroot-real"
+}
