@@ -1,8 +1,9 @@
 /**
  * SKF Tool Check
  * Probes the tools SKF runs (the tool-requirements.yaml of the SKF install
- * in the project: _bmad/skf/scripts/shared/ for Skill Forge 13, _bmad/skf/
- * shared/ for Skill Forge 12) in parallel when a command starts, and prints one line per tool once the
+ * in the project: _bmad/skf/scripts/shared/ for Skill Forge 13 once set up,
+ * the record's own copy in the skills folder before that, _bmad/skf/shared/
+ * for Skill Forge 12) in parallel when a command starts, and prints one line per tool once the
  * command's own work is done: the version found, its status against the
  * tool's minimum and, when it is not ok, how to upgrade or install it.
  *
@@ -23,16 +24,20 @@ const os = require('node:os');
 const path = require('node:path');
 const chalk = require('chalk');
 const yaml = require('js-yaml');
+const { skillsFolders } = require('./project-state');
+const { RECORD_FOLDER } = require('./v13-defaults');
 const { TIMEOUT_MS, compareVersions, findVersion } = require('./version-check');
 
 // The installed copies, newest layout first: `bmad setup skf` installs SKF 13's
 // under _bmad/skf/scripts/, and the 12.x installer wrote _bmad/skf/shared/.
-// Each holds the minimums of the SKF version the workflows run. The package
-// ships no list of its own.
-const PROJECT_REQUIREMENTS = [
-  path.join('_bmad', 'skf', 'scripts', 'shared', 'tool-requirements.yaml'),
-  path.join('_bmad', 'skf', 'shared', 'tool-requirements.yaml'),
-];
+// Each holds the minimums of the SKF version the workflows run. Between `npx
+// skills add` and `bmad setup skf`, the record's copy in the skills folder
+// (RECORD_REQUIREMENTS, the project's folders first, then the home
+// folder's, as status finds the record) stands in for the first. The
+// package ships no list of its own.
+const SETUP_REQUIREMENTS = path.join('_bmad', 'skf', 'scripts', 'shared', 'tool-requirements.yaml');
+const V12_REQUIREMENTS = path.join('_bmad', 'skf', 'shared', 'tool-requirements.yaml');
+const RECORD_REQUIREMENTS = path.join(RECORD_FOLDER, 'scripts', 'shared', 'tool-requirements.yaml');
 const MINIMUM = /^\d+(?:\.\d+)*$/;
 // SKF runs these through npx when they are not installed, so a probe reads a
 // binary on PATH only, and a missing one is no gap.
@@ -364,25 +369,40 @@ async function probe(key, tool, context) {
   return { found: true, version: args.length > 0 ? await versionOf(file, args, context) : null };
 }
 
-/** The project's installed tool-requirements.yaml (see PROJECT_REQUIREMENTS), or null when it has none. */
-function installedRequirements(projectDir) {
-  for (const rel of PROJECT_REQUIREMENTS) {
-    const file = path.join(projectDir, rel);
-    try {
-      if (fs.statSync(file).isFile()) return file;
-    } catch {
-      // Not there: try the next layout.
+function isFileSync(file) {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The project's installed tool-requirements.yaml, or null when it has none:
+ * SKF 13's in _bmad/skf/scripts/shared/, else the copy of the first bmod-skf
+ * record in a skills folder (the project's, then `homeDir`'s), else SKF 12's
+ * in _bmad/skf/shared/.
+ */
+function installedRequirements(projectDir, { homeDir = os.homedir() } = {}) {
+  const root = path.resolve(projectDir);
+  const candidates = [path.join(root, SETUP_REQUIREMENTS)];
+  const bases = homeDir && path.resolve(homeDir) !== root ? [root, path.resolve(homeDir)] : [root];
+  for (const base of bases) {
+    for (const folder of skillsFolders()) {
+      const record = path.join(base, folder, RECORD_FOLDER);
+      if (isFileSync(path.join(record, 'bmod.toml'))) candidates.push(path.join(base, folder, RECORD_REQUIREMENTS));
     }
   }
-  return null;
+  candidates.push(path.join(root, V12_REQUIREMENTS));
+  return candidates.find((file) => isFileSync(file)) ?? null;
 }
 
 /**
  * The minimum of each tool, from the project's copy of the list when there is
  * one (the SKF version its workflows run), else from `tools`.
  */
-function minimums(projectDir, tools) {
-  const found = installedRequirements(projectDir);
+function minimums(projectDir, tools, { homeDir } = {}) {
+  const found = installedRequirements(projectDir, { homeDir });
   const source = (found && readTools(found)) || tools;
   return Object.fromEntries(
     Object.keys(tools).map((key) => {
@@ -440,8 +460,8 @@ function formatReport(rows) {
  * or null when there is no tool list or it cannot be read. rows.stop() stops
  * the probes still running and starts no more, without a report.
  */
-function beginCheck({ projectDir = process.cwd(), env = process.env, timeoutMs = TIMEOUT_MS, requirements } = {}) {
-  const list = requirements ?? installedRequirements(projectDir);
+function beginCheck({ projectDir = process.cwd(), env = process.env, timeoutMs = TIMEOUT_MS, requirements, homeDir } = {}) {
+  const list = requirements ?? installedRequirements(projectDir, { homeDir });
   const tools = list ? readTools(list) : null;
   // Probes run from the filesystem root, so no tool reads the project's own
   // configuration or runs its virtual environment.
@@ -466,7 +486,7 @@ function beginCheck({ projectDir = process.cwd(), env = process.env, timeoutMs =
     await Promise.race([Promise.all(probes), waited]);
     clearTimeout(timer);
     stopAll();
-    return rowsFor(tools, answers, minimums(projectDir, tools));
+    return rowsFor(tools, answers, minimums(projectDir, tools, { homeDir }));
   }
   return Object.assign(rows, { stop: stopAll });
 }

@@ -1,26 +1,39 @@
 /**
  * SKF Migrate - Converts a Skill Forge 12 install in a project where Skill
- * Forge 13 is installed and set up (`bmad setup skf` wrote [modules.skf]).
+ * Forge 13 is installed and set up (`bmad setup skf` wrote [modules.skf] and
+ * installed _bmad/skf/scripts/; BMAD v6's custom-module installer writes a
+ * [modules.skf] for SKF 12 too, so the table alone is no setup).
  *
  * planMigration() only reads. applyMigration() then, in this order:
  *   1. makes the backup folder .skf-v12-backup-<YYYYMMDD-HHMM>/, holding a
  *      .gitignore of `*`, so it ignores itself;
  *   2. restores each SKF 12 config.yaml value whose key still has its SKF 13
  *      default (TEA's rule: a value the user changed is never overwritten),
- *      writing it under [modules.skf] in _bmad/custom/config.toml, and reads
+ *      and replaces a value SKF 13 cannot use (an empty sidecar_path, or one
+ *      holding a placeholder such as BMAD v6's unfilled "{project-root}/{value}",
+ *      which bmad setup keeps) with the SKF 12 value or the default, each
+ *      written under [modules.skf] in _bmad/custom/config.toml. It reads
  *      every restored value back through _bmad/scripts/resolve_config.py,
- *      putting the file back as it was when one does not read back;
- *   3. moves every entry of _bmad/skf/ but scripts/, _bmad/_config/
- *      skf-manifest.yaml and _skf-learn/ into the backup;
- *   4. moves, from every platform's skills folder, each skf-* folder without
+ *      putting the file back as it was, and removing the backup, when one
+ *      does not read back;
+ *   3. moves, from every platform's skills folder, each skf-* folder without
  *      a bmod.toml (an SKF 12 copy; every SKF 13 skill has one) and the files
- *      SKF 12 installed in its shared/ folder into the backup;
- *   5. keeps the sidecar, and adds its _bmad/_memory/ entry to .gitignore.
+ *      SKF 12 installed in its shared/ folder into the backup. These go
+ *      first: a shared/ file is SKF 12's when it matches _bmad/skf/shared/ or
+ *      the manifest, so a run resumed after a failed move still tells them;
+ *   4. moves _skf-learn/, every entry of _bmad/skf/ but scripts/ and
+ *      _bmad/_config/skf-manifest.yaml into the backup;
+ *   5. keeps the sidecar, and appends its _bmad/_memory/ entry to .gitignore.
  *
  * Nothing is deleted: every file moves into the backup at its path from the
  * project root (the only removals are folders a move left empty inside an
  * IDE shared/ folder). It never runs bmad setup, and writes config only under
- * [modules.skf]. A second run finds nothing to move or restore.
+ * [modules.skf]. A second run finds nothing to move or restore; when a
+ * detect signal of migration-1.toml is left that migrate does not move (a
+ * file that differs from what SKF 12 installed), it lists it as a leftover.
+ * After applying, and before saying there is nothing to do, it runs
+ * skf-preflight.py --config-only, the check every SKF 13 workflow starts
+ * with, so it never reports success while SKF 13 cannot start.
  */
 
 const path = require('node:path');
@@ -37,14 +50,17 @@ const {
   V12_LEARNING,
   V12_MANIFEST,
   V12_MODULE_DIR,
+  V13_PREFLIGHT,
   V13_SCRIPTS,
   isFile,
+  isUnusable,
   posix,
   readProjectState,
   skillsFolders,
 } = require('./project-state');
-const { findPython, readTomlFiles, resolveConfig } = require('./python');
-const { FOLDER_KEYS, LIST_KEYS, MODULE_CODE, MODULE_DEFAULTS } = require('./v13-defaults');
+const { findPython, preflightConfig, readTomlFiles, resolveConfig } = require('./python');
+const { v6UpgradeText } = require('./steps');
+const { CONFIG_QUESTIONS, FOLDER_KEYS, LIST_KEYS, MODULE_CODE, MODULE_DEFAULTS } = require('./v13-defaults');
 
 const BACKUP_PREFIX = '.skf-v12-backup-';
 const CUSTOM_CONFIG = path.join('_bmad', 'custom', 'config.toml');
@@ -62,9 +78,15 @@ const GITIGNORE_COVERS = new Set([
 ]);
 const REPORT_FILE = 'skf-migrate-report.json';
 
-const SETUP_FIRST =
-  'Skill Forge 13 is not set up in this project: no [modules.skf] table in _bmad/config.toml or _bmad/custom/config*.toml. ' +
-  'Ask the bmad skill to run "bmad setup skf" first, then run migrate again.';
+const SETUP_REMEDY = 'Ask the bmad skill to run "bmad setup skf" first, then run migrate again.';
+const SETUP_FIRST = `Skill Forge 13 is not set up in this project: no [modules.skf] table in _bmad/config.toml or _bmad/custom/config*.toml. ${SETUP_REMEDY}`;
+const NO_RESOLVER = `Skill Forge 13 is not set up in this project: BMAD v7's config resolver _bmad/scripts/resolve_config.py, which bmad setup installs, is missing. ${SETUP_REMEDY}`;
+// The keys only `bmad setup skf` writes: the record's config defaults alone are no setup (skf-preflight.py's rule).
+const SETUP_KEYS = Object.keys(CONFIG_QUESTIONS);
+const NO_SETUP_KEYS = `Skill Forge 13 is not set up in this project: [modules.skf] holds none of the answers bmad setup skf writes (${SETUP_KEYS.join(', ')}). ${SETUP_REMEDY}`;
+const NO_SCRIPTS = `Skill Forge 13 is not set up in this project: ${posix(V13_PREFLIGHT)}, which bmad setup skf installs, is missing (a [modules.skf] table that BMAD v6 wrote for Skill Forge 12 is no setup). ${SETUP_REMEDY}`;
+// SKF 12's health check turned autosubmit on only for this key's plain, lowercase `true`.
+const AUTOSUBMIT_KEY = 'health_check_autosubmit';
 
 /** A refusal: migrate exits 1 and changes nothing. */
 class MigrateRefusal extends Error {
@@ -90,33 +112,42 @@ async function backupName(projectDir, now) {
   }
 }
 
-/** A list value as a list of trimmed, non-empty strings: one string becomes a list of one. */
+/**
+ * A list value as skf-preflight.py's _ides reads it: a list's string items,
+ * or one comma-separated string, each trimmed, the empty ones dropped.
+ */
 function listOf(value) {
-  if (value === null || value === undefined) return [];
-  return (Array.isArray(value) ? value : [value]).map((item) => String(item).trim()).filter((item) => item !== '');
+  const items = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : [];
+  return items.filter((item) => typeof item === 'string' && item.trim() !== '').map((item) => item.trim());
+}
+
+/** A list's items, once each, sorted: two lists with the same items compare equal. */
+function itemSet(value) {
+  return [...new Set(listOf(value))].sort();
 }
 
 /**
  * A config value as SKF reads it, to compare: a folder as an absolute path, a
- * boolean as true only for true, a list as its trimmed items in order, any
- * other value as its trimmed text (an empty or null health_check_repo turns
- * the health check off).
+ * boolean as true only for true (skf-preflight.py's `is True`), a list as the
+ * set of its items (BMAD appends lists across config layers, so their order
+ * is not the user's), any other value as its trimmed text (an empty or null
+ * health_check_repo turns the health check off).
  */
 function normalized(projectDir, key, value) {
-  if (LIST_KEYS.includes(key)) return JSON.stringify(listOf(value));
+  if (LIST_KEYS.includes(key)) return JSON.stringify(itemSet(value));
   if (FOLDER_KEYS.includes(key)) {
     if (value === null || value === undefined || String(value).trim() === '') return '';
     const rest = String(value).trim().replace(PROJECT_ROOT_RE, '');
     return path.resolve(projectDir, rest);
   }
-  if (typeof MODULE_DEFAULTS[key] === 'boolean') return value === true || String(value).trim().toLowerCase() === 'true';
+  if (typeof MODULE_DEFAULTS[key] === 'boolean') return value === true;
   return value === null || value === undefined ? '' : String(value).trim();
 }
 
 /** A config.yaml value written the SKF 13 way: a folder relative to the project gets `{project-root}/`. */
 function v13Value(key, value) {
   if (LIST_KEYS.includes(key)) return listOf(value);
-  if (typeof MODULE_DEFAULTS[key] === 'boolean') return value === true || String(value).trim().toLowerCase() === 'true';
+  if (typeof MODULE_DEFAULTS[key] === 'boolean') return value === true;
   if (value === null || value === undefined) return '';
   const text = String(value).trim();
   if (!FOLDER_KEYS.includes(key) || text === '' || PROJECT_ROOT_RE.test(text) || path.isAbsolute(text) || /^[A-Za-z]:[/\\]/.test(text))
@@ -265,6 +296,12 @@ async function planMoves(projectDir, manifest) {
     }
   }
 
+  // The IDE moves go first and _bmad/skf/ and the manifest last: a run that
+  // stops at a failed move can be resumed, since what the IDE shared/ files
+  // are compared with is still there.
+  moves.push(...ideMoves);
+  const learning = await fs.lstat(path.join(projectDir, V12_LEARNING)).catch(() => null);
+  if (learning) moves.push({ path: V12_LEARNING, kind: 'learning', type: learning.isDirectory() ? 'folder' : 'file' });
   if (moduleStat && moduleStat.isSymbolicLink()) {
     warnings.push(`${posix(V12_MODULE_DIR)}/ is a link: its entries are left where they are.`);
   } else if (moduleStat && moduleStat.isDirectory()) {
@@ -276,43 +313,129 @@ async function planMoves(projectDir, manifest) {
   }
   if (await fs.lstat(path.join(projectDir, V12_MANIFEST)).catch(() => null))
     moves.push({ path: posix(V12_MANIFEST), kind: 'manifest', type: 'file' });
-  const learning = await fs.lstat(path.join(projectDir, V12_LEARNING)).catch(() => null);
-  if (learning) moves.push({ path: V12_LEARNING, kind: 'learning', type: learning.isDirectory() ? 'folder' : 'file' });
-  moves.push(...ideMoves);
   return { moves, kept, warnings };
 }
 
-/** The config.yaml of the SKF 12 install, parsed, or null when there is none; throws when it does not parse. */
+/**
+ * Whether a config.yaml text turns `key` on the way SKF 12's health check read
+ * it (skf-health-check-seen.py's config_values): the last top-level `key:`
+ * line, its key bare or in a matching pair of quotes, holds a plain `true`,
+ * a ` #` comment aside, and the value does not go on below the line. True,
+ * TRUE, "true" and yes are off, as they were in SKF 12.
+ */
+function plainTrue(text, key) {
+  const lines = text.split(/\r?\n/);
+  const keyLine = new RegExp(String.raw`^(["']?)${key}\1[ \t]*:(?=[ \t]|$)(.*)$`);
+  const continues = (index) => {
+    for (const line of lines.slice(index + 1)) {
+      const stripped = line.trim();
+      if (stripped === '' || stripped.startsWith('#')) continue;
+      return /^[ \t]/.test(line) || stripped === '-' || stripped.startsWith('- ');
+    }
+    return false;
+  };
+  let on = false;
+  for (const [index, line] of lines.entries()) {
+    const match = keyLine.exec(line);
+    if (!match) continue;
+    const rest = match[2].trim();
+    on = !/^["']/.test(rest) && rest.replace(/[ \t]#.*$/, '').trim() === 'true' && !continues(index);
+  }
+  return on;
+}
+
+/**
+ * The config.yaml of the SKF 12 install, parsed, or null when there is none;
+ * throws when it cannot be read (the error's `unreadable` set) or does not
+ * parse. health_check_autosubmit is read as SKF 12 read it (see plainTrue),
+ * not as YAML's boolean.
+ */
 async function readV12Config(projectDir) {
   const file = path.join(projectDir, V12_CONFIG);
-  const text = await fs.readFile(file, 'utf8').catch(() => null);
-  if (text === null) return null;
-  const data = yaml.load(text);
-  return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  let text;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw Object.assign(new Error(`${error.code ?? error.message}`), { unreadable: true });
+  }
+  const loaded = yaml.load(text);
+  const data = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : {};
+  if (Object.hasOwn(data, AUTOSUBMIT_KEY)) data[AUTOSUBMIT_KEY] = plainTrue(text, AUTOSUBMIT_KEY);
+  return data;
 }
 
 /**
  * The restores TEA's rule allows, and a note for every other config.yaml key
- * SKF 13 handles differently.
+ * SKF 13 handles differently. `inUserLayer(key)` says whether
+ * _bmad/custom/config.user.toml sets the key, and `inCustom(key)` gives the
+ * value _bmad/custom/config.toml, the layer the restores are written to, sets
+ * (undefined for none).
  */
-function planRestores(projectDir, v12, effective, core) {
+function planRestores(projectDir, v12, effective, core, { inUserLayer = () => false, inCustom = () => {} } = {}) {
   const restores = [];
   const notes = [];
-  if (!v12) return { restores, notes };
+  const old = v12 ?? {};
   for (const [key, fallback] of Object.entries(MODULE_DEFAULTS)) {
-    if (!Object.hasOwn(v12, key) || v12[key] === undefined) continue;
-    const current = effective && Object.hasOwn(effective, key) ? effective[key] : fallback;
+    const has12 = Object.hasOwn(old, key) && old[key] !== undefined;
+    // A value SKF 13 cannot use, such as the "{project-root}/{value}" BMAD v6 wrote into [modules.skf] for a key it
+    // never asked about, reads as unset: the SKF 12 value replaces it when that one is usable, else the default.
+    // bmad setup keeps an existing value, so without this SKF would halt on SIDECAR_UNDEFINED after a clean migration.
+    if (effective && isUnusable(key, effective[key])) {
+      const usable12 = has12 && !isUnusable(key, old[key]) && !(FOLDER_KEYS.includes(key) && normalized(projectDir, key, old[key]) === '');
+      if (inUserLayer(key)) {
+        notes.push(
+          `modules.${MODULE_CODE}.${key} is ${JSON.stringify(effective[key] ?? '')} in _bmad/custom/config.user.toml, a value Skill Forge 13 cannot use: ` +
+            `set it there (the default is ${JSON.stringify(fallback)}).`,
+        );
+        continue;
+      }
+      restores.push({
+        key,
+        value: v13Value(key, usable12 ? old[key] : fallback),
+        v12: has12 ? old[key] : null,
+        effective: effective[key] ?? null,
+        unusable: true,
+      });
+      continue;
+    }
+    if (!has12) continue;
+    // A value SKF 13 cannot use in config.yaml is no SKF 12 setting; an empty folder made SKF 12 halt too.
+    if (isUnusable(key, old[key])) {
+      notes.push(
+        FOLDER_KEYS.includes(key) && normalized(projectDir, key, old[key]) === ''
+          ? `${key} is empty in Skill Forge 12's config.yaml, so it is not restored: the default ${JSON.stringify(fallback)} stays.`
+          : `${key} in Skill Forge 12's config.yaml is ${JSON.stringify(old[key])}, a value Skill Forge 13 cannot use, so it is not restored.`,
+      );
+      continue;
+    }
+    const inLayers = Boolean(effective) && Object.hasOwn(effective, key);
+    const current = inLayers ? effective[key] : fallback;
     const atDefault = normalized(projectDir, key, current) === normalized(projectDir, key, fallback);
     const differs = normalized(projectDir, key, v12[key]) !== normalized(projectDir, key, current);
     if (!differs) continue;
-    if (atDefault) {
-      restores.push({ key, value: v13Value(key, v12[key]), v12: v12[key], effective: current });
-    } else {
+    if (!atDefault) {
       notes.push(
         `modules.${MODULE_CODE}.${key} is ${JSON.stringify(current)}, not the default, so the Skill Forge 12 value ${JSON.stringify(v12[key])} is not restored.`,
       );
+      continue;
     }
+    // An empty folder made SKF 12 halt too: the default stays.
+    if (FOLDER_KEYS.includes(key) && normalized(projectDir, key, v12[key]) === '') {
+      notes.push(`${key} is empty in Skill Forge 12's config.yaml, so it is not restored: the default ${JSON.stringify(current)} stays.`);
+      continue;
+    }
+    if (LIST_KEYS.includes(key)) {
+      // With no layer holding the key, the restore is the first list: there is nothing to append to.
+      const own = inCustom(key);
+      const restore = listRestore(key, v12[key], inLayers ? current : null, Array.isArray(own) ? listOf(own) : null);
+      if (restore.note) notes.push(restore.note);
+      if (restore.value) restores.push({ key, value: restore.value, expect: restore.expect, v12: v12[key], effective: current });
+      continue;
+    }
+    restores.push({ key, value: v13Value(key, v12[key]), v12: v12[key], effective: current });
   }
+  if (!v12) return { restores, notes };
   for (const key of ['project_name', 'output_folder']) {
     if (!Object.hasOwn(v12, key) || v12[key] === null || v12[key] === undefined) continue;
     const current = core ? core[key] : undefined;
@@ -348,6 +471,36 @@ function planRestores(projectDir, v12, effective, core) {
     if (!known.has(key)) notes.push(`${key} is not a Skill Forge 13 setting: it stays in the backup copy of config.yaml.`);
   }
   return { restores, notes };
+}
+
+/**
+ * The restore of a list key whose effective value is still the default. BMAD
+ * v7 appends a list to the list a lower config layer holds, and replaces any
+ * other value (config_utils.py structural_merge). So over a list a layer
+ * holds (`layered`, the resolved value, null when no layer holds the key),
+ * only the SKF 12 items it lacks are written, and the result also keeps the
+ * items it had; over anything else, the SKF 12 list is written whole. The
+ * write replaces the key's line in _bmad/custom/config.toml, so when that
+ * layer holds a list itself (`own`, its items), the line keeps them and the
+ * missing items follow. Returns the value to write (null for none), the list
+ * the resolver then reads, and a note when that list is not the SKF 12 list.
+ */
+function listRestore(key, v12Value, layered, own = null) {
+  const want = listOf(v12Value);
+  if (!Array.isArray(layered)) return { value: want, expect: want };
+  const have = listOf(layered);
+  const missing = want.filter((item) => !have.includes(item));
+  const extra = have.filter((item) => !want.includes(item));
+  const expect = [...have, ...missing];
+  const kept = own
+    ? `${JSON.stringify(extra)} stays, as migrate adds to the list ${posix(CUSTOM_CONFIG)} sets and BMAD adds a list to the list a lower config layer sets`
+    : `BMAD adds a list to the list a lower config layer sets, so ${JSON.stringify(extra)} from that layer stays`;
+  if (missing.length === 0) {
+    return { value: null, note: `${key}: the Skill Forge 12 list ${JSON.stringify(want)} is not restored: ${kept}.` };
+  }
+  const note =
+    extra.length > 0 ? `${key} will read ${JSON.stringify(expect)}, not the Skill Forge 12 list ${JSON.stringify(want)}: ${kept}.` : null;
+  return { value: own ? [...own, ...missing] : missing, expect, note };
 }
 
 /**
@@ -390,7 +543,11 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     rootStat = null;
   }
   if (!rootStat || !rootStat.isDirectory()) throw new MigrateRefusal('no-project', `The project folder ${root} does not exist.`);
-  if (!(await isFile(path.join(root, RESOLVER)))) throw new MigrateRefusal('not-set-up', SETUP_FIRST);
+  // Before the setup checks: a BMAD v6 project cannot set Skill Forge 13 up at all.
+  const state = await readProjectState(root);
+  if (state.v6Only) throw new MigrateRefusal('bmad-v6', v6UpgradeText(undefined, state.v6Install));
+  if (!(await isFile(path.join(root, RESOLVER)))) throw new MigrateRefusal('not-set-up', NO_RESOLVER);
+  if (!state.v13Preflight) throw new MigrateRefusal('not-set-up', NO_SCRIPTS);
 
   const python = findPython({ env });
   if (!python) {
@@ -416,19 +573,30 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
 
   const resolved = resolveConfig(python, root, [`modules.${MODULE_CODE}`, 'core'], { env });
   if (!resolved.ok) throw new MigrateRefusal('resolver-failed', `_bmad/scripts/resolve_config.py failed: ${resolved.error}`);
-  const effective = resolved.data[`modules.${MODULE_CODE}`] || {};
+  const resolvedTable = resolved.data[`modules.${MODULE_CODE}`];
+  const effective = resolvedTable && typeof resolvedTable === 'object' && !Array.isArray(resolvedTable) ? resolvedTable : {};
+  if (!SETUP_KEYS.some((key) => Object.hasOwn(effective, key))) throw new MigrateRefusal('not-set-up', NO_SETUP_KEYS);
   const core = resolved.data.core || {};
 
   const warnings = [];
   let v12 = null;
+  // What the plan says of SKF 12's config.yaml: read, none (no file), unreadable or unparsable.
+  let v12Config = 'none';
   try {
     v12 = await readV12Config(root);
+    if (v12) v12Config = 'read';
   } catch (error) {
+    v12Config = error.unreadable ? 'unreadable' : 'unparsable';
+    const what = error.unreadable ? 'could not be read' : 'does not parse';
     warnings.push(
-      `${posix(V12_CONFIG)} does not parse, so none of its values is restored (it still moves into the backup): ${error.message.split('\n')[0]}`,
+      `${posix(V12_CONFIG)} ${what}, so none of its values is restored (it still moves into the backup): ${error.message.split('\n')[0]}`,
     );
   }
-  const { restores, notes } = planRestores(root, v12, effective, core);
+  // A value in the user's own layer is theirs to fix: a restore in _bmad/custom/config.toml sits under it.
+  const inUserLayer = (key) => lookup(parsed[CONFIG_LAYERS[2]], ['modules', MODULE_CODE, key]) !== undefined;
+  // The value the layer migrate writes sets already: a list restore keeps its items, since the write replaces its line.
+  const inCustom = (key) => lookup(parsed[CUSTOM_CONFIG], ['modules', MODULE_CODE, key]);
+  const { restores, notes } = planRestores(root, v12, effective, core, { inUserLayer, inCustom });
   const manifest = await readManifest(root);
   const planned = await planMoves(root, manifest);
   warnings.push(...planned.warnings);
@@ -443,11 +611,19 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   const gitignore = sidecar && !(await gitignoreCovers(root));
 
   const changes = restores.length > 0 || planned.moves.length > 0;
+  // A detect signal migrate does not move, such as an IDE shared/ file whose
+  // bytes differ from SKF 12's: bmad migrate skf would keep offering this
+  // migration, so it is no "nothing to do".
+  const leftovers = changes || gitignore ? [] : (await readProjectState(root, { homeDir: null })).v12Signals;
+  // Nothing to migrate: say so only when SKF 13 can start, as its preflight decides.
+  const preflight = changes || gitignore || leftovers.length > 0 ? null : preflightConfig(python, root, { env });
   return {
     projectDir: root,
     python,
     backup: changes ? await backupName(root, now) : null,
     configFile: posix(CUSTOM_CONFIG),
+    // Whether SKF 12's config.yaml was read ('read', 'none', 'unreadable' or 'unparsable'), so the plan can say the settings were compared.
+    v12Config,
     restores,
     moves: planned.moves,
     kept: planned.kept,
@@ -457,7 +633,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     sidecar: sidecar ? posix(SIDECAR_DIR) : null,
     gitignore: { add: gitignore, entry: GITIGNORE_ENTRY },
     hasTableInCustom: lookup(parsed[CUSTOM_CONFIG], ['modules', MODULE_CODE]) !== undefined,
-    nothingToDo: !changes && !gitignore,
+    leftovers,
+    preflight,
+    nothingToDo: !changes && !gitignore && leftovers.length === 0 && preflight?.ok === true,
     date: now.toISOString().slice(0, 10),
   };
 }
@@ -465,7 +643,8 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
 /**
  * Write the restores into _bmad/custom/config.toml and read every one back
  * through the resolver. On any failure the file is put back as it was and an
- * error is thrown.
+ * error is thrown; its `backupKept` is set when the file could not be put
+ * back, so the copy in the backup is the only one left.
  */
 async function applyRestores(plan, { env }) {
   const file = path.join(plan.projectDir, CUSTOM_CONFIG);
@@ -485,49 +664,97 @@ async function applyRestores(plan, { env }) {
     );
   }
   if (before !== null) await fs.outputFile(path.join(plan.projectDir, plan.backup, CUSTOM_CONFIG), before);
-  await fs.outputFile(file, text);
-  const putBack = async () => {
-    if (before === null) await fs.remove(file);
-    else await fs.writeFile(file, before);
+  const folderWas = await fs.pathExists(path.dirname(file));
+  const putBack = async (cause) => {
+    try {
+      if (before === null) {
+        await fs.remove(file);
+        // The folder too, when the write made it.
+        if (!folderWas) await fs.rmdir(path.dirname(file)).catch(() => {});
+      } else {
+        await fs.writeFile(file, before);
+      }
+    } catch (error) {
+      const kept = before === null ? '' : ` Its original is in ${plan.backup}/${posix(CUSTOM_CONFIG)}.`;
+      throw Object.assign(new Error(`${cause}; ${posix(CUSTOM_CONFIG)} could not be put back (${error.message}).${kept}`), {
+        backupKept: before !== null,
+      });
+    }
   };
+  try {
+    await fs.outputFile(file, text);
+  } catch (error) {
+    const cause = `${posix(CUSTOM_CONFIG)} could not be written (${error.message})`;
+    await putBack(cause);
+    throw new Error(`${cause}; it is back as it was.`);
+  }
   const resolved = resolveConfig(plan.python, plan.projectDir, [`modules.${MODULE_CODE}`], { env });
   if (!resolved.ok) {
-    await putBack();
-    throw new Error(
-      `the restored values did not read back (resolve_config.py failed: ${resolved.error}); ${posix(CUSTOM_CONFIG)} is back as it was.`,
-    );
+    const cause = `the restored values did not read back (resolve_config.py failed: ${resolved.error})`;
+    await putBack(cause);
+    throw new Error(`${cause}; ${posix(CUSTOM_CONFIG)} is back as it was.`);
   }
   const effective = resolved.data[`modules.${MODULE_CODE}`] || {};
   const wrong = plan.restores.filter(
     (restore) =>
-      normalized(plan.projectDir, restore.key, effective[restore.key]) !== normalized(plan.projectDir, restore.key, restore.value),
+      normalized(plan.projectDir, restore.key, effective[restore.key]) !==
+      normalized(plan.projectDir, restore.key, restore.expect ?? restore.value),
   );
   if (wrong.length > 0) {
-    await putBack();
     const listed = wrong.map(
-      (restore) => `${restore.key} reads ${JSON.stringify(effective[restore.key] ?? null)}, not ${JSON.stringify(restore.value)}`,
+      (restore) =>
+        `${restore.key} reads ${JSON.stringify(effective[restore.key] ?? null)}, not ${JSON.stringify(restore.expect ?? restore.value)}`,
     );
-    throw new Error(
-      `the restored values did not read back (a higher config layer may set them): ${listed.join('; ')}. ${posix(CUSTOM_CONFIG)} is back as it was.`,
-    );
+    const cause = `the restored values did not read back (a higher config layer may set them): ${listed.join('; ')}`;
+    await putBack(cause);
+    throw new Error(`${cause}. ${posix(CUSTOM_CONFIG)} is back as it was.`);
   }
   return effective;
 }
 
 /**
- * Apply a plan from planMigration. Returns { moved, failed, checks }; throws
- * when the restores fail, before anything moves.
+ * Append `entry` to the project's .gitignore, on its own line, leaving every
+ * byte already there as it is. A .gitignore that is missing is created; one
+ * that cannot be read throws, and is not written.
+ */
+async function appendGitignore(projectDir, entry) {
+  const file = path.join(projectDir, '.gitignore');
+  let bytes;
+  try {
+    bytes = await fs.readFile(file);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    bytes = Buffer.alloc(0);
+  }
+  const lead = bytes.length > 0 && bytes.at(-1) !== 0x0a ? '\n' : '';
+  await fs.appendFile(file, `${lead}${entry}\n`);
+}
+
+/**
+ * Apply a plan from planMigration. Returns { moved, failed, effective,
+ * checks }: once the moves start, an error is recorded in `failed` ({ path,
+ * error }) and the report is still written, so the caller learns what moved.
+ * Throws only before any move: when the backup cannot be made or the
+ * restores fail. The backup is then removed, as nothing is in it, unless the
+ * error's `backupKept` says it holds the only copy of a config file.
  */
 async function applyMigration(plan, { env = process.env } = {}) {
   const root = plan.projectDir;
   const moved = [];
   let effective = null;
-  if (plan.backup) {
-    const backupDir = path.join(root, plan.backup);
-    await fs.mkdir(backupDir);
-    await fs.writeFile(path.join(backupDir, '.gitignore'), '*\n');
+  const backupDir = plan.backup ? path.join(root, plan.backup) : null;
+  let made = false;
+  try {
+    if (backupDir) {
+      await fs.mkdir(backupDir);
+      made = true;
+      await fs.writeFile(path.join(backupDir, '.gitignore'), '*\n');
+    }
+    if (plan.restores.length > 0) effective = await applyRestores(plan, { env });
+  } catch (error) {
+    if (made && !error.backupKept) await fs.remove(backupDir).catch(() => {});
+    throw error;
   }
-  if (plan.restores.length > 0) effective = await applyRestores(plan, { env });
 
   let failed = null;
   for (const move of plan.moves) {
@@ -544,12 +771,14 @@ async function applyMigration(plan, { env = process.env } = {}) {
   }
 
   if (plan.gitignore.add && !failed) {
-    const file = path.join(root, '.gitignore');
-    const text = await fs.readFile(file, 'utf8').catch(() => '');
-    await fs.writeFile(file, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${plan.gitignore.entry}\n`);
+    try {
+      await appendGitignore(root, plan.gitignore.entry);
+    } catch (error) {
+      failed = { path: '.gitignore', error: `${plan.gitignore.entry} was not added: ${error.message}` };
+    }
   }
 
-  if (plan.backup) {
+  if (backupDir) {
     const report = {
       migrated_at: new Date().toISOString(),
       project_root: root,
@@ -560,15 +789,21 @@ async function applyMigration(plan, { env = process.env } = {}) {
       kept: plan.kept,
       notes: plan.notes,
     };
-    await fs.writeFile(path.join(root, plan.backup, REPORT_FILE), `${JSON.stringify(report, null, 2)}\n`);
+    try {
+      await fs.writeFile(path.join(backupDir, REPORT_FILE), `${JSON.stringify(report, null, 2)}\n`);
+    } catch (error) {
+      failed ??= { path: `${plan.backup}/${REPORT_FILE}`, error: error.message };
+    }
   }
   return { moved, failed, effective, checks: await checkResult(root, plan) };
 }
 
 /**
- * The migration checklist items a file test answers: _bmad/skf/ holds only
+ * The migration checklist items a test answers: _bmad/skf/ holds only
  * scripts/, no skf-manifest.yaml, no SKF 12 shared/ files or skf-* copies in
- * any skills folder, and a backup that ignores itself.
+ * any skills folder, a backup that ignores itself, and skf-preflight.py
+ * --config-only reading the config as SKF 13 can start with (`preflight`
+ * holds its status, code and error).
  */
 async function checkResult(projectDir, plan) {
   const entries = await fs.readdir(path.join(projectDir, V12_MODULE_DIR)).catch(() => []);
@@ -583,7 +818,14 @@ async function checkResult(projectDir, plan) {
     no_ide_leftovers: ideLeft.length === 0,
     ide_leftovers: ideLeft,
     backup_ignores_itself: backupIgnores,
+    ...(plan.python ? preflightCheck(plan.python, projectDir) : {}),
   };
+}
+
+/** The preflight entries of checkResult. */
+function preflightCheck(python, projectDir) {
+  const { ok, status, code, error } = preflightConfig(python, projectDir);
+  return { preflight_config_ok: ok, preflight: { status, code, error } };
 }
 
 module.exports = {
@@ -593,8 +835,11 @@ module.exports = {
   REPORT_FILE,
   applyMigration,
   checkResult,
+  listOf,
   normalized,
+  plainTrue,
   planMigration,
+  planMoves,
   v13Value,
   withModuleKeys,
 };

@@ -175,8 +175,8 @@ scripts = [
   "scripts/skf-verify-provenance-completeness.py",
   "scripts/skf-write-skill-brief.py",
 ]
-pre_install_message = "Coming from Skill Forge 12? Accept the default answers setup proposes: `bmad migrate skf` then restores your SKF 12 settings and moves the old _bmad/skf/ files into a backup."
-post_install_message = "Skill Forge is ready. Run skf-init-forge (Ferris menu SF) to detect tools and set the forge tier."
+pre_install_message = "Coming from a Skill Forge 12 install? Once setup has run, `bmad migrate skf` moves its files into a backup and restores each SKF 12 setting you have not set for Skill Forge 13."
+post_install_message = "Skill Forge is ready. Coming from Skill Forge 12? Run `bmad migrate skf` first: it restores your SKF 12 settings where setup kept the defaults, and moves the old files into a backup. Then run skf-init-forge (Ferris menu SF) to detect tools and set the forge tier."
 
 # Asked by `bmad setup` in this order. Members read each answer as modules.skf.<key>.
 [[bmod.config_questions]]

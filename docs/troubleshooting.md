@@ -29,13 +29,35 @@ Surfaced by `/skf-init-forge` when SKF's scripts are installed but its config is
 
 Ferris makes the same check before he greets you and stops with "Cannot initialize. SKF is not set up in this project". Neither setup nor Ferris can fix this: `bmad setup skf` writes SKF's config (`bmad migrate skf` only restores values once it is set up), so both messages name it. Every other workflow runs the same check when it starts and stops with a line of its own, such as "Quick Skill cannot load its config." or "SKF cannot load its config:", followed by the helper's message (Test Skill and Audit Skill also show its code, `CONFIG_MISSING`). The fix below is the same; then re-run that workflow.
 
-**Fix:** from the project root, ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Then re-run `/skf-init-forge`, or start Ferris again and give him SF. When BMAD's config is there but its resolver fails, setup and Ferris stop with `CONFIG_MALFORMED` and the resolver's own error, which names the BMAD config file to repair or restore from version control. If `sidecar_path` under `[modules.skf]` is empty or still holds a placeholder, both stop with the value to set (`SIDECAR_UNDEFINED`).
+**Fix:** from the project root, ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Then re-run `/skf-init-forge`, or start Ferris again and give him SF. When BMAD's config is there but its resolver fails, setup and Ferris stop with `CONFIG_MALFORMED` and the resolver's own error, which names the BMAD config file to repair or restore from version control. If `sidecar_path` under `[modules.skf]` is empty or still holds a placeholder, both stop with `SIDECAR_UNDEFINED` instead, which `bmad setup skf` does not fix: see the next entry.
+
+### "Cannot initialize. sidecar_path holds the placeholder {value}" or "is not defined"
+
+Surfaced by `/skf-init-forge`, Ferris and every other workflow, with the code `SIDECAR_UNDEFINED`, when `sidecar_path` under `[modules.skf]` is empty, not set, or holds a placeholder such as `{value}`. A project that got Skill Forge 12 through BMAD v6's installer has `sidecar_path = "{project-root}/{value}"` in `_bmad/config.toml`: BMAD v6 left that template unfilled, and `bmad setup skf` keeps a value that is already there, so running setup again changes nothing.
+
+**Fix:** run `npx bmad-module-skill-forge@<version> migrate --project-root . --dry-run`, then the same with `--yes`, where `<version>` is the Skill Forge 13 you installed: it writes the default into `_bmad/custom/config.toml`. Or add it yourself, under `[modules.skf]` in `_bmad/custom/config.toml`:
+
+```toml
+[modules.skf]
+sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"
+```
+
+When `_bmad/custom/config.user.toml` sets `sidecar_path`, fix it there: that file overrides the other two. Then re-run the workflow.
 
 ### "Setup cannot proceed: this project holds the SKF 12 config"
 
 Surfaced by `/skf-init-forge` when SKF 13's scripts are installed but BMAD's config has no `[modules.skf]` table, for example after `_bmad/config.toml` was lost, while Skill Forge 12's config, `_bmad/skf/config.yaml`, is still there. Skill Forge 13 never reads the Skill Forge 12 file, not even as a fallback. Ferris stops the same way, with "Cannot initialize. This project holds an SKF 12 install (...) but SKF 13 is not set up", and every other workflow stops with a line of its own followed by that message (Test Skill and Audit Skill also show its code, `CONFIG_LEGACY`). A project upgraded from Skill Forge 12 that skipped `bmad setup skf` stops earlier, on the missing scripts: see the `skf-setup-args.py` entry above. Once setup has run, workflows go on while Skill Forge 12's files remain, and each shows the warning "SKF 12 files remain in this project (...); SKF 13 does not read them".
 
 **Fix:** ask your agent to run `bmad setup skf`, then `bmad migrate skf`, which moves the Skill Forge 12 files into a backup and keeps your settings. Then re-run `/skf-init-forge`. See [Upgrading to SKF 13](/docs/upgrading-to-13.md) for the whole move. On a BMAD v6 project, stay on Skill Forge 12 instead: Skill Forge 13 does not run there.
+
+### A message says "Re-install SKF"
+
+Many halt messages end with "Re-install SKF" or "Re-install SKF, then re-run ..." when a file SKF needs is missing. The wording comes from Skill Forge 12, whose npm installer copied every file. On Skill Forge 13 it means:
+
+1. When the missing file belongs to a skill, in that skill's folder in your agent's skills folder, first add Skill Forge again with the skills CLI at the version you have installed: `npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`, with `-g` for a global install. `<version>` is `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder.
+2. Ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). It reinstalls the module scripts in `_bmad/skf/scripts/`, where most of the files these messages name live.
+
+Then re-run the workflow that stopped. Neither step touches the skills you generated or your forge data.
 
 ### Forge reports ast-grep is unavailable
 

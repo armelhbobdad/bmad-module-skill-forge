@@ -1,6 +1,6 @@
 ---
 name: skf-campaign
-description: Campaign orchestration — multi-library skill production with dependency tracking, file-based state, and resume. Use when the user asks to "run a campaign" or "orchestrate skills."
+description: Campaign orchestration for multi-library skill production with dependency tracking, file-based state, and resume. Use when the user asks to "run a campaign" or "orchestrate skills."
 ---
 
 # Campaign

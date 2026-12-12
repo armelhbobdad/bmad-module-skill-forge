@@ -4,7 +4,8 @@
  * from the npm installer, both, or none), the record version, the
  * [modules.skf] config, the forge tier, the tools installed now against the
  * installed tool-requirements.yaml, and the Skill Forge 12 files migrate
- * would move. It changes nothing.
+ * would move (its own plan of the moves, which only reads), with any detect
+ * signal of migration-1.toml that plan leaves. It changes nothing.
  */
 
 const path = require('node:path');
@@ -12,14 +13,26 @@ const chalk = require('chalk');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
 const { readManifest } = require('../lib/manifest');
+const { planMoves } = require('../lib/migrate');
 const { resolveProjectFolder } = require('../lib/project-folders');
-const { V12_CONFIG, V12_LEARNING, V12_MODULE_DIR, readProjectState } = require('../lib/project-state');
-const { findPython, resolveConfig } = require('../lib/python');
+const {
+  CONFIG_LAYERS,
+  V12_CONFIG,
+  V12_MODULE_DIR,
+  V13_PREFLIGHT,
+  isUnfilled,
+  isUnusable,
+  posix,
+  readProjectState,
+} = require('../lib/project-state');
+const { findPython, readTomlFiles, resolveConfig } = require('../lib/python');
 const { commands } = require('../lib/steps');
 const { startToolCheck } = require('../lib/tool-check');
 const { MODULE_CODE, MODULE_DEFAULTS } = require('../lib/v13-defaults');
 
 const amber = chalk.hex('#F59E0B');
+/** The user's own config layer: migrate writes under it, so a value there is theirs to fix. */
+const USER_LAYER = CONFIG_LAYERS[2];
 
 async function readYaml(file) {
   try {
@@ -30,9 +43,22 @@ async function readYaml(file) {
   }
 }
 
+/** The [modules.skf] keys _bmad/custom/config.user.toml sets, or [] when it sets none or cannot be read. */
+function userLayerKeys(python, root) {
+  const file = path.join(root, USER_LAYER);
+  try {
+    const table = readTomlFiles(python, [file])[file]?.data?.modules?.[MODULE_CODE];
+    return table && typeof table === 'object' && !Array.isArray(table) ? Object.keys(table) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The project's status. `resolve` (default true) reads [modules.skf] through
- * the project's resolve_config.py when Python 3.11 or later is there.
+ * the project's resolve_config.py when Python 3.11 or later is there, and,
+ * when a value it reads is one Skill Forge 13 cannot use, which keys
+ * _bmad/custom/config.user.toml sets (`userKeys`).
  */
 async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
   const root = path.resolve(projectDir);
@@ -40,29 +66,41 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
 
   let config = null;
   let configError = null;
+  let userKeys = [];
   if (resolve && state.resolver && state.moduleTableIn.length > 0) {
     const python = findPython();
     if (python) {
       const resolved = resolveConfig(python, root, [`modules.${MODULE_CODE}`]);
-      if (resolved.ok) config = resolved.data[`modules.${MODULE_CODE}`] || {};
-      else configError = resolved.error.split('\n')[0];
+      if (resolved.ok) {
+        config = resolved.data[`modules.${MODULE_CODE}`] || {};
+        const unusable = Object.keys(MODULE_DEFAULTS).some((key) => key in config && isUnusable(key, config[key]));
+        if (unusable && state.moduleTableIn.includes(posix(USER_LAYER))) userKeys = userLayerKeys(python, root);
+      } else {
+        configError = resolved.error.split('\n')[0];
+      }
     } else {
       configError = 'Python 3.11 or later was not found, so the values were not read';
     }
   }
 
   const v12Config = state.v12 ? await readYaml(path.join(root, V12_CONFIG)) : null;
-  const manifest = state.v12 ? await readManifest(root) : null;
+  const manifest = state.v12 || state.v12Leftovers ? await readManifest(root) : null;
   let v12Version = manifest?.version ?? null;
   if (!v12Version) v12Version = (await fs.readFile(path.join(root, V12_MODULE_DIR, 'VERSION'), 'utf8').catch(() => '')).trim() || null;
 
-  // The sidecar the workflows read: [modules.skf] first, then SKF 12's config, then the default.
-  const sidecarValue = config?.sidecar_path ?? v12Config?.sidecar_path ?? MODULE_DEFAULTS.sidecar_path;
+  // The sidecar the workflows read: [modules.skf] first, then SKF 12's config, then the default. An
+  // empty value is no folder (the workflows halt on it), and BMAD v6's unfilled "{project-root}/{value}"
+  // template is no value, so each falls through.
+  const given = (value) => (isUnusable('sidecar_path', value) ? null : value);
+  const sidecarValue = given(config?.sidecar_path) || given(v12Config?.sidecar_path) || MODULE_DEFAULTS.sidecar_path;
   const sidecarDir = resolveProjectFolder(root, sidecarValue);
   const forgeTier = await readYaml(path.join(sidecarDir, 'forge-tier.yaml'));
 
-  const leftovers = [...state.v12Signals];
-  if (await fs.pathExists(path.join(root, V12_LEARNING))) leftovers.push(`${V12_LEARNING}/`);
+  // What migrate would move, then each detect signal it would leave in place.
+  const moves = state.v12 || state.v12Leftovers ? (await planMoves(root, manifest)).moves : [];
+  const leftovers = moves.map((move) => `${move.path}${move.type === 'folder' ? '/' : ''}`);
+  const covered = (signal) => moves.some((move) => signal === move.path || signal.startsWith(`${move.path}/`));
+  leftovers.push(...state.v12Signals.filter((signal) => !covered(signal)));
 
   return {
     projectDir: root,
@@ -70,6 +108,7 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
     state,
     config,
     configError,
+    userKeys,
     v12: state.v12 ? { version: v12Version, ides: manifest?.ides ?? v12Config?.ides ?? [], config: v12Config } : null,
     sidecar: { path: path.relative(root, sidecarDir).split(path.sep).join('/') || '.', exists: await fs.pathExists(sidecarDir) },
     tier: forgeTier?.tier ?? null,
@@ -80,6 +119,20 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
 
 function label(text) {
   return `    ${text.padEnd(14)}`;
+}
+
+/**
+ * The next step toward a Skill Forge 13 setup: "bmad setup skf" only once Skill
+ * Forge 13 is installed in a BMAD v7 project. A BMAD v6 project needs BMAD v7
+ * first (or stays on Skill Forge 12), and a project without Skill Forge 13
+ * installs it first: install prints the steps for both.
+ */
+function setupAdvice(state) {
+  if (state.v13 && !state.v6Only) return 'ask the bmad skill to run "bmad setup skf"';
+  const install = commands().helperInstall;
+  return state.v6Only
+    ? `Skill Forge 13 needs BMAD v7: ${install} prints the steps (or to stay on Skill Forge 12)`
+    : `install Skill Forge 13 first: ${install} prints the steps`;
 }
 
 function statusLines(status) {
@@ -105,14 +158,41 @@ function statusLines(status) {
     chalk.white.bold(`  Config [modules.${MODULE_CODE}]`),
   );
   if (state.moduleTableIn.length === 0) {
-    lines.push(
-      `    ${state.v13 ? chalk.yellow('missing') : chalk.dim('missing')}${state.v13 ? chalk.dim(': ask the bmad skill to run "bmad setup skf"') : ''}`,
-    );
+    const setUpNext = state.v13 && !state.v6Only;
+    lines.push(`    ${setUpNext ? chalk.yellow('missing') : chalk.dim('missing')}${setUpNext ? chalk.dim(`: ${setupAdvice(state)}`) : ''}`);
   } else {
     lines.push(`${label('In:')}${state.moduleTableIn.join(', ')}`);
+    if (!state.setUp) {
+      lines.push(
+        `    ${chalk.yellow('not set up')}${chalk.dim(`: no ${posix(V13_PREFLIGHT)} (BMAD v6 can write this table for Skill Forge 12); ${setupAdvice(state)}`)}`,
+      );
+    }
     if (status.config) {
+      // One column for every key, the longest (snippet_skill_root_override:) included, with two spaces after it.
+      const width = Math.max(...Object.keys(MODULE_DEFAULTS).map((key) => key.length + 1)) + 2;
+      const unusable = [];
       for (const key of Object.keys(MODULE_DEFAULTS)) {
-        if (key in status.config) lines.push(`    ${`${key}:`.padEnd(26)}${JSON.stringify(status.config[key])}`);
+        if (!(key in status.config)) continue;
+        const why = isUnfilled(status.config[key]) ? 'a template BMAD v6 left unfilled' : 'a value Skill Forge 13 cannot use';
+        const mark = isUnusable(key, status.config[key]) ? chalk.dim(`  (${why}: read as unset)`) : '';
+        if (mark !== '') unusable.push(key);
+        lines.push(`    ${`${key}:`.padEnd(width)}${JSON.stringify(status.config[key])}${mark}`);
+      }
+      // bmad setup keeps an existing value, so migrate is what replaces it, but not in the user's own layer, which sits above the one it writes.
+      if (unusable.length > 0 && state.setUp) {
+        const mine = unusable.filter((key) => status.userKeys.includes(key));
+        if (mine.length < unusable.length)
+          lines.push(
+            chalk.dim(
+              `    Run ${commands().migrateCli} --dry-run, then --yes: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.`,
+            ),
+          );
+        if (mine.length > 0)
+          lines.push(
+            chalk.dim(
+              `    Set ${mine.join(', ')} yourself in ${posix(USER_LAYER)}: migrate does not write that file, so it cannot replace a value there.`,
+            ),
+          );
       }
     } else if (status.configError) {
       lines.push(chalk.dim(`    values not read: ${status.configError}`));
@@ -132,10 +212,10 @@ function leftoverLines(status) {
   if (status.leftovers.length === 0) return [];
   const c = commands();
   const lines = [chalk.white.bold('  Skill Forge 12 files'), ...status.leftovers.map((entry) => `    ${entry}`)];
-  if (status.kind === 'both') {
+  if (status.kind === 'both' && !status.state.v6Only) {
     lines.push(
       chalk.dim(
-        status.state.moduleTableIn.length > 0
+        status.state.setUp
           ? `    Move them into a backup: ${c.migrateCli} --dry-run, then --yes`
           : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateCli}`,
       ),
@@ -152,6 +232,7 @@ module.exports = {
   description: 'Show which Skill Forge the project holds, its config, tier, tools and Skill Forge 12 leftovers',
   options: [],
   getStatus,
+  statusLines,
   // Returns rather than exiting, so skf-cli.js prints the update notice after
   // it; a failure sets process.exitCode.
   action: async () => {

@@ -1,6 +1,6 @@
 ---
 name: skf-forger
-description: Skill compilation specialist — the forge master. Use when the user asks to "talk to Ferris" or requests the "Skill Forge agent."
+description: Skill compilation specialist, the forge master. Use when the user asks to "talk to Ferris" or requests the "Skill Forge agent."
 ---
 
 # Ferris

@@ -20,6 +20,9 @@
 # Not a required check: it fetches the skills CLI from npm and BMAD-METHOD
 # from GitHub, so it runs only when what it tests changes, and on demand.
 # A failed job uploads the output of every command it ran (v7-e2e-<job>-logs).
+# What it tests includes the dependency files: the upgrade job's `npm ci`
+# installs from package.json and package-lock.json, both jobs take Node.js
+# from .nvmrc, and the fresh job checks the version package.json carries.
 
 name: v7 end to end
 
@@ -30,6 +33,9 @@ name: v7 end to end
       - "tools/cli/**"
       - "test/e2e/**"
       - "test/fixtures/v12-install/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".nvmrc"
       - ".github/workflows/v7-e2e.yaml"
   workflow_dispatch:
 

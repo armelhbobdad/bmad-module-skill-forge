@@ -34,28 +34,6 @@ function loadPlatforms() {
 }
 
 /**
- * Get available platforms for UI display.
- * Returns array of { value, label, preferred, skillInvocationPrefix }.
- * skillInvocationPrefix is null when the IDE only auto-invokes skills.
- */
-function getAvailablePlatforms() {
-  const config = loadPlatforms();
-  return Object.entries(config.platforms)
-    .filter(([, p]) => !p.suspended)
-    .map(([code, p]) => ({
-      value: code,
-      label: p.name,
-      preferred: p.preferred || false,
-      skillInvocationPrefix: p.skill_invocation_prefix ?? null,
-    }))
-    .sort((a, b) => {
-      // Preferred first, then alphabetical
-      if (a.preferred !== b.preferred) return b.preferred ? 1 : -1;
-      return a.label.localeCompare(b.label);
-    });
-}
-
-/**
  * The paths the manifest's files.ide_skills lists, each normalized. A value
  * that is not a list reads as empty, and an item that is not a string is
  * skipped. The set only marks a file the walk finds inside a support folder:
@@ -227,60 +205,65 @@ function ideTargetEntryCount(target) {
 }
 
 /**
- * The record file the skills CLI writes for Skill Forge 13 and later (a BMAD
- * v7 module), beside the skill folders in an IDE skills folder.
- */
-const SKILLS_CLI_RECORD = path.join('bmod-skf', 'bmod.toml');
-
-/**
  * Thrown when uninstall would remove a Skill Forge 12 install from a project
- * that also has Skill Forge 13 or later, installed through the skills CLI:
- * its IDE step removes every skf-* folder, and the SKF 13 skill folders carry
- * the same names. Migrate moves the SKF 12 files into a backup instead.
+ * where Skill Forge 13 or later is installed or set up. Its `records` are
+ * the signals found: each bmod-skf/bmod.toml record (a home folder's starts
+ * with ~/), each config layer holding [modules.skf], and _bmad/skf/scripts/.
+ * The message names what the removal would delete of Skill Forge 13's: its
+ * skill folders, which carry the same skf-* names, when a record is in the
+ * project, its module root when `scripts` (or the signal) says
+ * _bmad/skf/scripts/ is there, and the sidecar it reads. Migrate moves the
+ * SKF 12 files into a backup instead. When the only signals are records in
+ * the home folder, which the removal leaves, it names none of those: it
+ * names the install steps, which include migrate, and the Skill Forge 12
+ * package's uninstall. In a BMAD v6 project (`v6`), where Skill Forge 13
+ * cannot run and migrate refuses, the message says how to remove Skill Forge
+ * 12 with its own package: the project's Skill Forge 13 skills first, when a
+ * record is among the signals.
  */
 class SkillsCliInstallError extends Error {
-  constructor(records) {
-    super(
-      `This project has Skill Forge 13 or later installed through the skills CLI:\n${records.map((record) => `  ${record}`).join('\n')}\n` +
-        'The Skill Forge 12 uninstall would delete its skf-* skill folders. Move the Skill Forge 12 files into a backup with ' +
-        `"${commands().migrateCli}" instead. To remove Skill Forge 13, ask the bmad skill to remove module skf, ` +
-        'then run "npx skills remove". Nothing was changed.',
-    );
+  constructor(records, { v6 = false, scripts = false } = {}) {
+    const listed = records.map((record) => `  ${record}`).join('\n');
+    const c = commands();
+    const projectRecord = records.some((record) => record.endsWith('bmod.toml') && !record.startsWith('~/'));
+    const moduleRoot = scripts || records.includes('_bmad/skf/scripts/');
+    const homeOnly = records.length > 0 && records.every((record) => record.startsWith('~/'));
+    const atRisk = [
+      ...(projectRecord ? ['its skf-* skill folders'] : []),
+      ...(moduleRoot ? ['its module root _bmad/skf/scripts/'] : []),
+      'the sidecar _bmad/_memory/forger-sidecar/',
+    ];
+    const atRiskText = atRisk.length > 1 ? `${atRisk.slice(0, -1).join(', ')} and ${atRisk.at(-1)}` : atRisk[0];
+    let message;
+    if (v6) {
+      message =
+        `Skill Forge 13 files are in this project:\n${listed}\n` +
+        'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), where Skill Forge 13 ' +
+        'cannot run and migrate cannot move Skill Forge 12 aside. To remove Skill Forge 12, ' +
+        (records.some((record) => record.endsWith('bmod.toml'))
+          ? `first remove the Skill Forge 13 skills with "${c.skillsRemove}" (pick bmod-skf and the skf-* skills), then `
+          : '') +
+        `run "${c.stayOn12Uninstall}"` +
+        (scripts ? ', which removes _bmad/skf/ whole, its scripts/ folder included' : '') +
+        '. Nothing was changed.';
+    } else if (homeOnly) {
+      message =
+        `Skill Forge 13 or later is installed for the user, in the home folder:\n${listed}\n` +
+        'The Skill Forge 12 uninstall would not touch it, but it would delete the Skill Forge 12 settings, which moving ' +
+        `this project to Skill Forge 13 keeps: "${c.helperInstall}" prints those steps, whose "${c.migrate}" step moves ` +
+        'the Skill Forge 12 files into a backup and restores those settings. To remove Skill Forge 12 alone, run ' +
+        `"${c.stayOn12Uninstall}". Nothing was changed.`;
+    } else {
+      message =
+        `Skill Forge 13 or later is installed or set up for this project:\n${listed}\n` +
+        `The Skill Forge 12 uninstall would delete what Skill Forge 13 uses: ${atRiskText}. ` +
+        `Move the Skill Forge 12 files into a backup with "${c.migrateCli}" instead. To remove Skill Forge 13, ` +
+        'ask the bmad skill to remove module skf, then run "npx skills remove". Nothing was changed.';
+    }
+    super(message);
     this.name = 'SkillsCliInstallError';
     this.records = records;
   }
-}
-
-/**
- * The skills CLI's Skill Forge records in the project, one per platform
- * skills folder that holds bmod-skf/bmod.toml, with forward slashes.
- *
- * @param {string} projectDir - Project root directory
- * @returns {Promise<string[]>}
- */
-async function findSkillsCliRecords(projectDir) {
-  const records = [];
-  const seen = new Set();
-  for (const platform of Object.values(loadPlatforms().platforms)) {
-    const targetRel = platform.installer?.target_dir;
-    if (!targetRel || seen.has(targetRel)) continue;
-    seen.add(targetRel);
-    const record = path.join(targetRel, SKILLS_CLI_RECORD);
-    if (await fs.pathExists(path.join(projectDir, record))) records.push(record.replaceAll('\\', '/'));
-  }
-  return records;
-}
-
-/**
- * Throw SkillsCliInstallError, naming each record found, when the skills
- * folder of any platform holds the skills CLI's Skill Forge record. Uninstall
- * calls it before it prompts or removes anything.
- *
- * @param {string} projectDir - Project root directory
- */
-async function assertNoSkillsCliInstall(projectDir) {
-  const records = await findSkillsCliRecords(projectDir);
-  if (records.length > 0) throw new SkillsCliInstallError(records);
 }
 
 /**
@@ -407,11 +390,8 @@ async function removeAllSkfSkills(projectDir, { moduleDir, manifest } = {}) {
 }
 
 module.exports = {
-  assertNoSkillsCliInstall,
   classifyIdeTargets,
   classifySupportFolder,
-  findSkillsCliRecords,
-  getAvailablePlatforms,
   ideTargetEntryCount,
   loadPlatforms,
   removeAllSkfSkills,
