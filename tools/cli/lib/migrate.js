@@ -166,16 +166,30 @@ const TABLE_HEADER = new RegExp(
 );
 
 /**
- * `text` (null for a file that does not exist) with each [key, value] set in
- * its [modules.skf] table: an existing one-line key is replaced, a new key is
- * added at the end of the table, and a file without the table gets it at the
- * end. Every other line stays as it is. Returns null when the table cannot be
- * edited line by line: held as dotted keys or an inline table, its header
- * written twice, or a key holding a multi-line value or an inline table.
+ * The comment above a [modules.skf] table migrate adds, naming what it wrote
+ * there: Skill Forge 12 values (`sources` holds 'v12'), the defaults in place
+ * of values Skill Forge 13 cannot use ('default'), or both.
+ */
+function tableComment(date, sources) {
+  const by = `by npx bmad-module-skill-forge migrate (${date}).`;
+  if (!sources.has('default')) return `# Skill Forge 12 values restored ${by}`;
+  if (!sources.has('v12')) return `# Values Skill Forge 13 cannot use replaced with its defaults ${by}`;
+  return `# Skill Forge 12 values restored, and values Skill Forge 13 cannot use replaced with its defaults, ${by}`;
+}
+
+/**
+ * `text` (null for a file that does not exist) with each [key, value, source]
+ * set in its [modules.skf] table: an existing one-line key is replaced, a new
+ * key is added at the end of the table, and a file without the table gets it
+ * at the end, under a comment naming what was written (`source`, a restore's,
+ * 'v12' when left out). Every other line stays as it is. Returns null when the
+ * table cannot be edited line by line: held as dotted keys or an inline
+ * table, its header written twice, or a key holding a multi-line value or an
+ * inline table.
  */
 function withModuleKeys(text, entries, { hasTable, date }) {
   const lines = entries.map(([key, value]) => `${key} = ${tomlValue(value)}`);
-  const comment = `# Skill Forge 12 values restored by npx bmad-module-skill-forge migrate (${date}).`;
+  const comment = tableComment(date, new Set(entries.map((entry) => entry[2] ?? 'v12')));
   if (text === null) return `${comment}\n[modules.${MODULE_CODE}]\n${lines.join('\n')}\n`;
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const all = text.split(/\r?\n/);
@@ -367,7 +381,10 @@ async function readV12Config(projectDir) {
 
 /**
  * The restores TEA's rule allows, and a note for every other config.yaml key
- * SKF 13 handles differently. `inUserLayer(key)` says whether
+ * SKF 13 handles differently. Each restore's `source` says what it writes:
+ * 'v12', the Skill Forge 12 value, or 'default', the Skill Forge 13 default in
+ * place of a value Skill Forge 13 cannot use when no usable Skill Forge 12
+ * value is there. `inUserLayer(key)` says whether
  * _bmad/custom/config.user.toml sets the key, and `inCustom(key)` gives the
  * value _bmad/custom/config.toml, the layer the restores are written to, sets
  * (undefined for none).
@@ -396,6 +413,7 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
         v12: has12 ? old[key] : null,
         effective: effective[key] ?? null,
         unusable: true,
+        source: usable12 ? 'v12' : 'default',
       });
       continue;
     }
@@ -430,10 +448,11 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
       const own = inCustom(key);
       const restore = listRestore(key, v12[key], inLayers ? current : null, Array.isArray(own) ? listOf(own) : null);
       if (restore.note) notes.push(restore.note);
-      if (restore.value) restores.push({ key, value: restore.value, expect: restore.expect, v12: v12[key], effective: current });
+      if (restore.value)
+        restores.push({ key, value: restore.value, expect: restore.expect, v12: v12[key], effective: current, source: 'v12' });
       continue;
     }
-    restores.push({ key, value: v13Value(key, v12[key]), v12: v12[key], effective: current });
+    restores.push({ key, value: v13Value(key, v12[key]), v12: v12[key], effective: current, source: 'v12' });
   }
   if (!v12) return { restores, notes };
   for (const key of ['project_name', 'output_folder']) {
@@ -654,7 +673,7 @@ async function applyRestores(plan, { env }) {
   });
   const text = withModuleKeys(
     before,
-    plan.restores.map((restore) => [restore.key, restore.value]),
+    plan.restores.map((restore) => [restore.key, restore.value, restore.source]),
     { hasTable: plan.hasTableInCustom, date: plan.date },
   );
   if (text === null) {

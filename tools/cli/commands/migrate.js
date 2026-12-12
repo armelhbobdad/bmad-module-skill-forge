@@ -72,9 +72,12 @@ function planLines(plan, { preview = false } = {}) {
     const named = preview ? 'named for the minute the plan is applied; ' : '';
     lines.push(`Backup folder: ${brand.gold(`${backup}/`)} ${chalk.dim(`(${named}holds a .gitignore of *, so git ignores it)`)}`);
   }
-  if (plan.restores.length > 0) {
+  // A Skill Forge 12 value restored, and a value Skill Forge 13 cannot use replaced with its default, are two kinds of write.
+  const restored = plan.restores.filter((restore) => restore.source !== 'default');
+  const replaced = plan.restores.filter((restore) => restore.source === 'default');
+  if (restored.length > 0) {
     lines.push('', `Restore these Skill Forge 12 settings under [modules.skf] in ${plan.configFile}:`);
-    for (const restore of plan.restores) {
+    for (const restore of restored) {
       const now = restore.unusable ? 'which Skill Forge 13 cannot use' : 'the default';
       lines.push(`  ${restore.key} = ${JSON.stringify(restore.value)}  ${chalk.dim(`(now ${JSON.stringify(restore.effective)}, ${now})`)}`);
     }
@@ -87,6 +90,12 @@ function planLines(plan, { preview = false } = {}) {
       unparsable: "Settings: none restored, as Skill Forge 12's _bmad/skf/config.yaml does not parse: see the warning below.",
     };
     lines.push('', settings[plan.v12Config] ?? settings.none);
+  }
+  if (replaced.length > 0) {
+    lines.push('', `Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf] in ${plan.configFile}:`);
+    for (const restore of replaced) {
+      lines.push(`  ${restore.key} = ${JSON.stringify(restore.value)}  ${chalk.dim(`(now ${JSON.stringify(restore.effective)})`)}`);
+    }
   }
   if (plan.moves.length > 0) {
     lines.push('', `Move into ${backup}/ (same path inside it):`);
@@ -113,6 +122,24 @@ function agentLines(plan, version) {
     ...plan.agentsLeft.map((agent) => chalk.yellow(`  ${agent.name} (${agent.folder}/)`)),
     chalk.dim(`Install Skill Forge 13 for them with ${c.skf} and pick those agents.`),
   ];
+}
+
+/** What the restores wrote, for the done line: Skill Forge 12 settings restored, values replaced with the defaults, or both. */
+function restoredLine(restores) {
+  const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
+  const defaults = restores.filter((restore) => restore.source === 'default').length;
+  const parts = [];
+  if (restores.length > defaults)
+    parts.push(`${count(restores.length - defaults, 'Skill Forge 12 setting', 'Skill Forge 12 settings')} restored`);
+  if (defaults > 0)
+    parts.push(
+      count(
+        defaults,
+        'value Skill Forge 13 cannot use replaced with its default',
+        'values Skill Forge 13 cannot use replaced with their defaults',
+      ),
+    );
+  return parts.join(' and ');
 }
 
 /** The plan and result as the JSON object --json prints. */
@@ -248,7 +275,7 @@ module.exports = {
     if (json) return finish('migrated', { moved: result.moved, effective: result.effective, checks: result.checks }, plan);
     say(chalk.green(`Done: ${result.moved.length} entries moved into ${plan.backup ?? '(no backup needed)'}${plan.backup ? '/' : ''}.`));
     if (plan.restores.length > 0)
-      say(chalk.green(`${plan.restores.length} settings restored in ${plan.configFile} and read back through resolve_config.py.`));
+      say(chalk.green(`${restoredLine(plan.restores)} in ${plan.configFile}, read back through resolve_config.py.`));
     for (const [key] of failedChecks) say(chalk.yellow(`Check failed: ${key.replaceAll('_', ' ')}`));
     if (result.checks.preflight_config_ok === false)
       say(chalk.yellow(`  ${result.checks.preflight.code ?? result.checks.preflight.status}: ${result.checks.preflight.error}`));

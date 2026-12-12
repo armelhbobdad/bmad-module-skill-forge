@@ -2094,6 +2094,22 @@ async function testMigrateConfigLayers() {
     withModuleKeys('[modules.skf]\nides = [\n  "claude-code",\n]\n', [['ides', ['cursor']]], { hasTable: true, date }) === null,
     'withModuleKeys leaves an array that goes on past its line alone',
   );
+  // The comment over a table migrate adds names what it wrote: a default in place of a value SKF 13 cannot use is no
+  // restored Skill Forge 12 setting (#1315).
+  const by = `by npx bmad-module-skill-forge migrate (${date}).`;
+  for (const [label, sources, expected] of [
+    ['Skill Forge 12 values only', ['v12', 'v12'], `# Skill Forge 12 values restored ${by}`],
+    ['defaults only', ['default'], `# Values Skill Forge 13 cannot use replaced with its defaults ${by}`],
+    [
+      'both',
+      ['v12', 'default'],
+      `# Skill Forge 12 values restored, and values Skill Forge 13 cannot use replaced with its defaults, ${by}`,
+    ],
+  ]) {
+    const entries = sources.map((source, index) => [index === 0 ? 'sidecar_path' : 'health_check_repo', 'x', source]);
+    const written = withModuleKeys(null, entries, { hasTable: false, date });
+    assert(written?.startsWith(`${expected}\n[modules.skf]\n`), `withModuleKeys, ${label}: the comment says what was written`, written);
+  }
   const crlf = withModuleKeys('[modules.skf]\r\nx = 1\r\n', [['health_check_autosubmit', true]], { hasTable: true, date });
   assert(
     crlf === '[modules.skf]\r\nx = 1\r\nhealth_check_autosubmit = true\r\n',
@@ -4805,16 +4821,18 @@ async function testMigrateLeftoversAndUserFiles() {
       setUpPlan?.status === 'planned' &&
         sidecarRestore?.value === '{project-root}/_bmad/_memory/forger-sidecar' &&
         sidecarRestore.effective === '{project-root}/{value}' &&
-        sidecarRestore.unusable === true,
+        sidecarRestore.unusable === true &&
+        sidecarRestore.source === 'default',
       "after setup: the plan restores the default sidecar_path over the template, though SKF 12's value is the same template",
       JSON.stringify(setUpPlan),
     );
     const setUpText = runCli(preload, ['migrate', '--dry-run'], setUp);
     assert(
       setUpText.stdout.includes(
-        'sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"  (now "{project-root}/{value}", which Skill Forge 13 cannot use)',
-      ),
-      'after setup, as text: the restore says the value it replaces cannot be used',
+        'Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf] in _bmad/custom/config.toml:\n' +
+          '  sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"  (now "{project-root}/{value}")',
+      ) && !setUpText.stdout.includes('Restore these Skill Forge 12 settings'),
+      'after setup, as text: the default in place of the template is a value replaced, not a Skill Forge 12 setting restored',
       setUpText.stdout,
     );
     assert(
@@ -4833,6 +4851,13 @@ async function testMigrateLeftoversAndUserFiles() {
         applied6Json.checks.preflight.status === 'ok',
       "after setup, applied: the sidecar reads back as the default, and preflight's config check passes",
       applied6.output,
+    );
+    const custom6 = await fs.readFile(path.join(setUp, '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => '');
+    assert(
+      custom6.startsWith('# Values Skill Forge 13 cannot use replaced with its defaults by npx bmad-module-skill-forge migrate (') &&
+        !custom6.includes('Skill Forge 12 values restored'),
+      'after setup, applied: the comment in _bmad/custom/config.toml says a default replaced a value, not that SKF 12 values were restored',
+      custom6,
     );
     const again6 = runCli(preload, ['migrate', '--dry-run', '--json'], setUp);
     assert(
@@ -4925,6 +4950,36 @@ async function testMigrateLeftoversAndUserFiles() {
       emptyRun.status === 0 && migrateJson(emptyRun)?.checks.preflight_config_ok === true,
       'an empty sidecar_path, applied: preflight passes',
       emptyRun.output,
+    );
+    // The same as text, with BMAD v6's unfilled template: no Skill Forge 12 config.yaml, so the default is a
+    // replacement, not a Skill Forge 12 setting restored, in the plan, the done line and the comment it writes.
+    const templateOnly = path.join(root, 'template-sidecar-13');
+    await makeV13Project(templateOnly, { v12: false });
+    await fs.appendFile(path.join(templateOnly, '_bmad', 'config.toml'), 'sidecar_path = "{project-root}/{value}"\n');
+    const templatePlan = runCli(preload, ['migrate', '--dry-run'], templateOnly);
+    assert(
+      templatePlan.status === 0 &&
+        templatePlan.stdout.includes('Settings: none to restore, as there is no Skill Forge 12 _bmad/skf/config.yaml to read.') &&
+        templatePlan.stdout.includes('Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf]') &&
+        !templatePlan.stdout.includes('Restore these Skill Forge 12 settings'),
+      'no SKF 12 config.yaml, the template sidecar: the plan replaces it with the default and restores no Skill Forge 12 setting',
+      templatePlan.stdout,
+    );
+    const templateRun = runCli(preload, ['migrate', '--yes'], templateOnly);
+    assert(
+      templateRun.status === 0 &&
+        templateRun.stdout.includes(
+          '1 value Skill Forge 13 cannot use replaced with its default in _bmad/custom/config.toml, read back through resolve_config.py.',
+        ) &&
+        !templateRun.stdout.includes('settings restored'),
+      'no SKF 12 config.yaml, the template sidecar, applied: the done line says a value was replaced, not settings restored',
+      templateRun.output,
+    );
+    const templateConfig = await fs.readFile(path.join(templateOnly, '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => '');
+    assert(
+      templateConfig.startsWith('# Values Skill Forge 13 cannot use replaced with its defaults by npx bmad-module-skill-forge migrate ('),
+      'no SKF 12 config.yaml, the template sidecar, applied: the comment it writes names a replacement',
+      templateConfig,
     );
 
     // The unusable value sits in config.user.toml, above the layer migrate writes: nothing to migrate, but SKF cannot start.
