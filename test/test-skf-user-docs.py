@@ -49,6 +49,10 @@ describes, so a change on one side that the other does not follow fails:
   first_input reports it, and that every pipeline example parses as
   runnable; and workflows.md says what a required-tier miss skips, when an
   audit stops at its baseline, and which warnings a drop can carry.
+- docs/_internal/STABILITY.md, the contract the npm package ships, covers
+  every `migrate --json` status the helper CLI prints and every key
+  migration-1.toml reads, and gives the helper's update steps, exit codes and
+  uninstall refusals.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -90,6 +94,9 @@ RA_REFS = SRC / "skf-refine-architecture" / "references"
 FORGER_SKILL = SRC / "skf-forger" / "SKILL.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "write.md"
 VALIDATE_OUTPUT = SRC / "bmod-skf" / "scripts" / "skf-validate-output.py"
+STABILITY = DOCS / "_internal" / "STABILITY.md"
+MIGRATION_1 = SRC / "bmod-skf" / "migration-1.toml"
+MIGRATE_COMMAND = REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js"
 
 # SKF 12's installers: SKF 13 is set up by `bmad setup skf`, so no SKF 13 remedy names them.
 INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
@@ -2683,3 +2690,57 @@ def test_a_first_run_pick_and_maintain_read_the_forge_state_the_docs_say():
     for text in (first_run, agents):
         for chain_form in ("`SF TS[cocoindex]`", "`SF AS[cocoindex]`", "`SF TS cocoindex`"):
             assert chain_form not in text, chain_form
+
+
+# --------------------------------------------------------------------------
+# The 13.0.0 contract follows the helper CLI
+# --------------------------------------------------------------------------
+
+
+def test_stability_covers_every_migrate_status_and_key_bmad_migrate_reads():
+    """STABILITY.md covers each status `migrate --json` can print and each key migration-1.toml reads, and says why
+    their names hold across 13.x now that `bmad migrate skf` runs the helper at the installed record's version."""
+    contract = _read(STABILITY)
+    [bullet] = [line for line in contract.splitlines() if line.startswith("- **`migrate --json` output**")]
+    # A run the user declines prints no JSON (--json never asks), so `cancelled` is never a --json status.
+    statuses = set(re.findall(r"finish\('([a-z-]+)'", _read(MIGRATE_COMMAND))) - {"cancelled"}
+    assert {"leftovers", "config-error", "migrated", "refused"} <= statuses, statuses
+    for status in sorted(statuses):
+        assert f"`{status}`" in bullet, status
+    guide = tomllib.loads(_read(MIGRATION_1))["migration"]["guide"]
+    plan_keys = re.search(r"to read the same plan as one object \(([^)]*)\)", guide)
+    assert plan_keys, "migration-1.toml's guide lists the plan keys it reads"
+    keys = set(re.findall(r"`([a-z_]+)`", plan_keys.group(1))) - {"status"}
+    assert "leftovers" in keys, keys
+    for key in sorted(keys | {"preflight", "moved", "effective", "checks", "reason", "message", "failed"}):
+        assert f"`{key}`" in guide, ("migration-1.toml", key)
+        assert f"`{key}`" in bullet, key
+    assert "npx bmad-module-skill-forge@<version> migrate" in guide
+    assert "`npx bmad-module-skill-forge@<version> migrate`" in bullet
+    assert "newest `@13` helper" not in bullet
+
+
+def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
+    """The install and update steps lead with the re-add at the tag the skills CLI keeps, every `--skill` is "*",
+    and the exit codes and uninstall refusals are the helper's."""
+    contract = _read(STABILITY)
+    assert "--skill '*'" not in contract
+    assert contract.count('--skill "*"') == 3
+    surface = _slice(contract, "### CLI Command Surface", "### Programmatic API")
+    [install] = [line for line in surface.splitlines() if line.startswith("  - `install` (and `update`")]
+    assert install.index("a re-add at `#v<version>`") < install.index("`npx skills update`")
+    for token in ("the skills CLI keeps an install pinned to a tag on that tag",
+                  "`npx skills update` updates only an install from the default branch",
+                  "a newer helper's `update` instead of the re-add",
+                  "the BMAD v6 install command that pins that source to `v12.0.1`"):
+        assert token in install, token
+    [migrate] = [line for line in surface.splitlines() if line.startswith("  - `migrate` converts")]
+    assert "(`leftovers`)" in migrate and "(`config-error`)" in migrate
+    [uninstall] = [line for line in surface.splitlines() if line.startswith("  - `uninstall` removes")]
+    for token in ("the home folder", "a `[modules.skf]` table", "`_bmad/skf/scripts/`", "in a BMAD v6 project"):
+        assert token in uninstall, token
+    [exits] = [line for line in surface.splitlines() if line.startswith("- **Exit codes**")]
+    for token in ("a BMAD v6 project", "finds only `leftovers` or a `config-error`",
+                  "applies its plan and one of its checks fails", "when `uninstall` refuses"):
+        assert token in exits, token
+    assert "a Skill Forge 13 record beside a Skill Forge 12 manifest" not in contract
