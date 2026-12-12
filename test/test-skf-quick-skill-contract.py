@@ -156,6 +156,24 @@ def _tool(name: str) -> str:
     return path
 
 
+# zsh, macOS's default shell, refuses a glob that matches nothing (its NOMATCH option) and runs none of that
+# command; bash's failglob does the same, so a step's cleanup is run under both, a missing shell skipped.
+NOMATCH_SHELLS = (("bash", "-O", "failglob"), ("zsh",))
+
+
+def _in_shell(shell: tuple[str, ...], script: str) -> subprocess.CompletedProcess:
+    """`script` run by `shell` (its name, then its options); asserts it exits 0."""
+    result = subprocess.run([_tool(shell[0]), *shell[1:], "-c", script], capture_output=True, text=True,
+                            check=False)
+    assert result.returncode == 0, (shell, result.stderr)
+    return result
+
+
+def _expanded(block: str) -> str:
+    """`block` with its single-quoted words and its `case` patterns taken out: the words the shell globs."""
+    return re.sub(r"\bin [^)]*\)", "in )", re.sub(r"'[^']*'", "''", block))
+
+
 # --------------------------------------------------------------------------
 # #592: one listing, files fetched raw into the run folder, passed by path
 # --------------------------------------------------------------------------
@@ -556,13 +574,17 @@ def test_a_rerun_of_step_3_starts_with_no_extraction_file_of_the_old_scope(tmp_p
     must not reach the renderer, which takes every extraction file step 3 left."""
     extract = _read(QUICK_EXTRACT)
     first = _section(extract, "### 1. Read the Listing and README", "### 1.5. ")
-    block = _bash_block(first, "rm -f")
-    assert block == 'rm -f "{run_dir}"/extract*.json\n'
-    assert first.index("rm -f") < first.index("{githubFetch}")
+    block = _bash_block(first, "extract*.json")
+    assert block == "find \"{run_dir}\" -maxdepth 1 -type f -name 'extract*.json' -delete\n"
+    assert "*" not in _expanded(block), "a glob that matches nothing stops the command in zsh"
+    assert first.index("extract*.json") < first.index("{githubFetch}")
     assert "**re-execute step 3 from §1**" in extract
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     _run(block, run_dir)  # a first run has nothing to clear
+    for shell in NOMATCH_SHELLS:
+        if shutil.which(shell[0]):  # the zsh case of the removal test below skips without zsh
+            _in_shell(shell, block.replace("{run_dir}", run_dir.as_posix()))
     kept = ["metadata-input.json", "sniff.json", "tree.json"]
     for name in ["extract.json", "extract-added.json", "extract-manifest.json", "extract-module-1.json", *kept]:
         (run_dir / name).write_text("{}", encoding="utf-8")
@@ -891,6 +913,27 @@ def test_the_run_folder_removal_takes_every_file_the_steps_write(tmp_path):
     result = subprocess.run([_tool("bash"), "-c", removal], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     assert not run_dir.exists(), sorted(p.relative_to(run_dir).as_posix() for p in run_dir.rglob("*"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's command through a POSIX shell")
+@pytest.mark.parametrize("shell", [("sh",), *NOMATCH_SHELLS], ids=["sh", "bash-failglob", "zsh"])
+def test_the_run_folder_removal_needs_no_file_of_each_kind(tmp_path, shell):
+    """A run that recorded no warning writes no *.jsonl, and one without skill-check no *.stderr. A glob that
+    matches nothing stops the whole removal in zsh, macOS's default shell, before `rmdir`: so the removal
+    globs nothing, and it empties a run folder that holds only some kinds of file."""
+    removal = _bash_block(_read(FINALIZE), "rmdir")
+    assert "*" not in _expanded(removal), "a glob that matches nothing stops the removal in zsh"
+    run_dir = tmp_path / "_bmad-output" / ".skf-run" / "skf-quick-skill-0a1b2c3d"
+    (run_dir / "src").mkdir(parents=True)
+    for name in ("metadata.json", "SKILL.md"):
+        (run_dir / name).write_text("x", encoding="utf-8")
+    _in_shell(shell, removal.replace("{run_dir}", run_dir.as_posix()))
+    assert not run_dir.exists(), sorted(p.relative_to(run_dir).as_posix() for p in run_dir.rglob("*"))
+    other = tmp_path / "elsewhere"
+    (other / "keep.json").parent.mkdir(parents=True)
+    (other / "keep.json").write_text("x", encoding="utf-8")
+    _in_shell(shell, removal.replace("{run_dir}", other.as_posix()))
+    assert (other / "keep.json").is_file(), "the guard deletes nothing outside a quick-skill run folder"
 
 
 # --------------------------------------------------------------------------

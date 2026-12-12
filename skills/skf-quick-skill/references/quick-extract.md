@@ -34,7 +34,7 @@ It reads each file from `raw.githubusercontent.com` at the ref, which needs no g
 Clear the extraction files an earlier attempt of this step left first (§4.5 [R] and step 4's [S] run this step again under a new scope, and step 4 passes the files it finds), so no export, package name or version of the old scope reaches `metadata.json`:
 
 ```bash
-rm -f "{run_dir}"/extract*.json
+find "{run_dir}" -maxdepth 1 -type f -name 'extract*.json' -delete
 ```
 
 Fetch the root `package.json` (the sniff below reads it; nothing is fetched when the listing has none), then sniff the listing, which §1.5 classifies from. `{skillsModuleHelper}` is SKF's `skf-skills-module.py` helper under the module root. If it is missing, HARD HALT with **exit code 3 (resolution-failure)**, in interactive mode too: "**Cannot classify `{owner}/{repo}`.** SKF's skills-module helper (`skf-skills-module.py`) is missing from {project-root}/_bmad/skf/scripts/, so re-install SKF." Stage `{"phase": "quick-extract", "halt_reason": "resolution-failure", "reason": "Cannot classify {owner}/{repo}.", "skill_package": null, "details": {"cause": "skills-module-missing"}}` as `{run_dir}/halt.json`. Otherwise run:
