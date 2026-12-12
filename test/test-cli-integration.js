@@ -1132,7 +1132,10 @@ async function testInstallAndUpdateSteps() {
     }
     // Custom modules installed from a local folder: BMAD v6 6.12.4 reinstalls one only when --custom-source names its
     // folder again (with --modules alone it fails partway through), so the pin adds each folder that is still there,
-    // after Skill Forge's source. A folder that is gone stays out: BMAD v6 then keeps that module as it is.
+    // after Skill Forge's source. A folder that is gone stays out of the command, but BMAD v6 does not keep that module
+    // as it is: named or not, the folder gives it no files, so it keeps the module's files but drops its
+    // [modules.<code>] settings and its source record (checked against bmad-method 6.12.4). A note names the module
+    // and its folder, and says to put the folder back or add where the module is now to --custom-source first.
     for (const [label, folderName] of [
       ['a local custom module', 'zzz-src'],
       ['a local custom module in a folder with a space', 'my modules'],
@@ -1166,12 +1169,25 @@ async function testInstallAndUpdateSteps() {
       const sources = `https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1,${path.join(v6Local, folderName)}`;
       const quoted = folderName.includes(' ') || sources.includes('\\') ? `"${sources}"` : sources;
       const output = await run('update', v6Local, `BMAD v6 custom module beside ${label}`);
+      const command = output.split('\n').find((line) => line.includes('npx bmad-method@6 install')) ?? '';
       assert(
         output.includes(`npx bmad-method@6 install --custom-source ${quoted} --modules bmm,zzz,gone --tools claude-code -y`) &&
-          !output.includes('gone-src') &&
+          !command.includes('gone-src') &&
           !output.includes('skf-src') &&
           output.includes('--custom-source also names the folder of each custom module'),
         `BMAD v6 custom module beside ${label}: the pin names that module's folder after Skill Forge's source, not a folder that is gone or Skill Forge's own`,
+        output,
+      );
+      assert(
+        output.includes(
+          `_bmad/_config/manifest.yaml records gone as installed from the folder ${path.join(v6Local, 'gone-src')}, which is not on this machine.`,
+        ) &&
+          output.includes('put that folder back and run this helper again, which then adds it to --custom-source') &&
+          output.includes('or add the folder where gone is now to --custom-source') &&
+          output.includes("otherwise BMAD v6 keeps gone's files but drops its [modules.gone] settings and its source record") &&
+          !output.includes('records zzz as installed') &&
+          !output.includes('records skf as installed'),
+        `BMAD v6 custom module beside ${label}: a note names the module whose folder is gone and its folder, and says what to do before the pin, or BMAD v6 drops its settings`,
         output,
       );
     }

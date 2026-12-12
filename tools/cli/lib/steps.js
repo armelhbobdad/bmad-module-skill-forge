@@ -120,7 +120,10 @@ function v6UpgradeSteps() {
  * whose clone is there stays out, so one pinned there stays pinned); then
  * the folder of each other custom module installed from a local folder that
  * is still there, since BMAD v6 finds such a module's files only when its
- * folder is given again, and with --modules alone fails partway through.
+ * folder is given again, and with --modules alone fails partway through. A
+ * module whose folder is not there (`missingFolders`) gets a note instead
+ * (v6PinNotes): named or not, a missing folder gives BMAD v6 no files, so
+ * it keeps the module's files but drops its settings and its source record.
  * --modules: every module it records but core, skf and skill-forge
  * (NOT_LISTED), since BMAD v6 removes an installed module --modules leaves
  * out; or core alone when it records no other, since with -y and no
@@ -136,6 +139,7 @@ function v6PinLists(v6Install) {
   const folders = [
     ...new Set((v6Install?.localSources ?? []).filter(({ name }) => !NOT_LISTED.has(name)).map(({ path: folder }) => folder)),
   ];
+  const missingFolders = (v6Install?.missingLocalSources ?? []).filter(({ name }) => !NOT_LISTED.has(name));
   const sources = [
     ...new Set([`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...gitSources.map(({ source }) => source), ...folders]),
   ].join(',');
@@ -144,6 +148,7 @@ function v6PinLists(v6Install) {
     ides,
     gitSources,
     folders,
+    missingFolders,
     // Double quotes, which bash, zsh, PowerShell and cmd.exe all take, around a folder with a space or a backslash.
     sources: /^[\w@%+=:,./~-]+$/.test(sources) ? sources : `"${sources}"`,
     modules: others.length > 0 ? others.join(',') : 'core',
@@ -169,7 +174,7 @@ function v6PinCommand(v6Install) {
 
 /** What the pin command's sources, lists and -y do, and where BMAD v6 keeps the pin. */
 function v6PinNotes(v6Install) {
-  const { others, ides, gitSources, folders } = v6PinLists(v6Install);
+  const { others, ides, gitSources, folders, missingFolders } = v6PinLists(v6Install);
   return [
     ...gitSources.map(({ name, ref, source }) =>
       [
@@ -187,6 +192,13 @@ function v6PinNotes(v6Install) {
           '--custom-source also names the folder of each custom module _bmad/_config/manifest.yaml records as installed from a local folder: without it, BMAD v6 cannot reinstall that module and fails partway through.',
         ]
       : []),
+    ...missingFolders.map(({ name, path: folder }) =>
+      [
+        `_bmad/_config/manifest.yaml records ${name} as installed from the folder ${folder}, which is not on this machine.`,
+        `Before you run the command, put that folder back and run this helper again, which then adds it to --custom-source, or add the folder where ${name} is now to --custom-source, comma-separated:`,
+        `otherwise BMAD v6 keeps ${name}'s files but drops its [modules.${name}] settings and its source record.`,
+      ].join(' '),
+    ),
     others.length > 0
       ? '--modules names every other module _bmad/_config/manifest.yaml records, since BMAD v6 removes an installed module it leaves out.'
       : '--modules is core alone, since _bmad/_config/manifest.yaml records no other module but skf: without --modules, BMAD v6 would add bmm.',

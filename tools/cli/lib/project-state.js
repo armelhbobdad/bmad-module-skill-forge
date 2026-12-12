@@ -209,7 +209,8 @@ function v6CacheKey(repoUrl) {
  * IDEs it set up, whether Skill Forge came from a custom source (`npx
  * bmad-method@6 install --custom-source <repository>`), each custom module
  * installed from a local folder that is still there (`localSources`: its code
- * and the folder, as the manifest records it), and each custom module
+ * and the folder, as the manifest records it) or is not
+ * (`missingLocalSources`, the same), and each custom module
  * installed from a git source (`gitSources`: its code, the repository URL,
  * the ref the manifest records it pinned to, if any, and whether BMAD v6's
  * cache on this machine, ~/.bmad/cache/custom-modules/, holds a clone of
@@ -225,11 +226,13 @@ async function readV6Install(root) {
   if (!data || typeof data !== 'object') return null;
   const entries = Array.isArray(data.modules) ? data.modules.filter((entry) => entry && typeof entry.name === 'string') : [];
   const localSources = [];
+  const missingLocalSources = [];
   const gitSources = [];
   for (const entry of entries) {
     if (entry.source !== 'custom') continue;
     if (typeof entry.localPath === 'string' && entry.localPath !== '') {
-      if (await isDirectory(path.resolve(root, entry.localPath))) localSources.push({ name: entry.name, path: entry.localPath });
+      const there = await isDirectory(path.resolve(root, entry.localPath));
+      (there ? localSources : missingLocalSources).push({ name: entry.name, path: entry.localPath });
       continue;
     }
     const key = typeof entry.repoUrl === 'string' ? v6CacheKey(entry.repoUrl.trim()) : null;
@@ -244,6 +247,7 @@ async function readV6Install(root) {
     ides: Array.isArray(data.ides) ? data.ides.filter((ide) => typeof ide === 'string') : [],
     customSkf: entries.some((entry) => entry.name === MODULE_CODE && entry.source === 'custom'),
     localSources,
+    missingLocalSources,
     gitSources,
   };
 }
