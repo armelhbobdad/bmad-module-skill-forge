@@ -30,6 +30,7 @@ skills/
 │   ├── references/           # Step files, rules, patterns and protocols
 │   ├── assets/               # Output formats
 │   └── scripts/              # The skill's own helpers (some skills)
+├── module.yaml               # Not a module file: stops BMAD v6's installer, as Skill Forge 13 needs BMAD v7
 └── README.md                 # This file
 ```
 

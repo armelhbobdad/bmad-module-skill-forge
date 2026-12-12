@@ -3,6 +3,7 @@
  *
  * Tests SKF module installation components in isolation:
  * - The module record (skills/bmod-skf) and its roster
+ * - BMAD v6's stop: skills/module.yaml, which BMAD v6's installer cannot parse
  * - The agent skill skf-forger and its customize.toml [agent] block
  * - Path references validation
  * - Workflow existence verification
@@ -16,6 +17,8 @@ const os = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const yaml = require('js-yaml');
+// The YAML parser BMAD v6's installer uses (bmad-method 6.x depends on yaml ^2.7.0).
+const YAML = require('yaml');
 
 async function pathExists(filePath) {
   try {
@@ -44,6 +47,13 @@ function readTomlTable(text, table) {
   }
   return values;
 }
+
+// The two lines BMAD v6 prints when it stops on skills/module.yaml: yaml 2.x shows the line of the repeated key
+// and the one before it, cutting the first past 80 characters and the second past 79 (it counts its newline).
+const V6_STOP_LINES = [
+  '# SKF 13 needs BMAD v7. On BMAD v6: npx bmad-method@6 install --custom-source',
+  'code: https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y',
+];
 
 // skf-forger's [agent] block: the metadata the roster copies.
 const AGENT_KEYS = ['code', 'name', 'title', 'icon', 'description'];
@@ -96,8 +106,8 @@ async function runTests() {
   // ============================================================
   // The record `bmad setup skf` reads: its bmod.toml names every member, each
   // member's bmod.toml names the record, and roster.toml offers Ferris with the
-  // values of skf-forger's [agent] block. The old-format module.yaml and
-  // module-help.csv are gone.
+  // values of skf-forger's [agent] block. The old-format module-help.csv is
+  // gone, and skills/module.yaml is only BMAD v6's stop (Test Suite 1b).
   console.log(`${colors.yellow}Test Suite 1: Module Record${colors.reset}\n`);
 
   try {
@@ -126,10 +136,7 @@ async function runTests() {
       if (skill.bmod !== 'bmod-skf' || skill.source !== bmod.update_source) strays.push(member);
     }
     assert(strays.length === 0, "every member's bmod.toml names bmod-skf and the record's update_source", strays.join(', '));
-    assert(
-      !(await pathExists(path.join(skillsDir, 'module.yaml'))) && !(await pathExists(path.join(skillsDir, 'module-help.csv'))),
-      'the old-format module.yaml and module-help.csv are gone',
-    );
+    assert(!(await pathExists(path.join(skillsDir, 'module-help.csv'))), 'the old-format module-help.csv is gone');
 
     // The roster: one member, skf-forger, with the values of its [agent] block (description as persona).
     const roster = parseToml(await fs.readFile(path.join(recordDir, 'roster.toml'), 'utf8')).members ?? [];
@@ -150,6 +157,75 @@ async function runTests() {
     }
   } catch (error) {
     assert(false, 'the module record loads and validates', error.message);
+  }
+
+  console.log('');
+
+  // ============================================================
+  // Test 1b: BMAD v6's stop (skills/module.yaml)
+  // ============================================================
+  // BMAD v6's installer reads .claude-plugin/marketplace.json, and for a plugin
+  // with no module-help.csv beside its skills it takes the plugin name as the
+  // module code and reads module.yaml from the folder of the first skill listed.
+  // Named skf, the plugin resolves to the code a Skill Forge 12 install has, so
+  // BMAD v6's Quick Update reads that file too, not only a run that adds the
+  // source. Its parse error stops BMAD v6 before it changes the project, and
+  // the two lines it prints say what to run instead.
+  console.log(`${colors.yellow}Test Suite 1b: BMAD v6's stop${colors.reset}\n`);
+
+  try {
+    const marketplace = JSON.parse(await fs.readFile(path.join(projectRoot, '.claude-plugin', 'marketplace.json'), 'utf8'));
+    const plugin = marketplace.plugins?.[0] ?? {};
+    assert(plugin.name === 'skf', 'marketplace.json plugins[0].name is skf, the module code', JSON.stringify(plugin.name));
+    const first = String(plugin.skills?.[0] ?? '').replace(/^\.\//, '');
+    assert(
+      path.posix.dirname(first) === 'skills' && (await pathExists(path.join(projectRoot, first, 'SKILL.md'))),
+      "marketplace.json plugins[0].skills' first entry is a skill folder directly under skills/",
+      JSON.stringify(plugin.skills?.[0]),
+    );
+    assert(
+      /^Needs BMAD v7 \(on BMAD v6, add the source at @v12\.0\.1\)\. /.test(plugin.description ?? ''),
+      'marketplace.json plugins[0].description starts by saying it needs BMAD v7, and the source BMAD v6 takes',
+      JSON.stringify(plugin.description),
+    );
+
+    const stopPath = path.join(skillsDir, 'module.yaml');
+    assert(await pathExists(stopPath), 'skills/module.yaml exists');
+    assert(!(await pathExists(path.join(skillsDir, 'SKILL.md'))), 'skills/module.yaml sits in no skill folder (skills/ holds no SKILL.md)');
+    const text = await fs.readFile(stopPath, 'utf8');
+    let message = null;
+    try {
+      YAML.parse(text);
+    } catch (error) {
+      message = error.message;
+    }
+    assert(
+      message !== null && message.startsWith('Map keys must be unique at line '),
+      'skills/module.yaml fails to parse with "Map keys must be unique"',
+      String(message),
+    );
+    const shown = (message ?? '').split('\n').slice(2, 4);
+    assert(
+      JSON.stringify(shown) === JSON.stringify(V6_STOP_LINES),
+      'the parse error shows the two stop lines, whole',
+      JSON.stringify(shown),
+    );
+    const lines = text.split('\n');
+    assert(
+      lines.at(-1) === '' && JSON.stringify(lines.slice(-3, -1)) === JSON.stringify(V6_STOP_LINES),
+      'the stop lines end skills/module.yaml',
+    );
+    assert(
+      V6_STOP_LINES[0].length <= 79 && V6_STOP_LINES[1].length <= 80 && !text.includes('\r'),
+      'the stop lines fit what yaml prints whole: 79 characters for the first, 80 for the second, LF line ends',
+    );
+    assert(
+      `${V6_STOP_LINES[0].split(': ').at(-1)} ${V6_STOP_LINES[1].replace(/^code: /, '')}` ===
+        'npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y',
+      'the stop lines give the BMAD v6 command that pins the source to v12.0.1, -y included',
+    );
+  } catch (error) {
+    assert(false, "BMAD v6's stop validates", error.message);
   }
 
   console.log('');

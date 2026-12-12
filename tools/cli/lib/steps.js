@@ -20,8 +20,9 @@ const LAST_V12_TAG = 'v12.0.1';
 /**
  * The module codes the pin's --modules leaves out: core, which BMAD v6
  * always installs; skf, which the pinned source provides; and skill-forge,
- * the code BMAD v6 gives Skill Forge 13 from an unpinned source, which cannot
- * run there, so the pin lets BMAD v6 remove it.
+ * the code BMAD v6 gave a Skill Forge 13 release candidate from an unpinned
+ * source, which cannot run there, so the pin lets BMAD v6 remove it. (13.0.0
+ * names its plugin skf, and BMAD v6 stops on its skills/module.yaml.)
  */
 const NOT_LISTED = new Set(['core', MODULE_CODE, 'skill-forge']);
 

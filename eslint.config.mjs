@@ -39,6 +39,8 @@ export default [
       '.bundler-temp/**',
       'temp/**',
       '.playwright-mcp/**',
+      // BMAD v6's stop: a repeated key on purpose (test/test-installation-components.js)
+      'skills/module.yaml',
     ],
   },
 
