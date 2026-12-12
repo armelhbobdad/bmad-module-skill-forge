@@ -58,7 +58,7 @@
   {if ccc_index_result is "failed": indexing failed, semantic discovery unavailable this session ({ccc_indexing_failed_reason})}
   {if ccc_exclusion_warnings is non-empty:}
   CCC exclusion notes:
-  {for each entry in ccc_exclusion_warnings: - {entry}, its {project-root} shown as the resolved project root}
+  {for each entry in ccc_exclusion_warnings: - {entry}, as the merge helper wrote it}
   {end if}
   {end if}
 

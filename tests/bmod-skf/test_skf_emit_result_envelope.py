@@ -1787,7 +1787,7 @@ CLASSIFIED = {"status": "ok", "version": "v1", "live_names": ["a-docs"], "health
               "foreign_filtered_sample": []}
 # skf-merge-ccc-exclusions.py --build-index's result, as its --result-to file holds it.
 CCC_RESULT = {"status": "ok", "version": "v2", "written": True, "patterns_added": 3, "patterns_removed": 1,
-              "gitignore_updated": True, "warnings": ["add /.cocoindex_code/ to {project-root}/.gitignore"],
+              "gitignore_updated": True, "warnings": ["add /.cocoindex_code/ to the .gitignore at the project root"],
               "effective_patterns": ["**/_bmad", "skills"], "index_action": "index",
               "index": {"status": "created", "indexed_path": "/p", "last_indexed": "2026-10-01T10:00:00+00:00",
                         "file_count": 12, "failed_reason": None}}
@@ -1850,15 +1850,15 @@ def test_fold_staged_reads_the_registry_cleanup():
 def test_fold_staged_reads_the_ccc_result_and_keeps_its_notes_verbatim():
     """The W2 handoff: the merge helper's result passes by file, so no step
     binds or re-types written, patterns_added, patterns_removed,
-    gitignore_updated or warnings, and an SKF-worded {project-root} stays."""
+    gitignore_updated or warnings, and each note stays as the helper wrote it."""
     folded = mod.fold_staged({}, {mod.STAGED_CCC: CCC_RESULT})
     assert (folded["settings_yml_written"], folded["settings_yml_patterns_added"],
             folded["settings_yml_patterns_removed"], folded["gitignore_updated"]) == (True, 3, 1, True)
-    assert folded["ccc_exclusion_warnings"] == ["add /.cocoindex_code/ to {project-root}/.gitignore"]
+    assert folded["ccc_exclusion_warnings"] == ["add /.cocoindex_code/ to the .gitignore at the project root"]
     assert folded["ccc_index"] == {"status": "created", "indexed_path": "/p", "file_count": 12}
     assert folded["ccc_indexing_failed_reason"] is None
     env = mod.assemble_envelope({**_baseline_payload(), **folded})["skf_setup"]
-    assert "add /.cocoindex_code/ to {project-root}/.gitignore" in env["warnings"]
+    assert "add /.cocoindex_code/ to the .gitignore at the project root" in env["warnings"]
 
 
 @pytest.mark.parametrize("result,reason", [
@@ -2003,11 +2003,11 @@ def test_emit_reads_every_value_from_the_staged_files(tmp_path):
     assert env["warnings"][-4:] == [
         "orphan_auto_resolution: remove 3 orphaned collection(s) (non-interactive, orphan-action-flag)",
         "orphan_removed: a-brief", "orphan_removed: b-docs", "orphan_removed: c-temporal"]
-    assert "add /.cocoindex_code/ to {project-root}/.gitignore" in env["warnings"]
+    assert "add /.cocoindex_code/ to the .gitignore at the project root" in env["warnings"]
     banner = _cli_in(["render-report", "--run-dir", str(run_dir)], json.dumps(context))
     assert banner.returncode == 0, banner.stderr
     for line in ("  3 orphaned collection(s) removed", "  indexed this run, semantic discovery ready",
-                 "  - add /.cocoindex_code/ to /p/.gitignore",
+                 "  - add /.cocoindex_code/ to the .gitignore at the project root",
                  "  - .cocoindex_code/settings.yml: /p/.cocoindex_code/settings.yml (3 SKF exclusion pattern(s) "
                  "merged, 1 stale SKF pattern(s) removed)",
                  "  - .cocoindex_code/ ccc index: 12 files indexed"):
@@ -2640,16 +2640,17 @@ def _placeholder_refusal() -> str:
     return refusal
 
 
-def test_exclusion_notes_resolve_every_project_root_placeholder():
-    # The helper's own refusal names the placeholder in words, so every
-    # `{project-root}` a note holds is the project root, which the banner shows.
+def test_exclusion_notes_show_as_the_helper_wrote_them():
+    # #1315: the merge helper names the project root in words, so the banner
+    # shows each note as the envelope holds it and resolves nothing. A
+    # `{project-root}` a note quotes (from ccc or git output) stays as written.
     refusal = _placeholder_refusal()
     assert "{project-root}" not in refusal and "project-root placeholder" in refusal
-    lines = _banner(**_ccc(ccc_exclusion_warnings=["add /.cocoindex_code/ to {project-root}/.gitignore",
-                                                   refusal, "ccc init failed in /elsewhere"]))
-    assert "  - add /.cocoindex_code/ to /p/.gitignore" in lines
-    assert f"  - {refusal}" in lines
-    assert "  - ccc init failed in /elsewhere" in lines
+    notes = ["add /.cocoindex_code/ to the .gitignore at the project root", refusal,
+             "ccc init failed in /elsewhere", "ccc init: {project-root} is not a folder"]
+    lines = _banner(**_ccc(ccc_exclusion_warnings=notes))
+    for note in notes:
+        assert f"  - {note}" in lines, note
     assert not hasattr(mod, "PLACEHOLDER_REFUSAL")
 
 

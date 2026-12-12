@@ -467,15 +467,14 @@ so no effective_patterns entry, holds any of them. Data fields such as
 `settings_yml_path` are emitted as they are.
 
 Paths in messages: when a warning or `not_ready_reason` names the
-project root in SKF's own words, it writes the literal `{project-root}`
-placeholder, never the absolute path. Setup's step 4 banner renders a
-warning's placeholder like its own `{project-root}` paths, and the
-envelope keeps it verbatim. The unresolved-placeholder refusal names the
-placeholder this script resolves in words ("the project-root
-placeholder"), so a `{project-root}` in SKF's own words always means the
-project root. Output and errors quoted from `ccc init` or git can carry
-paths of their own, the project root included. Error messages on stderr
-name absolute paths.
+project root in SKF's own words, it says "the project root", never the
+absolute path and never the `{project-root}` placeholder, so the
+--result-to file, setup's envelope and its banner all show the same
+words, with no placeholder left to resolve. The
+unresolved-placeholder refusal names the placeholder in words ("the
+project-root placeholder"). Output and errors quoted from `ccc init` or
+git can carry paths of their own, the project root included. Error
+messages on stderr name absolute paths.
 
 Writes to settings.yml use temp + fsync + rename (mirrors
 skf-atomic-write.py), emit ASCII-only YAML (non-ASCII escaped, as ccc
@@ -604,7 +603,7 @@ SETTINGS_DIR = ".cocoindex_code"
 SETTINGS_NAME = "settings.yml"
 BACKUP_NAME = "settings.yml.skf-repair"
 FIX_HINT = ("change it with bmad setup skf, or set it under [modules.skf] in "
-            "{project-root}/_bmad/custom/config.toml")
+            "_bmad/custom/config.toml at the project root")
 
 # Clone mode: the build and dependency folders create-skill keeps out of the
 # index of a workspace clone. They are generic artifact patterns, not SKF
@@ -1447,7 +1446,7 @@ def _prepare_settings(root: Path, target: Path, backup: Path, allow_ccc_init: bo
         warnings.append(
             "could not rebuild .cocoindex_code/settings.yml on the ccc defaults because "
             f"ccc init failed ({_output_hint(output)}); the file was left unchanged and "
-            "SKF exclusions were not updated this run; fix ccc init in {project-root} "
+            "SKF exclusions were not updated this run; fix ccc init in the project root "
             "and re-run /skf-init-forge"
         )
         return None
@@ -1492,7 +1491,7 @@ def _collision_warning(key: str, value: str, foreign: list[str], kinds) -> str:
         f"{key} {value} already holds {_plural(len(foreign), 'entry', 'entries')} SKF did "
         f"not generate and no SKF output (for example {_sample(foreign)}), so SKF left it "
         f"out of the ccc exclusions and that content stays indexed. If that is source you "
-        f"work on, set {key} under [modules.skf] in {{project-root}}/_bmad/custom/config.toml "
+        f"work on, set {key} under [modules.skf] in _bmad/custom/config.toml at the project root "
         f"to a folder only SKF uses and re-run /skf-init-forge.{installed} To exclude it anyway, add {value} to "
         f"exclude_patterns in .cocoindex_code/settings.yml yourself; SKF never removes "
         f"entries it did not add"
@@ -2035,8 +2034,8 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
         if res is not None and res[0] == 1:
             warnings.append(
                 "/.cocoindex_code/ is not gitignored here, so git lists the ccc index "
-                "database (tens of MB) as untracked; add /.cocoindex_code/ to "
-                "{project-root}/.gitignore"
+                "database (tens of MB) as untracked; add /.cocoindex_code/ to the "
+                ".gitignore at the project root"
             )
 
     action = decide_index_action(state["ready"], skip_index, state["written"], index_fresh,
@@ -2046,7 +2045,7 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
         warnings.append(
             f"--ccc-skip-index: settings.yml exclusions changed (+{len(state['added'])}, "
             f"-{len(state['removed'])}) but the index was not rebuilt; run ccc index in "
-            "{project-root} or re-run /skf-init-forge without --ccc-skip-index"
+            "the project root or re-run /skf-init-forge without --ccc-skip-index"
         )
 
     return {

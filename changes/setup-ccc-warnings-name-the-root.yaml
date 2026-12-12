@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  Setup's ccc warnings no longer hold a literal `{project-root}`. The `--ccc-skip-index` warning, the `.gitignore` warning, the failed `ccc init` rebuild warning and the folder-setting warnings wrote the placeholder, which the `SKF_SETUP_RESULT_JSON` envelope's `warnings` and the run folder's `ccc-exclusions.json` kept as it was, while only the FORGE STATUS banner replaced it with the project root. Each now says "the project root" in words, for example "run ccc index in the project root", so the envelope, the result file and the banner show the same text and none of them carries an absolute path.
+issues: [1315]

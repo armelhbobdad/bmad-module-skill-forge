@@ -64,7 +64,7 @@ _v7_spec = importlib.util.spec_from_file_location(
 v7 = importlib.util.module_from_spec(_v7_spec)
 _v7_spec.loader.exec_module(v7)
 # Where a user changes a folder value by hand.
-CONFIG_HOME = "[modules.skf] in {project-root}/_bmad/custom/config.toml"
+CONFIG_HOME = "[modules.skf] in _bmad/custom/config.toml at the project root"
 REPORT_STEP = REPO_ROOT / "skills" / "skf-init-forge" / "references" / "report.md"
 # Setup's FORGE STATUS banner is what skf-emit-result-envelope.py's
 # render-report prints, so the banner pins below read its output.
@@ -1275,25 +1275,28 @@ def test_skip_lane_warning_reports_add_and_prune_counts(tmp_path, tmp_project):
     assert payload["patterns_removed_list"] == ["old-skills"]
     [warning] = _warnings_with(payload, "--ccc-skip-index")
     assert "(+1, -1)" in warning
-    # The literal placeholder is intended: setup's banner renders it like its
-    # own {project-root} paths, and the envelope keeps it verbatim.
+    # The root in words, never the placeholder: the envelope, the result
+    # file and the banner all show this text as it is (#1315).
     assert warning.endswith(
-        "; run ccc index in {project-root} or re-run /skf-init-forge without --ccc-skip-index")
-    assert tmp_project.as_posix() not in warning
+        "; run ccc index in the project root or re-run /skf-init-forge without --ccc-skip-index")
+    assert tmp_project.as_posix() not in warning and "{project-root}" not in warning
 
 
 # Each family of warning SKF words itself, with the text that names the root.
-ROOT_PLACEHOLDER_WARNINGS = {
-    "refused": "set it under [modules.skf] in {project-root}/_bmad/custom/config.toml",
-    "uncovered": "add /.cocoindex_code/ to {project-root}/.gitignore",
-    "collision": "set skills_output_folder under [modules.skf] in {project-root}/_bmad/custom/config.toml",
-    "rebuild": "fix ccc init in {project-root} and re-run /skf-init-forge",
-    "skipped": "run ccc index in {project-root} or re-run /skf-init-forge",
+ROOT_WORDED_WARNINGS = {
+    "refused": "set it under [modules.skf] in _bmad/custom/config.toml at the project root",
+    "uncovered": "add /.cocoindex_code/ to the .gitignore at the project root",
+    "collision": "set skills_output_folder under [modules.skf] in _bmad/custom/config.toml at the project root",
+    "rebuild": "fix ccc init in the project root and re-run /skf-init-forge",
+    "skipped": "run ccc index in the project root or re-run /skf-init-forge",
 }
 
 
-def test_warnings_name_the_project_root_as_the_placeholder(tmp_path, failing_init):
-    projects = {name: tmp_path / name for name in ROOT_PLACEHOLDER_WARNINGS}
+def test_warnings_name_the_project_root_in_words(tmp_path, failing_init):
+    """#1315: the warnings held a literal `{project-root}`, which the result
+    file and the envelope kept and only the banner resolved. Each names the
+    root in words now, so no reader meets a placeholder, and never as a path."""
+    projects = {name: tmp_path / name for name in ROOT_WORDED_WARNINGS}
     payloads = {}
     _seed_ccc_settings(projects["refused"])
     payloads["refused"] = _merge(projects["refused"], skills="/abs")
@@ -1307,10 +1310,13 @@ def test_warnings_name_the_project_root_as_the_placeholder(tmp_path, failing_ini
     payloads["rebuild"] = _merge(projects["rebuild"], allow_ccc_init=True)
     _seed_ccc_settings(projects["skipped"])
     payloads["skipped"] = _merge(projects["skipped"], skip_index=True)
-    for name, needle in ROOT_PLACEHOLDER_WARNINGS.items():
+    for name, needle in ROOT_WORDED_WARNINGS.items():
         [warning] = _warnings_with(payloads[name], needle)
         for form in _root_forms(projects[name]):
             assert form not in warning, (name, warning)
+    for name, payload in payloads.items():
+        for warning in payload["warnings"]:
+            assert "{project-root}" not in warning, (name, warning)
     # not_ready_reason follows the same rule. A failed rebuild and a failed
     # first ccc init each give one.
     projects["uninit"] = tmp_path / "uninit"
@@ -1320,6 +1326,7 @@ def test_warnings_name_the_project_root_as_the_placeholder(tmp_path, failing_ini
         assert payloads[name]["not_ready_reason"], name
     for name, payload in payloads.items():
         reason = payload["not_ready_reason"] or ""
+        assert "{project-root}" not in reason, (name, reason)
         for form in _root_forms(projects[name]):
             assert form not in reason, (name, reason)
 
@@ -1331,8 +1338,7 @@ def _root_forms(project: Path) -> set[str]:
 
 
 def test_placeholder_refusal_names_the_placeholder_not_the_root(tmp_project):
-    # The refusal names the placeholder in words, so every `{project-root}`
-    # in SKF's own words is the project root, which the banner resolves.
+    # The refusal names the placeholder in words, like every other warning.
     _seed_ccc_settings(tmp_project)
     payload = _merge(tmp_project, skills="{output_folder}/skills")
     [warning] = _warnings_with(payload, "unresolved template placeholder")
@@ -2952,12 +2958,10 @@ def test_docstring_says_where_the_project_root_placeholder_applies():
     doc = " ".join(mod.__doc__.split())
     for sentence in (
         "when a warning or `not_ready_reason` names the project root in SKF's own words, "
-        "it writes the literal `{project-root}` placeholder, never the absolute path.",
-        "Setup's step 4 banner renders a warning's placeholder like its own "
-        "`{project-root}` paths, and the envelope keeps it verbatim.",
-        "The unresolved-placeholder refusal names the placeholder this script resolves in words "
-        '("the project-root placeholder"), so a `{project-root}` in SKF\'s own words always means '
-        "the project root.",
+        'it says "the project root", never the absolute path and never the `{project-root}` placeholder,',
+        "so the --result-to file, setup's envelope and its banner all show the same words, "
+        "with no placeholder left to resolve.",
+        'The unresolved-placeholder refusal names the placeholder in words ("the project-root placeholder").',
         "Output and errors quoted from `ccc init` or git can carry paths of their own, "
         "the project root included.",
         "Error messages on stderr name absolute paths.",
@@ -3525,20 +3529,20 @@ def test_report_skip_lane_and_exclusion_notes_wording():
                  if line.startswith("  skipped (--ccc-skip-index)")]
     assert "without --ccc-skip-index to build or refresh the index" in skipped
     refusal = mod.validate_config_value("skills_output_folder", "{output_folder}/skills")[1]
-    notes = ["add /.cocoindex_code/ to {project-root}/.gitignore", "ccc init: /elsewhere/x is read-only", refusal]
+    notes = ["add /.cocoindex_code/ to the .gitignore at the project root", "ccc init: /elsewhere/x is read-only",
+             refusal]
     lines = _setup_banner(ccc_exclusion_warnings=notes)
-    # SKF's own placeholder shows as the project root, like the banner's own paths.
-    assert "  - add /.cocoindex_code/ to /p/.gitignore" in lines
-    # Text quoted from ccc or git, and the refusal, which names the placeholder in words, as they are.
-    assert "  - ccc init: /elsewhere/x is read-only" in lines
-    assert f"  - {refusal}" in lines and "{project-root}" not in refusal
+    # Every note as the helper wrote it: SKF's own words, text quoted from ccc
+    # or git, and the refusal, which names the placeholder in words.
+    for note in notes:
+        assert f"  - {note}" in lines, note
+    assert "{project-root}" not in refusal
 
 
 def test_report_envelope_forwards_exclusion_warnings_verbatim():
-    # The banner resolves an SKF-worded {project-root}; the envelope keeps it.
     # report.md no longer stages the notes: the emitter reads them from step
-    # 1b's result file, so no hand copy can resolve or drop the placeholder.
-    note = "add /.cocoindex_code/ to {project-root}/.gitignore"
+    # 1b's result file, so no hand copy can rewrite or drop one.
+    note = "add /.cocoindex_code/ to the .gitignore at the project root"
     folded = emit.fold_staged({}, {emit.STAGED_CCC: {"status": "ok", "warnings": [note], "index": {
         "status": "fresh", "indexed_path": "/p", "file_count": 3}}})
     envelope = emit.assemble_envelope({

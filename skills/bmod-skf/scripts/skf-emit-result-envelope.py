@@ -1328,10 +1328,10 @@ def render_report(payload: dict, copy: dict) -> list[str]:
         ) if index == status]
         notes = _strings(payload.get("ccc_exclusion_warnings"))
         if notes:
-            # A note that names the project root in SKF's words writes the
-            # placeholder, shown here as the resolved root; the envelope keeps it.
+            # Shown as the merge helper wrote them, like the envelope: a note
+            # names the project root in words, never as a placeholder.
             ccc.append("  CCC exclusion notes:")
-            ccc += [f"  - {note.replace('{project-root}', root)}" for note in notes]
+            ccc += [f"  - {note}" for note in notes]
         blocks.append(ccc)
 
     config_path = inner["config_path"]
