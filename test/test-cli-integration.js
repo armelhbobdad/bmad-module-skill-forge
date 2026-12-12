@@ -1503,6 +1503,41 @@ async function testStatus() {
       'the fixture: status names this release in the install command it prints',
       v12Text.stdout,
     );
+    // Skill Forge 12 added as a custom module of BMAD v6's installer, as BMAD 6.12 leaves it (no skf-manifest.yaml):
+    // status says so, not "npm installer", and points to install, which prints the pin for it (#1315).
+    const v6Custom = path.join(root, 'v6-custom-module');
+    await fs.outputFile(
+      path.join(v6Custom, '_bmad', '_config', 'manifest.yaml'),
+      [
+        'installation:',
+        '  version: 6.12.4',
+        'modules:',
+        '  - name: core',
+        '    source: built-in',
+        '  - name: skf',
+        '    version: main',
+        '    source: custom',
+        '    repoUrl: https://github.com/armelhbobdad/bmad-module-skill-forge',
+        'ides:',
+        '  - claude-code',
+        '',
+      ].join('\n'),
+    );
+    await fs.outputFile(path.join(v6Custom, '_bmad', 'skf', 'config.yaml'), 'sidecar_path: "{project-root}/{value}"\n');
+    await fs.outputFile(path.join(v6Custom, '_bmad', 'skf', 'module-help.csv'), 'module,code\nskf,SF\n');
+    await fs.outputFile(path.join(v6Custom, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+    const v6CustomStatus = await getStatus(v6Custom, { resolve: false });
+    const v6CustomText = runCli(preload, ['status'], v6Custom, envWithPath(noTools));
+    assert(
+      v6CustomStatus.kind === 'v12' &&
+        v6CustomStatus.state.v6Install?.customSkf === true &&
+        v6CustomText.status === 0 &&
+        /State: +Skill Forge 12 \(BMAD v6 custom module\)/.test(v6CustomText.stdout) &&
+        !v6CustomText.stdout.includes('npm installer') &&
+        v6CustomText.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13`),
+      'a BMAD v6 custom module: status says Skill Forge 12 (BMAD v6 custom module), not npm installer, and points to install',
+      v6CustomText.output,
+    );
 
     const notSetUp = path.join(root, 'not-set-up');
     await makeV13Project(notSetUp, { v12: false, setUp: false });

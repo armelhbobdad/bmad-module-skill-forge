@@ -140,7 +140,7 @@ function statusLines(status) {
   const lines = [chalk.white.bold('  Installation')];
   const kinds = {
     v13: chalk.green('Skill Forge 13 (skills CLI)'),
-    v12: chalk.yellow('Skill Forge 12 (npm installer)'),
+    v12: chalk.yellow(state.v6Install?.customSkf ? 'Skill Forge 12 (BMAD v6 custom module)' : 'Skill Forge 12 (npm installer)'),
     both: chalk.yellow('Skill Forge 13 (skills CLI), with Skill Forge 12 files left'),
     none: chalk.dim('not installed'),
   };
