@@ -14,7 +14,10 @@
  * removes anything, pointing to migrate, when Skill Forge 13 is there or set
  * up, a record in the home folder's skills folders (npx skills add -g)
  * included: the removal would delete the SKF 13 skill folders, its module
- * root _bmad/skf/scripts/ and the sidecar it reads.
+ * root _bmad/skf/scripts/ and the sidecar it reads. In a BMAD v6 project,
+ * where Skill Forge 13 cannot be set up and migrate refuses, only a record in
+ * the project or _bmad/skf/scripts/ stops it, and the refusal names the Skill
+ * Forge 12 package's uninstall.
  */
 
 const chalk = require('chalk');
@@ -114,11 +117,12 @@ async function countFolderFiles(dir) {
 
 /**
  * What shows Skill Forge 13 in a project's state, one line each: every
- * bmod-skf record, and _bmad/skf/scripts/. `refuse` (over a Skill Forge 12
- * install) adds the home folder's records and every config layer holding
- * [modules.skf]: either may be Skill Forge 13's, and refusing removes
- * nothing. A table alone does not make the project Skill Forge 13's, since
- * BMAD v6's custom-module installer writes one for Skill Forge 12.
+ * bmod-skf record in the project, and _bmad/skf/scripts/. `refuse` (over a
+ * Skill Forge 12 install in a BMAD v7 project) adds the home folder's records
+ * and every config layer holding [modules.skf]: either may be Skill Forge
+ * 13's, and refusing removes nothing. A table alone does not make the project
+ * Skill Forge 13's, since BMAD v6's custom-module installer writes one for
+ * Skill Forge 12.
  */
 function skf13Signals(state, { refuse }) {
   return [
@@ -260,11 +264,13 @@ module.exports = {
       // bmad skill and the skills CLI. Over a Skill Forge 12 install, the
       // removal below would delete its skill folders, which carry the same
       // skf-* names, its module root _bmad/skf/scripts/ and the sidecar it
-      // reads, so a record in the home folder counts too.
+      // reads, so a record in the home folder counts too. Not in a BMAD v6
+      // project: Skill Forge 13 cannot be set up there, and the [modules.skf]
+      // table is the one BMAD v6 wrote for Skill Forge 12.
       const state = await readProjectState(projectDir);
       if (manifest) {
-        const signals = skf13Signals(state, { refuse: true });
-        if (signals.length > 0) throw new SkillsCliInstallError(signals);
+        const signals = skf13Signals(state, { refuse: !state.v6Only });
+        if (signals.length > 0) throw new SkillsCliInstallError(signals, { v6: state.v6Only, scripts: state.v13Scripts });
       }
       const here = skf13Signals(state, { refuse: false });
       if (here.length > 0) {

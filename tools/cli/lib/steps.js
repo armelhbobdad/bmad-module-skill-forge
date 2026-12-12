@@ -30,6 +30,7 @@ function commands(version = PACKAGE_VERSION) {
     initForge: '/skf-init-forge',
     stayOn12Install: 'npx bmad-module-skill-forge@12 install',
     stayOn12Update: 'npx bmad-module-skill-forge@12 update',
+    stayOn12Uninstall: 'npx bmad-module-skill-forge@12 uninstall',
     skillsUpdate: 'npx skills update',
     setupAll: 'bmad setup',
     // BMAD v7's own installer, as BMAD-METHOD 7.2.1 documents the move from v6 (it asks which modules and agents).

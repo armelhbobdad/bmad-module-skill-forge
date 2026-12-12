@@ -211,16 +211,32 @@ function ideTargetEntryCount(target) {
  * with ~/), each config layer holding [modules.skf], and _bmad/skf/scripts/.
  * The removal would delete the SKF 13 skill folders, which carry the same
  * skf-* names, its module root and the sidecar it reads. Migrate moves the
- * SKF 12 files into a backup instead.
+ * SKF 12 files into a backup instead. In a BMAD v6 project (`v6`), where
+ * Skill Forge 13 cannot run and migrate refuses, the message says how to
+ * remove Skill Forge 12 with its own package: the project's Skill Forge 13
+ * skills first, when a record is among the signals, and `scripts` says
+ * _bmad/skf/scripts/ is there.
  */
 class SkillsCliInstallError extends Error {
-  constructor(records) {
+  constructor(records, { v6 = false, scripts = false } = {}) {
+    const listed = records.map((record) => `  ${record}`).join('\n');
+    const c = commands();
     super(
-      `Skill Forge 13 or later is installed or set up for this project:\n${records.map((record) => `  ${record}`).join('\n')}\n` +
-        'The Skill Forge 12 uninstall would delete what Skill Forge 13 uses: its skf-* skill folders, its module root ' +
-        '_bmad/skf/scripts/ and the sidecar _bmad/_memory/forger-sidecar/. Move the Skill Forge 12 files into a backup with ' +
-        `"${commands().migrateCli}" instead. To remove Skill Forge 13, ask the bmad skill to remove module skf, ` +
-        'then run "npx skills remove". Nothing was changed.',
+      v6
+        ? `Skill Forge 13 files are in this project:\n${listed}\n` +
+            'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), where Skill Forge 13 ' +
+            'cannot run and migrate cannot move Skill Forge 12 aside. To remove Skill Forge 12, ' +
+            (records.some((record) => record.endsWith('bmod.toml'))
+              ? `first remove the Skill Forge 13 skills with "${c.skillsRemove}" (pick bmod-skf and the skf-* skills), then `
+              : '') +
+            `run "${c.stayOn12Uninstall}"` +
+            (scripts ? ', which removes _bmad/skf/ whole, its scripts/ folder included' : '') +
+            '. Nothing was changed.'
+        : `Skill Forge 13 or later is installed or set up for this project:\n${listed}\n` +
+            'The Skill Forge 12 uninstall would delete what Skill Forge 13 uses: its skf-* skill folders, its module root ' +
+            '_bmad/skf/scripts/ and the sidecar _bmad/_memory/forger-sidecar/. Move the Skill Forge 12 files into a backup with ' +
+            `"${c.migrateCli}" instead. To remove Skill Forge 13, ask the bmad skill to remove module skf, ` +
+            'then run "npx skills remove". Nothing was changed.',
     );
     this.name = 'SkillsCliInstallError';
     this.records = records;

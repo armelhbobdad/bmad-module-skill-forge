@@ -3915,6 +3915,88 @@ async function testUninstallWithSkillsCliInstall() {
       `exits ${yes.exits} prompts ${yes.confirmCalls.length} ${yes.output}`,
     );
 
+    // A BMAD v6 project, where Skill Forge 13 cannot be set up and migrate refuses: a record in the home folder,
+    // or the [modules.skf] table BMAD v6's custom-module installer wrote for Skill Forge 12, does not stop the
+    // removal. It goes on to its plan and prompt.
+    const v6Manifest = 'installation:\n  version: 6.12.0\nmodules:\n  - name: skf\n    source: custom\n';
+    const v6Table =
+      '[core]\nproject_name = "v6"\n\n[modules.skf]\nsidecar_path = "{project-root}/{value}"\nskills_output_folder = "{project-root}/skills"\n';
+    for (const [label, add, home] of [
+      ['a record in the home folder', async () => {}, fakeHome],
+      ["BMAD v6's [modules.skf] table", (dir) => fs.outputFile(path.join(dir, '_bmad', 'config.toml'), v6Table), null],
+    ]) {
+      const dir = path.join(root, `v6-and-${label.replaceAll(/\W+/g, '-')}`);
+      await fs.ensureDir(dir);
+      await installV12(dir, { ides: ['claude-code'] });
+      await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), v6Manifest);
+      await add(dir);
+      const state = await readProjectState(dir, { homeDir: home });
+      assert(state.v6Only, `BMAD v6 with ${label}: the project reads as BMAD v6`, JSON.stringify(state.v7Markers));
+      const snapshot = await projectSnapshot(dir);
+      const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+      if (home) {
+        process.env.HOME = home;
+        process.env.USERPROFILE = home;
+      }
+      let declined;
+      try {
+        declined = await runUninstallAction(dir, { answer: false });
+      } finally {
+        process.env.HOME = saved.HOME;
+        process.env.USERPROFILE = saved.USERPROFILE;
+      }
+      assert(
+        JSON.stringify(declined.exits) === '[0]' &&
+          declined.confirmCalls.length === 1 &&
+          declined.output.includes('The following will be removed:') &&
+          !declined.output.includes(' migrate'),
+        `BMAD v6 with ${label}: uninstall does not refuse, it shows its plan and asks`,
+        `exits ${declined.exits} prompts ${declined.confirmCalls.length} ${declined.output}`,
+      );
+      assert(
+        JSON.stringify(await projectSnapshot(dir)) === JSON.stringify(snapshot),
+        `BMAD v6 with ${label}: answered no, nothing is removed`,
+      );
+    }
+    assert(JSON.stringify(await projectSnapshot(fakeHome)) === JSON.stringify(homeBefore), 'BMAD v6: the home folder is untouched');
+    // In a BMAD v6 project a record in the project, or _bmad/skf/scripts/, still stops it, and the refusal names the
+    // Skill Forge 12 package's uninstall, not migrate, which refuses there.
+    for (const [label, add, signal, extra] of [
+      [
+        'a record in the project',
+        async (dir) => {
+          await fs.outputFile(path.join(dir, '.agents', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+          await fs.outputFile(path.join(dir, '.agents', 'skills', 'skf-forger', 'bmod.toml'), '[skill]\nbmod = "skf"\n');
+        },
+        '  .agents/skills/bmod-skf/bmod.toml',
+        'first remove the Skill Forge 13 skills with "npx skills remove" (pick bmod-skf and the skf-* skills), then run "npx bmad-module-skill-forge@12 uninstall".',
+      ],
+      [
+        "SKF 13's module root",
+        (dir) => fs.outputFile(path.join(dir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'), '# SKF 13\n'),
+        '  _bmad/skf/scripts/',
+        'run "npx bmad-module-skill-forge@12 uninstall", which removes _bmad/skf/ whole, its scripts/ folder included.',
+      ],
+    ]) {
+      const dir = path.join(root, `v6-and-${label.replaceAll(/\W+/g, '-')}`);
+      await fs.ensureDir(dir);
+      await installV12(dir, { ides: ['claude-code'] });
+      await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), v6Manifest);
+      await add(dir);
+      const snapshot = await projectSnapshot(dir);
+      const run = runCli(preload, ['uninstall'], dir, env);
+      assert(
+        run.status === 1 &&
+          run.output.includes(signal) &&
+          run.output.includes('This project uses BMAD v6') &&
+          run.output.includes(extra) &&
+          !run.output.includes(`@${PACKAGE_VERSION} migrate`),
+        `BMAD v6 with ${label}: uninstall exits 1 and names the Skill Forge 12 uninstall, not migrate`,
+        `${run.status} ${run.output}`,
+      );
+      assert(JSON.stringify(await projectSnapshot(dir)) === JSON.stringify(snapshot), `BMAD v6 with ${label}: nothing is removed`);
+    }
+
     // A Skill Forge 12 uninstall never removes an skf-* folder holding bmod.toml.
     const kept = path.join(root, 'kept');
     await fs.ensureDir(kept);
