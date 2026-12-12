@@ -2811,7 +2811,10 @@ def test_bmad_v6_custom_module_advice_leads_with_the_helper_bmad_v6_names():
     custom module."""
     steps = _read(STEPS)
     assert "const LAST_V12_TAG = 'v12.0.1';" in steps
-    assert "const sources = [`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...folders].join(',');" in steps
+    # Skill Forge's source at the tag first, then another custom module's git source with no clone on this machine,
+    # then another's local folder.
+    assert ("...new Set([`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...gitSources.map(({ source }) => source), "
+            "...folders]),") in steps
     assert "`npx bmad-method@6 install --custom-source ${sources} --modules ${modules} --tools ${tools} -y`" in steps
     # --modules core where the manifest records no module but core and Skill Forge: -y alone would add bmm.
     assert "modules: others.length > 0 ? others.join(',') : 'core'," in steps

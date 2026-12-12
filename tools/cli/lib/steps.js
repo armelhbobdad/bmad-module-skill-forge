@@ -113,25 +113,36 @@ function v6UpgradeSteps() {
 /**
  * The pin command's sources and lists, from what the project's BMAD v6
  * manifest records (`v6Install`, project-state.js). --custom-source: Skill
- * Forge at the last 12 tag, then the folder of each other custom module
- * installed from a local folder that is still there, since BMAD v6 (6.12.4)
- * finds such a module's files only when its folder is given again, and with
- * --modules alone fails partway through. --modules: every module it records
- * but core, skf and skill-forge (NOT_LISTED), since BMAD v6 removes an
- * installed module --modules leaves out; or core alone when it records no
- * other, since with -y and no --modules BMAD v6 adds bmm. --tools: its IDEs,
- * or a placeholder the user fills in when it records none.
+ * Forge at the last 12 tag; then the git source of each other custom module
+ * BMAD v6's cache on this machine holds no clone of, at the ref the manifest
+ * records it pinned to, if any, since BMAD v6 (6.12.4) otherwise keeps that
+ * module's files but drops its settings and its source record (a module
+ * whose clone is there stays out, so one pinned there stays pinned); then
+ * the folder of each other custom module installed from a local folder that
+ * is still there, since BMAD v6 finds such a module's files only when its
+ * folder is given again, and with --modules alone fails partway through.
+ * --modules: every module it records but core, skf and skill-forge
+ * (NOT_LISTED), since BMAD v6 removes an installed module --modules leaves
+ * out; or core alone when it records no other, since with -y and no
+ * --modules BMAD v6 adds bmm. --tools: its IDEs, or a placeholder the user
+ * fills in when it records none.
  */
 function v6PinLists(v6Install) {
   const others = [...new Set((v6Install?.modules ?? []).filter((code) => !NOT_LISTED.has(code)))];
   const ides = [...new Set(v6Install?.ides ?? [])];
+  const gitSources = (v6Install?.gitSources ?? [])
+    .filter(({ name, cloned }) => !NOT_LISTED.has(name) && !cloned)
+    .map((entry) => ({ ...entry, source: entry.ref ? `${entry.repoUrl}@${entry.ref}` : entry.repoUrl }));
   const folders = [
     ...new Set((v6Install?.localSources ?? []).filter(({ name }) => !NOT_LISTED.has(name)).map(({ path: folder }) => folder)),
   ];
-  const sources = [`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...folders].join(',');
+  const sources = [
+    ...new Set([`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...gitSources.map(({ source }) => source), ...folders]),
+  ].join(',');
   return {
     others,
     ides,
+    gitSources,
     folders,
     // Double quotes, which bash, zsh, PowerShell and cmd.exe all take, around a folder with a space or a backslash.
     sources: /^[\w@%+=:,./~-]+$/.test(sources) ? sources : `"${sources}"`,
@@ -158,8 +169,19 @@ function v6PinCommand(v6Install) {
 
 /** What the pin command's sources, lists and -y do, and where BMAD v6 keeps the pin. */
 function v6PinNotes(v6Install) {
-  const { others, ides, folders } = v6PinLists(v6Install);
+  const { others, ides, gitSources, folders } = v6PinLists(v6Install);
   return [
+    ...gitSources.map(({ name, ref, source }) =>
+      [
+        `--custom-source also names the git source of ${name}${ref ? ' at the ref _bmad/_config/manifest.yaml records' : ''}, ${source}:`,
+        `this machine has no clone of it in BMAD v6's cache (~/.bmad/cache/custom-modules/), and without it BMAD v6 keeps ${name}'s files but drops its [modules.${name}] settings and its source record.`,
+        ...(ref
+          ? []
+          : [
+              `_bmad/_config/manifest.yaml records no tag for it, but BMAD v6 (6.12.4) records none even for a source pinned to one: if you pinned ${name} to a tag, add @<tag> to that source.`,
+            ]),
+      ].join(' '),
+    ),
     ...(folders.length > 0
       ? [
           '--custom-source also names the folder of each custom module _bmad/_config/manifest.yaml records as installed from a local folder: without it, BMAD v6 cannot reinstall that module and fails partway through.',

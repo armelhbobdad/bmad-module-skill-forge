@@ -1175,6 +1175,87 @@ async function testInstallAndUpdateSteps() {
         output,
       );
     }
+    // Custom modules installed from a git source: BMAD v6 6.12.4 finds one's files in its cache on this machine
+    // (~/.bmad/cache/custom-modules/<host>/<owner>/<repo>). With no clone there and --modules alone, it keeps the
+    // module's files but drops its [modules.<code>] settings and its source record, so the pin adds that source, at the
+    // ref the manifest records it pinned to, if any. With the clone there, the source stays out, so a module pinned on
+    // this machine stays pinned (BMAD v6 re-clones a source given with another ref, or none).
+    const v6Git = await project('v6-custom-module-git', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        [
+          'installation:',
+          '  version: 6.12.4',
+          'modules:',
+          '  - name: core',
+          '    source: built-in',
+          '  - name: bmm',
+          '    source: built-in',
+          '  - name: yyy',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: https://github.com/example-invalid/yyy-module',
+          '    channel: next',
+          '  - name: vvv',
+          '    version: v2.1.0',
+          '    source: custom',
+          '    repoUrl: https://git.example.com/team/vvv-module',
+          '    channel: pinned',
+          '  - name: www',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: git@gitlab.example.com:group/sub/www-module.git',
+          '    channel: next',
+          '  - name: skf',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: https://github.com/armelhbobdad/bmad-module-skill-forge',
+          '    channel: next',
+          'ides:',
+          '  - claude-code',
+          '',
+        ].join('\n'),
+      );
+    });
+    const cacheOf = (home, ...key) => path.join(home, '.bmad', 'cache', 'custom-modules', ...key);
+    const gitHome = path.join(root, 'v6-git-home');
+    await fs.ensureDir(cacheOf(gitHome, 'gitlab.example.com', 'group', 'sub', 'www-module', '.git'));
+    const gitEnv = { ...env, HOME: gitHome, USERPROFILE: gitHome };
+    const yyySource = 'https://github.com/example-invalid/yyy-module';
+    const vvvSource = 'https://git.example.com/team/vvv-module@v2.1.0';
+    const gitOutput = await run('update', v6Git, 'BMAD v6 custom module beside git custom modules', gitEnv);
+    assert(
+      gitOutput.includes(`${pin},${yyySource},${vvvSource} --modules bmm,yyy,vvv,www --tools claude-code -y`) &&
+        gitOutput.includes(`--custom-source also names the git source of yyy, ${yyySource}: this machine has no clone of it`) &&
+        gitOutput.includes(
+          `--custom-source also names the git source of vvv at the ref _bmad/_config/manifest.yaml records, ${vvvSource}: this machine has no clone of it`,
+        ) &&
+        gitOutput.includes("BMAD v6 keeps yyy's files but drops its [modules.yyy] settings and its source record") &&
+        gitOutput.includes('if you pinned yyy to a tag, add @<tag> to that source') &&
+        !gitOutput.includes('if you pinned vvv') &&
+        !gitOutput.includes('gitlab.example.com') &&
+        !gitOutput.includes('git source of www'),
+      'BMAD v6 custom module beside git custom modules: the pin adds the source of each one this machine has no clone of, at its recorded ref, and says why, not one whose clone is there',
+      gitOutput,
+    );
+    const clonedHome = path.join(root, 'v6-git-home-cloned');
+    for (const key of [
+      ['github.com', 'example-invalid', 'yyy-module'],
+      ['git.example.com', 'team', 'vvv-module'],
+      ['gitlab.example.com', 'group', 'sub', 'www-module'],
+    ]) {
+      await fs.ensureDir(cacheOf(clonedHome, ...key, '.git'));
+    }
+    const cloned = await run('update', v6Git, 'BMAD v6 custom module beside git custom modules cloned here', {
+      ...env,
+      HOME: clonedHome,
+      USERPROFILE: clonedHome,
+    });
+    assert(
+      cloned.includes(`${pin} --modules bmm,yyy,vvv,www --tools claude-code -y`) && !cloned.includes('git source of'),
+      'BMAD v6 custom module beside git custom modules cloned here: the pin leaves their sources out, so a module pinned on this machine stays pinned',
+      cloned,
+    );
     // A manifest that names no IDE: a --tools placeholder, which the shell refuses to run as it is, and what goes there.
     const v6CustomBare = await project('v6-custom-module-bare', async (dir) => {
       await fs.outputFile(
