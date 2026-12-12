@@ -99,4 +99,26 @@ function resolveConfig(python, projectDir, keys, { env } = {}) {
   }
 }
 
-module.exports = { describe, findPython, readTomlFiles, resolveConfig };
+/**
+ * Run `<projectDir>/_bmad/skf/scripts/skf-preflight.py --config-only`, the
+ * config check every SKF 13 workflow starts with. Returns { ok, status, code,
+ * error }: ok only for its "ok" status.
+ */
+function preflightConfig(python, projectDir, { env } = {}) {
+  const script = path.join(projectDir, '_bmad', 'skf', 'scripts', 'skf-preflight.py');
+  const result = run(python, ['-E', '-s', script, '--project-root', projectDir, '--config-only'], { env, cwd: projectDir });
+  if (result.error) return { ok: false, status: 'not-run', code: null, error: result.error.message };
+  let data;
+  try {
+    data = JSON.parse(result.stdout);
+  } catch {
+    data = null;
+  }
+  if (!data || typeof data !== 'object') {
+    const said = (result.stderr || result.stdout || `exit ${result.status}`).trim().split('\n')[0];
+    return { ok: false, status: 'not-run', code: null, error: `skf-preflight.py printed no JSON object: ${said}` };
+  }
+  return { ok: data.status === 'ok', status: String(data.status), code: data.code ?? null, error: data.error ?? null };
+}
+
+module.exports = { describe, findPython, preflightConfig, readTomlFiles, resolveConfig };

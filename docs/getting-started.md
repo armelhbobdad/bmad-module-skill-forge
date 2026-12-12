@@ -26,13 +26,13 @@ Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` s
 1. **Add the `bmad` skill** (BMAD v7's core tools), when the project does not have it yet:
 
    ```bash
-   npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill '*'
+   npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"
    ```
 
 2. **Install Skill Forge**, pinned to a release tag (take the newest `v13.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)):
 
    ```bash
-   npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill '*'
+   npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"
    ```
 
    The skills CLI asks which agents to install it for, such as Claude Code, Cursor or Codex, and copies Ferris, the workflow skills and the module record, `bmod-skf/`, into each agent's skills folder (for example `.claude/skills/`), so your IDE loads them natively. BMAD v7's installer can do this step instead: `npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v13.0.0`.
@@ -43,20 +43,20 @@ Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` s
 
 `npx bmad-module-skill-forge@13 install` prints these steps pinned to its own version, leaving out step 1 when the project already has the `bmad` skill, and changes nothing.
 
-**Coming from Skill Forge 12?** Follow [Upgrading to SKF 13](/docs/upgrading-to-13.md): after step 3, `bmad migrate skf` moves the Skill Forge 12 files into a backup and keeps your settings. On a BMAD v6 project, stay on Skill Forge 12, which still installs with `npx bmad-module-skill-forge@12 install`. Installing Skill Forge 13 as a Claude Code plugin is not verified and not supported in 13.0.0.
+**Coming from Skill Forge 12?** Follow [Upgrading to SKF 13](/docs/upgrading-to-13.md): after step 3, `bmad migrate skf` moves the Skill Forge 12 files into a backup and keeps your settings. On a BMAD v6 project, stay on Skill Forge 12, which still installs with `npx bmad-module-skill-forge@12 install`. Added it as a custom module of BMAD v6's installer? Pin that source to the 12.0.1 tag instead, with `npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm --tools claude-code -y`, with every other module the project has in `--modules` and its IDEs in `--tools`: the upgrade guide's [Who upgrades](/docs/upgrading-to-13.md#who-upgrades) says why. To move to Skill Forge 13, upgrade the project to BMAD v7 first (`npx bmad-method@7 install`, then ask your agent to run `bmad setup`, which cleans up BMAD v6), then continue at step 2 of the upgrade guide. Installing Skill Forge 13 as a Claude Code plugin is not verified and not supported in 13.0.0.
 
 ### Updating Skill Forge
 
-Run `npx skills update` from your project folder, then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`): it installs the new version's scripts and offers any migration the new version brings. An install pinned to a tag moves by adding SKF again at the newer tag, `npx skills add armelhbobdad/bmad-module-skill-forge#v13.x.y --skill '*'`, then `bmad setup`. Neither touches the skills you generated or your forge state (tier and preferences). Afterwards, run `@Ferris SF` so SKF re-detects your tools.
+From your project folder, add SKF again at the newer tag, `npx skills add armelhbobdad/bmad-module-skill-forge#v13.x.y --skill "*"`: the install above is pinned to a tag, and `npx skills update` keeps it on that tag. Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`): it installs the new version's scripts and offers any migration the new version brings. Installed from the default branch, not a tag? `npx skills update`, then `bmad setup`, updates it. Neither touches the skills you generated or your forge state (tier and preferences). Afterwards, run `@Ferris SF` so SKF re-detects your tools.
 
 ### The helper CLI
 
 The npm package, `bmad-module-skill-forge`, is a helper that installs nothing. Run it from your project folder:
 
-- `npx bmad-module-skill-forge@latest install` and `npx bmad-module-skill-forge@latest update` print the install or update steps above, with Skill Forge pinned to the helper's version, and change nothing. In a project that still holds Skill Forge 12 they add the migration step after setup, and in a BMAD v6 project they say to stay on Skill Forge 12. `update` then prints the update notice when a newer SKF version is published. The `@latest` suffix forces npx to fetch the newest published version instead of reusing a cached copy from a previous run.
+- `npx bmad-module-skill-forge@latest install` and `npx bmad-module-skill-forge@latest update` print the install or update steps above, with Skill Forge pinned to the helper's version, and change nothing. Before Skill Forge 13 is set up, both print the setup steps left. When the installed Skill Forge is the helper's version or newer, they do not add SKF again: they start with `bmad setup`, needed after any re-add at a tag, and name a newer helper's `update` for a later release. In a project that still holds Skill Forge 12 they add the migration step after setup, and in a BMAD v6 project they say to stay on Skill Forge 12: for a custom module of BMAD v6's installer, with the pin command above, the project's modules and IDEs filled in. `update` then prints the update notice when a newer SKF version is published. The `@latest` suffix forces npx to fetch the newest published version instead of reusing a cached copy from a previous run.
 - `npx bmad-module-skill-forge status` shows which Skill Forge the project holds (13, 12, both or none), its version, your `[modules.skf]` settings and your forge tier. Below them it prints the [tool report](#the-tool-report), which lists each tool installed now against its minimum version, with the command that upgrades it, and then any Skill Forge 12 files a migration would move.
 - `npx bmad-module-skill-forge migrate` converts a Skill Forge 12 install once Skill Forge 13 is set up: see [Upgrading to SKF 13](/docs/upgrading-to-13.md).
-- `npx bmad-module-skill-forge uninstall` removes a Skill Forge 12 install. For Skill Forge 13 it prints the two removal steps and changes nothing: ask your agent to run `bmad remove module skf`, then remove what is left with `npx skills remove`. Neither removes the skills you generated, your `forge-data/` or the SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`.
+- `npx bmad-module-skill-forge uninstall` removes a Skill Forge 12 install. Over a Skill Forge 12 install with Skill Forge 13 there too, it exits 1 and changes nothing, and says what to run instead: `migrate`, or `npx bmad-module-skill-forge@12 uninstall` in a BMAD v6 project or when Skill Forge 13 is installed only in the home folder. For Skill Forge 13 it prints the two removal steps and changes nothing: ask your agent to run `bmad remove module skf`, then remove what is left with `npx skills remove`. Neither removes the skills you generated, your `forge-data/` or the SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`.
 
 ### The tool report
 

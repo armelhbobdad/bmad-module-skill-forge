@@ -259,6 +259,11 @@ test('the install messages name bmad migrate skf for SKF 12 and skf-init-forge a
   const bmod = record();
   assert.match(bmod.pre_install_message, /Skill Forge 12/);
   assert.match(bmod.pre_install_message, /`bmad migrate skf`/);
+  // BMAD shows pre_install_message before an update, not on the npx skills add, then bmad setup skf path SKF 12
+  // users take: the advice to accept setup's defaults is in the migration's summary and the helper's steps.
+  assert.match(migration().summary, /Accept the defaults `bmad setup skf` proposes/);
+  // bmad setup prints post_install_message once it has set the module up, so the migration is named there too.
+  assert.match(bmod.post_install_message, /Coming from Skill Forge 12\? Run `bmad migrate skf` first/);
   assert.match(bmod.post_install_message, /skf-init-forge \(Ferris menu SF\)/);
   assert.ok(bmod.skills.includes('skf-init-forge'), 'skf-init-forge is not a [bmod] skills member');
   for (const key of ['pre_install_message', 'post_install_message']) assert.ok(!bmod[key].includes(EM_DASH), `${key} holds an em dash`);
@@ -291,6 +296,17 @@ test('migration-1.toml parses and has every key bmad migrate reads, for this rec
       return Number(name.slice('migration-'.length, -'.toml'.length));
     });
   assert.strictEqual(new Set(numbers).size, numbers.length, 'two migration files share a number');
+});
+
+// `target` and the manual fallback replace a value SKF 13 cannot use whatever it is, and migrate does too; a
+// precaution limiting config writes to keys still at their default would forbid that repair.
+test('the precaution on config writes allows the repair of a value SKF 13 cannot use, as target requires', () => {
+  const table = migration();
+  assert.match(table.target, /one SKF 13 cannot use/, '`target` no longer asks for the repair');
+  const rule = table.precautions.split('\n').find((line) => line.includes('Write config only'));
+  assert.ok(rule, 'the precautions hold no rule on config writes');
+  assert.match(rule, /still equals the SKF 13 default, or is one SKF 13 cannot use/, `the rule forbids the repair: ${rule}`);
+  assert.match(rule, /`target`/, 'the rule does not point to `target` for the repair');
 });
 
 /** The bmad skill's scripts folder (BMAD v7 core tools) on this machine, or null: CI has none. */
@@ -339,7 +355,7 @@ function migrateCommands(text) {
   return [...text.matchAll(/`npx (\S+) migrate([^`]*)`/g)].map((match) => [match[1], match[2]]);
 }
 
-test("the guide runs the helper CLI's migrate, pinned to 13, with flags it has: a dry run, then --yes", () => {
+test("the guide runs the helper CLI's migrate, pinned to the installed record's version, with flags it has: a dry run, then --yes", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
   const migrateCommand = require('../tools/cli/commands/migrate.js');
   assert.strictEqual(migrateCommand.command, 'migrate');
@@ -348,9 +364,14 @@ test("the guide runs the helper CLI's migrate, pinned to 13, with flags it has: 
   const flags = new Set(migrateCommand.options.map(([spec]) => spec.split(' ')[0]));
   const table = migration();
 
-  for (const [spec] of migrateCommands(`${table.summary}\n${table.guide}`)) {
-    assert.strictEqual(spec, `${pkg.name}@${table.to}`, `the migration names npx ${spec}, not ${pkg.name}@${table.to}`);
+  // @13 finds nothing while only 13.0.0 prereleases are published: the helper is pinned to the record's version.
+  const commands = migrateCommands(`${table.summary}\n${table.guide}`);
+  assert.ok(commands.length > 0, 'the migration names no npx migrate command');
+  for (const [spec] of commands) {
+    assert.strictEqual(spec, `${pkg.name}@<version>`, `the migration names npx ${spec}, not ${pkg.name}@<version>`);
   }
+  assert.match(table.guide, /`<version>` is the installed record's version \(`version` under `\[bmod\]`/);
+  assert.match(table.summary, /at the installed record's version/);
   // The commands the guide runs, as opposed to the ones it only names.
   const runs = migrateCommands(table.guide).filter(([, rest]) => rest.trim() !== '');
   assert.ok(runs.length >= 2, 'the guide names no dry run and real run of migrate');

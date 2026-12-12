@@ -8,9 +8,19 @@
  * the installer's text.
  *
  * Skill Forge 13 is removed through the bmad skill and the skills CLI: in a
- * project that has it (a bmod-skf/bmod.toml record in a skills folder), this
- * command prints those steps, and refuses the Skill Forge 12 removal, whose
- * IDE step would delete the SKF 13 skill folders, pointing to migrate.
+ * project that has it (a bmod-skf/bmod.toml record in a skills folder of the
+ * project, a [modules.skf] table, or _bmad/skf/scripts/), this command prints
+ * those steps. Over a Skill Forge 12 install it refuses, before it asks or
+ * removes anything, pointing to migrate, when Skill Forge 13 is there or set
+ * up: the removal would delete what of the SKF 13 skill folders, its module
+ * root _bmad/skf/scripts/ and the sidecar it reads is there. A record in the
+ * home folder's skills folders (npx skills add -g) stops it too, though the
+ * removal leaves it: the refusal then names the install steps, whose migrate
+ * keeps the SKF 12 settings, and the Skill Forge 12 package's uninstall. In a
+ * BMAD v6 project,
+ * where Skill Forge 13 cannot be set up and migrate refuses, only a record in
+ * the project or _bmad/skf/scripts/ stops it, and the refusal names the Skill
+ * Forge 12 package's uninstall.
  */
 
 const chalk = require('chalk');
@@ -18,13 +28,7 @@ const path = require('node:path');
 const fs = require('fs-extra');
 const { confirm, isCancel, spinner, log, outro } = require('@clack/prompts');
 const { readManifest, MANIFEST_DIR, MANIFEST_FILE } = require('../lib/manifest');
-const {
-  SkillsCliInstallError,
-  classifyIdeTargets,
-  findSkillsCliRecords,
-  ideTargetEntryCount,
-  removeAllSkfSkills,
-} = require('../lib/ide-skills');
+const { SkillsCliInstallError, classifyIdeTargets, ideTargetEntryCount, removeAllSkfSkills } = require('../lib/ide-skills');
 const { GITKEEP, resolveProjectFolder } = require('../lib/project-folders');
 const { readProjectState } = require('../lib/project-state');
 const { commands, removeSteps } = require('../lib/steps');
@@ -112,6 +116,23 @@ async function countFolderFiles(dir) {
   } catch {
     return null;
   }
+}
+
+/**
+ * What shows Skill Forge 13 in a project's state, one line each: every
+ * bmod-skf record in the project, and _bmad/skf/scripts/. `refuse` (over a
+ * Skill Forge 12 install in a BMAD v7 project) adds the home folder's records
+ * and every config layer holding [modules.skf]: either may be Skill Forge
+ * 13's, and refusing removes nothing. A table alone does not make the project
+ * Skill Forge 13's, since BMAD v6's custom-module installer writes one for
+ * Skill Forge 12.
+ */
+function skf13Signals(state, { refuse }) {
+  return [
+    ...state.records.filter((record) => refuse || record.scope === 'project').map((record) => record.path),
+    ...(refuse ? state.moduleTableIn.map((layer) => `[modules.skf] in ${layer}`) : []),
+    ...(state.v13Scripts ? ['_bmad/skf/scripts/'] : []),
+  ];
 }
 
 function plural(count, one, many) {
@@ -242,16 +263,23 @@ module.exports = {
     try {
       const projectDir = process.cwd();
       const manifest = await readManifest(projectDir);
-      // Before anything else: Skill Forge 13 or later, installed through the
-      // skills CLI, is removed there. Over a Skill Forge 12 install the IDE
-      // step would delete its skill folders, which carry the same skf-* names.
-      const records = await findSkillsCliRecords(projectDir);
-      if (records.length > 0 && manifest) throw new SkillsCliInstallError(records);
-      if (records.length > 0) {
-        const state = await readProjectState(projectDir);
-        log.info(
-          `Skill Forge 13 or later is installed through the skills CLI:\n${records.join('\n')}\nRemove it with the bmad skill and the skills CLI:`,
-        );
+      // Before anything else: Skill Forge 13 or later is removed through the
+      // bmad skill and the skills CLI. Over a Skill Forge 12 install, the
+      // removal below would delete its skill folders, which carry the same
+      // skf-* names, its module root _bmad/skf/scripts/ and the sidecar it
+      // reads. A record in the home folder counts too, though the removal
+      // leaves it: the project may be about to move to it, and migrate keeps
+      // the settings the removal would delete. Not in a BMAD v6 project:
+      // Skill Forge 13 cannot be set up there, and the [modules.skf] table is
+      // the one BMAD v6 wrote for Skill Forge 12.
+      const state = await readProjectState(projectDir);
+      if (manifest) {
+        const signals = skf13Signals(state, { refuse: !state.v6Only });
+        if (signals.length > 0) throw new SkillsCliInstallError(signals, { v6: state.v6Only, scripts: state.v13Scripts });
+      }
+      const here = skf13Signals(state, { refuse: false });
+      if (here.length > 0) {
+        log.info(`Skill Forge 13 or later is in this project:\n${here.join('\n')}\nRemove it with the bmad skill and the skills CLI:`);
         for (const line of removeSteps()) console.log(line);
         if (state.v12Leftovers || state.v12) {
           log.warn(`Skill Forge 12 files are left too: move them into a backup first with ${commands().migrateCli}.`);
