@@ -55,7 +55,8 @@ describes, so a change on one side that the other does not follow fails:
   uninstall refusals; Getting Started and the upgrade guide update a
   tag-pinned install by adding it again at the newer tag, and they and the
   README give BMAD v6's custom-module users the pin command the helper
-  prints, with `-y` and the rule for `--modules`.
+  prints, with `-y` and the rule for `--modules`, as the pending release
+  notes in changes/ do.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -102,7 +103,7 @@ MIGRATION_1 = SRC / "bmod-skf" / "migration-1.toml"
 MIGRATE_COMMAND = REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js"
 STEPS = REPO_ROOT / "tools" / "cli" / "lib" / "steps.js"
 UPGRADING = DOCS / "upgrading-to-13.md"
-README = REPO_ROOT / "README.md"
+CHANGES = REPO_ROOT / "changes"
 # The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4: -y, or BMAD v6
 # defaults to Quick Update, which skips --custom-source, and --modules naming every other module the project has.
 V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 "
@@ -2795,3 +2796,32 @@ def test_bmad_v6_custom_module_advice_gives_the_pin_command_the_helper_prints():
                   "`~/.bmad/cache/custom-modules/`",
                   "print this command with the project's modules and IDEs filled in"):
         assert token in who, token
+
+
+def test_release_notes_give_the_commands_the_docs_give():
+    """The 13.0.0 notes print `--skill "*"`, give BMAD v6's custom-module users the pin with -y, name a helper
+    command that does something, and say `bmad migrate skf` runs the helper at the installed record's version."""
+    def fragment(name: str) -> dict:
+        return yaml.safe_load(_read(CHANGES / f"{name}.yaml"))
+
+    for path in sorted(CHANGES.glob("*.yaml")):
+        assert "--skill '*'" not in _read(path), path.name
+    docs = fragment("docs-skf-13-install-and-upgrade")["summary"]
+    assert '`npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"`' in docs
+    assert "pins that source to `v12.0.1`" in docs
+    record = fragment("bmad-v7-module-record")
+    # BMAD v6's installer reads marketplace.json and installs Skill Forge 13 from an unpinned source.
+    assert "no longer see Skill Forge" not in record["summary"]
+    assert "installs Skill Forge 13 as a module named `skill-forge`" in record["summary"]
+    helper = fragment("helper-cli-prints-install-steps")
+    for name, entry in (("bmad-v7-module-record", record), ("helper-cli-prints-install-steps", helper)):
+        assert f"`{V6_PIN}`" in entry["migration"], name
+        assert "every other module the project has in `--modules`" in entry["migration"], name
+    assert "keep `-y`: without it, BMAD v6 defaults to Quick Update" in record["migration"]
+    # v12.0.1's helper only prints its help without a subcommand.
+    assert "`npx bmad-module-skill-forge@12`" not in helper["migration"]
+    assert "`npx bmad-module-skill-forge@12 install`" in helper["migration"]
+    assert "with the BMAD v6 command that pins its source to `v12.0.1`" in helper["summary"]
+    layout = fragment("skills-cli-module-layout")["migration"]
+    assert "it runs `npx bmad-module-skill-forge@<version> migrate` at the installed record's version" in layout
+    assert "it runs `npx bmad-module-skill-forge@13 migrate`" not in layout
