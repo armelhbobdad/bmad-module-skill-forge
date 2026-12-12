@@ -3978,6 +3978,15 @@ async function testUninstallWithSkillsCliInstall() {
       'Skill Forge 12 beside a 13 record: uninstall names the record and points to migrate',
       refused.output,
     );
+    // It names what the removal would delete of Skill Forge 13's: the skill folders and the sidecar, not a module
+    // root the project does not have.
+    assert(
+      refused.output.includes(
+        'would delete what Skill Forge 13 uses: its skf-* skill folders and the sidecar _bmad/_memory/forger-sidecar/.',
+      ) && !refused.output.includes('module root'),
+      'Skill Forge 12 beside a 13 record: the refusal names the skill folders and the sidecar, and no module root',
+      refused.output,
+    );
     assert(!/\n\s+at /.test(refused.output), 'Skill Forge 12 beside a 13 record: the refusal has no stack trace', refused.output);
     assert(
       JSON.stringify(await projectSnapshot(both)) === JSON.stringify(bothBefore),
@@ -4021,29 +4030,46 @@ async function testUninstallWithSkillsCliInstall() {
     assert(!thrown.message.includes('\u2014'), 'the refusal holds no em dash');
 
     // Over a Skill Forge 12 install, any sign of Skill Forge 13 refuses the removal before it asks: a record in
-    // the home folder (npx skills add -g), a [modules.skf] table, or _bmad/skf/scripts/. Removing would delete
-    // SKF 13's module root and the sidecar it reads.
+    // the home folder (npx skills add -g), a [modules.skf] table, or _bmad/skf/scripts/. The refusal names what the
+    // removal would delete of Skill Forge 13's, and only that: the sidecar it reads, its module root when it is
+    // there. A record in the home folder alone, which the removal leaves, gets the install steps, whose migrate
+    // keeps the Skill Forge 12 settings, and the Skill Forge 12 package's uninstall, which does not refuse over it.
     const fakeHome = path.join(root, 'fake-home');
     await fs.outputFile(path.join(fakeHome, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
     const homeBefore = await projectSnapshot(fakeHome);
-    for (const [label, add, signal, runEnv] of [
+    const migrateInstead = `"npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate" instead`;
+    for (const [label, add, signal, runEnv, says, saysNot] of [
       [
         'a record in the home folder',
         async () => {},
         '  ~/.claude/skills/bmod-skf/bmod.toml',
         { ...env, HOME: fakeHome, USERPROFILE: fakeHome },
+        [
+          'Skill Forge 13 or later is installed for the user, in the home folder:',
+          'The Skill Forge 12 uninstall would not touch it, but it would delete the Skill Forge 12 settings',
+          `"npx bmad-module-skill-forge@${PACKAGE_VERSION} install" prints those steps, whose "bmad migrate skf" step moves`,
+          'To remove Skill Forge 12 alone, run "npx bmad-module-skill-forge@12 uninstall".',
+        ],
+        ['would delete what Skill Forge 13 uses', 'skill folders', 'module root', 'sidecar', migrateInstead],
       ],
       [
         'a [modules.skf] table',
         (dir) => fs.outputFile(path.join(dir, '_bmad', 'config.toml'), SETUP_CONFIG),
         '  [modules.skf] in _bmad/config.toml',
         env,
+        ['would delete what Skill Forge 13 uses: the sidecar _bmad/_memory/forger-sidecar/.', migrateInstead],
+        ['skill folders', 'module root', '@12 uninstall'],
       ],
       [
         "SKF 13's module root",
         (dir) => fs.outputFile(path.join(dir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'), '# SKF 13\n'),
         '  _bmad/skf/scripts/',
         env,
+        [
+          'would delete what Skill Forge 13 uses: its module root _bmad/skf/scripts/ and the sidecar _bmad/_memory/forger-sidecar/.',
+          migrateInstead,
+        ],
+        ['skill folders', '@12 uninstall'],
       ],
     ]) {
       const dir = path.join(root, `v12-and-${label.replaceAll(/\W+/g, '-')}`);
@@ -4053,11 +4079,13 @@ async function testUninstallWithSkillsCliInstall() {
       const snapshot = await projectSnapshot(dir);
       const run = runCli(preload, ['uninstall'], dir, runEnv);
       assert(
-        run.status === 1 &&
-          run.output.includes(signal) &&
-          run.output.includes('its module root _bmad/skf/scripts/ and the sidecar _bmad/_memory/forger-sidecar/') &&
-          run.output.includes(`"npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate" instead`),
-        `Skill Forge 12 with ${label}: uninstall exits 1, names it and points to migrate`,
+        run.status === 1 && run.output.includes(signal) && run.output.includes('Nothing was changed.'),
+        `Skill Forge 12 with ${label}: uninstall exits 1 and names it`,
+        `${run.status} ${run.output}`,
+      );
+      assert(
+        says.every((text) => run.output.includes(text)) && !saysNot.some((text) => run.output.includes(text)),
+        `Skill Forge 12 with ${label}: the refusal names only what the removal would delete of Skill Forge 13's, and what to run`,
         `${run.status} ${run.output}`,
       );
       assert(

@@ -2750,8 +2750,10 @@ def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
     [migrate] = [line for line in surface.splitlines() if line.startswith("  - `migrate` converts")]
     assert "(`leftovers`)" in migrate and "(`config-error`)" in migrate
     [uninstall] = [line for line in surface.splitlines() if line.startswith("  - `uninstall` removes")]
-    for token in ("the home folder", "a `[modules.skf]` table", "`_bmad/skf/scripts/`", "in a BMAD v6 project"):
+    for token in ("the home folder", "a `[modules.skf]` table", "`_bmad/skf/scripts/`", "in a BMAD v6 project",
+                  "when the only sign is a record in the home folder, which the removal leaves"):
         assert token in uninstall, token
+    assert "since the removal would delete Skill Forge 13's skill folders, its module root and the sidecar" not in uninstall
     [exits] = [line for line in surface.splitlines() if line.startswith("- **Exit codes**")]
     for token in ("a BMAD v6 project", "finds only `leftovers` or a `config-error`",
                   "applies its plan and one of its checks fails", "when `uninstall` refuses"):

@@ -12,9 +12,12 @@
  * project, a [modules.skf] table, or _bmad/skf/scripts/), this command prints
  * those steps. Over a Skill Forge 12 install it refuses, before it asks or
  * removes anything, pointing to migrate, when Skill Forge 13 is there or set
- * up, a record in the home folder's skills folders (npx skills add -g)
- * included: the removal would delete the SKF 13 skill folders, its module
- * root _bmad/skf/scripts/ and the sidecar it reads. In a BMAD v6 project,
+ * up: the removal would delete what of the SKF 13 skill folders, its module
+ * root _bmad/skf/scripts/ and the sidecar it reads is there. A record in the
+ * home folder's skills folders (npx skills add -g) stops it too, though the
+ * removal leaves it: the refusal then names the install steps, whose migrate
+ * keeps the SKF 12 settings, and the Skill Forge 12 package's uninstall. In a
+ * BMAD v6 project,
  * where Skill Forge 13 cannot be set up and migrate refuses, only a record in
  * the project or _bmad/skf/scripts/ stops it, and the refusal names the Skill
  * Forge 12 package's uninstall.
@@ -264,9 +267,11 @@ module.exports = {
       // bmad skill and the skills CLI. Over a Skill Forge 12 install, the
       // removal below would delete its skill folders, which carry the same
       // skf-* names, its module root _bmad/skf/scripts/ and the sidecar it
-      // reads, so a record in the home folder counts too. Not in a BMAD v6
-      // project: Skill Forge 13 cannot be set up there, and the [modules.skf]
-      // table is the one BMAD v6 wrote for Skill Forge 12.
+      // reads. A record in the home folder counts too, though the removal
+      // leaves it: the project may be about to move to it, and migrate keeps
+      // the settings the removal would delete. Not in a BMAD v6 project:
+      // Skill Forge 13 cannot be set up there, and the [modules.skf] table is
+      // the one BMAD v6 wrote for Skill Forge 12.
       const state = await readProjectState(projectDir);
       if (manifest) {
         const signals = skf13Signals(state, { refuse: !state.v6Only });
