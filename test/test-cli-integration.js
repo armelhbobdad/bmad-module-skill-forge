@@ -4503,6 +4503,31 @@ async function testMigrateLeftoversAndUserFiles() {
       'config-error, as text: it says SKF cannot start and gives the preflight code and message',
       userText.output,
     );
+    // status's hint follows what migrate does: a value in config.user.toml is the user's to fix there, and migrate
+    // puts the Skill Forge 12 value, when usable, or else the default in place of one in a lower layer.
+    const { getStatus, statusLines } = require('../tools/cli/commands/status');
+    const statusText = async (dir) =>
+      statusLines(await getStatus(dir))
+        .join('\n')
+        .replaceAll(ANSI, '');
+    const userHint = await statusText(userLayer);
+    assert(
+      userHint.includes('Set sidecar_path yourself in _bmad/custom/config.user.toml: migrate does not write that file') &&
+        !userHint.includes('migrate --dry-run, then --yes'),
+      'an empty sidecar_path in config.user.toml: status says to fix it there, not to run migrate',
+      userHint,
+    );
+    const lowerLayer = path.join(root, 'lower-layer');
+    await makeV13Project(lowerLayer, { v12: false });
+    await fs.appendFile(path.join(lowerLayer, '_bmad', 'config.toml'), 'sidecar_path = ""\n');
+    const lowerHint = await statusText(lowerLayer);
+    assert(
+      lowerHint.includes(
+        'migrate --dry-run, then --yes: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.',
+      ) && !lowerHint.includes('config.user.toml'),
+      'an empty sidecar_path in _bmad/config.toml: status says migrate replaces it with the Skill Forge 12 value or the default',
+      lowerHint,
+    );
     // The same, with Skill Forge 12 files to move: the migration runs, and its preflight check fails, so it exits 1.
     const userV12 = path.join(root, 'user-layer-v12');
     await makeV13Project(userV12);
