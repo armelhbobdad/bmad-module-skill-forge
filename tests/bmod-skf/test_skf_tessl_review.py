@@ -7,7 +7,9 @@ skill, a skill whose description holds an XML tag, and a run with
 `--threshold 90` that exits 1 and still prints the full JSON; the answer of
 `tessl review run --no-wait --json`, of `tessl review view --json` while the
 review runs, and the stderr of `tessl review view` for a run id Tessl does
-not know. No test runs the real tessl: FakeTessl stands in for `_run` and
+not know. The `*-v0.129.0.*` fixtures are real tessl 0.129.0 outputs, signed
+out, which prints a failed `--json` command as an `{"error": {...}}` document
+on stdout. No test runs the real tessl: FakeTessl stands in for `_run` and
 keeps a fake clock, and the subprocess tests use a Python stand-in.
 TestResolveTessl runs the real tessl lookup against stub commands on PATH.
 
@@ -67,6 +69,27 @@ def _fixture(name: str) -> str:
 
 def _review(name: str) -> dict:
     return mod.parse_review(json.loads(_fixture(name)))
+
+
+# tessl 0.129.0, signed out, under a HOME it had never run in: `tessl review
+# view <UNKNOWN_ID> --json` exits 1 with the error document on stdout and the
+# first-run Terms notice on stderr.
+SIGNED_OUT_DOC = _fixture("view-signed-out-v0.129.0.json")
+SIGNED_OUT_DOC_STDERR = _fixture("view-signed-out-v0.129.0.stderr")
+SIGNED_OUT_MESSAGE = "Please authenticate with Tessl to continue. Run `tessl login` to sign up or log in."
+
+
+def _error_doc(message: str | None = None, **fields) -> str:
+    """The error document tessl 0.129.0 documents, `{"error": {"message", "status", "code"}}`.
+
+    For the failures no fixture shows: an unknown run id and a workspace
+    error need a Tessl login, which the capture machine did not have, so
+    these carry tessl 0.111.0's text in the documented shape.
+    """
+    error = dict(fields)
+    if message is not None:
+        error["message"] = message
+    return json.dumps({"error": error}, indent=2) + "\n"
 
 
 def _completed(run_id: str = RUN_ID) -> str:
@@ -185,6 +208,61 @@ class TestClassifyWithoutJson:
         r = mod.classify("", "Error: workspace 'nope' not found\n", 1)
         assert r["summary"].startswith("failed — Error: workspace 'nope' not found")
         assert "tessl_review_workspace" in r["summary"]
+
+
+class TestClassifyErrorDocument:
+    """tessl 0.129.0 and later print a failed `--json` command as `{"error": {...}}` on stdout.
+
+    Read as a review, every such failure was a parse failure.
+    """
+
+    def test_signed_out_view(self):
+        r = mod.classify(SIGNED_OUT_DOC, SIGNED_OUT_DOC_STDERR, 1, run_id=UNKNOWN_ID, workspace="skill-forge")
+        assert r["status"] == "signed-out" and r["detail"] == SIGNED_OUT_MESSAGE
+        assert (r["run_id"], r["workspace"]) == (UNKNOWN_ID, "skill-forge")
+        assert r["summary"] == mod.SUMMARIES["signed-out"]
+
+    def test_stderr_beside_an_error_document_is_not_the_failure(self):
+        """Real tessl 0.129.0 output of `tessl skill review . --json`, signed out: its stdout was
+        view-signed-out-v0.129.0.json byte for byte, and its stderr says the command was replaced."""
+        stderr = _fixture("skill-review-signed-out-v0.129.0.stderr")
+        assert mod.REMOVED_RE.search(stderr), "the stderr alone would read as a removed command"
+        assert mod.classify(SIGNED_OUT_DOC, stderr, 1)["status"] == "signed-out"
+
+    def test_rejected_arguments_still_go_to_stderr(self):
+        r = mod.classify("", _fixture("view-bad-flag-v0.129.0.stderr"), 252)
+        assert r["status"] == "failed" and r["detail"] == "No flag registered for --no-such-flag"
+
+    @pytest.mark.parametrize("stdout, code, status, detail", [
+        (_error_doc(f'Could not find review run "{UNKNOWN_ID}".', status=404, code="not_found"), 1,
+         "unknown-run", f'Could not find review run "{UNKNOWN_ID}".'),
+        (_error_doc("No review ran. `tessl skill review` has been replaced by Tessl Review."), 1,
+         "command-unavailable", "No review ran. `tessl skill review` has been replaced by Tessl Review."),
+        (_error_doc("fetch failed"), 1, "failed", "fetch failed"),
+        (_error_doc("fetch failed"), 0, "failed", "fetch failed"),
+        (_error_doc(status=500, code="internal_error"), 1, "failed",
+         "tessl reported an error (code internal_error, status 500)"),
+        ('{"error": {}}', 1, "failed", "tessl reported an error without a message"),
+        (_error_doc("   "), 1, "failed", "tessl reported an error without a message"),
+    ], ids=["unknown-run", "removed", "network", "clean-exit", "no-message", "empty", "blank-message"])
+    def test_status(self, stdout, code, status, detail):
+        r = mod.classify(stdout, SIGNED_OUT_DOC_STDERR, code, run_id=UNKNOWN_ID)
+        assert (r["status"], r["detail"]) == (status, detail)
+        assert r["run_id"] == UNKNOWN_ID and r["review_score"] is None
+        assert r["warnings"] == [f"Tessl Review: {r['summary']}"]
+        assert "\n" not in r["summary"]
+
+    def test_workspace_error_names_the_preference(self):
+        r = mod.classify(_error_doc("Workspace 'nope' not found", status=404), "", 1, workspace="nope")
+        assert r["status"] == "failed" and r["detail"] == "Workspace 'nope' not found"
+        assert r["summary"].endswith("Workspace 'nope' not found (check tessl_review_workspace in preferences.yaml; "
+                                     "tessl workspace list shows yours)")
+
+    def test_a_review_that_carries_an_error_key_is_still_a_review(self):
+        data = json.loads(_completed())
+        data["error"] = {"message": "Please authenticate with Tessl to continue."}
+        r = mod.classify(json.dumps(data), "", 0, run_id=RUN_ID)
+        assert r["status"] == "reviewed" and r["review_score"] == 72
 
 
 # ---------------------------------------------------------------------------
@@ -397,6 +475,14 @@ class TestSubmit:
         r = _submit(monkeypatch, tmp_path, fake)
         assert r["status"] == "reviewed" and r["exit_code"] == 1
 
+    def test_error_document_from_review_run_is_read(self, monkeypatch, tmp_path):
+        fake = FakeTessl(version=(0, "0.129.0\n", ""),
+                         submit=(1, _error_doc("Workspace 'skill-forge' not found", status=404), ""))
+        r = _submit(monkeypatch, tmp_path, fake)
+        assert r["status"] == "failed" and r["detail"] == "Workspace 'skill-forge' not found"
+        assert (r["workspace"], r["tessl_version"], r["exit_code"]) == ("skill-forge", "0.129.0", 1)
+        assert "tessl_review_workspace" in r["summary"]
+
     def test_removed_review_command_is_named(self, monkeypatch, tmp_path):
         r = _submit(monkeypatch, tmp_path, FakeTessl(submit=(1, "", REMOVED_STUB)))
         assert r["status"] == "command-unavailable"
@@ -436,6 +522,7 @@ INCOMPLETE = (0, _fixture("view-incomplete.json"), "")
 
 
 FETCH_FAILED = (1, "", "TypeError: fetch failed\n")
+FETCH_FAILED_DOC = (1, _error_doc("fetch failed"), "")  # the same failure from tessl 0.129.0
 
 
 class TestCollect:
@@ -472,8 +559,8 @@ class TestCollect:
     def test_final_keeps_a_finished_review(self, monkeypatch):
         assert _collect(monkeypatch, FakeTessl(), final=True)["status"] == "reviewed"
 
-    @pytest.mark.parametrize("first", [FETCH_FAILED, (0, "Fetching review...\n", ""), "timeout"],
-                             ids=["error", "no-json", "timeout"])
+    @pytest.mark.parametrize("first", [FETCH_FAILED, FETCH_FAILED_DOC, (0, "Fetching review...\n", ""), "timeout"],
+                             ids=["error", "error-document", "no-json", "timeout"])
     def test_a_failed_check_is_tried_again(self, monkeypatch, first):
         """One network error must not throw away a review Tessl is still finishing."""
         fake = FakeTessl(views=[first, (0, _completed(), "")])
@@ -482,11 +569,14 @@ class TestCollect:
         assert len(fake.views_made()) == 2 and fake.sleeps == [mod.POLL_INTERVAL_SEC]
 
     @pytest.mark.parametrize("final, status", [(False, "pending"), (True, "timeout")])
-    def test_checks_that_keep_failing_keep_the_run(self, monkeypatch, final, status):
-        fake = FakeTessl(views=[FETCH_FAILED], view_seconds=0.5)
+    @pytest.mark.parametrize("answer, detail", [(FETCH_FAILED, "TypeError: fetch failed"),
+                                                (FETCH_FAILED_DOC, "fetch failed")],
+                             ids=["error", "error-document"])
+    def test_checks_that_keep_failing_keep_the_run(self, monkeypatch, final, status, answer, detail):
+        fake = FakeTessl(views=[answer], view_seconds=0.5)
         r = _collect(monkeypatch, fake, final=final)
         assert r["status"] == status and r["run_id"] == RUN_ID and RUN_ID in r["summary"]
-        assert r["detail"] == "tessl review view: TypeError: fetch failed" and r["exit_code"] == 1
+        assert r["detail"] == f"tessl review view: {detail}" and r["exit_code"] == 1
         # A fast error still waits POLL_INTERVAL_SEC before the next check.
         assert set(fake.sleeps) == {mod.POLL_INTERVAL_SEC}
         assert 2 <= len(fake.views_made()) <= 1 + mod.COLLECT_MAX_SEC // mod.POLL_INTERVAL_SEC
@@ -526,8 +616,12 @@ class TestCollect:
         assert _collect(monkeypatch, fake, max_seconds=0)["status"] == "pending"
         assert len(fake.views_made()) == 1 and fake.sleeps == []
 
-    def test_unknown_run_id(self, monkeypatch):
-        fake = FakeTessl(views=[(1, "", _fixture("view-unknown-run.stderr"))])
+    @pytest.mark.parametrize("answer", [
+        (1, "", _fixture("view-unknown-run.stderr")),
+        (1, _error_doc(f'Could not find review run "{UNKNOWN_ID}".', status=404), ""),
+    ], ids=["0.111.0", "error-document"])
+    def test_unknown_run_id(self, monkeypatch, answer):
+        fake = FakeTessl(views=[answer])
         r = _collect(monkeypatch, fake, run_id=UNKNOWN_ID)
         assert r["status"] == "unknown-run" and r["run_id"] == UNKNOWN_ID and r["exit_code"] == 1
         assert len(fake.views_made()) == 1 and fake.sleeps == []
@@ -548,10 +642,13 @@ class TestCollect:
         assert r["status"] == "failed" and r["run_id"] == RUN_ID and RUN_ID in r["summary"]
         assert len(fake.views_made()) == 1, "a run Tessl reports as failed is not checked again"
 
-    def test_signed_out_view(self, monkeypatch):
-        fake = FakeTessl(views=[(1, "", SIGNED_OUT_STDERR)])
+    @pytest.mark.parametrize("answer", [(1, "", SIGNED_OUT_STDERR), (1, SIGNED_OUT_DOC, SIGNED_OUT_DOC_STDERR)],
+                             ids=["0.111.0", "0.129.0"])
+    def test_signed_out_view(self, monkeypatch, answer):
+        fake = FakeTessl(views=[answer])
         r = _collect(monkeypatch, fake)
         assert r["status"] == "signed-out" and r["run_id"] == RUN_ID and len(fake.views_made()) == 1
+        assert fake.sleeps == [], "a sign-in error is not checked again"
 
     def test_not_installed(self, monkeypatch):
         r = _collect(monkeypatch, FakeTessl(), base=None, tessl_version="0.111.0")

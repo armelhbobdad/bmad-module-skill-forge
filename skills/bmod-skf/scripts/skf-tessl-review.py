@@ -288,6 +288,24 @@ def _extract_json(text: str):
     return None
 
 
+def _error_message(data) -> str | None:
+    """The failure in tessl's error document, or None when data is not one.
+
+    Since tessl 0.129.0 a `--json` command that fails prints one
+    `{"error": {"message", "status", "code"}}` document on stdout instead of
+    text on stderr; `status` (the HTTP status) and `code` may be absent.
+    """
+    if not isinstance(data, dict) or "reviewRunId" in data or not isinstance(data.get("error"), dict):
+        return None
+    error = data["error"]
+    message = error.get("message")
+    if isinstance(message, str) and message.strip():
+        return message
+    named = [f"{key} {error[key]}" for key in ("code", "status")
+             if isinstance(error.get(key), (str, int)) and not isinstance(error.get(key), bool)]
+    return "tessl reported an error" + (f" ({', '.join(named)})" if named else " without a message")
+
+
 def _percent(value) -> int | None:
     """0-1 fraction to a whole percent, rounding half up as tessl displays it."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -400,21 +418,28 @@ def classify(stdout: str, stderr: str, exit_code: int | None, run_id: str | None
     """Turn a finished `tessl review run --no-wait --json` or `tessl review view
     --json` call into a result.
 
-    JSON on stdout wins whatever the exit code: tessl exits 1 with the full
-    JSON when a score misses --threshold or validation fails. Without JSON,
-    the removed-command text is checked first, then an unknown run id, then
-    the sign-in text; a clean exit with no JSON is a parse failure, anything
-    else a failure.
+    A review's JSON on stdout wins whatever the exit code: tessl exits 1 with
+    the full JSON when a score misses --threshold or validation fails. A
+    failure is read from tessl's error document on stdout (tessl 0.129.0 and
+    later) or else from its text: the removed-command text is checked first,
+    then an unknown run id, then the sign-in text; a clean exit with no JSON
+    is a parse failure, anything else a failure.
     """
     data = _extract_json(stdout)
-    if data is not None:
+    error = _error_message(data)
+    if data is not None and error is None:
         result = interpret(data, workspace)
         if result["run_id"] is None:
             result["run_id"] = run_id
         return result
     common = {"run_id": run_id, "workspace": workspace}
-    text = f"{stderr}\n{stdout}"
-    message = _first_line(stderr) or _first_line(stdout) or f"tessl exited with code {exit_code}"
+    if error is not None:
+        # stderr then holds only progress output and notices, such as tessl's first-run Terms notice.
+        text = error
+        message = _first_line(error) or f"tessl exited with code {exit_code}"
+    else:
+        text = f"{stderr}\n{stdout}"
+        message = _first_line(stderr) or _first_line(stdout) or f"tessl exited with code {exit_code}"
     if REMOVED_RE.search(text):
         return _result("command-unavailable", SUMMARIES["command-unavailable"], detail=message, **common)
     if UNKNOWN_RUN_RE.search(text):
@@ -422,7 +447,7 @@ def classify(stdout: str, stderr: str, exit_code: int | None, run_id: str | None
         return _result("unknown-run", summary, detail=message, **common)
     if SIGNED_OUT_RE.search(text):
         return _result("signed-out", SUMMARIES["signed-out"], detail=message, **common)
-    if exit_code == 0:
+    if exit_code == 0 and error is None:
         why = "tessl printed no JSON"
         return _result("parse-failure", f"failed — Tessl Review output could not be read ({why})",
                        detail=message, **common)
@@ -612,10 +637,11 @@ def collect_review(run_id: str, workspace: str | None = None, max_seconds: float
     pause before it still end within the budget, which starts before
     anything else, so the call's waiting stays within max(budget, one view)
     plus the kill waits. A view that does not answer in time, or that tessl
-    answers with an error and no JSON (a network error, say), is retried like
-    one that reports the run in progress: Tessl may still finish the review.
-    Only JSON, an unknown run id, a sign-in error, a removed command or a
-    tessl that cannot start ends the call early.
+    answers with an error and no review (a network error, say, as text or as
+    tessl's error document), is retried like one that reports the run in
+    progress: Tessl may still finish the review. Only a review's JSON, an
+    unknown run id, a sign-in error, a removed command or a tessl that cannot
+    start ends the call early.
     """
     deadline = _now() + min(max(max_seconds, 0), COLLECT_MAX_SEC)
     common = {"run_id": run_id, "workspace": workspace, "tessl_version": tessl_version}
@@ -636,8 +662,9 @@ def collect_review(run_id: str, workspace: str | None = None, max_seconds: float
             else:
                 result = classify(out, err, rc, run_id=run_id, workspace=workspace)
                 result.update(tessl_version=tessl_version, exit_code=rc)
-                retry = (rc is not None and _extract_json(out) is None
-                         and result["status"] in ("failed", "parse-failure"))
+                data = _extract_json(out)
+                no_review = data is None or _error_message(data) is not None
+                retry = rc is not None and no_review and result["status"] in ("failed", "parse-failure")
                 if result["status"] != "pending" and not retry:
                     return result
                 detail = f"tessl review view: {result['detail']}" if retry else None
