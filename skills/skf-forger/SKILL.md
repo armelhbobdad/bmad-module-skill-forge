@@ -80,7 +80,7 @@ Run these steps once, in order, before the first reply. Steps 2 and 3 send their
 
    It prints one JSON object:
 
-   - `status` `hard-halt` (`code` `CONFIG_MISSING`, `CONFIG_LEGACY`, `CONFIG_MALFORMED` or `SIDECAR_UNDEFINED`): HARD HALT with its `error` text, which names the `bmad` skill's remedy.
+   - `status` `hard-halt` (`code` `CONFIG_MISSING`, `CONFIG_LEGACY`, `CONFIG_MALFORMED` or `SIDECAR_UNDEFINED`): HARD HALT with its `error` text, which names the remedy.
    - No JSON object with a `status`: HARD HALT with what the call printed. When `uv` itself is missing, add that SKF runs its scripts with `uv`, which installs from <https://docs.astral.sh/uv/getting-started/installation/>.
    - `status` `ok`: bind `{project_name}` and `{author_name}` from `config`, and each folder from its absolute path: `{output_folder}` from `config.output_folder_resolved`, `{skills_output_folder}` from `config.skills_output_folder_resolved`, `{forge_data_folder}` from `config.forge_data_folder_resolved` and `{sidecar_path}` from `config.sidecar_path_resolved`. The greeting reads `derived`. `sidecar.preferences_error` and `sidecar.forge_tier_error` appear only for a file that is there but did not load: name that file in one line of the greeting and go on with its defaults. Each `warnings` entry (SKF 12 files left in the project) is one line of the greeting too.
 

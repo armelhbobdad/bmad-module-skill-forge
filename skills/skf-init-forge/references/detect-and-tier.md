@@ -20,7 +20,7 @@ Through `{detectToolsHelper}`, verify the four forge tools (ast-grep, gh, qmd, c
 - Never reimplement tool probes or the tier rules in prose: the script is authoritative
 - Display messages only when `{quiet_mode}` is false; the one exception is the envelope line a halt displays
 - When `{quiet_mode}` is true, write no assistant text at all between tool calls: no status, progress or step-transition notes, however brief
-- If `{detectToolsHelper}` is missing, halt with phase `step 1:helper-missing`, `path` set to its frontmatter path, and reason `Setup cannot proceed: skf-detect-tools.py was not found. Reinstall SKF, then re-run /skf-init-forge.`
+- If `{detectToolsHelper}` is missing, halt with phase `step 1:helper-missing`, `path` set to its frontmatter path, and reason `Setup cannot proceed: skf-detect-tools.py was not found. Ask the bmad skill to run bmad setup skf from the project root, then re-run /skf-init-forge.`
 - Every halt follows `references/halt-contract.md`: when `{quiet_mode}` is true, run `uv run {emitEnvelopeHelper} emit-blocked --phase '<phase>' --reason '<reason>' --path "<path>"`, which builds the payload itself (no `--path` for a halt without one, `--stderr-from` where the halt names it, and `--customization-resolver-unavailable-from "{run_dir}/resolver.err"` once SKILL.md On Activation item 6 bound `{customization_resolver_unavailable}` to a reason), and display its stdout line verbatim and nothing else (the reason alone if `{emitEnvelopeHelper}` resolves to no path, or the helper exits non-zero or prints no line); otherwise display the reason
 
 ## MANDATORY SEQUENCE
@@ -72,7 +72,9 @@ Now that section 2 has bound `{previous_tier}` and `{previous_detection_date}`, 
 
 - Write `{sidecar_path}/forge-tier.yaml` (capability tier + tool state)
 - Create `{forge_data_folder}/` if missing
-- When ccc is available: prepare `{project-root}/.cocoindex_code/settings.yml` (run `ccc init` if it is missing, which in a git checkout also adds `/.cocoindex_code/` to `.gitignore`; merge the SKF exclusion patterns and remove ones a previous folder config left behind), then create or refresh the project ccc index
+- When ccc is available: prepare `{project-root}/.cocoindex_code/settings.yml` (run `ccc init` if it is missing, which in a git checkout also adds `/.cocoindex_code/` to `.gitignore`; merge the SKF exclusion patterns and remove ones a previous folder config left behind), then create or refresh the project ccc index, which a run with `--ccc-skip-index` skips
+
+**About the ccc index:** ccc builds it with the embedding provider its own settings name, which may be a remote API that receives the project's files SKF does not exclude; to set up without building it, run it with `--ccc-skip-index`.
 
 **About tiers:** SKF picks one of four tiers (Quick / Forge / Forge+ / Deep) based on which tools are installed, each at its minimum version or newer. **All four are fully usable**: higher tiers add power, they don't fix gaps. If you're new and only have a base Python install, Quick tier is the right starting point and the report at the end will show you exactly which tools to install or upgrade if you want to climb later."
 

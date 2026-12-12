@@ -117,9 +117,11 @@ def _write(tmp_path: Path, data: dict = INVENTORY, name: str = "demo.inventory.j
     return path
 
 
-def _run(*args: str, stdin: str = "") -> subprocess.CompletedProcess:
+def _run(*args: str, stdin: str = "", home: Path | None = None) -> subprocess.CompletedProcess:
+    """The helper on args; with home, that folder is the user's home (where a global install's record would be)."""
+    env = None if home is None else {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
     return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, text=True,
-                          encoding="utf-8", timeout=60)
+                          encoding="utf-8", timeout=60, env=env)
 
 
 def _ok(proc: subprocess.CompletedProcess) -> dict:
@@ -1379,9 +1381,10 @@ def _metadata_files(tmp_path: Path, inventory: dict = METADATA_INVENTORY, scope_
 
 
 def _metadata(paths: dict, decided: dict = DECIDED) -> subprocess.CompletedProcess:
+    # --skf-root is an install's _bmad/skf: an empty home keeps a global install's record out of the version
     return _run("metadata", "--inventory", str(paths["inventory"]), "--brief", str(paths["brief"]),
                 "--stats", str(paths["stats"]), "--skf-root", str(paths["skf"]), "--target", str(paths["target"]),
-                stdin=json.dumps(decided))
+                stdin=json.dumps(decided), home=paths["skf"].parents[1] / "home")
 
 
 def test_metadata_writes_every_field_compile_does_not_decide(tmp_path):
@@ -1475,6 +1478,20 @@ def test_metadata_warns_when_the_skf_version_is_unknown(tmp_path):
     out = _ok(_metadata(paths))
     assert _load(paths["target"])["tool_versions"]["skf"] == "unknown"
     assert len(out["warnings"]) == 1 and out["warnings"][0].startswith("tool_versions.skf is unknown")
+    assert out["warnings"][0] == ("tool_versions.skf is unknown: no SKF record (bmod-skf/bmod.toml) gives a version, "
+                                  f"and {paths['skf'].as_posix()} holds no package.json or VERSION file with one")
+
+
+def test_metadata_reads_the_skf_version_from_a_skills_cli_installs_record(tmp_path):
+    """SKF 13 writes its version only in the record the skills CLI installs, bmod-skf/bmod.toml in the project's
+    agent skills folder; SKF 12's VERSION left in _bmad/skf/ is not the SKF that runs."""
+    paths = _metadata_files(tmp_path, version="12.0.1")
+    record = tmp_path / ".claude" / "skills" / "bmod-skf" / "bmod.toml"
+    record.parent.mkdir(parents=True)
+    record.write_text('[bmod]\nname = "bmod-skf"\nversion = "13.0.0-rc.1"\n', encoding="utf-8")
+    out = _ok(_metadata(paths))
+    assert _load(paths["target"])["tool_versions"]["skf"] == "13.0.0-rc.1"
+    assert out["warnings"] == []
 
 
 @pytest.mark.parametrize("decided,needle", [

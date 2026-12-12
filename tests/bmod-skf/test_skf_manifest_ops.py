@@ -439,6 +439,32 @@ def _today() -> set[str]:
     return {now.strftime("%Y-%m-%d"), (now + timedelta(days=1)).strftime("%Y-%m-%d")}
 
 
+class TestFlagsAreSpelledInFull:
+    """The parsers take no abbreviation: `--ide` and `--keep` are extra arguments, which main() ignores, not
+    `--ides` and `--keep-last-exported` (argparse's prefix matching is off in each command's parser too)."""
+
+    def test_an_abbreviated_ides_flag_is_ignored(self, manifest_path):
+        code, out = _cli(manifest_path.parent, "set", "cocoindex", "2.0.0", "--ide", "cursor")
+        assert (code, out["status"]) == (0, "ok")
+        assert mod.cmd_get(manifest_path, "cocoindex")["entry"]["versions"]["2.0.0"]["ides"] == []
+
+    def test_an_abbreviated_keep_flag_is_ignored(self, manifest_path):
+        manifest_path.write_bytes(json.dumps({"schema_version": "2", "exports": {"cognee": {
+            "active_version": "0.6.0", "versions": {
+                "0.6.0": {"ides": [], "last_exported": "2026-02-01", "status": "active"},
+                "0.5.0": {"ides": [], "last_exported": "2025-03-04", "status": "archived"}}}}}).encode("utf-8"))
+        code, _ = _cli(manifest_path.parent, "set", "cognee", "0.5.0", "--keep")
+        assert code == 0
+        assert mod.cmd_get(manifest_path, "cognee")["entry"]["versions"]["0.5.0"]["last_exported"] in _today()
+
+    def test_every_parser_refuses_abbreviations(self):
+        parser = mod._build_parser()
+        [sub] = [a for a in parser._actions if a.__class__.__name__ == "_SubParsersAction"]
+        assert parser.allow_abbrev is False
+        assert {name: command.allow_abbrev for name, command in sub.choices.items()} == {
+            name: False for name in sub.choices}
+
+
 class TestDropKeepAndOlderVersions:
     """#1160: Drop Skill's keep (`set --keep-last-exported`) and its one deprecate call over several versions."""
 

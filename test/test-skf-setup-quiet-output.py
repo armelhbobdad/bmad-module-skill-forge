@@ -1393,6 +1393,29 @@ def test_notices_promise_no_abort_window():
     assert "Next time, to refresh only the tier without paying the ccc re-index cost" in rerun
 
 
+def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_out():
+    """A first run builds the ccc index with ccc's own embedding provider, which may be a remote API: the preamble
+    says so, and names the flag that skips the index, before any index is built (the re-run notice alone named the
+    flag, after one was)."""
+    notice = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
+    first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
+    line = next(l for l in first_run.splitlines() if l.startswith("**About the ccc index:**"))
+    assert line == ("**About the ccc index:** ccc builds it with the embedding provider its own settings name, which "
+                    "may be a remote API that receives the project's files SKF does not exclude; to set up without "
+                    "building it, run it with `--ccc-skip-index`.")
+    assert first_run.index("then create or refresh the project ccc index") < first_run.index(line)
+
+
+def test_the_first_run_preamble_says_a_run_with_ccc_skip_index_builds_no_index():
+    """A first run given `--ccc-skip-index` prepares settings.yml but builds no index (ccc-index.md passes
+    `--skip-index`): the ccc bullet the preamble displays says so, rather than promising an index."""
+    notice = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
+    first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
+    bullet = next(l for l in first_run.splitlines() if l.startswith("- When ccc is available:"))
+    assert bullet.endswith("then create or refresh the project ccc index, which a run with `--ccc-skip-index` "
+                           "skips"), bullet
+
+
 # Every file a setup step writes into the run folder, by redirect (a helper's
 # stdout, or its stderr for a halt to quote) or --result-to.
 RUN_DIR_WRITE_RE = re.compile(r'(?:>|--result-to) "\{run_dir\}/([a-z-]+\.(?:json|err))"')
@@ -2013,6 +2036,14 @@ def test_setup_creates_a_missing_preferences_yaml_and_never_edits_one():
     assert ("Never write `{sidecar_path}/preferences.yaml` yourself: `{seedSidecarHelper}` creates it from the "
             "defaults Skill Forge ships when it is missing and never edits one that exists") in rules
     assert "If `{seedSidecarHelper}` is missing, halt with phase `step 2:helper-missing`" in rules
+    # Both helpers step 2 runs sit in the module root, which `bmad setup skf` installs: each halt names it, never
+    # SKF 12's reinstall.
+    halts = [line for line in rules.splitlines() if "`step 2:helper-missing`" in line]
+    assert [re.search(r"`\{(\w+)\}`", line).group(1) for line in halts] == ["forgeTierRwHelper", "seedSidecarHelper"]
+    for line in halts:
+        assert line.endswith("was not found. Ask the bmad skill to run bmad setup skf from the project root, then "
+                             "re-run /skf-init-forge.`"), line
+        assert "Reinstall" not in line, line
     seed = _section(body, "### 2.")
     assert seed.startswith("### 2. Seed the Sidecar")
     assert [b.strip() for b in re.findall(r"```bash\n(.*?)```", seed, re.S) if "{seedSidecarHelper}" in b] == [SEED_CALL]

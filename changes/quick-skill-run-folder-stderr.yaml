@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-quick-skill
+summary: |
+  A finished Quick Skill run now deletes its run folder. When the run had validated the skill with skill-check, the folder still held the `skill-check.stderr` file the validation step writes, so `_bmad-output/.skf-run/skf-quick-skill-<id>/` stayed behind after every such run, looking like the folder a halted run keeps, and showed up in `git status`. A `--batch` run was not affected.
+prs: [1307]
