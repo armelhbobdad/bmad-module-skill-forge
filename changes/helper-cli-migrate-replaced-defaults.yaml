@@ -3,3 +3,4 @@ scope: helper-cli
 summary: |
   `npx bmad-module-skill-forge@13 migrate` no longer calls a default it writes a restored Skill Forge 12 setting. When a `[modules.skf]` value is one Skill Forge 13 cannot use, such as BMAD v6's unfilled `{project-root}/{value}` `sidecar_path`, and no usable Skill Forge 12 value is there to put back, the plan now lists the Skill Forge 13 default under "Replace these values Skill Forge 13 cannot use with its defaults", the done line counts it apart from the Skill Forge 12 settings restored, and the comment migrate writes above a new `[modules.skf]` table in `_bmad/custom/config.toml` says which of the two it wrote. Each entry of the `--json` `restores` list carries a `source` (`v12` or `default`).
 issues: [1315]
+prs: [1320]

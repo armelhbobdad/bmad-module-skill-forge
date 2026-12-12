@@ -3,3 +3,4 @@ scope: helper-cli
 summary: |
   The BMAD v6 pin that `npx bmad-module-skill-forge@13 install` and `update` print for a Skill Forge 12 custom module, and `migrate`'s `bmad-v6` refusal, now warn that every later BMAD v6 run in that project must keep Skill Forge selected (pass its `@v12.0.1` source again, or include it): a run that leaves it out, such as `-y` with another module's `--custom-source` and no `--modules`, deletes `_bmad/skf/`, and Skill Forge 12 is as affected as 13.
 issues: [1315]
+prs: [1320]
