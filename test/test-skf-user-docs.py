@@ -58,7 +58,13 @@ describes, so a change on one side that the other does not follow fails:
   names when it stops on skills/module.yaml, then give the pin to write by
   hand, with both lists and `-y`, never the short form that removes any
   other custom module, as the pending release notes in changes/ do; the
-  troubleshooting entry quotes what BMAD v6 prints.
+  troubleshooting entry quotes what BMAD v6 prints;
+- the 13.0.1 follow-ups of #1315: the docs give one command form for
+  running migrate by hand, say how `ides` lists add up across config
+  files (read through the vendored BMAD v7 resolver), which workflows
+  record a commit SHA, why the skills CLI install shows no install
+  message, and, on every pin page, that a later BMAD v6 run must keep
+  Skill Forge selected; no page names a release candidate.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -117,6 +123,9 @@ V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbo
 V6_SHORT_PIN = "npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y"
 # The helper command BMAD v6's stop names, which prints the pin with the project's lists filled in (steps.js).
 V6_HELPER = "npx bmad-module-skill-forge@13 update"
+# The one form the docs give for running migrate by hand, the sidecar_path repair included: `@13`, which npx resolves
+# to the newest 13.x, from the project folder, which migrate takes as its project root (#1315).
+MIGRATE_DRY_RUN = "npx bmad-module-skill-forge@13 migrate --dry-run"
 # BMAD v6's stop: the last two lines of skills/module.yaml, which BMAD v6 prints when it cannot parse the file.
 V6_STOP = SRC / "module.yaml"
 
@@ -407,7 +416,7 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
     sidecar = _slice(troubleshooting, '### "Cannot initialize. sidecar_path holds the placeholder {value}"', "\n### ")
     for token in ("`SIDECAR_UNDEFINED`", "`bmad setup skf` keeps a value that is already there",
                   'sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"', "`_bmad/custom/config.toml`",
-                  "migrate --project-root . --dry-run"):
+                  f"from the project folder, run `{MIGRATE_DRY_RUN}`, then the same with `--yes`"):
         assert token in sidecar, token
     assert "which `bmad setup skf` does not fix: see the next entry" in entry
     # Halt messages carried over from 12.0.1 say "Re-install SKF": on SKF 13 that is setup, after a re-add with
@@ -2955,3 +2964,150 @@ def test_release_notes_give_the_commands_the_docs_give():
     layout = fragment("skills-cli-module-layout")["migration"]
     assert "it runs `npx bmad-module-skill-forge@<version> migrate` at the installed record's version" in layout
     assert "it runs `npx bmad-module-skill-forge@13 migrate`" not in layout
+
+
+# --------------------------------------------------------------------------
+# 13.0.1: the docs follow-ups of #1315
+# --------------------------------------------------------------------------
+
+
+def test_the_docs_give_one_command_form_for_migrate():
+    """Troubleshooting's sidecar_path repair and the upgrade guide's manual migration are one command, run from the
+    project folder, with no `--project-root` (migrate defaults to the current folder) and no version to look up."""
+    sidecar = _slice(_read(TROUBLESHOOTING), '### "Cannot initialize. sidecar_path holds the placeholder {value}"',
+                     "\n### ")
+    assert f"**Fix:** from the project folder, run `{MIGRATE_DRY_RUN}`, then the same with `--yes`:" in sidecar
+    assert "@<version> migrate" not in sidecar
+    upgrading = _read(UPGRADING)
+    manual = _slice(upgrading, "To run it yourself instead, read the plan, then apply it:", "Without `--yes`")
+    assert f"```bash\n   {MIGRATE_DRY_RUN}\n   npx bmad-module-skill-forge@13 migrate --yes\n   ```" in manual
+    assert f"`{MIGRATE_DRY_RUN} --json` prints `\"status\": \"nothing-to-do\"`" in upgrading
+    assert "Run each command from the project root, in this order." in upgrading
+    for path in (README, *sorted(DOCS.glob("*.md"))):
+        assert "migrate --project-root ." not in _read(path), path.name
+    assert "path.resolve(options.projectRoot || process.cwd())" in _read(MIGRATE_COMMAND)
+
+
+def test_the_docs_say_how_ides_lists_add_up_across_config_files(tmp_path):
+    """BMAD's resolver adds a list to the list a lower config file sets and lets any other value replace it, so a
+    list of IDEs can never drop one: Getting Started and the upgrade guide say so and give the comma-separated
+    string that replaces the lists, and SKF's preflight, through the vendored resolver, reads what they say."""
+    configuration = _slice(_read(GETTING_STARTED), "## Configuration", "**If you use ccc**")
+    lists = _paragraph(configuration, "**`ides` in more than one file.**")
+    for token in ("`_bmad/config.toml`, then `_bmad/custom/config.toml`, then `_bmad/custom/config.user.toml`",
+                  "When two of them set a list, the higher file's items are added to the lower file's",
+                  "otherwise the higher file's value replaces the lower one",
+                  "reads as `claude-code` and `cursor`: a list can add IDEs to a list below it, never drop one",
+                  "write them as one comma-separated string, such as `ides = \"cursor\"`"):
+        assert token in lists, token
+    keys = _slice(_read(UPGRADING), "## Config keys", "## Updating Skill Forge 13 later")
+    for token in ("When two of these files set a list, the higher file's items are added to the lower file's",
+                  "adds Cursor to them and drops none",
+                  "write them as one comma-separated string, such as `ides = \"cursor\"`, which replaces the lists"):
+        assert token in keys, token
+
+    spec = importlib.util.spec_from_file_location(
+        "v7_project_user_docs", REPO_ROOT / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+    v7 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(v7)
+    preflight = _script(SRC / "bmod-skf" / "scripts" / "skf-preflight.py")
+    # `bmad setup skf` writes the record's default, a string; the migration writes a list over it.
+    project = v7.make_v7_project(tmp_path, extra_skf={"ides": "claude-code"})
+    custom = project / "_bmad" / "custom"
+    custom.mkdir(parents=True)
+    (custom / "config.toml").write_text(v7.toml_table("modules.skf", {"ides": ["claude-code"]}), encoding="utf-8")
+
+    def ides(user_value) -> list[str]:
+        (custom / "config.user.toml").write_text(v7.toml_table("modules.skf", {"ides": user_value}), encoding="utf-8")
+        result = preflight.load_config(project)
+        assert result["status"] == "ok", result
+        return result["config"]["ides"]
+
+    assert ides(["cursor"]) == ["claude-code", "cursor"]
+    assert ides("cursor") == ["cursor"]
+    assert ides("claude-code,cursor") == ["claude-code", "cursor"]
+
+
+def test_the_docs_say_which_workflows_record_a_commit_sha():
+    """Create Skill records the commit it read the source at in metadata.json and Stack Skill one per repository in
+    its provenance map, while Quick Skill stages the ref it read, empty on the default branch, as `source_commit`: the
+    README and docs say so instead of promising every skill a commit SHA."""
+    assert '"source_commit": "<source_ref or empty>"' in _read(QUICK / "references" / "compile.md")
+    assert '"source_commit": {"{repo_1}": "{hash_1}"' in _read(
+        SRC / "skf-create-stack-skill" / "assets" / "provenance-map-schema.md")
+    quick = "holds only the tag or ref it read (empty for the default branch)"
+    receipt = _slice(_read(GETTING_STARTED), "## In 60 seconds", "## Install")
+    for token in ("Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`",
+                  "and Stack Skill one per repository in its provenance map",
+                  "Quick Skill records only the tag or ref it read, and nothing when it read the default branch"):
+        assert token in receipt, token
+    readme = _slice(_read(README), "## Verifying a Skill", "## Help SKF Improve")
+    for token in (f"it keeps no provenance map, and its `source_commit` {quick}",
+                  "A stack skill lists them per repository in its `provenance-map.json` instead."):
+        assert token in readme, token
+    audit = _slice(_read(VERIFYING), "## The three-step audit", "### 2. Open the skill's `provenance-map.json`")
+    for token in ("their `source_commit` holds only the tag or ref Quick Skill read (empty for the default branch)",
+                  "- `source_commit`: the exact commit SHA Create Skill compiled the skill from"):
+        assert token in audit, token
+    why = _slice(_read(DOCS / "why-skf.md"), '## What "falsifiable in 60 seconds" actually means', "\n## ")
+    for token in ("A stack skill lists them per repository in its `provenance-map.json` instead.",
+                  f"no provenance map, and its `source_commit` {quick}"):
+        assert token in why, token
+    for name, text in (("getting-started", receipt), ("README", readme), ("verifying-a-skill", audit), ("why-skf", why)):
+        assert "`metadata.json` records the commit SHA" not in text, name
+        assert "the exact commit SHA the skill was compiled from" not in text, name
+
+
+def test_the_upgrade_guide_gives_the_advice_of_the_install_message_it_never_shows():
+    """BMAD v7's `bmad` skill shows a module's pre_install_message only when it installs or updates the module
+    itself, so the skills CLI install of step 2 shows none of it: the guide says so, and steps 3 and 4 carry its
+    advice (accept setup's defaults, then `bmad migrate skf` restores the SKF 12 settings)."""
+    message = tomllib.loads(_read(SRC / "bmod-skf" / "bmod.toml"))["bmod"]["pre_install_message"]
+    assert "`bmad migrate skf`" in message and "restores each SKF 12 setting" in message
+    steps = _slice(_read(UPGRADING), "## The steps", "## What the migration does")
+    install = _slice(steps, "2. **Install Skill Forge 13**", "3. **Set it up:**")
+    assert ("The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge "
+            "itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.") in install
+    setup = _slice(steps, "3. **Set it up:**", "4. **Migrate:**")
+    assert "Accept the defaults it proposes: step 4 puts back each Skill Forge 12 answer you had changed." in setup
+    assert "accept the migration setup offers, or ask your agent to run `bmad migrate skf` later" in steps
+
+
+# BMAD v6 deletes _bmad/skf/ on any later run that leaves `skf` unselected, pin or no pin (#1315, #1310): every page
+# that explains the pin's `--modules` says it in these words, so a search finds them all.
+V6_KEEP_SKF = ("Keep Skill Forge selected in every later BMAD v6 run in that project: pass its `@v12.0.1` source "
+               "again, or put `skf` in `--modules`. A run that leaves it out, such as `-y` with another module's "
+               "`--custom-source` and no `--modules`, deletes `_bmad/skf/`, pinned to Skill Forge 12 or not.")
+
+
+def test_each_pin_page_warns_that_a_later_bmad_v6_run_must_keep_skill_forge_selected():
+    """The README, Getting Started, the upgrade guide's Who upgrades and the troubleshooting entry for BMAD v6's stop
+    each say, in the paragraph that explains the pin's `--modules`, that a later BMAD v6 run leaving Skill Forge
+    unselected deletes `_bmad/skf/`; the README and Getting Started say it in the same place, after the same
+    sentence, since #1310 says they give the same command."""
+    explanation = ("removes any other custom module, one added with `--custom-source`, and adds `bmm` to a project "
+                   "without it.")
+    pages = {
+        "README": _paragraph(_read(README), "Coming from Skill Forge 12?"),
+        "getting-started": _paragraph(_read(GETTING_STARTED), "**Coming from Skill Forge 12?**"),
+        "troubleshooting": _paragraph(
+            _slice(_read(TROUBLESHOOTING), '### "Installation failed: Map keys must be unique"\n', "\n### "),
+            "**Fix:** from the project folder"),
+        "upgrading-to-13": [line for line in _slice(_read(UPGRADING), "## Who upgrades", "## Before you start")
+                            .splitlines() if line.lstrip().startswith("- `--modules`:")][0],
+    }
+    for name, text in pages.items():
+        assert text.count(V6_KEEP_SKF) == 1, name
+        assert text.count("deletes `_bmad/skf/`") == 1, name
+    for name in ("README", "getting-started", "troubleshooting"):
+        assert f"{explanation} {V6_KEEP_SKF}" in pages[name], name
+    assert pages["upgrading-to-13"].endswith(
+        f"adds the BMad Method module (`bmm`) to a project that does not have it. {V6_KEEP_SKF}")
+
+
+def test_the_user_docs_name_no_release_candidate():
+    """13.0.0 is published, so `@13` resolves and no page tells a user to pin a release candidate instead."""
+    for path in (README, *sorted(DOCS.glob("*.md"))):
+        text = _read(path)
+        assert not re.search(r"\d+\.\d+\.\d+-rc\.\d", text), path.name
+        assert "Release candidates." not in text, path.name

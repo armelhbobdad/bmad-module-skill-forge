@@ -25,7 +25,7 @@ Skill Forge 13 is a BMAD v7 module. Skill Forge 12 came with its own npm install
     npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules <modules> --tools <tools> -y
     ```
 
-    - `--modules`: every module the project has but `core` and Skill Forge, comma-separated, such as `bmm,tea`, or `core` alone when there is none. The manifest lists them under `modules:`. BMAD v6 removes an installed module that `--modules` leaves out, and without `--modules` it removes any other custom module, one the project added with `--custom-source`, and adds the BMad Method module (`bmm`) to a project that does not have it.
+    - `--modules`: every module the project has but `core` and Skill Forge, comma-separated, such as `bmm,tea`, or `core` alone when there is none. The manifest lists them under `modules:`. BMAD v6 removes an installed module that `--modules` leaves out, and without `--modules` it removes any other custom module, one the project added with `--custom-source`, and adds the BMad Method module (`bmm`) to a project that does not have it. Keep Skill Forge selected in every later BMAD v6 run in that project: pass its `@v12.0.1` source again, or put `skf` in `--modules`. A run that leaves it out, such as `-y` with another module's `--custom-source` and no `--modules`, deletes `_bmad/skf/`, pinned to Skill Forge 12 or not.
     - `--tools`: every IDE the project uses, comma-separated, such as `claude-code,cursor`, as the manifest lists them under `ides:`.
     - `--custom-source`: after the Skill Forge URL, add, comma-separated:
       - the folder of each other custom module the project added from a local folder (its `localPath` in the manifest). BMAD v6 reinstalls such a module only from its folder: without it, the run fails partway through. When that folder is not on this machine, put it back first, or add the folder where the module is now: otherwise BMAD v6 keeps the module's files but drops its settings and its source record.
@@ -38,8 +38,6 @@ Skill Forge 13 is a BMAD v7 module. Skill Forge 12 came with its own npm install
 - **A project with no Skill Forge yet:** there is nothing to migrate. Follow [Getting Started → Install](/docs/getting-started.md#install).
 
 Not sure which one you have? `npx bmad-module-skill-forge status` reports which Skill Forge the project holds (13, 12, both or none) and the Skill Forge 12 files a migration would move.
-
-**Release candidates.** Until 13.0.0 is published, `@13` finds no release, so a command written `npx bmad-module-skill-forge@13` on this page fails. Pin the exact version you test instead, such as `npx bmad-module-skill-forge@13.0.0-rc.1`: it is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your agent's skills folder once step 2 has run.
 
 ## Before you start
 
@@ -65,7 +63,7 @@ Run each command from the project root, in this order.
    npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"
    ```
 
-   The skills CLI asks which agents to install it for. Write `"*"` in double quotes, as here: Windows' cmd.exe passes single quotes on, and the skills CLI then finds no skill named `'*'`. `npx bmad-module-skill-forge@13 install` prints these two commands, pinned to its own version, with the steps below.
+   The skills CLI asks which agents to install it for. Write `"*"` in double quotes, as here: Windows' cmd.exe passes single quotes on, and the skills CLI then finds no skill named `'*'`. `npx bmad-module-skill-forge@13 install` prints these two commands, pinned to its own version, with the steps below. The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.
 
 3. **Set it up:** ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Setup asks where Skill Forge should save the skills it compiles and keep its forge workspace. Accept the defaults it proposes: step 4 puts back each Skill Forge 12 answer you had changed. Setup writes `[modules.skf]` into `_bmad/config.toml`, installs SKF's scripts into `_bmad/skf/scripts/` and, when it finds the old `skf-setup` skill, offers to remove it, since Skill Forge 13 [renamed it](#renamed-skf-init-forge). Removing it deletes it; decline, and step 4 moves it into the backup instead. Setup then offers the migration of step 4.
 
@@ -76,8 +74,8 @@ Run each command from the project root, in this order.
    To run it yourself instead, read the plan, then apply it:
 
    ```bash
-   npx bmad-module-skill-forge@13 migrate --project-root . --dry-run
-   npx bmad-module-skill-forge@13 migrate --project-root . --yes
+   npx bmad-module-skill-forge@13 migrate --dry-run
+   npx bmad-module-skill-forge@13 migrate --yes
    ```
 
    Without `--yes`, in a terminal, `migrate` shows the plan and asks before it changes anything. Add `--json` for one JSON object instead of text. A dry run names the backup folder `.skf-v12-backup-<YYYYMMDD-HHMM>/`, since its name is the minute the plan is applied; `--yes` prints the real one. Run step 3 before this step in every case: `migrate` refuses and changes nothing when step 3 has not run, that is when `[modules.skf]` lacks setup's answers or `_bmad/skf/scripts/` is missing. A `[modules.skf]` that BMAD v6 wrote for Skill Forge 12 is not a setup. When there is nothing to migrate but Skill Forge 13 still cannot start, `migrate` says so with status `config-error` and the code SKF's preflight halts with. On a project BMAD v6 still runs, it refuses with the steps to BMAD v7.
@@ -145,7 +143,7 @@ After it applies the plan, `bmad migrate skf` checks seven things and reports ea
 4. No skills folder in the project holds Skill Forge 12's `shared/scripts/skf-preflight.py` or an `skf-*` folder without a `bmod.toml`.
 5. The backup exists, holds everything that moved and its `.gitignore` of `*`, and `git status` does not list it.
 6. SKF reads its config with no Skill Forge 12 warning: `uv run _bmad/skf/scripts/skf-preflight.py --project-root . --config-only` prints `"status": "ok"`. `migrate` runs this check itself, as `checks.preflight_config_ok`.
-7. A second dry run finds nothing to do: `npx bmad-module-skill-forge@13 migrate --project-root . --dry-run --json` prints `"status": "nothing-to-do"`. A `"status": "leftovers"` lists Skill Forge 12 files the migration left because their bytes differ from what Skill Forge 12 installed, such as a copy an older Skill Forge 12 left: move or delete each yourself.
+7. A second dry run finds nothing to do: `npx bmad-module-skill-forge@13 migrate --dry-run --json` prints `"status": "nothing-to-do"`. A `"status": "leftovers"` lists Skill Forge 12 files the migration left because their bytes differ from what Skill Forge 12 installed, such as a copy an older Skill Forge 12 left: move or delete each yourself.
 
 `migrate --yes` exits 1 when a check fails, and its `--json` result still says `migrated`, with the `checks`.
 
@@ -163,6 +161,8 @@ Skill Forge 13 reads its settings only through BMAD v7's resolver, which merges 
 [modules.skf]
 health_check_autosubmit = true
 ```
+
+When two of these files set a list, the higher file's items are added to the lower file's; otherwise the higher file's value replaces the lower one. So when `_bmad/custom/config.toml` lists IDEs, as the migration writes them, `ides = ["cursor"]` in `_bmad/custom/config.user.toml` adds Cursor to them and drops none. To set the IDEs outright, write them as one comma-separated string, such as `ides = "cursor"`, which replaces the lists below it.
 
 The keys and their defaults are the seven in [Settings it restores](#settings-it-restores). [Getting Started → Configuration](/docs/getting-started.md#configuration) says what each one does, with the runtime preferences Ferris keeps in his memory folder.
 

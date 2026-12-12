@@ -11,13 +11,13 @@ description: How to audit an SKF skill by tracing its instructions back to an up
 
 Pick any symbol in a skill compiled from source. You can trace it to the exact line of upstream source in under 60 seconds.
 
-This audit needs the provenance map that Create Skill and Stack Skill write. Quick Skill writes none, so its skills name the upstream repository but not the line behind each symbol. A docs-only skill cites documentation links (`[EXT:...]`) instead of source lines, so it has no commit to check. A stack skill built from code has no `source_commit` or `source_repo` in its `metadata.json`. Look in its `provenance-map.json` (step 2) instead, where `source_repo` lists each repository and `source_commit` lists one commit per repository. A stack skill composed from other skills has no commit of its own and traces back to those skills instead.
+This audit needs the provenance map that Create Skill and Stack Skill write. Quick Skill writes none, so its skills name the upstream repository but not the line behind each symbol, and their `source_commit` holds only the tag or ref Quick Skill read (empty for the default branch). A docs-only skill cites documentation links (`[EXT:...]`) instead of source lines, so it has no commit to check. A stack skill built from code has no `source_commit` or `source_repo` in its `metadata.json`. Look in its `provenance-map.json` (step 2) instead, where `source_repo` lists each repository and `source_commit` lists one commit per repository. A stack skill composed from other skills has no commit of its own and traces back to those skills instead.
 
 ### 1. Open the skill's `metadata.json`
 
 Every skill ships a `metadata.json` next to its `SKILL.md`. Note two fields:
 
-- `source_commit`: the exact commit SHA the skill was compiled from
+- `source_commit`: the exact commit SHA Create Skill compiled the skill from
 - `source_repo`: the upstream repository
 
 This is the anchor. Everything else traces back to this commit.

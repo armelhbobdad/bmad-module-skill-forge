@@ -1,0 +1,5 @@
+type: docs
+summary: |
+  Getting Started, Verifying a Skill, Why SKF and the README no longer say that every skill's `metadata.json` records the commit SHA its source was read at. Create Skill records that commit in `metadata.json`, Stack Skill records one per repository in its `provenance-map.json`, and Quick Skill's `source_commit` holds only the tag or ref it read, empty when it read the default branch.
+prs: [1318]
+issues: [1315]
