@@ -156,6 +156,7 @@ scripts = [
   "scripts/skf-severity-classify.py",
   "scripts/skf-shape-detect.py",
   "scripts/skf-shard-body.py",
+  "scripts/skf-skill-check.py",
   "scripts/skf-skill-inventory.py",
   "scripts/skf-skill-roster.py",
   "scripts/skf-skills-module.py",
