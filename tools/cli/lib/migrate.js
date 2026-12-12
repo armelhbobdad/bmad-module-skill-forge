@@ -53,7 +53,6 @@ const {
   V13_PREFLIGHT,
   V13_SCRIPTS,
   isFile,
-  isUnfilled,
   isUnusable,
   posix,
   readProjectState,
