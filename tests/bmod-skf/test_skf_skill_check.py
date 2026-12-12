@@ -1,0 +1,739 @@
+#!/usr/bin/env python3
+"""Tests for skf-skill-check.py, SKF's Python port of skill-check 1.2.0.
+
+Two layers:
+
+1. Parity: every golden in test/fixtures/skill-check-1.2.0/goldens was
+   captured once from the real `npx -y skill-check@1.2.0` (see the README
+   there). The `parity` profile must reproduce each one with zero diff: JSON
+   (after dropping the port's additive keys `fixes`, `filesUpdated` and
+   `tool`), SARIF (after normalizing the tool driver), text output of `diff`
+   and `rules`, exit codes, and the files `--fix` leaves (frontmatter equal
+   as YAML, body byte-equal). YAML parse-error diagnostics are compared by
+   rule id and position only, since their text comes from a different
+   parser. `_javascript.json` holds JavaScript's own answers (the yaml
+   package's parse, localeCompare order, Number and String conversions)
+   that the port's primitives must match.
+2. Units: each rule, each JavaScript-parity hazard, surgical --fix (byte-exact
+   output, atomic writes, unparseable frontmatter kept), diff, rules, SARIF,
+   exit codes, config and the skf profile.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import math
+import os
+import shutil
+import stat
+import subprocess
+import sys
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "skills" / "bmod-skf" / "scripts" / "skf-skill-check.py"
+FIXTURES = REPO / "test" / "fixtures" / "skill-check-1.2.0"
+
+spec = importlib.util.spec_from_file_location("skf_skill_check", SCRIPT)
+sc = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = sc  # dataclasses look their module up while the file loads
+spec.loader.exec_module(sc)
+
+MANIFEST = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))["goldens"]
+JS = json.loads((FIXTURES / "goldens" / "_javascript.json").read_text(encoding="utf-8"))
+ADDITIVE_KEYS = ("fixes", "filesUpdated", "tool")
+EM_DASH = chr(0x2014)  # spelled without the character itself
+
+
+# --------------------------------------------------------------------------- helpers
+
+
+def build_corpus(dest: Path) -> Path:
+    shutil.copytree(FIXTURES / "upstream", dest / "upstream")
+    synthetic = json.loads((FIXTURES / "synthetic.json").read_text(encoding="utf-8"))
+    for rel, content in synthetic.items():
+        path = dest / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content.encode("utf-8"))
+    return dest
+
+
+def run(args: list[str], cwd: Path) -> tuple[int, str, str]:
+    """Run the port in-process from `cwd`; returns (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    old = os.getcwd()
+    os.chdir(cwd)
+    try:
+        with redirect_stdout(out), redirect_stderr(err):
+            code = sc.main(args)
+    finally:
+        os.chdir(old)
+    return code, out.getvalue(), err.getvalue()
+
+
+def write(path: Path, content: str | bytes) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
+    return path
+
+
+def skill(root: Path, slug: str, frontmatter: str | None = None, body: str = "\n# Title\n\nBody.\n") -> Path:
+    if frontmatter is None:
+        frontmatter = f"name: {slug}\ndescription: Use when testing {slug} with a description long enough."
+    return write(root / "skills" / slug / "SKILL.md", f"---\n{frontmatter}\n---\n{body}")
+
+
+def check_json(root: Path, *args: str) -> tuple[int, dict]:
+    code, out, err = run(["check", *args, "--format", "json"], root)
+    assert out, err
+    return code, json.loads(out)
+
+
+def rule_ids(report: dict) -> list[str]:
+    return [d["ruleId"] for d in report["diagnostics"]]
+
+
+def normalize_report(data: dict) -> dict:
+    data = {k: v for k, v in data.items() if k not in ADDITIVE_KEYS}
+    for diag in data.get("diagnostics", []):
+        if diag["message"].startswith("invalid YAML frontmatter:"):
+            diag["message"] = "invalid YAML frontmatter: <parser message>"
+    return data
+
+
+def normalize_sarif(data: dict) -> dict:
+    for run_ in data["runs"]:
+        run_["tool"]["driver"] = {"rules": run_["tool"]["driver"]["rules"]}
+    return data
+
+
+def split_skill(text: str) -> tuple[object, str]:
+    parsed = sc.parse_frontmatter(text)
+    return (sc._canon(parsed.frontmatter) if parsed.frontmatter is not None else parsed.error), parsed.body
+
+
+@pytest.fixture(scope="session")
+def corpus(tmp_path_factory) -> Path:
+    return build_corpus(tmp_path_factory.mktemp("skill-check-corpus"))
+
+
+# --------------------------------------------------------------------------- parity goldens
+
+
+def golden(entry: dict) -> dict:
+    return json.loads((FIXTURES / "goldens" / f"{entry['id']}.json").read_text(encoding="utf-8"))
+
+
+def port_args(entry: dict) -> list[str]:
+    args = list(entry["args"])
+    if entry.get("fix"):
+        args.append("--fix-description")  # skill-check's --fix also rewrites description
+    return args
+
+
+KEEPS_FRONTMATTER = {"fix-bad-yaml", "fix-bom", "fix-unclosed"}
+
+
+def test_manifest_and_goldens_agree():
+    ids = [e["id"] for e in MANIFEST]
+    assert len(ids) == len(set(ids))
+    on_disk = {p.stem for p in (FIXTURES / "goldens").glob("*.json") if not p.stem.startswith("_")}
+    assert on_disk == set(ids)
+    assert {e["id"] for e in MANIFEST if e.get("deviation")} == KEEPS_FRONTMATTER | {"fix-no-blank-line"}
+    cases = json.loads((FIXTURES / "js_cases.json").read_text(encoding="utf-8"))
+    assert [c["src"] for c in JS["yaml"]] == cases["yaml"]
+    assert sorted(JS["localeSort"]) == sorted(cases["locale"]) and len(JS["numbers"]) == len(cases["numbers"])
+
+
+def test_corpus_holds_no_em_dash():
+    for path in FIXTURES.rglob("*"):
+        if path.is_file():
+            assert EM_DASH not in path.read_bytes().decode("utf-8", errors="replace"), path
+
+
+@pytest.mark.parametrize("entry", [e for e in MANIFEST if not e.get("fix")], ids=lambda e: e["id"])
+def test_parity_golden(entry, corpus):
+    gold = golden(entry)
+    code, out, _ = run(port_args(entry), corpus)
+    assert code == gold["exitCode"]
+    compare = entry.get("compare", "json")
+    if compare == "exit":
+        assert out == "" and gold["stdout"] == ""
+        return
+    if compare == "text":
+        assert out == gold["stdout"]
+        return
+    expected = json.loads(gold["stdout"])
+    # The port's serializer reproduces JSON.stringify(data, null, 2) byte for byte.
+    assert sc.to_json_text(expected) == gold["stdout"]
+    actual = json.loads(out)
+    if "--format" in entry["args"] and entry["args"][entry["args"].index("--format") + 1] == "sarif":
+        assert normalize_sarif(actual) == normalize_sarif(expected)
+    else:
+        assert list(actual)[-3:] == list(ADDITIVE_KEYS)
+        assert normalize_report(actual) == normalize_report(expected)
+
+
+@pytest.mark.parametrize("entry", [e for e in MANIFEST if e.get("fix")], ids=lambda e: e["id"])
+def test_parity_fix_golden(entry, tmp_path):
+    gold = golden(entry)
+    root = build_corpus(tmp_path / "corpus")
+    target = root / entry["args"][1]
+    before = {p: p.read_bytes() for p in target.rglob("*") if p.is_file()}
+    code, out, _ = run(port_args(entry), root)
+    report = json.loads(out)
+    if entry["id"] in KEEPS_FRONTMATTER:
+        # Documented deviation: skill-check replaced frontmatter it could not
+        # read; the port leaves the file as it was and says why.
+        assert gold["files"] and all(gold["files"][k] != before[root / k].decode("utf-8") for k in gold["files"])
+        assert {p: p.read_bytes() for p in before} == before
+        refused = next(f for f in report["fixes"] if f["ruleId"] == "frontmatter.required")
+        assert refused["applied"] is False and refused["reason"]
+        assert report["filesUpdated"] == []
+        return
+    assert code == gold["exitCode"]
+    assert normalize_report(report) == normalize_report(json.loads(gold["stdout"]))
+    for rel, text in gold["files"].items():
+        mine = (root / rel).read_bytes().decode("utf-8")
+        if entry["id"] == "fix-no-blank-line":
+            # Documented deviation: skill-check also adds a blank line before the body.
+            fm, body = split_skill(text)
+            assert body.startswith("\n")
+            text = text.replace("---\n\n", "---\n", 1)
+        assert split_skill(mine) == split_skill(text), rel
+        assert (root / rel).with_name((root / rel).name + ".skf-tmp").exists() is False
+
+
+# --------------------------------------------------------------------------- JavaScript semantics
+
+
+def encode(value) -> dict:
+    if value is None:
+        return {"t": "null"}
+    if isinstance(value, list):
+        return {"t": "list", "v": [encode(v) for v in value]}
+    if isinstance(value, bool):
+        return {"t": "bool", "v": value}
+    if isinstance(value, (int, float)):
+        return {"t": "num", "v": sc.js_number_string(value)}
+    if isinstance(value, str):
+        return {"t": "str", "v": value}
+    return {"t": "map", "v": [[k, encode(v)] for k, v in value.items()]}
+
+
+# Inputs where the port knowingly differs from the yaml package. A `%YAML 1.1`
+# directive switches the yaml package to its YAML 1.1 schema; the port always
+# reads YAML 1.2 core. A frontmatter block can hold a directive only when a
+# later `---` line carries more text, which no SKILL.md does in practice.
+YAML_DEVIATIONS = {"%YAML 1.1\n---\na: yes": {"a": "yes"}}
+
+
+@pytest.mark.parametrize("case", JS["yaml"], ids=lambda c: repr(c["src"])[:40])
+def test_yaml_loader_matches_the_yaml_package(case):
+    if case["src"] in YAML_DEVIATIONS:
+        assert sc.load_yaml(case["src"]) == YAML_DEVIATIONS[case["src"]]
+        return
+    try:
+        value = sc.load_yaml(case["src"])
+    except ValueError:
+        assert not case["ok"], "the yaml package parsed this"
+        return
+    assert case["ok"], f"the yaml package rejects this, the port parsed {value!r}"
+    assert encode(value) == case["value"]
+
+
+def test_locale_compare_order():
+    assert sorted(JS["localeSort"], key=sc.locale_key) == JS["localeSort"]
+
+
+def test_default_sort_is_utf16_code_units():
+    assert sorted(JS["codeUnitSort"], key=sc.js_sort_key) == JS["codeUnitSort"]
+
+
+@pytest.mark.parametrize("pair", JS["numbers"], ids=lambda p: p[0])
+def test_number_to_string(pair):
+    source, expected = pair
+    value = float(source)
+    if value.is_integer() and "e" not in source.lower() and "." not in source and abs(int(source)) <= 2**53:
+        value = int(source)
+    assert sc.js_number_string(value) == expected
+
+
+@pytest.mark.parametrize("pair", JS["strings"], ids=lambda p: p[0])
+def test_string_conversion_of_yaml_values(pair):
+    source, expected = pair
+    assert sc.js_string(sc.load_yaml(source)) == expected
+
+
+def test_js_primitives():
+    assert sc.js_len("\U0001F600") == 2 and sc.js_len("abc") == 3
+    assert sc.js_split_lines("a\r\nb\nc\r") == ["a", "b", "c\r"]
+    assert sc.js_split_lines("a\x0bb\x85c d") == ["a\x0bb\x85c d"]
+    assert sc.js_split_lines("x\n") == ["x", ""]
+    assert sc.js_word_count("a﻿b c\x1cd\x85e") == 3
+    assert sc.js_trim("﻿  x 　") == "x"
+    assert sc.js_trim("\x85x\x1c") == "\x85x\x1c"
+    assert [sc.js_round(v) for v in (0.5, 1.5, 2.5, -0.5, 14.999)] == [1, 2, 3, 0, 15]
+    assert sc.js_truthy([]) and sc.js_truthy({}) and not sc.js_truthy(0) and not sc.js_truthy(math.nan)
+    assert not sc.js_truthy("") and sc.js_truthy("0") and not sc.js_truthy(None)
+
+
+def test_use_when_regex_is_ascii_word_boundary_and_js_whitespace():
+    rx = sc.USE_WHEN_RE
+    assert rx.search("Use when x") and rx.search("éuse when x") and rx.search("USE WHEN")
+    assert not rx.search("Use whenever") and not rx.search("Reuse when") and not rx.search("Use\u0085when")
+    assert not rx.search("use_when") and not rx.search("Use​when")
+
+
+# --------------------------------------------------------------------------- rules (units)
+
+
+def test_rule_registry_shape():
+    ids = [r.id for r in sc.RULES]
+    assert len(ids) == len(set(ids))
+    parity = [r for r in sc.RULES if "parity" in r.profiles]
+    assert len(parity) == 22
+    assert sorted(r.id for r in sc.RULES if r.fixable) == sorted(sc.FIX_ORDER)
+    for rule in sc.RULES:
+        assert rule.default_severity in ("error", "warn")
+        assert rule.category in (None, *sc.SCORE_WEIGHTS)
+        assert rule.cross_skill == (rule.evaluate is None)
+        if rule.id.startswith("skf."):
+            assert rule.category is None and rule.profiles == ("skf",)
+
+
+def test_each_engine_rule_fires(tmp_path):
+    skill(tmp_path, "no-fm").write_text("# body only\n")
+    skill(tmp_path, "nameless", "description: Validates things that need a long description here.")
+    skill(tmp_path, "Bad_Slug", "description: tiny\nname: Bad_Slug\nextra: 1\ncompatibility: " + "c" * 501
+          + "\nmetadata: [x]\nallowed-tools: [Read]")
+    skill(tmp_path, "empty-desc", 'name: empty-desc\ndescription: ""')
+    skill(tmp_path, "long", "name: long\ndescription: Use when " + "y" * 1020, "\n" + "w\n" * 600 + "[x](nope.md) [r](references/nope.md)\n\n")
+    write(tmp_path / "skills" / "toolong" / "SKILL.md", "---\nname: " + "a" * 65 + "\ndescription: Use when a very long name is checked properly.\n---\n\nx")
+    code, report = check_json(tmp_path, "skills")
+    fired = set(rule_ids(report))
+    engine = {r.id for r in sc.RULES if "parity" in r.profiles and not r.cross_skill} - {"body.max_tokens"}
+    assert engine <= fired
+    assert code == 1
+
+
+def test_body_max_tokens_and_duplicates(tmp_path):
+    for slug in ("one", "two"):
+        skill(tmp_path, slug, "name: same\ndescription: Use when duplicates are detected across skill folders.",
+              "\n" + "w " * 5001 + "\n")
+    _, report = check_json(tmp_path, "skills")
+    ids = rule_ids(report)
+    assert ids.count("body.max_tokens") == 2 and ids.count("duplicates.name") == 2
+    assert ids.count("duplicates.description") == 2
+    dup = next(d for d in report["diagnostics"] if d["ruleId"] == "duplicates.name")
+    assert list(dup) == ["ruleId", "severity", "message", "suggestion", "file", "line", "column"]
+
+
+def test_score_algorithm():
+    skills = [sc.Skill("c/s", "c", "s", "/x", "s/SKILL.md", "", "", {}, "", None, True)]
+    diag = lambda rule, sev: {"ruleId": rule, "severity": sev, "file": "s/SKILL.md"}  # noqa: E731
+    cases = [
+        ([], 100),
+        ([diag("description.use_when_phrase", "warn")], 85),
+        ([diag("body.max_lines", "error")], 80),
+        ([diag("frontmatter.unknown_fields", "warn"), diag("file.trailing_newline_single", "warn")], 80),
+        ([diag("links.x", "warn")] * 3, 90),
+        ([diag("duplicates.name", "warn")], 95),
+        ([diag("plugin.rule", "error")], 90),
+        ([diag("skf.description_angle_brackets", "error")], 100),
+    ]
+    for diags, expected in cases:
+        score = sc.compute_scores(skills, diags)[0]
+        assert score["score"] == expected
+        assert all(isinstance(v, int) for v in score["breakdown"].values())
+        assert list(score["breakdown"]) == ["frontmatter", "description", "body", "links", "file"]
+
+
+def test_allowlist_and_rule_levels(tmp_path):
+    skill(tmp_path, "warned", "name: warned\ndescription: Lacks the phrase but is long enough for the minimum.")
+    cfg = write(tmp_path / "cfg.json", json.dumps({"rules": {"description.use_when_phrase": "error"}}))
+    code, report = check_json(tmp_path, "skills", "--config", str(cfg))
+    assert code == 1 and report["diagnostics"][0]["severity"] == "error"
+    cfg.write_text(json.dumps({"allowlist": [f"{tmp_path.name}/warn*"]}))  # matched on the skill id
+    code, report = check_json(tmp_path, "skills", "--config", str(cfg))
+    assert code == 0 and report["diagnostics"] == [] and report["scores"][0]["score"] == 100
+    cfg.write_text(json.dumps({"rules": {"description.use_when_phrase": "off"}}))
+    assert check_json(tmp_path, "skills", "--config", str(cfg))[1]["diagnostics"] == []
+
+
+def test_strict_turns_warnings_into_errors_and_fail_on_warning(tmp_path):
+    skill(tmp_path, "warned", "name: warned\ndescription: Lacks the phrase but is long enough for the minimum.")
+    assert check_json(tmp_path, "skills")[0] == 0
+    assert check_json(tmp_path, "skills", "--fail-on-warning")[0] == 1
+    code, report = check_json(tmp_path, "skills", "--strict")
+    assert code == 1 and report["summary"] == {"skillCount": 1, "errorCount": 1, "warningCount": 0}
+
+
+STAGED = "skills/proj/_bmad-output/.skf-stage/my-skill/SKILL.md"
+
+
+def test_slug_comes_from_the_last_skills_segment_in_parity(tmp_path):
+    path = write(tmp_path / STAGED, "---\nname: my-skill\ndescription: Use when a staged skill is checked in place by the forge.\n---\n\nx\n")
+    _, report = check_json(tmp_path, str(path.parent))
+    assert rule_ids(report) == ["frontmatter.name_matches_directory"]
+    assert report["scores"][0]["skillId"] == f"{tmp_path.name}/proj"
+    _, report = check_json(tmp_path, str(path.parent), "--skill-dir-name", "my-skill")
+    assert report["diagnostics"] == [] and report["scores"][0]["skillId"] == f"{tmp_path.name}/my-skill"
+
+
+# --------------------------------------------------------------------------- the skf profile
+
+
+def test_skf_profile_takes_the_slug_from_the_skill_folder(tmp_path):
+    path = write(tmp_path / STAGED, "---\nname: my-skill\ndescription: Use when a staged skill is checked in place by the forge.\n---\n\nx\n")
+    _, report = check_json(tmp_path, str(path.parent), "--profile", "skf")
+    assert report["diagnostics"] == []
+    assert report["scores"][0]["skillId"] == ".skf-stage/my-skill"
+    assert report["tool"] == {"name": "skf-skill-check", "version": report["tool"]["version"],
+                              "parity": "skill-check@1.2.0", "profile": "skf"}
+
+
+def test_skf_profile_field_order_is_key_aware(tmp_path):
+    skill(tmp_path, "keyed", "display_name: K\ndescription: Use when field order is read from the keys, not text.\nname: keyed")
+    skill(tmp_path, "texty", "metadata:\n  short-description: x\nname: texty\ndescription: Use when a substring fools the text search here.")
+    _, parity = check_json(tmp_path, "skills", "--known-field", "display_name")
+    _, skf = check_json(tmp_path, "skills", "--profile", "skf", "--known-field", "display_name")
+    by_file = lambda r: {(d["file"].split("/")[1], d["ruleId"]) for d in r["diagnostics"]}  # noqa: E731
+    assert ("texty", "frontmatter.field_order") in by_file(parity)
+    assert ("keyed", "frontmatter.field_order") not in by_file(parity)
+    assert ("keyed", "frontmatter.field_order") in by_file(skf)
+    assert ("texty", "frontmatter.field_order") not in by_file(skf)
+
+
+def test_skf_profile_flags_crlf_double_newline(tmp_path):
+    path = skill(tmp_path, "crlf")
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n") + b"\r\n")
+    assert check_json(tmp_path, "skills")[1]["diagnostics"] == []
+    assert rule_ids(check_json(tmp_path, "skills", "--profile", "skf")[1]) == ["file.trailing_newline_single"]
+
+
+def test_skf_profile_skips_links_in_code_spans_and_reads_dot_references(tmp_path):
+    skill(tmp_path, "links", body="\nSee `[x](missing.md)` and [r](./references/gone.md).\n")
+    _, parity = check_json(tmp_path, "skills")
+    _, skf = check_json(tmp_path, "skills", "--profile", "skf")
+    assert rule_ids(parity) == ["links.local_markdown_resolves", "links.local_markdown_resolves"]
+    assert rule_ids(skf) == ["links.references_resolve"]
+
+
+def test_skf_profile_known_fields_and_known_field_flag(tmp_path):
+    skill(tmp_path, "harness", "name: harness\ndescription: Use when harness fields are present in frontmatter.\n"
+          "disable-model-invocation: true\nargument-hint: x\nallowed_tools: Read")
+    _, parity = check_json(tmp_path, "skills")
+    assert parity["diagnostics"][0]["message"] == (
+        "unknown frontmatter fields: disable-model-invocation, argument-hint, allowed_tools")
+    _, skf = check_json(tmp_path, "skills", "--profile", "skf")
+    assert skf["diagnostics"][0]["message"] == "unknown frontmatter field: allowed_tools"
+    assert check_json(tmp_path, "skills", "--profile", "skf", "--known-field", "allowed_tools")[1]["diagnostics"] == []
+    cfg = write(tmp_path / "c.json", json.dumps({"frontmatter": {"extraKnownFields": ["allowed_tools"]}}))
+    assert rule_ids(check_json(tmp_path, "skills", "--config", str(cfg))[1]) == ["frontmatter.unknown_fields"]
+
+
+def test_skf_angle_brackets_rule_has_no_score_weight(tmp_path):
+    skill(tmp_path, "angles", "name: angles\ndescription: Use when a <placeholder> sits in the description text.")
+    assert check_json(tmp_path, "skills")[1]["diagnostics"] == []
+    code, report = check_json(tmp_path, "skills", "--profile", "skf")
+    assert rule_ids(report) == ["skf.description_angle_brackets"] and code == 1
+    assert "2 angle bracket(s)" in report["diagnostics"][0]["message"]
+    assert report["scores"][0]["score"] == 100
+
+
+def test_skf_profile_name_rule_follows_skills_ref(tmp_path):
+    skill(tmp_path, "café", "name: café\ndescription: Use when a Unicode name is checked by the skills-ref rule.")
+    assert rule_ids(check_json(tmp_path, "skills")[1]) == ["frontmatter.name_slug_format"]
+    assert check_json(tmp_path, "skills", "--profile", "skf")[1]["diagnostics"] == []
+
+
+def test_skf_profile_body_suggestion_and_missing_target(tmp_path):
+    skill(tmp_path, "big", body="\n" + "x\n" * 600)
+    _, report = check_json(tmp_path, "skills", "--profile", "skf")
+    assert "skf-shard-body.py" in report["diagnostics"][0]["suggestion"]
+    code, out, err = run(["check", "nowhere", "--profile", "skf", "--format", "json"], tmp_path)
+    assert code == 2 and out == "" and "Target not found" in err
+    code, report = check_json(tmp_path, "nowhere")
+    assert code == 0 and report["summary"]["skillCount"] == 0
+
+
+# --------------------------------------------------------------------------- --fix (units)
+
+
+def fix(root: Path, *args: str) -> dict:
+    code, out, err = run(["check", "skills", "--fix", "--format", "json", *args], root)
+    assert out, err
+    return json.loads(out)
+
+
+FM = "name: {}\ndescription: Use when the frontmatter of a skill must be fixed by the tool."
+
+
+@pytest.mark.parametrize("before, after", [
+    ("---\nname: wrong\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n",
+     "---\nname: fixme\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n"),
+    ("---\n# keep me\nname: wrong # was wrong\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n",
+     "---\n# keep me\nname: fixme # was wrong\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n"),
+    ("---\nname: 'Wrong One'\ndescription: >\n  Use when a folded description\n  is kept as it was written.\n---\n# B\n",
+     "---\nname: fixme\ndescription: >\n  Use when a folded description\n  is kept as it was written.\n---\n# B\n"),
+    ("---\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\nlicense: MIT\nname: fixme\n---\n\n# B\n",
+     "---\nname: fixme\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\nlicense: MIT\n---\n\n# B\n"),
+    ("---\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n",
+     "---\nname: fixme\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n"),
+    ("---\nname:\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B",
+     "---\nname: fixme\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n"),
+    ("---\r\nname: wrong\r\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\r\n---\r\n\r\n# B\r\n\r\n",
+     "---\r\nname: fixme\r\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\r\n---\r\n\r\n# B\r\n\r\n"),
+    ("# body only\n", "---\nname: fixme\n---\n\n# body only\n"),
+    ("---\n\n---\n\n# B\n", "---\nname: fixme\n---\n\n# B\n"),
+], ids=["name", "comments-kept", "folded-kept", "order", "name-missing", "name-empty-and-newline", "crlf", "no-frontmatter",
+        "empty-frontmatter"])
+def test_fix_is_surgical_and_byte_exact(tmp_path, before, after):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", before)
+    report = fix(tmp_path)
+    assert path.read_bytes().decode("utf-8") == after
+    assert report["filesUpdated"] == ["skills/fixme/SKILL.md"]
+    assert all(f["applied"] for f in report["fixes"] if not f["ruleId"].startswith("frontmatter.description")), report["fixes"]
+    if "\r\n" not in before:
+        assert b"\r\n" not in path.read_bytes()
+    again = fix(tmp_path)
+    assert again["filesUpdated"] == [] and path.read_bytes().decode("utf-8") == after
+
+
+def test_skf_profile_fixes_a_crlf_double_newline(tmp_path):
+    path = write(tmp_path / "skills" / "crlf" / "SKILL.md", "---\r\nname: crlf\r\ndescription: Use when CRLF files"
+                 " end in two line breaks after the body text.\r\n---\r\n\r\n# B\r\n\r\n")
+    report = fix(tmp_path, "--profile", "skf")
+    assert path.read_bytes().endswith(b"# B\r\n") and not path.read_bytes().endswith(b"\r\n\r\n")
+    assert report["fixes"] == [{"ruleId": "file.trailing_newline_single", "file": "skills/crlf/SKILL.md", "applied": True}]
+
+
+def test_fix_never_touches_description_without_the_flag(tmp_path):
+    path = skill(tmp_path, "desc", "name: desc\ndescription: Tiny.")
+    original = path.read_bytes()
+    report = fix(tmp_path)
+    assert path.read_bytes() == original and report["filesUpdated"] == []
+    assert {f["ruleId"]: f["applied"] for f in report["fixes"]} == {
+        "description.use_when_phrase": False, "description.min_recommended_length": False}
+    assert all("--fix-description" in f["reason"] for f in report["fixes"])
+    report = fix(tmp_path, "--fix-description")
+    text = path.read_text(encoding="utf-8")
+    assert "description: Use when tiny. Include clear triggers, constraints, and expected outcomes.\n" in text
+    assert report["diagnostics"] == [] and all(f["applied"] for f in report["fixes"])
+
+
+def test_fix_description_keeps_a_block_scalar_header(tmp_path):
+    path = skill(tmp_path, "blocky", "name: blocky\ndescription: >\n  Validates frontmatter\n  across files before they ship.")
+    fix(tmp_path, "--fix-description")
+    assert path.read_text(encoding="utf-8").startswith(
+        "---\nname: blocky\ndescription: >\n  Use when validates frontmatter across files before they ship.\n---")
+
+
+@pytest.mark.parametrize("content, reason", [
+    ("---\nname: bad\nname: twice\ndescription: x\n---\n\n# B\n", "not valid YAML"),
+    ("﻿---\nname: fixme\ndescription: Use when a byte order mark hides the frontmatter.\n---\n", "byte order mark"),
+    ("---\nname: fixme\ndescription: never closed\n\n# B\n", "not closed"),
+    ("---\n- a list\n---\n\n# B\n", "not a YAML mapping"),
+], ids=["invalid-yaml", "bom", "unclosed", "list"])
+def test_fix_keeps_frontmatter_it_cannot_parse(tmp_path, content, reason):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", content)
+    report = fix(tmp_path, "--fix-description")
+    assert path.read_bytes() == content.encode("utf-8")
+    entry = next(f for f in report["fixes"] if f["ruleId"] == "frontmatter.required")
+    assert entry["applied"] is False and reason in entry["reason"]
+
+
+def test_fix_refuses_invalid_utf8(tmp_path):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", b"---\nname: wrong\ndescription: x\xff\n---\n")
+    report = fix(tmp_path)
+    assert path.read_bytes() == b"---\nname: wrong\ndescription: x\xff\n---\n"
+    assert all(not f["applied"] and "UTF-8" in f["reason"] for f in report["fixes"])
+
+
+def test_fix_write_is_atomic(tmp_path, monkeypatch):
+    path = skill(tmp_path, "fixme", FM.format("wrong"))
+    os.chmod(path, 0o640)
+    original = path.read_bytes()
+
+    def boom(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(sc.os, "replace", boom)
+    report = fix(tmp_path)
+    assert path.read_bytes() == original
+    assert not list(path.parent.glob("*.skf-tmp"))
+    assert report["filesUpdated"] == [] and "write failed" in report["fixes"][0]["reason"]
+    monkeypatch.undo()
+    fix(tmp_path)
+    assert b"name: fixme\n" in path.read_bytes() and not list(path.parent.glob("*.skf-tmp"))
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o640
+
+
+def test_fix_retries_a_windows_permission_error(tmp_path, monkeypatch):
+    path = skill(tmp_path, "fixme", FM.format("wrong"))
+    real_replace, calls = os.replace, []
+
+    def flaky(src, dst):
+        calls.append(src)
+        if len(calls) == 1:
+            raise PermissionError("[WinError 5] Access is denied")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(sc, "_IS_WINDOWS", True)
+    monkeypatch.setattr(sc.os, "replace", flaky)
+    fix(tmp_path)
+    assert len(calls) == 2 and b"name: fixme" in path.read_bytes()
+
+
+def test_fix_scalars_are_quoted_when_plain_would_not_read_back(tmp_path):
+    for slug in ("123", "true", "null", "1e3", "-x", "a: b", "x #y"):
+        assert sc.load_yaml(f"k: {sc.render_scalar(slug)}") == {"k": slug}
+    assert sc.render_scalar("my-skill") == "my-skill"
+    path = skill(tmp_path, "123", FM.format("wrong"))
+    fix(tmp_path)
+    assert 'name: "123"\n' in path.read_text(encoding="utf-8")
+
+
+def test_fix_reports_in_json_order(tmp_path):
+    skill(tmp_path, "fixme", FM.format("wrong")).write_text(
+        "---\ndescription: Tiny.\nname: wrong\n---\n\n# B", encoding="utf-8")
+    report = fix(tmp_path)
+    assert list(report)[-3:] == ["fixes", "filesUpdated", "tool"]
+    assert [f["ruleId"] for f in report["fixes"]] == [
+        "frontmatter.name_matches_directory", "description.use_when_phrase", "description.min_recommended_length",
+        "frontmatter.field_order", "file.trailing_newline_single"]
+
+
+# --------------------------------------------------------------------------- formats, commands, exit codes
+
+
+def test_check_json_without_fix_has_empty_fix_lists(tmp_path):
+    skill(tmp_path, "ok")
+    code, report = check_json(tmp_path, "skills")
+    assert code == 0 and report["fixes"] == [] and report["filesUpdated"] == []
+    assert list(report) == ["summary", "diagnostics", "metadata", "scores", "fixes", "filesUpdated", "tool"]
+
+
+def test_sarif_shape(tmp_path):
+    skill(tmp_path, "bad", "name: wrong\ndescription: x")
+    code, out, _ = run(["check", "skills", "--format", "sarif"], tmp_path)
+    data = json.loads(out)
+    assert code == 1 and data["version"] == "2.1.0"
+    driver = data["runs"][0]["tool"]["driver"]
+    assert driver["name"] == "skf-skill-check" and {r["id"] for r in driver["rules"]} == {
+        r["ruleId"] for r in data["runs"][0]["results"]}
+    result = data["runs"][0]["results"][0]
+    assert result["level"] in ("error", "warning")
+    assert result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "skills/bad/SKILL.md"
+
+
+def test_text_format(tmp_path):
+    skill(tmp_path, "bad", "name: wrong\ndescription: Use when the text format prints this skill's findings.")
+    code, out, _ = run(["check", "skills", "--format", "text"], tmp_path)
+    assert code == 1 and "frontmatter.name_matches_directory" in out and "Score " in out
+
+
+def test_diff_json(tmp_path):
+    skill(tmp_path / "a", "x", "name: x\ndescription: tiny")
+    skill(tmp_path / "b", "x", "name: x\ndescription: Use when the second copy is longer and phrased right.")
+    code, out, _ = run(["diff", "a", "b", "--format", "json"], tmp_path)
+    data = json.loads(out)
+    assert code == 0 and data["counts"] == {"onlyA": 2, "onlyB": 0, "shared": 0}
+    assert [d["ruleId"] for d in data["onlyA"]] == ["description.min_recommended_length", "description.use_when_phrase"]
+    assert list(data) == ["a", "b", "counts", "onlyA", "onlyB", "shared", "tool"]
+
+
+def test_rules_command(tmp_path):
+    code, out, _ = run(["rules"], tmp_path)
+    assert code == 0 and out.count(" [fixable]") == 9
+    assert len([line for line in out.splitlines() if line.startswith("  ") and not line.startswith("   ")]) == 20
+    code, out, _ = run(["rules", "--format", "json", "--profile", "skf"], tmp_path)
+    data = json.loads(out)["rules"]
+    assert len(data) == 23 and {r["id"] for r in data if r["crossSkill"]} == {"duplicates.name", "duplicates.description"}
+    code, out, err = run(["rules", "nope"], tmp_path)
+    assert code == 2 and out == "" and "Unknown rule: nope" in err
+
+
+@pytest.mark.parametrize("args, message", [
+    (["check", ".", "--strict", "--lenient"], "Cannot use --strict and --lenient together."),
+    (["check", ".", "--max-body-lines", "-3"], 'Expected a positive number, got "-3".'),
+    (["check", ".", "--fix-description"], "--fix-description requires --fix."),
+    (["check", ".", "--format", "html"], "invalid choice"),
+    (["check", ".", "--config", "nope.json"], "Config file not found"),
+    (["bogus-flag-only", "--nope"], "unrecognized arguments"),
+])
+def test_usage_errors_exit_2_with_nothing_on_stdout(tmp_path, args, message):
+    code, out, err = run(args, tmp_path)
+    assert code == 2 and out == "" and message in err
+
+
+def test_internal_error_exits_2(tmp_path, monkeypatch):
+    monkeypatch.setattr(sc, "analyze", lambda config: 1 / 0)
+    code, out, err = run(["check", "."], tmp_path)
+    assert code == 2 and out == "" and "internal error" in err
+
+
+def test_root_forms_and_ignored_security_flags(tmp_path):
+    skill(tmp_path, "ok")
+    for args in (["skills", "--format", "json"], ["--format", "json"],
+                 ["check", "skills", "--format", "json", "--no-security-scan", "--skip-security"]):
+        code, out, _ = run(args, tmp_path)
+        assert code == 0 and json.loads(out)["summary"]["skillCount"] == 1
+
+
+def test_stray_config_is_ignored_without_the_flag(tmp_path):
+    skill(tmp_path, "ok")
+    write(tmp_path / "skill-check.config.json", json.dumps({"rules": {"frontmatter.required": "warn"}, "bogus": 1}))
+    assert check_json(tmp_path, "skills")[0] == 0
+
+
+def test_config_plugins_and_report_path(tmp_path):
+    skill(tmp_path, "ok")
+    cfg = write(tmp_path / "c.json", json.dumps({"plugins": ["./p.js"]}))
+    code, out, err = run(["check", "skills", "--config", str(cfg)], tmp_path)
+    assert code == 2 and "plugins are not supported" in err
+    cfg.write_text(json.dumps({"output": {"reportPath": "out/report.json"}}))
+    code, out, _ = run(["check", "skills", "--config", str(cfg), "--format", "json"], tmp_path)
+    assert code == 0 and out.endswith("}\n") and (tmp_path / "out" / "report.json").read_text(encoding="utf-8") == out
+
+
+def test_baseline_counts(tmp_path):
+    skill(tmp_path, "w", "name: w\ndescription: Lacks the phrase but is long enough for the minimum.")
+    _, first = check_json(tmp_path, "skills")
+    base = write(tmp_path / "base.json", json.dumps({"diagnostics": first["diagnostics"] + [
+        {"file": "x", "ruleId": "y", "line": 1, "column": 1, "message": "z"}]}))
+    _, report = check_json(tmp_path, "skills", "--baseline", str(base))
+    assert report["baseline"] == {"new": 0, "fixed": 1, "unchanged": 1}
+    assert list(report)[:5] == ["summary", "diagnostics", "metadata", "scores", "baseline"]
+    base.write_text("[]")
+    assert run(["check", "skills", "--baseline", str(base)], tmp_path)[0] == 2
+
+
+def test_output_paths_use_forward_slashes(tmp_path):
+    skill(tmp_path / "deep" / "er", "x", "name: y\ndescription: Use when paths are printed with forward slashes only.")
+    _, report = check_json(tmp_path, "deep")
+    assert report["diagnostics"][0]["file"] == "deep/er/skills/x/SKILL.md"
+    assert report["scores"][0]["relativePath"] == "deep/er/skills/x/SKILL.md"
+
+
+def test_cli_runs_as_a_script(tmp_path):
+    skill(tmp_path, "ok")
+    proc = subprocess.run([sys.executable, str(SCRIPT), "check", "skills", "--format", "json"],
+                          cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0 and json.loads(proc.stdout)["tool"]["name"] == "skf-skill-check"
+
+
+def test_header_carries_both_licenses():
+    head = SCRIPT.read_text(encoding="utf-8")[:4000]
+    assert "SKF Skill Check, a Python port of skill-check 1.2.0" in head
+    assert "Copyright (c) 2026 David Dias" in head
+    assert "The above copyright notice and this permission notice shall be included in all" in head
+    assert "Copyright (c) 2025 BMad Code, LLC" in head
+    assert 'dependencies = ["pyyaml"]' in head and 'requires-python = ">=3.11"' in head

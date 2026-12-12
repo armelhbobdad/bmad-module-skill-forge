@@ -1,0 +1,14 @@
+{
+ "id": "config-error-bad-level",
+ "args": [
+  "check",
+  "upstream/pass/basic",
+  "--format",
+  "json",
+  "--config",
+  "configs/bad-level.json"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Invalid config (/tmp/skf-skill-check-golden-ripxyl37/corpus/configs/bad-level.json): rules values must be off|warn|error\n"
+}

@@ -1,0 +1,12 @@
+{
+ "id": "upstream-docs-skill",
+ "args": [
+  "check",
+  "upstream/docs-skills/split-into-references",
+  "--format",
+  "json"
+ ],
+ "exitCode": 1,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 1,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"frontmatter.required\",\n      \"severity\": \"error\",\n      \"message\": \"missing or invalid YAML frontmatter (--- ... ---)\",\n      \"file\": \"upstream/docs-skills/split-into-references/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Add YAML frontmatter at the top: ---\\\\nname: my-skill\\\\ndescription: Use when ...\\\\n---\"\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"upstream/docs-skills/split-into-references\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"docs-skills/split-into-references\",\n      \"relativePath\": \"upstream/docs-skills/split-into-references/SKILL.md\",\n      \"score\": 70,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

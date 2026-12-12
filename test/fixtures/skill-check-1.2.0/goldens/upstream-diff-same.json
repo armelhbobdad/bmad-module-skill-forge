@@ -1,0 +1,11 @@
+{
+ "id": "upstream-diff-same",
+ "args": [
+  "diff",
+  "upstream/pass/basic",
+  "upstream/pass/basic"
+ ],
+ "exitCode": 0,
+ "stdout": "Diff: upstream/pass/basic vs upstream/pass/basic\n  Only in upstream/pass/basic: 0 diagnostic(s)\n  Only in upstream/pass/basic: 0 diagnostic(s)\n  Shared: 0 diagnostic(s)\n",
+ "stderr": ""
+}

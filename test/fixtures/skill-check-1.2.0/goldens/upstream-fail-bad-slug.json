@@ -1,0 +1,12 @@
+{
+ "id": "upstream-fail-bad-slug",
+ "args": [
+  "check",
+  "upstream/fail/bad-slug",
+  "--format",
+  "json"
+ ],
+ "exitCode": 1,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 2,\n    \"warningCount\": 1\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"description.min_recommended_length\",\n      \"severity\": \"warn\",\n      \"message\": \"description is short (48 chars), recommended min is 50\",\n      \"file\": \"upstream/fail/bad-slug/global/skills/my-skill/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Add more detail about when and why an agent should use this skill.\"\n    },\n    {\n      \"ruleId\": \"frontmatter.name_matches_directory\",\n      \"severity\": \"error\",\n      \"message\": \"name \\\"bad:slug\\\" does not match directory \\\"my-skill\\\"\",\n      \"file\": \"upstream/fail/bad-slug/global/skills/my-skill/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Rename to \\\"name: my-skill\\\" or rename the directory to \\\"bad:slug\\\".\"\n    },\n    {\n      \"ruleId\": \"frontmatter.name_slug_format\",\n      \"severity\": \"error\",\n      \"message\": \"name must use lowercase letters, numbers, and hyphens only\",\n      \"file\": \"upstream/fail/bad-slug/global/skills/my-skill/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Use \\\"name: my-skill\\\" (derived from directory name).\"\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"upstream/fail/bad-slug\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"global/my-skill\",\n      \"relativePath\": \"upstream/fail/bad-slug/global/skills/my-skill/SKILL.md\",\n      \"score\": 55,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 15,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

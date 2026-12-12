@@ -1,0 +1,14 @@
+{
+ "id": "config-error-missing",
+ "args": [
+  "check",
+  "upstream/pass/basic",
+  "--format",
+  "json",
+  "--config",
+  "configs/missing.json"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Config file not found: /tmp/skf-skill-check-golden-oa1shhth/corpus/configs/missing.json\n"
+}

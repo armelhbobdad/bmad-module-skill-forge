@@ -1,0 +1,16 @@
+{
+ "id": "fix-folded",
+ "args": [
+  "check",
+  "cases/fix/skills/fix-folded",
+  "--format",
+  "json",
+  "--fix"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/fix/skills/fix-folded\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"fix/fix-folded\",\n      \"relativePath\": \"cases/fix/skills/fix-folded/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": "",
+ "files": {
+  "cases/fix/skills/fix-folded/SKILL.md": "---\nname: fix-folded\ndescription: |\n  Use when a folded description is kept as it was written.\n---\n\n# Body\n"
+ }
+}

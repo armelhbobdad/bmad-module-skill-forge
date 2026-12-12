@@ -1,0 +1,16 @@
+{
+ "id": "fix-short-no-phrase",
+ "args": [
+  "check",
+  "cases/fix/skills/fix-short-no-phrase",
+  "--format",
+  "json",
+  "--fix"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/fix/skills/fix-short-no-phrase\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"fix/fix-short-no-phrase\",\n      \"relativePath\": \"cases/fix/skills/fix-short-no-phrase/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": "",
+ "files": {
+  "cases/fix/skills/fix-short-no-phrase/SKILL.md": "---\nname: fix-short-no-phrase\ndescription: Use when tiny. Include clear triggers, constraints, and expected outcomes.\n---\n\n# Body\n"
+ }
+}

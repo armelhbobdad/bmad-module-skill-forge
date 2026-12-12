@@ -1,0 +1,18 @@
+{
+ "id": "fix-group",
+ "args": [
+  "check",
+  "cases/fix/multi",
+  "--format",
+  "json",
+  "--fix"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 3,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/fix/multi\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"multi/fix-group-a\",\n      \"relativePath\": \"cases/fix/multi/skills/fix-group-a/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"multi/fix-group-b\",\n      \"relativePath\": \"cases/fix/multi/skills/fix-group-b/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"multi/fix-group-c\",\n      \"relativePath\": \"cases/fix/multi/skills/fix-group-c/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": "",
+ "files": {
+  "cases/fix/multi/skills/fix-group-a/SKILL.md": "---\nname: fix-group-a\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# Body\n",
+  "cases/fix/multi/skills/fix-group-b/SKILL.md": "---\nname: fix-group-b\ndescription: Use when tiny. Include clear triggers, constraints, and expected outcomes.\n---\n\n# Body\n",
+  "cases/fix/multi/skills/fix-group-c/SKILL.md": "---\nname: fix-group-c\ndescription: Use when fix-group-c should be selected for a task based on\n  explicit user intent and clear context.\n---\n\n# no frontmatter\n"
+ }
+}

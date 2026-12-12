@@ -1,0 +1,2364 @@
+{
+ "yamlVersion": "2.9.1",
+ "nodeVersion": "v26.15.0",
+ "icu": "78.3",
+ "locale": "en-US",
+ "yaml": [
+  {
+   "src": "a: 017\nb: 0o17\nc: 1_000\nd: 1e3\ne: .5\nf: 1.\ng: +12\nh: 2026-01-01\ni: on\nj: yes\nk: 12:30:00\nl: .inf\nm: -.Inf\nn: .NaN\no: 12345678901234567890\np: 0.1e-7\nq: 0b101\nr: 1e21\ns: -0",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "17"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "15"
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "str",
+       "v": "1_000"
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "num",
+       "v": "1000"
+      }
+     ],
+     [
+      "e",
+      {
+       "t": "num",
+       "v": "0.5"
+      }
+     ],
+     [
+      "f",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ],
+     [
+      "g",
+      {
+       "t": "num",
+       "v": "12"
+      }
+     ],
+     [
+      "h",
+      {
+       "t": "str",
+       "v": "2026-01-01"
+      }
+     ],
+     [
+      "i",
+      {
+       "t": "str",
+       "v": "on"
+      }
+     ],
+     [
+      "j",
+      {
+       "t": "str",
+       "v": "yes"
+      }
+     ],
+     [
+      "k",
+      {
+       "t": "str",
+       "v": "12:30:00"
+      }
+     ],
+     [
+      "l",
+      {
+       "t": "num",
+       "v": "Infinity"
+      }
+     ],
+     [
+      "m",
+      {
+       "t": "num",
+       "v": "-Infinity"
+      }
+     ],
+     [
+      "n",
+      {
+       "t": "num",
+       "v": "NaN"
+      }
+     ],
+     [
+      "o",
+      {
+       "t": "num",
+       "v": "12345678901234567000"
+      }
+     ],
+     [
+      "p",
+      {
+       "t": "num",
+       "v": "1e-8"
+      }
+     ],
+     [
+      "q",
+      {
+       "t": "str",
+       "v": "0b101"
+      }
+     ],
+     [
+      "r",
+      {
+       "t": "num",
+       "v": "1e+21"
+      }
+     ],
+     [
+      "s",
+      {
+       "t": "num",
+       "v": "0"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: true\nb: True\nc: TRUE\nd: tRUE\ne: false\nf: False\ng: FALSE\nh: y\ni: n\nj: off\nk: NO",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "bool",
+       "v": true
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "bool",
+       "v": true
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "bool",
+       "v": true
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "str",
+       "v": "tRUE"
+      }
+     ],
+     [
+      "e",
+      {
+       "t": "bool",
+       "v": false
+      }
+     ],
+     [
+      "f",
+      {
+       "t": "bool",
+       "v": false
+      }
+     ],
+     [
+      "g",
+      {
+       "t": "bool",
+       "v": false
+      }
+     ],
+     [
+      "h",
+      {
+       "t": "str",
+       "v": "y"
+      }
+     ],
+     [
+      "i",
+      {
+       "t": "str",
+       "v": "n"
+      }
+     ],
+     [
+      "j",
+      {
+       "t": "str",
+       "v": "off"
+      }
+     ],
+     [
+      "k",
+      {
+       "t": "str",
+       "v": "NO"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: ~\nb: null\nc: Null\nd: NULL\ne: nULL\nf:\ng: ''",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "null"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "null"
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "null"
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "null"
+      }
+     ],
+     [
+      "e",
+      {
+       "t": "str",
+       "v": "nULL"
+      }
+     ],
+     [
+      "f",
+      {
+       "t": "null"
+      }
+     ],
+     [
+      "g",
+      {
+       "t": "str",
+       "v": ""
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 0x1F\nb: 0X1F\nc: 0o7\nd: 0O7\ne: 0x\nf: 0o\ng: -0x1\nh: +0o7\ni: 00\nj: -012",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "31"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "str",
+       "v": "0X1F"
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "num",
+       "v": "7"
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "str",
+       "v": "0O7"
+      }
+     ],
+     [
+      "e",
+      {
+       "t": "str",
+       "v": "0x"
+      }
+     ],
+     [
+      "f",
+      {
+       "t": "str",
+       "v": "0o"
+      }
+     ],
+     [
+      "g",
+      {
+       "t": "str",
+       "v": "-0x1"
+      }
+     ],
+     [
+      "h",
+      {
+       "t": "str",
+       "v": "+0o7"
+      }
+     ],
+     [
+      "i",
+      {
+       "t": "num",
+       "v": "0"
+      }
+     ],
+     [
+      "j",
+      {
+       "t": "num",
+       "v": "-12"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 1.5e+3\nb: 1.5E3\nc: -.5\nd: +.5e-2\ne: 1.e5\nf: .e5\ng: 1e\nh: 6.8523015e+5\ni: 685.230_15e+03\nj: 190:20:30.15\nk: -.inf\nl: +.INF\nm: .NAN\nn: .nan",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1500"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "1500"
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "num",
+       "v": "-0.5"
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "num",
+       "v": "0.005"
+      }
+     ],
+     [
+      "e",
+      {
+       "t": "num",
+       "v": "100000"
+      }
+     ],
+     [
+      "f",
+      {
+       "t": "str",
+       "v": ".e5"
+      }
+     ],
+     [
+      "g",
+      {
+       "t": "str",
+       "v": "1e"
+      }
+     ],
+     [
+      "h",
+      {
+       "t": "num",
+       "v": "685230.15"
+      }
+     ],
+     [
+      "i",
+      {
+       "t": "str",
+       "v": "685.230_15e+03"
+      }
+     ],
+     [
+      "j",
+      {
+       "t": "str",
+       "v": "190:20:30.15"
+      }
+     ],
+     [
+      "k",
+      {
+       "t": "num",
+       "v": "-Infinity"
+      }
+     ],
+     [
+      "l",
+      {
+       "t": "num",
+       "v": "Infinity"
+      }
+     ],
+     [
+      "m",
+      {
+       "t": "num",
+       "v": "NaN"
+      }
+     ],
+     [
+      "n",
+      {
+       "t": "num",
+       "v": "NaN"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "null: a\ntrue: c\n1: d\n1.5: e\n0x1F: f\nname: z\n2: y\n.inf: q\n1e21: r\n4294967295: s\n4294967294: t\n007: u\n-1: v\n01: w",
+   "ok": false
+  },
+  {
+   "src": "<<: {a: 1}\nb: 2",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "<<",
+      {
+       "t": "map",
+       "v": [
+        [
+         "a",
+         {
+          "t": "num",
+          "v": "1"
+         }
+        ]
+       ]
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "base: &b {x: 1}\nm:\n  <<: *b\n  y: 2",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "base",
+      {
+       "t": "map",
+       "v": [
+        [
+         "x",
+         {
+          "t": "num",
+          "v": "1"
+         }
+        ]
+       ]
+      }
+     ],
+     [
+      "m",
+      {
+       "t": "map",
+       "v": [
+        [
+         "<<",
+         {
+          "t": "map",
+          "v": [
+           [
+            "x",
+            {
+             "t": "num",
+             "v": "1"
+            }
+           ]
+          ]
+         }
+        ],
+        [
+         "y",
+         {
+          "t": "num",
+          "v": "2"
+         }
+        ]
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 1\n0x1: 2",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "1",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ],
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "x: 1\n'1': 2\n1: 3",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "1",
+      {
+       "t": "num",
+       "v": "3"
+      }
+     ],
+     [
+      "x",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 1\na: 2",
+   "ok": false
+  },
+  {
+   "src": "a: 1\nA: 2\ntrue: 3\nTrue: 4",
+   "ok": false
+  },
+  {
+   "src": "null: 1\n~: 2",
+   "ok": false
+  },
+  {
+   "src": "1: x\n1.0: y",
+   "ok": false
+  },
+  {
+   "src": "1: x\n'1': y",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "1",
+      {
+       "t": "str",
+       "v": "y"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": ".nan: 1\n.nan: 2",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "NaN",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "m:\n  a: 1\n  a: 2",
+   "ok": false
+  },
+  {
+   "src": "desc: >\n  hello\n  world\n",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "desc",
+      {
+       "t": "str",
+       "v": "hello world\n"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "desc: |\n  line1\n\n  line2\n",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "desc",
+      {
+       "t": "str",
+       "v": "line1\n\nline2\n"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "desc: >-\n  a\n  b",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "desc",
+      {
+       "t": "str",
+       "v": "a b"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "desc: |+\n  a\n\n",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "desc",
+      {
+       "t": "str",
+       "v": "a\n\n"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: !!str 12\nb: !!int '12'\nc: !!float '1'\nd: !!bool 'true'\ne: !!null ''",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "12"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "12"
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "str",
+       "v": "1"
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "bool",
+       "v": true
+      }
+     ],
+     [
+      "e",
+      {
+       "t": "null"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: [1, null, [2,3]]",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "num",
+         "v": "1"
+        },
+        {
+         "t": "null"
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "num",
+           "v": "2"
+          },
+          {
+           "t": "num",
+           "v": "3"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "k: \"\\/ \\u00e9 \\x41 \\N \\_ \\L \\P \\0 \\a \\e \\t\"",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "k",
+      {
+       "t": "str",
+       "v": "/ \u00e9 A \u0085 \u00a0 \u2028 \u2029 \u0000 \u0007 \u001b \t"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "k: 'it''s'",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "k",
+      {
+       "t": "str",
+       "v": "it's"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a:\tb",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "b"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: b\n\tc: d",
+   "ok": false
+  },
+  {
+   "src": "a: b #c\nd: e#f",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "b"
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "str",
+       "v": "e#f"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "- a\n- b",
+   "ok": true,
+   "value": {
+    "t": "list",
+    "v": [
+     {
+      "t": "str",
+      "v": "a"
+     },
+     {
+      "t": "str",
+      "v": "b"
+     }
+    ]
+   }
+  },
+  {
+   "src": "plain",
+   "ok": true,
+   "value": {
+    "t": "str",
+    "v": "plain"
+   }
+  },
+  {
+   "src": "",
+   "ok": true,
+   "value": {
+    "t": "null"
+   }
+  },
+  {
+   "src": "# only comment",
+   "ok": true,
+   "value": {
+    "t": "null"
+   }
+  },
+  {
+   "src": "a: &x 1\nb: *x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: b: c",
+   "ok": false
+  },
+  {
+   "src": "a: 1\n...\n",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "? complex\n: v",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "complex",
+      {
+       "t": "str",
+       "v": "v"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 'multi\n  line'",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "multi line"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: \"x\n  y\"",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x y"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 1:2",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "1:2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: +.5",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "0.5"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: -.5e+3",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "-500"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "{a: 1, b: [x, y]}",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "y"
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "[a, b]",
+   "ok": true,
+   "value": {
+    "t": "list",
+    "v": [
+     {
+      "t": "str",
+      "v": "a"
+     },
+     {
+      "t": "str",
+      "v": "b"
+     }
+    ]
+   }
+  },
+  {
+   "src": "a: [unclosed",
+   "ok": false
+  },
+  {
+   "src": "a: \"unclosed",
+   "ok": false
+  },
+  {
+   "src": "a: 'unclosed",
+   "ok": false
+  },
+  {
+   "src": "a: b\n  c: d",
+   "ok": false
+  },
+  {
+   "src": "a:\n  - x\n  - y\n b: z",
+   "ok": false
+  },
+  {
+   "src": "key with spaces: v\n'quoted key': w\n\"dq key\": x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "key with spaces",
+      {
+       "t": "str",
+       "v": "v"
+      }
+     ],
+     [
+      "quoted key",
+      {
+       "t": "str",
+       "v": "w"
+      }
+     ],
+     [
+      "dq key",
+      {
+       "t": "str",
+       "v": "x"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: @foo",
+   "ok": false
+  },
+  {
+   "src": "a: `foo",
+   "ok": false
+  },
+  {
+   "src": "a: %foo",
+   "ok": false
+  },
+  {
+   "src": "a: !foo bar",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "bar"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: *undefined",
+   "ok": false
+  },
+  {
+   "src": "a: &anchor",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "null"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "? [a, b]\n: c",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "[ a, b ]",
+      {
+       "t": "str",
+       "v": "c"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "? {x: 1}\n: c",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "{ x: 1 }",
+      {
+       "t": "str",
+       "v": "c"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: -\n",
+   "ok": false
+  },
+  {
+   "src": "a: - b",
+   "ok": false
+  },
+  {
+   "src": "a: --- x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "--- x"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: |\n  text\n b: x",
+   "ok": false
+  },
+  {
+   "src": "name: x\ndescription: y\n---\nz: 1",
+   "ok": false
+  },
+  {
+   "src": "%YAML 1.1\n---\na: yes",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "bool",
+       "v": true
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 'x' trailing",
+   "ok": false
+  },
+  {
+   "src": "a: \"x\" # ok",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a:    spaced    ",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "spaced"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: ''\nb: \"\"\nc: ' '",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": ""
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "str",
+       "v": ""
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "str",
+       "v": " "
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: \u00e9\u00e9\nb: \ud83d\ude00",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "\u00e9\u00e9"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "str",
+       "v": "\ud83d\ude00"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: \ufeffx",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "\ufeffx"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "\ufeffa: 1",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\u0085y",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u0085y"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\u2028y",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u2028y"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 123abc\nb: 1.2.3\nc: 1,000\nd: 1/2\ne: 0.0\nf: -0.0\ng: 1e-7\nh: 1e-6\ni: 123456789012345678901234567890\nj: 9007199254740993\nk: 0.000001\nl: 100000000000000000000\nm: 1e100",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "123abc"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "str",
+       "v": "1.2.3"
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "str",
+       "v": "1,000"
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "str",
+       "v": "1/2"
+      }
+     ],
+     [
+      "e",
+      {
+       "t": "num",
+       "v": "0"
+      }
+     ],
+     [
+      "f",
+      {
+       "t": "num",
+       "v": "0"
+      }
+     ],
+     [
+      "g",
+      {
+       "t": "num",
+       "v": "1e-7"
+      }
+     ],
+     [
+      "h",
+      {
+       "t": "num",
+       "v": "0.000001"
+      }
+     ],
+     [
+      "i",
+      {
+       "t": "num",
+       "v": "1.2345678901234568e+29"
+      }
+     ],
+     [
+      "j",
+      {
+       "t": "num",
+       "v": "9007199254740992"
+      }
+     ],
+     [
+      "k",
+      {
+       "t": "num",
+       "v": "0.000001"
+      }
+     ],
+     [
+      "l",
+      {
+       "t": "num",
+       "v": "100000000000000000000"
+      }
+     ],
+     [
+      "m",
+      {
+       "t": "num",
+       "v": "1e+100"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "__proto__: x\nconstructor: y",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "__proto__",
+      {
+       "t": "str",
+       "v": "x"
+      }
+     ],
+     [
+      "constructor",
+      {
+       "t": "str",
+       "v": "y"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: =\nb: <<",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "="
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "str",
+       "v": "<<"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "=: x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "=",
+      {
+       "t": "str",
+       "v": "x"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "~: x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "",
+      {
+       "t": "str",
+       "v": "x"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "'': empty key",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "",
+      {
+       "t": "str",
+       "v": "empty key"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: |\n    indented more\n  less",
+   "ok": false
+  },
+  {
+   "src": "a:\n- x\n- y",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "y"
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: \n  b",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "b"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: !!binary aGVsbG8=",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "map",
+       "v": [
+        [
+         "0",
+         {
+          "t": "num",
+          "v": "104"
+         }
+        ],
+        [
+         "1",
+         {
+          "t": "num",
+          "v": "101"
+         }
+        ],
+        [
+         "2",
+         {
+          "t": "num",
+          "v": "108"
+         }
+        ],
+        [
+         "3",
+         {
+          "t": "num",
+          "v": "108"
+         }
+        ],
+        [
+         "4",
+         {
+          "t": "num",
+          "v": "111"
+         }
+        ]
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: !!timestamp 2026-01-01",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "map",
+       "v": []
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: !!set {x}",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "map",
+       "v": []
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: b\tc",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "b\tc"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: b\t#c",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "b"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a:\t\tb\nc:\td",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "b"
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "str",
+       "v": "d"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "- \tx",
+   "ok": true,
+   "value": {
+    "t": "list",
+    "v": [
+     {
+      "t": "str",
+      "v": "x"
+     }
+    ]
+   }
+  },
+  {
+   "src": "{a:\tb}",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "b"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: [x,\ty]",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "y"
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a:\n\t- x",
+   "ok": false
+  },
+  {
+   "src": "a: 1\n\t\nb: 2",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 1 \t\nb: 2",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a:\t|\n  x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\n"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "\ta: 1",
+   "ok": false
+  },
+  {
+   "src": "a: 'x'\t",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "? \ta\n: b",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "b"
+      }
+     ]
+    ]
+   }
+  }
+ ],
+ "localeSort": [
+  "_",
+  "-",
+  "0",
+  "a",
+  "A",
+  "a b",
+  "a_b",
+  "a_b_c",
+  "a-b",
+  "a-b-c",
+  "a,b",
+  "a;b",
+  "a:b",
+  "a!b",
+  "a?b",
+  "a.b",
+  "a.b.c",
+  "a'b",
+  "a\"b",
+  "a(b",
+  "a)b",
+  "a[b",
+  "a]b",
+  "a{b",
+  "a}b",
+  "a@b",
+  "a*b",
+  "a/b",
+  "a/B",
+  "a\\b",
+  "a&b",
+  "a#b",
+  "a%b",
+  "a`b",
+  "a^b",
+  "a+b",
+  "a<b",
+  "a=b",
+  "a>b",
+  "a|b",
+  "a~b",
+  "a$b",
+  "a0",
+  "a1",
+  "a9",
+  "aa",
+  "ab",
+  "aB",
+  "Ab",
+  "AB",
+  "ab_",
+  "ab-",
+  "abc",
+  "abC",
+  "ABc",
+  "abd",
+  "alpha",
+  "Beta",
+  "body.max_lines",
+  "body.max_tokens",
+  "description.max_length",
+  "description.min_recommended_length",
+  "description.non_empty",
+  "description.use_when_phrase",
+  "\u00e9t\u00e9",
+  "file.trailing_newline_single",
+  "frontmatter.allowed_tools_format",
+  "frontmatter.compatibility_max_length",
+  "frontmatter.description_required",
+  "frontmatter.field_order",
+  "frontmatter.metadata_string_values",
+  "frontmatter.name_matches_directory",
+  "frontmatter.name_max_length",
+  "frontmatter.name_required",
+  "frontmatter.name_slug_format",
+  "frontmatter.required",
+  "frontmatter.unknown_fields",
+  "links.local_markdown_resolves",
+  "links.references_resolve",
+  "skills/a_b/SKILL.md",
+  "skills/a-b/SKILL.md",
+  "skills/a/SKILL.md",
+  "skills/A/SKILL.md",
+  "skills/b/SKILL.md",
+  "skills/B/SKILL.md",
+  "x1-0",
+  "x10",
+  "x9",
+  "z",
+  "Z",
+  "zebra",
+  "Zed"
+ ],
+ "codeUnitSort": [
+  "-",
+  "0",
+  "A",
+  "AB",
+  "ABc",
+  "Ab",
+  "Beta",
+  "Z",
+  "Zed",
+  "_",
+  "a",
+  "a b",
+  "a!b",
+  "a\"b",
+  "a#b",
+  "a$b",
+  "a%b",
+  "a&b",
+  "a'b",
+  "a(b",
+  "a)b",
+  "a*b",
+  "a+b",
+  "a,b",
+  "a-b",
+  "a-b-c",
+  "a.b",
+  "a.b.c",
+  "a/B",
+  "a/b",
+  "a0",
+  "a1",
+  "a9",
+  "a:b",
+  "a;b",
+  "a<b",
+  "a=b",
+  "a>b",
+  "a?b",
+  "a@b",
+  "aB",
+  "a[b",
+  "a\\b",
+  "a]b",
+  "a^b",
+  "a_b",
+  "a_b_c",
+  "a`b",
+  "aa",
+  "ab",
+  "ab-",
+  "abC",
+  "ab_",
+  "abc",
+  "abd",
+  "alpha",
+  "a{b",
+  "a|b",
+  "a}b",
+  "a~b",
+  "body.max_lines",
+  "body.max_tokens",
+  "description.max_length",
+  "description.min_recommended_length",
+  "description.non_empty",
+  "description.use_when_phrase",
+  "file.trailing_newline_single",
+  "frontmatter.allowed_tools_format",
+  "frontmatter.compatibility_max_length",
+  "frontmatter.description_required",
+  "frontmatter.field_order",
+  "frontmatter.metadata_string_values",
+  "frontmatter.name_matches_directory",
+  "frontmatter.name_max_length",
+  "frontmatter.name_required",
+  "frontmatter.name_slug_format",
+  "frontmatter.required",
+  "frontmatter.unknown_fields",
+  "links.local_markdown_resolves",
+  "links.references_resolve",
+  "skills/A/SKILL.md",
+  "skills/B/SKILL.md",
+  "skills/a-b/SKILL.md",
+  "skills/a/SKILL.md",
+  "skills/a_b/SKILL.md",
+  "skills/b/SKILL.md",
+  "x1-0",
+  "x10",
+  "x9",
+  "z",
+  "zebra",
+  "\u00e9t\u00e9"
+ ],
+ "numbers": [
+  [
+   "0",
+   "0"
+  ],
+  [
+   "-0",
+   "0"
+  ],
+  [
+   "1",
+   "1"
+  ],
+  [
+   "1.0",
+   "1"
+  ],
+  [
+   "1.5",
+   "1.5"
+  ],
+  [
+   "0.1",
+   "0.1"
+  ],
+  [
+   "0.000001",
+   "0.000001"
+  ],
+  [
+   "0.0000001",
+   "1e-7"
+  ],
+  [
+   "1e-7",
+   "1e-7"
+  ],
+  [
+   "1e21",
+   "1e+21"
+  ],
+  [
+   "1e20",
+   "100000000000000000000"
+  ],
+  [
+   "123456789012345678901234567890",
+   "1.2345678901234568e+29"
+  ],
+  [
+   "9007199254740993",
+   "9007199254740992"
+  ],
+  [
+   "100",
+   "100"
+  ],
+  [
+   "1e100",
+   "1e+100"
+  ],
+  [
+   "-1.5e-10",
+   "-1.5e-10"
+  ],
+  [
+   "3.14159",
+   "3.14159"
+  ],
+  [
+   "2.5e+25",
+   "2.5e+25"
+  ],
+  [
+   "0.5",
+   "0.5"
+  ],
+  [
+   "1234.5678",
+   "1234.5678"
+  ],
+  [
+   "1e-6",
+   "0.000001"
+  ],
+  [
+   "5e-324",
+   "5e-324"
+  ],
+  [
+   "1.7976931348623157e308",
+   "1.7976931348623157e+308"
+  ],
+  [
+   "123e-20",
+   "1.23e-18"
+  ],
+  [
+   "0.1e-7",
+   "1e-8"
+  ],
+  [
+   "15",
+   "15"
+  ],
+  [
+   "4294967295",
+   "4294967295"
+  ],
+  [
+   "1.25e-5",
+   "0.0000125"
+  ],
+  [
+   "12345678.9",
+   "12345678.9"
+  ],
+  [
+   "0.30000000000000004",
+   "0.30000000000000004"
+  ]
+ ],
+ "strings": [
+  [
+   "[]",
+   ""
+  ],
+  [
+   "[null]",
+   ""
+  ],
+  [
+   "[null, ~]",
+   ","
+  ],
+  [
+   "[1, 2]",
+   "1,2"
+  ],
+  [
+   "[[1, 2], 3]",
+   "1,2,3"
+  ],
+  [
+   "{}",
+   "[object Object]"
+  ],
+  [
+   "{a: 1}",
+   "[object Object]"
+  ],
+  [
+   "[a, [b, c], {}]",
+   "a,b,c,[object Object]"
+  ],
+  [
+   "true",
+   "true"
+  ],
+  [
+   "false",
+   "false"
+  ],
+  [
+   "null",
+   "null"
+  ],
+  [
+   ".nan",
+   "NaN"
+  ],
+  [
+   "-.inf",
+   "-Infinity"
+  ],
+  [
+   "1.0",
+   "1"
+  ],
+  [
+   "1e21",
+   "1e+21"
+  ],
+  [
+   "[1.0, 2.50]",
+   "1,2.5"
+  ],
+  [
+   "''",
+   ""
+  ],
+  [
+   "[true, false]",
+   "true,false"
+  ],
+  [
+   "[[], []]",
+   ","
+  ],
+  [
+   "[{}]",
+   "[object Object]"
+  ]
+ ]
+}

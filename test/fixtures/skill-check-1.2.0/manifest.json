@@ -1,0 +1,1136 @@
+{
+ "goldens": [
+  {
+   "id": "upstream-pass-basic",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-pass-multi",
+   "args": [
+    "check",
+    "upstream/pass/multi",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-fail-over-description",
+   "args": [
+    "check",
+    "upstream/fail/over-description",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-fail-over-body",
+   "args": [
+    "check",
+    "upstream/fail/over-body",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-fail-trailing",
+   "args": [
+    "check",
+    "upstream/fail/trailing",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-fail-multi-mixed",
+   "args": [
+    "check",
+    "upstream/fail/multi-mixed",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-fail-bad-slug",
+   "args": [
+    "check",
+    "upstream/fail/bad-slug",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-fail-broken-link",
+   "args": [
+    "check",
+    "upstream/fail/broken-link",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-fail-missing-frontmatter",
+   "args": [
+    "check",
+    "upstream/fail/missing-frontmatter",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-fail-mismatched-name",
+   "args": [
+    "check",
+    "upstream/fail/mismatched-name",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-all",
+   "args": [
+    "check",
+    "upstream",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-docs-skill",
+   "args": [
+    "check",
+    "upstream/docs-skills/split-into-references",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-sarif-multi-mixed",
+   "args": [
+    "check",
+    "upstream/fail/multi-mixed",
+    "--format",
+    "sarif"
+   ]
+  },
+  {
+   "id": "upstream-sarif-pass",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "sarif"
+   ]
+  },
+  {
+   "id": "upstream-file-target",
+   "args": [
+    "check",
+    "upstream/pass/basic/global/skills/good-skill/SKILL.md",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-file-target-not-skill",
+   "args": [
+    "check",
+    "upstream/pass/basic/global/skills/good-skill/references/guide.md",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-missing-target",
+   "args": [
+    "check",
+    "upstream/does-not-exist",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "upstream-diff-basic-vs-mixed",
+   "args": [
+    "diff",
+    "upstream/pass/basic",
+    "upstream/fail/multi-mixed"
+   ],
+   "compare": "text"
+  },
+  {
+   "id": "upstream-diff-same",
+   "args": [
+    "diff",
+    "upstream/pass/basic",
+    "upstream/pass/basic"
+   ],
+   "compare": "text"
+  },
+  {
+   "id": "upstream-strict-multi-mixed",
+   "args": [
+    "check",
+    "upstream/fail/multi-mixed",
+    "--format",
+    "json",
+    "--strict"
+   ]
+  },
+  {
+   "id": "upstream-lenient-mismatched",
+   "args": [
+    "check",
+    "upstream/fail/mismatched-name",
+    "--format",
+    "json",
+    "--lenient"
+   ]
+  },
+  {
+   "id": "upstream-fail-on-warning-trailing",
+   "args": [
+    "check",
+    "upstream/fail/trailing",
+    "--format",
+    "json",
+    "--fail-on-warning"
+   ]
+  },
+  {
+   "id": "upstream-max-body-lines",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--max-body-lines",
+    "3"
+   ]
+  },
+  {
+   "id": "upstream-max-description-chars",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--max-description-chars",
+    "40"
+   ]
+  },
+  {
+   "id": "upstream-baseline",
+   "args": [
+    "check",
+    "upstream/fail/multi-mixed",
+    "--format",
+    "json",
+    "--baseline",
+    "baselines/multi-mixed.json"
+   ]
+  },
+  {
+   "id": "upstream-fix-bad-slug",
+   "args": [
+    "check",
+    "upstream/fail/bad-slug",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "upstream-fix-multi-mixed",
+   "args": [
+    "check",
+    "upstream/fail/multi-mixed",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "upstream-fix-over-body",
+   "args": [
+    "check",
+    "upstream/fail/over-body",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "upstream-fix-trailing",
+   "args": [
+    "check",
+    "upstream/fail/trailing",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "upstream-fix-mismatched",
+   "args": [
+    "check",
+    "upstream/fail/mismatched-name",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "rules-list",
+   "args": [
+    "rules"
+   ],
+   "compare": "text"
+  },
+  {
+   "id": "rules-one",
+   "args": [
+    "rules",
+    "frontmatter.field_order"
+   ],
+   "compare": "text"
+  },
+  {
+   "id": "rules-fixable",
+   "args": [
+    "rules",
+    "file.trailing_newline_single"
+   ],
+   "compare": "text"
+  },
+  {
+   "id": "rules-unknown",
+   "args": [
+    "rules",
+    "no.such_rule"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "frontmatter-rules",
+   "args": [
+    "check",
+    "cases/frontmatter",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "frontmatter-rules-lenient",
+   "args": [
+    "check",
+    "cases/frontmatter",
+    "--format",
+    "json",
+    "--lenient"
+   ]
+  },
+  {
+   "id": "frontmatter-rules-strict",
+   "args": [
+    "check",
+    "cases/frontmatter",
+    "--format",
+    "json",
+    "--strict"
+   ]
+  },
+  {
+   "id": "description-rules",
+   "args": [
+    "check",
+    "cases/description",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "description-rules-max-chars",
+   "args": [
+    "check",
+    "cases/description",
+    "--format",
+    "json",
+    "--max-description-chars",
+    "60"
+   ]
+  },
+  {
+   "id": "description-rules-max-chars-float",
+   "args": [
+    "check",
+    "cases/description",
+    "--format",
+    "json",
+    "--max-description-chars",
+    "60.5"
+   ]
+  },
+  {
+   "id": "description-rules-max-chars-hex",
+   "args": [
+    "check",
+    "cases/description",
+    "--format",
+    "json",
+    "--max-description-chars",
+    "0x40"
+   ]
+  },
+  {
+   "id": "body-rules",
+   "args": [
+    "check",
+    "cases/body",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "body-small-limits",
+   "args": [
+    "check",
+    "cases/body-small",
+    "--format",
+    "json",
+    "--config",
+    "configs/small-body.json"
+   ]
+  },
+  {
+   "id": "body-small-cli-lines",
+   "args": [
+    "check",
+    "cases/body-small",
+    "--format",
+    "json",
+    "--max-body-lines",
+    "4"
+   ]
+  },
+  {
+   "id": "file-rule",
+   "args": [
+    "check",
+    "cases/file",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "links-rules",
+   "args": [
+    "check",
+    "cases/links",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "duplicates",
+   "args": [
+    "check",
+    "cases/duplicates",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "duplicates-strict",
+   "args": [
+    "check",
+    "cases/duplicates",
+    "--format",
+    "json",
+    "--strict"
+   ]
+  },
+  {
+   "id": "sort-order",
+   "args": [
+    "check",
+    "cases/sort",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "globs-default",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "globs-exclude-replaces",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--exclude",
+    "**/b/**"
+   ]
+  },
+  {
+   "id": "globs-include-braces",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--include",
+    "a/**/SKILL.md,{b,deep}/**/SKILL.md"
+   ]
+  },
+  {
+   "id": "globs-include-md",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--include",
+    "**/*.md",
+    "--exclude",
+    "**/node_modules/**,**/dist/**",
+    "--exclude",
+    "**/fixtures/**,**/.git/**,**/build/**"
+   ]
+  },
+  {
+   "id": "globs-include-star",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--include",
+    "*/skills/*/SKILL.md"
+   ]
+  },
+  {
+   "id": "globs-include-question",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--include",
+    "**/skills/?????/SKILL.md"
+   ]
+  },
+  {
+   "id": "globs-include-class",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--include",
+    "**/[ab]/**/SKILL.md"
+   ]
+  },
+  {
+   "id": "globs-include-negated",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--include",
+    "**/SKILL.md,!**/a/**"
+   ]
+  },
+  {
+   "id": "globs-include-spaces",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--include",
+    " a/**/SKILL.md , ,b/**/SKILL.md "
+   ]
+  },
+  {
+   "id": "slug-bug",
+   "args": [
+    "check",
+    "cases/slug-bug",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "yaml12",
+   "args": [
+    "check",
+    "cases/yaml12",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "json-escape",
+   "args": [
+    "check",
+    "cases/json-escape",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "json-escape-sarif",
+   "args": [
+    "check",
+    "cases/json-escape",
+    "--format",
+    "sarif"
+   ]
+  },
+  {
+   "id": "config-rules-overrides",
+   "args": [
+    "check",
+    "cases/frontmatter",
+    "--format",
+    "json",
+    "--config",
+    "configs/rules.json"
+   ]
+  },
+  {
+   "id": "config-rules-overrides-file",
+   "args": [
+    "check",
+    "cases/file",
+    "--format",
+    "json",
+    "--config",
+    "configs/rules.json"
+   ]
+  },
+  {
+   "id": "config-allowlist",
+   "args": [
+    "check",
+    "upstream/fail/multi-mixed",
+    "--format",
+    "json",
+    "--config",
+    "configs/allowlist.json"
+   ]
+  },
+  {
+   "id": "config-allowlist-all",
+   "args": [
+    "check",
+    "upstream/fail/multi-mixed",
+    "--format",
+    "json",
+    "--config",
+    "configs/allowlist-all.json"
+   ]
+  },
+  {
+   "id": "config-allowlist-dupes",
+   "args": [
+    "check",
+    "cases/duplicates",
+    "--format",
+    "json",
+    "--config",
+    "configs/allowlist-all.json"
+   ]
+  },
+  {
+   "id": "config-allowlist-negated",
+   "args": [
+    "check",
+    "upstream/fail/multi-mixed",
+    "--format",
+    "json",
+    "--config",
+    "configs/allowlist-negated.json"
+   ]
+  },
+  {
+   "id": "config-roots",
+   "args": [
+    "check",
+    "--config",
+    "configs/roots.json",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "config-include-empty-exclude",
+   "args": [
+    "check",
+    "cases/globs",
+    "--format",
+    "json",
+    "--config",
+    "configs/include.json"
+   ]
+  },
+  {
+   "id": "config-output-format",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--config",
+    "configs/output-format.json"
+   ]
+  },
+  {
+   "id": "config-error-unknown-key",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--config",
+    "configs/unknown-key.json"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "config-error-bad-level",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--config",
+    "configs/bad-level.json"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "config-error-bad-limit",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--config",
+    "configs/bad-limit.json"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "config-error-bad-roots",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--config",
+    "configs/bad-roots.json"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "config-error-not-object",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--config",
+    "configs/not-object.json"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "config-error-bad-json",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--config",
+    "configs/bad-json.json"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "config-error-missing",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--config",
+    "configs/missing.json"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "cli-error-strict-lenient",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--strict",
+    "--lenient"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "cli-error-max-body-zero",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--max-body-lines",
+    "0"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "cli-error-max-body-text",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "json",
+    "--max-body-lines",
+    "abc"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "cli-error-format",
+   "args": [
+    "check",
+    "upstream/pass/basic",
+    "--format",
+    "yaml"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "fix-name",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-name",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-slug",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-slug",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-name-missing",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-name-missing",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-name-empty",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-name-empty",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-order",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-order",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-order-extra",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-order-extra",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-trailing-none",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-trailing-none",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-trailing-many",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-trailing-many",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-crlf",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-crlf",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-no-frontmatter",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-no-frontmatter",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-no-frontmatter-no-blank",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-nf-no-blank",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-use-when",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-use-when",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-short",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-short",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-short-no-phrase",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-short-no-phrase",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-desc-empty",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-desc-empty",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-desc-missing",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-desc-missing",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-comments",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-comments",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-folded",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-folded",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-quoted-name",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-quoted-name",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-numeric-slug",
+   "args": [
+    "check",
+    "cases/fix/skills/123",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-metadata-kept",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-metadata-kept",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-empty-frontmatter",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-empty-fm",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "fix-bad-yaml",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-bad-yaml",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true,
+   "deviation": "skill-check discards frontmatter it cannot parse and writes a new one; the port keeps the file and reports the fix as not applied"
+  },
+  {
+   "id": "fix-bom",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-bom",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true,
+   "deviation": "skill-check writes a second frontmatter block above the byte order mark; the port keeps the file and reports the fix as not applied"
+  },
+  {
+   "id": "fix-unclosed",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-unclosed",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true,
+   "deviation": "skill-check writes a new frontmatter block above the unclosed one; the port keeps the file and reports the fix as not applied"
+  },
+  {
+   "id": "fix-no-blank-line",
+   "args": [
+    "check",
+    "cases/fix/skills/fix-no-blank-line",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true,
+   "deviation": "skill-check inserts a blank line after the frontmatter when it rewrites it; the port leaves the body untouched"
+  },
+  {
+   "id": "fix-group",
+   "args": [
+    "check",
+    "cases/fix/multi",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  }
+ ]
+}

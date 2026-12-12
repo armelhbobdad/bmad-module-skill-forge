@@ -1,0 +1,10 @@
+{
+ "id": "rules-one",
+ "args": [
+  "rules",
+  "frontmatter.field_order"
+ ],
+ "exitCode": 0,
+ "stdout": "frontmatter.field_order\n  Severity : error\n  Fixable  : yes\n  Frontmatter should list name before description.\n",
+ "stderr": ""
+}

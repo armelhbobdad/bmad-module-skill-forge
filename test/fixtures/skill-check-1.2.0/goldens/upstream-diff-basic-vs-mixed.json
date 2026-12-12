@@ -1,0 +1,11 @@
+{
+ "id": "upstream-diff-basic-vs-mixed",
+ "args": [
+  "diff",
+  "upstream/pass/basic",
+  "upstream/fail/multi-mixed"
+ ],
+ "exitCode": 0,
+ "stdout": "Diff: upstream/pass/basic vs upstream/fail/multi-mixed\n  Only in upstream/pass/basic: 0 diagnostic(s)\n  Only in upstream/fail/multi-mixed: 3 diagnostic(s)\n  Shared: 0 diagnostic(s)\n\nOnly in upstream/fail/multi-mixed:\n  ERR frontmatter.required missing or invalid YAML frontmatter (--- ... ---)\n  ERR frontmatter.name_matches_directory name \"FakeBadSlug\" does not match directory \"fake-bad-slug\"\n  ERR frontmatter.name_slug_format name must use lowercase letters, numbers, and hyphens only\n",
+ "stderr": ""
+}
