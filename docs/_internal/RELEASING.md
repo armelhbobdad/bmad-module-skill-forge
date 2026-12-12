@@ -333,6 +333,12 @@ So:
 - merge a branch that moves the version places into `main` (such as `next/v13` after the 13.0.0 RC hand bump) in the same sitting as its release: merge it, then dispatch the stable bump right away;
 - cut prereleases from a branch, not from `main`. A prerelease cut from `main` merges its version into `main` through the bot PR, so unpinned installs update to it; from a branch, the tag goes on the CI commit and `main` does not move.
 
+**13.0.0: dispatch `major` right after `next/v13` merges, and finish it in the same sitting.** `next/v13` brings `skills/module.yaml`, the file where BMAD v6's installer stops on Skill Forge 13 in a project that added this repository as a custom source without a tag. From the merge on, every such project whose BMAD v6 run reads `main` (Modify, Quick Update, or a run that adds the source again) stops, and the two lines under the error tell the user to run `npx bmad-module-skill-forge@13 update`. Until npm has 13.0.0, that command fails: `@13` matches no prerelease, so npx stops with `npm error code ETARGET` ("No matching version found for bmad-module-skill-forge@13."), and `npm view bmad-module-skill-forge@13` gives E404. The release cannot publish first: a stable bump is refused from any ref but `main`, and the publish runs only after the bot PR merges into `main`. So keep the gap short:
+
+- dispatch `major` on `main` (`gh workflow run release.yaml -f version_bump=major --ref main`) right after `next/v13` merges, clear both gates, and see the run through the tag, the publish and the GitHub Release before leaving; when it stops after the bot PR merges, resume it at once ([§ Finishing a cut whose bot PR merged](#finishing-a-cut-whose-bot-pr-merged));
+- the gap is closed when `npm view bmad-module-skill-forge@13 version` prints `13.0.0`;
+- do not point the stop at `@rc` to bridge it: the stable release removes the `rc` dist-tag ([§ Dist-tag policy](#dist-tag-policy)), so that command would fail for good after 13.0.0.
+
 ### Prereleases and the RC hand bump
 
 A prerelease writes only `release_notes.md` and leaves `CHANGELOG.md` alone, so its fragments are rendered again, in full, in the stable release's block.

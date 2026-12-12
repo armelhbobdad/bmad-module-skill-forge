@@ -167,11 +167,54 @@ function definesModuleTable(text) {
   return false;
 }
 
+/** Where BMAD v6 clones a custom module's git source on this machine (CustomModuleManager.getCacheDir, 6.12.4). */
+const V6_CACHE = path.join('.bmad', 'cache', 'custom-modules');
+/** A git ref BMAD v6 takes as an @ suffix of a source (CustomModuleManager.parseSource, 6.12.4). */
+const V6_REF = /^[\w.+/-]+$/;
+
+/**
+ * The folder under BMAD v6's cache a git source is cloned into, as
+ * BMAD v6 6.12.4 derives it (CustomModuleManager.parseSource's cacheKey):
+ * `<host>/<owner>/<repo>` from `git@host:owner/repo.git`, or the host and
+ * path of an http(s) URL, a browser `/tree/<ref>/...` tail and a trailing
+ * `.git` dropped. Null for anything else.
+ */
+function v6CacheKey(repoUrl) {
+  const ssh = /^git@([^:]+):(.+?)\/([^/.]+?)(?:\.git)?$/.exec(repoUrl);
+  if (ssh) return `${ssh[1]}/${ssh[2]}/${ssh[3]}`;
+  if (!/^https?:\/\//i.test(repoUrl)) return null;
+  let url;
+  try {
+    url = new URL(repoUrl);
+  } catch {
+    return null;
+  }
+  let repoPath = url.pathname.replace(/^\/+/, '').replace(/\/+$/, '');
+  for (const pattern of [
+    /^(.+?)\/(?:-\/)?(?:tree|blob)\/([^/]+)(?:\/(.+))?$/,
+    /^(.+?)\/src\/(?:branch\/|commit\/|tag\/)?([^/]+)(?:\/(.+))?$/,
+  ]) {
+    const match = pattern.exec(repoPath);
+    if (match) {
+      repoPath = match[1];
+      break;
+    }
+  }
+  repoPath = repoPath.replace(/\.git$/i, '');
+  return url.host && repoPath ? `${url.host}/${repoPath}` : null;
+}
+
 /**
  * What a BMAD v6 manifest records: the code of each module it installed, the
- * IDEs it set up, and whether Skill Forge came from a custom source (`npx
- * bmad-method@6 install --custom-source <repository>`). Null when the file is
- * missing or does not parse.
+ * IDEs it set up, whether Skill Forge came from a custom source (`npx
+ * bmad-method@6 install --custom-source <repository>`), each custom module
+ * installed from a local folder that is still there (`localSources`: its code
+ * and the folder, as the manifest records it) or is not
+ * (`missingLocalSources`, the same), and each custom module
+ * installed from a git source (`gitSources`: its code, the repository URL,
+ * the ref the manifest records it pinned to, if any, and whether BMAD v6's
+ * cache on this machine, ~/.bmad/cache/custom-modules/, holds a clone of
+ * it). Null when the file is missing or does not parse.
  */
 async function readV6Install(root) {
   let data;
@@ -182,10 +225,30 @@ async function readV6Install(root) {
   }
   if (!data || typeof data !== 'object') return null;
   const entries = Array.isArray(data.modules) ? data.modules.filter((entry) => entry && typeof entry.name === 'string') : [];
+  const localSources = [];
+  const missingLocalSources = [];
+  const gitSources = [];
+  for (const entry of entries) {
+    if (entry.source !== 'custom') continue;
+    if (typeof entry.localPath === 'string' && entry.localPath !== '') {
+      const there = await isDirectory(path.resolve(root, entry.localPath));
+      (there ? localSources : missingLocalSources).push({ name: entry.name, path: entry.localPath });
+      continue;
+    }
+    const key = typeof entry.repoUrl === 'string' ? v6CacheKey(entry.repoUrl.trim()) : null;
+    if (!key) continue;
+    // BMAD v6 records a ref only for a source it cloned at one (channel pinned); 6.12.4 records main even then.
+    const ref = entry.channel === 'pinned' && typeof entry.version === 'string' && V6_REF.test(entry.version) ? entry.version : null;
+    const cloned = await isDirectory(path.join(os.homedir(), V6_CACHE, ...key.split('/')));
+    gitSources.push({ name: entry.name, repoUrl: entry.repoUrl.trim(), ref, cloned });
+  }
   return {
     modules: entries.map((entry) => entry.name),
     ides: Array.isArray(data.ides) ? data.ides.filter((ide) => typeof ide === 'string') : [],
     customSkf: entries.some((entry) => entry.name === MODULE_CODE && entry.source === 'custom'),
+    localSources,
+    missingLocalSources,
+    gitSources,
   };
 }
 

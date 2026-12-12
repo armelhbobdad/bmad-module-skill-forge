@@ -50,6 +50,22 @@ Surfaced by `/skf-init-forge` when SKF 13's scripts are installed but BMAD's con
 
 **Fix:** ask your agent to run `bmad setup skf`, then `bmad migrate skf`, which moves the Skill Forge 12 files into a backup and keeps your settings. Then re-run `/skf-init-forge`. See [Upgrading to SKF 13](/docs/upgrading-to-13.md) for the whole move. On a BMAD v6 project, stay on Skill Forge 12 instead: Skill Forge 13 does not run there.
 
+### "Installation failed: Map keys must be unique"
+
+Printed by BMAD v6's installer (`npx bmad-method@6 install`) in a project that added Skill Forge as a custom module from this repository without a tag, once BMAD v6 reads Skill Forge 13 from it: on a run that adds the source, on Modify and on Quick Update. It reads:
+
+```text
+■  Installation failed: Map keys must be unique at line 13, column 1:
+│
+│  # SKF 13 needs BMAD v7. For the BMAD v6 command that keeps SKF 12, run:
+│  code: npx bmad-module-skill-forge@13 update (in the project folder)
+│  ^
+```
+
+This is BMAD v6 stopping on purpose, before it changes anything. Skill Forge 13 is a BMAD v7 module and cannot run on BMAD v6, so its `skills/module.yaml` is a file BMAD v6 cannot parse, and the two lines under the error say what to run. The `YAMLParseError` and stack trace BMAD v6 prints after them are expected, not a crash: the project, its modules and its settings are as they were.
+
+**Fix:** from the project folder, run `npx bmad-module-skill-forge@13 update`. It prints the BMAD v6 command that pins the source to Skill Forge 12's last tag, with the project's modules and IDEs filled in, for this machine: run that command as printed, after anything a note under it says to do first, and do both once on each machine. To write it yourself, `npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules <modules> --tools <tools> -y`, put every module the project has but `core` and Skill Forge in `--modules` (`core` alone when there is none) and every IDE in `--tools`, and keep `-y`: without `--modules`, BMAD v6 removes any other custom module, one added with `--custom-source`, and adds `bmm` to a project without it. A CI job that installs with BMAD v6 pins the source in its own command. [Upgrading to SKF 13 → Who upgrades](/docs/upgrading-to-13.md#who-upgrades) gives the details, another custom module from a local folder or a git repository included, and how to move the project to BMAD v7 and Skill Forge 13 instead.
+
 ### A message says "Re-install SKF"
 
 Many halt messages end with "Re-install SKF" or "Re-install SKF, then re-run ..." when a file SKF needs is missing. The wording comes from Skill Forge 12, whose npm installer copied every file. On Skill Forge 13 it means:

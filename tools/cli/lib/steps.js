@@ -20,8 +20,9 @@ const LAST_V12_TAG = 'v12.0.1';
 /**
  * The module codes the pin's --modules leaves out: core, which BMAD v6
  * always installs; skf, which the pinned source provides; and skill-forge,
- * the code BMAD v6 gives Skill Forge 13 from an unpinned source, which cannot
- * run there, so the pin lets BMAD v6 remove it.
+ * the code BMAD v6 gave a Skill Forge 13 release candidate from an unpinned
+ * source, which cannot run there, so the pin lets BMAD v6 remove it. (13.0.0
+ * names its plugin skf, and BMAD v6 stops on its skills/module.yaml.)
  */
 const NOT_LISTED = new Set(['core', MODULE_CODE, 'skill-forge']);
 
@@ -110,34 +111,100 @@ function v6UpgradeSteps() {
 }
 
 /**
- * The command that keeps a BMAD v6 project's Skill Forge custom module on
- * Skill Forge 12, by pinning its source to the last 12 tag (BMAD v6 takes the
- * tag as an @ suffix), as checked against bmad-method 6.12.4. `v6Install` is
- * what the project's BMAD v6 manifest records (project-state.js). -y makes
- * BMAD v6 apply the source: without it, an existing install defaults to
- * Quick Update, which skips --custom-source. --modules lists every other
- * module the manifest records, since BMAD v6 removes an installed module
- * --modules leaves out, and --tools its IDEs. A list the manifest cannot
- * give is a placeholder the user fills in.
+ * The pin command's sources and lists, from what the project's BMAD v6
+ * manifest records (`v6Install`, project-state.js). --custom-source: Skill
+ * Forge at the last 12 tag; then the git source of each other custom module
+ * BMAD v6's cache on this machine holds no clone of, at the ref the manifest
+ * records it pinned to, if any, since BMAD v6 (6.12.4) otherwise keeps that
+ * module's files but drops its settings and its source record (a module
+ * whose clone is there stays out, so one pinned there stays pinned); then
+ * the folder of each other custom module installed from a local folder that
+ * is still there, since BMAD v6 finds such a module's files only when its
+ * folder is given again, and with --modules alone fails partway through. A
+ * module whose folder is not there (`missingFolders`) gets a note instead
+ * (v6PinNotes): named or not, a missing folder gives BMAD v6 no files, so
+ * it keeps the module's files but drops its settings and its source record.
+ * --modules: every module it records but core, skf and skill-forge
+ * (NOT_LISTED), since BMAD v6 removes an installed module --modules leaves
+ * out; or core alone when it records no other, since with -y and no
+ * --modules BMAD v6 adds bmm. --tools: its IDEs, or a placeholder the user
+ * fills in when it records none.
  */
-function v6PinCommand(v6Install) {
-  const modules = [...new Set((v6Install?.modules ?? []).filter((code) => !NOT_LISTED.has(code)))];
+function v6PinLists(v6Install) {
+  const others = [...new Set((v6Install?.modules ?? []).filter((code) => !NOT_LISTED.has(code)))];
   const ides = [...new Set(v6Install?.ides ?? [])];
-  const list = (values, placeholder) => (values.length > 0 ? values.join(',') : placeholder);
-  return (
-    `npx bmad-method@6 install --custom-source https://github.com/${REPOSITORY}@${LAST_V12_TAG} ` +
-    `--modules ${list(modules, '<modules>')} --tools ${list(ides, '<tools>')} -y`
-  );
+  const gitSources = (v6Install?.gitSources ?? [])
+    .filter(({ name, cloned }) => !NOT_LISTED.has(name) && !cloned)
+    .map((entry) => ({ ...entry, source: entry.ref ? `${entry.repoUrl}@${entry.ref}` : entry.repoUrl }));
+  const folders = [
+    ...new Set((v6Install?.localSources ?? []).filter(({ name }) => !NOT_LISTED.has(name)).map(({ path: folder }) => folder)),
+  ];
+  const missingFolders = (v6Install?.missingLocalSources ?? []).filter(({ name }) => !NOT_LISTED.has(name));
+  const sources = [
+    ...new Set([`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...gitSources.map(({ source }) => source), ...folders]),
+  ].join(',');
+  return {
+    others,
+    ides,
+    gitSources,
+    folders,
+    missingFolders,
+    // Double quotes, which bash, zsh, PowerShell and cmd.exe all take, around a folder with a space or a backslash.
+    sources: /^[\w@%+=:,./~-]+$/.test(sources) ? sources : `"${sources}"`,
+    modules: others.length > 0 ? others.join(',') : 'core',
+    tools: ides.length > 0 ? ides.join(',') : '<tools>',
+  };
 }
 
-/** What the pin command's lists and -y do, and where BMAD v6 keeps the pin. */
+/**
+ * The command that keeps a BMAD v6 project's Skill Forge custom module on
+ * Skill Forge 12, by pinning its source to the last 12 tag (BMAD v6 takes the
+ * tag as an @ suffix), as checked against bmad-method 6.12.4. -y makes BMAD
+ * v6 apply the source: without it, an existing install defaults to Quick
+ * Update, which skips --custom-source. Keep both lists (v6PinLists): with -y
+ * alone, BMAD v6 selects only its own modules, so it adds bmm to a project
+ * without it and removes any other custom module whose source it still has.
+ * skills/module.yaml, where BMAD v6 stops on Skill Forge 13, sends every
+ * project here (`npx bmad-module-skill-forge@13 update`) for that reason.
+ */
+function v6PinCommand(v6Install) {
+  const { sources, modules, tools } = v6PinLists(v6Install);
+  return `npx bmad-method@6 install --custom-source ${sources} --modules ${modules} --tools ${tools} -y`;
+}
+
+/** What the pin command's sources, lists and -y do, and where BMAD v6 keeps the pin. */
 function v6PinNotes(v6Install) {
-  const command = v6PinCommand(v6Install);
-  const filled = !command.includes('<');
+  const { others, ides, gitSources, folders, missingFolders } = v6PinLists(v6Install);
   return [
-    filled
-      ? '--modules names every other module _bmad/_config/manifest.yaml records, since BMAD v6 removes an installed module it leaves out, and --tools its IDEs.'
-      : 'Put in --modules every module the project has but core and skf, comma-separated, since BMAD v6 removes an installed module it leaves out, and in --tools its IDEs, such as claude-code.',
+    ...gitSources.map(({ name, ref, source }) =>
+      [
+        `--custom-source also names the git source of ${name}${ref ? ' at the ref _bmad/_config/manifest.yaml records' : ''}, ${source}:`,
+        `this machine has no clone of it in BMAD v6's cache (~/.bmad/cache/custom-modules/), and without it BMAD v6 keeps ${name}'s files but drops its [modules.${name}] settings and its source record.`,
+        ...(ref
+          ? []
+          : [
+              `_bmad/_config/manifest.yaml records no tag for it, but BMAD v6 (6.12.4) records none even for a source pinned to one: if you pinned ${name} to a tag, add @<tag> to that source.`,
+            ]),
+      ].join(' '),
+    ),
+    ...(folders.length > 0
+      ? [
+          '--custom-source also names the folder of each custom module _bmad/_config/manifest.yaml records as installed from a local folder: without it, BMAD v6 cannot reinstall that module and fails partway through.',
+        ]
+      : []),
+    ...missingFolders.map(({ name, path: folder }) =>
+      [
+        `_bmad/_config/manifest.yaml records ${name} as installed from the folder ${folder}, which is not on this machine.`,
+        `Before you run the command, put that folder back and run this helper again, which then adds it to --custom-source, or add the folder where ${name} is now to --custom-source, comma-separated:`,
+        `otherwise BMAD v6 keeps ${name}'s files but drops its [modules.${name}] settings and its source record.`,
+      ].join(' '),
+    ),
+    others.length > 0
+      ? '--modules names every other module _bmad/_config/manifest.yaml records, since BMAD v6 removes an installed module it leaves out.'
+      : '--modules is core alone, since _bmad/_config/manifest.yaml records no other module but skf: without --modules, BMAD v6 would add bmm.',
+    ides.length > 0
+      ? '--tools names the IDEs it records.'
+      : 'Put in --tools the IDEs the project uses, comma-separated, such as claude-code: _bmad/_config/manifest.yaml records none.',
     '-y makes BMAD v6 apply the source: without it, BMAD v6 defaults to Quick Update, which skips --custom-source.',
     'BMAD v6 keeps the pin in its cache on this machine (~/.bmad/cache/custom-modules/): run the command once on each machine.',
   ];

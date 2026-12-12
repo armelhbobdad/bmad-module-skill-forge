@@ -1688,7 +1688,7 @@ def _package(folder: Path, name: str = "bmad-module-skill-forge", version: str =
 def _marketplace(folder: Path, name: str = "bmad-module-skill-forge", version="9.8.6") -> None:
     (folder / ".claude-plugin").mkdir(parents=True, exist_ok=True)
     (folder / ".claude-plugin" / "marketplace.json").write_text(
-        json.dumps({"name": name, "plugins": [{"name": "skill-forge", "version": version}]}), encoding="utf-8")
+        json.dumps({"name": name, "plugins": [{"name": "skf", "version": version}]}), encoding="utf-8")
 
 
 RECORD_SOURCE = "bmod-skf/bmod.toml"

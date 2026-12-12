@@ -1109,7 +1109,170 @@ async function testInstallAndUpdateSteps() {
         output,
       );
     }
-    // A manifest that names no other module and no IDE: placeholders, which the shell refuses to run as they are.
+    // A manifest that names no module but core and skf (or skill-forge): --modules core, which keeps the project as
+    // it is, where -y with no --modules adds bmm (checked against bmad-method 6.12.4).
+    const v6CustomCore = await project('v6-custom-module-core', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        'installation:\n  version: 6.12.4\nmodules:\n  - name: core\n  - name: skf\n    source: custom\n  - name: skill-forge\n' +
+          '    source: custom\nides:\n  - claude-code\n',
+      );
+    });
+    for (const command of ['install', 'update']) {
+      const output = await run(command, v6CustomCore, 'BMAD v6 custom module, core and skf alone');
+      assert(
+        output.includes(`${pin} --modules core --tools claude-code -y`) &&
+          output.includes('--modules is core alone') &&
+          output.includes('without --modules, BMAD v6 would add bmm') &&
+          !output.includes('<modules>') &&
+          !output.includes('<tools>'),
+        `BMAD v6 custom module, core and skf alone: ${command} pins the source with --modules core, not a placeholder`,
+        output,
+      );
+    }
+    // Custom modules installed from a local folder: BMAD v6 6.12.4 reinstalls one only when --custom-source names its
+    // folder again (with --modules alone it fails partway through), so the pin adds each folder that is still there,
+    // after Skill Forge's source. A folder that is gone stays out of the command, but BMAD v6 does not keep that module
+    // as it is: named or not, the folder gives it no files, so it keeps the module's files but drops its
+    // [modules.<code>] settings and its source record (checked against bmad-method 6.12.4). A note names the module
+    // and its folder, and says to put the folder back or add where the module is now to --custom-source first.
+    for (const [label, folderName] of [
+      ['a local custom module', 'zzz-src'],
+      ['a local custom module in a folder with a space', 'my modules'],
+    ]) {
+      const v6Local = await project(`v6-custom-module-${folderName.replaceAll(' ', '-')}`, async (dir) => {
+        await fs.ensureDir(path.join(dir, folderName));
+        await fs.ensureDir(path.join(dir, 'skf-src'));
+        await fs.outputFile(
+          path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+          [
+            'installation:',
+            '  version: 6.12.4',
+            'modules:',
+            '  - name: core',
+            '  - name: bmm',
+            '  - name: zzz',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, folderName))}`,
+            '  - name: gone',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, 'gone-src'))}`,
+            '  - name: skf',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, 'skf-src'))}`,
+            'ides:',
+            '  - claude-code',
+            '',
+          ].join('\n'),
+        );
+      });
+      const sources = `https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1,${path.join(v6Local, folderName)}`;
+      const quoted = folderName.includes(' ') || sources.includes('\\') ? `"${sources}"` : sources;
+      const output = await run('update', v6Local, `BMAD v6 custom module beside ${label}`);
+      const command = output.split('\n').find((line) => line.includes('npx bmad-method@6 install')) ?? '';
+      assert(
+        output.includes(`npx bmad-method@6 install --custom-source ${quoted} --modules bmm,zzz,gone --tools claude-code -y`) &&
+          !command.includes('gone-src') &&
+          !output.includes('skf-src') &&
+          output.includes('--custom-source also names the folder of each custom module'),
+        `BMAD v6 custom module beside ${label}: the pin names that module's folder after Skill Forge's source, not a folder that is gone or Skill Forge's own`,
+        output,
+      );
+      assert(
+        output.includes(
+          `_bmad/_config/manifest.yaml records gone as installed from the folder ${path.join(v6Local, 'gone-src')}, which is not on this machine.`,
+        ) &&
+          output.includes('put that folder back and run this helper again, which then adds it to --custom-source') &&
+          output.includes('or add the folder where gone is now to --custom-source') &&
+          output.includes("otherwise BMAD v6 keeps gone's files but drops its [modules.gone] settings and its source record") &&
+          !output.includes('records zzz as installed') &&
+          !output.includes('records skf as installed'),
+        `BMAD v6 custom module beside ${label}: a note names the module whose folder is gone and its folder, and says what to do before the pin, or BMAD v6 drops its settings`,
+        output,
+      );
+    }
+    // Custom modules installed from a git source: BMAD v6 6.12.4 finds one's files in its cache on this machine
+    // (~/.bmad/cache/custom-modules/<host>/<owner>/<repo>). With no clone there and --modules alone, it keeps the
+    // module's files but drops its [modules.<code>] settings and its source record, so the pin adds that source, at the
+    // ref the manifest records it pinned to, if any. With the clone there, the source stays out, so a module pinned on
+    // this machine stays pinned (BMAD v6 re-clones a source given with another ref, or none).
+    const v6Git = await project('v6-custom-module-git', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        [
+          'installation:',
+          '  version: 6.12.4',
+          'modules:',
+          '  - name: core',
+          '    source: built-in',
+          '  - name: bmm',
+          '    source: built-in',
+          '  - name: yyy',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: https://github.com/example-invalid/yyy-module',
+          '    channel: next',
+          '  - name: vvv',
+          '    version: v2.1.0',
+          '    source: custom',
+          '    repoUrl: https://git.example.com/team/vvv-module',
+          '    channel: pinned',
+          '  - name: www',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: git@gitlab.example.com:group/sub/www-module.git',
+          '    channel: next',
+          '  - name: skf',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: https://github.com/armelhbobdad/bmad-module-skill-forge',
+          '    channel: next',
+          'ides:',
+          '  - claude-code',
+          '',
+        ].join('\n'),
+      );
+    });
+    const cacheOf = (home, ...key) => path.join(home, '.bmad', 'cache', 'custom-modules', ...key);
+    const gitHome = path.join(root, 'v6-git-home');
+    await fs.ensureDir(cacheOf(gitHome, 'gitlab.example.com', 'group', 'sub', 'www-module', '.git'));
+    const gitEnv = { ...env, HOME: gitHome, USERPROFILE: gitHome };
+    const yyySource = 'https://github.com/example-invalid/yyy-module';
+    const vvvSource = 'https://git.example.com/team/vvv-module@v2.1.0';
+    const gitOutput = await run('update', v6Git, 'BMAD v6 custom module beside git custom modules', gitEnv);
+    assert(
+      gitOutput.includes(`${pin},${yyySource},${vvvSource} --modules bmm,yyy,vvv,www --tools claude-code -y`) &&
+        gitOutput.includes(`--custom-source also names the git source of yyy, ${yyySource}: this machine has no clone of it`) &&
+        gitOutput.includes(
+          `--custom-source also names the git source of vvv at the ref _bmad/_config/manifest.yaml records, ${vvvSource}: this machine has no clone of it`,
+        ) &&
+        gitOutput.includes("BMAD v6 keeps yyy's files but drops its [modules.yyy] settings and its source record") &&
+        gitOutput.includes('if you pinned yyy to a tag, add @<tag> to that source') &&
+        !gitOutput.includes('if you pinned vvv') &&
+        !gitOutput.includes('gitlab.example.com') &&
+        !gitOutput.includes('git source of www'),
+      'BMAD v6 custom module beside git custom modules: the pin adds the source of each one this machine has no clone of, at its recorded ref, and says why, not one whose clone is there',
+      gitOutput,
+    );
+    const clonedHome = path.join(root, 'v6-git-home-cloned');
+    for (const key of [
+      ['github.com', 'example-invalid', 'yyy-module'],
+      ['git.example.com', 'team', 'vvv-module'],
+      ['gitlab.example.com', 'group', 'sub', 'www-module'],
+    ]) {
+      await fs.ensureDir(cacheOf(clonedHome, ...key, '.git'));
+    }
+    const cloned = await run('update', v6Git, 'BMAD v6 custom module beside git custom modules cloned here', {
+      ...env,
+      HOME: clonedHome,
+      USERPROFILE: clonedHome,
+    });
+    assert(
+      cloned.includes(`${pin} --modules bmm,yyy,vvv,www --tools claude-code -y`) && !cloned.includes('git source of'),
+      'BMAD v6 custom module beside git custom modules cloned here: the pin leaves their sources out, so a module pinned on this machine stays pinned',
+      cloned,
+    );
+    // A manifest that names no IDE: a --tools placeholder, which the shell refuses to run as it is, and what goes there.
     const v6CustomBare = await project('v6-custom-module-bare', async (dir) => {
       await fs.outputFile(
         path.join(dir, '_bmad', '_config', 'manifest.yaml'),
@@ -1118,9 +1281,8 @@ async function testInstallAndUpdateSteps() {
     });
     const bare = await run('update', v6CustomBare, 'BMAD v6 custom module, no other module or IDE recorded');
     assert(
-      bare.includes(`${pin} --modules <modules> --tools <tools> -y`) &&
-        bare.includes('Put in --modules every module the project has but core and skf'),
-      'BMAD v6 custom module, no other module or IDE recorded: the pin command holds placeholders and says what goes there',
+      bare.includes(`${pin} --modules core --tools <tools> -y`) && bare.includes('Put in --tools the IDEs the project uses'),
+      'BMAD v6 custom module, no other module or IDE recorded: --modules core, and a --tools placeholder it says how to fill',
       bare,
     );
     for (const [label, marker] of [
