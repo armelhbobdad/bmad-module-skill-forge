@@ -2804,8 +2804,10 @@ def test_bmad_v6_custom_module_advice_gives_the_pin_command_bmad_v6_prints():
     bmm, and points such a project to the helper, which fills in the --modules and --tools steps.js builds."""
     steps = _read(STEPS)
     assert "const LAST_V12_TAG = 'v12.0.1';" in steps
-    assert "`npx bmad-method@6 install --custom-source https://github.com/${REPOSITORY}@${LAST_V12_TAG} `" in steps
-    assert "`--modules ${list(modules, '<modules>')} --tools ${list(ides, '<tools>')} -y`" in steps
+    assert ("`npx bmad-method@6 install --custom-source https://github.com/${REPOSITORY}@${LAST_V12_TAG} "
+            "--modules ${modules} --tools ${tools} -y`") in steps
+    # --modules core where the manifest records no module but core and Skill Forge: -y alone would add bmm.
+    assert "modules: others.length > 0 ? others.join(',') : 'core'," in steps
     # The stop's last two lines: the comment before the repeated key, and the key, which yaml prints after its error.
     first, second = _read(V6_STOP).splitlines()[-2:]
     assert first.startswith("# SKF 13 needs BMAD v7. On BMAD v6: ") and second.startswith("code: ")

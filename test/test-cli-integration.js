@@ -1109,7 +1109,28 @@ async function testInstallAndUpdateSteps() {
         output,
       );
     }
-    // A manifest that names no other module and no IDE: placeholders, which the shell refuses to run as they are.
+    // A manifest that names no module but core and skf (or skill-forge): --modules core, which keeps the project as
+    // it is, where -y with no --modules adds bmm (checked against bmad-method 6.12.4).
+    const v6CustomCore = await project('v6-custom-module-core', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        'installation:\n  version: 6.12.4\nmodules:\n  - name: core\n  - name: skf\n    source: custom\n  - name: skill-forge\n' +
+          '    source: custom\nides:\n  - claude-code\n',
+      );
+    });
+    for (const command of ['install', 'update']) {
+      const output = await run(command, v6CustomCore, 'BMAD v6 custom module, core and skf alone');
+      assert(
+        output.includes(`${pin} --modules core --tools claude-code -y`) &&
+          output.includes('--modules is core alone') &&
+          output.includes('without --modules, BMAD v6 would add bmm') &&
+          !output.includes('<modules>') &&
+          !output.includes('<tools>'),
+        `BMAD v6 custom module, core and skf alone: ${command} pins the source with --modules core, not a placeholder`,
+        output,
+      );
+    }
+    // A manifest that names no IDE: a --tools placeholder, which the shell refuses to run as it is, and what goes there.
     const v6CustomBare = await project('v6-custom-module-bare', async (dir) => {
       await fs.outputFile(
         path.join(dir, '_bmad', '_config', 'manifest.yaml'),
@@ -1118,9 +1139,8 @@ async function testInstallAndUpdateSteps() {
     });
     const bare = await run('update', v6CustomBare, 'BMAD v6 custom module, no other module or IDE recorded');
     assert(
-      bare.includes(`${pin} --modules <modules> --tools <tools> -y`) &&
-        bare.includes('Put in --modules every module the project has but core and skf'),
-      'BMAD v6 custom module, no other module or IDE recorded: the pin command holds placeholders and says what goes there',
+      bare.includes(`${pin} --modules core --tools <tools> -y`) && bare.includes('Put in --tools the IDEs the project uses'),
+      'BMAD v6 custom module, no other module or IDE recorded: --modules core, and a --tools placeholder it says how to fill',
       bare,
     );
     for (const [label, marker] of [
