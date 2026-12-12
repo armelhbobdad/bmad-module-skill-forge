@@ -251,9 +251,10 @@ module.exports = {
     try {
       result = await applyMigration(plan);
     } catch (error) {
-      // applyMigration throws only before any move, and then removes the backup unless it holds the only copy of a file.
+      // applyMigration throws only before any move, and then removes the backup unless it holds the only copy of a file:
+      // the JSON names the folder only when it is still there.
       process.exitCode = 1;
-      if (json) return finish('failed', { message: error.message, moved: [] }, plan);
+      if (json) return finish('failed', { message: error.message, moved: [], backup: error.backupKept ? plan.backup : null }, plan);
       console.error(chalk.red(`\n  migrate failed before moving any file: ${error.message}`));
       if (error.backupKept) console.error(chalk.dim(`  The backup folder ${plan.backup}/ holds the original.`));
       return;

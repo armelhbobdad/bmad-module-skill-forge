@@ -4466,6 +4466,11 @@ async function writeFaultPreload(file, registry) {
       "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault('EACCES');",
       '  return readdir.call(fs, target, ...rest);',
       '};',
+      'const writeFile = fs.writeFile;',
+      'fs.writeFile = async (target, ...rest) => {',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_WRITE)) throw fault('EACCES');",
+      '  return writeFile.call(fs, target, ...rest);',
+      '};',
       '',
     ].join('\n'),
   );
@@ -4566,6 +4571,8 @@ async function testMigrateFailures() {
         `a read-back that fails, ${label}: exit 1, status failed, nothing moved`,
         run.output,
       );
+      // The backup folder made for the run is removed again: the JSON names none (#1315).
+      assert(json?.backup === null, `a read-back that fails, ${label}: the JSON backup is null`, JSON.stringify(json?.backup));
       const after = await projectSnapshot(dir);
       assert(
         JSON.stringify(after) === JSON.stringify(snapshot),
@@ -4594,11 +4601,43 @@ async function testMigrateFailures() {
       '[modules.skf] as dotted keys: exit 1, the message gives the lines to add by hand',
       dottedRun.output,
     );
+    assert(
+      migrateJson(dottedRun)?.backup === null,
+      '[modules.skf] as dotted keys: the JSON backup is null, as no backup folder is left',
+      dottedRun.output,
+    );
+
     const dottedAfter = await projectSnapshot(dotted);
     assert(
       JSON.stringify(dottedAfter) === JSON.stringify(dottedBefore),
       '[modules.skf] as dotted keys: nothing moved, and no empty backup folder is left',
       snapshotChanges(dottedBefore, dottedAfter),
+    );
+
+    // A read-back that fails, then the config file cannot be put back: the backup holds the only original, so it
+    // stays, and the JSON names it.
+    const keptBackup = path.join(root, 'backup-kept');
+    await makeV13Project(keptBackup);
+    const keptOriginal = '# team overrides\n[core]\nuser_name = "Team"\n';
+    await fs.outputFile(path.join(keptBackup, '_bmad', 'custom', 'config.toml'), keptOriginal);
+    const keptEnv = { ...process.env, SKIP_LAYER: '_bmad/custom/config.toml', SKF_TEST_FAIL_WRITE: '_bmad/custom/config.toml' };
+    const keptRun = runCli(preload, ['migrate', '--yes', '--json'], keptBackup, keptEnv);
+    const keptJson = migrateJson(keptRun);
+    const [keptFolder] = await backupsIn(keptBackup);
+    assert(
+      keptRun.status === 1 &&
+        keptJson?.status === 'failed' &&
+        keptJson.message?.includes('could not be put back') &&
+        keptJson.moved?.length === 0 &&
+        /^\.skf-v12-backup-\d{8}-\d{4}$/.test(keptJson.backup ?? '') &&
+        keptJson.backup === keptFolder,
+      'the config file cannot be put back: the JSON backup names the folder that holds the original',
+      keptRun.output,
+    );
+    assert(
+      (await fs.readFile(path.join(keptBackup, keptFolder ?? 'none', '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => null)) ===
+        keptOriginal,
+      'the config file cannot be put back: the backup folder holds its original',
     );
 
     // _bmad/skf/ cannot be listed (EACCES): status and the plan say what they can, and a warning says why the
