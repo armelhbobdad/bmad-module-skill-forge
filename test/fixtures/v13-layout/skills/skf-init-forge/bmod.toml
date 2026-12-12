@@ -1,0 +1,7 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+[skill.help]
+phase = "anytime"
+when = "Detect tools and set the forge tier"

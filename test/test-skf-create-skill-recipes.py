@@ -6,10 +6,10 @@ create-skill copies a matched export's `ast_node_type` from the `kind` its
 recipe declares (#530). This test:
 
   - parses every recipe (a ```yaml block holding a mapping with `id`,
-    `language` and `rule`) in src/skf-create-skill/references/**/*.md, and
+    `language` and `rule`) in skills/skf-create-skill/references/**/*.md, and
     the inline `find_code_by_rule` example, and checks that each `rule`
     names its kind and captures the export's name as `$NAME`;
-  - checks that src/shared/data/ast-grep-recipes.yaml, the recipe file
+  - checks that skills/bmod-skf/scripts/shared/data/ast-grep-recipes.yaml, the recipe file
     skf-extract-public-api.py --mode full runs, holds the same rules as
     extraction-patterns.md (#584), with metadata the prose agrees with: the
     languages the language notes run each recipe in, and the recipe sets
@@ -44,15 +44,16 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-REFS = REPO / "src" / "skf-create-skill" / "references"
-PATTERNS = REFS / "extraction-patterns.md"
+REFS = REPO / "skills" / "skf-create-skill" / "references"
+SHARED_REFS = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
+PATTERNS = SHARED_REFS / "extraction-patterns.md"
 # Each recipe's notes and the find_code_by_rule example, loaded only when the runner cannot run
-BY_HAND = REFS / "extraction-patterns-by-hand.md"
+BY_HAND = SHARED_REFS / "extraction-patterns-by-hand.md"
 COMPONENT_EXTRACTION = REFS / "component-extraction.md"
-DATA_FILE = REPO / "src" / "shared" / "data" / "ast-grep-recipes.yaml"
-RUNNER = REPO / "src" / "shared" / "scripts" / "skf-extract-public-api.py"
+DATA_FILE = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "data" / "ast-grep-recipes.yaml"
+RUNNER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-extract-public-api.py"
 # Phase 4's Step 4 call: it sorts the exports the recipes find (#1146)
-DETECT_REGISTRY = REPO / "src" / "shared" / "scripts" / "skf-detect-registry.py"
+DETECT_REGISTRY = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-registry.py"
 
 
 def _pinned_version() -> str:
@@ -69,7 +70,7 @@ FENCE_RE = re.compile(r"^```yaml\n(.*?)^```", re.M | re.S)
 # The inline example is a JSON string: `\n` a line break, `\"` a quote, `\\` a backslash.
 INLINE_RULE_RE = re.compile(r'^\s*yaml="(id: (?:[^"\\]|\\.)*)",?$', re.M)
 CLI_TEMPLATE_RE = re.compile(
-    r'^ast-grep scan -r \{recipe_file\} --json=stream \{path\} \| python3 -c "\n(.*?)^" \| head -\{HEAD_CAP\}$',
+    r'^ast-grep scan -r \{recipe_file\} --json=stream \{path\} \| uv run python -c "\n(.*?)^" \| head -\{HEAD_CAP\}$',
     re.M | re.S,
 )
 
@@ -1457,9 +1458,10 @@ EXPECTED: dict[tuple[str, str], list[tuple[str, int, str]]] = {
 
 
 def _recipes() -> list[tuple[str, str, dict]]:
-    """(file relative to REFS, fenced text, parsed recipe) for every recipe."""
+    """(file name, fenced text, parsed recipe) for every recipe of create-skill's stages and the shared
+    references they read."""
     found = []
-    for md in sorted(REFS.rglob("*.md")):
+    for md in sorted([*REFS.rglob("*.md"), *SHARED_REFS.glob("*.md")]):
         for block in FENCE_RE.findall(md.read_text(encoding="utf-8")):
             # A recipe starts with `id:` after any comment lines; other yaml
             # blocks in the step files are templates, not always valid YAML.
@@ -1468,7 +1470,7 @@ def _recipes() -> list[tuple[str, str, dict]]:
                 continue
             doc = yaml.safe_load(block)
             assert isinstance(doc, dict) and {"id", "language", "rule"} <= set(doc), block
-            found.append((md.relative_to(REFS).as_posix(), block, doc))
+            found.append((md.name, block, doc))
     return found
 
 
@@ -1664,7 +1666,7 @@ def test_component_extraction_names_its_recipes() -> None:
     assert "$NAME" not in steps[3], "Step 3 runs a recipe, not bare patterns"
     # Step 4 runs the sort, which names no recipe: the helper's docstring holds the rules
     assert _named_ids(steps[4]) == set()
-    for md in (REPO / "src").rglob("*.md"):
+    for md in (REPO / "skills").rglob("*.md"):
         assert "react-component-exports" not in md.read_text(encoding="utf-8"), md
 
 
@@ -1681,7 +1683,7 @@ def test_component_extraction_step_2_finds_the_issue_components() -> None:
 
 
 def _detect_registry():
-    """src/shared/scripts/skf-detect-registry.py, loaded as a module."""
+    """skills/bmod-skf/scripts/skf-detect-registry.py, loaded as a module."""
     spec = importlib.util.spec_from_file_location("skf_detect_registry_recipes", DETECT_REGISTRY)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -1827,8 +1829,8 @@ def test_another_kind_loses_the_matches(run: tuple[str, str, dict, str], fixture
 
 
 def _verifier():
-    """src/shared/scripts/skf-verify-provenance-completeness.py, loaded as a module."""
-    path = REPO / "src" / "shared" / "scripts" / "skf-verify-provenance-completeness.py"
+    """skills/bmod-skf/scripts/skf-verify-provenance-completeness.py, loaded as a module."""
+    path = REPO / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py"
     spec = importlib.util.spec_from_file_location("skf_verify_provenance_completeness", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -1913,7 +1915,7 @@ def test_cli_template_cites_the_name_line(recipe_id: str, wanted: str, fixture_d
 
 
 def _runner():
-    """src/shared/scripts/skf-extract-public-api.py, loaded as a module."""
+    """skills/bmod-skf/scripts/skf-extract-public-api.py, loaded as a module."""
     spec = importlib.util.spec_from_file_location("skf_extract_public_api_recipes", RUNNER)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

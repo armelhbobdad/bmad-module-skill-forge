@@ -3,7 +3,7 @@
 
 A workflow states its gates in three places: the `**GATE [default: X]**`
 annotation at the gate in a stage file (the source of truth, per
-src/shared/references/headless-gate-convention.md), the Auto-proceed column
+skills/bmod-skf/scripts/shared/references/headless-gate-convention.md), the Auto-proceed column
 of the SKILL.md Stages table, and the Gates row of its Invocation Contract.
 memory/stages-table-gate-drift.md records them drifting apart: a wrong
 "Yes" makes an interactive run skip a confirmation, or a headless run stall
@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 WORKFLOWS = sorted(d.name for d in SRC.iterdir()
                    if d.is_dir() and d.name.startswith("skf-") and d.name != "skf-forger")
 
@@ -135,7 +135,7 @@ AUTO_WORKFLOWS = [w for w in WORKFLOWS if _stages(w)[0]["auto"] is not None]
 
 
 def test_only_setup_has_no_auto_proceed_column():
-    assert sorted(set(WORKFLOWS) - set(AUTO_WORKFLOWS)) == ["skf-setup"]
+    assert sorted(set(WORKFLOWS) - set(AUTO_WORKFLOWS)) == ["skf-init-forge"]
 
 
 @pytest.mark.parametrize("workflow", AUTO_WORKFLOWS)
@@ -183,7 +183,7 @@ def test_the_gate_scan_finds_the_known_gates():
     assert {"2", "3", "4", "5", "6"} <= found["skf-analyze-source"]
     assert {"1", "3"} <= found["skf-export-skill"]
     assert {"1", "3c", "3d"} <= found["skf-create-skill"]
-    assert found["skf-setup"] == {"3"}
+    assert found["skf-init-forge"] == {"3"}
     assert {"1", "2", "4", "9"} <= found["skf-campaign"]
     # Stack Skill's rows 2 to 5 name a compose file beside the code one; both parse (#1151).
     assert found["skf-create-stack-skill"] == {"1", "2", "3", "6"}

@@ -17,8 +17,9 @@ describes, so a change on one side that the other does not follow fails:
   sums to `library_count` as the stack validator checks, and says where an
   update records `last_update` now that update-skill writes none into
   metadata.json;
-- docs/troubleshooting.md names Ferris's two install halts beside setup's
-  and the installer command they all give;
+- docs/troubleshooting.md names Ferris's install halts beside setup's and
+  the `bmad setup skf` (and, for an SKF 12 project, `bmad migrate skf`) they
+  all give, never SKF 12's installer;
 - docs/agents.md lists the first-run starting points Ferris highlights, what
   WS ends with, and the offer Ferris makes before a second workflow;
 - docs/verifying-a-skill.md rates each gap it names as Test Skill's Gap
@@ -48,6 +49,16 @@ describes, so a change on one side that the other does not follow fails:
   first_input reports it, and that every pipeline example parses as
   runnable; and workflows.md says what a required-tier miss skips, when an
   audit stops at its baseline, and which warnings a drop can carry.
+- docs/_internal/STABILITY.md, the contract the npm package ships, covers
+  every `migrate --json` status the helper CLI prints and every key
+  migration-1.toml reads, and gives the helper's update steps, exit codes and
+  uninstall refusals; Getting Started and the upgrade guide update a
+  tag-pinned install by adding it again at the newer tag, and they and the
+  README send BMAD v6's custom-module users to the helper command BMAD v6
+  names when it stops on skills/module.yaml, then give the pin to write by
+  hand, with both lists and `-y`, never the short form that removes any
+  other custom module, as the pending release notes in changes/ do; the
+  troubleshooting entry quotes what BMAD v6 prints.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -65,7 +76,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 DOCS = REPO_ROOT / "docs"
 WORKFLOWS = DOCS / "workflows.md"
 SKILL_MODEL = DOCS / "skill-model.md"
@@ -80,7 +91,7 @@ ARCHITECTURE = DOCS / "architecture.md"
 TEST_SKILL = SRC / "skf-test-skill"
 SCORING_RULES = TEST_SKILL / "references" / "scoring-rules.md"
 HARD_GATE = TEST_SKILL / "references" / "step-hard-gate.md"
-SCHEMAS = SRC / "shared" / "scripts" / "schemas"
+SCHEMAS = SRC / "bmod-skf" / "scripts" / "schemas"
 QUICK = SRC / "skf-quick-skill"
 QUICK_EXTRACT = QUICK / "references" / "quick-extract.md"
 BATCH_MODE = QUICK / "references" / "batch-mode.md"
@@ -88,14 +99,29 @@ HALT_CONTRACT = QUICK / "references" / "halt-contract.md"
 RA_REFS = SRC / "skf-refine-architecture" / "references"
 FORGER_SKILL = SRC / "skf-forger" / "SKILL.md"
 UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "write.md"
-VALIDATE_OUTPUT = SRC / "shared" / "scripts" / "skf-validate-output.py"
+VALIDATE_OUTPUT = SRC / "bmod-skf" / "scripts" / "skf-validate-output.py"
+STABILITY = DOCS / "_internal" / "STABILITY.md"
+MIGRATION_1 = SRC / "bmod-skf" / "migration-1.toml"
+MIGRATE_COMMAND = REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js"
+STEPS = REPO_ROOT / "tools" / "cli" / "lib" / "steps.js"
+UPGRADING = DOCS / "upgrading-to-13.md"
+CHANGES = REPO_ROOT / "changes"
+# The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4, in the form the docs
+# give for writing it by hand: -y, or BMAD v6 defaults to Quick Update, which skips --custom-source, and both lists,
+# since with -y and neither list BMAD v6 keeps only its own modules (built in or in its module list): it adds bmm to a
+# project without it and removes any other custom module whose source it still has (ui.js getDefaultModules,
+# _retainUnavailableInstalledModules). The placeholders keep a shell from running it as it is.
+V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 "
+          "--modules <modules> --tools <tools> -y")
+# That pin with neither list: no page and no release note gives it.
+V6_SHORT_PIN = "npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y"
+# The helper command BMAD v6's stop names, which prints the pin with the project's lists filled in (steps.js).
+V6_HELPER = "npx bmad-module-skill-forge@13 update"
+# BMAD v6's stop: the last two lines of skills/module.yaml, which BMAD v6 prints when it cannot parse the file.
+V6_STOP = SRC / "module.yaml"
 
+# SKF 12's installers: SKF 13 is set up by `bmad setup skf`, so no SKF 13 remedy names them.
 INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
-# BMAD v6 follows the default branch for a custom source with no `@<tag>`, and Skill Forge 13
-# (BMAD v7 only) lands on main, so the docs give the source pinned to the 12.0.1 tag.
-V6_SOURCE = "https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1"
-V6_PIN = f"npx bmad-method@6 install --custom-source {V6_SOURCE} --modules bmm --tools claude-code -y"
-BARE_SOURCE_RE = re.compile(r"(?<!\()https://github\.com/armelhbobdad/bmad-module-skill-forge(?![\w@/.#-])")
 EXIT_ROW_RE = re.compile(r"^\s*\| (\d+)\s+\| ([a-z-]+)\s+\|", re.M)
 BOLD_PATH_RE = re.compile(r"\*\*([^*]+)\*\* \(")
 NUMBER_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
@@ -158,8 +184,9 @@ def test_quick_skill_documents_the_skills_module_shape():
         assert token in shape, token
     # #1173: the sniff reads the skills-module helper's answer, so the signals are the helper's rules.
     assert "Read its answer; do not re-derive it from the listing." in sniff
-    rules = " ".join(_read(SRC / "shared" / "scripts" / "skf-skills-module.py").split())
-    for signal in ("directly holds module.yaml or module-help.csv", "With --scope-hint, that folder is the only"):
+    rules = " ".join(_read(SRC / "bmod-skf" / "scripts" / "skf-skills-module.py").split())
+    for signal in ("module.yaml or module-help.csv, which makes it a BMAD v6 module",
+                   "a BMAD v7 record folder and a member skill folder", "With --scope-hint, that folder is the only"):
         assert signal in rules, signal
 
 
@@ -342,73 +369,69 @@ def test_skill_model_says_where_an_update_records_itself():
 
 
 def test_troubleshooting_names_ferris_install_halts_and_the_installer():
-    """#608: Ferris stops on a missing config, or on missing scripts, as setup does, and all name the installer."""
+    """#608: Ferris stops on missing scripts, as setup does. SKF 13 reads its config only through the preflight,
+    so Ferris's first step checks the helpers without a halt of its own, and the missing-scripts halt and KI name
+    `bmad setup skf`, never an installer. The troubleshooting entries for a project SKF 13 is not set up in, and
+    one that holds only SKF 12's config, give the same remedies."""
     forger = _read(FORGER_SKILL)
-    guard = _slice(forger, "1. **Config guard.**", "\n").replace("**", "")
+    guard = _slice(forger, "1. **Helper check.**", "\n").replace("**", "")
     scripts = _slice(forger, "2. **Preflight.**", "Otherwise run it once").replace("**", "")
     ki = _slice(forger, "- **KI**:", "\n")
-    entry = _slice(_read(TROUBLESHOOTING), '### "Setup cannot proceed: the SKF config file was not found"',
-                   "\n### ")
-    for halt, source in (("Cannot initialize. SKF is not installed in this project", guard),
-                         ("Cannot initialize. SKF's scripts are missing from this project", scripts)):
-        assert halt in source, halt
-        assert f'"{halt}"' in entry, halt
+    assert "HALT" not in guard and "config.yaml" not in guard
+    assert "Cannot initialize. SKF is not set up in this project" in scripts
+    for name, text in (("missing scripts", scripts), ("KI", ki)):
+        assert "bmad setup skf" in text, name
+        for command in INSTALLERS:
+            assert command not in text, (name, command)
+    troubleshooting = _read(TROUBLESHOOTING)
+    # With SKF's scripts missing, setup stops on its flag parser before the preflight, and Ferris on the preflight.
+    scripts_entry = _slice(troubleshooting,
+                           '### "Setup cannot proceed: skf-setup-args.py could not read the flags"', "\n### ")
+    assert '"Cannot initialize. SKF is not set up in this project (`skf-preflight.py` not found)"' in scripts_entry
+    for token in ("Setup cannot proceed: skf-preflight.py was not found, so SKF is not set up in this project",
+                  "ask your agent to run `bmad setup skf`", "start Ferris again and give him SF",
+                  "KI says so when the knowledge index is missing", "since Skill Forge 12 had no `_bmad/skf/scripts/`"):
+        assert token in scripts_entry, token
+    entry = _slice(troubleshooting, '### "Setup cannot proceed: SKF is not set up in this project"', "\n### ")
+    assert '"Cannot initialize. SKF is not set up in this project"' in entry
+    for text in (scripts_entry, entry):
+        for command in INSTALLERS:
+            assert command not in text, ("troubleshooting", command)
+    for token in ("`bmad setup skf` writes SKF's config", "ask your agent to run `bmad setup skf`",
+                  "start Ferris again and give him SF",
+                  "(Test Skill and Audit Skill also show its code, `CONFIG_MISSING`)",
+                  "\"SKF cannot load its config:\"", "`CONFIG_MALFORMED`", "`SIDECAR_UNDEFINED`"):
+        assert token in entry, token
+    assert "SKF never writes its own config" not in entry
+    # bmad setup skf keeps an existing value, so SIDECAR_UNDEFINED has an entry of its own with the fix that works.
+    sidecar = _slice(troubleshooting, '### "Cannot initialize. sidecar_path holds the placeholder {value}"', "\n### ")
+    for token in ("`SIDECAR_UNDEFINED`", "`bmad setup skf` keeps a value that is already there",
+                  'sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"', "`_bmad/custom/config.toml`",
+                  "migrate --project-root . --dry-run"):
+        assert token in sidecar, token
+    assert "which `bmad setup skf` does not fix: see the next entry" in entry
+    # Halt messages carried over from 12.0.1 say "Re-install SKF": on SKF 13 that is setup, after a re-add with
+    # the skills CLI when a skill's own files are missing, never the old installer.
+    reinstall = _slice(troubleshooting, '### A message says "Re-install SKF"', "\n### ")
+    for token in (
+        "`bmad setup skf`",
+        "reinstalls the module scripts in `_bmad/skf/scripts/`",
+        "add Skill Forge again with the skills CLI at the version you have installed",
+        'npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"',
+        "`version` under `[bmod]` in `bmod-skf/bmod.toml`",
+    ):
+        assert token in reinstall, token
     for command in INSTALLERS:
-        for name, text in (("config guard", guard), ("missing scripts", scripts), ("KI", ki),
-                           ("troubleshooting", entry)):
-            assert command in text, (name, command)
-    for token in ("setup reads the file and never writes it, and only the installer does",
-                  "start Ferris again and give him SF", "KI says so when the knowledge index is missing",
-                  "Ferris names the file and the parser error"):
-        assert token in entry, token
-    # On BMAD v6 the custom module is the 12.0.1 tag, with the rules for --modules and --tools.
-    assert V6_PIN in entry
-    for token in ("every other module the project has in `--modules`", "its IDEs in `--tools`",
-                  "(/docs/getting-started.md#as-a-custom-module-during-bmad-v6-installation)"):
-        assert token in entry, token
-
-
-def test_bmad_v6_custom_module_is_pinned_to_skf_12():
-    """The README, Getting Started and Troubleshooting give BMAD v6 the 12.0.1 tag, never the bare URL.
-
-    Without `@v12.0.1`, BMAD v6 clones the default branch, where Skill Forge 13 (BMAD v7 only) lands.
-    The verified pin needs `-y` (an interactive run on an existing install defaults to Quick Update,
-    which ignores `--custom-source`), every other module in `--modules` and every IDE in `--tools`
-    (BMAD v6 removes, without asking, the modules and the IDE skills the lists leave out), and holds
-    for every project on the machine because it lives in BMAD v6's shared cache.
-    """
-    readme, started = _read(REPO_ROOT / "README.md"), _read(GETTING_STARTED)
-    section = _slice(started, "### As a custom module during BMAD v6 installation",
-                     "### Add SKF to an existing BMAD project")
-    assert f"```\n{V6_SOURCE}\n```" in section
-    for token in ("as an `@` suffix, not `#`", "accepts `#v12.0.1` without an error but ignores it",
-                  "Skill Forge 13 needs BMAD v7", "`git checkout v12.0.1`", "BMAD v6 takes no `@` tag on a local path"):
-        assert token in section, token
-    pin = _slice(section, "#### Already added SKF without a version?", "To check the pin")
-    assert V6_PIN in pin
-    for rule in ("**Keep `-y`.**", "Quick Update ignores `--custom-source`, so it pins nothing",
-                 "**List every other module the project has in `--modules`,**",
-                 "BMAD v6 removes an installed module that `--modules` leaves out",
-                 "**List every IDE the project is set up for in `--tools`,**",
-                 "BMAD v6 removes its skills from an IDE that `--tools` leaves out",
-                 "**Run it once on each machine.**", "`~/.bmad/cache/custom-modules/`",
-                 "In CI, put `@v12.0.1` in the `--custom-source` URL of the job's own command",
-                 "a runner that starts with an empty `~/.bmad` keeps no pin between jobs"):
-        assert rule in pin, rule
-    check = _paragraph(section, "To check the pin")
-    for token in ("/.bmad-source.json`", '`"version"` reads `"v12.0.1"` once pinned', "and `null` without a pin",
-                  "12.0.1 with or without a pin until Skill Forge 13 lands on `main`"):
-        assert token in check, token
-    banner = _slice(readme, "> [!IMPORTANT]", "\n---\n")
-    assert readme.index("> [!IMPORTANT]") < readme.index("## The Problem")
-    for token in ("Skill Forge 13 is coming, and it needs BMAD v7.", V6_PIN, "Keep `-y`",
-                  "every other module the project has in `--modules`", "every IDE it is set up for in `--tools`",
-                  "once on each machine", "(docs/getting-started.md#already-added-skf-without-a-version)"):
-        assert token in banner, token
-    for name, text in (("README", readme), ("Getting Started", started),
-                       ("Troubleshooting", _read(TROUBLESHOOTING))):
-        assert not BARE_SOURCE_RE.search(text), name
-        assert "bmad-module-skill-forge#v12" not in text, name
+        assert command not in reinstall, ("troubleshooting", command)
+    legacy = _slice(troubleshooting, '### "Setup cannot proceed: this project holds the SKF 12 config"', "\n### ")
+    for token in ("`_bmad/skf/config.yaml`", "`CONFIG_LEGACY`", "SKF 12 files remain in this project",
+                  "when SKF 13's scripts are installed but BMAD's config has no `[modules.skf]` table",
+                  "stops earlier, on the missing scripts",
+                  "then `bmad migrate skf`, which moves the Skill Forge 12 files into a backup",
+                  "[Upgrading to SKF 13](/docs/upgrading-to-13.md)", "stay on Skill Forge 12"):
+        assert token in legacy, token
+    for command in INSTALLERS:
+        assert command not in legacy, ("troubleshooting", command)
 
 
 def test_agents_doc_lists_the_first_run_paths_ferris_highlights():
@@ -610,7 +633,7 @@ def test_docs_say_what_the_hard_gate_reads_and_a_blocked_run_writes():
 
 
 def _ast_grep_minimum() -> str:
-    tools = yaml.safe_load(_read(SRC / "shared" / "tool-requirements.yaml"))["tools"]
+    tools = yaml.safe_load(_read(SRC / "bmod-skf" / "scripts" / "shared" / "tool-requirements.yaml"))["tools"]
     assert tools["ast_grep"]["kind"] == "tier"
     return tools["ast_grep"]["minimum"]
 
@@ -618,12 +641,12 @@ def _ast_grep_minimum() -> str:
 def test_docs_hold_a_tier_tool_to_its_minimum():
     """#577: a tier tool below its minimum counts toward no tier, so an old ast-grep leaves you at Quick."""
     older = f"an ast-grep older than {_ast_grep_minimum()} leaves you at Quick"
-    detect = _read(SRC / "skf-setup" / "references" / "detect-and-tier.md")
+    detect = _read(SRC / "skf-init-forge" / "references" / "detect-and-tier.md")
     assert "A tier tool below its minimum version binds `false` here, like a missing one" in detect
-    assert "tool_below_minimum: " in _read(SRC / "shared" / "scripts" / "skf-emit-result-envelope.py")
+    assert "tool_below_minimum: " in _read(SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py")
     purpose = _paragraph(_slice(_read(WORKFLOWS), "### Setup Forge (SF)", "**Agent:**"), "**Purpose:**")
     for token in ("counts only at its minimum version or newer", older, "an upgrade line in FORGE STATUS",
-                  "a `tool_below_minimum` warning in `SKF_SETUP_RESULT_JSON`", "src/shared/tool-requirements.yaml"):
+                  "a `tool_below_minimum` warning in `SKF_SETUP_RESULT_JSON`", "skills/bmod-skf/scripts/shared/tool-requirements.yaml"):
         assert token in purpose, token
     started = _read(GETTING_STARTED)
     assert started.count(older) == 2  # step 1 of "Your first skill" and the prerequisites
@@ -645,27 +668,26 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
                   "never changes the command's exit code", "never runs `npx`",
                   "upgrade to >= " + _ast_grep_minimum(), "`optional, runs through uvx`"):
         assert token in report, token
-    commands = _slice(_read(GETTING_STARTED), "### Other installer commands", "### The tool report")
-    update = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
-    assert "It then prints the [tool report](#the-tool-report), followed by the update notice" in update
+    commands = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
+    install = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
+    assert ("print the install or update steps above, with Skill Forge pinned to the helper's version, and change "
+            "nothing") in install
+    assert "they add the migration step after setup" in install
     status = next(line for line in commands.splitlines() if "skill-forge status" in line)
-    for token in ("the tools the last setup detected. Below them it prints the [tool report](#the-tool-report)",
+    for token in ("your `[modules.skf]` settings and your forge tier. Below them it prints the "
+                  "[tool report](#the-tool-report)",
                   "each tool installed now against its minimum version, with the command that upgrades it",
-                  "and then the output folders"):
+                  "and then any Skill Forge 12 files a migration would move"):
         assert token in status, token
-    status_js = _read(REPO_ROOT / "tools" / "cli" / "commands" / "status.js")
-    assert status_js.index("await printToolReport();") < status_js.index("'  Output Folders'")
-    for command in ("install", "update", "status"):
-        assert "startToolCheck" in _read(REPO_ROOT / "tools" / "cli" / "commands" / f"{command}.js"), command
 
 
 def test_setup_flag_lines_name_the_halts_setup_raises():
     """#594: a mistyped tier or orphan action halts, and `--quiet` is an alias of `--headless`."""
     # The flag rows moved to the lifted Invocation Contract (#600); the halt stays in SKILL.md.
-    contract = _read(SRC / "skf-setup" / "references" / "invocation-contract.md")
+    contract = _read(SRC / "skf-init-forge" / "references" / "invocation-contract.md")
     for token in ("`--quiet` (an alias of `--headless`", "`--require-tier <tier>`", "`step 1:detect-tools`"):
         assert token in contract, token
-    assert "on-activation:orphan-action-invalid" in _read(SRC / "skf-setup" / "SKILL.md")
+    assert "on-activation:orphan-action-invalid" in _read(SRC / "skf-init-forge" / "SKILL.md")
     lines = _slice(_read(WORKFLOWS), "### Setup Forge (SF)", "**Agent:**").splitlines()
     require = next(line for line in lines if line.startswith("- `--require-tier="))
     for token in ("(or `--require-tier <tier>`)", "one of the four tier names exactly", "is no miss",
@@ -865,7 +887,7 @@ def test_quick_skill_headless_block_names_the_success_envelope():
     items = re.findall(r"^(\d)\. \*\*", block, re.M)
     assert items == ["1", "2", "3", "4"]
     assert f"{NUMBER_WORDS[len(items)].capitalize()} operational contracts" in block
-    schema_path = "src/shared/scripts/schemas/skf-quick-skill-result-envelope.v1.json"
+    schema_path = "skills/bmod-skf/scripts/schemas/skf-quick-skill-result-envelope.v1.json"
     schema = json.loads(_read(REPO_ROOT / schema_path))
     third = _slice(block, "3. **Error-variant result contract", "4. **Success result contract.**")
     assert f"[`{schema_path}`]" in third and "§ \"Result Contract on HARD HALT\"" in third
@@ -1003,7 +1025,7 @@ EXAMPLES = DOCS / "examples.md"
 HOW_IT_WORKS = DOCS / "how-it-works.md"
 INDEX = DOCS / "index.md"
 README = REPO_ROOT / "README.md"
-METADATA_STATS = SRC / "shared" / "scripts" / "skf-render-metadata-stats.py"
+METADATA_STATS = SRC / "bmod-skf" / "scripts" / "skf-render-metadata-stats.py"
 COMPUTE_SCORE = TEST_SKILL / "scripts" / "compute-score.py"
 CAMPAIGN = SRC / "skf-campaign"
 LABEL_TABLE = "Provenance label differences (not drift)"
@@ -1048,7 +1070,7 @@ def test_verifying_example_entry_carries_the_labels_its_tool_implies():
                   "A source read is `T1-low` with an `[SRC:]` citation, and its line is 27, the `def` line",
                   "[line, label and citation checks](#workflow-time-enforcement)"):
         assert token in step, token
-    relabel = _read(SRC / "skf-create-skill" / "references" / "relabel-rule.md")
+    relabel = _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "relabel-rule.md")
     assert ("Set the entry's `confidence`, `signature_source` and `ast_node_type` to the violation's `expected`"
             in relabel)
     bullet = "- **Line, label and citation checks.**"
@@ -1062,7 +1084,7 @@ def test_verifying_example_entry_carries_the_labels_its_tool_implies():
 def test_docs_say_labels_follow_the_tool_and_t1_counts_drop():
     """A label names the tool that read the export, at every tier, and Audit Skill lists label changes apart."""
     assert "The label follows the tool that produced the claim, not the forge tier" in _read(
-        SRC / "knowledge" / "confidence-tiers.md")
+        SRC / "bmod-skf" / "scripts" / "knowledge" / "confidence-tiers.md")
     audit = SRC / "skf-audit-skill" / "references"
     # Step 3 writes the table, by hand or through its renderer script once one ships.
     renderer = SRC / "skf-audit-skill" / "scripts" / "render-drift-tables.py"
@@ -1088,13 +1110,13 @@ def test_docs_say_labels_follow_the_tool_and_t1_counts_drop():
     assert '"t1": 36' in _read(SKILL_MODEL) and "read by eye (`source-read`)" in excerpt and "count as `t1_low`" in excerpt
     # compile.md §4's `metadata` writes it: the inventory helper's rule (v4.0.0 quality gate run 1)
     assert "ast_node_count and tool_versions.ast_grep, only when ast-grep ran:" in " ".join(_read(
-        SRC / "shared" / "scripts" / "skf-extraction-inventory.py").split())
+        SRC / "bmod-skf" / "scripts" / "skf-extraction-inventory.py").split())
     assert '"ast_node_count": 42' in _read(SKILL_MODEL) and "`ast_node_count` (42) counts every export an ast-grep rule matched" in excerpt
 
 
 def test_tier_text_promises_t1_only_for_an_ast_grep_match():
     """No tier makes every signature T1 and `[AST:]`: an export ast-grep cannot match stays T1-low at any tier."""
-    rule = _read(SRC / "skf-create-skill" / "references" / "tier-degradation-rules.md")
+    rule = _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "tier-degradation-rules.md")
     assert "Label the export by the tool that produced it, not by the tier" in rule
     model, examples, trouble, concepts = (_read(p) for p in (SKILL_MODEL, EXAMPLES, TROUBLESHOOTING, CONCEPTS))
     [forge] = [line for line in model.splitlines() if line.startswith("| **Forge** |")]
@@ -1136,7 +1158,7 @@ def test_receipt_pages_say_ast_means_an_ast_grep_match():
 
 def test_ccc_ranks_the_files_a_step_reads_one_at_a_time():
     """CCC orders the files a step reads by hand; the recipe runner reads every file in scope."""
-    bridge = _read(SRC / "knowledge" / "ccc-bridge.md")
+    bridge = _read(SRC / "bmod-skf" / "scripts" / "knowledge" / "ccc-bridge.md")
     assert "The ranking orders the files a step reads by hand; the recipe runner reads every file in scope" in bridge
     [forge_plus] = [line for line in _read(SKILL_MODEL).splitlines() if line.startswith("| **Forge+** |")]
     entry = _slice(_read(TROUBLESHOOTING), "### Want semantic discovery for large codebases?", "\n### ")
@@ -1284,7 +1306,7 @@ def test_verifying_scoring_lines_follow_test_skill():
                                    "scores": {**dict.fromkeys(SCORE_CATEGORIES, 90), "coherence": None}})
         assert {"signatureAccuracy", "typeCoverage"} <= set(out["skippedCategories"]), state
     caps = _paragraph(doc, "Test Skill does not run without its tools")
-    for token in ("a missing `uv` or `python3` halts the run", "(`runtime-missing`)",
+    for token in ("a missing `uv` halts the run", "(`runtime-missing`)",
                   "whenever the report's `toolingStatus` is not `ok`", "A capped run stays FAIL at any threshold",
                   # #1185: the cap is on record, and the run says which tooling to restore
                   "the result file's `summary.capReason`", "recommends restoring the tooling it names"):
@@ -1530,7 +1552,7 @@ def test_pipeline_docs_name_the_circuit_breakers_the_gate_applies():
     pipeline-contracts.md's Circuit Breakers rows are what pipeline-gate.py applies, and an alias given without its
     argument asks for it, or halts a headless run; workflows.md and forge-auto.md say the same.
     """
-    breakers = _slice(_read(SRC / "shared" / "references" / "pipeline-contracts.md"), "## Circuit Breakers",
+    breakers = _slice(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"), "## Circuit Breakers",
                       "### Bracket Syntax")
     [ts] = [row for row in breakers.splitlines() if row.startswith("| TS |")]
     [vs] = [row for row in breakers.splitlines() if row.startswith("| VS |")]
@@ -1569,7 +1591,7 @@ def test_forge_auto_says_the_manual_repair_chain_tests_at_the_default_bar():
     assert ("the table's value for `{pipeline_alias}` when the table lists it (`\"pipeline default ({pipeline_alias} "
             "→ {N}%)\"`) and `80` (`\"bundled default (80%)\"`)") in thresholds
     assert re.search(r'^default_threshold = ""$', _read(TEST_SKILL / "customize.toml"), re.M)
-    routes = _slice(_read(SRC / "shared" / "references" / "pipeline-contracts.md"), "### Repair Routes",
+    routes = _slice(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"), "### Repair Routes",
                     "## Anti-Patterns")
     assert "TS, at the recorded threshold" in routes
     [repair] = [line for line in _read(FORGE_AUTO).splitlines() if "To fix the gaps, run" in line]
@@ -1586,7 +1608,7 @@ def test_pipeline_docs_say_a_resume_comes_from_the_journal():
     The pipeline result in the sidecar stays the chain's outcome, a quality halt offers its repair route, the offer
     can be dropped, and a headless start that names nothing to run stops.
     """
-    contracts = _read(SRC / "shared" / "references" / "pipeline-contracts.md")
+    contracts = _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md")
     state = _slice(contracts, "## Pipeline State", "## Pipeline Result")
     assert "`pipeline-journal.json`" in state and "`{project-root}/_bmad-output/.skf-run/skf-forger-<run_id>/`" in state
     assert "`{sidecar_path}/pipeline-result-latest.json`" in _slice(contracts, "## Pipeline Result",
@@ -1594,7 +1616,7 @@ def test_pipeline_docs_say_a_resume_comes_from_the_journal():
     routes = _slice(contracts, "### Repair Routes", "## Anti-Patterns")
     assert "`US <skill> --from-test-report` joins the plan" in routes
     forger = _read(FORGER_SKILL)
-    for token in ("runs at once", "**Nothing to run.**", "pipeline-journal.py discard"):
+    for token in ("runs at once", "**Nothing to run.**", 'pipeline-journal.py" discard'):
         assert token in forger, token
     [resume] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith("- **Resume:**")]
     for token in ("`pipeline-journal.json`", "`_bmad-output/.skf-run/`", "rerun the step it stopped on with the "
@@ -1641,7 +1663,7 @@ def test_the_resume_pick_takes_a_stopped_chains_offer_headless_too():
     dropped = _slice(forger, "- **An offer the user wants dropped**", "\n")
     confirm = ("when the offer is `interrupted`, first confirm once that the user wants it dropped, "
                "naming its `updated_at`")
-    assert confirm in dropped and dropped.index(confirm) < dropped.index("pipeline-journal.py discard")
+    assert confirm in dropped and dropped.index(confirm) < dropped.index('pipeline-journal.py" discard')
     resume = _read(SRC / "skf-forger" / "references" / "pipeline-mode.md").split("## Resume", 1)[1]
     resume = resume.split("\n## ", 1)[0]
     for token in ("or picks `resume`", 'HALT with "**Nothing to resume.**"', "`nothing-to-resume: <message>`",
@@ -1653,7 +1675,7 @@ def test_the_resume_pick_takes_a_stopped_chains_offer_headless_too():
             "with its `message` (or what it printed, when that is no JSON object) as the halt reason") in reopen
     # The three headless halts each write it with step 1's call: no third finish call.
     assert resume.count("the failed pipeline result as step 1 does") == 3
-    contracts = _slice(_read(SRC / "shared" / "references" / "pipeline-contracts.md"), "## Resume and Repair",
+    contracts = _slice(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"), "## Resume and Repair",
                        "### Repair Routes")
     for token in ("`resume` also prints the journal's `started_at` and `updated_at`, its last write",
                   "A headless `resume` pick that takes no offer writes a failed pipeline result with no step",
@@ -1687,7 +1709,7 @@ def test_headless_docs_name_every_workflow_whose_line_is_the_last():
     setup's envelope is; a Drop Skill dry run displays its own line last. #1113: so do Analyze Source, Create
     Skill, Stack Skill, Refine Architecture, Rename Skill and Verify Stack, and a Rename Skill dry run ends on its
     own line."""
-    assert "it displays that line verbatim as its very last line" in _read(SRC / "shared" / "health-check.md")
+    assert "it displays that line verbatim as its very last line" in _read(SRC / "bmod-skf" / "scripts" / "shared" / "health-check.md")
     assert "bind `{result_envelope_line}`" in _read(TEST_SKILL / "references" / "report.md")
     assert "bound `{result_envelope_line}`" in _read(SRC / "skf-campaign" / "references" / "health-check.md")
     export = SRC / "skf-export-skill" / "references"
@@ -1724,7 +1746,7 @@ def test_headless_docs_name_every_workflow_whose_line_is_the_last():
         relay = _read(refs / "health-check.md")
         assert "bound `{result_envelope_line}` to the " in relay, skill
         assert f"`{line}` line without displaying it" in relay, skill
-    setup = _slice(_read(WORKFLOWS), "**Exception: `/skf-setup` headless", "**Exception: `/skf-quick-skill` headless")
+    setup = _slice(_read(WORKFLOWS), "**Exception: `/skf-init-forge` headless", "**Exception: `/skf-quick-skill` headless")
     final = _paragraph(setup, "Setup is not the only workflow whose result line is the run's final message")
     for token in ("`SKF_TEST_RESULT_JSON`", "`SKF_CAMPAIGN_RESULT_JSON`", "displays it last",
                   "Export Skill (a `--dry-run` too)", "`SKF_EXPORT_RESULT_JSON`",
@@ -1838,19 +1860,20 @@ def test_create_skill_documents_the_brief_lookup_the_batch_and_its_result_line()
                   "Its result is the file its `batch_summary` event's `summary_path` names",
                   "the `-latest.json` copy holds the last batch summary written, which may be another batch's"):
         assert token in batch_doc, token
-    # #1149: the runtime check On Activation runs, and the halt with no `python3` that prints no line
+    # #1149: the runtime check On Activation runs; with no `uv` the result emitter cannot run, so no line
     halts = _paragraph(section, "**Halts:**")
-    for token in ("`python3` and `uv` are on your PATH as it starts", "exit `3` (`helper-missing`)",
-                  "under `--batch` too", "(phase `on-activation:runtime`)",
-                  "with no `python3` it shows the message alone, with no result line"):
+    for token in ("checks that `uv` is on your PATH as it starts", "exit `3` (`helper-missing`",
+                  "under `--batch` too", "phase `on-activation:runtime`",
+                  "so that halt shows its message alone, with no result line"):
         assert token in halts, token
+    assert "python3" not in halts
     assert "Ecosystem check" not in section and "Load brief → Extract" in section
     doc = _read(WORKFLOWS)
     envelopes = _paragraph(doc, "**Other workflows emit result envelopes too.**")
     assert "adding `--result-dir \"{forge_version}\"` once step 7 has created `{forge_version}`" in _read(
         SRC / "skf-create-skill" / "SKILL.md")
     for token in ("one `SKF_CREATE_SKILL_RESULT_JSON` line per finished brief on stdout",
-                  "one on stderr at every HARD HALT, in every mode (except when `python3` is missing as it starts)",
+                  "one on stderr at every HARD HALT, in every mode (except when `uv` is missing as it starts)",
                   "`create-skill-result-<timestamp>.json`",
                   "once the skill's version folder under `forge_data_folder` exists (every finished brief, and a halt "
                   "after step 7 creates it)"):
@@ -1907,7 +1930,7 @@ def test_stack_skill_documents_its_inputs_run_state_and_result_fields():
     assert "the folder `stack_name` names (by default `<project>-stack`) when SKF generated it" in safety
     assert "at its first step, before counting or writing anything" in safety
     doc = _read(WORKFLOWS)
-    assert "[`src/shared/scripts/schemas/skf-stack-result-envelope.v1.json`]" in _paragraph(
+    assert "[`skills/bmod-skf/scripts/schemas/skf-stack-result-envelope.v1.json`]" in _paragraph(
         doc, "**Other workflows emit result envelopes too.**")
     schema = _schema("skf-stack-result-envelope.v1.json")
     [row] = [line for line in doc.splitlines() if line.startswith("| SS | `SKF_STACK_RESULT_JSON`")]
@@ -1953,7 +1976,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     for reason in ("no-baseline", "source-unreadable", "helper-missing"):
         assert reason in schema["properties"]["halt_reason"]["enum"], reason
     assert "upstream_moved is true" in schema["properties"]["next_workflow"]["description"]
-    diff = " ".join(_read(SRC / "shared" / "scripts" / "skf-structural-diff.py").split())
+    diff = " ".join(_read(SRC / "bmod-skf" / "scripts" / "skf-structural-diff.py").split())
     assert "label_changes" in diff and "so a difference in them is not drift" in diff
     section = _section("Audit Skill (AS)")
     upstream = _paragraph(section, "**Upstream:**")
@@ -2057,7 +2080,7 @@ def test_refine_architecture_documents_the_promotion_and_its_exit_codes():
                   "lack one of their six tables or break a tier rule (phase `init:rules`)", "phase `init:inventory`",
                   "phase `init:feasibility-validator`", "phase `gap-analysis:comention`", "`preservation-failed`",
                   "a record of the draft's build or promotion is missing",
-                  "src/skf-refine-architecture/references/exit-codes.md"):
+                  "skills/skf-refine-architecture/references/exit-codes.md"):
         assert token in line, token
     for gone in ("`## Refinement Summary`", "SKILL.md) §"):
         assert gone not in line, gone
@@ -2101,7 +2124,7 @@ def test_rename_docs_name_the_run_lock_and_the_interrupted_rename():
         assert token in contract, token
     select = _read(SRC / "skf-rename-skill" / "references" / "select.md")
     assert "interrupted_after_rekey" in select and "guarded-delete" in select
-    lock = _read(SRC / "shared" / "scripts" / "skf-run-lock.py")
+    lock = _read(SRC / "bmod-skf" / "scripts" / "skf-run-lock.py")
     assert "if no run is active, delete {path}" in lock and "or wait until {stale_at}" in lock
     assert "step 2 §1 (this run's lock went stale while it waited at a step 1 gate) → `halted-for-concurrent-run`" \
         in _read(SRC / "skf-rename-skill" / "references" / "exit-codes.md")
@@ -2111,9 +2134,9 @@ def test_rename_docs_name_the_run_lock_and_the_interrupted_rename():
                   "When this run's own lock went stale at a prompt, nothing was changed: run the rename again.",
                   "`.skf-rename-<name>.lock` in `forge_data_folder`", "60 minutes after it was taken or renewed",
                   "delete the lock file the message names, or wait until the time it gives",
-                  "src/skf-rename-skill/references/invocation-contract.md) § \"Result Contract (Headless)\""):
+                  "skills/skf-rename-skill/references/invocation-contract.md) § \"Result Contract (Headless)\""):
         assert token in line, token
-    assert "src/skf-rename-skill/SKILL.md" not in line
+    assert "skills/skf-rename-skill/SKILL.md" not in line
     safety = _paragraph(_section("Rename Skill (RS)"), "**Safety:**")
     for token in ("stops with `source-authority-blocked` unless you pass `--acknowledge-official`",
                   "Names given with the invocation", "ask only for a name that is missing or invalid",
@@ -2142,7 +2165,7 @@ def test_export_docs_name_the_context_file_flag_and_the_snippet_root():
     good = _paragraph(section, "**Good to know:**")
     for token in ("`load-skill.snippet-root-layout`",
                   "keeps the earlier root for that run when only that folder holds the skills",
-                  "`snippet_skill_root_override: skills/`", "before its first prompt"):
+                  "`snippet_skill_root_override = \"skills/\"` under `[modules.skf]`", "before its first prompt"):
         assert token in good, token
 
 
@@ -2182,7 +2205,7 @@ RESOLVER_WARNING = "`[activation/warn] customization_resolver_unavailable: <reas
 # The workflows whose on_complete is not called with --result-path, and what their customize.toml says instead.
 HOOK_FORMS = {
     "skf-campaign": "<on_complete> --report-path=",
-    "skf-setup": "An instruction the agent carries out",
+    "skf-init-forge": "An instruction the agent carries out",
     "skf-verify-stack": "Instruction executed at the end of step 6, before the health check",
 }
 # #1109: the sentence the docs add, that the shell meaning departs from BMad core's.
@@ -2230,20 +2253,21 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     for skill in _workflow_skills():
         tables = re.findall(r"^\[[^\]]+\]", _read(SRC / skill / "customize.toml"), flags=re.M)
         assert tables[:1] == ["[workflow]"], skill
-    resolver = _paragraph(customizing, "These overrides are read by BMAD Method's customization script")
+    resolver = _paragraph(customizing, "These overrides are read by BMAD's customization script")
     for token in ("Every workflow, and Ferris, runs that script through `uv` when it starts", RESOLVER_WARNING,
                   "uses the bundled defaults, ignoring `_bmad/custom/`",
                   "adds a warning naming `customization_resolver_unavailable` and its reason to the run's warnings",
                   "Campaign logs it in its decision log", "an interactive Export Skill run only prints it",
-                  "In a project with SKF alone, that script is missing",
+                  # Without `bmad setup skf` a workflow stops at its config check; the warning needs SKF's scripts.
+                  "Where `bmad setup skf` has not run, a workflow stops at its config check before it reads any "
+                  "override",
+                  "If BMAD's `_bmad/scripts/resolve_customization.py` alone is missing, SKF's helper stops with "
+                  "`not found` and names `bmad setup skf`",
+                  "Either way the run uses the bundled defaults",
                   "`customization_resolver_unavailable: not found`",
-                  # #1184: with SKF alone, the warning means an override file was skipped.
-                  "A run with no override file for its workflow then uses the bundled defaults with no warning, "
-                  "since SKF's helper stands in for the script, and a run with `_bmad/custom/<skill-name>.toml` or "
-                  "`_bmad/custom/<skill-name>.user.toml` warns `customization_resolver_unavailable: not found`",
                   # #965: a missing SKF helper names itself, so it never reads as a missing core resolver.
                   "`customization_resolver_unavailable: SKF helper skf-resolve-customization.py not found`",
-                  "reinstall SKF",
+                  "ask the bmad skill to run `bmad setup skf`",
                   # #1117: these two resolve every helper at activation and stop there instead of warning.
                   "Setup Forge and Quick Skill never reach that warning: they look for that helper, with every "
                   "other helper their stage files declare, when they start, and stop there when one is missing, "
@@ -2270,15 +2294,14 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     [loads] = [line for line in architecture.splitlines() if line.startswith("3. **Workflow loads**")]
     for text in (row, loads):
         for token in ("through `uv`", "`customization_resolver_unavailable`", "bundled settings",
-                      "an interactive Export Skill run only prints it",
-                      "With SKF installed alone the script is missing, and the warning appears only when an "
-                      "override file would be skipped"):
+                      "an interactive Export Skill run only prints it", "BMAD's customization script"):
             assert token in text, token
+        assert "installed alone" not in text and "_bmad/skf/config.yaml" not in text
     assert "as Ferris does for his own settings when he starts" in loads
 
     settings = _slice(doc, "Settings every workflow has:", "Useful settings in specific workflows:")
     [facts] = [line for line in settings.splitlines() if line.startswith("- `persistent_facts`:")]
-    for skill in ("skf-setup", "skf-drop-skill", "skf-campaign"):
+    for skill in ("skf-init-forge", "skf-drop-skill", "skf-campaign"):
         assert _settings(skill)["persistent_facts"] == [], skill
     for token in ("Every workflow except Setup Forge, Drop Skill and Campaign loads any `project-context.md` in your "
                   "project by default. In a team or personal override, an entry that starts with `!` drops each "
@@ -2293,12 +2316,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
                   "SKF's customization helper applies each such entry and expands each glob before a workflow "
                   "reads the list", "a `**` never enters a hidden folder or a folder reached through a link",
                   "never loads a file under `_bmad-output/.skf-run/`",
-                  # #1184: with SKF alone and no override file the helper resolves the bundled list; it exits
-                  # before its facts pass in any other case where BMAD core's resolver cannot run.
-                  "In a project with SKF alone and no override file for the workflow, the helper resolves the "
-                  "bundled list itself. In any other case where the customization script cannot run, the workflow "
-                  "reads the bundled list as written and loads each file its glob matches itself, again none under "
-                  "`_bmad-output/.skf-run/`.",
+                  # The helper exits before its facts pass whenever BMAD core's resolver cannot run.
+                  "When the customization script cannot run, the workflow reads the bundled list as written and "
+                  "loads each file its glob matches itself, again none under `_bmad-output/.skf-run/`.",
                   "Campaign's kickoff loader runs the same code"):
         assert token in facts, token
     assert "Brief, Create, Update and Rename Skill" not in facts
@@ -2362,7 +2382,7 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
 
 
 PARSE_PIPELINE = SRC / "skf-forger" / "scripts" / "parse-pipeline.py"
-CONTRACTS = SRC / "shared" / "references" / "pipeline-contracts.md"
+CONTRACTS = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"
 CHAIN_TOKEN_RE = re.compile(r"^[A-Z]{2}(?:\[[^\]]*\])?$")
 
 
@@ -2475,7 +2495,7 @@ def test_docs_follow_the_tier_miss_the_audit_baseline_stop_and_the_drop_warnings
     Each docs line is checked against the contract it describes: setup's invocation contract, audit's init.md
     section 7 and exit-code table, and drop's `warnings` field rule.
     """
-    contract = _read(SRC / "skf-setup" / "references" / "invocation-contract.md")
+    contract = _read(SRC / "skf-init-forge" / "references" / "invocation-contract.md")
     for token in ("builds no ccc index that is due", "runs no registry hygiene, so it removes no QMD collection, "
                   "even under `--orphan-action=remove`"):
         assert token in contract, token
@@ -2692,3 +2712,246 @@ def test_a_first_run_pick_and_maintain_read_the_forge_state_the_docs_say():
     for text in (first_run, agents):
         for chain_form in ("`SF TS[cocoindex]`", "`SF AS[cocoindex]`", "`SF TS cocoindex`"):
             assert chain_form not in text, chain_form
+
+
+# --------------------------------------------------------------------------
+# The 13.0.0 contract follows the helper CLI
+# --------------------------------------------------------------------------
+
+
+def test_stability_covers_every_migrate_status_and_key_bmad_migrate_reads():
+    """STABILITY.md covers each status `migrate --json` can print and each key migration-1.toml reads, and says why
+    their names hold across 13.x now that `bmad migrate skf` runs the helper at the installed record's version."""
+    contract = _read(STABILITY)
+    [bullet] = [line for line in contract.splitlines() if line.startswith("- **`migrate --json` output**")]
+    # A run the user declines prints no JSON (--json never asks), so `cancelled` is never a --json status.
+    statuses = set(re.findall(r"finish\('([a-z-]+)'", _read(MIGRATE_COMMAND))) - {"cancelled"}
+    assert {"leftovers", "config-error", "migrated", "refused"} <= statuses, statuses
+    for status in sorted(statuses):
+        assert f"`{status}`" in bullet, status
+    guide = tomllib.loads(_read(MIGRATION_1))["migration"]["guide"]
+    plan_keys = re.search(r"to read the same plan as one object \(([^)]*)\)", guide)
+    assert plan_keys, "migration-1.toml's guide lists the plan keys it reads"
+    keys = set(re.findall(r"`([a-z_]+)`", plan_keys.group(1))) - {"status"}
+    assert "leftovers" in keys, keys
+    for key in sorted(keys | {"preflight", "moved", "effective", "checks", "reason", "message", "failed"}):
+        assert f"`{key}`" in guide, ("migration-1.toml", key)
+        assert f"`{key}`" in bullet, key
+    assert "npx bmad-module-skill-forge@<version> migrate" in guide
+    assert "`npx bmad-module-skill-forge@<version> migrate`" in bullet
+    assert "newest `@13` helper" not in bullet
+
+
+def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
+    """The install and update steps lead with the re-add at the tag the skills CLI keeps, or, at or past the
+    helper's version, with `bmad setup`; every `--skill` is "*", and the exit codes and uninstall refusals are the
+    helper's."""
+    contract = _read(STABILITY)
+    assert "--skill '*'" not in contract
+    assert contract.count('--skill "*"') == 3
+    surface = _slice(contract, "### CLI Command Surface", "### Programmatic API")
+    [install] = [line for line in surface.splitlines() if line.startswith("  - `install` (and `update`")]
+    assert install.index("a re-add at `#v<version>`") < install.index("`npx skills update`")
+    for token in ("the skills CLI keeps an install pinned to a tag on that tag",
+                  "`npx skills update` updates only an install from the default branch",
+                  "they print no re-add: `bmad setup` comes first",
+                  "a newer helper's `update` for a later release",
+                  "the BMAD v6 install command that pins that source to `v12.0.1`",
+                  "every other module the manifest records in `--modules` (`core` alone when it records none)",
+                  "the folder of each other custom module it records from a local folder that is still there",
+                  "the git source of each other custom module it records from a repository BMAD v6's cache on this "
+                  "machine (`~/.bmad/cache/custom-modules/`) has no clone of",
+                  "each custom module whose recorded folder is not there, with that folder"):
+        assert token in install, token
+    [migrate] = [line for line in surface.splitlines() if line.startswith("  - `migrate` converts")]
+    assert "(`leftovers`)" in migrate and "(`config-error`)" in migrate
+    [uninstall] = [line for line in surface.splitlines() if line.startswith("  - `uninstall` removes")]
+    for token in ("the home folder", "a `[modules.skf]` table", "`_bmad/skf/scripts/`", "in a BMAD v6 project",
+                  "when the only sign is a record in the home folder, which the removal leaves"):
+        assert token in uninstall, token
+    assert "since the removal would delete Skill Forge 13's skill folders, its module root and the sidecar" not in uninstall
+    [exits] = [line for line in surface.splitlines() if line.startswith("- **Exit codes**")]
+    for token in ("a BMAD v6 project", "finds only `leftovers` or a `config-error`",
+                  "applies its plan and one of its checks fails", "when `uninstall` refuses"):
+        assert token in exits, token
+    assert "a Skill Forge 13 record beside a Skill Forge 12 manifest" not in contract
+
+
+def test_getting_started_says_when_uninstall_refuses_and_what_to_run():
+    """Over a Skill Forge 12 install with Skill Forge 13 there too, uninstall exits 1 and changes nothing: Getting
+    Started says so, and names migrate and the Skill Forge 12 package's uninstall, as the refusal does."""
+    [bullet] = [line for line in _read(GETTING_STARTED).splitlines()
+                if line.startswith("- `npx bmad-module-skill-forge uninstall`")]
+    for token in ("with Skill Forge 13 there too, it exits 1 and changes nothing",
+                  "`migrate`, or `npx bmad-module-skill-forge@12 uninstall` in a BMAD v6 project",
+                  "when Skill Forge 13 is installed only in the home folder"):
+        assert token in bullet, token
+
+
+def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
+    """The install the docs give is pinned to a tag, which `npx skills update` keeps, so the update steps lead with
+    the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
+    readd = 'npx skills add armelhbobdad/bmad-module-skill-forge#v13.x.y --skill "*"'
+    for name, section in (
+        ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
+        ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
+    ):
+        default_branch = "Installed from the default branch, not a tag? `npx skills update`"
+        assert readd in section and default_branch in section, name
+        assert section.index(readd) < section.index(default_branch), name
+        assert "Run `npx skills update`" not in section, name
+    steps = _slice(_read(STEPS), "function updateSteps(", "\n}\n")
+    assert steps.index("Add Skill Forge again at this version") < steps.index("c.skillsUpdate} updates it")
+    synergy = _paragraph(_read(SYNERGY).split("Since Skill Forge 13, SKF is a BMAD v7 module", 1)[1],
+                         "- **`bmad` lists SKF.**")
+    assert "once SKF is added again at a newer tag" in synergy
+
+
+def test_bmad_v6_custom_module_advice_leads_with_the_helper_bmad_v6_names():
+    """A BMAD v6 custom-module user stays on Skill Forge 12 by pinning the source at v12.0.1: skills/module.yaml's
+    stop names the helper's update, which prints the pin with the lists steps.js fills in, and the docs lead with that
+    command, then give the pin to write by hand with both lists and -y, never the short form that removes any other
+    custom module."""
+    steps = _read(STEPS)
+    assert "const LAST_V12_TAG = 'v12.0.1';" in steps
+    # Skill Forge's source at the tag first, then another custom module's git source with no clone on this machine,
+    # then another's local folder.
+    assert ("...new Set([`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...gitSources.map(({ source }) => source), "
+            "...folders]),") in steps
+    assert "`npx bmad-method@6 install --custom-source ${sources} --modules ${modules} --tools ${tools} -y`" in steps
+    # Another custom module's git source goes in only when this machine has no clone of it, so one pinned here stays
+    # pinned; a local folder that is gone gets a note, since BMAD v6 would drop that module's settings.
+    assert ".filter(({ name, cloned }) => !NOT_LISTED.has(name) && !cloned)" in steps
+    assert "which is not on this machine." in steps and "settings and its source record." in steps
+    # --modules core where the manifest records no module but core and Skill Forge: -y alone would add bmm.
+    assert "modules: others.length > 0 ? others.join(',') : 'core'," in steps
+    # The stop's last two lines: the comment before the repeated key, and the key, which yaml prints after its error.
+    # They name the helper, which prints the pin with the project's lists, not the pin with neither.
+    first, second = _read(V6_STOP).splitlines()[-2:]
+    assert first == "# SKF 13 needs BMAD v7. For the BMAD v6 command that keeps SKF 12, run:"
+    assert second == f"code: {V6_HELPER} (in the project folder)"
+    for path in (GETTING_STARTED, UPGRADING, README, TROUBLESHOOTING):
+        text = _read(path)
+        # The helper first, then the pin to write by hand, with both lists and -y.
+        assert f"`{V6_HELPER}`" in text and V6_PIN in text, path.name
+        assert text.index(V6_HELPER) < text.index(V6_PIN), path.name
+        # Every BMAD v6 custom-source command the page gives is that pin: never the short one, which drops any other
+        # custom module.
+        for command in re.findall(r"npx bmad-method@6 install --custom-source [^`\n]*", text):
+            assert command == V6_PIN, (path.name, command)
+        assert V6_SHORT_PIN not in text, path.name
+        for token in ("removes any other custom module, one ", "`core` alone when there is none"):
+            assert token in text, (path.name, token)
+        for claim in ("keeps the project's modules and IDEs", "keeps every module and IDE"):
+            assert claim not in text, (path.name, claim)
+    who = _slice(_read(UPGRADING), "## Who upgrades", "## Before you start")
+    for token in (f"From the project folder, run:\n\n    ```bash\n    {V6_HELPER}\n    ```",
+                  "prints the BMAD v6 command that pins the source, with the project's modules and IDEs filled in",
+                  "once on each machine", "`~/.bmad/cache/custom-modules/`",
+                  "Run the helper, then that command, from the project folder, once on each machine: the command "
+                  "depends on what the machine has",
+                  "Notes under the command say why, and what to do first when a custom module's local folder is not "
+                  "on this machine",
+                  "A CI job that installs with BMAD v6 starts with an empty cache, so its own install command pins",
+                  f"To write the command yourself:\n\n    ```bash\n    {V6_PIN}\n    ```",
+                  "every module the project has but `core` and Skill Forge, comma-separated",
+                  "BMAD v6 removes an installed module that `--modules` leaves out",
+                  "adds the BMad Method module (`bmm`) to a project that does not have it",
+                  "every IDE the project uses", "(its `localPath` in the manifest)",
+                  "When that folder is not on this machine, put it back first, or add the folder where the module is "
+                  "now: otherwise BMAD v6 keeps the module's files but drops its settings and its source record",
+                  "(its `repoUrl` in the manifest) when this machine has no clone of it in BMAD v6's cache "
+                  "(`~/.bmad/cache/custom-modules/<host>/<owner>/<repo>`), with `@<tag>` if you pinned that module",
+                  "Leave it out when the clone is there, so a module pinned on this machine stays pinned",
+                  "without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`",
+                  "BMAD v6 takes the tag as an `@` suffix",
+                  "the run stops before it changes the project, a Quick Update included",
+                  f"\"Installation failed: Map keys must be unique\" and two lines that name `{V6_HELPER}`",
+                  "(/docs/troubleshooting.md#installation-failed-map-keys-must-be-unique)"):
+        assert token in who, token
+    # Troubleshooting: the heading is the error users search for, and the entry quotes what BMAD v6 prints, the two
+    # lines skills/module.yaml ends with included, at the line of its repeated key.
+    stop = _slice(_read(TROUBLESHOOTING), '### "Installation failed: Map keys must be unique"\n', "\n### ")
+    lines = _read(V6_STOP).splitlines()
+    printed = "\n".join([
+        "```text",
+        f"■  Installation failed: Map keys must be unique at line {len(lines)}, column 1:",
+        "│",
+        f"│  {first}",
+        f"│  {second}",
+        "│  ^",
+        "```",
+    ])
+    assert printed in stop
+    for token in ("on Modify and on Quick Update", "BMAD v6 stopping on purpose, before it changes anything",
+                  "`skills/module.yaml`",
+                  "The `YAMLParseError` and stack trace BMAD v6 prints after them are expected, not a crash",
+                  f"**Fix:** from the project folder, run `{V6_HELPER}`", "once on each machine", "keep `-y`",
+                  "A CI job that installs with BMAD v6 pins the source in its own command",
+                  "(/docs/upgrading-to-13.md#who-upgrades)"):
+        assert token in stop, token
+
+
+def test_release_notes_give_the_commands_the_docs_give():
+    """The 13.0.0 notes print `--skill "*"`, give BMAD v6's custom-module users the pin with -y, name a helper
+    command that does something, and say `bmad migrate skf` runs the helper at the installed record's version."""
+    def fragment(name: str) -> dict:
+        return yaml.safe_load(_read(CHANGES / f"{name}.yaml"))
+
+    for path in sorted(CHANGES.glob("*.yaml")):
+        assert "--skill '*'" not in _read(path), path.name
+    docs = fragment("docs-skf-13-install-and-upgrade")["summary"]
+    assert '`npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"`' in docs
+    assert f"pins that source to `v12.0.1` with the command `{V6_HELPER}` prints for the project" in docs
+    assert "\"Installation failed: Map keys must be unique\"" in docs
+    record = fragment("bmad-v7-module-record")
+    # BMAD v6's installer reads marketplace.json, whose plugin is skf, and stops on skills/module.yaml.
+    assert "no longer see Skill Forge" not in record["summary"]
+    assert "installs Skill Forge 13 as a module named `skill-forge`" not in record["summary"]
+    assert "BMAD v6's installer now reads Skill Forge 13, which cannot run on BMAD v6, and stops before it changes " \
+           "the project" in record["summary"]
+    stop = fragment("bmad-v6-stops-on-skill-forge-13")["summary"]
+    for token in ("\"Installation failed: Map keys must be unique\"", "`skills/module.yaml`",
+                  "now named `skf`, the module code, in place of `skill-forge`", "on Modify or on Quick Update",
+                  f"two lines that say Skill Forge 13 needs BMAD v7 and name the command that prints the BMAD v6 "
+                  f"command keeping Skill Forge 12: `{V6_HELPER}`, run from the project folder",
+                  "with every other module the project has in `--modules` (`core` alone when it has none)",
+                  "remove any other custom module, one added with `--custom-source`",
+                  "the folder of each other custom module it added from a local folder after Skill Forge's source",
+                  "with the git source of each one it added from a repository this machine's BMAD v6 cache has no "
+                  "clone of",
+                  "A note under it names any custom module whose local folder is not on this machine"):
+        assert token in stop, token
+    # The stop names the helper, not the pin with no lists.
+    assert "@v12.0.1 -y`" not in stop
+    helper = fragment("helper-cli-prints-install-steps")
+    for name, entry in (("bmad-v7-module-record", record), ("helper-cli-prints-install-steps", helper)):
+        # The helper first, then the pin to write by hand.
+        migration = entry["migration"]
+        assert f"`{V6_HELPER}`" in migration and f"`{V6_PIN}`" in migration, name
+        assert migration.index(V6_HELPER) < migration.index(V6_PIN), name
+        for token in ("every other module the project has in `--modules` (`core` alone when there is none)",
+                      "removes any other custom module, one added with `--custom-source`", "once on each machine"):
+            assert token in migration, (name, token)
+    for path in sorted(CHANGES.glob("*.yaml")):
+        text = _read(path)
+        assert V6_SHORT_PIN not in text, path.name
+        for claim in ("keeps the project's modules and IDEs", "keeps every module and IDE"):
+            assert claim not in text, (path.name, claim)
+    assert "Keep `-y`: without it, BMAD v6 defaults to Quick Update" in record["migration"]
+    # v12.0.1's helper only prints its help without a subcommand.
+    assert "`npx bmad-module-skill-forge@12`" not in helper["migration"]
+    assert "`npx bmad-module-skill-forge@12 install`" in helper["migration"]
+    assert "with the BMAD v6 command that pins its source to `v12.0.1`" in helper["summary"]
+    assert ("the git source of each other custom module it added from a repository this machine's BMAD v6 cache has "
+            "no clone of") in helper["summary"]
+    # uninstall's refusal over Skill Forge 12: migrate outside BMAD v6, the Skill Forge 12 package's uninstall in it.
+    assert "since the removal would delete Skill Forge 13's skill folders" not in helper["summary"]
+    for token in ("Outside a BMAD v6 project, that is a `bmod-skf` record",
+                  "for a record only in the home folder, which the removal leaves",
+                  "In a BMAD v6 project only a record in the project or `_bmad/skf/scripts/` stops it, and it names "
+                  "`npx bmad-module-skill-forge@12 uninstall`"):
+        assert token in helper["summary"], token
+    layout = fragment("skills-cli-module-layout")["migration"]
+    assert "it runs `npx bmad-module-skill-forge@<version> migrate` at the installed record's version" in layout
+    assert "it runs `npx bmad-module-skill-forge@13 migrate`" not in layout

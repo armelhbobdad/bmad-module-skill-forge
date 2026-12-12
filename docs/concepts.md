@@ -87,6 +87,6 @@ When the source updates, re-run `@Ferris US` (Update Skill) to regenerate the sk
 
 ## BMAD Module
 
-SKF is a plugin (called a "module") for [BMAD Method](https://docs.bmad-method.org/), a framework for running structured AI workflows. You don't need to know BMAD to use SKF. The standalone installer (`npx bmad-module-skill-forge install`) sets everything up.
+SKF is a plugin (called a "module") for [BMAD Method](https://docs.bmad-method.org/), a framework for running structured AI workflows, and since SKF 13 a BMAD v7 module. You don't need to know BMAD to use SKF: the skills CLI installs it with BMAD v7's core tools, and one request, `bmad setup skf`, sets it up (see [Getting Started → Install](/docs/getting-started.md#install)). You do not need the BMAD Method's own agents.
 
 If you already use BMAD, see [BMAD Synergy](/docs/bmad-synergy.md) for how SKF workflows fit into the BMAD Method's workflow and optional modules such as TEA (Test Architect) and Toolsmith.

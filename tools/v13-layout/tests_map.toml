@@ -1,0 +1,23 @@
+# Which tests move where in the SKF 13 layout move, read by codemod.py.
+#
+# scan_scripts (bmad-toolsmith) lints every skills/<skill>/scripts/*.py and
+# wants its test at tests/<skill>/test_<stem>.py, hyphens as underscores:
+# skills/bmod-skf/scripts/skf-preflight.py -> tests/bmod-skf/test_skf_preflight.py.
+# Every other test stays in test/.
+
+# The test today, for a script `<stem>.py` of any skill: test/test-skf-<stem
+# without a leading "skf-">.py.
+[convention]
+source = "test/test-skf-{name}.py"
+
+# A script whose test does not follow the convention, as "<skill>/<stem>".
+# A test can move once: each source is claimed by one script only.
+[overrides]
+"skf-audit-skill/build-result-context" = "test/test-skf-audit-result-context.py"
+"skf-campaign/campaign-validate-pins" = "test/test-skf-campaign-pins.py"
+"skf-test-skill/compute-score" = "test/test-compute-score-contract.py"
+
+# Other files that move with the tests. The suite-wide conftest goes to the
+# root so pytest loads it for test/ and tests/ alike.
+[extra]
+"test/conftest.py" = "conftest.py"

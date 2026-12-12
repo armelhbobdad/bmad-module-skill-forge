@@ -22,29 +22,43 @@
  * - STEP-07: step count 2-10
  * - SEQ-02: no time estimates
  *
+ * Where skills are found (tools/layout.js): under src/ in the SKF 12 layout,
+ * under skills/ in the SKF 13 one. A folder whose bmod.toml has a [bmod]
+ * table is a BMAD v7 module record (skills/bmod-skf/), not a workflow: its
+ * name must be bmod-<code> (the [bmod] code) instead of matching NAME_REGEX,
+ * its description needs no "Use when" clause (a record is never invoked),
+ * and the rules for a workflow's other files (WF-01, WF-02, PATH-02, STEP-*,
+ * SEQ-02) skip it: its scripts/ folder holds the module's shared files.
+ *
  * Usage:
  *   node tools/validate-skills.js                    # All skills, human-readable
  *   node tools/validate-skills.js path/to/skill-dir  # Single skill
  *   node tools/validate-skills.js --strict           # Exit 1 on HIGH+ findings
  *   node tools/validate-skills.js --json             # JSON output
+ *   node tools/validate-skills.js --root <dir>       # The skills of another checkout (the tests use this)
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
-
-const PROJECT_ROOT = path.resolve(__dirname, '..');
-const SRC_DIR = path.join(PROJECT_ROOT, 'src');
+const { recordCode, skillRoots, tryParseToml } = require('./layout.js');
 
 // --- CLI Parsing ---
 
 const args = process.argv.slice(2);
 const STRICT = args.includes('--strict');
 const JSON_OUTPUT = args.includes('--json');
-const positionalArgs = args.filter((a) => !a.startsWith('--'));
+const ROOT_FLAG = args.indexOf('--root');
+const ROOT_ARG = ROOT_FLAG === -1 ? null : args[ROOT_FLAG + 1];
+const positionalArgs = args.filter((a, index) => !a.startsWith('--') && !(ROOT_FLAG !== -1 && index === ROOT_FLAG + 1));
+
+const PROJECT_ROOT = ROOT_ARG ? path.resolve(ROOT_ARG) : path.resolve(__dirname, '..');
+// src/ (SKF 12), skills/ (SKF 13), or both while a move is half done.
+const SKILL_ROOTS = skillRoots(PROJECT_ROOT).map((rel) => path.join(PROJECT_ROOT, rel));
 
 // --- Constants ---
 
 const NAME_REGEX = /^(?:bmad|skf)-[a-z0-9]+(-[a-z0-9]+)*$/;
+const RECORD_NAME_REGEX = /^bmod-[a-z0-9]+(-[a-z0-9]+)*$/;
 const STEP_FILENAME_REGEX = /^step-\d{2}[a-z]?-[a-z0-9-]+\.md$/;
 const TIME_ESTIMATE_PATTERNS = [/takes?\s+\d+\s*min/i, /~\s*\d+\s*min/i, /estimated\s+time/i, /\bETA\b/];
 
@@ -226,6 +240,27 @@ function stripCodeBlocks(content) {
   return content.replaceAll(/```[\s\S]*?```/g, (m) => m.replaceAll(/[^\n]/g, ''));
 }
 
+// --- Module Records ---
+
+/**
+ * The record a skill folder holds, or null: a BMAD v7 module record has a
+ * bmod.toml with a [bmod] table (a member skill's bmod.toml has [skill]).
+ *
+ * @returns {{code: string|null}|null}
+ */
+function recordOf(skillDir) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(skillDir, 'bmod.toml'), 'utf8');
+  } catch {
+    return null;
+  }
+  const manifest = tryParseToml(text);
+  const bmod = manifest && manifest.bmod;
+  if (!bmod || typeof bmod !== 'object' || Array.isArray(bmod)) return null;
+  return { code: recordCode(manifest) };
+}
+
 // --- Skill Discovery ---
 
 function discoverSkillDirs(rootDirs) {
@@ -354,9 +389,24 @@ function validateSkill(skillDir) {
 
   const name = skillFm && skillFm.name;
   const description = skillFm && skillFm.description;
+  const record = recordOf(skillDir);
 
-  // --- SKILL-04: name format ---
-  if (name && !NAME_REGEX.test(name)) {
+  // --- SKILL-04: name format (a record: bmod-<code>) ---
+  if (name && record) {
+    const expected = record.code ? `bmod-${record.code}` : null;
+    if (!RECORD_NAME_REGEX.test(name) || (expected && name !== expected)) {
+      findings.push({
+        rule: 'SKILL-04',
+        title: 'name Format',
+        severity: 'HIGH',
+        file: 'SKILL.md',
+        detail: expected
+          ? `name "${name}" is not "${expected}", the record name its bmod.toml code "${record.code}" gives.`
+          : `name "${name}" does not match pattern: ${RECORD_NAME_REGEX}`,
+        fix: expected ? `Name the record "${expected}".` : 'Name the record bmod-<code>, with the code of its bmod.toml.',
+      });
+    }
+  } else if (name && !NAME_REGEX.test(name)) {
     findings.push({
       rule: 'SKILL-04',
       title: 'name Format',
@@ -385,8 +435,20 @@ function validateSkill(skillDir) {
   // a "Use when" or "Use if" clause anywhere in the text, in any letter case,
   // whose quoted triggers each name their object. Change the two together.
   // The trigger half is HIGH, so `validate:skills --strict` fails on it; the
-  // length half stays MEDIUM.
-  if (description) {
+  // length half stays MEDIUM. A record is never invoked, so only its length
+  // is checked.
+  if (description && record) {
+    if (description.length > 1024) {
+      findings.push({
+        rule: 'SKILL-06',
+        title: 'description Quality',
+        severity: 'MEDIUM',
+        file: 'SKILL.md',
+        detail: `description is ${description.length} characters (max 1024).`,
+        fix: 'Shorten the description to 1024 characters or less.',
+      });
+    }
+  } else if (description) {
     if (description.length > 1024) {
       findings.push({
         rule: 'SKILL-06',
@@ -447,6 +509,9 @@ function validateSkill(skillDir) {
       });
     }
   }
+
+  // A record holds no workflow: the rules for a workflow's files stop here.
+  if (record) return findings;
 
   // --- WF-01 / WF-02: non-SKILL.md files must NOT have name/description ---
   // TODO: bmad-agent-tech-writer has sub-skill files with intentional name/description
@@ -637,7 +702,7 @@ function formatHumanReadable(results) {
   const severityCounts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
 
   output.push(
-    `\nValidating skills in: ${SRC_DIR}`,
+    `\nValidating skills in: ${SKILL_ROOTS.join(', ')}`,
     `Mode: ${STRICT ? 'STRICT (exit 1 on HIGH+)' : 'WARNING (exit 0)'}${JSON_OUTPUT ? ' + JSON' : ''}\n`,
   );
 
@@ -751,6 +816,11 @@ function formatJson(results) {
 // --- Main ---
 
 if (require.main === module) {
+  if (ROOT_FLAG !== -1 && !(ROOT_ARG && fs.existsSync(PROJECT_ROOT) && fs.statSync(PROJECT_ROOT).isDirectory())) {
+    console.error('--root needs an existing directory');
+    process.exit(2);
+  }
+
   // Determine which skills to validate
   let skillDirs;
 
@@ -764,7 +834,7 @@ if (require.main === module) {
     skillDirs = [target];
   } else {
     // Discover all skills
-    skillDirs = discoverSkillDirs([SRC_DIR]);
+    skillDirs = discoverSkillDirs(SKILL_ROOTS);
   }
 
   if (skillDirs.length === 0) {
@@ -790,4 +860,4 @@ if (require.main === module) {
 }
 
 // --- Exports (for testing) ---
-module.exports = { parseFrontmatter, parseFrontmatterMultiline, validateSkill, discoverSkillDirs, bareVerbTriggers };
+module.exports = { parseFrontmatter, parseFrontmatterMultiline, validateSkill, discoverSkillDirs, bareVerbTriggers, recordOf };

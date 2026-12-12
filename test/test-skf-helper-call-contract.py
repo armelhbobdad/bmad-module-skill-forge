@@ -4,7 +4,7 @@
 Step prose is not executed by any test. A call such as
 `python3 {updateActiveSymlinkHelper} flip-link --link ...` reads fine and
 fails with argparse's exit 2 the first time a workflow runs it. This test
-finds the helper calls in src/**/*.md and checks each one against the
+finds the helper calls in skills/**/*.md and checks each one against the
 helper itself:
 
 - A helper built on argparse subcommands: the call's arguments run through
@@ -13,32 +13,36 @@ helper itself:
   a stray argument fails the test.
 - A flag-only helper listed in FLAG_ONLY (argparse, no subcommands, such as
   skf-render-metadata-stats.py, skf-names-present.py, the recipe runner
-  skf-extract-public-api.py and the customization helper
-  skf-resolve-customization.py every activation runs): the same check,
+  skf-extract-public-api.py, the customization helper
+  skf-resolve-customization.py every activation runs and Setup Forge's
+  sidecar seeder skf-seed-sidecar.py): the same check,
   so a missing positional or required flag, an unknown flag or a value
   outside a flag's choices fails the test.
-- skf-manifest-ops.py reads sys.argv by hand, the skills folder first: the
-  call must name, second, a command its main() dispatches, with at least as
-  many arguments as main() requires for it.
+- skf-manifest-ops.py takes the skills folder first and answers a command
+  line its parser refuses in its own way (exit 1, a JSON error): the call
+  must name, second, a command its `_build_parser()` defines, with at least
+  the arguments that command requires.
 - skf-check-workspace-drift.py dispatches a first argument `upstream` before
   argparse: an `upstream` call runs through the parser that command builds
   (`_build_upstream_parser()`), audit-skill's upstream-drift check included.
 
 What counts as a call. Inside fenced code or an inline code span, in the
-body of a src/**/*.md file (never the YAML frontmatter, whose comments use
-shorthand such as `{manifestOpsHelper} read`): a helper placeholder followed
-by at least one argument. A placeholder alone (`{atomicWriteHelper}`) names
-the helper and is not a call. Fenced lines continued with a backslash are
+body of a skills/**/*.md file (never the YAML frontmatter, whose comments use
+shorthand such as `{manifestOpsHelper} read`): a helper placeholder, bare
+or, right after `uv run`, in double quotes (`uv run "{seenCacheHelper}"
+settings`), followed by at least one argument. A placeholder alone (`{atomicWriteHelper}`) names the helper
+and is not a call. Fenced lines continued with a backslash are
 joined, and a call ends at the first shell operator (`|`, `&&`, `;`, `>`,
 `<`, `)` ...).
 
 How a placeholder maps to a script. The file's own frontmatter binds it: a
-`<stem>ProbeOrder` list binds `{<stem>Helper}` and `{<stem>}` to the script
-its src/ entry names, and a `<name>: 'scripts/<x>.py'` scalar binds `{<name>}`
+`<stem>Helper: '{project-root}/_bmad/skf/scripts/<x>.py'` scalar binds
+`{<stem>Helper}` to that script under the module root (skills/bmod-skf/scripts/
+in this repository), and a `<name>: 'scripts/<x>.py'` scalar binds `{<name>}`
 to that script in the skill's folder. A SKILL.md that resolves a helper once
 for every stage binds it in its body: a line that names `{<name>}`, then
-`←`, then the helper's `{project-root}/src/...` path binds `{<name>}` to that
-script. A reference file that binds nothing (a protocol a step loads, or a
+`←`, then the helper's `{project-root}/_bmad/skf/scripts/...` path binds `{<name>}`
+to that script. A reference file that binds nothing (a protocol a step loads, or a
 stage of a skill whose SKILL.md resolves the helper) uses the one binding
 the other files agree on; a `{...Helper}` in a call that no file binds, or
 that files bind to two scripts, fails the test.
@@ -54,7 +58,6 @@ twice: dropped (the required arguments must still be there) and kept once
 from __future__ import annotations
 
 import argparse
-import ast
 import contextlib
 import functools
 import importlib.util
@@ -70,36 +73,39 @@ from typing import NamedTuple
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
-MANIFEST_OPS = SRC / "shared" / "scripts" / "skf-manifest-ops.py"
+SRC = REPO / "skills"
+MODULE_SCRIPTS = SRC / "bmod-skf" / "scripts"  # the module root, `{project-root}/_bmad/skf/scripts/` once installed
+MANIFEST_OPS = SRC / "bmod-skf" / "scripts" / "skf-manifest-ops.py"
 # Dispatches `upstream` before argparse, so only those calls are checked,
 # against the parser the command builds.
-WORKSPACE_DRIFT = SRC / "shared" / "scripts" / "skf-check-workspace-drift.py"
+WORKSPACE_DRIFT = SRC / "bmod-skf" / "scripts" / "skf-check-workspace-drift.py"
 # Helpers without subcommands whose calls are checked all the same. A helper
 # joins only when every prose call to it fits: a flag-only helper that reads
 # sys.argv by hand (skf-detect-docs.py, skf-rebuild-managed-sections.py)
 # cannot be parsed this way.
 FLAG_ONLY = frozenset({
-    SRC / "shared" / "scripts" / "skf-render-metadata-stats.py",
-    SRC / "shared" / "scripts" / "skf-names-present.py",
-    SRC / "shared" / "scripts" / "skf-extract-public-api.py",
-    SRC / "shared" / "scripts" / "skf-validate-brief-inputs.py",
-    SRC / "shared" / "scripts" / "skf-resolve-customization.py",
+    SRC / "bmod-skf" / "scripts" / "skf-render-metadata-stats.py",
+    SRC / "bmod-skf" / "scripts" / "skf-names-present.py",
+    SRC / "bmod-skf" / "scripts" / "skf-extract-public-api.py",
+    SRC / "bmod-skf" / "scripts" / "skf-validate-brief-inputs.py",
+    SRC / "bmod-skf" / "scripts" / "skf-resolve-customization.py",
     # Quick Skill's validation summary and Test Skill's external score read the saved validator outputs (#1120).
-    SRC / "shared" / "scripts" / "skf-summarize-validation.py",
+    SRC / "bmod-skf" / "scripts" / "skf-summarize-validation.py",
     SRC / "skf-test-skill" / "scripts" / "combine-external-scores.py",
-    SRC / "shared" / "scripts" / "skf-check-urls.py",  # Brief Skill's three doc-URL checks (#1139)
+    SRC / "bmod-skf" / "scripts" / "skf-check-urls.py",  # Brief Skill's three doc-URL checks (#1139)
+    # Setup Forge's step 2 seeds the sidecar's preferences.yaml with it.
+    SRC / "bmod-skf" / "scripts" / "skf-seed-sidecar.py",
 })
 
 FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 INLINE_RE = re.compile(r"(`+)(.+?)\1")
 PLACEHOLDER_RE = re.compile(r"\{([A-Za-z][A-Za-z0-9]*)\}")
-PROBE_KEY_RE = re.compile(r"^([A-Za-z]+)ProbeOrder:\s*$")
-PROBE_ITEM_RE = re.compile(r"^\s+-\s*'([^']+)'\s*$")
+HELPER_SCALAR_RE = re.compile(r"^([A-Za-z][A-Za-z0-9]*Helper):\s*'\{project-root\}/_bmad/skf/scripts/([^']+\.py)'\s*$",
+                              re.M)
 SCRIPT_SCALAR_RE = re.compile(r"^([A-Za-z][A-Za-z0-9]*):\s*'(scripts/[^']+\.py)'\s*$", re.M)
 ACTIVATION_BIND_RE = re.compile(r"`\{([A-Za-z][A-Za-z0-9]*)\}` ←([^\n]*)")
-SRC_SCRIPT_RE = re.compile(r"`\{project-root\}/(src/[^`\s]+\.py)`")
+MODULE_SCRIPT_RE = re.compile(r"`?\{project-root\}/_bmad/skf/scripts/([^`\s,]+\.py)`?")
 OPAQUE_RE = re.compile(r"\{[^{}\n]*\}|<[A-Za-z][^<>\n]*>")
 ALTERNATIVES_RE = re.compile(r"[\w.-]+(?:\|[\w.-]+)+")
 REDIRECT_FD_RE = re.compile(r"(?<!\S)\d+(?=[<>])")
@@ -145,22 +151,8 @@ def _split_frontmatter(text: str) -> tuple[str, str, int]:
 def _bindings(rel: str, frontmatter: str) -> dict[str, Path]:
     """Placeholder name -> script, from one file's frontmatter."""
     out: dict[str, Path] = {}
-    lines = frontmatter.splitlines()
-    for i, line in enumerate(lines):
-        m = PROBE_KEY_RE.match(line)
-        if not m:
-            continue
-        items = []
-        for nxt in lines[i + 1:]:
-            item = PROBE_ITEM_RE.match(nxt)
-            if not item:
-                break
-            items.append(item.group(1))
-        src = [p for p in items if p.startswith("{project-root}/src/") and p.endswith(".py")]
-        if src:
-            script = REPO / src[0][len("{project-root}/"):]
-            out[m.group(1)] = script
-            out[m.group(1) + "Helper"] = script
+    for name, path in HELPER_SCALAR_RE.findall(frontmatter):
+        out[name] = MODULE_SCRIPTS / path
     skill_dir = REPO.joinpath(*Path(rel).parts[:2])
     for name, path in SCRIPT_SCALAR_RE.findall(frontmatter):
         out[name] = skill_dir / path
@@ -171,9 +163,9 @@ def _activation_bindings(body: str) -> dict[str, Path]:
     """Placeholder name -> script, from the SKILL.md lines that resolve a helper for every stage."""
     out: dict[str, Path] = {}
     for name, rest in ACTIVATION_BIND_RE.findall(body):
-        src = SRC_SCRIPT_RE.search(rest)
+        src = MODULE_SCRIPT_RE.match(rest.lstrip())
         if src:
-            out[name] = REPO / src.group(1)
+            out[name] = MODULE_SCRIPTS / src.group(1)
     return out
 
 
@@ -212,6 +204,8 @@ def _collect() -> tuple[list[Call], list[str]]:
         for line, text in _code(body, first):
             for m in PLACEHOLDER_RE.finditer(text):
                 rest = text[m.end():]
+                if text[:m.start()].endswith('uv run "') and rest[:1] == '"':
+                    rest = rest[1:]  # a quoted helper path: uv run "{seenCacheHelper}" settings
                 if rest[:1] in (" ", "\t") and rest.strip():
                     found.append((rel, line, m.group(1), rest))
     agreed: dict[str, set[Path]] = {}
@@ -357,30 +351,17 @@ def _parse_error(parser: argparse.ArgumentParser, words: list[str]) -> str | Non
 
 @functools.lru_cache(maxsize=None)
 def manifest_ops_commands() -> dict[str, int]:
-    """Command -> the fewest arguments skf-manifest-ops.py's main() accepts for it.
+    """Command -> the fewest arguments skf-manifest-ops.py accepts for it, the skills folder and the command included.
 
-    Read from main()'s `command == "..."` tests and the `len(sys.argv) >= N`
-    test beside each one; argv[0] is the script, so N - 1 arguments.
+    Read from the subcommands its `_build_parser()` defines: each required
+    positional a command takes (not a `*` list) is one argument more.
     """
-    tree = ast.parse(MANIFEST_OPS.read_text(encoding="utf-8"))
-    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
-    out: dict[str, int] = {}
-    for node in ast.walk(main):
-        tests = node.values if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And) else [node]
-        command, least = None, 2
-        for test in tests:
-            if not isinstance(test, ast.Compare) or len(test.comparators) != 1:
-                continue
-            right = test.comparators[0]
-            if (isinstance(test.left, ast.Name) and test.left.id == "command"
-                    and isinstance(test.ops[0], ast.Eq) and isinstance(right, ast.Constant)):
-                command = right.value
-            elif (isinstance(test.left, ast.Call) and getattr(test.left.func, "id", None) == "len"
-                  and isinstance(test.ops[0], ast.GtE) and isinstance(right, ast.Constant)):
-                least = right.value - 1
-        if command is not None:
-            out[command] = max(out.get(command, 0), least)
-    return out
+    spec = importlib.util.spec_from_file_location("skf_call_contract_manifest_ops_commands", MANIFEST_OPS)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    [sub] = [a for a in module._build_parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    return {command: 2 + sum(1 for a in parser._actions if not a.option_strings and a.nargs is None)
+            for command, parser in sub.choices.items()}
 
 
 def call_error(script: Path, rest: str) -> str | None:
@@ -415,7 +396,7 @@ def call_error(script: Path, rest: str) -> str | None:
 
 
 def _script(name: str) -> Path:
-    return SRC / "shared" / "scripts" / name
+    return SRC / "bmod-skf" / "scripts" / name
 
 
 # --------------------------------------------------------------------------
@@ -425,7 +406,7 @@ def _script(name: str) -> Path:
 
 def test_every_helper_placeholder_is_bound():
     assert not UNBOUND, (
-        "bind each placeholder in the file's frontmatter with a <stem>ProbeOrder list; "
+        "bind each placeholder in the file's frontmatter with a <stem>Helper scalar; "
         "no single script is bound to it elsewhere:\n" + "\n".join(UNBOUND))
 
 
@@ -447,80 +428,80 @@ def test_helper_calls_fit_the_helper_cli(rel):
 # the hand-parsed helper), so a change to the extractor cannot silently check
 # nothing.
 MUST_FIND = [
-    ("src/skf-rename-skill/references/execute.md", "skf-atomic-write.py", "flip-link"),
-    ("src/skf-rename-skill/references/execute.md", "skf-atomic-write.py", "write"),
-    ("src/skf-rename-skill/references/execute.md", "skf-manifest-ops.py", "rename"),
-    ("src/skf-create-skill/references/validate.md", "skf-atomic-write.py", "write"),
-    ("src/skf-create-skill/references/authoritative-files-protocol.md", "skf-write-skill-brief.py", "amend"),
-    ("src/shared/references/description-guard-protocol.md", "skf-description-guard.py", "capture"),
-    ("src/skf-quick-skill/references/finalize.md", "skf-atomic-write.py", "flip-link"),
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-atomic-write.py", "commit-dir"),
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-verify-provenance-completeness.py", "verify"),
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-verify-provenance-completeness.py", "fix"),
-    ("src/skf-update-skill/references/verify-publish.md", "skf-update-active-symlink.py", "update"),
-    ("src/skf-update-skill/references/verify-publish.md", "skf-update-active-symlink.py", "verify"),
+    ("skills/skf-rename-skill/references/execute.md", "skf-atomic-write.py", "flip-link"),
+    ("skills/skf-rename-skill/references/execute.md", "skf-atomic-write.py", "write"),
+    ("skills/skf-rename-skill/references/execute.md", "skf-manifest-ops.py", "rename"),
+    ("skills/skf-create-skill/references/validate.md", "skf-atomic-write.py", "write"),
+    ("skills/skf-create-skill/references/authoritative-files-protocol.md", "skf-write-skill-brief.py", "amend"),
+    ("skills/bmod-skf/scripts/shared/references/description-guard-protocol.md", "skf-description-guard.py", "capture"),
+    ("skills/skf-quick-skill/references/finalize.md", "skf-atomic-write.py", "flip-link"),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-atomic-write.py", "commit-dir"),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-verify-provenance-completeness.py", "verify"),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-verify-provenance-completeness.py", "fix"),
+    ("skills/skf-update-skill/references/verify-publish.md", "skf-update-active-symlink.py", "update"),
+    ("skills/skf-update-skill/references/verify-publish.md", "skf-update-active-symlink.py", "verify"),
     # Drop Skill (#1158): the `active` repair, the final-state check, the remaining versions from the roster and
     # the headless-purge guard its SKILL.md runs.
-    ("src/skf-drop-skill/references/execute.md", "skf-update-active-symlink.py", "repair-after-drop"),
-    ("src/skf-drop-skill/references/execute.md", "drop-roster.py", "verify"),
-    ("src/skf-drop-skill/references/report.md", "drop-roster.py", "skills"),
-    ("src/skf-drop-skill/SKILL.md", "drop-roster.py", "activation"),
+    ("skills/skf-drop-skill/references/execute.md", "skf-update-active-symlink.py", "repair-after-drop"),
+    ("skills/skf-drop-skill/references/execute.md", "drop-roster.py", "verify"),
+    ("skills/skf-drop-skill/references/report.md", "drop-roster.py", "skills"),
+    ("skills/skf-drop-skill/SKILL.md", "drop-roster.py", "activation"),
     # A helper the SKILL.md resolves at activation, and a stage that calls it.
-    ("src/skf-brief-skill/SKILL.md", "skf-emit-result-envelope.py", "emit-halt"),
-    ("src/skf-brief-skill/references/write-brief.md", "skf-emit-result-envelope.py", "emit"),
+    ("skills/skf-brief-skill/SKILL.md", "skf-emit-result-envelope.py", "emit-halt"),
+    ("skills/skf-brief-skill/references/write-brief.md", "skf-emit-result-envelope.py", "emit"),
     # audit-skill (#588, #593): the upstream check, dispatched before argparse;
     # the private tree, read by the upstream-moved gate init.md loads; the
     # snapshot; the emitter its SKILL.md resolves; the skill's own renderer of
     # the drift tables (#589), bound by a scripts/ scalar.
-    ("src/skf-audit-skill/references/init.md", "skf-check-workspace-drift.py", "upstream"),
-    ("src/skf-audit-skill/references/upstream-checkout.md", "skf-source-tree.py", "resolve"),
-    ("src/skf-audit-skill/references/init.md", "skf-emit-result-envelope.py", "emit-halt"),
-    ("src/skf-audit-skill/references/re-index.md", "skf-extraction-snapshot.py", "scan-list"),
-    ("src/skf-audit-skill/references/re-index.md", "skf-extraction-snapshot.py", "build"),
-    ("src/skf-audit-skill/references/structural-diff.md", "skf-extraction-snapshot.py", "relocate"),
-    ("src/skf-audit-skill/references/report.md", "skf-emit-result-envelope.py", "emit"),
-    ("src/skf-audit-skill/references/report.md", "skf-source-tree.py", "close"),
-    ("src/skf-audit-skill/references/structural-diff.md", "render-drift-tables.py", "structural"),
-    ("src/skf-audit-skill/references/severity-classify.md", "render-drift-tables.py", "severity"),
-    ("src/skf-audit-skill/references/report.md", "render-drift-tables.py", "outside-scope"),
+    ("skills/skf-audit-skill/references/init.md", "skf-check-workspace-drift.py", "upstream"),
+    ("skills/skf-audit-skill/references/upstream-checkout.md", "skf-source-tree.py", "resolve"),
+    ("skills/skf-audit-skill/references/init.md", "skf-emit-result-envelope.py", "emit-halt"),
+    ("skills/skf-audit-skill/references/re-index.md", "skf-extraction-snapshot.py", "scan-list"),
+    ("skills/skf-audit-skill/references/re-index.md", "skf-extraction-snapshot.py", "build"),
+    ("skills/skf-audit-skill/references/structural-diff.md", "skf-extraction-snapshot.py", "relocate"),
+    ("skills/skf-audit-skill/references/report.md", "skf-emit-result-envelope.py", "emit"),
+    ("skills/skf-audit-skill/references/report.md", "skf-source-tree.py", "close"),
+    ("skills/skf-audit-skill/references/structural-diff.md", "render-drift-tables.py", "structural"),
+    ("skills/skf-audit-skill/references/severity-classify.md", "render-drift-tables.py", "severity"),
+    ("skills/skf-audit-skill/references/report.md", "render-drift-tables.py", "outside-scope"),
     # #1132: init's tier and baseline facts, each from a helper.
-    ("src/skf-audit-skill/references/init.md", "skf-forge-tier-rw.py", "effective"),
-    ("src/skf-audit-skill/references/init.md", "skf-load-provenance.py", "baseline"),
+    ("skills/skf-audit-skill/references/init.md", "skf-forge-tier-rw.py", "effective"),
+    ("skills/skf-audit-skill/references/init.md", "skf-load-provenance.py", "baseline"),
     # create-stack-skill (#593, #587, #606): the halt, decision and success
     # emitter calls, the relabel and library tiers step 4 takes from the stack
     # helper, the step 6 stats and the code-mode entries and integrations step 7
     # writes with it.
-    ("src/skf-create-stack-skill/references/init.md", "skf-emit-result-envelope.py", "emit-halt"),
-    ("src/skf-create-stack-skill/references/rank-and-confirm.md", "skf-emit-result-envelope.py", "record"),
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-emit-result-envelope.py", "emit-halt"),
-    ("src/skf-create-stack-skill/references/report.md", "skf-emit-result-envelope.py", "emit"),
-    ("src/skf-create-stack-skill/references/report.md", "skf-atomic-write.py", "write"),
-    ("src/skf-create-stack-skill/references/parallel-extract.md", "skf-render-stack-metadata.py", "relabel"),
-    ("src/skf-create-stack-skill/references/parallel-extract.md", "skf-render-stack-metadata.py", "library-tiers"),
+    ("skills/skf-create-stack-skill/references/init.md", "skf-emit-result-envelope.py", "emit-halt"),
+    ("skills/skf-create-stack-skill/references/rank-and-confirm.md", "skf-emit-result-envelope.py", "record"),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-emit-result-envelope.py", "emit-halt"),
+    ("skills/skf-create-stack-skill/references/report.md", "skf-emit-result-envelope.py", "emit"),
+    ("skills/skf-create-stack-skill/references/report.md", "skf-atomic-write.py", "write"),
+    ("skills/skf-create-stack-skill/references/parallel-extract.md", "skf-render-stack-metadata.py", "relabel"),
+    ("skills/skf-create-stack-skill/references/parallel-extract.md", "skf-render-stack-metadata.py", "library-tiers"),
     # The compose stages (#1151): step 2 picks the constituents, step 4 reads their inventory, and step 5
     # finds the pairs in the architecture document or, with none, in the constituents' own docs.
-    ("src/skf-create-stack-skill/references/compose-skills.md", "skf-enumerate-stack-skills.py", "candidates"),
-    ("src/skf-create-stack-skill/references/compose-extract.md", "skf-enumerate-stack-skills.py", "enumerate"),
-    ("src/skf-create-stack-skill/references/compose-pairs.md", "skf-comention-pairs.py", "comention"),
-    ("src/skf-create-stack-skill/references/compose-pairs.md", "skf-comention-pairs.py", "infer"),
-    ("src/skf-create-stack-skill/references/compile-stack.md", "skf-render-stack-metadata.py", "metadata"),
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "provenance"),
+    ("skills/skf-create-stack-skill/references/compose-skills.md", "skf-enumerate-stack-skills.py", "candidates"),
+    ("skills/skf-create-stack-skill/references/compose-extract.md", "skf-enumerate-stack-skills.py", "enumerate"),
+    ("skills/skf-create-stack-skill/references/compose-pairs.md", "skf-comention-pairs.py", "comention"),
+    ("skills/skf-create-stack-skill/references/compose-pairs.md", "skf-comention-pairs.py", "infer"),
+    ("skills/skf-create-stack-skill/references/compile-stack.md", "skf-render-stack-metadata.py", "metadata"),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "provenance"),
     # The index step 6 compiles, and the reference files and evidence report step 7 writes, with it (#1156).
-    ("src/skf-create-stack-skill/references/compile-stack.md", "skf-render-stack-metadata.py", "references"),
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "references"),
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "evidence-report"),
+    ("skills/skf-create-stack-skill/references/compile-stack.md", "skf-render-stack-metadata.py", "references"),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "references"),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "evidence-report"),
     # The context snippet step 7 writes and trims with it, its gotchas read from a file on stdin (#1157).
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "snippet"),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-render-stack-metadata.py", "snippet"),
     # The shared health check (armelhbobdad/bmad-module-ultracode-goal#226): the settings from the config, the
     # fingerprint from a names file on stdin, the check of each draft, the lookup scoped to the health-check
-    # repository, the record calls, the version and the local queue, through a helper only its probe order binds.
-    ("src/shared/health-check.md", "skf-health-check-seen.py", "settings"),
-    ("src/shared/health-check.md", "skf-health-check-seen.py", "fingerprint"),
-    ("src/shared/health-check.md", "skf-health-check-seen.py", "check-draft"),
-    ("src/shared/health-check.md", "skf-health-check-seen.py", "lookup"),
-    ("src/shared/health-check.md", "skf-health-check-seen.py", "record"),
-    ("src/shared/health-check.md", "skf-health-check-seen.py", "version"),
-    ("src/shared/health-check.md", "skf-health-check-seen.py", "queue"),
+    # repository, the record calls, the version and the local queue, through a helper only its frontmatter binds.
+    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "settings"),
+    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "fingerprint"),
+    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "check-draft"),
+    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "lookup"),
+    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "record"),
+    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "version"),
+    ("skills/bmod-skf/scripts/shared/health-check.md", "skf-health-check-seen.py", "queue"),
 ]
 
 
@@ -547,34 +528,36 @@ def test_a_skill_md_binds_the_helper_it_resolves_for_every_stage():
 # Every step that runs a flag-only helper on a provenance map, so a call
 # that drops the map, misspells a flag or names no real shape fails.
 FLAG_ONLY_MUST_FIND = [
-    ("src/skf-create-skill/references/compile.md", "skf-render-metadata-stats.py", ()),
-    ("src/skf-create-skill/references/validate.md", "skf-render-metadata-stats.py",
+    ("skills/skf-create-skill/references/compile.md", "skf-render-metadata-stats.py", ()),
+    ("skills/skf-create-skill/references/validate.md", "skf-render-metadata-stats.py",
      ("--check", "--fix", "[--validation-status")),
     # Step 8 reads the headline confidence, and writes validation_status when the emitter is missing (#1145).
-    ("src/skf-create-skill/references/report.md", "skf-render-metadata-stats.py", ("--check",)),
-    ("src/skf-create-skill/references/report.md", "skf-render-metadata-stats.py",
+    ("skills/skf-create-skill/references/report.md", "skf-render-metadata-stats.py", ("--check",)),
+    ("skills/skf-create-skill/references/report.md", "skf-render-metadata-stats.py",
      ("--check", "--validation-status", "schema-unavailable")),
-    ("src/skf-update-skill/references/write-metadata.md", "skf-render-metadata-stats.py", ("--shape", "reference-app")),
-    ("src/skf-update-skill/references/write-metadata.md", "skf-render-metadata-stats.py", ("--shape", "docs-only")),
-    ("src/skf-create-stack-skill/references/generate-output.md", "skf-names-present.py",
+    ("skills/skf-update-skill/references/write-metadata.md", "skf-render-metadata-stats.py", ("--shape", "reference-app")),
+    ("skills/skf-update-skill/references/write-metadata.md", "skf-render-metadata-stats.py", ("--shape", "docs-only")),
+    ("skills/skf-create-stack-skill/references/generate-output.md", "skf-names-present.py",
      ("--provenance", "--skill-dir")),
     # audit-skill's re-index runs the recipe runner over its scan list (#589), with the scope type of a
     # public-api skill (#702). A flag written with its `[` is one the call passes in an optional group.
-    ("src/skf-audit-skill/references/re-index.md", "skf-extract-public-api.py",
+    ("skills/skf-audit-skill/references/re-index.md", "skf-extract-public-api.py",
      ("--files-from", "--head-cap", "[--scope-type")),
     # brief-skill's step 1 checks a typed or pre-filled version with the field-only mode.
-    ("src/skf-brief-skill/references/gather-intent.md", "skf-validate-brief-inputs.py", ("--only",)),
+    ("skills/skf-brief-skill/references/gather-intent.md", "skf-validate-brief-inputs.py", ("--only",)),
     # The customization helper (#770): an activation bound in its SKILL.md body, Ferris's, and the two stage
-    # calls whose probe lists bind it, Campaign's at the head of a pipe.
-    ("src/skf-create-skill/SKILL.md", "skf-resolve-customization.py", ("--skill", "--project-root", "--key")),
-    ("src/skf-forger/SKILL.md", "skf-resolve-customization.py", ("--skill", "--project-root", "--key")),
-    ("src/skf-create-skill/references/report.md", "skf-resolve-customization.py",
+    # calls whose `*Helper` scalars bind it, Campaign's at the head of a pipe.
+    ("skills/skf-create-skill/SKILL.md", "skf-resolve-customization.py", ("--skill", "--project-root", "--key")),
+    ("skills/skf-forger/SKILL.md", "skf-resolve-customization.py", ("--skill", "--project-root", "--key")),
+    ("skills/skf-create-skill/references/report.md", "skf-resolve-customization.py",
      ("--skill", "--project-root", "--key")),
-    ("src/skf-campaign/references/step-05-skill-loop.md", "skf-resolve-customization.py",
+    ("skills/skf-campaign/references/step-05-skill-loop.md", "skf-resolve-customization.py",
      ("--skill", "--project-root", "--key")),
     # Quick Skill step 5 §6 summarizes the four saved validator outputs for its skill package (#1120).
-    ("src/skf-quick-skill/references/write-and-validate.md", "skf-summarize-validation.py",
+    ("skills/skf-quick-skill/references/write-and-validate.md", "skf-summarize-validation.py",
      ("--skill-check", "--frontmatter", "--output", "--security", "--skill-dir")),
+    # Setup Forge step 2 seeds the sidecar it names, under the project root it names.
+    ("skills/skf-init-forge/references/write-config.md", "skf-seed-sidecar.py", ("--sidecar", "--project-root")),
 ]
 
 
@@ -592,7 +575,7 @@ def test_the_audit_upstream_call_runs_through_the_upstream_parser():
     """skf-check-workspace-drift.py reads `upstream` before argparse, so the
     generic check skips it: audit-skill's call is checked against
     _build_upstream_parser() with the flags the prose passes."""
-    (call,) = [c for c in CALLS if c.rel == "src/skf-audit-skill/references/init.md"
+    (call,) = [c for c in CALLS if c.rel == "skills/skf-audit-skill/references/init.md"
                and c.script == WORKSPACE_DRIFT]
     words = _words(call.rest)
     assert words[0] == "upstream"
@@ -608,7 +591,7 @@ def test_the_extractor_sees_many_calls():
     assert sum(c.script == MANIFEST_OPS for c in CALLS) >= 8
 
 
-def test_manifest_ops_commands_are_read_from_its_main():
+def test_manifest_ops_commands_are_read_from_its_parser():
     commands = manifest_ops_commands()
     expected = {"read": 2, "get": 3, "set": 4, "remove": 3, "deprecate": 3, "rename": 4, "affected-versions": 3}
     for command, least in expected.items():
@@ -671,6 +654,10 @@ def test_manifest_ops_commands_are_read_from_its_main():
     # queue needs its repository and its title, and takes no --cache.
     ("skf-health-check-seen.py", ' queue --queue-dir "{q}" --body-file "{b}" --title "{t}"'),
     ("skf-health-check-seen.py", ' queue --queue-dir "{q}" --body-file "{b}" --title "{t}" --repo "{r}" --cache "{c}"'),
+    # The sidecar seeder: the project root left out, an abbreviated flag, a stray argument.
+    ("skf-seed-sidecar.py", ' --sidecar "{sidecar_path}"'),
+    ("skf-seed-sidecar.py", ' --sidecar "{sidecar_path}" --project "{project-root}"'),
+    ("skf-seed-sidecar.py", ' --sidecar "{sidecar_path}" --project-root "{project-root}" "{x}"'),
 ])
 def test_the_checker_rejects_broken_calls(script, rest):
     assert call_error(_script(script), rest), f"{script}{rest} must not fit the CLI"
@@ -710,6 +697,7 @@ def test_the_checker_rejects_broken_calls(script, rest):
     ("skf-health-check-seen.py", " version"),
     ("skf-health-check-seen.py",
      ' queue --queue-dir "{localFallbackFolder}" --body-file "{b}" --title "{title}" --repo "{healthCheckRepo}"'),
+    ("skf-seed-sidecar.py", ' --sidecar "{sidecar_path}" --project-root "{project-root}" 2> "{run_dir}/seed.err"'),
 ])
 def test_the_checker_accepts_valid_calls(script, rest):
     assert call_error(_script(script), rest) is None

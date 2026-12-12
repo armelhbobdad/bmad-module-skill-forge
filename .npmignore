@@ -1,86 +1,32 @@
-# What ships is decided by this blocklist: package.json has no `files`
-# allowlist. test/test-pack-contents.js (npm run test:install) packs the
-# package and fails on any file outside the list the package may ship, so a
-# new maintainer-only file needs a rule here.
+# What ships is decided here, as an allowlist: package.json has no `files`
+# list, so this file ignores every top-level entry, then lets back the helper
+# CLI (tools/cli/), the npx wrapper that package.json's bin points at, and the
+# public API contract (docs/_internal/STABILITY.md), which a consumer pinning
+# a major may want to read from the installed package. npm adds package.json,
+# README.md and LICENSE whatever this file says.
+#
+# Skill Forge 13 installs through the skills CLI from the repository, so the
+# package ships no skills (src/) and no docs site. test/test-pack-contents.js
+# (npm run test:install) packs the package and fails on any file outside this
+# list and on any file the CLI needs that is missing.
 
-# Git
-.git
-.gitignore
-.gitattributes
-.github
+/*
+!/tools/
+/tools/*
+!/tools/cli/
+!/tools/skf-npx-wrapper.js
+!/docs/
+/docs/*
+!/docs/_internal/
+/docs/_internal/*
+!/docs/_internal/STABILITY.md
 
-# Documentation (root-level .md files except README)
-/*.md
-!/README.md
-
-# Website and build output
-website/
-build/
-
-# BMAD framework and IDE config (not part of the module)
-_bmad/
-_bmad-output/
-.claude/
-.cursor/
-
-# Maintainer session memory (IWE store) — not part of the module
-memory/
-.iwe/
-
-# Development tools and config
-test/
-*.test.js
-eslint.config.mjs
-prettier.config.mjs
-.markdownlint-cli2.yaml
-.prettierignore
-.eslintrc.*
-.prettierrc.*
-.husky/
-.npmrc
-.nvmrc
-
-# Quality reports and build output
-skills/
-
-# Python bytecode
+# Never shipped from inside those folders either.
 __pycache__/
 *.pyc
-
-# Maintainer tools. Every script directly under tools/ is one (validators,
-# docs build, release notes), except the npx wrapper that package.json's bin
-# points at. The pattern matches only that level: the installer CLI in
-# tools/cli/ still ships.
-tools/*.js
-!tools/skf-npx-wrapper.js
-
-# Change fragments: rendered into CHANGELOG.md and the GitHub Release at
-# release time, not read at runtime.
-changes/
-
-# Maintainer-only release material. STABILITY.md ships on purpose: it is the
-# public API contract, which a consumer pinning ^3.0.0 may want to read from
-# the installed package.
-release-audits/
-docs/_internal/RELEASING.md
-
-# Output and temp
-temp/
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Node
-node_modules/
-
-# Misc
 *.log
-.env
-.env.*
+*.swp
+*.swo
+node_modules/

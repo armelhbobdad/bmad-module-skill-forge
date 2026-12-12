@@ -110,7 +110,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 AUDIT = SRC / "skf-audit-skill"
 REFS = AUDIT / "references"
 SKILL = AUDIT / "SKILL.md"
@@ -124,7 +124,7 @@ SEMANTIC = REFS / "semantic-diff.md"
 SEVERITY = REFS / "severity-classify.md"
 REPORT = REFS / "report.md"
 TEMPLATE = AUDIT / "assets" / "drift-report-template.md"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 INVENTORY = SCRIPTS / "skf-skill-inventory.py"
 DIFF = SCRIPTS / "skf-structural-diff.py"
 CLASSIFY = SCRIPTS / "skf-severity-classify.py"
@@ -633,11 +633,11 @@ def test_no_stage_keeps_a_by_hand_fallback(path):
 
 def test_the_supplementary_checks_skip_and_the_rest_halt():
     file_drift = _flow(_slice(_read(STRUCTURAL), "### 4b. Detect Script/Asset Drift", "### Stack-Specific"))
-    assert ("**When no candidate resolves, or the command exits non-zero** (delete the file then), skip the check "
+    assert ("**When the helper is missing, or the command exits non-zero** (delete the file then), skip the check "
             "with a `### Script/Asset Drift: skipped ({the reason})` note") in file_drift
     assert "HALT" not in file_drift
     compose = _flow(_slice(_read(COMPOSE), "### 1. Compare the Constituents' Hashes", "### 2."))
-    assert ('If no candidate exists, HALT with **exit 3**, `halt_reason: "helper-missing"`, phase '
+    assert ('If it is missing, HALT with **exit 3**, `halt_reason: "helper-missing"`, phase '
             '`constituent-freshness:compare`') in compose
     assert ('If the command exits non-zero, the map\'s constituents cannot be compared: HALT with **exit 3**, '
             '`halt_reason: "provenance-invalid"`') in compose
@@ -1102,17 +1102,17 @@ def test_init_sends_a_compose_stack_around_the_source_tree():
 
 def test_the_constituent_check_lives_in_the_compose_stage():
     init = _read(INIT)
-    assert "compare-constituent-hashes" not in init and "compareConstituentHashesProbeOrder" not in init
+    assert "compare-constituent-hashes" not in init and "compareConstituentHashesHelper" not in init
     structural = _read(STRUCTURAL)
     assert "compare-constituent-hashes" not in structural and "### 4c." not in structural
-    assert "compareConstituentHashesProbeOrder" not in _frontmatter(STRUCTURAL)
+    assert "compareConstituentHashesHelper" not in _frontmatter(STRUCTURAL)
     assert "A compose-mode stack never reaches this step" in structural
     # Integration drift had no saved JSON and no classifier category: it is gone (#589).
     assert "**Integration drift:**" not in structural
     compose = _read(COMPOSE)
     assert _fenced_line(compose, "compare-constituent-hashes") == CONSTITUENT_CMD
     assert 'mkdir -p "{auditDataFolder}"' in compose
-    assert "compareConstituentHashesProbeOrder" in _frontmatter(COMPOSE)
+    assert "compareConstituentHashesHelper" in _frontmatter(COMPOSE)
     # #1130: the renderer prints the table, its counts from stats.
     assert _fenced_line(compose, "{renderDriftTablesScript}") == (
         'uv run {renderDriftTablesScript} constituents "{auditDataFolder}/constituent-freshness.json"')

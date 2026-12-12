@@ -2,7 +2,7 @@
 """Every headless result-envelope schema is one the shared emitter can serve.
 
 skf-emit-result-envelope.py builds a workflow's SKF_<NAME>_RESULT_JSON line
-from the schema under src/shared/scripts/schemas/ whose emitter settings
+from the schema under skills/bmod-skf/scripts/schemas/ whose emitter settings
 (the `const` of its `$defs` entry `skf-envelope`) name the workflow. A
 workflow adopts the emitter by adding that schema, so these checks run on
 every *-result-envelope.v<N>.json there, today's and the ones later
@@ -45,9 +45,9 @@ import pytest
 from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src"
-SCHEMA_DIR = SRC / "shared" / "scripts" / "schemas"
-SCRIPT_PATH = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
+SRC = ROOT / "skills"
+SCHEMA_DIR = SRC / "bmod-skf" / "scripts" / "schemas"
+SCRIPT_PATH = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
 
 spec = importlib.util.spec_from_file_location("skf_emit_result_envelope_schemas", SCRIPT_PATH)
 mod = importlib.util.module_from_spec(spec)

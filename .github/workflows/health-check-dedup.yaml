@@ -58,7 +58,7 @@ name: Health-Check Dedup
 # one), and each reads the issue's current state and labels, so a later run sees
 # what an earlier one did and does nothing again.
 #
-# This is a safety net. The client-side dedup in src/shared/health-check.md
+# This is a safety net. The client-side dedup in skills/bmod-skf/scripts/shared/health-check.md
 # handles the common case; this Action catches races and manual-filing cases.
 
 "on":

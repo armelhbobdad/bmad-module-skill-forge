@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const TOOL = path.join(__dirname, '..', 'tools', 'validate-no-em-dash.js');
-const { hasEmDash, inCleanSet, findAddedEmDashes } = require(TOOL);
+const { hasEmDash, inCleanSet, findAddedEmDashes, descriptionLines } = require(TOOL);
 
 const D = '\u2014';
 // Entity spellings are assembled so that this file does not trip the check it tests.
@@ -151,6 +151,40 @@ test('inCleanSet: README, docs and website, minus docs/_internal and generated f
   assert.strictEqual(inCleanSet('src/README.md'), false);
 });
 
+test("inCleanSet: a skill folder's TOML files and help/ folder, not its SKILL.md or deeper files", () => {
+  assert.strictEqual(inCleanSet('skills/bmod-skf/bmod.toml'), true);
+  assert.strictEqual(inCleanSet('skills/bmod-skf/migration-1.toml'), true);
+  assert.strictEqual(inCleanSet('skills/bmod-skf/help/routing.toml'), true);
+  assert.strictEqual(inCleanSet('skills/skf-quick-skill/bmod.toml'), true);
+  assert.strictEqual(inCleanSet('skills/skf-quick-skill/customize.toml'), true);
+  assert.strictEqual(inCleanSet('skills/skf-quick-skill/SKILL.md'), false);
+  assert.strictEqual(inCleanSet('skills/skf-quick-skill/references/notes.toml'), false);
+  assert.strictEqual(inCleanSet('skills/bmod-skf/scripts/knowledge/a.toml'), false);
+  assert.strictEqual(inCleanSet('skills/bmod.toml'), false);
+});
+
+test('descriptionLines: the frontmatter description and its continuation lines, numbered from 1', () => {
+  const text = [
+    '---',
+    'name: skf-demo',
+    `description: First line ${D} a clause,`,
+    `  continued ${D} here.`,
+    '',
+    '  and here.',
+    'other: value',
+    '---',
+    '',
+    `Body ${D} text.`,
+    `description: not frontmatter ${D}`,
+  ].join('\n');
+  assert.deepStrictEqual(
+    descriptionLines(text).map((entry) => entry.line),
+    [3, 4, 5, 6],
+  );
+  assert.deepStrictEqual(descriptionLines(`description: no frontmatter ${D}\n`), []);
+  assert.deepStrictEqual(descriptionLines('---\nname: x\n---\n'), []);
+});
+
 test('findAddedEmDashes: counts new-file line numbers across hunks and skips removed lines', () => {
   const diff = [
     'diff --git a/src/a.md b/src/a.md',
@@ -209,6 +243,33 @@ test('an em dash already in the clean set fails even when the branch did not add
   const { status, out } = run(root);
   assert.strictEqual(status, 1, out);
   assert.match(out, /docs\/page\.md:1:/);
+});
+
+test('an em dash already in a skill description fails even when the branch did not add it; one in the body does not', () => {
+  const skill = `---\nname: skf-demo\ndescription: Fast ${D} no brief. Use when asked.\n---\n\nBody ${D} text.\n`;
+  const root = makeRepo({ ...BASE, 'skills/skf-demo/SKILL.md': skill });
+  const { status, out } = run(root);
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /skills\/skf-demo\/SKILL\.md:3: description: Fast/);
+  assert.doesNotMatch(out, /SKILL\.md:6:/);
+  assert.match(out, /1 em dash finding/);
+});
+
+test('an em dash already in a skill folder TOML file fails even when the branch did not add it', () => {
+  const root = makeRepo({ ...BASE, 'skills/skf-demo/bmod.toml': `[skill]\nwhen = "Fast ${D} no brief"\n` });
+  const { status, out } = run(root);
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /skills\/skf-demo\/bmod\.toml:2:/);
+});
+
+test('a description line the branch adds with an em dash is reported once', () => {
+  const root = makeRepo({ ...BASE, 'skills/skf-demo/SKILL.md': '---\nname: skf-demo\ndescription: Fast. Use when asked.\n---\n' });
+  write(root, { 'skills/skf-demo/SKILL.md': `---\nname: skf-demo\ndescription: Fast ${D} now. Use when asked.\n---\n` });
+  commitAll(root, 'feat: reword the description');
+  const { status, out } = run(root);
+  assert.strictEqual(status, 1, out);
+  assert.strictEqual(out.match(/skills\/skf-demo\/SKILL\.md:3:/g)?.length, 1, out);
+  assert.match(out, /1 em dash finding/);
 });
 
 test('docs/_internal is outside the clean set', () => {

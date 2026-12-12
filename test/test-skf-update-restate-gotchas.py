@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """#1253: update-skill's merge restates a joined prior gotchas pitfall's parts as SKILL.md bullets.
 
-export-skill's generate-snippet.md §3a keeps a prior pitfall that joins several pitfalls (a line of more than
-3 pieces `gotchas prior` reads whole, the `[CARRIED] a, b, c, d` value it reads back as, or an older `, `-joined
-line) only while one T2-future annotation, or one bullet, row or Quick Start call of its source 2, states it
+The snippet content rules' §3a, which export-skill's snippet step runs, keep a prior pitfall that joins several
+pitfalls (a line of more than 3 pieces `gotchas prior` reads whole, the `[CARRIED] a, b, c, d` value it reads
+back as, or an older `, `-joined line) only while one T2-future annotation, or one bullet, row or Quick Start call of its source 2, states it
 whole. When the merged SKILL.md states its parts only apart or in prose, write.md §5 marks it `[CARRIED]` and
 the next export drops every pitfall on it. merge.md §3 Priority 9 runs write.md §5's `gotchas prior` call in
 every mode and, for each such pitfall, writes each part SKILL.md still states, in its prior wording and with
@@ -34,10 +34,10 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-UPDATE_REFS = REPO / "src" / "skf-update-skill" / "references"
+UPDATE_REFS = REPO / "skills" / "skf-update-skill" / "references"
 MERGE = UPDATE_REFS / "merge.md"
 WRITE = UPDATE_REFS / "write.md"
-REBUILD = REPO / "src" / "shared" / "scripts" / "skf-rebuild-managed-sections.py"
+REBUILD = REPO / "skills" / "bmod-skf" / "scripts" / "skf-rebuild-managed-sections.py"
 _RMS_SPEC = importlib.util.spec_from_file_location("skf_rms_update_restate_gotchas", REBUILD)
 rms = importlib.util.module_from_spec(_RMS_SPEC)
 _RMS_SPEC.loader.exec_module(rms)
@@ -51,8 +51,8 @@ PRIOR_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas prior "{skill_packa
 PRIOR_CALL_RE = re.compile(r"uv run \{rebuildManagedSectionsHelper\} gotchas prior [^`\n]+")
 
 HEADING_CLAUSE = "**Priority 9: Restate the prior snippet's joined gotchas (every mode):**"
-RESOLVE_CLAUSE = ("resolve `{rebuildManagedSectionsHelper}` ← first existing path in "
-                  "`{rebuildManagedSectionsProbeOrder}`")
+RESOLVE_CLAUSE = ("use `{rebuildManagedSectionsHelper}` (SKF's `skf-rebuild-managed-sections.py` helper under the "
+                  "module root)")
 BINDING_CLAUSE = "bind `prior_gotchas` ← its `prior_gotchas`"
 CARRY_THEN_DROP_CLAUSE = ("otherwise the line carries it once and the next export drops it, although SKILL.md may "
                           "still state each pitfall it joins")
@@ -63,8 +63,8 @@ STATED_WHOLE_CLAUSE = ("Take it only when no T2-future annotation of `{forge_ver
                        "does not exist, an older skill's flat `{forge_data_folder}/{skill_name}/evidence-report.md`, "
                        "which merge-write.md §6b copies), and no one such bullet, row or Quick Start call of the "
                        "merged SKILL.md, states it whole.")
-ONE_PITFALL_CLAUSE = ("A prior pitfall that is one pitfall needs nothing: generate-snippet.md §3a keeps it while "
-                      "SKILL.md states it anywhere.")
+ONE_PITFALL_CLAUSE = ("A prior pitfall that is one pitfall needs nothing: snippet-content-rules.md §3a keeps it "
+                      "while SKILL.md states it anywhere.")
 PARTS_CLAUSE = "for each pitfall it joins, in its order, one bullet in its prior wording without a `[CARRIED]` marker"
 MAIN_CLAIM_CLAUSE = ("when the merged SKILL.md still states its main claim, no place in it contradicts that claim with "
                      "another version or name, and no T2-future annotation or such bullet, row or Quick Start call "
@@ -84,8 +84,9 @@ SKILL_MD_ONLY_CLAUSE = ("The bullets go in SKILL.md, a split-body skill's includ
 GIVEN_BACK_CLAUSE = "write.md §5 then gives each bullet back as a gotcha, in SKILL.md order"
 NO_RECORD_CLAUSE = ("This priority flags no conflict and appends no evidence record: §6 counts its bullets as "
                     "`gotchas_restated`.")
-SKIP_CLAUSE = ("**If `prior_gotchas` is null or holds no such pitfall,** or no path resolves, or `gotchas prior` exits "
-               "non-zero: skip Priority 9 silently, since write.md §5 runs the same call and halts on its failure.")
+SKIP_CLAUSE = ("**If `prior_gotchas` is null or holds no such pitfall,** or the helper is missing, or `gotchas prior` "
+               "exits non-zero: skip Priority 9 silently, since write.md §5 runs the same call and halts on its "
+               "failure.")
 P9_CLAUSES = (HEADING_CLAUSE, CARRY_THEN_DROP_CLAUSE, RESOLVE_CLAUSE, PRIOR_CALL, BINDING_CLAUSE, WHICH_CLAUSE,
               STATED_WHOLE_CLAUSE, ONE_PITFALL_CLAUSE, PARTS_CLAUSE, MAIN_CLAIM_CLAUSE, CITATION_CLAUSE,
               NOT_RESTATED_CLAUSE, SECTION_CLAUSE, NOT_4B_CLAUSE, NEW_SECTION_CLAUSE, SKILL_MD_ONLY_CLAUSE,
@@ -114,9 +115,9 @@ def _frontmatter(text: str) -> str:
 
 
 def _comment_before(frontmatter: str, key: str) -> str:
-    """The `#` comment lines right above `key:`, read as one line."""
+    """The `#` comment lines right above the `key:` line, read as one line."""
     lines = frontmatter.splitlines()
-    at = lines.index(f"{key}:")
+    [at] = [i for i, line in enumerate(lines) if line.startswith(f"{key}:")]
     comment: list[str] = []
     for line in reversed(lines[:at]):
         if not line.startswith("#"):
@@ -145,19 +146,19 @@ def _helper_argv(call: str, values: dict[str, str]) -> list[str]:
 
 
 def test_merge_declares_the_rebuild_helper():
-    """Priority 9 runs `{rebuildManagedSectionsHelper}`, so merge.md declares write.md's probe order for it, right
-    after the hash helper's, with a comment that says Priority 9 skips when neither path exists."""
+    """Priority 9 runs `{rebuildManagedSectionsHelper}`, so merge.md declares write.md's module-root path for it,
+    right after the hash helper's, with a comment that says Priority 9 skips when the helper is missing."""
     front = _frontmatter(_read(MERGE))
     keys = list(yaml.safe_load(front))
-    probe = yaml.safe_load(front)["rebuildManagedSectionsProbeOrder"]
-    assert probe == yaml.safe_load(_frontmatter(_read(WRITE)))["rebuildManagedSectionsProbeOrder"]
-    assert probe == ["{project-root}/_bmad/skf/shared/scripts/skf-rebuild-managed-sections.py",
-                     "{project-root}/src/shared/scripts/skf-rebuild-managed-sections.py"]
-    assert keys.index("rebuildManagedSectionsProbeOrder") == keys.index("hashContentProbeOrder") + 1
-    comment = _comment_before(front, "rebuildManagedSectionsProbeOrder")
-    assert comment == ("Resolve `{rebuildManagedSectionsHelper}` to the first existing path: §3 Priority 9 reads the "
-                       "prior snippet's gotchas line with its `gotchas prior` action, and skips when neither exists "
-                       "(write.md §5 halts on the same helper)."), comment
+    helper = yaml.safe_load(front)["rebuildManagedSectionsHelper"]
+    assert helper == yaml.safe_load(_frontmatter(_read(WRITE)))["rebuildManagedSectionsHelper"]
+    assert helper == "{project-root}/_bmad/skf/scripts/skf-rebuild-managed-sections.py"
+    assert "{project-root}/skills/bmod-skf/scripts/" not in front and "{project-root}/src/" not in front
+    assert keys.index("rebuildManagedSectionsHelper") == keys.index("hashContentHelper") + 1
+    comment = _comment_before(front, "rebuildManagedSectionsHelper")
+    assert comment == ("`{rebuildManagedSectionsHelper}`: §3 Priority 9 reads the prior snippet's gotchas line with "
+                       "its `gotchas prior` action, and skips when it is missing (write.md §5 halts on the same "
+                       "helper)."), comment
 
 
 def test_priority_9_restates_a_joined_prior_pitfalls_parts():
@@ -388,11 +389,11 @@ def test_restated_parts_keep_the_line_through_the_next_export(clauses, prior_lin
 # --------------------------------------------------------------------------
 
 DETECT = UPDATE_REFS / "detect-changes.md"
-SCHEMA = REPO / "src" / "shared" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
+SCHEMA = REPO / "skills" / "bmod-skf" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
 WORKFLOWS = REPO / "docs" / "workflows.md"
 CONCEPTS = REPO / "docs" / "concepts.md"
-BUILD = REPO / "src" / "shared" / "scripts" / "skf-build-change-manifest.py"
-SNIPPET = REPO / "src" / "skf-export-skill" / "references" / "generate-snippet.md"
+BUILD = REPO / "skills" / "bmod-skf" / "scripts" / "skf-build-change-manifest.py"
+SNIPPET = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md"
 
 # detect-changes.md §4's gate, each an exact substring of its paragraph.
 GATE_HEADING = "**A joined gotchas value goes on to merge.**"
@@ -417,7 +418,7 @@ GATE_WARNING = ("When the gate holds on a read-only run, add `gotchas-not-restat
                 "snippet holds a gotchas value that joins several pitfalls, which a later export drops; an "
                 "update without --detect-only or --dry-run restates them in SKILL.md` to `warnings[]`")
 GATE_SHORTCUT = ("Every run that does not load `{nextStepFile}` here, one whose gate does not hold, a read-only one "
-                 "and one whose call exits non-zero or resolves no path included, takes the shortcut:")
+                 "and one whose call exits non-zero or whose helper is missing included, takes the shortcut:")
 # The schema's warnings description names the new code right after the docs-only version notice.
 GATE_SCHEMA_ENTRY = ("target-version-not-recorded (report.md §1: a docs-only run named a higher version but no "
                      "document changed, so nothing was written), gotchas-not-restated (detect-changes.md §4: a "
@@ -429,7 +430,7 @@ GATE_GONE = ("Unless `detect_only_mode` or `dry_run_mode` is true", "A read-only
              "so the next export keeps its pitfalls", "in none of those places yet", "Every other run,",
              "gotchas-type", "joins several (one marked",
              "the next export places within the line's 3 slots")
-# generate-snippet.md §3a's drop warning asks for a hand bullet only while SKILL.md does not hold one yet.
+# snippet-content-rules.md §3a's drop warning asks for a hand bullet only while SKILL.md does not hold one yet.
 DROP_NOT_YET_STATED = ("if one is still relevant and SKILL.md does not state it yet (for one that joins "
                        "several pitfalls, each of them) in a bullet of a section whose heading names gotchas")
 
@@ -461,10 +462,10 @@ def test_an_unchanged_source_goes_on_to_merge_while_a_joined_value_waits():
         assert gone not in four, gone
     front = _frontmatter(_read(DETECT))
     loaded = yaml.safe_load(front)
-    assert loaded["rebuildManagedSectionsProbeOrder"] == \
-        yaml.safe_load(_frontmatter(_read(MERGE)))["rebuildManagedSectionsProbeOrder"]
+    assert loaded["rebuildManagedSectionsHelper"] == \
+        yaml.safe_load(_frontmatter(_read(MERGE)))["rebuildManagedSectionsHelper"]
     assert loaded["nextStepFile"] == "re-extract.md"
-    assert "Take §4's shortcut when neither exists" in _comment_before(front, "rebuildManagedSectionsProbeOrder")
+    assert "Take §4's shortcut when it is missing" in _comment_before(front, "rebuildManagedSectionsHelper")
     assert EM_DASH not in _slice(four, GATE_HEADING, "\n")
     warnings = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["warnings"]["description"]
     assert GATE_SCHEMA_ENTRY in warnings

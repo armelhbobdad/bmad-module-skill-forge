@@ -20,7 +20,7 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).parent.parent
-SCRIPTS = REPO_ROOT / "src" / "shared" / "scripts"
+SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
 SCRIPT_PATH = SCRIPTS / "skf-build-change-manifest.py"
 GUARD_PATH = SCRIPTS / "skf-description-guard.py"
 QUICK_METADATA_PATH = SCRIPTS / "skf-render-quick-metadata.py"

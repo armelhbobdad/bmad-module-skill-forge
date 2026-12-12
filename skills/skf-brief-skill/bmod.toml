@@ -1,0 +1,10 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+phase = "analyze"
+when = "Design a skill scope through guided discovery"
+writes = "skill-brief.yaml in forge_data_folder"
+after = ["skf-create-skill"]

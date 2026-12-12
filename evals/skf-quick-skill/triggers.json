@@ -1,0 +1,55 @@
+[
+  { "query": "quick skill for the httpx package please", "should_trigger": true },
+  {
+    "query": "Make me a skill from https://github.com/pydantic/pydantic-settings, I don't want to write a brief first",
+    "should_trigger": true
+  },
+  { "query": "skill from package: zod. just the fast version", "should_trigger": true },
+  {
+    "query": "can you whip up an agent skill for the tenacity library real quick? no brief needed",
+    "should_trigger": true
+  },
+  {
+    "query": "I need a quick SKILL.md for the npm package date-fns so my agent stops hallucinating its API",
+    "should_trigger": true
+  },
+  { "query": "generate a skill from this repo URL: https://github.com/sindresorhus/execa", "should_trigger": true },
+  { "query": "fast skill for the python package rich, community tier is fine", "should_trigger": true },
+  {
+    "query": "skip the brief and just give me a skill for the github.com/tj/commander.js repo",
+    "should_trigger": true
+  },
+  {
+    "query": "turn the crate serde_json into a skill for my coding agent, the quick path",
+    "should_trigger": true
+  },
+  {
+    "query": "no time for the full forge: skill from URL https://github.com/encode/starlette",
+    "should_trigger": true
+  },
+  {
+    "query": "write a skill brief for the httpx package so we can compile it properly later",
+    "should_trigger": false
+  },
+  { "query": "compile the skill from the brief at forge-data/httpx/skill-brief.yaml", "should_trigger": false },
+  { "query": "build a BMad skill that runs our release checklist", "should_trigger": false },
+  { "query": "quick question: what does the httpx package do differently from requests?", "should_trigger": false },
+  {
+    "query": "my zod skill is out of date after their 4.0 release, regenerate it and keep my manual notes",
+    "should_trigger": false
+  },
+  {
+    "query": "turn this prompt into a reusable skill: 'summarize the diff and list risky changes'",
+    "should_trigger": false
+  },
+  { "query": "summarize the README at https://github.com/sindresorhus/execa for me", "should_trigger": false },
+  {
+    "query": "package my finished date-fns skill and update the managed section in AGENTS.md",
+    "should_trigger": false
+  },
+  { "query": "which packages in this repo would be worth turning into skills?", "should_trigger": false },
+  {
+    "query": "check whether my rich skill still matches the library's current source",
+    "should_trigger": false
+  }
+]

@@ -1,33 +1,28 @@
 /**
- * IDE Skill Installer — Verbatim skill directory installation
+ * SKF IDE Skills - The skills folder of each platform (platform-codes.yaml)
+ * and what Skill Forge 12's installer put there: the skf-* skill folders and
+ * the files of its shared/ folder (and of the knowledge/ folder earlier
+ * versions copied). Uninstall removes them from a Skill Forge 12 install and
+ * migrate moves them into its backup; the classification never follows a
+ * link and keeps every file SKF did not install.
  *
- * Replaces the legacy command-file generation approach with the BMAD standard:
- * skill directories (containing SKILL.md + supporting files) are copied directly
- * to each IDE's skills/ directory. IDEs read SKILL.md natively.
- *
- * Supports 23+ IDEs via platform-codes.yaml (config-driven, no IDE-specific code).
+ * The installer that wrote these folders is gone: Skill Forge 13 installs
+ * through the skills CLI (npx skills add) and `bmad setup skf`.
  */
 
 const path = require('node:path');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
+const { commands } = require('./steps');
 
 const PLATFORM_CODES_PATH = path.join(__dirname, 'platform-codes.yaml');
 
-// OS/editor artifacts to filter during copy
+// OS and editor files, which a support folder's walk counts as SKF's beside its files.
 const ARTIFACT_FILTER = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini', '._.DS_Store']);
 
-// The package's own src/ folder, the one Installer.srcDir names.
-const PACKAGE_SRC = path.resolve(__dirname, '..', '..', '..', 'src');
-
 // The support folders an IDE skills folder can hold beside the skf-* skills:
-// the installer copies shared/ there, and earlier versions also copied knowledge/.
+// the 12.x installer copied shared/ there, and earlier versions also copied knowledge/.
 const SUPPORT_FOLDERS = ['shared', 'knowledge'];
-
-const SHARED_TAKEN_ADVICE =
-  'SKF installs its shared/ folder there and needs that name. Rename or move your own shared skill, then run this again. ' +
-  'A listed file may also be left from an SKF copy that no list names any more (_bmad/ deleted by hand, or an older ' +
-  "version's copy in an IDE folder a reinstall dropped and this install adds back): delete it if so. Nothing was changed.";
 
 /**
  * Load platform configuration from platform-codes.yaml.
@@ -36,55 +31,6 @@ const SHARED_TAKEN_ADVICE =
 function loadPlatforms() {
   const content = fs.readFileSync(PLATFORM_CODES_PATH, 'utf8');
   return yaml.load(content);
-}
-
-/**
- * Get available platforms for UI display.
- * Returns array of { value, label, preferred, skillInvocationPrefix }.
- * skillInvocationPrefix is null when the IDE only auto-invokes skills.
- */
-function getAvailablePlatforms() {
-  const config = loadPlatforms();
-  return Object.entries(config.platforms)
-    .filter(([, p]) => !p.suspended)
-    .map(([code, p]) => ({
-      value: code,
-      label: p.name,
-      preferred: p.preferred || false,
-      skillInvocationPrefix: p.skill_invocation_prefix ?? null,
-    }))
-    .sort((a, b) => {
-      // Preferred first, then alphabetical
-      if (a.preferred !== b.preferred) return b.preferred ? 1 : -1;
-      return a.label.localeCompare(b.label);
-    });
-}
-
-/**
- * Get IDE auto-detection markers.
- * Returns { 'claude-code': ['.claude'], 'cursor': ['.cursor'], ... }
- *
- * Uses explicit detection_marker from platform config when available,
- * otherwise derives from the top-level directory of target_dir.
- * The derived marker only works when the IDE's config directory exists
- * independently of the installer (e.g. .claude/ exists before SKF install).
- */
-function getDetectionMarkers() {
-  const config = loadPlatforms();
-  const markers = {};
-  for (const [code, p] of Object.entries(config.platforms)) {
-    if (p.suspended) continue;
-    const targetDir = p.installer?.target_dir;
-    if (!targetDir) continue;
-    if (p.installer.detection_marker) {
-      markers[code] = [p.installer.detection_marker];
-    } else {
-      // Derive from target_dir — works when top-level dir is the IDE's own config dir
-      const topDir = '.' + targetDir.split('/')[0].replace(/^\./, '');
-      markers[code] = [topDir];
-    }
-  }
-  return markers;
 }
 
 /**
@@ -127,8 +73,7 @@ function isArtifact(rel) {
  * installed, which `remove` lists, and every other entry, which `kept` lists,
  * both as project-relative paths. A regular file, found by an lstat walk
  * that never follows a link, is SKF's when its bytes equal the same path
- * under `<moduleDir>/<name>/` or under the package's src/<name>/, or when
- * files.ide_skills lists it. A bytecode or OS file is SKF's when the folder
+ * under `<moduleDir>/<name>/`, or when files.ide_skills lists it. A bytecode or OS file is SKF's when the folder
  * also holds such a file, or holds nothing but folders and bytecode or OS
  * files. Anything else is kept: other bytes, a link, any other non-regular
  * entry and a folder the walk cannot list. The support folder itself is
@@ -176,8 +121,7 @@ async function classifySupportFolder(projectDir, targetRel, name, { moduleDir, l
       } else if (entryStat.isFile()) {
         const matched =
           listed.has(path.normalize(path.join(folderRel, rel))) ||
-          (Boolean(moduleDir) && (await sameBytes(file, entryStat, path.join(moduleDir, name, rel)))) ||
-          (await sameBytes(file, entryStat, path.join(PACKAGE_SRC, name, rel)));
+          (Boolean(moduleDir) && (await sameBytes(file, entryStat, path.join(moduleDir, name, rel))));
         found.push({ path: path.join(folderRel, rel), matched, artifact: isArtifact(rel) });
       } else {
         others.push(path.join(folderRel, rel));
@@ -198,7 +142,8 @@ async function classifySupportFolder(projectDir, targetRel, name, { moduleDir, l
 
 /**
  * Classify the IDE skills folder `targetRel`: its skf-* entries, removed
- * whole, and, for each support folder it holds, the files SKF installed and
+ * whole (but an skf-* folder holding a bmod.toml, a Skill Forge 13 skill the
+ * skills CLI installed, which is never SKF 12's), and, for each support folder it holds, the files SKF installed and
  * the entries kept (see classifySupportFolder). Returns null when the folder
  * does not exist, and throws the read error when it cannot be read.
  */
@@ -217,7 +162,11 @@ async function classifyIdeTarget(projectDir, targetRel, { moduleDir, listed }) {
     const folder = await classifySupportFolder(projectDir, targetRel, name, { moduleDir, listed });
     if (folder) support.push(folder);
   }
-  return { targetDir: targetRel, skfEntries: names.filter((name) => name.startsWith('skf-')), support };
+  const skfEntries = [];
+  for (const name of names) {
+    if (name.startsWith('skf-') && !(await fs.pathExists(path.join(projectDir, targetRel, name, 'bmod.toml')))) skfEntries.push(name);
+  }
+  return { targetDir: targetRel, skfEntries, support };
 }
 
 /**
@@ -256,101 +205,65 @@ function ideTargetEntryCount(target) {
 }
 
 /**
- * Thrown when a selected IDE's shared/ folder holds an entry SKF did not
- * install, before the install changes anything.
- */
-class IdeFolderInUseError extends Error {
-  constructor(folders) {
-    const blocks = folders.map(
-      (folder) => `${folder.targetDir}/shared/ holds files SKF did not install:\n${folder.kept.map((entry) => `  ${entry}`).join('\n')}`,
-    );
-    super(`${blocks.join('\n')}\n${SHARED_TAKEN_ADVICE}`);
-    this.name = 'IdeFolderInUseError';
-    this.folders = folders;
-  }
-}
-
-/**
- * The record file the skills CLI writes for Skill Forge 13 and later (a BMAD
- * v7 module), beside the skill folders in an IDE skills folder.
- */
-const SKILLS_CLI_RECORD = path.join('bmod-skf', 'bmod.toml');
-
-/** What to run instead, by the command refused. */
-const SKILLS_CLI_ADVICE = {
-  install:
-    'Update it with "npx skills update" and "bmad setup", not with this installer, which would write the Skill Forge 12 layout over it.',
-  uninstall:
-    'Remove it with "npx skills remove" and by asking the bmad skill to remove module skf, not with this uninstaller, ' +
-    'which would delete its skf-* skill folders.',
-};
-
-/**
- * Thrown when the project already has Skill Forge 13 or later, installed
- * through the skills CLI: this package's commands work on the Skill Forge 12
- * layout, and must neither write it over that install nor remove that
- * install's skill folders, which carry the same skf-* names.
+ * Thrown when uninstall would remove a Skill Forge 12 install from a project
+ * where Skill Forge 13 or later is installed or set up. Its `records` are
+ * the signals found: each bmod-skf/bmod.toml record (a home folder's starts
+ * with ~/), each config layer holding [modules.skf], and _bmad/skf/scripts/.
+ * The message names what the removal would delete of Skill Forge 13's: its
+ * skill folders, which carry the same skf-* names, when a record is in the
+ * project, its module root when `scripts` (or the signal) says
+ * _bmad/skf/scripts/ is there, and the sidecar it reads. Migrate moves the
+ * SKF 12 files into a backup instead. When the only signals are records in
+ * the home folder, which the removal leaves, it names none of those: it
+ * names the install steps, which include migrate, and the Skill Forge 12
+ * package's uninstall. In a BMAD v6 project (`v6`), where Skill Forge 13
+ * cannot run and migrate refuses, the message says how to remove Skill Forge
+ * 12 with its own package: the project's Skill Forge 13 skills first, when a
+ * record is among the signals.
  */
 class SkillsCliInstallError extends Error {
-  constructor(records, command = 'install') {
-    super(
-      `This project has Skill Forge 13 or later installed through the skills CLI:\n${records.map((record) => `  ${record}`).join('\n')}\n` +
-        `${SKILLS_CLI_ADVICE[command] ?? SKILLS_CLI_ADVICE.install} Nothing was changed.`,
-    );
+  constructor(records, { v6 = false, scripts = false } = {}) {
+    const listed = records.map((record) => `  ${record}`).join('\n');
+    const c = commands();
+    const projectRecord = records.some((record) => record.endsWith('bmod.toml') && !record.startsWith('~/'));
+    const moduleRoot = scripts || records.includes('_bmad/skf/scripts/');
+    const homeOnly = records.length > 0 && records.every((record) => record.startsWith('~/'));
+    const atRisk = [
+      ...(projectRecord ? ['its skf-* skill folders'] : []),
+      ...(moduleRoot ? ['its module root _bmad/skf/scripts/'] : []),
+      'the sidecar _bmad/_memory/forger-sidecar/',
+    ];
+    const atRiskText = atRisk.length > 1 ? `${atRisk.slice(0, -1).join(', ')} and ${atRisk.at(-1)}` : atRisk[0];
+    let message;
+    if (v6) {
+      message =
+        `Skill Forge 13 files are in this project:\n${listed}\n` +
+        'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), where Skill Forge 13 ' +
+        'cannot run and migrate cannot move Skill Forge 12 aside. To remove Skill Forge 12, ' +
+        (records.some((record) => record.endsWith('bmod.toml'))
+          ? `first remove the Skill Forge 13 skills with "${c.skillsRemove}" (pick bmod-skf and the skf-* skills), then `
+          : '') +
+        `run "${c.stayOn12Uninstall}"` +
+        (scripts ? ', which removes _bmad/skf/ whole, its scripts/ folder included' : '') +
+        '. Nothing was changed.';
+    } else if (homeOnly) {
+      message =
+        `Skill Forge 13 or later is installed for the user, in the home folder:\n${listed}\n` +
+        'The Skill Forge 12 uninstall would not touch it, but it would delete the Skill Forge 12 settings, which moving ' +
+        `this project to Skill Forge 13 keeps: "${c.helperInstall}" prints those steps, whose "${c.migrate}" step moves ` +
+        'the Skill Forge 12 files into a backup and restores those settings. To remove Skill Forge 12 alone, run ' +
+        `"${c.stayOn12Uninstall}". Nothing was changed.`;
+    } else {
+      message =
+        `Skill Forge 13 or later is installed or set up for this project:\n${listed}\n` +
+        `The Skill Forge 12 uninstall would delete what Skill Forge 13 uses: ${atRiskText}. ` +
+        `Move the Skill Forge 12 files into a backup with "${c.migrateCli}" instead. To remove Skill Forge 13, ` +
+        'ask the bmad skill to remove module skf, then run "npx skills remove". Nothing was changed.';
+    }
+    super(message);
     this.name = 'SkillsCliInstallError';
     this.records = records;
   }
-}
-
-/**
- * Throw SkillsCliInstallError, naming each record found, when the skills
- * folder of any platform holds the skills CLI's Skill Forge record. Install,
- * update and uninstall call it before they prompt, write or remove anything.
- *
- * @param {string} projectDir - Project root directory
- * @param {'install'|'uninstall'} command - the advice the refusal gives: update (install and update) or remove (uninstall)
- */
-async function assertNoSkillsCliInstall(projectDir, command = 'install') {
-  const records = [];
-  const seen = new Set();
-  for (const platform of Object.values(loadPlatforms().platforms)) {
-    const targetRel = platform.installer?.target_dir;
-    if (!targetRel || seen.has(targetRel)) continue;
-    seen.add(targetRel);
-    const record = path.join(targetRel, SKILLS_CLI_RECORD);
-    if (await fs.pathExists(path.join(projectDir, record))) records.push(record.replaceAll('\\', '/'));
-  }
-  if (records.length > 0) throw new SkillsCliInstallError(records, command);
-}
-
-/**
- * Classify the skills folder of each selected IDE, before the install writes
- * anything. Throws IdeFolderInUseError naming each shared/ folder that holds
- * an entry SKF did not install, with every such entry, and rethrows the read
- * error of a skills folder that cannot be read. Returns the classifications,
- * keyed by target_dir, for installSkillsToIdes.
- *
- * @param {string} projectDir - Project root directory
- * @param {string[]} ideCodes - Array of IDE codes (e.g., ['claude-code', 'cursor'])
- * @param {{ moduleDir?: string, manifest?: object|null }} options - the SKF module folder on disk and the manifest read
- * @returns {Promise<Map<string, object|null>>}
- */
-async function checkIdeFolders(projectDir, ideCodes, { moduleDir, manifest } = {}) {
-  const config = loadPlatforms();
-  const listed = listedIdeFiles(manifest);
-  const classifications = new Map();
-  for (const ideCode of Array.isArray(ideCodes) ? ideCodes : []) {
-    const targetRel = config.platforms[ideCode]?.installer?.target_dir;
-    if (!targetRel || classifications.has(targetRel)) continue;
-    classifications.set(targetRel, await classifyIdeTarget(projectDir, targetRel, { moduleDir, listed }));
-  }
-  const blocking = [];
-  for (const target of classifications.values()) {
-    const shared = target && target.support.find((folder) => folder.name === 'shared');
-    if (shared && shared.kept.length > 0) blocking.push({ targetDir: target.targetDir, kept: shared.kept });
-  }
-  if (blocking.length > 0) throw new IdeFolderInUseError(blocking);
-  return classifications;
 }
 
 /**
@@ -407,70 +320,6 @@ async function cleanIdeTarget(projectDir, target) {
     kept.push(...folder.kept);
   }
   return { removed, kept };
-}
-
-/**
- * Install skill directories to all selected IDEs.
- *
- * @param {string} projectDir - Project root directory
- * @param {string} skfDir - Path to installed SKF module (e.g., {projectDir}/_bmad/skf)
- * @param {string[]} ideCodes - Array of IDE codes (e.g., ['claude-code', 'cursor'])
- * @param {Map<string, object|null>} classifications - what checkIdeFolders returned, read before the install wrote anything
- * @returns {{ installed: number, ides: string[], directories: string[], kept: string[] }}
- */
-async function installSkillsToIdes(projectDir, skfDir, ideCodes, classifications = new Map()) {
-  if (!ideCodes || ideCodes.length === 0) return { installed: 0, ides: [], directories: [], kept: [] };
-
-  const config = loadPlatforms();
-  let totalInstalled = 0;
-  const processedIdes = [];
-  const allDirectories = [];
-  const kept = [];
-  const cleaned = new Set();
-
-  // Copy filter: skip OS artifacts
-  const copyFilter = (src) => !ARTIFACT_FILTER.has(path.basename(src));
-
-  for (const ideCode of ideCodes) {
-    const platform = config.platforms[ideCode];
-    if (!platform || !platform.installer?.target_dir) continue;
-
-    const targetDir = path.join(projectDir, platform.installer.target_dir);
-
-    // Clean legacy targets first (old command files from previous SKF installs)
-    await cleanLegacyTargets(projectDir, platform);
-
-    // Remove what SKF installed in this IDE before (for update/reinstall), as classified before any write
-    const target = classifications.get(platform.installer.target_dir);
-    if (target && !cleaned.has(target.targetDir)) {
-      cleaned.add(target.targetDir);
-      kept.push(...(await cleanIdeTarget(projectDir, target)).kept);
-    }
-
-    // Ensure target directory exists
-    await fs.ensureDir(targetDir);
-
-    // Copy all skf-* skill directories from the installed module
-    if (await fs.pathExists(skfDir)) {
-      const entries = await fs.readdir(skfDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-
-        // Copy skill directories (skf-*) and shared/, which their scripts find beside them
-        if (entry.name.startsWith('skf-') || entry.name === 'shared') {
-          const src = path.join(skfDir, entry.name);
-          const dest = path.join(targetDir, entry.name);
-          await fs.copy(src, dest, { filter: copyFilter });
-          totalInstalled++;
-        }
-      }
-    }
-
-    allDirectories.push(platform.installer.target_dir);
-    processedIdes.push(ideCode);
-  }
-
-  return { installed: totalInstalled, ides: processedIdes, directories: allDirectories, kept };
 }
 
 /**
@@ -541,15 +390,11 @@ async function removeAllSkfSkills(projectDir, { moduleDir, manifest } = {}) {
 }
 
 module.exports = {
-  assertNoSkillsCliInstall,
-  installSkillsToIdes,
-  getAvailablePlatforms,
-  getDetectionMarkers,
-  checkIdeFolders,
   classifyIdeTargets,
+  classifySupportFolder,
   ideTargetEntryCount,
-  IdeFolderInUseError,
-  SkillsCliInstallError,
-  removeAllSkfSkills,
   loadPlatforms,
+  removeAllSkfSkills,
+  removeEmptyFolders,
+  SkillsCliInstallError,
 };

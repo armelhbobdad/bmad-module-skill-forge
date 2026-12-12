@@ -22,11 +22,11 @@ import pathlib
 import re
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-REFS = REPO_ROOT / "src" / "skf-create-skill" / "references"
+REFS = REPO_ROOT / "skills" / "skf-create-skill" / "references"
 EXTRACT = REFS / "extract.md"
 PROTOCOL = REFS / "authoritative-files-protocol.md"
 VALIDATE = REFS / "validate.md"
-WRITE_BRIEF = REPO_ROOT / "src" / "shared" / "scripts" / "skf-write-skill-brief.py"
+WRITE_BRIEF = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-write-skill-brief.py"
 EMIT_HALT = ('`uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" '
              '--target stderr < "{run_dir}/halt.json"`')
 
@@ -173,7 +173,7 @@ def test_decisions_reach_the_brief_through_amend() -> None:
     assert "with no `include`" in skip
     # an empty include covers every file: the helper leaves it empty
     assert "The helper appends it only when `scope.include` is not empty" in decision
-    assert "writeSkillBriefProbeOrder" in _read(EXTRACT).split("\n---\n", 1)[0]
+    assert "writeSkillBriefHelper" in _read(EXTRACT).split("\n---\n", 1)[0]
 
 
 def test_filtered_list_is_trimmed_only_where_section_2_built_one() -> None:

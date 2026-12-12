@@ -4,9 +4,9 @@
 A ratified brief skips steps 2 and 3, so step 4's `[R] Revise Scope` must
 run the target analysis before scope definition for every source brief,
 and analyze-source writes its briefs without `source_type` (a source brief
-by the schema default). SKILL.md must resolve `document_output_language`,
-the language step 1 writes the description in, and read `headless_mode`
-from the sidecar's preferences.yaml. The ratify route itself is one file,
+by the schema default). SKILL.md binds no language setting (BMAD v7's
+config has none), so no step writes in a configured language, and it reads
+`headless_mode` from the sidecar's preferences.yaml. The ratify route itself is one file,
 gather-intent-ratify.md, and an [R] pass keeps a ratified brief's
 component-library fields and its amendments log. Step 5b gate run 3
 (determinism-3): step 5 writes a ratified brief from the file it ratified,
@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SKILL_DIR = REPO / "src" / "skf-brief-skill"
+SKILL_DIR = REPO / "skills" / "skf-brief-skill"
 REFERENCES = SKILL_DIR / "references"
 
 
@@ -69,10 +69,12 @@ def test_the_ratify_analysis_is_recorded_and_keeps_the_hydrated_fields():
     assert "never replaces the hydrated `name`, `version` or `language`" in rule
 
 
-def test_activation_resolves_document_output_language():
+def test_activation_binds_no_language_setting():
     activation = _section(_read(SKILL_DIR / "SKILL.md"), "## On Activation")
-    assert "`document_output_language`" in activation
-    assert "`{document_output_language}`" in _references_text()
+    for name in ("document_output_language", "communication_language"):
+        assert name not in activation, name
+        assert f"{{{name}}}" not in _references_text(), name
+    assert "bind `project_name` and `author_name` from `config`" in activation
 
 
 def test_activation_reads_headless_mode_from_the_sidecar_preferences():
@@ -98,7 +100,7 @@ def test_ratify_hydration_keeps_the_component_library_fields():
     assert holders == ["gather-intent-ratify.md"], holders
     for route in ("gather-intent.md", "headless-args.md"):
         assert re.search(r"^ratifyFile: 'references/gather-intent-ratify\.md'$", _read(REFERENCES / route), re.M), route
-    writer = (REPO / "src" / "shared" / "scripts" / "skf-write-skill-brief.py").read_text(encoding="utf-8")
+    writer = (REPO / "skills" / "bmod-skf" / "scripts" / "skf-write-skill-brief.py").read_text(encoding="utf-8")
     flat_keys = writer[writer.index("_FLAT_SCOPE_KEYS = ("):]
     flat_keys = flat_keys[:flat_keys.index(")")]
     for field in ("registry_path", "ui_variants", "demo_patterns"):
@@ -192,7 +194,8 @@ def test_a_derive_run_that_overwrites_a_brief_keeps_its_amendments():
     writer as `scope_amendments`, which a headless `force` overwrite does too. A ratify run writes from its own base
     brief, which keeps its log."""
     write = _read(REFERENCES / "write-brief.md")
-    assert re.search(r"^validateBriefSchemaProbeOrder:$", write, re.M)
+    assert re.search(r"^validateBriefSchemaHelper: '\{project-root\}/_bmad/skf/scripts/skf-validate-brief-schema\.py'$",
+                     write, re.M)
     overwrite = write[write.index("### 2b. Existing Brief"):write.index("### 3. Write the Brief")]
     derive = overwrite[overwrite.index("**Derive run** (any run but a ratify run), when the file exists:"):]
     assert derive.index("**Derive run**") < derive.index("**Interactive (`{headless_mode}` is false)")

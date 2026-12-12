@@ -45,14 +45,21 @@
  *            reachable from the release commit, and the date of V's
  *            CHANGELOG.md heading there (a prerelease has none, so the
  *            release commit's date, in UTC).
- *   guard    --bump <type>. Refuses a version_bump that gives a higher
- *            major.minor than V while main's history holds the release
- *            commit of V ("release: bump to vV", or the squash subject
- *            "release: bump to vV (#<n>)") and npm does not have V: the bump
- *            would skip past a cut that resume can still publish. A bump
- *            within V's major.minor (patch, the prereleases) passes without
- *            a lookup, and so does a V that no release commit carries (a
- *            hand bump such as 3.0.0-rc.0).
+ *   guard    --bump <type>. Refuses:
+ *            - a stable bump (patch, minor, major) whose version is not
+ *              above npm's latest dist-tag: a stable release always moves
+ *              latest forward, and one at or below it would fail to publish
+ *              or send every user back to an older version. A package npm
+ *              has never seen has no latest, and passes;
+ *            - a version_bump that gives a higher major.minor than V while
+ *              main's history holds the release commit of V ("release:
+ *              bump to vV", or the squash subject "release: bump to vV
+ *              (#<n>)") and npm does not have V: the bump would skip past a
+ *              cut that resume can still publish.
+ *            Only a stable bump reads the dist-tags. A bump within V's
+ *            major.minor (patch, the prereleases) reads no release commit,
+ *            and a V that no release commit carries (a hand bump such as
+ *            3.0.0-rc.0) reads no version list.
  *
  * Every lookup goes through an io object (git, gh, npm, sleep), so the
  * tests give the state without a network. A failed lookup is tried again,
@@ -88,6 +95,8 @@ const semver = require('semver');
 const { BUMPS, nextVersion } = require('./changes.js');
 
 const MAIN_REF = 'refs/heads/main';
+// The bumps that publish to npm's latest dist-tag.
+const STABLE_BUMPS = new Set(['patch', 'minor', 'major']);
 const TRIES = 6;
 const RETRY_MS = 10_000;
 const SHA = /^[0-9a-f]{40}$/;
@@ -215,6 +224,22 @@ function npmVersions(io, name) {
     // npm prints a lone version as a string, not as a list.
     if (typeof data === 'string') return { ok: true, value: [data] };
     if (Array.isArray(data) && data.every((version) => typeof version === 'string')) return { ok: true, value: data };
+    return failure(result, 'npm');
+  });
+}
+
+/** The version npm's latest dist-tag points at, or null when npm has no such package (or no latest). */
+function npmLatest(io, name) {
+  return retry(io, `Reading the dist-tags of ${name} on npm`, () => {
+    const result = io.npm(['view', name, 'dist-tags', '--json']);
+    const data = parseJson(result.stdout);
+    if (result.status === 0 && data && typeof data === 'object' && !Array.isArray(data)) {
+      if (data.latest === undefined) return { ok: true, value: null };
+      if (isCanonicalVersion(data.latest)) return { ok: true, value: data.latest };
+      return { ok: false, error: `npm's latest dist-tag is ${JSON.stringify(data.latest)}, not a version` };
+    }
+    // npm --json prints its error as JSON on stdout: E404 is a package it has never seen.
+    if (data && data.error && data.error.code === 'E404') return { ok: true, value: null };
     return failure(result, 'npm');
   });
 }
@@ -625,10 +650,15 @@ function passesMinor(from, to) {
   return semver.major(to) > semver.major(from) || (semver.major(to) === semver.major(from) && semver.minor(to) > semver.minor(from));
 }
 
-/** Everything the guard reads; a bump within V's major.minor reads nothing. */
+/**
+ * Everything the guard reads: npm's latest for a stable bump, and main's
+ * release commit of V (with npm's versions when there is one) for a bump
+ * past V's major.minor. A prerelease within V's major.minor reads nothing.
+ */
 function gatherGuard(io, { root, bump }) {
   const { name, version } = readPackage(root);
   const state = { bump, version, next: nextVersion(version, bump) };
+  if (STABLE_BUMPS.has(bump)) state.latest = npmLatest(io, name);
   if (!passesMinor(version, state.next)) return state;
   state.releaseCommit = releaseCommit(io, version);
   if (state.releaseCommit) state.npm = npmVersions(io, name).includes(version);
@@ -636,11 +666,35 @@ function gatherGuard(io, { root, bump }) {
 }
 
 /**
- * Whether a version_bump may go on, from a state gatherGuard shapes.
+ * Whether a version_bump may go on, from a state gatherGuard shapes: first
+ * npm's latest (a stable bump only), then the skip past an unpublished V.
  *
- * @returns {{refusal: string} | {pass: string}}
+ * @returns {{refusal: string, heading: string} | {pass: string}}
  */
 function decideGuard(state) {
+  const { bump, version, next, latest } = state;
+  if (STABLE_BUMPS.has(bump) && latest && !semver.gt(next, latest)) {
+    const fate = semver.eq(next, latest)
+      ? 'npm already has it, so the publish would fail after the bot PR merged'
+      : `publishing it would move latest, the version every \`npx\` user gets, back from ${latest}`;
+    return {
+      heading: 'Stable release not above npm latest',
+      ...refuse(
+        `${bump} gives ${next}, which is not above ${latest}, the version npm's latest dist-tag points at: ${fate}. ` +
+          `A stable release comes only from main and always moves latest forward, so main's ${version} is behind npm. ` +
+          `Find the release that moved latest past it, bring main's version places up to it, and dispatch again. ` +
+          `A prerelease (alpha, beta or rc) goes to its own dist-tag and is not refused.`,
+      ),
+    };
+  }
+  const verdict = decideSkip(state);
+  if (verdict.refusal || !STABLE_BUMPS.has(bump) || latest === undefined) return verdict;
+  const above = latest ? `It is above ${latest}, npm's latest.` : 'npm has no latest version yet.';
+  return { pass: `${verdict.pass} ${above}` };
+}
+
+/** Whether the bump skips past a version main carries from a merged release run and npm does not have. */
+function decideSkip(state) {
   const { bump, version, next } = state;
   if (!passesMinor(version, next)) return { pass: `${bump} gives ${next}, within the major.minor of ${version}.` };
   if (!state.releaseCommit) {
@@ -649,12 +703,15 @@ function decideGuard(state) {
     };
   }
   if (state.npm) return { pass: `${bump} gives ${next}; npm has ${version}, so no cut is left to finish.` };
-  return refuse(
-    `${bump} gives ${next}, past v${version}, which main carries from a merged release run (commit ${short(state.releaseCommit)}, ` +
-      `"${BOT_SUBJECT_PREFIX}${version}") and which npm does not have. Finish v${version} first: dispatch release.yaml on main with ` +
-      `version_bump=resume, which tags, publishes and creates the GitHub Release of v${version}, each only if missing. If v${version} ` +
-      `cannot be published, ship it forward with version_bump=patch (${SCENARIO}).`,
-  );
+  return {
+    heading: 'Unpublished release on main',
+    ...refuse(
+      `${bump} gives ${next}, past v${version}, which main carries from a merged release run (commit ${short(state.releaseCommit)}, ` +
+        `"${BOT_SUBJECT_PREFIX}${version}") and which npm does not have. Finish v${version} first: dispatch release.yaml on main with ` +
+        `version_bump=resume, which tags, publishes and creates the GitHub Release of v${version}, each only if missing. If v${version} ` +
+        `cannot be published, ship it forward with version_bump=patch (${SCENARIO}).`,
+    ),
+  };
 }
 
 // --- Commands ---
@@ -711,7 +768,7 @@ function runGuard(root, argv, env, io) {
     console.log(`Refused: ${verdict.refusal}`);
     console.log('Nothing was committed.');
     annotate(env, 'error', verdict.refusal);
-    appendTo(env.GITHUB_STEP_SUMMARY, `### Unpublished release on main\n\n**Refused:** ${verdict.refusal}\n`);
+    appendTo(env.GITHUB_STEP_SUMMARY, `### ${verdict.heading}\n\n**Refused:** ${verdict.refusal}\n`);
     return 1;
   }
   console.log(verdict.pass);
@@ -721,7 +778,8 @@ function runGuard(root, argv, env, io) {
 const USAGE = `Usage: node tools/release-state.js <command> [options]
 
   resume [--ref <ref>] [--repo <owner/repo>]   what version_bump=resume still has to do for main's version
-  guard --bump <type>                          refuse a bump past a version main carries and npm does not have
+  guard --bump <type>                          refuse a stable bump not above npm's latest, and a bump
+                                               past a version main carries and npm does not have
 
   <type> is one of ${BUMPS.join(', ')}.
   --ref defaults to $GITHUB_REF, --repo to $GITHUB_REPOSITORY; --root <dir>
@@ -771,6 +829,7 @@ module.exports = {
   MAIN_REF,
   RESUME_OUTPUTS,
   checksNotGreen,
+  STABLE_BUMPS: [...STABLE_BUMPS],
   decideGuard,
   decideResume,
   defaultIo,

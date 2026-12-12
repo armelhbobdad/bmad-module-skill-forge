@@ -1,0 +1,40 @@
+[
+  { "query": "set up the forge", "should_trigger": true },
+  { "query": "initialize the skill forge in this project", "should_trigger": true },
+  {
+    "query": "which capability tier am I on? detect my tools (ast-grep, qmd, ccc) and set the forge tier",
+    "should_trigger": true
+  },
+  {
+    "query": "I just added ast-grep to my PATH, re-run forge setup so it bumps me to the Forge tier",
+    "should_trigger": true
+  },
+  { "query": "init the forge", "should_trigger": true },
+  {
+    "query": "configure the Skill Forge environment and write the forge config to the sidecar",
+    "should_trigger": true
+  },
+  { "query": "re-detect tools for the skill forge, cocoindex-code is now available", "should_trigger": true },
+  { "query": "first time using skill forge here, get the forge environment ready", "should_trigger": true },
+  {
+    "query": "refresh the forge's QMD and CCC index registries and the semantic-search index",
+    "should_trigger": true
+  },
+  { "query": "run forge setup (SF) again, my tier looks wrong", "should_trigger": true },
+  { "query": "bmad, what's the status of my installation?", "should_trigger": false },
+  { "query": "initialize a new git repository here", "should_trigger": false },
+  { "query": "detect which linters this project uses and tell me", "should_trigger": false },
+  {
+    "query": "explain what `bmad setup skf` writes into _bmad/config.toml",
+    "should_trigger": false
+  },
+  { "query": "compare self-hosted code forges like Gitea and Forgejo for a small team", "should_trigger": false },
+  {
+    "query": "initialize a campaign that builds skills for the 12 libraries in our stack",
+    "should_trigger": false
+  },
+  { "query": "detect the tech stack in this repo and make a stack skill for it", "should_trigger": false },
+  { "query": "write a config.toml for my Rust CLI's user settings", "should_trigger": false },
+  { "query": "verify our tech stack is feasible before we start coding", "should_trigger": false },
+  { "query": "configure the bmad-eval harness for the claude CLI", "should_trigger": false }
+]

@@ -1,0 +1,378 @@
+/**
+ * SKF Steps - The commands install, update and uninstall print. Skill Forge
+ * 13 is a BMAD v7 module: the skills CLI installs it and `bmad setup skf`
+ * sets it up, so this package only says what to run. Every install command
+ * is pinned: BMAD's core tools to the version SKF requires, Skill Forge to
+ * this package's own version. So is every command of this package it prints:
+ * npx can reuse a cached Skill Forge 12 copy, which has no migrate, and npm's
+ * latest can still be a 12 release. `--skill "*"` is quoted with double
+ * quotes, which bash, zsh, PowerShell and cmd.exe all pass on as `*`.
+ */
+
+const chalk = require('chalk');
+const { version: PACKAGE_VERSION } = require('../../../package.json');
+const { MODULE_CODE, REPOSITORY, REQUIRED_BMAD } = require('./v13-defaults');
+
+const brand = { amber: chalk.hex('#F59E0B'), gold: chalk.hex('#FBBF24') };
+
+/** The last Skill Forge 12 release: the tag a BMAD v6 custom source stays on. */
+const LAST_V12_TAG = 'v12.0.1';
+/**
+ * The module codes the pin's --modules leaves out: core, which BMAD v6
+ * always installs; skf, which the pinned source provides; and skill-forge,
+ * the code BMAD v6 gave a Skill Forge 13 release candidate from an unpinned
+ * source, which cannot run there, so the pin lets BMAD v6 remove it. (13.0.0
+ * names its plugin skf, and BMAD v6 stops on its skills/module.yaml.)
+ */
+const NOT_LISTED = new Set(['core', MODULE_CODE, 'skill-forge']);
+
+/** The pinned commands, by a package version: this package's own when none is given. */
+function commands(version = PACKAGE_VERSION) {
+  const core = REQUIRED_BMAD.source.replace(/^github:/, '');
+  return {
+    bmad: `npx skills add ${core}#v${REQUIRED_BMAD.version} --skill "*"`,
+    skf: `npx skills add ${REPOSITORY}#v${version} --skill "*"`,
+    skfThroughBmad: `npx bmad-method install -m ${REPOSITORY}/skills#v${version}`,
+    setup: 'bmad setup skf',
+    migrate: 'bmad migrate skf',
+    migrateCli: `npx bmad-module-skill-forge@${version} migrate`,
+    helperInstall: `npx bmad-module-skill-forge@${version} install`,
+    helperStatus: `npx bmad-module-skill-forge@${version} status`,
+    initForge: '/skf-init-forge',
+    stayOn12Install: 'npx bmad-module-skill-forge@12 install',
+    stayOn12Update: 'npx bmad-module-skill-forge@12 update',
+    stayOn12Uninstall: 'npx bmad-module-skill-forge@12 uninstall',
+    skillsUpdate: 'npx skills update',
+    setupAll: 'bmad setup',
+    // BMAD v7's own installer, as BMAD-METHOD 7.2.1 documents the move from v6 (it asks which modules and agents).
+    bmadV7Install: 'npx bmad-method@7 install',
+    skillsRemove: 'npx skills remove',
+    removeModule: 'bmad remove module skf',
+  };
+}
+
+/** A numbered step: its title, then each command indented under it. */
+function step(number, title, lines = []) {
+  return [`  ${number}. ${title}`, ...lines.map((line) => `       ${line}`)];
+}
+
+function cmd(text) {
+  return brand.gold(text);
+}
+
+/**
+ * The install steps. `bmadFound` drops the core-tools step; `installed`
+ * (Skill Forge 13 is in a skills folder already) drops the Skill Forge step;
+ * `v12` adds the migrate step after setup, and to setup the advice to accept
+ * its defaults, which the migration then replaces with the SKF 12 answers.
+ */
+function installSteps({ version, bmadFound, v12, installed = false }) {
+  const c = commands(version);
+  const lines = [];
+  let number = 1;
+  if (!bmadFound) {
+    lines.push(...step(number++, 'Install the bmad skill (BMAD v7 core tools):', [cmd(c.bmad)]));
+  }
+  if (!installed) {
+    lines.push(
+      ...step(number++, `Install Skill Forge ${version}:`, [
+        cmd(c.skf),
+        chalk.dim('or, through the BMAD installer:'),
+        cmd(c.skfThroughBmad),
+      ]),
+    );
+  }
+  lines.push(
+    ...step(
+      number++,
+      `Set it up: ask your agent to run ${cmd(c.setup)} ${chalk.dim('(Claude Code: /bmad setup skf)')}`,
+      v12 ? [chalk.dim('Accept the defaults it proposes: the migrate step puts back each Skill Forge 12 answer you had changed.')] : [],
+    ),
+  );
+  if (v12) {
+    lines.push(
+      ...step(number++, `Move the Skill Forge 12 files aside: ask your agent to run ${cmd(c.migrate)}`, [
+        chalk.dim(`It runs ${c.migrateCli}, which moves them into a backup folder and restores your SKF 12 settings.`),
+      ]),
+    );
+  }
+  lines.push(...step(number, `Initialize the forge: ${cmd(c.initForge)} ${chalk.dim('(Ferris menu SF)')}`));
+  return lines;
+}
+
+/** The steps that move a BMAD v6 project to BMAD v7, as BMAD-METHOD 7.2.1 documents them. */
+function v6UpgradeSteps() {
+  const c = commands('0');
+  return [
+    ...step(1, 'Back up _bmad/ and _bmad-output/, or commit them.'),
+    ...step(2, `Install BMAD v7: ${cmd(c.bmadV7Install)}`),
+    ...step(3, `Ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}: it cleans up what BMAD v6 left.`),
+  ];
+}
+
+/**
+ * The pin command's sources and lists, from what the project's BMAD v6
+ * manifest records (`v6Install`, project-state.js). --custom-source: Skill
+ * Forge at the last 12 tag; then the git source of each other custom module
+ * BMAD v6's cache on this machine holds no clone of, at the ref the manifest
+ * records it pinned to, if any, since BMAD v6 (6.12.4) otherwise keeps that
+ * module's files but drops its settings and its source record (a module
+ * whose clone is there stays out, so one pinned there stays pinned); then
+ * the folder of each other custom module installed from a local folder that
+ * is still there, since BMAD v6 finds such a module's files only when its
+ * folder is given again, and with --modules alone fails partway through. A
+ * module whose folder is not there (`missingFolders`) gets a note instead
+ * (v6PinNotes): named or not, a missing folder gives BMAD v6 no files, so
+ * it keeps the module's files but drops its settings and its source record.
+ * --modules: every module it records but core, skf and skill-forge
+ * (NOT_LISTED), since BMAD v6 removes an installed module --modules leaves
+ * out; or core alone when it records no other, since with -y and no
+ * --modules BMAD v6 adds bmm. --tools: its IDEs, or a placeholder the user
+ * fills in when it records none.
+ */
+function v6PinLists(v6Install) {
+  const others = [...new Set((v6Install?.modules ?? []).filter((code) => !NOT_LISTED.has(code)))];
+  const ides = [...new Set(v6Install?.ides ?? [])];
+  const gitSources = (v6Install?.gitSources ?? [])
+    .filter(({ name, cloned }) => !NOT_LISTED.has(name) && !cloned)
+    .map((entry) => ({ ...entry, source: entry.ref ? `${entry.repoUrl}@${entry.ref}` : entry.repoUrl }));
+  const folders = [
+    ...new Set((v6Install?.localSources ?? []).filter(({ name }) => !NOT_LISTED.has(name)).map(({ path: folder }) => folder)),
+  ];
+  const missingFolders = (v6Install?.missingLocalSources ?? []).filter(({ name }) => !NOT_LISTED.has(name));
+  const sources = [
+    ...new Set([`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...gitSources.map(({ source }) => source), ...folders]),
+  ].join(',');
+  return {
+    others,
+    ides,
+    gitSources,
+    folders,
+    missingFolders,
+    // Double quotes, which bash, zsh, PowerShell and cmd.exe all take, around a folder with a space or a backslash.
+    sources: /^[\w@%+=:,./~-]+$/.test(sources) ? sources : `"${sources}"`,
+    modules: others.length > 0 ? others.join(',') : 'core',
+    tools: ides.length > 0 ? ides.join(',') : '<tools>',
+  };
+}
+
+/**
+ * The command that keeps a BMAD v6 project's Skill Forge custom module on
+ * Skill Forge 12, by pinning its source to the last 12 tag (BMAD v6 takes the
+ * tag as an @ suffix), as checked against bmad-method 6.12.4. -y makes BMAD
+ * v6 apply the source: without it, an existing install defaults to Quick
+ * Update, which skips --custom-source. Keep both lists (v6PinLists): with -y
+ * alone, BMAD v6 selects only its own modules, so it adds bmm to a project
+ * without it and removes any other custom module whose source it still has.
+ * skills/module.yaml, where BMAD v6 stops on Skill Forge 13, sends every
+ * project here (`npx bmad-module-skill-forge@13 update`) for that reason.
+ */
+function v6PinCommand(v6Install) {
+  const { sources, modules, tools } = v6PinLists(v6Install);
+  return `npx bmad-method@6 install --custom-source ${sources} --modules ${modules} --tools ${tools} -y`;
+}
+
+/** What the pin command's sources, lists and -y do, and where BMAD v6 keeps the pin. */
+function v6PinNotes(v6Install) {
+  const { others, ides, gitSources, folders, missingFolders } = v6PinLists(v6Install);
+  return [
+    ...gitSources.map(({ name, ref, source }) =>
+      [
+        `--custom-source also names the git source of ${name}${ref ? ' at the ref _bmad/_config/manifest.yaml records' : ''}, ${source}:`,
+        `this machine has no clone of it in BMAD v6's cache (~/.bmad/cache/custom-modules/), and without it BMAD v6 keeps ${name}'s files but drops its [modules.${name}] settings and its source record.`,
+        ...(ref
+          ? []
+          : [
+              `_bmad/_config/manifest.yaml records no tag for it, but BMAD v6 (6.12.4) records none even for a source pinned to one: if you pinned ${name} to a tag, add @<tag> to that source.`,
+            ]),
+      ].join(' '),
+    ),
+    ...(folders.length > 0
+      ? [
+          '--custom-source also names the folder of each custom module _bmad/_config/manifest.yaml records as installed from a local folder: without it, BMAD v6 cannot reinstall that module and fails partway through.',
+        ]
+      : []),
+    ...missingFolders.map(({ name, path: folder }) =>
+      [
+        `_bmad/_config/manifest.yaml records ${name} as installed from the folder ${folder}, which is not on this machine.`,
+        `Before you run the command, put that folder back and run this helper again, which then adds it to --custom-source, or add the folder where ${name} is now to --custom-source, comma-separated:`,
+        `otherwise BMAD v6 keeps ${name}'s files but drops its [modules.${name}] settings and its source record.`,
+      ].join(' '),
+    ),
+    others.length > 0
+      ? '--modules names every other module _bmad/_config/manifest.yaml records, since BMAD v6 removes an installed module it leaves out.'
+      : '--modules is core alone, since _bmad/_config/manifest.yaml records no other module but skf: without --modules, BMAD v6 would add bmm.',
+    ides.length > 0
+      ? '--tools names the IDEs it records.'
+      : 'Put in --tools the IDEs the project uses, comma-separated, such as claude-code: _bmad/_config/manifest.yaml records none.',
+    '-y makes BMAD v6 apply the source: without it, BMAD v6 defaults to Quick Update, which skips --custom-source.',
+    'BMAD v6 keeps the pin in its cache on this machine (~/.bmad/cache/custom-modules/): run the command once on each machine.',
+  ];
+}
+
+/**
+ * The BMAD v6 advice as one paragraph, for migrate's refusal. `v6Install`:
+ * what the project's BMAD v6 manifest records, so a Skill Forge custom module
+ * is told to pin its source.
+ */
+function v6UpgradeText(version = PACKAGE_VERSION, v6Install = null) {
+  const c = commands(version);
+  const stay = v6Install?.customSkf
+    ? `Stay on Skill Forge 12 by pinning its BMAD v6 custom source to ${LAST_V12_TAG}: "${v6PinCommand(v6Install)}" (${v6PinNotes(v6Install).join(' ')})`
+    : `Stay on Skill Forge 12 ("${c.stayOn12Update}")`;
+  return (
+    'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), and Skill Forge 13 is a BMAD v7 module, ' +
+    `so it cannot be set up here. ${stay}, or move the project to BMAD v7 first: ` +
+    `back up _bmad/ and _bmad-output/ (or commit them), run "${c.bmadV7Install}", then ask your agent to run "${c.setupAll}", ` +
+    `which cleans up what BMAD v6 left. Then "${c.helperInstall}" prints the Skill Forge 13 steps, from installing Skill Forge on.`
+  );
+}
+
+/**
+ * The lines telling a BMAD v6 project to stay on Skill Forge 12, or how to
+ * move it to BMAD v7. When Skill Forge is a custom module of BMAD v6's
+ * installer (`v6Install.customSkf`), staying on 12 means pinning that source:
+ * the Skill Forge 12 package does not, and from an unpinned source BMAD v6
+ * installs Skill Forge 13.
+ */
+function stayOn12Lines({ command, version = PACKAGE_VERSION, v6Install = null }) {
+  const c = commands('0');
+  const stay = v6Install?.customSkf
+    ? [
+        `Skill Forge 13 is a BMAD v7 module. Skill Forge 12 is a custom module of BMAD v6's installer here: stay on it by pinning that source to ${LAST_V12_TAG}:`,
+        `    ${cmd(v6PinCommand(v6Install))}`,
+        ...v6PinNotes(v6Install).map((note) => chalk.dim(`    ${note}`)),
+      ]
+    : [
+        'Skill Forge 13 is a BMAD v7 module. Stay on Skill Forge 12:',
+        `    ${cmd(command === 'update' ? c.stayOn12Update : c.stayOn12Install)}`,
+      ];
+  return [
+    'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools).',
+    ...stay,
+    '',
+    'To move to Skill Forge 13, upgrade the project to BMAD v7 first:',
+    ...v6UpgradeSteps(),
+    chalk.dim(
+      `Then run ${commands(version).helperInstall} again: it prints the Skill Forge 13 steps, from installing Skill Forge on (the bmad skill is in place by then).`,
+    ),
+  ];
+}
+
+/**
+ * -1, 0 or 1 as the release `a` is older than, the same as or newer than `b`,
+ * by semver precedence (a prerelease comes before its release, 13.0.0-rc.2
+ * after 13.0.0-rc.1); null when either is no x.y.z version.
+ */
+function compareReleases(a, b) {
+  const parse = (text) => {
+    const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([\dA-Za-z.-]+))?(?:\+\S*)?$/.exec(String(text ?? '').trim());
+    return match ? { core: match.slice(1, 4).map(Number), pre: match[4] ? match[4].split('.') : [] } : null;
+  };
+  const [x, y] = [parse(a), parse(b)];
+  if (!x || !y) return null;
+  for (let index = 0; index < 3; index++) {
+    if (x.core[index] !== y.core[index]) return x.core[index] < y.core[index] ? -1 : 1;
+  }
+  if (x.pre.length === 0 || y.pre.length === 0) return Math.sign(y.pre.length - x.pre.length);
+  for (let index = 0; index < Math.max(x.pre.length, y.pre.length); index++) {
+    const [left, right] = [x.pre[index], y.pre[index]];
+    if (left === undefined) return -1;
+    if (right === undefined) return 1;
+    if (left === right) continue;
+    const [leftNumber, rightNumber] = [/^\d+$/.test(left), /^\d+$/.test(right)];
+    if (leftNumber && rightNumber) return Math.sign(Number(left) - Number(right));
+    if (leftNumber !== rightNumber) return leftNumber ? -1 : 1;
+    return left < right ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * The npm tag a newer helper for `installed` is published under: a release
+ * candidate's (alpha, beta, rc) for a prerelease, else latest.
+ */
+function helperTag(installed) {
+  return /^\d+\.\d+\.\d+-(alpha|beta|rc)\b/.exec(String(installed))?.[1] ?? 'latest';
+}
+
+/**
+ * The update steps for a Skill Forge 13 install. Re-adding at this version
+ * comes first: the skills CLI keeps an install pinned to a tag, as the
+ * printed install command is, on that tag. Then bmad setup applies it. When
+ * the installed record's version (`installed`) is this package's or newer,
+ * re-adding at this version updates nothing or goes back (npx can serve an
+ * older cached copy of this package), so the steps leave it out. bmad setup
+ * still comes first, since the re-add at a tag that put that version there
+ * needs it, the migrate step runs the installed version's, and a last line
+ * names a newer helper's update for a later release.
+ */
+function updateSteps({ version, v12, installed = null }) {
+  const c = commands(version);
+  const order = installed ? compareReleases(installed, version) : null;
+  const atOrPast = order !== null && order >= 0;
+  const lines = [];
+  let number = 1;
+  if (atOrPast) {
+    lines.push(
+      ...step(
+        number++,
+        `Apply Skill Forge ${installed}: ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}`,
+        [
+          chalk.dim(
+            "Needed after adding Skill Forge again at a tag: it installs that version's scripts and offers any migration it brings.",
+          ),
+          chalk.dim(`Installed from the default branch, not a tag? Run ${c.skillsUpdate} first.`),
+        ],
+      ),
+    );
+  } else {
+    lines.push(
+      ...step(number++, `Add Skill Forge again at this version: ${cmd(c.skf)}`, [
+        chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate} updates it.`),
+      ]),
+      ...step(number++, `Apply the update: ask your agent to run ${cmd(c.setupAll)} ${chalk.dim('(Claude Code: /bmad setup)')}`),
+    );
+  }
+  if (v12) {
+    lines.push(
+      ...step(number++, `Move the Skill Forge 12 files aside: ask your agent to run ${cmd(c.migrate)}`, [
+        chalk.dim(`It runs ${(atOrPast ? commands(installed) : c).migrateCli}.`),
+      ]),
+    );
+  }
+  if (atOrPast) {
+    lines.push(
+      chalk.dim(
+        order > 0
+          ? `Skill Forge ${installed} is newer than this helper (${version}), so there is no step adding it again: at ${version} that would put an older one back.`
+          : `Skill Forge ${installed} is this helper's own version, so there is no step adding it again: this helper has no newer one.`,
+      ),
+      `${chalk.dim("For a later release, run a newer helper's update: ")}${cmd(`npx bmad-module-skill-forge@${helperTag(installed)} update`)}`,
+    );
+  }
+  return lines;
+}
+
+/** The removal steps for a Skill Forge 13 install. */
+function removeSteps() {
+  const c = commands('0');
+  return [
+    ...step(1, `Ask the bmad skill to remove module skf: tell your agent ${cmd(c.removeModule)}`, [
+      chalk.dim('It lists what it removes before it does.'),
+    ]),
+    ...step(2, `Remove any skills left with the skills CLI: ${cmd(c.skillsRemove)} ${chalk.dim('(pick bmod-skf and the skf-* skills)')}`),
+  ];
+}
+
+module.exports = {
+  commands,
+  compareReleases,
+  installSteps,
+  removeSteps,
+  stayOn12Lines,
+  updateSteps,
+  v6PinCommand,
+  v6UpgradeSteps,
+  v6UpgradeText,
+};

@@ -1,49 +1,47 @@
 /**
- * CLI Integration Tests - Install/Update/Uninstall Flows
+ * CLI Integration Tests - The helper CLI: install, update, migrate, status, uninstall
  *
- * End-to-end tests using temp directories to verify:
- * - Fresh install creates all expected files
- * - Update preserves config.yaml and replaces SKF files
- * - Uninstall, run through its real action with its confirm prompt stubbed:
- *   declined, it removes nothing; accepted, it removes the install and
- *   leaves each IDE skills folder in place, empty; with no manifest,
- *   whether or not an SKF folder is there, it removes nothing and never
- *   asks; with a stale manifest, it removes only the manifest; each run
- *   exits 0
- * - IDE skill installation for each target
- * - Manifest accuracy
- * - Folder values that start with {project-root}, as a BMAD Method install
- *   writes them: install, update, status and uninstall read them as the
- *   project root, and install and update remove the literal {project-root}
- *   folder earlier versions left when it holds only the installer's .gitkeep
- *   files
+ * Skill Forge 13 installs through the skills CLI and `bmad setup skf`, so the
+ * CLI writes no install any more. These tests use temp directories to verify:
+ * - install and update print the pinned steps and change nothing: the
+ *   core-tools step only when no bmad skill is found, the migrate step over a
+ *   Skill Forge 12 install, "stay on Skill Forge 12" in a BMAD v6 project, and
+ *   the update steps once Skill Forge 13 is installed; every command they
+ *   name carries this package's version
+ * - migrate, on a copy of test/fixtures/v12-install (written by the 12.0.1
+ *   installer) with Skill Forge 13 installed and set up beside it (a stub
+ *   _bmad/scripts/resolve_config.py honouring the config layers): it refuses
+ *   before setup, without Python 3.11, and without --yes when no terminal
+ *   asks, changing nothing; --dry-run changes nothing; a real run restores
+ *   the Skill Forge 12 values that still equal the defaults under
+ *   [modules.skf] in _bmad/custom/config.toml, reads them back through the
+ *   resolver, moves every Skill Forge 12 file into a backup folder that
+ *   ignores itself, byte for byte, keeps the sidecar and the user's files,
+ *   and meets the file checks of the migration checklist; a second run has
+ *   nothing to do; a value the user set in a higher layer is never written
+ * - status reports Skill Forge 12, 13, both or none, the record version, the
+ *   [modules.skf] values, the forge tier and the Skill Forge 12 leftovers
  * - The tool report (tools/cli/lib/tool-check.js), against stub tools on a
- *   PATH the test sets: each tool's version and status against its minimum,
- *   a stub that hangs, a stub in the project folder that never runs, .cmd
- *   shims on Windows, install and update returning (not exiting) so the
- *   update notice prints after them, a run that prints no report leaving no
- *   probe running, and the versions of skill-check (from its package.json)
- *   and tessl (from the name of the binary it installed), read without
- *   running either, and snyk-agent-scan, which SKF runs through uvx and the
- *   report never probes
- * - Uninstall removes only what the installer wrote: an output entry goes
- *   only when it is a regular .gitkeep holding the installer's text, the
- *   fixed _bmad/skf goes whatever skf_folder says, and the action, run with
- *   its confirm prompt stubbed, prints a plan naming the path of each
- *   removal and a warning naming each output entry it keeps
- * - The shared/ and knowledge/ folders of each IDE skills folder: install,
- *   update and uninstall remove only the files SKF installed there (the
- *   bytes of _bmad/skf/ or src/, a path the manifest lists, and bytecode and
- *   OS files beside them), never follow a link, and name the files they keep;
- *   install and update stop, changing nothing, when a selected IDE's shared/
- *   holds anything else; no IDE folder gets a knowledge/ copy any more; and
- *   uninstall still removes the command files earlier releases left in a
- *   platform's legacy folders
- * - Skill Forge 13 or later, installed through the skills CLI (a
- *   bmod-skf/bmod.toml record in any platform's skills folder): the real
- *   install, update and uninstall commands exit 1, name each record, say
- *   what to run instead, and change nothing, an SKF 12 install beside the
- *   record and the SKF 13 skf-* folders an uninstall would delete included
+ *   PATH the test sets: each tool's version and status against its minimum
+ *   from the installed tool-requirements.yaml, a stub that hangs, a stub in
+ *   the project folder that never runs, .cmd shims on Windows, status
+ *   returning (not exiting) so the update notice prints after it, a run that
+ *   prints no report leaving no probe running, and the versions of
+ *   skill-check (from its package.json) and tessl (from the name of the
+ *   binary it installed), read without running either
+ * - uninstall of a Skill Forge 12 install, built from the fixture: run
+ *   through its real action with its confirm prompt stubbed, declined it
+ *   removes nothing, accepted it removes the install; it removes only what
+ *   the installer wrote (an output .gitkeep holding the installer's text,
+ *   the files of _bmad/skf/ and the manifest), never follows a link, and
+ *   names the files it keeps in an IDE's shared/ and knowledge/ folders
+ * - Skill Forge 13 (a bmod-skf/bmod.toml record in any platform's skills
+ *   folder): uninstall prints the bmad and skills CLI removal steps and
+ *   changes nothing, and over a Skill Forge 12 install it refuses, naming
+ *   each record, since its IDE step would delete the SKF 13 skf-* folders
+ *
+ * Every test runs with HOME and USERPROFILE set to an empty temp folder, so
+ * no skills folder in the user's home reaches a result.
  *
  * Usage: node test/test-cli-integration.js
  */
@@ -108,673 +106,14 @@ function suppressConsole() {
 }
 
 // ============================================================
-// Test Suites
-// ============================================================
-
-async function testFreshInstall() {
-  console.log(`${colors.yellow}Test Suite 1: Fresh Install${colors.reset}\n`);
-
-  const projectDir = await makeTempDir('fresh');
-
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-
-    const config = {
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'test-project',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: ['claude-code'],
-      install_learning: true,
-      _action: 'fresh',
-    };
-
-    const restore = suppressConsole();
-    const result = await installer.install(config);
-    restore();
-
-    assert(result.success === true, 'install returns success');
-
-    // Verify SKF directory structure
-    const skfDir = path.join(projectDir, '_bmad/skf');
-    assert(await fs.pathExists(skfDir), 'SKF directory created');
-    assert(await fs.pathExists(path.join(skfDir, 'knowledge')), 'knowledge/ directory created');
-    assert(await fs.pathExists(path.join(skfDir, 'shared')), 'shared/ directory created');
-
-    // Verify at least one skf-* skill directory was created
-    const skfEntries = (await fs.readdir(skfDir)).filter((e) => e.startsWith('skf-'));
-    assert(skfEntries.length > 0, `skill directories created (found ${skfEntries.length})`);
-
-    // Verify config.yaml
-    const configPath = path.join(skfDir, 'config.yaml');
-    assert(await fs.pathExists(configPath), 'config.yaml created');
-    const configContent = yaml.load(await fs.readFile(configPath, 'utf8'));
-    assert(configContent.project_name === 'test-project', 'config.yaml has correct project_name');
-    assert(configContent.skills_output_folder === 'skills', 'config.yaml has correct skills_output_folder');
-    assert(configContent.output_folder === '_bmad-output', 'config.yaml has output_folder (inherited from core config)');
-    assert(Array.isArray(configContent.ides) && configContent.ides.includes('claude-code'), 'config.yaml has IDEs');
-
-    // Verify skills installed to IDE directory (.claude/skills/)
-    const claudeSkillsDir = path.join(projectDir, '.claude', 'skills');
-    assert(await fs.pathExists(path.join(claudeSkillsDir, 'skf-forger', 'SKILL.md')), 'agent skill installed to .claude/skills/');
-    assert(await fs.pathExists(path.join(claudeSkillsDir, 'skf-create-skill', 'SKILL.md')), 'workflow skill installed to .claude/skills/');
-    // knowledge/ stays in _bmad/skf/ alone: every workflow reads it there, so no IDE folder gets a copy.
-    assert(!(await fs.pathExists(path.join(claudeSkillsDir, 'knowledge'))), 'knowledge/ is not copied to .claude/skills/');
-
-    // Verify sidecar
-    const sidecarDir = path.join(projectDir, '_bmad/_memory/forger-sidecar');
-    assert(await fs.pathExists(sidecarDir), 'sidecar directory created');
-
-    // Verify output folders
-    assert(await fs.pathExists(path.join(projectDir, 'skills')), 'skills/ output folder created');
-    assert(await fs.pathExists(path.join(projectDir, 'forge-data')), 'forge-data/ output folder created');
-    assert(await fs.pathExists(path.join(projectDir, 'skills/.gitkeep')), 'skills/.gitkeep created');
-    assert(await fs.pathExists(path.join(projectDir, 'forge-data/.gitkeep')), 'forge-data/.gitkeep created');
-
-    // Verify learning material
-    assert(await fs.pathExists(path.join(projectDir, '_skf-learn')), '_skf-learn/ directory created');
-
-    // Verify manifest
-    const manifestPath = path.join(projectDir, '_bmad/_config/skf-manifest.yaml');
-    assert(await fs.pathExists(manifestPath), 'manifest created');
-    const manifest = yaml.load(await fs.readFile(manifestPath, 'utf8'));
-    assert(manifest.module === 'skf', 'manifest has module: skf');
-    assert(manifest.action === 'fresh', 'manifest has action: fresh');
-    assert(Array.isArray(manifest.files.skf) && manifest.files.skf.length > 0, 'manifest tracks SKF files');
-    assert(Array.isArray(manifest.files.sidecar) && manifest.files.sidecar.length > 0, 'manifest tracks sidecar files');
-
-    // Verify IDE skills
-    const claudeSkillsDirManifest = path.join(projectDir, '.claude/skills');
-    assert(await fs.pathExists(claudeSkillsDirManifest), '.claude/skills/ created');
-    const skillEntries = await fs.readdir(claudeSkillsDirManifest);
-    const agentSkills = skillEntries.filter((f) => f.startsWith('skf-') && f.includes('forger'));
-    const workflowSkills = skillEntries.filter((f) => f.startsWith('skf-') && !f.includes('forger'));
-    assert(agentSkills.length > 0, `agent skill directories installed (found ${agentSkills.length})`);
-    assert(workflowSkills.length > 0, `workflow skill directories installed (found ${workflowSkills.length})`);
-
-    // Verify manifest tracks IDE files
-    assert(Array.isArray(manifest.files.ide_skills) && manifest.files.ide_skills.length > 0, 'manifest tracks IDE skill files');
-    const ideKnowledge = path.join('.claude', 'skills', 'knowledge');
-    assert(
-      !manifest.files.ide_skills.some((file) => file === ideKnowledge || file.startsWith(`${ideKnowledge}${path.sep}`)),
-      'manifest lists no IDE skill file under .claude/skills/knowledge/',
-    );
-  } catch (error) {
-    assert(false, 'fresh install completes without error', error.message);
-  } finally {
-    await fs.remove(projectDir);
-  }
-
-  console.log('');
-}
-
-async function testUpdatePreservesConfig() {
-  console.log(`${colors.yellow}Test Suite 2: Update Preserves Config${colors.reset}\n`);
-
-  const projectDir = await makeTempDir('update');
-
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-
-    // Step 1: Fresh install
-    const config = {
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'original-name',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: ['cursor'],
-      install_learning: false,
-      _action: 'fresh',
-    };
-
-    let restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    // Verify initial config
-    const skfDir = path.join(projectDir, '_bmad/skf');
-    const configPath = path.join(skfDir, 'config.yaml');
-    const origConfig = await fs.readFile(configPath, 'utf8');
-    assert(origConfig.includes('original-name'), 'initial config has original project name');
-
-    // Add a marker file to sidecar to verify it persists
-    const sidecarMarker = path.join(projectDir, '_bmad/_memory/forger-sidecar/user-state.yaml');
-    await fs.writeFile(sidecarMarker, 'custom: state\n', 'utf8');
-
-    // Step 2: Update
-    const updateConfig = {
-      projectDir,
-      skfFolder: '_bmad/skf',
-      _action: 'update',
-    };
-
-    restore = suppressConsole();
-    const result = await installer.install(updateConfig);
-    restore();
-
-    assert(result.success === true, 'update returns success');
-
-    // Config should be preserved
-    const updatedConfig = await fs.readFile(configPath, 'utf8');
-    assert(updatedConfig.includes('original-name'), 'config.yaml preserved after update');
-
-    // SKF files should still exist
-    const skfDirsAfterUpdate = (await fs.readdir(skfDir)).filter((e) => e.startsWith('skf-'));
-    assert(skfDirsAfterUpdate.length > 0, 'skill directories exist after update');
-    assert(await fs.pathExists(path.join(skfDir, 'knowledge')), 'knowledge/ exists after update');
-
-    // Sidecar user state should persist (sidecar files are not overwritten)
-    assert(await fs.pathExists(sidecarMarker), 'sidecar user state preserved after update');
-
-    // Manifest should reflect update action
-    const manifestPath = path.join(projectDir, '_bmad/_config/skf-manifest.yaml');
-    const manifest = yaml.load(await fs.readFile(manifestPath, 'utf8'));
-    assert(manifest.action === 'update', 'manifest action is update');
-  } catch (error) {
-    assert(false, 'update flow completes without error', error.message);
-  } finally {
-    await fs.remove(projectDir);
-  }
-
-  console.log('');
-}
-
-async function testUninstallCleansUp() {
-  console.log(`${colors.yellow}Test Suite 3: Uninstall, Through Its Real Action${colors.reset}\n`);
-
-  const { readManifest, MANIFEST_DIR, MANIFEST_FILE } = require('../tools/cli/lib/manifest');
-  // Every file and folder under `dir`, at any depth, sorted.
-  const listing = async (dir) => (await fs.readdir(dir, { recursive: true })).sort();
-  const exitedZero = (run) => JSON.stringify(run.exits) === '[0]';
-  // One confirm call, asking whether to proceed, with No as the default, so Enter answers No.
-  const askedOnce = (run) =>
-    run.confirmCalls.length === 1 &&
-    run.confirmCalls[0].message === 'Proceed with uninstall?' &&
-    run.confirmCalls[0].initialValue === false;
-
-  const projectDir = await makeTempDir('uninstall');
-
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-
-    // Install first
-    const config = {
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'uninstall-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: ['claude-code', 'cursor'],
-      install_learning: true,
-      _action: 'fresh',
-    };
-
-    const restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    // Verify files exist before uninstall
-    assert(await fs.pathExists(path.join(projectDir, '_bmad/skf')), 'SKF dir exists before uninstall');
-    assert(await fs.pathExists(path.join(projectDir, '_skf-learn')), '_skf-learn exists before uninstall');
-    assert(await fs.pathExists(path.join(projectDir, '.claude/skills')), '.claude/skills exists before uninstall');
-    assert(await fs.pathExists(path.join(projectDir, '.cursor/skills')), '.cursor/skills exists before uninstall');
-
-    // Read manifest
-    const manifest = await readManifest(projectDir);
-    assert(manifest !== null, 'manifest exists before uninstall');
-
-    // Decline first, so the accept run below also shows a declined run leaves a working install.
-    const before = await listing(projectDir);
-    const declined = await runUninstallAction(projectDir, { answer: false });
-    assert(exitedZero(declined), 'decline: the action exits 0', JSON.stringify(declined.exits) + declined.output);
-    assert(
-      askedOnce(declined),
-      'decline: the action asks once, "Proceed with uninstall?", with No as the default',
-      JSON.stringify(declined.confirmCalls),
-    );
-    assert(
-      declined.output.includes('The following will be removed:') && declined.output.includes('Uninstall cancelled.'),
-      'decline: the action prints the plan, then "Uninstall cancelled."',
-      declined.output,
-    );
-    const after = await listing(projectDir);
-    assert(
-      JSON.stringify(after) === JSON.stringify(before),
-      'decline: nothing in the project changes',
-      `gone: ${before.filter((entry) => !after.includes(entry)).join(', ')}; new: ${after.filter((entry) => !before.includes(entry)).join(', ')}`,
-    );
-
-    const accepted = await runUninstallAction(projectDir, { answer: true });
-    assert(exitedZero(accepted), 'accept: the action exits 0', JSON.stringify(accepted.exits) + accepted.output);
-    assert(askedOnce(accepted), 'accept: the action asks once', JSON.stringify(accepted.confirmCalls));
-    assert(
-      accepted.output.includes('SKF uninstalled successfully.'),
-      'accept: the action prints "SKF uninstalled successfully."',
-      accepted.output,
-    );
-
-    // Verify everything is cleaned up
-    assert(!(await fs.pathExists(path.join(projectDir, '_bmad/skf'))), 'SKF dir removed');
-    assert(!(await fs.pathExists(path.join(projectDir, '_skf-learn'))), '_skf-learn removed');
-    assert(!(await fs.pathExists(path.join(projectDir, 'skills'))), 'skills/ output folder removed');
-    assert(!(await fs.pathExists(path.join(projectDir, 'forge-data'))), 'forge-data/ output folder removed');
-    // _bmad/ goes only through the empty-folder cleanup, so this also shows the cleanup ran last.
-    assert(!(await fs.pathExists(path.join(projectDir, '_bmad'))), '_bmad/ cleaned up (empty)');
-    // The IDE step removes the SKF entries of each IDE skills folder, never the folder.
-    for (const ide of ['.claude/skills', '.cursor/skills']) {
-      const dir = path.join(projectDir, ide);
-      const left = (await fs.pathExists(dir)) ? await fs.readdir(dir) : null;
-      assert(left !== null && left.length === 0, `uninstall: ${ide}/ stays, empty`, String(left));
-    }
-    // All the accepted run leaves: each IDE skills folder in its parent, and the
-    // .gitignore the installer wrote, which uninstall never edits.
-    const leftOver = await listing(projectDir);
-    const expectedLeftOver = ['.claude', path.join('.claude', 'skills'), '.cursor', path.join('.cursor', 'skills'), '.gitignore'].sort();
-    assert(
-      JSON.stringify(leftOver) === JSON.stringify(expectedLeftOver),
-      'accept: only the IDE skills folders and .gitignore are left',
-      leftOver.join(', '),
-    );
-  } catch (error) {
-    assert(false, 'uninstall flow completes without error', error.message);
-  } finally {
-    await fs.remove(projectDir);
-  }
-
-  await inProject('uninstall-no-manifest', 'uninstall with an SKF folder and no manifest', async (dir) => {
-    const skfConfig = path.join(dir, '_bmad', 'skf', 'config.yaml');
-    await fs.ensureDir(path.dirname(skfConfig));
-    await fs.writeFile(skfConfig, 'user_name: Tester\n');
-
-    const run = await runUninstallAction(dir);
-    assert(exitedZero(run), 'no manifest, SKF folder: the action exits 0', JSON.stringify(run.exits) + run.output);
-    assert(
-      run.output.includes('No manifest found') && run.output.includes('Run: npx bmad-module-skill-forge install'),
-      'no manifest, SKF folder: the action says no manifest was found and how to reinstall',
-      run.output,
-    );
-    assert(run.confirmCalls.length === 0, 'no manifest, SKF folder: the action never asks', JSON.stringify(run.confirmCalls));
-    assert(await fs.pathExists(skfConfig), 'no manifest, SKF folder: _bmad/skf/config.yaml stays');
-  });
-
-  await inProject('uninstall-not-installed', 'uninstall with no manifest and no SKF folder', async (dir) => {
-    const readme = path.join(dir, 'README.md');
-    await fs.writeFile(readme, '# mine\n');
-
-    const run = await runUninstallAction(dir);
-    assert(exitedZero(run), 'no manifest, nothing: the action exits 0', JSON.stringify(run.exits) + run.output);
-    assert(
-      run.output.includes('SKF is not installed in this directory.'),
-      'no manifest, nothing: the action says SKF is not installed',
-      run.output,
-    );
-    assert(run.confirmCalls.length === 0, 'no manifest, nothing: the action never asks', JSON.stringify(run.confirmCalls));
-    assert(await fs.pathExists(readme), 'no manifest, nothing: README.md stays');
-  });
-
-  await inProject('uninstall-stale', 'uninstall with a stale manifest', async (dir) => {
-    const readme = path.join(dir, 'README.md');
-    await fs.writeFile(readme, '# mine\n');
-    // Every file it lists is gone from disk.
-    const manifestPath = path.join(dir, MANIFEST_DIR, MANIFEST_FILE);
-    await fs.ensureDir(path.dirname(manifestPath));
-    await fs.writeFile(
-      manifestPath,
-      yaml.dump({
-        skf_folder: '_bmad/skf',
-        files: {
-          skf: ['_bmad/skf/config.yaml'],
-          sidecar: [],
-          ide_skills: ['.claude/skills/skf-setup/SKILL.md'],
-          learning: [],
-          output: ['skills/.gitkeep'],
-        },
-      }),
-    );
-
-    const before = await listing(dir);
-    const run = await runUninstallAction(dir);
-    assert(exitedZero(run), 'stale manifest: the action exits 0', JSON.stringify(run.exits) + run.output);
-    assert(run.output.includes('No SKF files found to remove.'), 'stale manifest: the action says no SKF files were found', run.output);
-    assert(run.confirmCalls.length === 0, 'stale manifest: the action never asks', JSON.stringify(run.confirmCalls));
-    assert(!(await fs.pathExists(manifestPath)), 'stale manifest: the manifest goes');
-    assert(await fs.pathExists(readme), 'stale manifest: README.md stays');
-    // The stale path removes the manifest file alone, so _bmad/_config/ and _bmad/ stay, now empty.
-    const after = await listing(dir);
-    assert(
-      JSON.stringify(after) === JSON.stringify(before.filter((entry) => entry !== path.join(MANIFEST_DIR, MANIFEST_FILE))),
-      'stale manifest: nothing but the manifest goes',
-      `before: ${before.join(', ')}; after: ${after.join(', ')}`,
-    );
-  });
-
-  console.log('');
-}
-
-async function testIdeCommandGeneration() {
-  console.log(`${colors.yellow}Test Suite 4: IDE Skill Installation${colors.reset}\n`);
-
-  const projectDir = await makeTempDir('ide-cmds');
-
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-
-    // Test with a subset of IDEs (claude-code and cursor represent the pattern)
-    const testIdes = ['claude-code', 'cursor'];
-
-    const config = {
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'ide-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: testIdes,
-      install_learning: false,
-      _action: 'fresh',
-    };
-
-    const restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    // Verify each IDE got skill directories (not command files)
-    const ideSkillDirs = {
-      'claude-code': '.claude/skills',
-      cursor: '.cursor/skills',
-    };
-
-    for (const [ide, targetDir] of Object.entries(ideSkillDirs)) {
-      const fullDir = path.join(projectDir, targetDir);
-      const exists = await fs.pathExists(fullDir);
-      assert(exists, `${ide}: ${targetDir}/ created`);
-
-      if (exists) {
-        const entries = await fs.readdir(fullDir);
-        const skillDirs = entries.filter((e) => e.startsWith('skf-'));
-        assert(skillDirs.length > 0, `${ide}: has skill directories`);
-        assert(skillDirs.includes('skf-forger'), `${ide}: has skf-forger agent skill`);
-        assert(skillDirs.includes('skf-create-skill'), `${ide}: has skf-create-skill workflow skill`);
-
-        // shared/ is copied beside the skills, whose scripts find it there; knowledge/ is not
-        assert(!entries.includes('knowledge'), `${ide}: has no knowledge/ directory`);
-        assert(entries.includes('shared'), `${ide}: has shared/ directory`);
-      }
-    }
-
-    // Verify SKILL.md exists in agent skill directory
-    const agentSkillMd = path.join(projectDir, '.claude/skills/skf-forger/SKILL.md');
-    assert(await fs.pathExists(agentSkillMd), 'agent SKILL.md exists in .claude/skills/');
-
-    // Verify a workflow skill has SKILL.md with Overview section (workflow.md consolidated into SKILL.md)
-    const workflowSkillDir = path.join(projectDir, '.claude/skills/skf-create-skill');
-    assert(await fs.pathExists(path.join(workflowSkillDir, 'SKILL.md')), 'workflow has SKILL.md');
-    const workflowContent = await fs.readFile(path.join(workflowSkillDir, 'SKILL.md'), 'utf8');
-    assert(workflowContent.includes('## Overview'), 'workflow SKILL.md has Overview section');
-
-    // knowledge/ stays in _bmad/skf/, where every workflow reads it, and the manifest lists no IDE copy of it
-    assert(await fs.pathExists(path.join(projectDir, '_bmad/skf/knowledge')), 'knowledge/ is in _bmad/skf/');
-    const { readManifest } = require('../tools/cli/lib/manifest');
-    const ideSkills = (await readManifest(projectDir)).files.ide_skills;
-    const underKnowledge = ideSkills.filter((file) =>
-      Object.values(ideSkillDirs).some((dir) => file.startsWith(`${path.join(dir, 'knowledge')}${path.sep}`)),
-    );
-    assert(
-      ideSkills.length > 0 && underKnowledge.length === 0,
-      'manifest lists no IDE skill file under an IDE knowledge/',
-      underKnowledge.join(', '),
-    );
-  } catch (error) {
-    assert(false, 'IDE command generation completes without error', error.message);
-  } finally {
-    await fs.remove(projectDir);
-  }
-
-  console.log('');
-}
-
-async function testManifestAccuracy() {
-  console.log(`${colors.yellow}Test Suite 5: Manifest Accuracy${colors.reset}\n`);
-
-  const projectDir = await makeTempDir('manifest');
-
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const { readManifest } = require('../tools/cli/lib/manifest');
-    const installer = new Installer();
-
-    const config = {
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'manifest-test',
-      skills_output_folder: 'my-skills',
-      forge_data_folder: 'my-forge',
-      ides: ['claude-code'],
-      install_learning: true,
-      _action: 'fresh',
-    };
-
-    const restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    const manifest = await readManifest(projectDir);
-    assert(manifest !== null, 'manifest readable');
-
-    // Verify every file in manifest actually exists on disk
-    let allExist = true;
-    let missingFiles = [];
-    const allFiles = [
-      ...manifest.files.skf,
-      ...manifest.files.sidecar,
-      ...manifest.files.ide_skills,
-      ...manifest.files.learning,
-      ...manifest.files.output,
-    ];
-
-    for (const file of allFiles) {
-      if (!(await fs.pathExists(path.join(projectDir, file)))) {
-        allExist = false;
-        missingFiles.push(file);
-      }
-    }
-    assert(allExist, `all ${allFiles.length} manifest files exist on disk`, missingFiles.join(', '));
-
-    // Verify manifest metadata
-    assert(manifest.skf_folder === '_bmad/skf', 'manifest has correct skf_folder');
-    assert(manifest.skills_output_folder === 'my-skills', 'manifest has correct skills_output_folder');
-    assert(manifest.forge_data_folder === 'my-forge', 'manifest has correct forge_data_folder');
-    assert(typeof manifest.version === 'string' && manifest.version.length > 0, 'manifest has version');
-    assert(typeof manifest.installed_at === 'string', 'manifest has installed_at timestamp');
-
-    // Verify directories list
-    assert(Array.isArray(manifest.directories), 'manifest has directories array');
-    assert(manifest.directories.includes('_bmad/skf'), 'directories includes SKF folder');
-    assert(manifest.directories.includes('_bmad/_memory/forger-sidecar'), 'directories includes sidecar');
-  } catch (error) {
-    assert(false, 'manifest accuracy test completes without error', error.message);
-  } finally {
-    await fs.remove(projectDir);
-  }
-
-  console.log('');
-}
-
-async function testFreshInstallWithoutLearning() {
-  console.log(`${colors.yellow}Test Suite 6: Install Without Learning Material${colors.reset}\n`);
-
-  const projectDir = await makeTempDir('no-learn');
-
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-
-    const config = {
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'no-learn-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    };
-
-    const restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    assert(!(await fs.pathExists(path.join(projectDir, '_skf-learn'))), 'no _skf-learn when learning disabled');
-
-    // Manifest should have empty learning files list
-    const { readManifest } = require('../tools/cli/lib/manifest');
-    const manifest = await readManifest(projectDir);
-    assert(manifest.files.learning.length === 0, 'manifest has no learning files');
-    assert(manifest.files.ide_skills.length === 0, 'manifest has no IDE skill files (no IDEs selected)');
-  } catch (error) {
-    assert(false, 'install without learning completes without error', error.message);
-  } finally {
-    await fs.remove(projectDir);
-  }
-
-  console.log('');
-}
-
-async function testGitignoreEntries() {
-  console.log(`${colors.yellow}Test Suite 7: .gitignore Entries${colors.reset}\n`);
-
-  // Case A: No .gitignore — creates one
-  const dirA = await makeTempDir('gitignore-new');
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-    const config = {
-      projectDir: dirA,
-      skfFolder: '_bmad/skf',
-      project_name: 'gi-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    };
-    const restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    const giPath = path.join(dirA, '.gitignore');
-    assert(await fs.pathExists(giPath), 'creates .gitignore when none exists');
-    const content = await fs.readFile(giPath, 'utf8');
-    assert(content.includes('_bmad/_memory/'), '.gitignore contains _bmad/_memory/');
-  } catch (error) {
-    assert(false, 'gitignore creation test', error.message);
-  } finally {
-    await fs.remove(dirA);
-  }
-
-  // Case B: Existing .gitignore without entry — appends
-  const dirB = await makeTempDir('gitignore-append');
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-    await fs.writeFile(path.join(dirB, '.gitignore'), 'node_modules/\n.env\n', 'utf8');
-    const config = {
-      projectDir: dirB,
-      skfFolder: '_bmad/skf',
-      project_name: 'gi-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    };
-    const restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    const content = await fs.readFile(path.join(dirB, '.gitignore'), 'utf8');
-    assert(content.includes('node_modules/'), 'preserves existing entries');
-    assert(content.includes('_bmad/_memory/'), 'appends _bmad/_memory/ entry');
-    const occurrences = content.split('_bmad/_memory/').length - 1;
-    assert(occurrences === 1, 'entry appears exactly once');
-  } catch (error) {
-    assert(false, 'gitignore append test', error.message);
-  } finally {
-    await fs.remove(dirB);
-  }
-
-  // Case C: .gitignore already has entry — no duplicate
-  const dirC = await makeTempDir('gitignore-dup');
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-    await fs.writeFile(path.join(dirC, '.gitignore'), 'node_modules/\n_bmad/_memory/\n', 'utf8');
-    const config = {
-      projectDir: dirC,
-      skfFolder: '_bmad/skf',
-      project_name: 'gi-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    };
-    const restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    const content = await fs.readFile(path.join(dirC, '.gitignore'), 'utf8');
-    const occurrences = content.split('_bmad/_memory/').length - 1;
-    assert(occurrences === 1, 'does not duplicate existing entry');
-  } catch (error) {
-    assert(false, 'gitignore no-duplicate test', error.message);
-  } finally {
-    await fs.remove(dirC);
-  }
-
-  // Case D: .gitignore without trailing newline — appends cleanly
-  const dirD = await makeTempDir('gitignore-nonl');
-  try {
-    const { Installer } = require('../tools/cli/lib/installer');
-    const installer = new Installer();
-    await fs.writeFile(path.join(dirD, '.gitignore'), 'node_modules/', 'utf8');
-    const config = {
-      projectDir: dirD,
-      skfFolder: '_bmad/skf',
-      project_name: 'gi-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    };
-    const restore = suppressConsole();
-    await installer.install(config);
-    restore();
-
-    const content = await fs.readFile(path.join(dirD, '.gitignore'), 'utf8');
-    assert(!content.includes('node_modules/_bmad'), 'entry on its own line (not appended to previous)');
-    assert(content.includes('_bmad/_memory/'), 'entry present after no-newline file');
-  } catch (error) {
-    assert(false, 'gitignore no-trailing-newline test', error.message);
-  } finally {
-    await fs.remove(dirD);
-  }
-
-  console.log('');
-}
-
 // ============================================================
 // Tool report (tools/cli/lib/tool-check.js)
 // ============================================================
 
 const IS_WINDOWS = process.platform === 'win32';
-const TOOL_LIST = path.join(__dirname, '..', 'src', 'shared', 'tool-requirements.yaml');
+const TOOL_LIST = path.join(__dirname, '..', 'skills', 'bmod-skf', 'scripts', 'shared', 'tool-requirements.yaml');
+// The real config check: migrate runs it with --config-only after applying a plan, and before it says nothing-to-do.
+const PREFLIGHT = path.join(__dirname, '..', 'skills', 'bmod-skf', 'scripts', 'skf-preflight.py');
 // eslint-disable-next-line no-control-regex -- the report is colored with chalk
 const ANSI = /\u001B\[\d+(?:;\d+)*m/g;
 
@@ -954,235 +293,6 @@ async function writeToolStubs(dir) {
   await writeSkillCheck(dir, { marker: path.join(path.dirname(dir), 'skill-check-ran') });
 }
 
-async function testToolReport() {
-  console.log(`${colors.yellow}Test Suite 8: Tool Report${colors.reset}\n`);
-
-  const root = await makeTempDir('tools');
-  try {
-    const { checkTools, formatReport } = require('../tools/cli/lib/tool-check');
-    const list = yaml.load(await fs.readFile(TOOL_LIST, 'utf8'));
-    const stubs = path.join(root, 'stubs');
-    await writeToolStubs(stubs);
-    const project = path.join(root, 'project');
-    await fs.ensureDir(project);
-
-    const rows = await checkTools({ projectDir: project, env: envWithPath(stubs), timeoutMs: 10_000 });
-    assert(
-      rows.map((row) => row.key).join(',') === Object.keys(list.tools).join(','),
-      'one row per tool, in the order of tool-requirements.yaml',
-      rows.map((row) => row.key).join(','),
-    );
-    const found = byKey(rows);
-    const check = (key, version, status, label) => {
-      const row = found[key];
-      const ok = row && row.version === version && row.status === status && (label === undefined || row.label === label);
-      assert(ok, `${key}: ${version ?? '-'} ${label ?? status}`, JSON.stringify(row));
-    };
-    check('node', process.versions.node, expectedStatus(list, 'node', process.versions.node));
-    check('python', '3.12.4', 'ok', 'ok');
-    check('uv', '0.12.15', 'ok', 'ok');
-    check('git', '1.9.5', 'upgrade', `upgrade to >= ${list.tools.git.minimum}`);
-    check('gh_cli', null, 'unknown', 'installed, version unknown');
-    check('ast_grep', '0.1.0', 'upgrade', `upgrade to >= ${list.tools.ast_grep.minimum}`);
-    check('ccc', '0.2.41', 'ok', 'ok');
-    check('qmd', null, 'optional', `optional, ${list.tools.qmd.tiers[0]} tier`);
-    check('tessl', null, 'optional', 'optional, runs through npx');
-    check('skill_check', '1.2.0', 'ok', 'ok');
-    assert(!(await fs.pathExists(path.join(root, 'skill-check-ran'))), 'skill-check is not run: its version comes from its package.json');
-    // SKF runs the scanner through uvx at the version skf-security-scan.py pins, so nothing is probed (#892).
-    check('snyk_agent_scan', null, 'optional', 'optional, runs through uvx');
-    assert(found.ast_grep.hint === list.tools.ast_grep.upgrade, 'a tool below its minimum names its upgrade command');
-    assert(found.qmd.hint === list.tools.qmd.install_url, 'a missing tier tool names its install page');
-    assert(found.gh_cli.hint === undefined, 'a tool with no minimum and an unreadable version gets no upgrade line');
-
-    const lines = formatReport(rows).map((line) => line.replaceAll(ANSI, ''));
-    const astLine = lines.find((line) => line.includes('ast-grep'));
-    assert(lines[0].trim() === 'Tools', 'the report opens with its heading', lines[0]);
-    assert(
-      /^ {4}ast-grep +0\.1\.0 +upgrade to >= \S+ +npm install -g @ast-grep\/cli@latest$/.test(astLine),
-      'a report line holds the tool, its version, its status and how to upgrade',
-      astLine,
-    );
-
-    // The project's copy of the list (the SKF version its workflows run) decides the minimums.
-    const copy = path.join(project, '_bmad', 'skf', 'shared', 'tool-requirements.yaml');
-    await fs.ensureDir(path.dirname(copy));
-    await fs.writeFile(copy, 'schema_version: 1\ntools:\n  ast_grep:\n    minimum: "0.1"\n');
-    const pinned = byKey(await checkTools({ projectDir: project, env: envWithPath(stubs), timeoutMs: 10_000 }));
-    assert(pinned.ast_grep.status === 'ok', "the project's copy of the list sets the minimums", JSON.stringify(pinned.ast_grep));
-    assert(pinned.git.status === 'ok', 'a tool the copy gives no minimum has none', JSON.stringify(pinned.git));
-  } catch (error) {
-    assert(false, 'tool report completes without error', error.stack);
-  } finally {
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
-async function testToolReportHangingStub() {
-  console.log(`${colors.yellow}Test Suite 9: Tool Report With a Tool That Hangs${colors.reset}\n`);
-
-  const root = await makeTempDir('tools-hang');
-  try {
-    const { checkTools, startToolCheck } = require('../tools/cli/lib/tool-check');
-    const stubs = path.join(root, 'stubs');
-    await writeStub(stubs, 'ast-grep', {
-      posix: ['exec /bin/sleep 30'],
-      windows: [String.raw`"%SystemRoot%\System32\ping.exe" -n 30 127.0.0.1 >nul`],
-    });
-    const options = { projectDir: path.join(root, 'project'), env: envWithPath(stubs) };
-    const started = Date.now();
-    const rows = await checkTools(options);
-    const elapsed = Date.now() - started;
-    const astGrep = byKey(rows).ast_grep;
-    assert(astGrep.status === 'unknown', 'a probe that hangs reads as version unknown', JSON.stringify(astGrep));
-    assert(elapsed < 6000, `the report waits about 3 s for a tool that hangs, not 30 s (${elapsed} ms)`);
-
-    const printed = [];
-    const origLog = console.log;
-    console.log = (...args) => printed.push(args.join(' '));
-    let thrown = null;
-    try {
-      await startToolCheck({ ...options, timeoutMs: 500 })();
-    } catch (error) {
-      thrown = error;
-    } finally {
-      console.log = origLog;
-    }
-    assert(thrown === null, 'printing the report never throws', thrown && thrown.message);
-    assert(printed.join('\n').includes('ast-grep'), 'the report still prints every tool');
-
-    if (!IS_WINDOWS) {
-      // A command that ends without the report stops the probes instead. The
-      // probe timeout is long here, so only stop() can end the stub in time.
-      const pidFile = path.join(root, 'qmd.pid');
-      await writePidStub(path.join(root, 'hang'), 'qmd', pidFile);
-      const report = startToolCheck({ ...options, env: envWithPath(path.join(root, 'hang')), timeoutMs: 60_000 });
-      const pid = await readPid(pidFile);
-      report.stop();
-      assert(pid !== null && (await processEnded(pid)), 'stop() ends a probe still running, with no report', `pid ${pid}`);
-      if (pid) killStub(pid);
-      assert(report.stop() === undefined, 'stop() can be called again');
-    }
-  } catch (error) {
-    assert(false, 'hanging stub test completes without error', error.stack);
-  } finally {
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
-async function testToolReportIgnoresProjectBinaries() {
-  console.log(`${colors.yellow}Test Suite 10: Tool Report Never Runs a Binary in the Project${colors.reset}\n`);
-
-  const root = await makeTempDir('tools-planted');
-  try {
-    const { checkTools, resolveOutsideProject } = require('../tools/cli/lib/tool-check');
-    const project = path.join(root, 'project');
-    const marker = path.join(root, 'planted-stub-ran');
-    const planted = {
-      posix: [`: > '${marker}'`, "echo 'ast-grep 9.9.9'"],
-      windows: [`type nul > "${marker}"`, 'echo ast-grep 9.9.9'],
-    };
-    await writeStub(project, 'ast-grep', planted);
-    await writeStub(path.join(project, 'node_modules', '.bin'), 'ast-grep', planted);
-    const outside = path.join(root, 'outside');
-    await writeStub(outside, 'ast-grep', { out: ['ast-grep 0.45.3'] });
-    const dirs = [project, path.join(project, 'node_modules', '.bin'), 'bin'];
-    if (!IS_WINDOWS) {
-      // A PATH folder outside the project that links into it is the project's too.
-      const linked = path.join(root, 'linked');
-      await fs.symlink(path.join(project, 'node_modules', '.bin'), linked);
-      dirs.unshift(linked);
-    }
-    const env = envWithPath(...dirs, outside);
-    const rows = byKey(await checkTools({ projectDir: project, env, timeoutMs: 10_000 }));
-    assert(rows.ast_grep.version === '0.45.3', 'the binary outside the project answers', JSON.stringify(rows.ast_grep));
-    assert(!(await fs.pathExists(marker)), 'no stub in the project folder ran');
-    const resolved = resolveOutsideProject('ast-grep', { env, projectDir: project });
-    assert(resolved !== null && path.dirname(resolved) === outside, 'resolution skips the project and relative PATH entries', resolved);
-    assert(
-      resolveOutsideProject('ast-grep', { env: envWithPath(project), projectDir: project }) === null,
-      'a binary only in the project is missing',
-    );
-  } catch (error) {
-    assert(false, 'project-binary test completes without error', error.stack);
-  } finally {
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
-async function testToolReportWindowsShims() {
-  console.log(`${colors.yellow}Test Suite 11: .cmd Shims Run Through cmd.exe${colors.reset}\n`);
-
-  const { commandFor } = require('../tools/cli/lib/tool-check');
-  const env = { ComSpec: String.raw`C:\Windows\system32\cmd.exe` };
-  const shim = commandFor(String.raw`C:\npm\ast-grep.CMD`, ['--version'], 'win32', env);
-  assert(
-    JSON.stringify(shim) ===
-      JSON.stringify({
-        file: String.raw`C:\Windows\system32\cmd.exe`,
-        args: ['/d', '/s', '/c', String.raw`""C:\npm\ast-grep.CMD" --version"`],
-        options: { windowsVerbatimArguments: true },
-      }),
-    'a .cmd shim runs through cmd.exe with a fixed command line',
-    JSON.stringify(shim),
-  );
-  assert(commandFor(String.raw`C:\100%\ast-grep.cmd`, ['--version'], 'win32', env) === null, 'a shim path cmd.exe would expand is not run');
-  assert(commandFor(String.raw`C:\npm\ast-grep.bat`, ['a b'], 'win32', env) === null, 'an argument that is not a plain word is refused');
-  const exe = commandFor(String.raw`C:\bin\uv.exe`, ['--version'], 'win32', env);
-  assert(exe.file === String.raw`C:\bin\uv.exe` && exe.args[0] === '--version', 'an .exe runs as it is');
-  assert(commandFor('/usr/bin/ast-grep', ['--version'], 'linux').file === '/usr/bin/ast-grep', 'POSIX binaries run as they are');
-
-  if (IS_WINDOWS) {
-    // Suite 8's stubs are .cmd files on Windows: a real run through cmd.exe.
-    const root = await makeTempDir('tools-cmd');
-    try {
-      const { checkTools } = require('../tools/cli/lib/tool-check');
-      await writeStub(root, 'ast-grep', { out: ['ast-grep 0.45.3'] });
-      const rows = byKey(await checkTools({ projectDir: path.join(root, 'project'), env: envWithPath(root), timeoutMs: 10_000 }));
-      assert(
-        rows.ast_grep.version === '0.45.3' || rows.ast_grep.status === 'unknown',
-        'a .cmd stub on PATH gives its version, or version unknown',
-        JSON.stringify(rows.ast_grep),
-      );
-    } catch (error) {
-      assert(false, '.cmd stub run never throws', error.stack);
-    } finally {
-      await fs.remove(root);
-    }
-  }
-
-  console.log('');
-}
-
-async function testCompareVersions() {
-  console.log(`${colors.yellow}Test Suite 12: compareVersions Reads x.y or x.y.z${colors.reset}\n`);
-
-  const { compareVersions, findVersion } = require('../tools/cli/lib/version-check');
-  const cases = [
-    ['0.45', '0.45.3', true],
-    ['ast-grep 0.42.2', '0.45.3', true],
-    ['0.45.3', '0.45.3', false],
-    ['0.46.0', '0.45.3', false],
-    ['gh version 2.101.0 (2026-09-15)', '2.15', false],
-    ['2.2.0', '3.0.0-rc.1', true],
-    ['3.0.0-rc.1', '3.0.0', false],
-    ['v2.9.0', '2.10.0', true],
-    ['no version', '1.0', false],
-  ];
-  for (const [current, latest, newer] of cases) {
-    assert(compareVersions(current, latest) === newer, `compareVersions('${current}', '${latest}') is ${newer}`);
-  }
-  assert(findVersion('qmd 2.8.3 (facd35e)') === '2.8.3' && findVersion('Usage: qmd') === null, 'findVersion takes the first x.y or x.y.z');
-
-  console.log('');
-}
-
 /**
  * Run `fn` with console output collected, PATH set to `pathDirs` and
  * process.exit refused: each call is recorded in `exits`, since the action's
@@ -1218,463 +328,8 @@ async function captureRun(fn, pathDirs) {
   return { printed: printed.join('\n').replaceAll(ANSI, ''), thrown, exits };
 }
 
-async function testInstallAndUpdateReturn() {
-  console.log(`${colors.yellow}Test Suite 13: Install and Update Return, So the Update Notice Prints${colors.reset}\n`);
-
-  const root = await makeTempDir('returns');
-  const origCwd = process.cwd();
-  const { UI } = require('../tools/cli/lib/ui');
-  const { Installer } = require('../tools/cli/lib/installer');
-  const origPrompt = UI.prototype.promptInstall;
-  const origSuccess = UI.prototype.displaySuccess;
-  const origInstall = Installer.prototype.install;
-  try {
-    const installCommand = require('../tools/cli/commands/install');
-    const updateCommand = require('../tools/cli/commands/update');
-    const stubs = path.join(root, 'stubs');
-    await writeStub(stubs, 'ast-grep', { out: ['ast-grep 0.1.0'] });
-    const project = path.join(root, 'project');
-    await fs.ensureDir(project);
-    process.chdir(project);
-    UI.prototype.displaySuccess = () => {};
-    const config = {
-      projectDir: project,
-      skfFolder: '_bmad/skf',
-      project_name: 'returns-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    };
-
-    UI.prototype.promptInstall = async () => config;
-    process.exitCode = undefined;
-    const installed = await captureRun(() => installCommand.action(), [stubs]);
-    assert(
-      installed.thrown === null && installed.exits.length === 0,
-      'install returns instead of calling process.exit',
-      `${installed.thrown && installed.thrown.message} exits: ${installed.exits}`,
-    );
-    assert(process.exitCode === undefined, 'a successful install leaves the exit code alone');
-    assert(/\bTools\b/.test(installed.printed) && installed.printed.includes('ast-grep'), 'install prints the tool report');
-
-    // On POSIX a qmd stub that hangs is still running when a run ends without
-    // the report. Its probe's own 3 s timeout would end it too, so the checks
-    // below wait well under 3 s.
-    const hang = path.join(root, 'hang');
-    const pidFile = path.join(root, 'qmd.pid');
-    if (!IS_WINDOWS) await writePidStub(hang, 'qmd', pidFile);
-    let probePid = null;
-    const probeStarted = async () => {
-      if (!IS_WINDOWS) probePid = await readPid(pidFile);
-    };
-    const probeStopped = async () => probePid !== null && (await processEnded(probePid, 1500));
-
-    UI.prototype.promptInstall = async () => {
-      await probeStarted();
-      return { cancelled: true };
-    };
-    const cancelled = await captureRun(() => installCommand.action(), [stubs, hang]);
-    assert(
-      cancelled.thrown === null && cancelled.exits.length === 0 && process.exitCode === undefined,
-      'a cancelled install returns with exit code 0',
-    );
-    assert(!/\bTools\b/.test(cancelled.printed), 'a cancelled install prints no tool report');
-    if (!IS_WINDOWS) {
-      assert(await probeStopped(), 'a cancelled install stops the probes still running', `pid ${probePid}`);
-      if (probePid) killStub(probePid);
-    }
-
-    const updated = await captureRun(() => updateCommand.action(), [stubs]);
-    assert(
-      updated.thrown === null && updated.exits.length === 0,
-      'update returns instead of calling process.exit',
-      `${updated.thrown && updated.thrown.message} exits: ${updated.exits}`,
-    );
-    assert(process.exitCode === undefined, 'a successful update leaves the exit code alone');
-    assert(updated.printed.includes('ast-grep'), 'update prints the tool report');
-
-    await fs.remove(pidFile);
-    probePid = null;
-    Installer.prototype.install = async () => {
-      await probeStarted();
-      throw new Error('disk full');
-    };
-    const failed = await captureRun(() => updateCommand.action(), [stubs, hang]);
-    assert(
-      failed.thrown === null && failed.exits.length === 0 && process.exitCode === 1,
-      'a failed update returns with exit code 1',
-      failed.printed,
-    );
-    assert(!/\bTools\b/.test(failed.printed), 'a failed update prints no tool report');
-    if (!IS_WINDOWS) {
-      assert(await probeStopped(), 'a failed update stops the probes still running', `pid ${probePid}`);
-      if (probePid) killStub(probePid);
-    }
-    process.exitCode = undefined;
-  } catch (error) {
-    assert(false, 'install and update return without error', error.stack);
-  } finally {
-    UI.prototype.promptInstall = origPrompt;
-    UI.prototype.displaySuccess = origSuccess;
-    Installer.prototype.install = origInstall;
-    process.exitCode = undefined;
-    process.chdir(origCwd);
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
-async function testCliPrintsReportAndNotice() {
-  console.log(`${colors.yellow}Test Suite 14: The CLI Prints the Tool Report, Then the Update Notice${colors.reset}\n`);
-
-  const root = await makeTempDir('cli-notice');
-  try {
-    const stubs = path.join(root, 'stubs');
-    await writeStub(stubs, 'ast-grep', { out: ['ast-grep 0.1.0'] });
-    // The registry check, answered here with a newer version: no network.
-    const preload = path.join(root, 'fake-registry.js');
-    await writeCliPreload(preload, '999.0.0');
-    const project = path.join(root, 'project');
-    await fs.ensureDir(project);
-    const { Installer } = require('../tools/cli/lib/installer');
-    const restore = suppressConsole();
-    await new Installer().install({
-      projectDir: project,
-      skfFolder: '_bmad/skf',
-      project_name: 'notice-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    });
-    restore();
-
-    const cli = path.join(__dirname, '..', 'tools', 'cli', 'skf-cli.js');
-    for (const command of ['update', 'status']) {
-      const run = spawnSync(process.execPath, ['--require', preload, cli, command], {
-        cwd: project,
-        env: envWithPath(stubs),
-        encoding: 'utf8',
-        timeout: 120_000,
-      });
-      const stdout = (run.stdout || '').replaceAll(ANSI, '');
-      const stderr = (run.stderr || '').replaceAll(ANSI, '');
-      assert(run.status === 0, `${command} exits 0`, `${run.status} ${run.error || ''} ${stderr}`);
-      assert(/\n {2}Tools\n/.test(stdout) && /ast-grep +0\.1\.0 +upgrade to >= /.test(stdout), `${command} prints the tool report`, stdout);
-      assert(stderr.includes('Update available') && stderr.includes('999.0.0'), `the update notice prints after ${command}`, stderr);
-    }
-  } catch (error) {
-    assert(false, 'CLI report and notice test completes without error', error.stack);
-  } finally {
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
-async function testCliStopsProbesWithoutReport() {
-  console.log(`${colors.yellow}Test Suite 15: A CLI Run That Prints No Tool Report Leaves No Probe Running${colors.reset}\n`);
-
-  if (IS_WINDOWS) {
-    // libuv's kill-on-close job object ends every child with the CLI on Windows.
-    console.log(`${colors.dim}  skipped on Windows${colors.reset}\n`);
-    return;
-  }
-  const root = await makeTempDir('cli-no-report');
-  const left = [];
-  try {
-    const stubs = path.join(root, 'stubs');
-    await writeStub(stubs, 'qmd', { posix: ['exec /bin/sleep 30'] });
-    const qmd = path.join(stubs, 'qmd');
-    const preload = path.join(root, 'cli-preload.js');
-    await writeCliPreload(preload, '0.0.1');
-    // update in a folder without SKF, and status where _bmad/skf is a file, which it cannot read.
-    const bare = path.join(root, 'bare');
-    const broken = path.join(root, 'broken');
-    await fs.ensureDir(bare);
-    await fs.outputFile(path.join(broken, '_bmad', 'skf'), 'not a folder\n');
-
-    const cli = path.join(__dirname, '..', 'tools', 'cli', 'skf-cli.js');
-    for (const [command, cwd, status] of [
-      ['update', bare, 0],
-      ['status', broken, 1],
-    ]) {
-      const log = path.join(root, `${command}-spawned.log`);
-      const run = spawnSync(process.execPath, ['--require', preload, cli, command], {
-        cwd,
-        env: { ...envWithPath(stubs), SKF_TEST_SPAWN_LOG: log },
-        encoding: 'utf8',
-        timeout: 60_000,
-      });
-      assert(run.status === status, `${command} exits ${status}`, `${run.status} ${run.error || ''} ${run.stderr}`);
-      const spawned = (await fs.readFile(log, 'utf8').catch(() => '')).split('\n');
-      const pid = Number(spawned.find((line) => line.endsWith(` ${qmd}`))?.split(' ')[0]) || null;
-      if (pid) left.push(pid);
-      assert(pid !== null, `${command} starts the qmd probe`, spawned.join('\n'));
-      assert(
-        pid !== null && (await processEnded(pid)),
-        `${command} stops the probe still running when it ends without the report`,
-        `pid ${pid}`,
-      );
-    }
-  } catch (error) {
-    assert(false, 'CLI probe stop test completes without error', error.stack);
-  } finally {
-    for (const pid of left) killStub(pid);
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
-async function testSkillCheckVersionFromPackage() {
-  console.log(`${colors.yellow}Test Suite 16: skill-check's Version Comes From Its package.json, Never From a Run${colors.reset}\n`);
-
-  const root = await makeTempDir('tools-skill-check');
-  try {
-    const { checkTools } = require('../tools/cli/lib/tool-check');
-    const marker = path.join(root, 'skill-check-ran');
-    const project = path.join(root, 'project');
-    await fs.ensureDir(project);
-    const rowFor = async (dir) => byKey(await checkTools({ projectDir: project, env: envWithPath(dir), timeoutMs: 10_000 })).skill_check;
-    const cases = [
-      { label: 'the package next to the shim (npm on Windows)', layout: 'shim', expected: '1.3.4' },
-      { label: 'another package named in the package.json', name: 'skill-checker', expected: null },
-      { label: 'no package.json', name: null, expected: null },
-    ];
-    // The link layout needs a symlink, which Windows runners may not allow.
-    if (!IS_WINDOWS) {
-      cases.unshift(
-        { label: 'the package the linked binary is in (npm, yarn and bun)', layout: 'link', expected: '1.3.4' },
-        { label: 'a package.json with no name next to the binary is skipped', layout: 'link', nameless: true, expected: '1.3.4' },
-        { label: 'a skill-check package that does not declare this binary', layout: 'link', bin: 'bin/other.js', expected: null },
-      );
-    }
-    for (const [index, { label, layout, name, bin, nameless, expected }] of cases.entries()) {
-      const dir = path.join(root, `case-${index}`, 'bin');
-      await writeSkillCheck(dir, { marker, layout, name, bin, nameless, version: '1.3.4', install: `install-${index}` });
-      const row = await rowFor(dir);
-      const ok = expected
-        ? row.version === expected && row.status === 'ok'
-        : row.version === null && row.label === 'installed, version unknown';
-      assert(ok, `${label}: ${expected ?? 'version unknown'}`, JSON.stringify(row));
-    }
-    const missing = await rowFor(path.join(root, 'empty'));
-    assert(
-      missing.status === 'optional' && missing.label === 'optional, runs through npx',
-      'no skill-check on PATH reads as optional',
-      JSON.stringify(missing),
-    );
-    assert(!(await fs.pathExists(marker)), 'skill-check never runs');
-  } catch (error) {
-    assert(false, 'skill-check version test completes without error', error.stack);
-  } finally {
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
-async function testTesslVersionFromItsBinary() {
-  console.log(`${colors.yellow}Test Suite 17: tessl's Version Comes From the Binary It Installed, Never From a Run${colors.reset}\n`);
-
-  const root = await makeTempDir('tools-tessl');
-  try {
-    const { checkTools } = require('../tools/cli/lib/tool-check');
-    const marker = path.join(root, 'tessl-ran');
-    const project = path.join(root, 'project');
-    await fs.ensureDir(project);
-    const exe = IS_WINDOWS ? 'tessl.exe' : 'tessl';
-    const runs = { posix: [`echo ran > '${marker}'`, 'exit 3'], windows: [`echo ran> "${marker}"`, 'exit /b 3'] };
-    // A tessl binary that writes `ran` to the marker if it is ever run; `pad` changes its size.
-    const binary = async (file, pad = '') => {
-      await fs.ensureDir(path.dirname(file));
-      await fs.writeFile(file, ['#!/bin/sh', ...runs.posix, `# ${pad}`, ''].join('\n'));
-      await fs.chmod(file, 0o755);
-    };
-    // tessl `version` installed in `home` the way tessl installs it: a symlink
-    // .local/bin/tessl to .local/share/tessl/versions/tessl-<version>-linux-x64,
-    // or on Windows a copy tessl\bin\tessl.exe of tessl\versions\tessl-<version>-win32-x64.exe.
-    // Returns the folder that holds the PATH entry.
-    const native = async (home, version) => {
-      if (IS_WINDOWS) {
-        const source = path.join(home, 'tessl', 'versions', `tessl-${version}-win32-x64.exe`);
-        await binary(source);
-        await fs.ensureDir(path.join(home, 'tessl', 'bin'));
-        await fs.copyFile(source, path.join(home, 'tessl', 'bin', 'tessl.exe'));
-        return path.join(home, 'tessl', 'bin');
-      }
-      const source = path.join(home, '.local', 'share', 'tessl', 'versions', `tessl-${version}-linux-x64`);
-      await binary(source);
-      await fs.ensureDir(path.join(home, '.local', 'bin'));
-      await fs.symlink(source, path.join(home, '.local', 'bin', 'tessl'));
-      return path.join(home, '.local', 'bin');
-    };
-    // The npm or Homebrew launcher package `name` at `version` in `dir`: its
-    // binary next to node_modules/<name>/ (npm's layout on Windows), or, with
-    // `link`, a symlink into <package>/bin/tessl.js (npm and Homebrew on Linux and macOS).
-    const launcher = async (dir, { name = '@tessl/cli', version = '0.119.0', link = false } = {}) => {
-      const manifest = JSON.stringify({ name, version, bin: { tessl: 'bin/tessl.js' } });
-      if (!link) {
-        await writeStub(dir, 'tessl', runs);
-        await fs.ensureDir(path.join(dir, 'node_modules', name));
-        await fs.writeFile(path.join(dir, 'node_modules', name, 'package.json'), manifest);
-        return dir;
-      }
-      const pkg = path.join(dir, 'lib', 'node_modules', name);
-      await writeStub(path.join(pkg, 'bin'), 'tessl.js', runs);
-      await fs.writeFile(path.join(pkg, 'package.json'), manifest);
-      await fs.ensureDir(path.join(dir, 'bin'));
-      await fs.symlink(path.join(pkg, 'bin', 'tessl.js'), path.join(dir, 'bin', 'tessl'));
-      return path.join(dir, 'bin');
-    };
-    // A <folder>\bin copy and the <folder>\versions folder it was copied from (tessl's layout on Windows).
-    const copied = async (dir, sizes, folder = 'tessl') => {
-      const base = path.join(dir, folder);
-      for (const [version, pad] of Object.entries(sizes)) await binary(path.join(base, 'versions', `tessl-${version}-win32-x64.exe`), pad);
-      await fs.ensureDir(path.join(base, 'bin'));
-      await fs.copyFile(path.join(base, 'versions', 'tessl-0.119.0-win32-x64.exe'), path.join(base, 'bin', exe));
-      return path.join(base, 'bin');
-    };
-    const cases = [
-      {
-        label: String.raw`a tessl\bin copy takes the version of the versions file of its size (Windows)`,
-        expected: '0.119.0',
-        setup: (dir) => copied(dir, { '0.119.0': '', '0.111.0': 'longer' }),
-      },
-      {
-        label: 'a copy that two versions files match in size',
-        expected: null,
-        setup: (dir) => copied(dir, { '0.119.0': '', '0.111.0': '' }),
-      },
-      {
-        label: 'a copy in a bin folder that is not in a tessl folder',
-        expected: null,
-        setup: (dir) => copied(dir, { '0.119.0': '' }, 'tools'),
-      },
-      {
-        label: 'the npm launcher: the version of the binary it runs, not its own',
-        expected: '0.111.0',
-        setup: async (dir, home) => {
-          await native(home, '0.111.0');
-          return launcher(path.join(dir, 'npm'));
-        },
-      },
-      { label: 'a launcher that has not installed its binary yet', expected: null, setup: (dir) => launcher(path.join(dir, 'npm')) },
-      {
-        label: '@tessl/cli before 0.63.0 is the CLI itself',
-        expected: '0.62.2',
-        setup: async (dir, home) => {
-          await native(home, '0.111.0');
-          return launcher(path.join(dir, 'npm'), { version: '0.62.2' });
-        },
-      },
-      {
-        label: 'a tessl in a folder tessl did not install (winget)',
-        expected: null,
-        setup: async (dir) => {
-          await binary(path.join(dir, 'Programs', 'Tessl', exe));
-          return path.join(dir, 'Programs', 'Tessl');
-        },
-      },
-    ];
-    // The symlink layouts need symlinks, which Windows runners may not allow.
-    if (!IS_WINDOWS) {
-      cases.unshift(
-        {
-          label: "the binary tessl's installer links (Linux and macOS)",
-          expected: '0.119.0',
-          setup: (dir, home) => native(home, '0.119.0'),
-        },
-        {
-          label: 'a dangling link in the versions folder does not hide the copied file',
-          expected: '0.119.0',
-          setup: async (dir) => {
-            const bin = await copied(dir, { '0.119.0': '' });
-            await fs.symlink(path.join(dir, 'gone'), path.join(dir, 'tessl', 'versions', 'tessl-0.118.0-win32-x64.exe'));
-            return bin;
-          },
-        },
-        {
-          label: 'the npm launcher linked from its package',
-          expected: '0.111.0',
-          setup: async (dir, home) => {
-            await native(home, '0.111.0');
-            return launcher(path.join(dir, 'npm'), { link: true });
-          },
-        },
-        {
-          label: 'the Homebrew launcher',
-          expected: '0.111.0',
-          setup: async (dir, home) => {
-            await native(home, '0.111.0');
-            return launcher(path.join(dir, 'Cellar', 'tessl', '0.119.0', 'libexec'), { name: 'tessl', link: true });
-          },
-        },
-      );
-    }
-    for (const [index, { label, expected, setup }] of cases.entries()) {
-      const dir = path.join(root, `case-${index}`);
-      const home = path.join(dir, 'home');
-      const bin = await setup(dir, home);
-      // The launchers run the binary in the user's home: HOME, or LOCALAPPDATA on Windows.
-      const env = Object.fromEntries(
-        Object.entries(envWithPath(bin)).filter(([key]) => !['HOME', 'LOCALAPPDATA', 'USERPROFILE'].includes(key.toUpperCase())),
-      );
-      Object.assign(env, { HOME: home, LOCALAPPDATA: home, USERPROFILE: home });
-      const row = byKey(await checkTools({ projectDir: project, env, timeoutMs: 10_000 })).tessl;
-      const ok = expected
-        ? row.version === expected && row.status === 'ok'
-        : row.version === null && row.label === 'installed, version unknown';
-      assert(ok, `${label}: ${expected ?? 'version unknown'}`, JSON.stringify(row));
-    }
-    assert(!(await fs.pathExists(marker)), 'tessl never runs');
-  } catch (error) {
-    assert(false, 'tessl version test completes without error', error.stack);
-  } finally {
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
-// ============================================================
-// Folder values that start with {project-root}
-// ============================================================
-
 // The text of the .gitkeep every installer version wrote in an output folder it created.
 const INSTALLER_GITKEEP = '# This file ensures the directory is tracked by git\n';
-
-/**
- * Write _bmad/skf/config.yaml with `values`, each written with JSON.stringify
- * so a backslash survives YAML. Returns the text written.
- */
-async function writeSavedConfig(projectDir, values) {
-  const lines = ['user_name: Tester', 'project_name: placeholder-test'];
-  for (const [key, value] of Object.entries(values)) lines.push(`${key}: ${JSON.stringify(value)}`);
-  const text = `${lines.join('\n')}\n`;
-  const configPath = path.join(projectDir, '_bmad', 'skf', 'config.yaml');
-  await fs.ensureDir(path.dirname(configPath));
-  await fs.writeFile(configPath, text, 'utf8');
-  return text;
-}
-
-/**
- * Run the installer with its output suppressed.
- */
-async function runInstall(config) {
-  const { Installer } = require('../tools/cli/lib/installer');
-  const restore = suppressConsole();
-  try {
-    return await new Installer().install(config);
-  } finally {
-    restore();
-  }
-}
 
 /**
  * Run `run` in a new temp project, removed after it.
@@ -1695,441 +350,6 @@ async function inProject(label, description, run) {
  */
 async function literalEntries(projectDir) {
   return (await fs.readdir(projectDir)).filter((name) => name.startsWith('{project-root}'));
-}
-
-async function testProjectRootFolderValues() {
-  console.log(`${colors.yellow}Test Suite 18: Folder Values That Start With {project-root}${colors.reset}\n`);
-
-  const { readManifest } = require('../tools/cli/lib/manifest');
-  // The values a BMAD Method install writes, one with a backslash.
-  const bmadMethodValues = {
-    skills_output_folder: '{project-root}/skf-skills',
-    forge_data_folder: String.raw`{project-root}\forge-data`,
-    ides: [],
-    install_learning: false,
-  };
-  // Update a BMAD Method install: a real skf-skills/ holding a skill, no forge-data/.
-  const updateBmadMethodProject = async (projectDir) => {
-    const saved = await writeSavedConfig(projectDir, bmadMethodValues);
-    await fs.ensureDir(path.join(projectDir, 'skf-skills', 'demo'));
-    await fs.writeFile(path.join(projectDir, 'skf-skills', 'demo', 'SKILL.md'), '# demo\n');
-    await runInstall({ projectDir, skfFolder: '_bmad/skf', _action: 'update' });
-    return saved;
-  };
-
-  await inProject('root-update', 'update with {project-root} values', async (projectDir) => {
-    const saved = await updateBmadMethodProject(projectDir);
-    const literal = await literalEntries(projectDir);
-    assert(literal.length === 0, 'update: no folder named {project-root} in the project', literal.join(', '));
-    const skills = await fs.readdir(path.join(projectDir, 'skf-skills'));
-    assert(JSON.stringify(skills) === '["demo"]', 'update: the real skf-skills/ is left as it is, with no .gitkeep', skills.join(', '));
-    assert(
-      await fs.pathExists(path.join(projectDir, 'forge-data', '.gitkeep')),
-      'update: the missing forge-data/ is created with a .gitkeep',
-    );
-    const configText = await fs.readFile(path.join(projectDir, '_bmad', 'skf', 'config.yaml'), 'utf8');
-    assert(configText.startsWith(saved), 'update: config.yaml keeps the saved values');
-    const manifest = await readManifest(projectDir);
-    const output = JSON.stringify(manifest.files.output);
-    assert(output === JSON.stringify([path.join('forge-data', '.gitkeep')]), 'update: the manifest lists forge-data/.gitkeep only', output);
-    assert(
-      manifest.skills_output_folder === bmadMethodValues.skills_output_folder &&
-        manifest.forge_data_folder === bmadMethodValues.forge_data_folder,
-      'update: the manifest keeps the raw folder values',
-    );
-  });
-
-  await inProject('root-absolute', 'an install with an absolute skills folder', async (projectDir) => {
-    const elsewhere = await makeTempDir('root-elsewhere');
-    try {
-      const skills = path.join(elsewhere, 'skills');
-      await runInstall({
-        projectDir,
-        skfFolder: '_bmad/skf',
-        project_name: 'absolute-test',
-        skills_output_folder: skills,
-        forge_data_folder: 'forge-data',
-        ides: [],
-        install_learning: false,
-        _action: 'fresh',
-      });
-      const gitkeep = path.join(skills, '.gitkeep');
-      assert(await fs.pathExists(gitkeep), 'absolute value: the .gitkeep is created at that path');
-      // The first segment of the absolute path: `tmp` on Linux, the drive letter on Windows.
-      const first = skills.split(/[/\\]/).find(Boolean).replace(':', '');
-      assert(!(await fs.pathExists(path.join(projectDir, first))), `absolute value: nothing is nested under the project (${first}/)`);
-      const manifest = await readManifest(projectDir);
-      assert(
-        manifest.files.output.includes(path.relative(projectDir, gitkeep)),
-        'absolute value: the manifest lists that .gitkeep relative to the project',
-        JSON.stringify(manifest.files.output),
-      );
-    } finally {
-      await fs.remove(elsewhere);
-    }
-  });
-
-  await inProject('root-fresh', 'a fresh install with {project-root} answers', async (projectDir) => {
-    await runInstall({
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'fresh-placeholder',
-      skills_output_folder: '{project-root}/my-skills',
-      forge_data_folder: '{project-root}/my-forge',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    });
-    assert(
-      (await fs.pathExists(path.join(projectDir, 'my-skills', '.gitkeep'))) &&
-        (await fs.pathExists(path.join(projectDir, 'my-forge', '.gitkeep'))),
-      'fresh install: my-skills/ and my-forge/ are created at the project root',
-    );
-    const literal = await literalEntries(projectDir);
-    assert(literal.length === 0, 'fresh install: no folder named {project-root} in the project', literal.join(', '));
-    const manifest = await readManifest(projectDir);
-    const listed = Object.values(manifest.files).flat();
-    const missing = [];
-    for (const file of listed) {
-      if (!(await fs.pathExists(path.resolve(projectDir, file)))) missing.push(file);
-    }
-    assert(listed.length > 0 && missing.length === 0, 'fresh install: every file the manifest lists exists', missing.join(', '));
-  });
-
-  await inProject('root-alone', 'an install with a {project-root} value alone', async (projectDir) => {
-    // A .gitkeep of the user's own in the project folder.
-    await fs.writeFile(path.join(projectDir, '.gitkeep'), 'mine\n');
-    await runInstall({
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'root-alone',
-      skills_output_folder: '{project-root}',
-      forge_data_folder: 'forge-data',
-      ides: [],
-      install_learning: false,
-      _action: 'fresh',
-    });
-    const literal = await literalEntries(projectDir);
-    assert(literal.length === 0, '{project-root} alone: nothing is created for it', literal.join(', '));
-    assert(
-      (await fs.readFile(path.join(projectDir, '.gitkeep'), 'utf8')) === 'mine\n',
-      "{project-root} alone: the project folder's own .gitkeep is untouched",
-    );
-    const output = JSON.stringify((await readManifest(projectDir)).files.output);
-    assert(
-      output === JSON.stringify([path.join('forge-data', '.gitkeep')]),
-      "{project-root} alone: the manifest does not list the project folder's .gitkeep",
-      output,
-    );
-  });
-
-  try {
-    const { resolveProjectFolder } = require('../tools/cli/lib/project-folders');
-    const root = path.resolve(os.tmpdir(), 'skf-root');
-    const elsewhere = path.resolve(os.tmpdir(), 'skf-elsewhere', 'skills');
-    const forms = [
-      ['{project-root}/skills', '{project-root}/skills', path.resolve(root, 'skills')],
-      [String.raw`{project-root}\skills`, String.raw`{project-root}\skills`, path.resolve(root, 'skills')],
-      ['{project-root}//skills/', '{project-root}//skills/', path.resolve(root, 'skills')],
-      ['./skills', './skills', path.resolve(root, 'skills')],
-      ['skills', 'skills', path.join(root, 'skills')],
-      ['{project-root} alone', '{project-root}', root],
-      ['an absolute path', elsewhere, elsewhere],
-      // With no separator after it, {project-root} is a folder name, as preflight reads it.
-      ['{project-root}_bmad/x', '{project-root}_bmad/x', path.join(root, '{project-root}_bmad', 'x')],
-    ];
-    for (const [label, value, expected] of forms) {
-      const resolved = resolveProjectFolder(root, value);
-      assert(resolved === expected, `resolveProjectFolder: ${label}`, `got ${resolved}, expected ${expected}`);
-    }
-  } catch (error) {
-    assert(false, 'resolveProjectFolder resolves every form', error.stack);
-  }
-
-  await inProject('root-status', 'status with {project-root} values', async (projectDir) => {
-    const { getStatus } = require('../tools/cli/commands/status');
-    await writeSavedConfig(projectDir, {
-      skills_output_folder: '{project-root}/skf-skills',
-      forge_data_folder: '{project-root}/forge-data',
-    });
-    await fs.ensureDir(path.join(projectDir, 'skf-skills'));
-    await fs.ensureDir(path.join(projectDir, 'forge-data'));
-    const status = await getStatus(projectDir);
-    assert(status.skillsFolderExists === true && status.forgeDataFolderExists === true, 'status: both real folders are marked present');
-    assert(
-      status.skillsFolder === '{project-root}/skf-skills' && status.forgeDataFolder === '{project-root}/forge-data',
-      'status: the folder labels keep the raw values',
-    );
-  });
-
-  await inProject('root-uninstall', 'uninstall after an update with {project-root} values', async (projectDir) => {
-    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
-    await updateBmadMethodProject(projectDir);
-    const result = await removeOutputScaffolding(projectDir, await readManifest(projectDir));
-    assert(!(await fs.pathExists(path.join(projectDir, 'forge-data'))), 'uninstall: the forge-data/ the installer created goes');
-    assert(await fs.pathExists(path.join(projectDir, 'skf-skills', 'demo', 'SKILL.md')), 'uninstall: skf-skills/ holding a skill stays');
-    assert(
-      JSON.stringify(result) === JSON.stringify({ removed: [path.join(projectDir, 'forge-data', '.gitkeep')], kept: [] }),
-      "uninstall: the installer's .gitkeep is listed as removed, and nothing as kept",
-      JSON.stringify(result),
-    );
-  });
-
-  await inProject('root-uninstall-empty', 'uninstall with an empty real output folder', async (projectDir) => {
-    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
-    await updateBmadMethodProject(projectDir);
-    // The skill is gone, so skf-skills/ is empty, and the manifest lists no file in it.
-    await fs.remove(path.join(projectDir, 'skf-skills', 'demo'));
-    await removeOutputScaffolding(projectDir, await readManifest(projectDir));
-    assert(
-      !(await fs.pathExists(path.join(projectDir, 'skf-skills'))),
-      'uninstall: a real output folder left empty goes, though the manifest lists no file in it',
-    );
-  });
-
-  await inProject('root-uninstall-earlier', 'uninstall with an earlier manifest', async (projectDir) => {
-    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
-    // An earlier version joined the value to the project folder as it stood.
-    const listed = path.join('{project-root}', 'skf-skills', '.gitkeep');
-    await fs.ensureDir(path.join(projectDir, '{project-root}', 'skf-skills'));
-    await fs.writeFile(path.join(projectDir, listed), INSTALLER_GITKEEP);
-    await removeOutputScaffolding(projectDir, {
-      skills_output_folder: '{project-root}/skf-skills',
-      forge_data_folder: '{project-root}/forge-data',
-      files: { output: [listed] },
-    });
-    assert(
-      !(await fs.pathExists(path.join(projectDir, '{project-root}', 'skf-skills'))),
-      "uninstall: an earlier manifest's literal {project-root}/skf-skills/ goes",
-    );
-  });
-
-  await inProject('root-uninstall-alone', 'uninstall with a {project-root} value alone', async (projectDir) => {
-    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
-    await removeOutputScaffolding(projectDir, {
-      skills_output_folder: '{project-root}',
-      forge_data_folder: 'forge-data',
-      files: { output: [] },
-    });
-    assert(await fs.pathExists(projectDir), 'uninstall: a {project-root} value alone never removes the project folder');
-  });
-
-  await inProject('root-user-gitkeep', "an update over a real folder holding the user's own .gitkeep", async (projectDir) => {
-    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
-    await writeSavedConfig(projectDir, bmadMethodValues);
-    const own = path.join(projectDir, 'skf-skills', '.gitkeep');
-    await fs.ensureDir(path.dirname(own));
-    await fs.writeFile(own, 'mine\n');
-    await runInstall({ projectDir, skfFolder: '_bmad/skf', _action: 'update' });
-    const manifest = await readManifest(projectDir);
-    const output = JSON.stringify(manifest.files.output);
-    assert(
-      output === JSON.stringify([path.join('forge-data', '.gitkeep')]),
-      'update: the manifest does not list a .gitkeep the installer did not write',
-      output,
-    );
-    await removeOutputScaffolding(projectDir, manifest);
-    assert(
-      (await fs.pathExists(own)) && (await fs.readFile(own, 'utf8')) === 'mine\n',
-      "uninstall: the user's own .gitkeep in a real output folder stays",
-    );
-  });
-
-  await inProject('root-uninstall-absolute', 'uninstall with an absolute output entry', async (projectDir) => {
-    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
-    // The manifest entry for a folder on another Windows drive is absolute: path.relative returns it whole.
-    const elsewhere = await makeTempDir('root-uninstall-elsewhere');
-    try {
-      const skills = path.join(elsewhere, 'skills');
-      await fs.ensureDir(skills);
-      await fs.writeFile(path.join(skills, '.gitkeep'), INSTALLER_GITKEEP);
-      const result = await removeOutputScaffolding(projectDir, {
-        skills_output_folder: skills,
-        forge_data_folder: 'forge-data',
-        files: { output: [path.join(skills, '.gitkeep')] },
-      });
-      assert(!(await fs.pathExists(skills)), 'uninstall: an absolute output entry is removed where it points, with its emptied folder');
-      assert(
-        JSON.stringify(result.removed) === JSON.stringify([path.join(skills, '.gitkeep')]) && result.kept.length === 0,
-        'uninstall: the absolute output entry is listed as removed, and nothing as kept',
-        JSON.stringify(result),
-      );
-    } finally {
-      await fs.remove(elsewhere);
-    }
-  });
-
-  // Not through inProject: `..` from its project is the system temp folder. Here the
-  // project is home/project, so every entry points inside the home this test creates.
-  const refusedHome = await makeTempDir('root-uninstall-refused');
-  try {
-    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
-    const projectDir = path.join(refusedHome, 'project');
-    const victim = path.join(refusedHome, 'victim');
-    const absFolder = path.join(refusedHome, 'abs-folder');
-    const otherGitkeep = path.join(refusedHome, 'other', '.gitkeep');
-    const notes = path.join(projectDir, 'notes.txt');
-    const missingFolder = path.join(projectDir, 'missing');
-    const target = path.join(refusedHome, 'target.txt');
-    const link = path.join(projectDir, 'skills', '.gitkeep');
-    await fs.ensureDir(path.join(victim, 'inner'));
-    await fs.writeFile(path.join(victim, 'inner', 'data.txt'), 'victim\n');
-    await fs.ensureDir(absFolder);
-    await fs.writeFile(path.join(absFolder, 'data.txt'), 'absolute\n');
-    await fs.ensureDir(path.dirname(otherGitkeep));
-    await fs.writeFile(otherGitkeep, 'mine\n');
-    await fs.ensureDir(projectDir);
-    await fs.writeFile(notes, INSTALLER_GITKEEP);
-    // The folder of the missing entry exists and is empty.
-    await fs.ensureDir(missingFolder);
-    // `notes` names notes.txt a second time, as an absolute path: it is listed once.
-    const entries = [path.join('..', 'victim'), absFolder, otherGitkeep, 'notes.txt', path.join('missing', '.gitkeep'), notes];
-    const expectedKept = [victim, absFolder, otherGitkeep, notes];
-    if (!IS_WINDOWS) {
-      await fs.writeFile(target, INSTALLER_GITKEEP);
-      await fs.ensureDir(path.dirname(link));
-      await fs.symlink(target, link);
-      entries.push(path.join('skills', '.gitkeep'));
-      expectedKept.push(link);
-      // Under a regular file, so lstat fails with ENOTDIR, not ENOENT: kept and named.
-      entries.push(path.join('notes.txt', '.gitkeep'));
-      expectedKept.push(path.join(notes, '.gitkeep'));
-    }
-    const result = await removeOutputScaffolding(projectDir, { files: { output: entries } });
-    assert(
-      (await fs.readFile(path.join(victim, 'inner', 'data.txt'), 'utf8')) === 'victim\n',
-      'uninstall: a folder entry outside the project stays with its contents',
-    );
-    assert(
-      (await fs.readFile(path.join(absFolder, 'data.txt'), 'utf8')) === 'absolute\n',
-      'uninstall: an absolute folder entry stays with its contents',
-    );
-    assert((await fs.readFile(otherGitkeep, 'utf8')) === 'mine\n', "uninstall: a .gitkeep holding other text than the installer's stays");
-    assert(
-      (await fs.readFile(notes, 'utf8')) === INSTALLER_GITKEEP,
-      "uninstall: a file holding the installer's text under another name than .gitkeep stays",
-    );
-    assert(await fs.pathExists(missingFolder), "uninstall: a missing entry's folder is not cleaned through it");
-    if (!IS_WINDOWS) {
-      assert(
-        (await fs.lstat(link)).isSymbolicLink() && (await fs.readFile(target, 'utf8')) === INSTALLER_GITKEEP,
-        'uninstall: a .gitkeep symlink stays a link, and its target stays',
-      );
-    }
-    assert(result.removed.length === 0, 'uninstall: no entry the installer did not write is listed as removed', JSON.stringify(result));
-    assert(
-      JSON.stringify(result.kept) === JSON.stringify(expectedKept),
-      'uninstall: each entry it keeps is listed as kept, by its resolved path, and the missing one is in neither list',
-      JSON.stringify(result.kept),
-    );
-  } catch (error) {
-    assert(false, 'uninstall with output entries the installer did not write completes without error', error.stack);
-  } finally {
-    await fs.remove(refusedHome);
-  }
-
-  await inProject('root-uninstall-not-list', 'uninstall with an output value that is not a list', async (projectDir) => {
-    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
-    // Letters only: code that iterates the string resolves each character against the
-    // project, and `.`, `/` or `\` would name the project, the filesystem root or a drive root.
-    for (const name of ['a', 'b']) {
-      await fs.ensureDir(path.join(projectDir, name));
-      await fs.writeFile(path.join(projectDir, name, 'data.txt'), 'mine\n');
-    }
-    const result = await removeOutputScaffolding(projectDir, { files: { output: 'ab' } });
-    assert(
-      (await fs.pathExists(path.join(projectDir, 'a', 'data.txt'))) && (await fs.pathExists(path.join(projectDir, 'b', 'data.txt'))),
-      'uninstall: an output value that is not a list removes nothing',
-    );
-    assert(
-      result.removed.length === 0 && result.kept.length === 0,
-      'uninstall: an output value that is not a list reads as no entries',
-      JSON.stringify(result),
-    );
-  });
-
-  console.log('');
-}
-
-async function testLeftoverProjectRootFolder() {
-  console.log(`${colors.yellow}Test Suite 19: The {project-root} Folder an Earlier Version Left${colors.reset}\n`);
-
-  const values = {
-    skills_output_folder: '{project-root}/skf-skills',
-    forge_data_folder: '{project-root}/forge-data',
-    ides: [],
-    install_learning: false,
-  };
-  const literal = (projectDir, ...parts) => path.join(projectDir, '{project-root}', ...parts);
-  // What an update with these values left before this fix.
-  const writeLeftover = async (projectDir, text = INSTALLER_GITKEEP) => {
-    for (const folder of ['skf-skills', 'forge-data']) {
-      await fs.ensureDir(literal(projectDir, folder));
-      await fs.writeFile(literal(projectDir, folder, '.gitkeep'), text);
-    }
-  };
-  const realFoldersCreated = async (projectDir) =>
-    (await fs.pathExists(path.join(projectDir, 'skf-skills', '.gitkeep'))) &&
-    (await fs.pathExists(path.join(projectDir, 'forge-data', '.gitkeep')));
-
-  await inProject('leftover-update', 'an update over the leftover', async (projectDir) => {
-    await writeSavedConfig(projectDir, values);
-    await writeLeftover(projectDir);
-    await runInstall({ projectDir, skfFolder: '_bmad/skf', _action: 'update' });
-    assert(!(await fs.pathExists(literal(projectDir))), "update: a {project-root}/ holding only the installer's .gitkeep files goes");
-    assert(await realFoldersCreated(projectDir), 'update: the real skf-skills/ and forge-data/ are created');
-  });
-
-  await inProject('leftover-fresh', 'a fresh install over the leftover', async (projectDir) => {
-    await writeLeftover(projectDir);
-    await runInstall({ projectDir, skfFolder: '_bmad/skf', project_name: 'leftover-fresh', ...values, _action: 'fresh' });
-    assert(
-      !(await fs.pathExists(literal(projectDir))),
-      "fresh install: a {project-root}/ holding only the installer's .gitkeep files goes",
-    );
-    assert(await realFoldersCreated(projectDir), 'fresh install: the real skf-skills/ and forge-data/ are created');
-  });
-
-  await inProject('leftover-user-file', 'an update over a leftover holding a user file', async (projectDir) => {
-    await writeSavedConfig(projectDir, values);
-    await writeLeftover(projectDir);
-    const notes = literal(projectDir, 'forge-data', 'notes.md');
-    await fs.writeFile(notes, 'mine\n');
-    await runInstall({ projectDir, skfFolder: '_bmad/skf', _action: 'update' });
-    assert(
-      (await fs.pathExists(notes)) && (await fs.readFile(literal(projectDir, 'forge-data', '.gitkeep'), 'utf8')) === INSTALLER_GITKEEP,
-      'update: a leftover folder holding a user file stays, with its .gitkeep',
-    );
-    assert(await fs.pathExists(literal(projectDir)), 'update: {project-root}/ stays while a folder in it holds a user file');
-    assert(!(await fs.pathExists(literal(projectDir, 'skf-skills'))), 'update: the other leftover folder, holding only its .gitkeep, goes');
-  });
-
-  await inProject('leftover-other-text', 'an update over a .gitkeep the installer did not write', async (projectDir) => {
-    await writeSavedConfig(projectDir, values);
-    await writeLeftover(projectDir, 'kept by hand\n');
-    await runInstall({ projectDir, skfFolder: '_bmad/skf', _action: 'update' });
-    assert(
-      (await fs.pathExists(literal(projectDir, 'skf-skills', '.gitkeep'))) &&
-        (await fs.pathExists(literal(projectDir, 'forge-data', '.gitkeep'))),
-      "update: a .gitkeep holding other text than the installer's stays",
-    );
-  });
-
-  await inProject('leftover-outside', 'an update with a value whose literal path leaves the project', async (root) => {
-    // The project is two levels down, so the literal path and the resolved one both stay in this temp folder.
-    const projectDir = path.join(root, 'a', 'project');
-    const outside = path.join(root, 'a', 'shared');
-    await fs.ensureDir(outside);
-    await fs.writeFile(path.join(outside, '.gitkeep'), INSTALLER_GITKEEP);
-    await writeSavedConfig(projectDir, { ...values, skills_output_folder: '{project-root}/../../shared' });
-    await runInstall({ projectDir, skfFolder: '_bmad/skf', _action: 'update' });
-    assert(
-      await fs.pathExists(path.join(outside, '.gitkeep')),
-      'update: a folder outside the project that the literal path names stays, though it holds only the .gitkeep',
-    );
-  });
-
-  console.log('');
 }
 
 // ============================================================
@@ -2283,8 +503,2877 @@ async function runUninstallAction(projectDir, { answer = true } = {}) {
   return { exits, output: printed.join('').replaceAll(TERMINAL_ESCAPES, ''), cwd, confirmCalls };
 }
 
+// ============================================================
+// Skill Forge 12 and 13 projects
+// ============================================================
+
+const FIXTURE_SOURCE = path.join(__dirname, 'fixtures', 'v12-install');
+// test/fixtures/v12-install as the project it stands for, written by copyFixture once at the start of the run.
+let FIXTURE = null;
+const PACKAGE_VERSION = require('../package.json').version;
+
+/** Every file under `dir`, as paths relative to it with the platform's separator, sorted. */
+async function filesUnder(dir) {
+  const out = [];
+  const walk = async (rel) => {
+    for (const entry of await fs.readdir(path.join(dir, rel), { withFileTypes: true })) {
+      const entryRel = path.join(rel, entry.name);
+      if (entry.isDirectory()) await walk(entryRel);
+      else out.push(entryRel);
+    }
+  };
+  await walk('');
+  return out.sort();
+}
+
+/**
+ * Copy test/fixtures/v12-install into `dest` as the project it stands for.
+ * The fixture stores each name this repository's .gitignore would ignore
+ * (_bmad, .claude, .cursor, skills), and the project's own .gitignore, with a
+ * leading @, so git tracks them without a forced add; the copy drops it.
+ */
+async function copyFixture(dest) {
+  for (const rel of await filesUnder(FIXTURE_SOURCE)) {
+    const target = rel
+      .split(path.sep)
+      .map((segment) => segment.replace(/^@/, ''))
+      .join(path.sep);
+    await fs.copy(path.join(FIXTURE_SOURCE, rel), path.join(dest, target));
+  }
+}
+
+/**
+ * Write a Skill Forge 12 install into `projectDir` the way the 12.x npm
+ * installer did, from the files of test/fixtures/v12-install (written by the
+ * 12.0.1 installer): _bmad/skf/ and its config.yaml, the skf-* folders and
+ * shared/ in each IDE's skills folder, the sidecar, _skf-learn/ when
+ * `learning`, each output folder's .gitkeep, the .gitignore entry for the
+ * sidecar, and the manifest listing every file. The CLI no longer installs,
+ * so the uninstall and migrate tests build an install this way.
+ */
+async function installV12(
+  projectDir,
+  { ides = ['claude-code'], learning = false, skillsFolder = 'skills', forgeFolder = 'forge-data', projectName = 'v12-test' } = {},
+) {
+  const { loadPlatforms } = require('../tools/cli/lib/ide-skills');
+  const platforms = loadPlatforms().platforms;
+  const files = { skf: [], sidecar: [], ide_skills: [], learning: [], output: [] };
+  const directories = [];
+  const copyListed = async (from, to, list, keep = () => true) => {
+    for (const rel of await filesUnder(from)) {
+      if (!keep(rel)) continue;
+      await fs.copy(path.join(from, rel), path.join(to, rel));
+      list.push(path.relative(projectDir, path.join(to, rel)));
+    }
+  };
+
+  const skfDir = path.join(projectDir, '_bmad', 'skf');
+  await copyListed(path.join(FIXTURE, '_bmad', 'skf'), skfDir, files.skf);
+  await fs.writeFile(
+    path.join(skfDir, 'config.yaml'),
+    [
+      '# SKF Configuration - Generated by installer',
+      'user_name: Tester',
+      `project_name: ${projectName}`,
+      'communication_language: en',
+      'document_output_language: en',
+      'output_folder: _bmad-output',
+      `skills_output_folder: ${JSON.stringify(skillsFolder)}`,
+      `forge_data_folder: ${JSON.stringify(forgeFolder)}`,
+      'sidecar_path: _bmad/_memory/forger-sidecar',
+      'skf_folder: _bmad/skf',
+      'health_check_repo: armelhbobdad/bmad-module-skill-forge',
+      'health_check_autosubmit: false',
+      yaml.dump({ ides }).trimEnd(),
+      `install_learning: ${learning}`,
+      '',
+    ].join('\n'),
+  );
+  directories.push('_bmad/skf');
+
+  const sidecar = path.join('_bmad', '_memory', 'forger-sidecar');
+  await copyListed(path.join(FIXTURE, sidecar), path.join(projectDir, sidecar), files.sidecar);
+  directories.push(sidecar.split(path.sep).join('/'));
+
+  for (const ide of ides) {
+    const target = platforms[ide].installer.target_dir;
+    await copyListed(path.join(FIXTURE, '.claude', 'skills'), path.join(projectDir, target), files.ide_skills, (rel) => {
+      const top = rel.split(path.sep)[0];
+      return top.startsWith('skf-') || top === 'shared';
+    });
+    directories.push(target);
+  }
+
+  if (learning) {
+    await copyListed(path.join(FIXTURE, '_skf-learn'), path.join(projectDir, '_skf-learn'), files.learning, (rel) => rel !== 'my-notes.md');
+    directories.push('_skf-learn');
+  }
+
+  for (const folder of [skillsFolder, forgeFolder]) {
+    const gitkeep = path.join(projectDir, folder, '.gitkeep');
+    await fs.outputFile(gitkeep, INSTALLER_GITKEEP);
+    files.output.push(path.relative(projectDir, gitkeep));
+  }
+
+  await fs.appendFile(path.join(projectDir, '.gitignore'), '_bmad/_memory/\n');
+  const manifest = {
+    version: '12.0.1',
+    installed_at: '2026-12-10T00:00:00.000Z',
+    action: 'fresh',
+    module: 'skf',
+    skf_folder: '_bmad/skf',
+    ides,
+    skills_output_folder: skillsFolder,
+    forge_data_folder: forgeFolder,
+    directories,
+    files,
+  };
+  await fs.outputFile(
+    path.join(projectDir, '_bmad', '_config', 'skf-manifest.yaml'),
+    `# SKF Installation Manifest - Generated by installer\n# Do not edit manually\n${yaml.dump(manifest, { lineWidth: -1 })}`,
+  );
+  return manifest;
+}
+
+// The bmod.toml record `npx skills add` installs for Skill Forge 13, with the defaults of design A2.
+const BMOD_SKF_RECORD = `[bmod]
+code = "skf"
+version = "13.0.0"
+update_source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+skills = ["skf-forger", "skf-init-forge"]
+
+[bmod.config_defaults]
+sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"
+health_check_repo = "armelhbobdad/bmad-module-skill-forge"
+health_check_autosubmit = false
+`;
+
+// What "bmad setup skf" writes into _bmad/config.toml: the answers to the questions of SKF.
+const SETUP_CONFIG = `[core]
+project_name = "acme-app"
+output_folder = "{project-root}/_bmad-output"
+
+[modules.skf]
+skills_output_folder = "{project-root}/skills"
+forge_data_folder = "{project-root}/forge-data"
+`;
+
+/**
+ * A stand-in for BMAD v7's _bmad/scripts/resolve_config.py, which the
+ * repository does not ship: it merges the config layers lowest to highest
+ * ([bmod.config_defaults] of each installed bmod.toml record, then
+ * _bmad/config.toml, _bmad/custom/config.toml, _bmad/custom/config.user.toml)
+ * and prints, for each --key, the value at that dotted key, as JSON keyed by
+ * the key, as the real resolver does. It merges as BMAD 7.2.1's
+ * config_utils.py structural_merge does: tables key by key, arrays of tables
+ * that all carry a code (or id) by that key, every other array appended to
+ * the lower layer's, and any other value replaced. SKIP_LAYER names a layer
+ * it ignores, for a read-back that fails.
+ */
+const STUB_RESOLVER = `import argparse, json, os, pathlib, tomllib
+
+KEYED = ("code", "id")
+
+def keyed_field(items):
+    if not items or not all(isinstance(item, dict) for item in items):
+        return None
+    for field in KEYED:
+        if all(field in item for item in items) and any(isinstance(item[field], str) for item in items):
+            return field
+    return None
+
+def merge(base, over):
+    if isinstance(base, dict) and isinstance(over, dict):
+        out = dict(base)
+        for key, value in over.items():
+            out[key] = merge(out[key], value) if key in out else value
+        return out
+    if isinstance(base, list) and isinstance(over, list):
+        field = keyed_field(base + over)
+        if field is None:
+            return list(base) + list(over)
+        out, index = [], {}
+        for item in base + over:
+            if item[field] in index:
+                out[index[item[field]]] = dict(item)
+            else:
+                index[item[field]] = len(out)
+                out.append(dict(item))
+        return out
+    return over
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--project-root", required=True)
+parser.add_argument("--key", action="append", default=[])
+args = parser.parse_args()
+root = pathlib.Path(args.project_root)
+config = {}
+for record in sorted(root.glob(".*/skills/bmod-*/bmod.toml")):
+    bmod = tomllib.loads(record.read_text(encoding="utf-8")).get("bmod", {})
+    if bmod.get("code") and bmod.get("config_defaults"):
+        config = merge(config, {"modules": {bmod["code"]: dict(bmod["config_defaults"])}})
+for rel in ("_bmad/config.toml", "_bmad/custom/config.toml", "_bmad/custom/config.user.toml"):
+    layer = root / rel
+    if layer.is_file() and rel != os.environ.get("SKIP_LAYER"):
+        config = merge(config, tomllib.loads(layer.read_text(encoding="utf-8")))
+out = {}
+for key in args.key:
+    node = config
+    for part in key.split("."):
+        node = node.get(part, {}) if isinstance(node, dict) else {}
+    out[key] = node
+print(json.dumps(out, indent=2))
+`;
+
+/**
+ * Write a BMAD v7 project with Skill Forge 13 installed by the skills CLI for
+ * Claude Code into `projectDir`: the bmad skill and the bmod-core-tools and
+ * bmod-skf records, skf-forger/ and skf-init-forge/ (each holding the
+ * bmod.toml SKF 13 skills carry), _bmad/scripts/ with the stub resolver, and
+ * _bmad/skf/scripts/ with the real skf-preflight.py. `v12` first copies test/fixtures/v12-install (see
+ * copyFixture), so the SKF 13 skills
+ * replace two of its Claude Code skill folders, as `npx skills add` does;
+ * `setUp` writes the [modules.skf] answers `bmad setup skf` writes.
+ */
+async function makeV13Project(projectDir, { v12 = true, setUp = true } = {}) {
+  if (v12) {
+    await fs.copy(FIXTURE, projectDir);
+  }
+  const skills = path.join(projectDir, '.claude', 'skills');
+  await fs.outputFile(path.join(projectDir, '_bmad', 'scripts', 'resolve_config.py'), STUB_RESOLVER);
+  await fs.outputFile(path.join(projectDir, '_bmad', 'scripts', 'setup_check.py'), '# BMAD v7 marker for the tests\n');
+  await fs.copy(PREFLIGHT, path.join(projectDir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'));
+  await fs.copy(TOOL_LIST, path.join(projectDir, '_bmad', 'skf', 'scripts', 'shared', 'tool-requirements.yaml'));
+  await fs.outputFile(path.join(skills, 'bmad', 'SKILL.md'), '---\nname: bmad\ndescription: stand-in\n---\n');
+  await fs.outputFile(path.join(skills, 'bmod-core-tools', 'bmod.toml'), '[bmod]\ncode = "core-tools"\nversion = "7.2.1"\n');
+  await fs.outputFile(path.join(skills, 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+  for (const name of ['skf-forger', 'skf-init-forge']) {
+    await fs.remove(path.join(skills, name));
+    await fs.outputFile(path.join(skills, name, 'SKILL.md'), `---\nname: ${name}\ndescription: SKF 13 stand-in\n---\n`);
+    await fs.outputFile(path.join(skills, name, 'bmod.toml'), '[skill]\nbmod = "skf"\n');
+  }
+  if (setUp) await fs.outputFile(path.join(projectDir, '_bmad', 'config.toml'), SETUP_CONFIG);
+}
+
+/**
+ * Write into `projectDir` a BMAD v6 project with Skill Forge 12.0.1 added as a
+ * BMAD v6 custom module (npx bmad-method@6 install --custom-source <repo>), as
+ * BMAD 6.12.0 leaves it: [modules.skf] in _bmad/config.toml holding the
+ * unfilled "{project-root}/{value}" sidecar template, [agents.skf-forger],
+ * _bmad/skf/ holding only config.yaml and module-help.csv, the SKF 12 skills
+ * in .claude/skills/ and no skf-manifest.yaml. Then, as the upgrade does:
+ * BMAD v7's skills (npx bmad-method@7 install, so the bmad skill and the
+ * core-tools record) and Skill Forge 13 from the skills CLI, with no bmad
+ * setup run yet. `setUp` runs bmad setup as far as these tests need: the
+ * v6 manifests go and the module scripts come.
+ */
+async function makeV6CustomModuleProject(projectDir, { setUp = false } = {}) {
+  const skills = path.join(projectDir, '.claude', 'skills');
+  await fs.outputFile(
+    path.join(projectDir, '_bmad', '_config', 'manifest.yaml'),
+    'installation:\n  version: 6.12.0\nmodules:\n  - name: skf\n    version: main\n    source: custom\n',
+  );
+  await fs.outputFile(path.join(projectDir, '_bmad', 'scripts', 'resolve_config.py'), STUB_RESOLVER);
+  await fs.outputFile(
+    path.join(projectDir, '_bmad', 'config.toml'),
+    [
+      '[core]',
+      'project_name = "upgrade-v6-custom"',
+      'output_folder = "{project-root}/_bmad-output"',
+      '',
+      '[modules.skf]',
+      'sidecar_path = "{project-root}/{value}"',
+      'skills_output_folder = "{project-root}/skills"',
+      'forge_data_folder = "{project-root}/forge-data"',
+      '',
+      '[agents.skf-forger]',
+      'module = "skf"',
+      'team = "skf"',
+      'name = "Ferris"',
+      '',
+    ].join('\n'),
+  );
+  await fs.outputFile(
+    path.join(projectDir, '_bmad', 'skf', 'config.yaml'),
+    [
+      'user_name: tester',
+      'project_name: upgrade-v6-custom',
+      'communication_language: English',
+      'document_output_language: English',
+      'output_folder: _bmad-output',
+      'sidecar_path: "{project-root}/{value}"',
+      'skills_output_folder: "{project-root}/skills"',
+      'forge_data_folder: "{project-root}/forge-data"',
+      '',
+    ].join('\n'),
+  );
+  await fs.outputFile(path.join(projectDir, '_bmad', 'skf', 'module-help.csv'), 'module,code\nskf,SF\n');
+  for (const name of ['skf-forger', 'skf-init-forge', 'skf-setup']) {
+    await fs.outputFile(path.join(skills, name, 'SKILL.md'), `---\nname: ${name}\ndescription: SKF 12 copy\n---\n`);
+  }
+  await fs.outputFile(path.join(skills, 'bmad', 'SKILL.md'), '---\nname: bmad\ndescription: stand-in\n---\n');
+  await fs.outputFile(path.join(skills, 'bmod-core-tools', 'bmod.toml'), '[bmod]\ncode = "core-tools"\nversion = "7.2.1"\n');
+  await fs.outputFile(path.join(skills, 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+  for (const name of ['skf-forger', 'skf-init-forge']) {
+    await fs.remove(path.join(skills, name));
+    await fs.outputFile(path.join(skills, name, 'SKILL.md'), `---\nname: ${name}\ndescription: SKF 13 stand-in\n---\n`);
+    await fs.outputFile(path.join(skills, name, 'bmod.toml'), '[skill]\nbmod = "skf"\n');
+  }
+  if (setUp) {
+    // bmad setup removes BMAD v6's manifests (migrate_v6.py LEGACY_LEFTOVERS) and installs the module scripts;
+    // the unfilled template it may leave in [modules.skf], the worst case, stays.
+    await fs.remove(path.join(projectDir, '_bmad', '_config'));
+    await fs.copy(PREFLIGHT, path.join(projectDir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'));
+  }
+}
+
+/** The first Python 3.11 or later the CLI finds, or null (see tools/cli/lib/python.js). */
+const PYTHON = (() => {
+  try {
+    return require('../tools/cli/lib/python').findPython();
+  } catch {
+    return null;
+  }
+})();
+
+/**
+ * Run the CLI with `args` in `cwd`, the registry check answered with no
+ * network by `preload`. `env` defaults to this process's (PATH included, so
+ * Python is found). Returns the exit status and the output with every escape
+ * sequence stripped.
+ */
+function runCli(preload, args, cwd, env = process.env) {
+  const cli = path.join(__dirname, '..', 'tools', 'cli', 'skf-cli.js');
+  const run = spawnSync(process.execPath, ['--require', preload, cli, ...args], { cwd, env, encoding: 'utf8', timeout: 120_000 });
+  const stdout = (run.stdout || '').replaceAll(TERMINAL_ESCAPES, '');
+  const stderr = (run.stderr || '').replaceAll(TERMINAL_ESCAPES, '');
+  return { status: run.status, error: run.error, stdout, stderr, output: `${stdout}${stderr}` };
+}
+
+/** Parse the one JSON object `migrate --json` prints, or null. */
+function migrateJson(run) {
+  try {
+    return JSON.parse(run.stdout);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every file and folder under `dir`, keyed by its path from `dir` with
+ * forward slashes: a file maps to its bytes as base64, a folder to '/'.
+ */
+async function projectSnapshot(dir, prefix = '') {
+  const snapshot = {};
+  for (const entry of await fs.readdir(path.join(dir, prefix), { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      snapshot[`${rel}/`] = '/';
+      Object.assign(snapshot, await projectSnapshot(dir, rel));
+    } else {
+      snapshot[rel] = (await fs.readFile(path.join(dir, rel))).toString('base64');
+    }
+  }
+  return snapshot;
+}
+
+/** The keys that differ between two snapshots, for a failure message. */
+function snapshotChanges(before, after) {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((key) => before[key] !== after[key]).join(', ');
+}
+
+// Test Suites
+// ============================================================
+
+async function testInstallAndUpdateSteps() {
+  console.log(`${colors.yellow}Test Suite 1: Install and Update Print the Pinned Steps and Change Nothing${colors.reset}\n`);
+
+  const root = await makeTempDir('steps');
+  try {
+    const preload = path.join(root, 'fake-registry.js');
+    await writeCliPreload(preload, '0.0.1');
+    const noTools = path.join(root, 'no-tools');
+    await fs.ensureDir(noTools);
+    const env = envWithPath(noTools);
+    const version = PACKAGE_VERSION;
+    // Double quotes: cmd.exe passes single quotes on, so the skills CLI would get a skill named '*'.
+    const core = 'npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"';
+    const skf = `npx skills add armelhbobdad/bmad-module-skill-forge#v${version} --skill "*"`;
+    const viaBmad = `npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v${version}`;
+    // Every pinned ref in an output: SKF's at this package's version, the core tools' at 7.2.1.
+    const pins = (output) => [...output.matchAll(/#v(\S+?)(?=['\s]|$)/gm)].map((match) => match[1]);
+    const pinnedRight = (output) => pins(output).every((pin) => pin === version || pin === '7.2.1');
+    const inOrder = (output, parts) =>
+      parts.every((part, index) => output.includes(part) && (index === 0 || output.indexOf(part) > output.indexOf(parts[index - 1])));
+
+    // Run `command` in a project `build` made, check it exits 0, changes nothing,
+    // holds no em dash and pins every ref; return its output.
+    const project = async (name, build) => {
+      const dir = path.join(root, name);
+      await fs.ensureDir(dir);
+      await build(dir);
+      return dir;
+    };
+    const run = async (command, dir, label, runEnv = env) => {
+      const before = await projectSnapshot(dir);
+      const result = runCli(preload, [command], dir, runEnv);
+      assert(result.status === 0, `${label}: ${command} exits 0`, `${result.status} ${result.error || ''} ${result.output}`);
+      const after = await projectSnapshot(dir);
+      assert(JSON.stringify(after) === JSON.stringify(before), `${label}: ${command} changes nothing`, snapshotChanges(before, after));
+      assert(!result.output.includes('\u2014'), `${label}: ${command} prints no em dash`);
+      assert(
+        pinnedRight(result.output),
+        `${label}: every ref ${command} names is v${version} or the core tools' v7.2.1`,
+        pins(result.output).join(', '),
+      );
+      assert(!/\n {2}Tools\n/.test(result.stdout), `${label}: ${command} prints no tool report`, result.stdout);
+      return result.output;
+    };
+
+    const empty = await project('empty', async () => {});
+    const fresh = await run('install', empty, 'empty folder');
+    assert(
+      inOrder(fresh, [core, skf, viaBmad, 'bmad setup skf', '/skf-init-forge']),
+      'empty folder: install names the core tools, SKF by the skills CLI or the BMAD installer, setup, then /skf-init-forge',
+      fresh,
+    );
+    assert(!fresh.includes('bmad migrate skf'), 'empty folder: install has no migrate step', fresh);
+    assert(
+      fresh.includes('--skill "*"') && !fresh.includes("--skill '*'"),
+      'empty folder: every --skill is "*", which cmd.exe passes on as *',
+      fresh,
+    );
+    assert(
+      !fresh.includes('Accept the defaults'),
+      'empty folder: no Skill Forge 12 answers to restore, so no advice on the defaults',
+      fresh,
+    );
+    assert(fresh.includes('This command installed nothing.'), 'empty folder: install says it installed nothing', fresh);
+    assert(
+      fresh.includes(`npx bmad-module-skill-forge@${version} status shows what the project holds`) &&
+        !fresh.includes('npx bmad-module-skill-forge status'),
+      'empty folder: the status command install prints names this release',
+      fresh,
+    );
+    const freshUpdate = await run('update', empty, 'empty folder');
+    assert(
+      freshUpdate.includes('Skill Forge is not installed in this directory.') && inOrder(freshUpdate, [core, skf, 'bmad setup skf']),
+      'empty folder: update says SKF is not installed and prints the install steps',
+      freshUpdate,
+    );
+
+    const withBmad = await project('with-bmad', async (dir) => {
+      await fs.outputFile(path.join(dir, '.cursor', 'skills', 'bmad', 'SKILL.md'), '---\nname: bmad\n---\n');
+    });
+    const bmadFound = await run('install', withBmad, 'bmad skill in .cursor/skills');
+    assert(
+      !bmadFound.includes(core) &&
+        bmadFound.includes('.cursor/skills/bmad') &&
+        inOrder(bmadFound, ['1. Install Skill Forge', skf, 'bmad setup skf']),
+      'bmad skill found: install drops the core-tools step and starts with SKF',
+      bmadFound,
+    );
+
+    // The bmad skill installed for the user, in the home folder, counts too.
+    const home = path.join(root, 'home');
+    await fs.outputFile(path.join(home, '.claude', 'skills', 'bmad', 'SKILL.md'), '---\nname: bmad\n---\n');
+    const globalBmad = await run('install', empty, 'bmad skill in the home folder', { ...env, HOME: home, USERPROFILE: home });
+    assert(
+      !globalBmad.includes(core) && globalBmad.includes('~/.claude/skills/bmad'),
+      'bmad skill in the home folder: no core-tools step',
+      globalBmad,
+    );
+
+    const v12 = await project('v12', async (dir) => {
+      await installV12(dir, { ides: ['claude-code', 'cursor'], learning: true });
+    });
+    const v12Install = await run('install', v12, 'Skill Forge 12 install');
+    assert(
+      inOrder(v12Install, [
+        core,
+        skf,
+        'bmad setup skf',
+        'bmad migrate skf',
+        `npx bmad-module-skill-forge@${version} migrate`,
+        '/skf-init-forge',
+      ]),
+      'Skill Forge 12 install: install adds the migrate step after setup and before /skf-init-forge',
+      v12Install,
+    );
+    assert(
+      inOrder(v12Install, ['bmad setup skf', 'Accept the defaults it proposes', 'bmad migrate skf']),
+      'Skill Forge 12 install: the setup step says to accept the defaults, which the migrate step replaces with the SKF 12 answers',
+      v12Install,
+    );
+    // npx can reuse a cached Skill Forge 12 copy, which has no migrate: the printed command names this release.
+    assert(
+      v12Install.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate`) &&
+        !v12Install.includes('npx bmad-module-skill-forge migrate'),
+      "Skill Forge 12 install: the printed migrate command carries package.json's version",
+      v12Install,
+    );
+    assert(
+      v12Install.includes('Skill Forge 12 is installed here (_bmad/skf/config.yaml)'),
+      'Skill Forge 12 install: install says where it found SKF 12',
+      v12Install,
+    );
+    const v12Update = await run('update', v12, 'Skill Forge 12 install');
+    assert(
+      inOrder(v12Update, [skf, 'bmad setup skf', 'bmad migrate skf']),
+      'Skill Forge 12 install: update prints the steps to 13 with migrate',
+      v12Update,
+    );
+
+    // BMAD v6: its manifest and no v7 marker. Stay on Skill Forge 12.
+    const v6 = await project('v6', async (dir) => {
+      await installV12(dir);
+      await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.0.0\n');
+    });
+    const v6Install = await run('install', v6, 'BMAD v6 project');
+    assert(
+      v6Install.includes('Stay on Skill Forge 12:') &&
+        v6Install.includes('npx bmad-module-skill-forge@12 install') &&
+        !v6Install.includes('npx skills add'),
+      'BMAD v6 project: install says to stay on Skill Forge 12 with @12 install, and names no skills CLI step',
+      v6Install,
+    );
+    assert(
+      inOrder(v6Install, [
+        'upgrade the project to BMAD v7 first',
+        'Back up _bmad/ and _bmad-output/',
+        'npx bmad-method@7 install',
+        'bmad setup',
+        `npx bmad-module-skill-forge@${version} install again`,
+      ]),
+      "BMAD v6 project: install says how to move to BMAD v7 (BMAD's installer, then bmad setup) and what to run after",
+      v6Install,
+    );
+    const v6Update = await run('update', v6, 'BMAD v6 project');
+    assert(v6Update.includes('npx bmad-module-skill-forge@12 update'), 'BMAD v6 project: update names @12 update', v6Update);
+    // Skill Forge 13 installed for the user (npx skills add -g) changes nothing: a BMAD v6 project stays on 12.
+    const skf13Home = path.join(root, 'home-with-skf13');
+    await fs.outputFile(path.join(skf13Home, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+    const skf13HomeEnv = { ...env, HOME: skf13Home, USERPROFILE: skf13Home };
+    for (const command of ['install', 'update']) {
+      const output = await run(command, v6, 'BMAD v6 project, Skill Forge 13 in the home folder', skf13HomeEnv);
+      assert(
+        output.includes('Stay on Skill Forge 12:') && !output.includes('~/.claude/skills/bmod-skf') && !output.includes('bmad setup skf'),
+        `BMAD v6 project, Skill Forge 13 in the home folder: ${command} says to stay on Skill Forge 12, not to update 13`,
+        output,
+      );
+    }
+    // Skill Forge 12 as a custom module of BMAD v6's installer: staying on 12 means pinning that source to
+    // v12.0.1, non-interactively (-y), with every other module the BMAD v6 manifest records in --modules, since
+    // BMAD v6 removes an installed module --modules leaves out, and its IDEs in --tools. Not the Skill Forge 12
+    // package, which leaves the source unpinned, so BMAD v6 would install Skill Forge 13 from it.
+    const pin = 'npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1';
+    const v6Custom = await project('v6-custom-module', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        [
+          'installation:',
+          '  version: 6.12.4',
+          'modules:',
+          '  - name: core',
+          '    source: built-in',
+          '  - name: bmm',
+          '    source: built-in',
+          '  - name: tea',
+          '    source: external',
+          '  - name: skf',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: https://github.com/armelhbobdad/bmad-module-skill-forge',
+          '  - name: skill-forge',
+          '    version: main',
+          '    source: custom',
+          'ides:',
+          '  - claude-code',
+          '  - cursor',
+          '',
+        ].join('\n'),
+      );
+      await fs.outputFile(path.join(dir, '_bmad', 'skf', 'config.yaml'), 'skills_output_folder: "{project-root}/skills"\n');
+      await fs.outputFile(path.join(dir, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+    });
+    for (const command of ['install', 'update']) {
+      const output = await run(command, v6Custom, 'BMAD v6 custom module');
+      assert(
+        output.includes(`${pin} --modules bmm,tea --tools claude-code,cursor -y`) &&
+          output.includes('stay on it by pinning that source to v12.0.1') &&
+          output.includes('BMAD v6 removes an installed module it leaves out') &&
+          output.includes('Quick Update, which skips --custom-source') &&
+          !output.includes('npx bmad-module-skill-forge@12'),
+        `BMAD v6 custom module: ${command} pins the source to v12.0.1 with -y, every other module and the IDEs, not the Skill Forge 12 package`,
+        output,
+      );
+    }
+    // A manifest that names no module but core and skf (or skill-forge): --modules core, which keeps the project as
+    // it is, where -y with no --modules adds bmm (checked against bmad-method 6.12.4).
+    const v6CustomCore = await project('v6-custom-module-core', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        'installation:\n  version: 6.12.4\nmodules:\n  - name: core\n  - name: skf\n    source: custom\n  - name: skill-forge\n' +
+          '    source: custom\nides:\n  - claude-code\n',
+      );
+    });
+    for (const command of ['install', 'update']) {
+      const output = await run(command, v6CustomCore, 'BMAD v6 custom module, core and skf alone');
+      assert(
+        output.includes(`${pin} --modules core --tools claude-code -y`) &&
+          output.includes('--modules is core alone') &&
+          output.includes('without --modules, BMAD v6 would add bmm') &&
+          !output.includes('<modules>') &&
+          !output.includes('<tools>'),
+        `BMAD v6 custom module, core and skf alone: ${command} pins the source with --modules core, not a placeholder`,
+        output,
+      );
+    }
+    // Custom modules installed from a local folder: BMAD v6 6.12.4 reinstalls one only when --custom-source names its
+    // folder again (with --modules alone it fails partway through), so the pin adds each folder that is still there,
+    // after Skill Forge's source. A folder that is gone stays out of the command, but BMAD v6 does not keep that module
+    // as it is: named or not, the folder gives it no files, so it keeps the module's files but drops its
+    // [modules.<code>] settings and its source record (checked against bmad-method 6.12.4). A note names the module
+    // and its folder, and says to put the folder back or add where the module is now to --custom-source first.
+    for (const [label, folderName] of [
+      ['a local custom module', 'zzz-src'],
+      ['a local custom module in a folder with a space', 'my modules'],
+    ]) {
+      const v6Local = await project(`v6-custom-module-${folderName.replaceAll(' ', '-')}`, async (dir) => {
+        await fs.ensureDir(path.join(dir, folderName));
+        await fs.ensureDir(path.join(dir, 'skf-src'));
+        await fs.outputFile(
+          path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+          [
+            'installation:',
+            '  version: 6.12.4',
+            'modules:',
+            '  - name: core',
+            '  - name: bmm',
+            '  - name: zzz',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, folderName))}`,
+            '  - name: gone',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, 'gone-src'))}`,
+            '  - name: skf',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, 'skf-src'))}`,
+            'ides:',
+            '  - claude-code',
+            '',
+          ].join('\n'),
+        );
+      });
+      const sources = `https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1,${path.join(v6Local, folderName)}`;
+      const quoted = folderName.includes(' ') || sources.includes('\\') ? `"${sources}"` : sources;
+      const output = await run('update', v6Local, `BMAD v6 custom module beside ${label}`);
+      const command = output.split('\n').find((line) => line.includes('npx bmad-method@6 install')) ?? '';
+      assert(
+        output.includes(`npx bmad-method@6 install --custom-source ${quoted} --modules bmm,zzz,gone --tools claude-code -y`) &&
+          !command.includes('gone-src') &&
+          !output.includes('skf-src') &&
+          output.includes('--custom-source also names the folder of each custom module'),
+        `BMAD v6 custom module beside ${label}: the pin names that module's folder after Skill Forge's source, not a folder that is gone or Skill Forge's own`,
+        output,
+      );
+      assert(
+        output.includes(
+          `_bmad/_config/manifest.yaml records gone as installed from the folder ${path.join(v6Local, 'gone-src')}, which is not on this machine.`,
+        ) &&
+          output.includes('put that folder back and run this helper again, which then adds it to --custom-source') &&
+          output.includes('or add the folder where gone is now to --custom-source') &&
+          output.includes("otherwise BMAD v6 keeps gone's files but drops its [modules.gone] settings and its source record") &&
+          !output.includes('records zzz as installed') &&
+          !output.includes('records skf as installed'),
+        `BMAD v6 custom module beside ${label}: a note names the module whose folder is gone and its folder, and says what to do before the pin, or BMAD v6 drops its settings`,
+        output,
+      );
+    }
+    // Custom modules installed from a git source: BMAD v6 6.12.4 finds one's files in its cache on this machine
+    // (~/.bmad/cache/custom-modules/<host>/<owner>/<repo>). With no clone there and --modules alone, it keeps the
+    // module's files but drops its [modules.<code>] settings and its source record, so the pin adds that source, at the
+    // ref the manifest records it pinned to, if any. With the clone there, the source stays out, so a module pinned on
+    // this machine stays pinned (BMAD v6 re-clones a source given with another ref, or none).
+    const v6Git = await project('v6-custom-module-git', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        [
+          'installation:',
+          '  version: 6.12.4',
+          'modules:',
+          '  - name: core',
+          '    source: built-in',
+          '  - name: bmm',
+          '    source: built-in',
+          '  - name: yyy',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: https://github.com/example-invalid/yyy-module',
+          '    channel: next',
+          '  - name: vvv',
+          '    version: v2.1.0',
+          '    source: custom',
+          '    repoUrl: https://git.example.com/team/vvv-module',
+          '    channel: pinned',
+          '  - name: www',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: git@gitlab.example.com:group/sub/www-module.git',
+          '    channel: next',
+          '  - name: skf',
+          '    version: main',
+          '    source: custom',
+          '    repoUrl: https://github.com/armelhbobdad/bmad-module-skill-forge',
+          '    channel: next',
+          'ides:',
+          '  - claude-code',
+          '',
+        ].join('\n'),
+      );
+    });
+    const cacheOf = (home, ...key) => path.join(home, '.bmad', 'cache', 'custom-modules', ...key);
+    const gitHome = path.join(root, 'v6-git-home');
+    await fs.ensureDir(cacheOf(gitHome, 'gitlab.example.com', 'group', 'sub', 'www-module', '.git'));
+    const gitEnv = { ...env, HOME: gitHome, USERPROFILE: gitHome };
+    const yyySource = 'https://github.com/example-invalid/yyy-module';
+    const vvvSource = 'https://git.example.com/team/vvv-module@v2.1.0';
+    const gitOutput = await run('update', v6Git, 'BMAD v6 custom module beside git custom modules', gitEnv);
+    assert(
+      gitOutput.includes(`${pin},${yyySource},${vvvSource} --modules bmm,yyy,vvv,www --tools claude-code -y`) &&
+        gitOutput.includes(`--custom-source also names the git source of yyy, ${yyySource}: this machine has no clone of it`) &&
+        gitOutput.includes(
+          `--custom-source also names the git source of vvv at the ref _bmad/_config/manifest.yaml records, ${vvvSource}: this machine has no clone of it`,
+        ) &&
+        gitOutput.includes("BMAD v6 keeps yyy's files but drops its [modules.yyy] settings and its source record") &&
+        gitOutput.includes('if you pinned yyy to a tag, add @<tag> to that source') &&
+        !gitOutput.includes('if you pinned vvv') &&
+        !gitOutput.includes('gitlab.example.com') &&
+        !gitOutput.includes('git source of www'),
+      'BMAD v6 custom module beside git custom modules: the pin adds the source of each one this machine has no clone of, at its recorded ref, and says why, not one whose clone is there',
+      gitOutput,
+    );
+    const clonedHome = path.join(root, 'v6-git-home-cloned');
+    for (const key of [
+      ['github.com', 'example-invalid', 'yyy-module'],
+      ['git.example.com', 'team', 'vvv-module'],
+      ['gitlab.example.com', 'group', 'sub', 'www-module'],
+    ]) {
+      await fs.ensureDir(cacheOf(clonedHome, ...key, '.git'));
+    }
+    const cloned = await run('update', v6Git, 'BMAD v6 custom module beside git custom modules cloned here', {
+      ...env,
+      HOME: clonedHome,
+      USERPROFILE: clonedHome,
+    });
+    assert(
+      cloned.includes(`${pin} --modules bmm,yyy,vvv,www --tools claude-code -y`) && !cloned.includes('git source of'),
+      'BMAD v6 custom module beside git custom modules cloned here: the pin leaves their sources out, so a module pinned on this machine stays pinned',
+      cloned,
+    );
+    // A manifest that names no IDE: a --tools placeholder, which the shell refuses to run as it is, and what goes there.
+    const v6CustomBare = await project('v6-custom-module-bare', async (dir) => {
+      await fs.outputFile(
+        path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+        'installation:\n  version: 6.12.4\nmodules:\n  - name: core\n  - name: skf\n    source: custom\n',
+      );
+    });
+    const bare = await run('update', v6CustomBare, 'BMAD v6 custom module, no other module or IDE recorded');
+    assert(
+      bare.includes(`${pin} --modules core --tools <tools> -y`) && bare.includes('Put in --tools the IDEs the project uses'),
+      'BMAD v6 custom module, no other module or IDE recorded: --modules core, and a --tools placeholder it says how to fill',
+      bare,
+    );
+    for (const [label, marker] of [
+      ['_bmad/scripts/bmod_utils.py', path.join('_bmad', 'scripts', 'bmod_utils.py')],
+      ['bmod-core-tools/bmod.toml in .agents/skills', path.join('.agents', 'skills', 'bmod-core-tools', 'bmod.toml')],
+    ]) {
+      const mixed = await project(`v6-${label.replaceAll(/\W+/g, '-')}`, async (dir) => {
+        await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.0.0\n');
+        await fs.outputFile(path.join(dir, marker), '[bmod]\ncode = "core-tools"\n');
+      });
+      const output = await run('install', mixed, `v6 manifest with ${label}`);
+      assert(
+        !output.includes('Stay on Skill Forge 12') && output.includes(skf),
+        `v6 manifest with ${label}: a BMAD v7 project, install prints the 13 steps`,
+        output,
+      );
+    }
+
+    // The update steps re-add Skill Forge at this package's version only over an older install.
+    const OLDER = '13.0.0-alpha.1';
+    const recordAt = async (dir, recordVersion) => {
+      const record = path.join(dir, '.claude', 'skills', 'bmod-skf', 'bmod.toml');
+      await fs.writeFile(record, (await fs.readFile(record, 'utf8')).replace('version = "13.0.0"', `version = "${recordVersion}"`));
+    };
+    const v13 = await project('v13', async (dir) => {
+      await makeV13Project(dir, { v12: false });
+      await recordAt(dir, OLDER);
+    });
+    for (const command of ['install', 'update']) {
+      const output = await run(command, v13, 'Skill Forge 13 install');
+      assert(
+        output.includes(`Skill Forge ${OLDER} is`) &&
+          output.includes('(.claude/skills/bmod-skf/bmod.toml)') &&
+          inOrder(output, [skf, 'npx skills update', 'bmad setup']) &&
+          !output.includes('bmad migrate skf'),
+        `Skill Forge 13 install: ${command} names the record and prints the update steps`,
+        output,
+      );
+      // The skills CLI keeps an install pinned to a tag on it, so npx skills update alone does nothing for one.
+      assert(
+        output.includes(`1. Add Skill Forge again at this version: ${skf}`) &&
+          output.includes('Installed from the default branch, not a tag? npx skills update updates it.'),
+        `Skill Forge 13 install: ${command} leads with adding Skill Forge again at this version, npx skills update as the option`,
+        output,
+      );
+    }
+    // Installed by the skills CLI, not set up yet: install and update print the steps left, not the update steps,
+    // whatever the record's version (here this package's own). Migrate refuses until bmad setup skf has run.
+    for (const [label, v12] of [
+      ['Skill Forge 13 not set up', false],
+      ['Skill Forge 13 not set up, beside 12', true],
+    ]) {
+      const notSetUp = await project(label.replaceAll(/\W+/g, '-'), async (dir) => {
+        await makeV13Project(dir, { v12, setUp: false });
+        await recordAt(dir, version);
+      });
+      for (const command of ['install', 'update']) {
+        const output = await run(command, notSetUp, label);
+        assert(
+          output.includes(
+            `Skill Forge ${version} is installed through the skills CLI (.claude/skills/bmod-skf/bmod.toml), and not set up yet.`,
+          ) &&
+            inOrder(output, [
+              '1. Set it up',
+              'bmad setup skf',
+              ...(v12 ? ['Accept the defaults', 'bmad migrate skf'] : []),
+              '/skf-init-forge',
+            ]) &&
+            !output.includes('npx skills update') &&
+            !output.includes('newer helper') &&
+            !output.includes(skf) &&
+            !output.includes(core) &&
+            output.includes('bmad migrate skf') === v12,
+          `${label}: ${command} prints setup${v12 ? ', then the migrate step,' : ''} and /skf-init-forge, and no update or install step`,
+          output,
+        );
+      }
+    }
+    const both = await project('v13-and-v12', async (dir) => {
+      await makeV13Project(dir);
+      await recordAt(dir, OLDER);
+    });
+    const bothUpdate = await run('update', both, 'Skill Forge 13 beside 12');
+    assert(
+      inOrder(bothUpdate, ['npx skills update', 'bmad setup', 'bmad migrate skf']),
+      'Skill Forge 13 beside 12: update ends with the migrate step',
+      bothUpdate,
+    );
+    // Installed at this package's version or a newer one (npx can serve an older cached copy): adding Skill Forge
+    // again at this version would update nothing or go back, so there is no re-add step. bmad setup, which the
+    // re-add at a tag that put that version there needs, comes first, then the installed version's migrate, and a
+    // last line names a newer helper's update for a later release, never as a step.
+    const tag = /^\d+\.\d+\.\d+-(alpha|beta|rc)\b/.exec(version)?.[1] ?? 'latest';
+    for (const [label, recordVersion, why] of [
+      ['newer', '99.0.0', `Skill Forge 99.0.0 is newer than this helper (${version})`],
+      ['the same', version, `Skill Forge ${version} is this helper's own version`],
+    ]) {
+      for (const v12 of [false, true]) {
+        const dir = await project(`v13-${label.replaceAll(/\W+/g, '-')}-${v12}`, async (dir) => {
+          await makeV13Project(dir, { v12 });
+          await recordAt(dir, recordVersion);
+        });
+        for (const command of ['install', 'update']) {
+          const output = await run(command, dir, `Skill Forge 13 at ${label} version${v12 ? ', beside 12' : ''}`);
+          const newerTag = recordVersion === version ? tag : 'latest';
+          const what = `Skill Forge 13 at ${label} version${v12 ? ', beside 12' : ''}`;
+          assert(
+            !output.includes(skf) && !output.includes('Add Skill Forge again') && output.includes(why),
+            `${what}: ${command} does not re-add this version, and says why`,
+            output,
+          );
+          assert(
+            inOrder(output, [
+              `1. Apply Skill Forge ${recordVersion}: ask your agent to run bmad setup (Claude Code: /bmad setup)`,
+              'Needed after adding Skill Forge again at a tag',
+              ...(v12 ? ['2. Move the Skill Forge 12 files aside: ask your agent to run bmad migrate skf'] : []),
+              `For a later release, run a newer helper's update: npx bmad-module-skill-forge@${newerTag} update`,
+            ]) &&
+              !/\d\. Run a newer helper/.test(output) &&
+              output.includes('bmad migrate skf') === v12 &&
+              (!v12 || output.includes(`It runs npx bmad-module-skill-forge@${recordVersion} migrate.`)),
+            `${what}: ${command} leads with bmad setup${v12 ? ", then the installed version's migrate," : ''} and names a newer helper's update only for a later release`,
+            output,
+          );
+        }
+      }
+    }
+  } catch (error) {
+    assert(false, 'install and update steps complete without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testStatus() {
+  console.log(`${colors.yellow}Test Suite 2: Status Reports Skill Forge 12, 13, Both or None${colors.reset}\n`);
+
+  const root = await makeTempDir('status');
+  try {
+    const { getStatus } = require('../tools/cli/commands/status');
+    const preload = path.join(root, 'fake-registry.js');
+    await writeCliPreload(preload, '0.0.1');
+    const noTools = path.join(root, 'no-tools');
+    await fs.ensureDir(noTools);
+
+    const empty = path.join(root, 'empty');
+    await fs.ensureDir(empty);
+    const none = runCli(preload, ['status'], empty, envWithPath(noTools));
+    assert(none.status === 0 && /State: +not installed/.test(none.stdout), 'no SKF: status exits 0 and says not installed', none.output);
+    assert(
+      none.stdout.includes('Tools: not checked, no installed SKF tool list (tool-requirements.yaml) could be read'),
+      'no SKF: status checks no tool, with no installed list',
+      none.stdout,
+    );
+
+    const v12 = path.join(root, 'v12');
+    await fs.copy(FIXTURE, v12);
+    const v12Status = await getStatus(v12);
+    assert(v12Status.kind === 'v12', 'the fixture: kind v12', v12Status.kind);
+    assert(
+      v12Status.v12?.version === '12.0.1' && JSON.stringify(v12Status.v12?.ides) === '["claude-code","cursor"]',
+      'the fixture: version 12.0.1, for claude-code and cursor',
+      JSON.stringify(v12Status.v12),
+    );
+    assert(
+      v12Status.tier === 'Forge' && v12Status.sidecar.exists,
+      'the fixture: tier Forge from the sidecar',
+      JSON.stringify(v12Status.sidecar),
+    );
+    assert(
+      ['_bmad/skf/config.yaml', '_bmad/_config/skf-manifest.yaml', '.claude/skills/skf-forger/', '_skf-learn/'].every((entry) =>
+        v12Status.leftovers.includes(entry),
+      ),
+      'the fixture: the leftovers name config.yaml, the manifest, an IDE skill folder and _skf-learn/',
+      v12Status.leftovers.join(', '),
+    );
+    // The leftovers are what migrate would move: every entry of _bmad/skf/ and each IDE shared/ folder, not only the detect signals.
+    assert(
+      ['_bmad/skf/VERSION', '_bmad/skf/knowledge/', '_bmad/skf/skf-forger/', '.claude/skills/shared/', '.cursor/skills/shared/'].every(
+        (entry) => v12Status.leftovers.includes(entry),
+      ) && !v12Status.leftovers.includes('.claude/skills/shared/scripts/skf-preflight.py'),
+      "the fixture: the leftovers are migrate's moves (all of _bmad/skf/ but scripts/, each IDE shared/), each signal inside one not listed again",
+      v12Status.leftovers.join(', '),
+    );
+    // An empty sidecar_path is no folder: status reads the default, not the project root.
+    const emptySidecar = path.join(root, 'empty-sidecar');
+    await fs.copy(FIXTURE, emptySidecar);
+    const configFile = path.join(emptySidecar, '_bmad', 'skf', 'config.yaml');
+    await fs.writeFile(
+      configFile,
+      (await fs.readFile(configFile, 'utf8')).replace('sidecar_path: _bmad/_memory/forger-sidecar', 'sidecar_path: ""'),
+    );
+    const emptySidecarStatus = await getStatus(emptySidecar);
+    assert(
+      emptySidecarStatus.sidecar.path === '_bmad/_memory/forger-sidecar' && emptySidecarStatus.tier === 'Forge',
+      'an empty SKF 12 sidecar_path: status shows the default sidecar and its tier, not the project root',
+      JSON.stringify(emptySidecarStatus.sidecar),
+    );
+    const v12Text = runCli(preload, ['status'], v12, envWithPath(noTools));
+    assert(
+      v12Text.status === 0 && v12Text.stdout.includes('Skill Forge 12 (npm installer)') && /\n {2}Tools\n/.test(v12Text.stdout),
+      "the fixture: status says Skill Forge 12 and prints the tool report from SKF 12's list",
+      v12Text.output,
+    );
+    assert(
+      v12Text.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13`),
+      'the fixture: status names this release in the install command it prints',
+      v12Text.stdout,
+    );
+
+    const notSetUp = path.join(root, 'not-set-up');
+    await makeV13Project(notSetUp, { v12: false, setUp: false });
+    const notSetUpStatus = await getStatus(notSetUp);
+    assert(
+      notSetUpStatus.kind === 'v13' &&
+        notSetUpStatus.state.records[0]?.version === '13.0.0' &&
+        notSetUpStatus.state.moduleTableIn.length === 0,
+      'Skill Forge 13 before setup: kind v13, record version 13.0.0, no [modules.skf] table',
+      JSON.stringify({ kind: notSetUpStatus.kind, records: notSetUpStatus.state.records }),
+    );
+    const notSetUpText = runCli(preload, ['status'], notSetUp, envWithPath(noTools));
+    assert(
+      notSetUpText.stdout.includes('ask the bmad skill to run "bmad setup skf"'),
+      'Skill Forge 13 before setup: status says to run bmad setup skf',
+      notSetUpText.stdout,
+    );
+
+    // "bmad setup skf" is the next step only for Skill Forge 13 in a BMAD v7 project. BMAD v6's custom-module installer
+    // wrote [modules.skf] for Skill Forge 12: in a BMAD v6 project, with Skill Forge 13 installed for the user or not,
+    // status points to install (BMAD v7 first, or stay on 12); in a BMAD v7 project without Skill Forge 13, to installing it.
+    const v6Home = path.join(root, 'v6-home');
+    await fs.outputFile(path.join(v6Home, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+    for (const [label, v7, home] of [
+      ['BMAD v6, no Skill Forge 13', false, null],
+      ['BMAD v6, Skill Forge 13 in the home folder', false, v6Home],
+      ['BMAD v7, no Skill Forge 13', true, null],
+    ]) {
+      const dir = path.join(root, label.replaceAll(/\W+/g, '-'));
+      await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.12.0\n');
+      await fs.outputFile(
+        path.join(dir, '_bmad', 'config.toml'),
+        '[modules.skf]\nsidecar_path = "{project-root}/{value}"\nskills_output_folder = "{project-root}/skills"\n',
+      );
+      await fs.outputFile(path.join(dir, '_bmad', 'skf', 'config.yaml'), 'sidecar_path: "{project-root}/{value}"\n');
+      await fs.outputFile(path.join(dir, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+      if (v7) await fs.outputFile(path.join(dir, '.claude', 'skills', 'bmod-core-tools', 'bmod.toml'), '[bmod]\ncode = "core-tools"\n');
+      const env = { ...envWithPath(noTools), ...(home ? { HOME: home, USERPROFILE: home } : {}) };
+      const run = runCli(preload, ['status'], dir, env);
+      const install = `npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps`;
+      assert(
+        run.status === 0 &&
+          run.stdout.includes('not set up') &&
+          !run.stdout.includes('bmad setup skf') &&
+          run.stdout.includes(v7 ? `install Skill Forge 13 first: ${install}` : `Skill Forge 13 needs BMAD v7: ${install}`),
+        `${label}: status does not say to run bmad setup skf, it points to install`,
+        run.stdout,
+      );
+    }
+
+    // Between npx skills add and bmad setup skf: no _bmad/ yet, so the tool list is the record's own copy.
+    const { installedRequirements } = require('../tools/cli/lib/tool-check');
+    const added = path.join(root, 'added-only');
+    const recordList = path.join(added, '.claude', 'skills', 'bmod-skf', 'scripts', 'shared', 'tool-requirements.yaml');
+    await fs.outputFile(path.join(added, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+    await fs.copy(TOOL_LIST, recordList);
+    assert(
+      installedRequirements(added, { homeDir: null }) === recordList,
+      "added, not set up: the tool list is the record's copy in the skills folder",
+      String(installedRequirements(added, { homeDir: null })),
+    );
+    const addedText = runCli(preload, ['status'], added, envWithPath(noTools));
+    assert(
+      /\n {2}Tools\n/.test(addedText.stdout) && !addedText.stdout.includes('Tools: not checked'),
+      "added, not set up: status prints the tool report from the record's list",
+      addedText.stdout,
+    );
+    // Installed for the user (npx skills add -g): the home folder's record.
+    const globalOnly = path.join(root, 'global-only');
+    await fs.ensureDir(globalOnly);
+    const globalHome = path.join(root, 'global-home');
+    const homeList = path.join(globalHome, '.agents', 'skills', 'bmod-skf', 'scripts', 'shared', 'tool-requirements.yaml');
+    await fs.outputFile(path.join(globalHome, '.agents', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+    await fs.copy(TOOL_LIST, homeList);
+    assert(
+      installedRequirements(globalOnly, { homeDir: globalHome }) === homeList,
+      "installed in the home folder: the tool list is that record's copy",
+      String(installedRequirements(globalOnly, { homeDir: globalHome })),
+    );
+    // A copy without its bmod.toml is no record's; once set up, _bmad/skf/scripts/ comes first.
+    await fs.remove(path.join(globalHome, '.agents', 'skills', 'bmod-skf', 'bmod.toml'));
+    assert(installedRequirements(globalOnly, { homeDir: globalHome }) === null, 'a bmod-skf/ folder without bmod.toml gives no tool list');
+    assert(
+      installedRequirements(notSetUp, { homeDir: null }) ===
+        path.join(notSetUp, '_bmad', 'skf', 'scripts', 'shared', 'tool-requirements.yaml'),
+      "set up: _bmad/skf/scripts/shared/ comes before the record's copy",
+    );
+
+    if (PYTHON) {
+      const both = path.join(root, 'both');
+      await makeV13Project(both);
+      const bothStatus = await getStatus(both);
+      assert(bothStatus.kind === 'both', 'Skill Forge 13 beside 12: kind both', bothStatus.kind);
+      assert(
+        bothStatus.config?.skills_output_folder === '{project-root}/skills' && bothStatus.config?.health_check_autosubmit === false,
+        'Skill Forge 13 beside 12: [modules.skf] read through resolve_config.py',
+        JSON.stringify(bothStatus.config) + bothStatus.configError,
+      );
+      assert(
+        bothStatus.leftovers.includes('.cursor/skills/skf-forger/') && !bothStatus.leftovers.includes('.claude/skills/skf-forger/'),
+        'Skill Forge 13 beside 12: an skf-* folder holding bmod.toml is no leftover',
+        bothStatus.leftovers.join(', '),
+      );
+      const bothText = runCli(preload, ['status'], both, envWithPath(noTools));
+      assert(
+        bothText.stdout.includes(`Move them into a backup: npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate --dry-run, then --yes`),
+        'Skill Forge 13 beside 12: status names this release in the migrate command it prints',
+        bothText.stdout,
+      );
+    } else {
+      console.log(`${colors.dim}  [modules.skf] values: skipped, no Python 3.11 or later${colors.reset}`);
+    }
+  } catch (error) {
+    assert(false, 'status completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testMigrateRefuses() {
+  console.log(`${colors.yellow}Test Suite 3: Migrate Refuses, Changing Nothing${colors.reset}\n`);
+
+  const root = await makeTempDir('migrate-refuses');
+  try {
+    const preload = path.join(root, 'fake-registry.js');
+    await writeCliPreload(preload, '0.0.1');
+    const empty = path.join(root, 'empty-path');
+    await fs.ensureDir(empty);
+
+    // Run migrate in a project `build` made, with `args` and `env`; check it exits 1, changes nothing, and refuses for `reason`.
+    const refuses = async (label, build, { args = ['--yes'], env = process.env, reason, says }) => {
+      const dir = path.join(root, label.replaceAll(/\W+/g, '-'));
+      await fs.ensureDir(dir);
+      await build(dir);
+      const before = await projectSnapshot(dir);
+      const json = runCli(preload, ['migrate', ...args, '--json'], dir, env);
+      const parsed = migrateJson(json);
+      assert(json.status === 1, `${label}: migrate --json exits 1`, `${json.status} ${json.output}`);
+      assert(parsed?.status === 'refused' && parsed?.reason === reason, `${label}: the JSON says refused, ${reason}`, json.stdout);
+      const text = runCli(preload, ['migrate', ...args], dir, env);
+      assert(
+        text.status === 1 && text.output.includes(says) && text.output.includes('Nothing was changed.') && !/\n\s+at /.test(text.output),
+        `${label}: migrate says why and that nothing was changed, with no stack trace`,
+        text.output,
+      );
+      const after = await projectSnapshot(dir);
+      assert(JSON.stringify(after) === JSON.stringify(before), `${label}: nothing in the project changes`, snapshotChanges(before, after));
+    };
+
+    await refuses('the fixture alone', (dir) => fs.copy(FIXTURE, dir), {
+      reason: 'not-set-up',
+      says: 'config resolver _bmad/scripts/resolve_config.py, which bmad setup installs, is missing. Ask the bmad skill to run "bmad setup skf" first',
+    });
+    // BMAD v6, checked before setup: the bmad skill named by the not-set-up advice does not exist there.
+    await refuses(
+      'a BMAD v6 project',
+      async (dir) => {
+        await fs.copy(FIXTURE, dir);
+        await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.12.0\n');
+        // A v6.12 install has resolve_config.py and may hold [modules.skf]: the v6 check comes first all the same.
+        await fs.outputFile(path.join(dir, '_bmad', 'scripts', 'resolve_config.py'), STUB_RESOLVER);
+        await fs.outputFile(path.join(dir, '_bmad', 'config.toml'), SETUP_CONFIG);
+      },
+      { reason: 'bmad-v6', says: 'Stay on Skill Forge 12 ("npx bmad-module-skill-forge@12 update"), or move the project to BMAD v7 first' },
+    );
+    // A Skill Forge 12 custom module of BMAD v6's installer: the refusal says to pin that source, with -y and the
+    // project's other modules and IDEs.
+    await refuses(
+      'a BMAD v6 project with Skill Forge 12 as a custom module',
+      async (dir) => {
+        await fs.copy(FIXTURE, dir);
+        await fs.outputFile(
+          path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+          'installation:\n  version: 6.12.4\nmodules:\n  - name: core\n  - name: bmm\n  - name: skf\n    source: custom\nides:\n  - claude-code\n',
+        );
+      },
+      {
+        reason: 'bmad-v6',
+        says:
+          'Stay on Skill Forge 12 by pinning its BMAD v6 custom source to v12.0.1: "npx bmad-method@6 install --custom-source ' +
+          'https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm --tools claude-code -y"',
+      },
+    );
+    // BMAD v6's custom-module installer writes [modules.skf] for Skill Forge 12: that table is no setup.
+    await refuses('a BMAD v6 custom-module table, before bmad setup skf', (dir) => makeV6CustomModuleProject(dir), {
+      reason: 'not-set-up',
+      says: '_bmad/skf/scripts/skf-preflight.py, which bmad setup skf installs, is missing',
+    });
+    await refuses('Skill Forge 13 installed, not set up', (dir) => makeV13Project(dir, { setUp: false }), {
+      reason: 'not-set-up',
+      says: 'no [modules.skf] table in _bmad/config.toml or _bmad/custom/config*.toml',
+    });
+    // No Python on PATH, so no interpreter at all: python3, python, py and uv are all missing.
+    await refuses('no Python 3.11', (dir) => makeV13Project(dir), {
+      env: envWithPath(empty),
+      reason: 'no-python',
+      says: 'migrate needs Python 3.11 or later',
+    });
+    if (PYTHON) {
+      // [modules.skf] with only the record's defaults: bmad setup skf did not write it (skf-preflight.py's rule).
+      await refuses(
+        'a [modules.skf] with no setup answer',
+        async (dir) => {
+          await makeV13Project(dir, { setUp: false });
+          await fs.outputFile(path.join(dir, '_bmad', 'config.toml'), '[modules.skf]\nhealth_check_repo = "acme-org/skf-fork"\n');
+        },
+        { reason: 'not-set-up', says: '[modules.skf] holds none of the answers bmad setup skf writes' },
+      );
+      // TOML allows a table header once: the layer does not parse, so nothing is planned.
+      await refuses(
+        'a [modules.skf] header written twice',
+        async (dir) => {
+          await makeV13Project(dir);
+          await fs.outputFile(
+            path.join(dir, '_bmad', 'custom', 'config.toml'),
+            '[modules.skf]\nhealth_check_repo = "a/b"\n\n[modules.skf]\nides = ["cursor"]\n',
+          );
+        },
+        { reason: 'bad-config', says: '_bmad/custom/config.toml is not valid TOML' },
+      );
+      await refuses(
+        'a config layer that does not parse',
+        async (dir) => {
+          await makeV13Project(dir);
+          await fs.outputFile(path.join(dir, '_bmad', 'custom', 'config.toml'), '[modules.skf\nbroken = \n');
+        },
+        { reason: 'bad-config', says: '_bmad/custom/config.toml is not valid TOML' },
+      );
+      // No --yes and no terminal to ask: the plan, then exit 1.
+      const noYes = path.join(root, 'no-yes');
+      await makeV13Project(noYes);
+      const before = await projectSnapshot(noYes);
+      const json = runCli(preload, ['migrate', '--json'], noYes);
+      const text = runCli(preload, ['migrate'], noYes);
+      assert(
+        json.status === 1 && migrateJson(json)?.status === 'needs-yes' && migrateJson(json)?.backup === '.skf-v12-backup-<YYYYMMDD-HHMM>',
+        'no --yes and no terminal: --json exits 1, status needs-yes',
+        json.output,
+      );
+      assert(
+        text.status === 1 &&
+          text.stdout.includes('Move into .skf-v12-backup-') &&
+          text.stdout.includes('Nothing was changed: run again with --yes'),
+        'no --yes and no terminal: prints the plan, then says to run again with --yes',
+        text.output,
+      );
+      const after = await projectSnapshot(noYes);
+      assert(
+        JSON.stringify(after) === JSON.stringify(before),
+        'no --yes and no terminal: nothing in the project changes',
+        snapshotChanges(before, after),
+      );
+    } else {
+      console.log(`${colors.dim}  bad TOML and no --yes: skipped, no Python 3.11 or later${colors.reset}`);
+    }
+
+    const missing = runCli(preload, ['migrate', '--project-root', path.join(root, 'nowhere'), '--json'], root);
+    assert(
+      missing.status === 1 && migrateJson(missing)?.reason === 'no-project',
+      'a --project-root that does not exist: exits 1, no-project',
+      missing.output,
+    );
+  } catch (error) {
+    assert(false, 'migrate refusals complete without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testMigrateRuns() {
+  console.log(`${colors.yellow}Test Suite 4: Migrate the Fixture: Dry Run, Real Run, Second Run${colors.reset}\n`);
+
+  if (!PYTHON) {
+    // CI's runners carry Python 3.11 or later; the suite needs it for tomllib and the resolver.
+    console.log(`${colors.dim}  skipped, no Python 3.11 or later${colors.reset}\n`);
+    return;
+  }
+  const root = await makeTempDir('migrate');
+  try {
+    const preload = path.join(root, 'fake-registry.js');
+    await writeCliPreload(preload, '0.0.1');
+    const project = path.join(root, 'project');
+    await makeV13Project(project);
+    const original = await projectSnapshot(project);
+
+    // The Skill Forge 12 entries migrate moves: _bmad/skf/ but scripts/, the
+    // manifest, _skf-learn/, and in each skills folder the skf-* folders
+    // without bmod.toml and SKF's shared/.
+    const expectedMoves = [
+      '_bmad/skf/VERSION',
+      '_bmad/skf/config.yaml',
+      '_bmad/skf/knowledge',
+      '_bmad/skf/module-help.csv',
+      '_bmad/skf/module.yaml',
+      '_bmad/skf/shared',
+      '_bmad/skf/skf-create-skill',
+      '_bmad/skf/skf-forger',
+      '_bmad/skf/skf-setup',
+      '_bmad/_config/skf-manifest.yaml',
+      '_skf-learn',
+      '.claude/skills/skf-create-skill',
+      '.claude/skills/skf-setup',
+      '.claude/skills/shared',
+      '.cursor/skills/skf-create-skill',
+      '.cursor/skills/skf-forger',
+      '.cursor/skills/skf-setup',
+      '.cursor/skills/shared',
+    ];
+    // The SKF 12 values of the fixture's config.yaml that differ from the SKF 13 defaults the project still has.
+    const expectedRestores = {
+      skills_output_folder: '{project-root}/compiled-skills',
+      health_check_repo: 'acme-org/skf-fork',
+      health_check_autosubmit: true,
+      ides: ['claude-code', 'cursor'],
+    };
+
+    // Dry run: the plan, and no change.
+    const dryText = runCli(preload, ['migrate', '--dry-run'], project);
+    assert(dryText.status === 0, 'dry run: exits 0', dryText.output);
+    assert(
+      dryText.stdout.includes('Backup folder: .skf-v12-backup-<YYYYMMDD-HHMM>/ (named for the minute the plan is applied;') &&
+        dryText.stdout.includes('Move into .skf-v12-backup-<YYYYMMDD-HHMM>/ (same path inside it):') &&
+        dryText.stdout.includes('skills_output_folder = "{project-root}/compiled-skills"') &&
+        dryText.stdout.includes('Dry run: nothing was changed.'),
+      'dry run: prints the backup folder as the pattern the apply stamps, the restores and that nothing was changed',
+      dryText.stdout,
+    );
+    // The stamp is the minute of the run, so a name a dry run printed is not the one a later --yes makes.
+    assert(
+      !/\.skf-v12-backup-\d{8}/.test(dryText.stdout),
+      'dry run: no stamped backup name, which the apply would not use',
+      dryText.stdout,
+    );
+    const dry = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], project));
+    assert(dry?.status === 'planned' && dry?.dry_run === true, 'dry run --json: status planned', JSON.stringify(dry));
+    assert(dry?.backup === '.skf-v12-backup-<YYYYMMDD-HHMM>', 'dry run --json: backup is the pattern', JSON.stringify(dry?.backup));
+    assert(
+      JSON.stringify(dry?.moves.map((move) => move.path).toSorted()) === JSON.stringify(expectedMoves.toSorted()),
+      'dry run --json: the moves are exactly the Skill Forge 12 entries',
+      JSON.stringify(dry?.moves.map((move) => move.path)),
+    );
+    assert(
+      JSON.stringify(Object.fromEntries(dry?.restores.map((restore) => [restore.key, restore.value]) ?? [])) ===
+        JSON.stringify(expectedRestores),
+      'dry run --json: the restores are the SKF 12 values that still equal the defaults',
+      JSON.stringify(dry?.restores),
+    );
+    assert(
+      dry?.agents_left.length === 1 && dry.agents_left[0].ide === 'cursor',
+      'dry run --json: Cursor is named as left with no Skill Forge 13 skills',
+      JSON.stringify(dry?.agents_left),
+    );
+    assert(
+      dry?.notes.some((note) => note.startsWith('user_name is not read any more')),
+      'dry run --json: a note says user_name is not read any more',
+      JSON.stringify(dry?.notes),
+    );
+    const afterDry = await projectSnapshot(project);
+    assert(
+      JSON.stringify(afterDry) === JSON.stringify(original),
+      'dry run: nothing in the project changes',
+      snapshotChanges(original, afterDry),
+    );
+    // status lists the Skill Forge 12 files a migration would move: exactly the dry run's moves.
+    const { getStatus } = require('../tools/cli/commands/status');
+    const statusBefore = await getStatus(project, { resolve: false });
+    assert(
+      JSON.stringify(statusBefore.leftovers.map((entry) => entry.replace(/\/$/, '')).toSorted()) ===
+        JSON.stringify(expectedMoves.toSorted()),
+      "status lists exactly the dry run's moves as the Skill Forge 12 files",
+      statusBefore.leftovers.join(', '),
+    );
+
+    // Real run.
+    const real = runCli(preload, ['migrate', '--yes', '--json'], project);
+    const result = migrateJson(real);
+    assert(real.status === 0 && result?.status === 'migrated', 'real run: exits 0, status migrated', real.output);
+    assert(
+      JSON.stringify(result?.moved.toSorted()) === JSON.stringify(expectedMoves.toSorted()),
+      'real run: every planned entry moved',
+      JSON.stringify(result?.moved),
+    );
+    const backups = (await fs.readdir(project)).filter((name) => name.startsWith('.skf-v12-backup-'));
+    assert(
+      backups.length === 1 && backups[0] === result?.backup && /^\.skf-v12-backup-\d{8}-\d{4}$/.test(backups[0]),
+      'real run: one backup folder, stamped, the one the result names',
+      backups.join(', '),
+    );
+    const backup = backups[0];
+    const after = await projectSnapshot(project);
+
+    // Migration checklist, each item checked from the files.
+    // 1. resolve_config.py --key modules.skf shows the restored values.
+    const resolved = spawnSync(
+      PYTHON[0],
+      [...PYTHON.slice(1), path.join(project, '_bmad', 'scripts', 'resolve_config.py'), '--project-root', project, '--key', 'modules.skf'],
+      { encoding: 'utf8' },
+    );
+    const skf = JSON.parse(resolved.stdout || '{}')['modules.skf'] || {};
+    assert(
+      Object.entries(expectedRestores).every(([key, value]) => JSON.stringify(skf[key]) === JSON.stringify(value)) &&
+        skf.forge_data_folder === '{project-root}/forge-data',
+      'checklist: resolve_config.py --key modules.skf shows the restored values',
+      resolved.stdout + resolved.stderr,
+    );
+    const custom = await fs.readFile(path.join(project, '_bmad', 'custom', 'config.toml'), 'utf8');
+    assert(
+      custom.includes('[modules.skf]') &&
+        custom.includes('skills_output_folder = "{project-root}/compiled-skills"') &&
+        custom.includes('health_check_repo = "acme-org/skf-fork"') &&
+        custom.includes('health_check_autosubmit = true') &&
+        custom.includes('ides = ["claude-code", "cursor"]'),
+      'checklist: the restored values sit under [modules.skf] in _bmad/custom/config.toml',
+      custom,
+    );
+    // 2. _bmad/skf/ holds only scripts/.
+    const moduleLeft = await fs.readdir(path.join(project, '_bmad', 'skf'));
+    assert(JSON.stringify(moduleLeft) === '["scripts"]', 'checklist: _bmad/skf/ holds only scripts/', moduleLeft.join(', '));
+    // 3. No skf-manifest.yaml.
+    assert(
+      !(await fs.pathExists(path.join(project, '_bmad', '_config', 'skf-manifest.yaml'))),
+      'checklist: no _bmad/_config/skf-manifest.yaml',
+    );
+    // 4. No SKF shared/ in any skills folder, and no skf-* folder without bmod.toml.
+    const { loadPlatforms } = require('../tools/cli/lib/ide-skills');
+    const left = [];
+    for (const target of new Set(Object.values(loadPlatforms().platforms).map((platform) => platform.installer?.target_dir))) {
+      if (!target) continue;
+      const folder = path.join(project, target);
+      for (const name of await fs.readdir(folder).catch(() => [])) {
+        if (name === 'shared' || (name.startsWith('skf-') && !(await fs.pathExists(path.join(folder, name, 'bmod.toml')))))
+          left.push(`${target}/${name}`);
+      }
+    }
+    assert(left.length === 0, 'checklist: no SKF shared/ and no Skill Forge 12 skf-* folder in any skills folder', left.join(', '));
+    // 5. The backup exists and ignores itself.
+    assert(
+      (await fs.readFile(path.join(project, backup, '.gitignore'), 'utf8')) === '*\n',
+      'checklist: the backup holds a .gitignore of * (it ignores itself)',
+    );
+    const git = spawnSync('git', ['init', '-q', project], { encoding: 'utf8' });
+    if (git.status === 0) {
+      const ignored = spawnSync('git', ['-C', project, 'check-ignore', '-q', `${backup}/_bmad/skf/config.yaml`]);
+      assert(ignored.status === 0, 'checklist: git ignores a file in the backup');
+      await fs.remove(path.join(project, '.git'));
+    } else {
+      console.log(`${colors.dim}  git check-ignore: skipped, git not found${colors.reset}`);
+    }
+    // 6. The preflight runs in the SKF 13 skills, which this package does not ship.
+    console.log(`${colors.dim}  checklist "preflight returns ok": checked by the end-to-end run of SKF 13${colors.reset}`);
+    const checks = result?.checks ?? {};
+    assert(
+      checks.module_folder_holds_only_scripts === true &&
+        checks.no_skf_manifest === true &&
+        checks.no_ide_leftovers === true &&
+        checks.backup_ignores_itself === true,
+      "real run: migrate's own checks agree",
+      JSON.stringify(checks),
+    );
+
+    // Every file moved keeps its bytes in the backup, at the same path; every other file stays as it was.
+    const movedFrom = (key) => expectedMoves.some((move) => key === move || key === `${move}/` || key.startsWith(`${move}/`));
+    const lost = Object.keys(original).filter((key) => movedFrom(key) && after[`${backup}/${key}`] !== original[key]);
+    assert(lost.length === 0, 'real run: every moved file and folder is in the backup with its bytes', lost.join(', '));
+    const stillThere = Object.keys(original).filter((key) => movedFrom(key) && after[key] !== undefined && !key.endsWith('/'));
+    assert(stillThere.length === 0, 'real run: no moved file is left in place', stillThere.join(', '));
+    const changed = Object.keys(original).filter(
+      (key) => !movedFrom(key) && after[key] !== original[key] && !(key.endsWith('/') && after[key] === undefined),
+    );
+    assert(
+      changed.length === 0,
+      'real run: every other file keeps its bytes (sidecar, user skills, output folders, .gitignore)',
+      changed.join(', '),
+    );
+    assert(
+      after['_bmad/_memory/forger-sidecar/forge-tier.yaml'] === original['_bmad/_memory/forger-sidecar/forge-tier.yaml'] &&
+        after['.claude/skills/acme-own-skill/SKILL.md'] === original['.claude/skills/acme-own-skill/SKILL.md'] &&
+        after['compiled-skills/acme-lib/SKILL.md'] === original['compiled-skills/acme-lib/SKILL.md'],
+      'real run: the sidecar, the user skill and the compiled skill stay with their bytes',
+    );
+    const added = Object.keys(after).filter((key) => original[key] === undefined && !key.startsWith(`${backup}/`));
+    assert(
+      JSON.stringify(added.toSorted()) === JSON.stringify(['_bmad/custom/', '_bmad/custom/config.toml']) && after[`${backup}/`] === '/',
+      'real run: the only new entries are the backup and _bmad/custom/config.toml',
+      added.join(', '),
+    );
+    const report = JSON.parse(await fs.readFile(path.join(project, backup, 'skf-migrate-report.json'), 'utf8'));
+    assert(
+      report.moved.length === expectedMoves.length && report.failed === null,
+      'real run: the backup holds a report of the moves',
+      JSON.stringify(report),
+    );
+
+    // Second run: nothing to do, nothing changes, no second backup.
+    const second = runCli(preload, ['migrate', '--yes', '--json'], project);
+    assert(second.status === 0 && migrateJson(second)?.status === 'nothing-to-do', 'second run: exits 0, nothing to do', second.output);
+    const secondText = runCli(preload, ['migrate', '--yes'], project);
+    assert(
+      secondText.stdout.includes('Nothing to do: no Skill Forge 12 files or settings are left in this project.'),
+      'second run: says nothing to do',
+      secondText.stdout,
+    );
+    const afterSecond = await projectSnapshot(project);
+    assert(
+      JSON.stringify(afterSecond) === JSON.stringify(after),
+      'second run: nothing in the project changes',
+      snapshotChanges(after, afterSecond),
+    );
+    const statusAfter = runCli(preload, ['status'], project, envWithPath(path.join(root, 'nowhere')));
+    assert(
+      statusAfter.stdout.includes('Skill Forge 13 (skills CLI)') && !statusAfter.stdout.includes('Skill Forge 12 files'),
+      'after the migration: status says Skill Forge 13 with no Skill Forge 12 files',
+      statusAfter.stdout,
+    );
+
+    // --project-root from another folder, text output, and an install that needs no restore.
+    const other = path.join(root, 'other');
+    await makeV13Project(other);
+    await fs.writeFile(
+      path.join(other, '_bmad', 'skf', 'config.yaml'),
+      (await fs.readFile(path.join(other, '_bmad', 'skf', 'config.yaml'), 'utf8'))
+        .replace('skills_output_folder: compiled-skills', 'skills_output_folder: skills')
+        .replace('health_check_repo: acme-org/skf-fork', 'health_check_repo: armelhbobdad/bmad-module-skill-forge')
+        .replace('health_check_autosubmit: true', 'health_check_autosubmit: false')
+        .replace('  - cursor\n', ''),
+    );
+    const fromRoot = runCli(preload, ['migrate', '--project-root', other, '--yes'], root);
+    assert(
+      fromRoot.status === 0 &&
+        fromRoot.stdout.includes('Done: 18 entries moved into .skf-v12-backup-') &&
+        !fromRoot.stdout.includes('settings restored'),
+      '--project-root: migrates that project, with no setting to restore',
+      fromRoot.output,
+    );
+    assert(
+      !(await fs.pathExists(path.join(other, '_bmad', 'custom', 'config.toml'))),
+      'no restore: _bmad/custom/config.toml is not written',
+    );
+  } catch (error) {
+    assert(false, 'migrate runs complete without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testMigrateConfigLayers() {
+  console.log(`${colors.yellow}Test Suite 5: Migrate Restores Only What the User Did Not Set Elsewhere${colors.reset}\n`);
+
+  const { listOf, normalized, plainTrue, v13Value, withModuleKeys } = require('../tools/cli/lib/migrate');
+  // Pure helpers first: they need no Python.
+  const date = '2026-12-10';
+  const comment = `# Skill Forge 12 values restored by npx bmad-module-skill-forge migrate (${date}).`;
+  const cases = [
+    {
+      label: 'no file',
+      text: null,
+      expected: `${comment}\n[modules.skf]\nhealth_check_repo = "a/b"\n`,
+    },
+    {
+      label: 'a file without the table',
+      text: '[core]\nuser_name = "Team"\n',
+      expected: `[core]\nuser_name = "Team"\n\n${comment}\n[modules.skf]\nhealth_check_repo = "a/b"\n`,
+    },
+    {
+      label: 'the table with the key, then another table',
+      text: '[modules.skf]\nhealth_check_repo = "old/one"  \n\n[modules.other]\nx = 1\n',
+      expected: '[modules.skf]\nhealth_check_repo = "a/b"\n\n[modules.other]\nx = 1\n',
+    },
+    {
+      label: 'the table without the key, then another table',
+      text: '[modules.skf]\nforge_data_folder = "{project-root}/data"\n\n[modules.other]\nx = 1\n',
+      expected: '[modules.skf]\nforge_data_folder = "{project-root}/data"\nhealth_check_repo = "a/b"\n\n[modules.other]\nx = 1\n',
+    },
+    { label: 'the header twice', text: '[modules.skf]\nx = 1\n[modules.skf]\ny = 2\n', expected: null },
+    { label: 'dotted keys', text: 'modules.skf.health_check_repo = "x/y"\n', hasTable: true, expected: null },
+    { label: 'a multi-line value', text: '[modules.skf]\nhealth_check_repo = """\nx/y"""\n', expected: null },
+  ];
+  for (const { label, text, hasTable = false, expected } of cases) {
+    const got = withModuleKeys(text, [['health_check_repo', 'a/b']], { hasTable, date });
+    assert(got === expected, `withModuleKeys, ${label}`, JSON.stringify(got));
+  }
+  const arrays = withModuleKeys('[modules.skf]\nides = ["claude-code"]  # mine\n', [['ides', ['claude-code', 'cursor']]], {
+    hasTable: true,
+    date,
+  });
+  assert(
+    arrays === '[modules.skf]\nides = ["claude-code", "cursor"]\n',
+    'withModuleKeys replaces a one-line array with a TOML array',
+    JSON.stringify(arrays),
+  );
+  assert(
+    withModuleKeys('[modules.skf]\nides = [\n  "claude-code",\n]\n', [['ides', ['cursor']]], { hasTable: true, date }) === null,
+    'withModuleKeys leaves an array that goes on past its line alone',
+  );
+  const crlf = withModuleKeys('[modules.skf]\r\nx = 1\r\n', [['health_check_autosubmit', true]], { hasTable: true, date });
+  assert(
+    crlf === '[modules.skf]\r\nx = 1\r\nhealth_check_autosubmit = true\r\n',
+    'withModuleKeys keeps CRLF line ends and writes a TOML boolean',
+    JSON.stringify(crlf),
+  );
+  const root = path.resolve(os.tmpdir(), 'skf-normalized');
+  assert(
+    v13Value('skills_output_folder', 'compiled-skills') === '{project-root}/compiled-skills' &&
+      v13Value('skills_output_folder', String.raw`./out\skills`) === '{project-root}/out/skills' &&
+      v13Value('skills_output_folder', '{project-root}/x') === '{project-root}/x' &&
+      v13Value('health_check_autosubmit', true) === true &&
+      v13Value('health_check_autosubmit', 'true') === false &&
+      v13Value('health_check_autosubmit', 'yes') === false &&
+      v13Value('health_check_repo', ' a/b ') === 'a/b' &&
+      JSON.stringify(v13Value('ides', ['claude-code', ' cursor '])) === '["claude-code","cursor"]' &&
+      JSON.stringify(v13Value('ides', 'cursor')) === '["cursor"]',
+    'v13Value writes folders the SKF 13 way and booleans as true only for the boolean true',
+  );
+  // As skf-preflight.py's _ides reads it: one comma-separated string is a list.
+  assert(
+    JSON.stringify(listOf('claude-code, cursor')) === '["claude-code","cursor"]' &&
+      JSON.stringify(listOf(['claude-code', 3, ' '])) === '["claude-code"]' &&
+      JSON.stringify(listOf(null)) === '[]',
+    'listOf splits a comma-separated string and keeps only non-empty strings, as preflight does',
+  );
+  // SKF 12's health check counted only a plain, lowercase true as on.
+  for (const [line, on] of [
+    ['health_check_autosubmit: true', true],
+    ['health_check_autosubmit: true  # on', true],
+    ["'health_check_autosubmit': true", true],
+    ['health_check_autosubmit: True', false],
+    ['health_check_autosubmit: TRUE', false],
+    ['health_check_autosubmit: "true"', false],
+    ["health_check_autosubmit: 'true'", false],
+    ['health_check_autosubmit: yes', false],
+    ['  health_check_autosubmit: true', false],
+    ['health_check_autosubmit: true\nhealth_check_autosubmit: false', false],
+    ['health_check_autosubmit: false\nhealth_check_autosubmit: true', true],
+  ]) {
+    assert(plainTrue(`user_name: x\n${line}\n`, 'health_check_autosubmit') === on, `plainTrue reads ${JSON.stringify(line)} as ${on}`);
+  }
+  assert(
+    normalized(root, 'skills_output_folder', 'skills') === normalized(root, 'skills_output_folder', '{project-root}/skills') &&
+      normalized(root, 'health_check_autosubmit', 'false') === false &&
+      normalized(root, 'health_check_repo', null) === '' &&
+      normalized(root, 'ides', null) === '[]' &&
+      normalized(root, 'ides', ['a', 'b']) === normalized(root, 'ides', ['b', 'a', 'a']) &&
+      normalized(root, 'ides', 'a, b') === normalized(root, 'ides', ['a', 'b']) &&
+      normalized(root, 'health_check_autosubmit', 'true') === false,
+    'normalized compares a folder by where it resolves, an empty repo as off, a list as a set, and only the boolean true as on',
+  );
+
+  if (!PYTHON) {
+    console.log(`${colors.dim}  config layers: skipped, no Python 3.11 or later${colors.reset}\n`);
+    return;
+  }
+  const tmp = await makeTempDir('migrate-layers');
+  try {
+    const preload = path.join(tmp, 'fake-registry.js');
+    await writeCliPreload(preload, '0.0.1');
+
+    // A value the user set in config.user.toml is no default: it is not restored, and the file stays.
+    const user = path.join(tmp, 'user');
+    await makeV13Project(user);
+    const userToml = '[modules.skf]\nhealth_check_repo = "me/my-fork"\n';
+    await fs.outputFile(path.join(user, '_bmad', 'custom', 'config.user.toml'), userToml);
+    // A snippet_skill_root_override set in SKF 12 is restored too.
+    await fs.appendFile(path.join(user, '_bmad', 'skf', 'config.yaml'), 'snippet_skill_root_override: vendor/skills\n');
+    const plan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], user));
+    assert(
+      JSON.stringify(plan?.restores.map((restore) => restore.key)) ===
+        JSON.stringify(['skills_output_folder', 'health_check_autosubmit', 'ides', 'snippet_skill_root_override']),
+      'config.user.toml sets health_check_repo: it is not restored, and every other changed value is',
+      JSON.stringify(plan?.restores),
+    );
+    assert(
+      plan?.restores.find((restore) => restore.key === 'snippet_skill_root_override')?.value === 'vendor/skills' &&
+        !plan.notes.some((note) => note.startsWith('snippet_skill_root_override')),
+      'snippet_skill_root_override: restored as set, with no "not a setting" note',
+      JSON.stringify(plan),
+    );
+    const userRun = runCli(preload, ['migrate', '--yes'], user);
+    const custom = await fs.readFile(path.join(user, '_bmad', 'custom', 'config.toml'), 'utf8');
+    assert(
+      userRun.status === 0 && !custom.includes('health_check_repo'),
+      'config.user.toml: the team file gets no health_check_repo',
+      custom + userRun.output,
+    );
+    assert(
+      (await fs.readFile(path.join(user, '_bmad', 'custom', 'config.user.toml'), 'utf8')) === userToml,
+      'config.user.toml: the personal file stays as it was',
+    );
+
+    // A team config.toml with other tables: the keys join its [modules.skf], the rest stays, the original is in the backup.
+    const team = path.join(tmp, 'team');
+    await makeV13Project(team);
+    const teamToml =
+      '# team overrides\n[core]\nuser_name = "Team"\n\n[modules.skf]\nforge_data_folder = "{project-root}/forge-data"\n\n[modules.other]\nx = 1\n';
+    await fs.outputFile(path.join(team, '_bmad', 'custom', 'config.toml'), teamToml);
+    const teamRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], team));
+    const edited = await fs.readFile(path.join(team, '_bmad', 'custom', 'config.toml'), 'utf8');
+    assert(
+      teamRun?.status === 'migrated' &&
+        edited ===
+          '# team overrides\n[core]\nuser_name = "Team"\n\n[modules.skf]\nforge_data_folder = "{project-root}/forge-data"\n' +
+            'skills_output_folder = "{project-root}/compiled-skills"\nhealth_check_repo = "acme-org/skf-fork"\nhealth_check_autosubmit = true\n' +
+            'ides = ["claude-code", "cursor"]\n\n[modules.other]\nx = 1\n',
+      'a team config.toml: the keys join its [modules.skf] table, every other line stays',
+      edited,
+    );
+    assert(
+      (await fs.readFile(path.join(team, teamRun?.backup ?? 'none', '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => null)) ===
+        teamToml,
+      'a team config.toml: its original is in the backup',
+    );
+
+    // No .gitignore line for the sidecar: migrate adds _bmad/_memory/.
+    const ignore = path.join(tmp, 'ignore');
+    await makeV13Project(ignore);
+    await fs.writeFile(path.join(ignore, '.gitignore'), 'node_modules/');
+    const ignorePlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], ignore));
+    assert(ignorePlan?.gitignore?.add === true, 'no sidecar line in .gitignore: the plan adds one', JSON.stringify(ignorePlan?.gitignore));
+    runCli(preload, ['migrate', '--yes'], ignore);
+    assert(
+      (await fs.readFile(path.join(ignore, '.gitignore'), 'utf8')) === 'node_modules/\n_bmad/_memory/\n',
+      'no sidecar line in .gitignore: _bmad/_memory/ is added on its own line',
+    );
+    // A .gitignore that is not UTF-8 keeps every byte: the line is appended, nothing is decoded.
+    const latin = path.join(tmp, 'latin1');
+    await makeV13Project(latin);
+    const latinBytes = Buffer.from('# caf\u00E9 notes\nnode_modules/', 'latin1');
+    await fs.writeFile(path.join(latin, '.gitignore'), latinBytes);
+    const latinRun = runCli(preload, ['migrate', '--yes', '--json'], latin);
+    assert(
+      latinRun.status === 0 &&
+        Buffer.compare(
+          await fs.readFile(path.join(latin, '.gitignore')),
+          Buffer.concat([latinBytes, Buffer.from('\n_bmad/_memory/\n')]),
+        ) === 0,
+      'a Latin-1 .gitignore: its bytes stay as they were, and _bmad/_memory/ is appended on a line of its own',
+      latinRun.output,
+    );
+
+    // The autosubmit spellings: only a plain true was on in SKF 12, so only it is restored as true.
+    for (const [spelling, restored] of [
+      ['true', true],
+      ['True', false],
+      ['TRUE', false],
+      ['"true"', false],
+    ]) {
+      const dir = path.join(tmp, `autosubmit-${spelling.replaceAll(/\W/g, '') || 'q'}-${restored}`);
+      await makeV13Project(dir);
+      const file = path.join(dir, '_bmad', 'skf', 'config.yaml');
+      await fs.writeFile(
+        file,
+        (await fs.readFile(file, 'utf8')).replace('health_check_autosubmit: true', `health_check_autosubmit: ${spelling}`),
+      );
+      const plan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], dir));
+      const restore = plan?.restores.find((entry) => entry.key === 'health_check_autosubmit');
+      assert(
+        restored ? restore?.value === true : restore === undefined,
+        `health_check_autosubmit: ${spelling}: ${restored ? 'restored as true' : 'not restored, SKF 12 read it as off'}`,
+        JSON.stringify(plan?.restores),
+      );
+    }
+
+    // ides as a comma-separated string, and empty or unfilled folder values.
+    const odd = path.join(tmp, 'odd-values');
+    await makeV13Project(odd);
+    const oddFile = path.join(odd, '_bmad', 'skf', 'config.yaml');
+    await fs.writeFile(
+      oddFile,
+      (await fs.readFile(oddFile, 'utf8'))
+        .replace('ides:\n  - claude-code\n  - cursor\n', 'ides: "claude-code, cursor"\n')
+        .replace('sidecar_path: _bmad/_memory/forger-sidecar', 'sidecar_path: ""')
+        .replace('forge_data_folder: forge-data', 'forge_data_folder: "{project-root}/{value}"'),
+    );
+    const oddPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], odd));
+    const oddRestores = Object.fromEntries(oddPlan?.restores.map((entry) => [entry.key, entry.value]) ?? []);
+    assert(
+      JSON.stringify(oddRestores.ides) === '["claude-code","cursor"]',
+      'ides: "claude-code, cursor" is restored as the two-item list preflight reads',
+      JSON.stringify(oddPlan?.restores),
+    );
+    assert(
+      !('sidecar_path' in oddRestores) && oddPlan?.notes.some((note) => note.startsWith('sidecar_path is empty')),
+      'an empty SKF 12 sidecar_path is not restored, with a note',
+      JSON.stringify(oddPlan),
+    );
+    assert(
+      !('forge_data_folder' in oddRestores) &&
+        oddPlan?.notes.some(
+          (note) => note.startsWith('forge_data_folder in Skill Forge 12') && note.includes('a value Skill Forge 13 cannot use'),
+        ),
+      'an SKF 12 folder holding the unfilled {value} template is not restored, with a note',
+      JSON.stringify(oddPlan),
+    );
+
+    // _bmad/config.toml holds a list (a hand edit): BMAD appends lists, so only the missing items are written.
+    const listed = path.join(tmp, 'listed');
+    await makeV13Project(listed);
+    await fs.appendFile(path.join(listed, '_bmad', 'config.toml'), 'ides = ["claude-code"]\n');
+    const listedPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], listed));
+    const idesRestore = listedPlan?.restores.find((entry) => entry.key === 'ides');
+    assert(
+      JSON.stringify(idesRestore?.value) === '["cursor"]',
+      'ides over a list in _bmad/config.toml: the restore writes only the item it lacks',
+      JSON.stringify(listedPlan?.restores),
+    );
+    const listedRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], listed));
+    assert(
+      listedRun?.status === 'migrated' && JSON.stringify(listedRun.effective?.ides) === '["claude-code","cursor"]',
+      "ides over a list: the migration reads back the SKF 12 list, appended as BMAD 7.2.1's resolver appends",
+      JSON.stringify(listedRun),
+    );
+    // An SKF 12 list without the default: the default stays in the result, and a note says so.
+    const narrow = path.join(tmp, 'narrow');
+    await makeV13Project(narrow);
+    await fs.appendFile(path.join(narrow, '_bmad', 'config.toml'), 'ides = ["claude-code"]\n');
+    const narrowFile = path.join(narrow, '_bmad', 'skf', 'config.yaml');
+    await fs.writeFile(narrowFile, (await fs.readFile(narrowFile, 'utf8')).replace('  - claude-code\n', ''));
+    const narrowRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], narrow));
+    assert(
+      narrowRun?.status === 'migrated' &&
+        JSON.stringify(narrowRun.effective?.ides) === '["claude-code","cursor"]' &&
+        narrowRun.notes.some((note) => note.startsWith('ides will read ["claude-code","cursor"]')),
+      'an SKF 12 list without the default, over a list: the result keeps the default, and a note names the list it reads',
+      JSON.stringify(narrowRun),
+    );
+
+    // _bmad/custom/config.toml, the layer migrate writes, holds ides itself, over the string bmad setup seeds into
+    // _bmad/config.toml: its line is replaced, so it keeps its own items and the missing ones follow.
+    const customList = path.join(tmp, 'custom-list');
+    await makeV13Project(customList);
+    await fs.appendFile(path.join(customList, '_bmad', 'config.toml'), 'ides = "claude-code"\n');
+    const customListFile = path.join(customList, '_bmad', 'custom', 'config.toml');
+    await fs.outputFile(customListFile, '[modules.skf]\nides = ["claude-code"]\n');
+    const customListPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], customList));
+    assert(
+      JSON.stringify(customListPlan?.restores.find((entry) => entry.key === 'ides')?.value) === '["claude-code","cursor"]',
+      'ides in the custom layer: the restore writes the items that layer holds, then the missing one',
+      JSON.stringify(customListPlan?.restores),
+    );
+    const customListRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], customList));
+    assert(
+      customListRun?.status === 'migrated' &&
+        JSON.stringify(customListRun.effective?.ides) === '["claude-code","cursor"]' &&
+        (await fs.readFile(customListFile, 'utf8')).includes('\nides = ["claude-code", "cursor"]\n'),
+      'ides in the custom layer: the migration reads back the SKF 12 list, the custom line holding both items',
+      JSON.stringify(customListRun),
+    );
+    const customListAgain = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], customList));
+    assert(
+      customListAgain?.status === 'nothing-to-do',
+      'ides in the custom layer: a second run has nothing to do',
+      JSON.stringify(customListAgain),
+    );
+    // The same list over several lines: migrate does not edit it, and the line it says to write keeps the custom item.
+    const customLines = path.join(tmp, 'custom-lines');
+    await makeV13Project(customLines);
+    await fs.appendFile(path.join(customLines, '_bmad', 'config.toml'), 'ides = "claude-code"\n');
+    await fs.outputFile(path.join(customLines, '_bmad', 'custom', 'config.toml'), '[modules.skf]\nides = [\n  "claude-code",\n]\n');
+    const customLinesRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], customLines));
+    assert(
+      customLinesRun?.status === 'failed' && customLinesRun.message.includes('\n  ides = ["claude-code", "cursor"]'),
+      'ides over several lines in the custom layer: the hand edit it asks for keeps the custom item',
+      JSON.stringify(customLinesRun),
+    );
+  } catch (error) {
+    assert(false, 'migrate config layers complete without error', error.stack);
+  } finally {
+    await fs.remove(tmp);
+  }
+
+  console.log('');
+}
+
+async function testCommandsReturn() {
+  console.log(`${colors.yellow}Test Suite 6: The Commands Return, So the Update Notice Prints${colors.reset}\n`);
+
+  const root = await makeTempDir('returns');
+  const origCwd = process.cwd();
+  const origPathExists = fs.pathExists;
+  try {
+    const stubs = path.join(root, 'stubs');
+    await writeStub(stubs, 'ast-grep', { out: ['ast-grep 0.1.0'] });
+    const project = path.join(root, 'project');
+    await fs.ensureDir(project);
+    await installV12(project, { ides: [] });
+    process.chdir(project);
+    process.exitCode = undefined;
+
+    for (const name of ['install', 'update', 'status']) {
+      const command = require(`../tools/cli/commands/${name}`);
+      const run = await captureRun(() => command.action(), [stubs]);
+      assert(
+        run.thrown === null && run.exits.length === 0 && process.exitCode === undefined,
+        `${name} returns instead of calling process.exit, leaving the exit code alone`,
+        `${run.thrown && run.thrown.message} exits: ${run.exits} code: ${process.exitCode}`,
+      );
+      const report = /\bTools\b/.test(run.printed) && run.printed.includes('ast-grep');
+      assert(report === (name === 'status'), `${name} ${name === 'status' ? 'prints' : 'prints no'} tool report`, run.printed);
+    }
+    const migrateCommand = require('../tools/cli/commands/migrate');
+    const refused = await captureRun(() => migrateCommand.action({ yes: true }), [stubs]);
+    assert(
+      refused.thrown === null && refused.exits.length === 0 && process.exitCode === 1,
+      'a refused migrate returns with exit code 1',
+      `${refused.thrown && refused.thrown.message} ${refused.printed}`,
+    );
+    process.exitCode = undefined;
+
+    // A status that fails returns with exit code 1, prints no report, and stops
+    // the probes still running. On POSIX a qmd stub that hangs is still running
+    // then; its probe's own 3 s timeout would end it too, so the check waits well under 3 s.
+    const hang = path.join(root, 'hang');
+    const pidFile = path.join(root, 'qmd.pid');
+    if (!IS_WINDOWS) await writePidStub(hang, 'qmd', pidFile);
+    let probePid = null;
+    fs.pathExists = async () => {
+      if (!IS_WINDOWS) probePid = await readPid(pidFile);
+      throw new Error('disk gone');
+    };
+    const statusCommand = require('../tools/cli/commands/status');
+    const failed = await captureRun(() => statusCommand.action(), [stubs, hang]);
+    fs.pathExists = origPathExists;
+    assert(
+      failed.thrown === null && failed.exits.length === 0 && process.exitCode === 1,
+      'a failed status returns with exit code 1',
+      `${failed.thrown && failed.thrown.stack} ${failed.printed}`,
+    );
+    assert(!/\bTools\b/.test(failed.printed), 'a failed status prints no tool report', failed.printed);
+    if (!IS_WINDOWS) {
+      assert(
+        probePid !== null && (await processEnded(probePid, 1500)),
+        'a failed status stops the probes still running',
+        `pid ${probePid}`,
+      );
+      if (probePid) killStub(probePid);
+    }
+  } catch (error) {
+    assert(false, 'the commands return without error', error.stack);
+  } finally {
+    fs.pathExists = origPathExists;
+    process.exitCode = undefined;
+    process.chdir(origCwd);
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testCliPrintsReportAndNotice() {
+  console.log(`${colors.yellow}Test Suite 7: Status Prints the Tool Report, Then the Update Notice${colors.reset}\n`);
+
+  const root = await makeTempDir('cli-notice');
+  try {
+    const stubs = path.join(root, 'stubs');
+    await writeStub(stubs, 'ast-grep', { out: ['ast-grep 0.1.0'] });
+    // The registry check, answered here with a newer version: no network.
+    const preload = path.join(root, 'fake-registry.js');
+    await writeCliPreload(preload, '999.0.0');
+    const project = path.join(root, 'project');
+    await fs.ensureDir(project);
+    await installV12(project, { ides: [] });
+
+    for (const command of ['status', 'update', 'install']) {
+      const run = runCli(preload, [command], project, envWithPath(stubs));
+      assert(run.status === 0, `${command} exits 0`, `${run.status} ${run.error || ''} ${run.stderr}`);
+      if (command === 'status') {
+        assert(
+          /\n {2}Tools\n/.test(run.stdout) && /ast-grep +0\.1\.0 +upgrade to >= /.test(run.stdout),
+          'status prints the tool report',
+          run.stdout,
+        );
+      }
+      assert(
+        run.stderr.includes('Update available') && run.stderr.includes('999.0.0'),
+        `the update notice prints after ${command}`,
+        run.stderr,
+      );
+    }
+  } catch (error) {
+    assert(false, 'CLI report and notice test completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testCliStartsNoProbeWithoutReport() {
+  console.log(`${colors.yellow}Test Suite 8: Only Status Probes the Tools${colors.reset}\n`);
+
+  const root = await makeTempDir('cli-no-report');
+  try {
+    const stubs = path.join(root, 'stubs');
+    await writeStub(stubs, 'qmd', { out: ['qmd 9.9.9'] });
+    const preload = path.join(root, 'cli-preload.js');
+    await writeCliPreload(preload, '0.0.1');
+    const project = path.join(root, 'project');
+    await fs.ensureDir(project);
+    await installV12(project, { ides: [] });
+
+    // The probes are the only processes the CLI starts with spawn (Python runs through spawnSync).
+    for (const args of [['install'], ['update'], ['migrate', '--dry-run'], ['status']]) {
+      const log = path.join(root, `${args[0]}-spawned.log`);
+      runCli(preload, args, project, { ...envWithPath(stubs), SKF_TEST_SPAWN_LOG: log });
+      const spawned = (await fs.readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+      const probed = spawned.length > 0;
+      assert(
+        probed === (args[0] === 'status'),
+        `${args.join(' ')} ${args[0] === 'status' ? 'probes the tools' : 'starts no tool probe'}`,
+        spawned.join('\n'),
+      );
+    }
+  } catch (error) {
+    assert(false, 'CLI probe test completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testToolReport() {
+  console.log(`${colors.yellow}Test Suite 9: Tool Report${colors.reset}\n`);
+
+  const root = await makeTempDir('tools');
+  try {
+    const { checkTools, formatReport } = require('../tools/cli/lib/tool-check');
+    const list = yaml.load(await fs.readFile(TOOL_LIST, 'utf8'));
+    const stubs = path.join(root, 'stubs');
+    await writeToolStubs(stubs);
+    const project = path.join(root, 'project');
+    await fs.ensureDir(project);
+
+    const rows = await checkTools({ projectDir: project, env: envWithPath(stubs), timeoutMs: 10_000, requirements: TOOL_LIST });
+    assert(
+      rows.map((row) => row.key).join(',') === Object.keys(list.tools).join(','),
+      'one row per tool, in the order of tool-requirements.yaml',
+      rows.map((row) => row.key).join(','),
+    );
+    const found = byKey(rows);
+    const check = (key, version, status, label) => {
+      const row = found[key];
+      const ok = row && row.version === version && row.status === status && (label === undefined || row.label === label);
+      assert(ok, `${key}: ${version ?? '-'} ${label ?? status}`, JSON.stringify(row));
+    };
+    check('node', process.versions.node, expectedStatus(list, 'node', process.versions.node));
+    check('python', '3.12.4', 'ok', 'ok');
+    check('uv', '0.12.15', 'ok', 'ok');
+    check('git', '1.9.5', 'upgrade', `upgrade to >= ${list.tools.git.minimum}`);
+    check('gh_cli', null, 'unknown', 'installed, version unknown');
+    check('ast_grep', '0.1.0', 'upgrade', `upgrade to >= ${list.tools.ast_grep.minimum}`);
+    check('ccc', '0.2.41', 'ok', 'ok');
+    check('qmd', null, 'optional', `optional, ${list.tools.qmd.tiers[0]} tier`);
+    check('tessl', null, 'optional', 'optional, runs through npx');
+    check('skill_check', '1.2.0', 'ok', 'ok');
+    assert(!(await fs.pathExists(path.join(root, 'skill-check-ran'))), 'skill-check is not run: its version comes from its package.json');
+    // SKF runs the scanner through uvx at the version skf-security-scan.py pins, so nothing is probed (#892).
+    check('snyk_agent_scan', null, 'optional', 'optional, runs through uvx');
+    assert(found.ast_grep.hint === list.tools.ast_grep.upgrade, 'a tool below its minimum names its upgrade command');
+    assert(found.qmd.hint === list.tools.qmd.install_url, 'a missing tier tool names its install page');
+    assert(found.gh_cli.hint === undefined, 'a tool with no minimum and an unreadable version gets no upgrade line');
+
+    const lines = formatReport(rows).map((line) => line.replaceAll(ANSI, ''));
+    const astLine = lines.find((line) => line.includes('ast-grep'));
+    assert(lines[0].trim() === 'Tools', 'the report opens with its heading', lines[0]);
+    assert(
+      /^ {4}ast-grep +0\.1\.0 +upgrade to >= \S+ +npm install -g @ast-grep\/cli@latest$/.test(astLine),
+      'a report line holds the tool, its version, its status and how to upgrade',
+      astLine,
+    );
+
+    // The project's installed copy of the list (the SKF version its workflows run) decides the minimums.
+    const copy = path.join(project, '_bmad', 'skf', 'shared', 'tool-requirements.yaml');
+    await fs.ensureDir(path.dirname(copy));
+    await fs.writeFile(copy, 'schema_version: 1\ntools:\n  ast_grep:\n    minimum: "0.1"\n');
+    const pinned = byKey(await checkTools({ projectDir: project, env: envWithPath(stubs), timeoutMs: 10_000, requirements: TOOL_LIST }));
+    assert(pinned.ast_grep.status === 'ok', "the project's copy of the list sets the minimums", JSON.stringify(pinned.ast_grep));
+    assert(pinned.git.status === 'ok', 'a tool the copy gives no minimum has none', JSON.stringify(pinned.git));
+
+    // SKF 13's copy, under _bmad/skf/scripts/shared/, comes before the SKF 12 one.
+    const v13Copy = path.join(project, '_bmad', 'skf', 'scripts', 'shared', 'tool-requirements.yaml');
+    await fs.outputFile(v13Copy, 'schema_version: 1\ntools:\n  ast_grep:\n    minimum: "9.0"\n');
+    const newer = byKey(await checkTools({ projectDir: project, env: envWithPath(stubs), timeoutMs: 10_000, requirements: TOOL_LIST }));
+    assert(newer.ast_grep.status === 'upgrade', "SKF 13's installed list sets the minimums first", JSON.stringify(newer.ast_grep));
+    // With no installed list and none given, there is nothing to check.
+    const bare = path.join(root, 'bare');
+    await fs.ensureDir(bare);
+    assert(
+      (await checkTools({ projectDir: bare, env: envWithPath(stubs), timeoutMs: 10_000 })) === null,
+      'no installed list and none given: no report rows',
+    );
+  } catch (error) {
+    assert(false, 'tool report completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testToolReportHangingStub() {
+  console.log(`${colors.yellow}Test Suite 10: Tool Report With a Tool That Hangs${colors.reset}\n`);
+
+  const root = await makeTempDir('tools-hang');
+  try {
+    const { checkTools, startToolCheck } = require('../tools/cli/lib/tool-check');
+    const stubs = path.join(root, 'stubs');
+    await writeStub(stubs, 'ast-grep', {
+      posix: ['exec /bin/sleep 30'],
+      windows: [String.raw`"%SystemRoot%\System32\ping.exe" -n 30 127.0.0.1 >nul`],
+    });
+    const options = { projectDir: path.join(root, 'project'), env: envWithPath(stubs), requirements: TOOL_LIST };
+    const started = Date.now();
+    const rows = await checkTools(options);
+    const elapsed = Date.now() - started;
+    const astGrep = byKey(rows).ast_grep;
+    assert(astGrep.status === 'unknown', 'a probe that hangs reads as version unknown', JSON.stringify(astGrep));
+    assert(elapsed < 6000, `the report waits about 3 s for a tool that hangs, not 30 s (${elapsed} ms)`);
+
+    const printed = [];
+    const origLog = console.log;
+    console.log = (...args) => printed.push(args.join(' '));
+    let thrown = null;
+    try {
+      await startToolCheck({ ...options, timeoutMs: 500 })();
+    } catch (error) {
+      thrown = error;
+    } finally {
+      console.log = origLog;
+    }
+    assert(thrown === null, 'printing the report never throws', thrown && thrown.message);
+    assert(printed.join('\n').includes('ast-grep'), 'the report still prints every tool');
+
+    if (!IS_WINDOWS) {
+      // A command that ends without the report stops the probes instead. The
+      // probe timeout is long here, so only stop() can end the stub in time.
+      const pidFile = path.join(root, 'qmd.pid');
+      await writePidStub(path.join(root, 'hang'), 'qmd', pidFile);
+      const report = startToolCheck({ ...options, env: envWithPath(path.join(root, 'hang')), timeoutMs: 60_000 });
+      const pid = await readPid(pidFile);
+      report.stop();
+      assert(pid !== null && (await processEnded(pid)), 'stop() ends a probe still running, with no report', `pid ${pid}`);
+      if (pid) killStub(pid);
+      assert(report.stop() === undefined, 'stop() can be called again');
+    }
+  } catch (error) {
+    assert(false, 'hanging stub test completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testToolReportIgnoresProjectBinaries() {
+  console.log(`${colors.yellow}Test Suite 11: Tool Report Never Runs a Binary in the Project${colors.reset}\n`);
+
+  const root = await makeTempDir('tools-planted');
+  try {
+    const { checkTools, resolveOutsideProject } = require('../tools/cli/lib/tool-check');
+    const project = path.join(root, 'project');
+    const marker = path.join(root, 'planted-stub-ran');
+    const planted = {
+      posix: [`: > '${marker}'`, "echo 'ast-grep 9.9.9'"],
+      windows: [`type nul > "${marker}"`, 'echo ast-grep 9.9.9'],
+    };
+    await writeStub(project, 'ast-grep', planted);
+    await writeStub(path.join(project, 'node_modules', '.bin'), 'ast-grep', planted);
+    const outside = path.join(root, 'outside');
+    await writeStub(outside, 'ast-grep', { out: ['ast-grep 0.45.3'] });
+    const dirs = [project, path.join(project, 'node_modules', '.bin'), 'bin'];
+    if (!IS_WINDOWS) {
+      // A PATH folder outside the project that links into it is the project's too.
+      const linked = path.join(root, 'linked');
+      await fs.symlink(path.join(project, 'node_modules', '.bin'), linked);
+      dirs.unshift(linked);
+    }
+    const env = envWithPath(...dirs, outside);
+    const rows = byKey(await checkTools({ projectDir: project, env, timeoutMs: 10_000, requirements: TOOL_LIST }));
+    assert(rows.ast_grep.version === '0.45.3', 'the binary outside the project answers', JSON.stringify(rows.ast_grep));
+    assert(!(await fs.pathExists(marker)), 'no stub in the project folder ran');
+    const resolved = resolveOutsideProject('ast-grep', { env, projectDir: project });
+    assert(resolved !== null && path.dirname(resolved) === outside, 'resolution skips the project and relative PATH entries', resolved);
+    assert(
+      resolveOutsideProject('ast-grep', { env: envWithPath(project), projectDir: project }) === null,
+      'a binary only in the project is missing',
+    );
+  } catch (error) {
+    assert(false, 'project-binary test completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testToolReportWindowsShims() {
+  console.log(`${colors.yellow}Test Suite 12: .cmd Shims Run Through cmd.exe${colors.reset}\n`);
+
+  const { commandFor } = require('../tools/cli/lib/tool-check');
+  const env = { ComSpec: String.raw`C:\Windows\system32\cmd.exe` };
+  const shim = commandFor(String.raw`C:\npm\ast-grep.CMD`, ['--version'], 'win32', env);
+  assert(
+    JSON.stringify(shim) ===
+      JSON.stringify({
+        file: String.raw`C:\Windows\system32\cmd.exe`,
+        args: ['/d', '/s', '/c', String.raw`""C:\npm\ast-grep.CMD" --version"`],
+        options: { windowsVerbatimArguments: true },
+      }),
+    'a .cmd shim runs through cmd.exe with a fixed command line',
+    JSON.stringify(shim),
+  );
+  assert(commandFor(String.raw`C:\100%\ast-grep.cmd`, ['--version'], 'win32', env) === null, 'a shim path cmd.exe would expand is not run');
+  assert(commandFor(String.raw`C:\npm\ast-grep.bat`, ['a b'], 'win32', env) === null, 'an argument that is not a plain word is refused');
+  const exe = commandFor(String.raw`C:\bin\uv.exe`, ['--version'], 'win32', env);
+  assert(exe.file === String.raw`C:\bin\uv.exe` && exe.args[0] === '--version', 'an .exe runs as it is');
+  assert(commandFor('/usr/bin/ast-grep', ['--version'], 'linux').file === '/usr/bin/ast-grep', 'POSIX binaries run as they are');
+
+  if (IS_WINDOWS) {
+    // Suite 8's stubs are .cmd files on Windows: a real run through cmd.exe.
+    const root = await makeTempDir('tools-cmd');
+    try {
+      const { checkTools } = require('../tools/cli/lib/tool-check');
+      await writeStub(root, 'ast-grep', { out: ['ast-grep 0.45.3'] });
+      const rows = byKey(
+        await checkTools({ projectDir: path.join(root, 'project'), env: envWithPath(root), timeoutMs: 10_000, requirements: TOOL_LIST }),
+      );
+      assert(
+        rows.ast_grep.version === '0.45.3' || rows.ast_grep.status === 'unknown',
+        'a .cmd stub on PATH gives its version, or version unknown',
+        JSON.stringify(rows.ast_grep),
+      );
+    } catch (error) {
+      assert(false, '.cmd stub run never throws', error.stack);
+    } finally {
+      await fs.remove(root);
+    }
+  }
+
+  console.log('');
+}
+
+async function testCompareVersions() {
+  console.log(`${colors.yellow}Test Suite 13: compareVersions Reads x.y or x.y.z${colors.reset}\n`);
+
+  const { compareVersions, findVersion } = require('../tools/cli/lib/version-check');
+  const cases = [
+    ['0.45', '0.45.3', true],
+    ['ast-grep 0.42.2', '0.45.3', true],
+    ['0.45.3', '0.45.3', false],
+    ['0.46.0', '0.45.3', false],
+    ['gh version 2.101.0 (2026-09-15)', '2.15', false],
+    ['2.2.0', '3.0.0-rc.1', true],
+    ['3.0.0-rc.1', '3.0.0', false],
+    ['v2.9.0', '2.10.0', true],
+    ['no version', '1.0', false],
+  ];
+  for (const [current, latest, newer] of cases) {
+    assert(compareVersions(current, latest) === newer, `compareVersions('${current}', '${latest}') is ${newer}`);
+  }
+  assert(findVersion('qmd 2.8.3 (facd35e)') === '2.8.3' && findVersion('Usage: qmd') === null, 'findVersion takes the first x.y or x.y.z');
+
+  console.log('');
+}
+
+async function testSkillCheckVersionFromPackage() {
+  console.log(`${colors.yellow}Test Suite 14: skill-check's Version Comes From Its package.json, Never From a Run${colors.reset}\n`);
+
+  const root = await makeTempDir('tools-skill-check');
+  try {
+    const { checkTools } = require('../tools/cli/lib/tool-check');
+    const marker = path.join(root, 'skill-check-ran');
+    const project = path.join(root, 'project');
+    await fs.ensureDir(project);
+    const rowFor = async (dir) =>
+      byKey(await checkTools({ projectDir: project, env: envWithPath(dir), timeoutMs: 10_000, requirements: TOOL_LIST })).skill_check;
+    const cases = [
+      { label: 'the package next to the shim (npm on Windows)', layout: 'shim', expected: '1.3.4' },
+      { label: 'another package named in the package.json', name: 'skill-checker', expected: null },
+      { label: 'no package.json', name: null, expected: null },
+    ];
+    // The link layout needs a symlink, which Windows runners may not allow.
+    if (!IS_WINDOWS) {
+      cases.unshift(
+        { label: 'the package the linked binary is in (npm, yarn and bun)', layout: 'link', expected: '1.3.4' },
+        { label: 'a package.json with no name next to the binary is skipped', layout: 'link', nameless: true, expected: '1.3.4' },
+        { label: 'a skill-check package that does not declare this binary', layout: 'link', bin: 'bin/other.js', expected: null },
+      );
+    }
+    for (const [index, { label, layout, name, bin, nameless, expected }] of cases.entries()) {
+      const dir = path.join(root, `case-${index}`, 'bin');
+      await writeSkillCheck(dir, { marker, layout, name, bin, nameless, version: '1.3.4', install: `install-${index}` });
+      const row = await rowFor(dir);
+      const ok = expected
+        ? row.version === expected && row.status === 'ok'
+        : row.version === null && row.label === 'installed, version unknown';
+      assert(ok, `${label}: ${expected ?? 'version unknown'}`, JSON.stringify(row));
+    }
+    const missing = await rowFor(path.join(root, 'empty'));
+    assert(
+      missing.status === 'optional' && missing.label === 'optional, runs through npx',
+      'no skill-check on PATH reads as optional',
+      JSON.stringify(missing),
+    );
+    assert(!(await fs.pathExists(marker)), 'skill-check never runs');
+  } catch (error) {
+    assert(false, 'skill-check version test completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testTesslVersionFromItsBinary() {
+  console.log(`${colors.yellow}Test Suite 15: tessl's Version Comes From the Binary It Installed, Never From a Run${colors.reset}\n`);
+
+  const root = await makeTempDir('tools-tessl');
+  try {
+    const { checkTools } = require('../tools/cli/lib/tool-check');
+    const marker = path.join(root, 'tessl-ran');
+    const project = path.join(root, 'project');
+    await fs.ensureDir(project);
+    const exe = IS_WINDOWS ? 'tessl.exe' : 'tessl';
+    const runs = { posix: [`echo ran > '${marker}'`, 'exit 3'], windows: [`echo ran> "${marker}"`, 'exit /b 3'] };
+    // A tessl binary that writes `ran` to the marker if it is ever run; `pad` changes its size.
+    const binary = async (file, pad = '') => {
+      await fs.ensureDir(path.dirname(file));
+      await fs.writeFile(file, ['#!/bin/sh', ...runs.posix, `# ${pad}`, ''].join('\n'));
+      await fs.chmod(file, 0o755);
+    };
+    // tessl `version` installed in `home` the way tessl installs it: a symlink
+    // .local/bin/tessl to .local/share/tessl/versions/tessl-<version>-linux-x64,
+    // or on Windows a copy tessl\bin\tessl.exe of tessl\versions\tessl-<version>-win32-x64.exe.
+    // Returns the folder that holds the PATH entry.
+    const native = async (home, version) => {
+      if (IS_WINDOWS) {
+        const source = path.join(home, 'tessl', 'versions', `tessl-${version}-win32-x64.exe`);
+        await binary(source);
+        await fs.ensureDir(path.join(home, 'tessl', 'bin'));
+        await fs.copyFile(source, path.join(home, 'tessl', 'bin', 'tessl.exe'));
+        return path.join(home, 'tessl', 'bin');
+      }
+      const source = path.join(home, '.local', 'share', 'tessl', 'versions', `tessl-${version}-linux-x64`);
+      await binary(source);
+      await fs.ensureDir(path.join(home, '.local', 'bin'));
+      await fs.symlink(source, path.join(home, '.local', 'bin', 'tessl'));
+      return path.join(home, '.local', 'bin');
+    };
+    // The npm or Homebrew launcher package `name` at `version` in `dir`: its
+    // binary next to node_modules/<name>/ (npm's layout on Windows), or, with
+    // `link`, a symlink into <package>/bin/tessl.js (npm and Homebrew on Linux and macOS).
+    const launcher = async (dir, { name = '@tessl/cli', version = '0.119.0', link = false } = {}) => {
+      const manifest = JSON.stringify({ name, version, bin: { tessl: 'bin/tessl.js' } });
+      if (!link) {
+        await writeStub(dir, 'tessl', runs);
+        await fs.ensureDir(path.join(dir, 'node_modules', name));
+        await fs.writeFile(path.join(dir, 'node_modules', name, 'package.json'), manifest);
+        return dir;
+      }
+      const pkg = path.join(dir, 'lib', 'node_modules', name);
+      await writeStub(path.join(pkg, 'bin'), 'tessl.js', runs);
+      await fs.writeFile(path.join(pkg, 'package.json'), manifest);
+      await fs.ensureDir(path.join(dir, 'bin'));
+      await fs.symlink(path.join(pkg, 'bin', 'tessl.js'), path.join(dir, 'bin', 'tessl'));
+      return path.join(dir, 'bin');
+    };
+    // A <folder>\bin copy and the <folder>\versions folder it was copied from (tessl's layout on Windows).
+    const copied = async (dir, sizes, folder = 'tessl') => {
+      const base = path.join(dir, folder);
+      for (const [version, pad] of Object.entries(sizes)) await binary(path.join(base, 'versions', `tessl-${version}-win32-x64.exe`), pad);
+      await fs.ensureDir(path.join(base, 'bin'));
+      await fs.copyFile(path.join(base, 'versions', 'tessl-0.119.0-win32-x64.exe'), path.join(base, 'bin', exe));
+      return path.join(base, 'bin');
+    };
+    const cases = [
+      {
+        label: String.raw`a tessl\bin copy takes the version of the versions file of its size (Windows)`,
+        expected: '0.119.0',
+        setup: (dir) => copied(dir, { '0.119.0': '', '0.111.0': 'longer' }),
+      },
+      {
+        label: 'a copy that two versions files match in size',
+        expected: null,
+        setup: (dir) => copied(dir, { '0.119.0': '', '0.111.0': '' }),
+      },
+      {
+        label: 'a copy in a bin folder that is not in a tessl folder',
+        expected: null,
+        setup: (dir) => copied(dir, { '0.119.0': '' }, 'tools'),
+      },
+      {
+        label: 'the npm launcher: the version of the binary it runs, not its own',
+        expected: '0.111.0',
+        setup: async (dir, home) => {
+          await native(home, '0.111.0');
+          return launcher(path.join(dir, 'npm'));
+        },
+      },
+      { label: 'a launcher that has not installed its binary yet', expected: null, setup: (dir) => launcher(path.join(dir, 'npm')) },
+      {
+        label: '@tessl/cli before 0.63.0 is the CLI itself',
+        expected: '0.62.2',
+        setup: async (dir, home) => {
+          await native(home, '0.111.0');
+          return launcher(path.join(dir, 'npm'), { version: '0.62.2' });
+        },
+      },
+      {
+        label: 'a tessl in a folder tessl did not install (winget)',
+        expected: null,
+        setup: async (dir) => {
+          await binary(path.join(dir, 'Programs', 'Tessl', exe));
+          return path.join(dir, 'Programs', 'Tessl');
+        },
+      },
+    ];
+    // The symlink layouts need symlinks, which Windows runners may not allow.
+    if (!IS_WINDOWS) {
+      cases.unshift(
+        {
+          label: "the binary tessl's installer links (Linux and macOS)",
+          expected: '0.119.0',
+          setup: (dir, home) => native(home, '0.119.0'),
+        },
+        {
+          label: 'a dangling link in the versions folder does not hide the copied file',
+          expected: '0.119.0',
+          setup: async (dir) => {
+            const bin = await copied(dir, { '0.119.0': '' });
+            await fs.symlink(path.join(dir, 'gone'), path.join(dir, 'tessl', 'versions', 'tessl-0.118.0-win32-x64.exe'));
+            return bin;
+          },
+        },
+        {
+          label: 'the npm launcher linked from its package',
+          expected: '0.111.0',
+          setup: async (dir, home) => {
+            await native(home, '0.111.0');
+            return launcher(path.join(dir, 'npm'), { link: true });
+          },
+        },
+        {
+          label: 'the Homebrew launcher',
+          expected: '0.111.0',
+          setup: async (dir, home) => {
+            await native(home, '0.111.0');
+            return launcher(path.join(dir, 'Cellar', 'tessl', '0.119.0', 'libexec'), { name: 'tessl', link: true });
+          },
+        },
+      );
+    }
+    for (const [index, { label, expected, setup }] of cases.entries()) {
+      const dir = path.join(root, `case-${index}`);
+      const home = path.join(dir, 'home');
+      const bin = await setup(dir, home);
+      // The launchers run the binary in the user's home: HOME, or LOCALAPPDATA on Windows.
+      const env = Object.fromEntries(
+        Object.entries(envWithPath(bin)).filter(([key]) => !['HOME', 'LOCALAPPDATA', 'USERPROFILE'].includes(key.toUpperCase())),
+      );
+      Object.assign(env, { HOME: home, LOCALAPPDATA: home, USERPROFILE: home });
+      const row = byKey(await checkTools({ projectDir: project, env, timeoutMs: 10_000, requirements: TOOL_LIST })).tessl;
+      const ok = expected
+        ? row.version === expected && row.status === 'ok'
+        : row.version === null && row.label === 'installed, version unknown';
+      assert(ok, `${label}: ${expected ?? 'version unknown'}`, JSON.stringify(row));
+    }
+    assert(!(await fs.pathExists(marker)), 'tessl never runs');
+  } catch (error) {
+    assert(false, 'tessl version test completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testUninstallCleansUp() {
+  console.log(`${colors.yellow}Test Suite 16: Uninstall a Skill Forge 12 Install, Through Its Real Action${colors.reset}\n`);
+
+  const { readManifest, MANIFEST_DIR, MANIFEST_FILE } = require('../tools/cli/lib/manifest');
+  // Every file and folder under `dir`, at any depth, sorted.
+  const listing = async (dir) => (await fs.readdir(dir, { recursive: true })).sort();
+  const exitedZero = (run) => JSON.stringify(run.exits) === '[0]';
+  // One confirm call, asking whether to proceed, with No as the default, so Enter answers No.
+  const askedOnce = (run) =>
+    run.confirmCalls.length === 1 &&
+    run.confirmCalls[0].message === 'Proceed with uninstall?' &&
+    run.confirmCalls[0].initialValue === false;
+
+  const projectDir = await makeTempDir('uninstall');
+
+  try {
+    // A Skill Forge 12 install for two IDEs with the learning material, as the 12.x installer wrote it.
+    await installV12(projectDir, { ides: ['claude-code', 'cursor'], learning: true });
+
+    // Verify files exist before uninstall
+    assert(await fs.pathExists(path.join(projectDir, '_bmad/skf')), 'SKF dir exists before uninstall');
+    assert(await fs.pathExists(path.join(projectDir, '_skf-learn')), '_skf-learn exists before uninstall');
+    assert(await fs.pathExists(path.join(projectDir, '.claude/skills')), '.claude/skills exists before uninstall');
+    assert(await fs.pathExists(path.join(projectDir, '.cursor/skills')), '.cursor/skills exists before uninstall');
+
+    // Read manifest
+    const manifest = await readManifest(projectDir);
+    assert(manifest !== null, 'manifest exists before uninstall');
+
+    // Decline first, so the accept run below also shows a declined run leaves a working install.
+    const before = await listing(projectDir);
+    const declined = await runUninstallAction(projectDir, { answer: false });
+    assert(exitedZero(declined), 'decline: the action exits 0', JSON.stringify(declined.exits) + declined.output);
+    assert(
+      askedOnce(declined),
+      'decline: the action asks once, "Proceed with uninstall?", with No as the default',
+      JSON.stringify(declined.confirmCalls),
+    );
+    assert(
+      declined.output.includes('The following will be removed:') && declined.output.includes('Uninstall cancelled.'),
+      'decline: the action prints the plan, then "Uninstall cancelled."',
+      declined.output,
+    );
+    const after = await listing(projectDir);
+    assert(
+      JSON.stringify(after) === JSON.stringify(before),
+      'decline: nothing in the project changes',
+      `gone: ${before.filter((entry) => !after.includes(entry)).join(', ')}; new: ${after.filter((entry) => !before.includes(entry)).join(', ')}`,
+    );
+
+    const accepted = await runUninstallAction(projectDir, { answer: true });
+    assert(exitedZero(accepted), 'accept: the action exits 0', JSON.stringify(accepted.exits) + accepted.output);
+    assert(askedOnce(accepted), 'accept: the action asks once', JSON.stringify(accepted.confirmCalls));
+    assert(
+      accepted.output.includes('SKF uninstalled successfully.'),
+      'accept: the action prints "SKF uninstalled successfully."',
+      accepted.output,
+    );
+
+    // Verify everything is cleaned up
+    assert(!(await fs.pathExists(path.join(projectDir, '_bmad/skf'))), 'SKF dir removed');
+    assert(!(await fs.pathExists(path.join(projectDir, '_skf-learn'))), '_skf-learn removed');
+    assert(!(await fs.pathExists(path.join(projectDir, 'skills'))), 'skills/ output folder removed');
+    assert(!(await fs.pathExists(path.join(projectDir, 'forge-data'))), 'forge-data/ output folder removed');
+    // _bmad/ goes only through the empty-folder cleanup, so this also shows the cleanup ran last.
+    assert(!(await fs.pathExists(path.join(projectDir, '_bmad'))), '_bmad/ cleaned up (empty)');
+    // The IDE step removes the SKF entries of each IDE skills folder, never the folder.
+    for (const ide of ['.claude/skills', '.cursor/skills']) {
+      const dir = path.join(projectDir, ide);
+      const left = (await fs.pathExists(dir)) ? await fs.readdir(dir) : null;
+      assert(left !== null && left.length === 0, `uninstall: ${ide}/ stays, empty`, String(left));
+    }
+    // All the accepted run leaves: each IDE skills folder in its parent, and the
+    // .gitignore the installer wrote, which uninstall never edits.
+    const leftOver = await listing(projectDir);
+    const expectedLeftOver = ['.claude', path.join('.claude', 'skills'), '.cursor', path.join('.cursor', 'skills'), '.gitignore'].sort();
+    assert(
+      JSON.stringify(leftOver) === JSON.stringify(expectedLeftOver),
+      'accept: only the IDE skills folders and .gitignore are left',
+      leftOver.join(', '),
+    );
+  } catch (error) {
+    assert(false, 'uninstall flow completes without error', error.message);
+  } finally {
+    await fs.remove(projectDir);
+  }
+
+  await inProject('uninstall-no-manifest', 'uninstall with an SKF folder and no manifest', async (dir) => {
+    const skfConfig = path.join(dir, '_bmad', 'skf', 'config.yaml');
+    await fs.ensureDir(path.dirname(skfConfig));
+    await fs.writeFile(skfConfig, 'user_name: Tester\n');
+
+    const run = await runUninstallAction(dir);
+    assert(exitedZero(run), 'no manifest, SKF folder: the action exits 0', JSON.stringify(run.exits) + run.output);
+    assert(
+      run.output.includes('No manifest found') &&
+        run.output.includes('npx bmad-module-skill-forge@12 install') &&
+        run.output.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate`),
+      'no manifest, SKF folder: the action says no manifest was found, how to reinstall on BMAD v6 and how to migrate on v7',
+      run.output,
+    );
+    assert(run.confirmCalls.length === 0, 'no manifest, SKF folder: the action never asks', JSON.stringify(run.confirmCalls));
+    assert(await fs.pathExists(skfConfig), 'no manifest, SKF folder: _bmad/skf/config.yaml stays');
+  });
+
+  await inProject('uninstall-not-installed', 'uninstall with no manifest and no SKF folder', async (dir) => {
+    const readme = path.join(dir, 'README.md');
+    await fs.writeFile(readme, '# mine\n');
+
+    const run = await runUninstallAction(dir);
+    assert(exitedZero(run), 'no manifest, nothing: the action exits 0', JSON.stringify(run.exits) + run.output);
+    assert(
+      run.output.includes('SKF is not installed in this directory.'),
+      'no manifest, nothing: the action says SKF is not installed',
+      run.output,
+    );
+    assert(run.confirmCalls.length === 0, 'no manifest, nothing: the action never asks', JSON.stringify(run.confirmCalls));
+    assert(await fs.pathExists(readme), 'no manifest, nothing: README.md stays');
+  });
+
+  await inProject('uninstall-stale', 'uninstall with a stale manifest', async (dir) => {
+    const readme = path.join(dir, 'README.md');
+    await fs.writeFile(readme, '# mine\n');
+    // Every file it lists is gone from disk.
+    const manifestPath = path.join(dir, MANIFEST_DIR, MANIFEST_FILE);
+    await fs.ensureDir(path.dirname(manifestPath));
+    await fs.writeFile(
+      manifestPath,
+      yaml.dump({
+        skf_folder: '_bmad/skf',
+        files: {
+          skf: ['_bmad/skf/config.yaml'],
+          sidecar: [],
+          ide_skills: ['.claude/skills/skf-setup/SKILL.md'],
+          learning: [],
+          output: ['skills/.gitkeep'],
+        },
+      }),
+    );
+
+    const before = await listing(dir);
+    const run = await runUninstallAction(dir);
+    assert(exitedZero(run), 'stale manifest: the action exits 0', JSON.stringify(run.exits) + run.output);
+    assert(run.output.includes('No SKF files found to remove.'), 'stale manifest: the action says no SKF files were found', run.output);
+    assert(run.confirmCalls.length === 0, 'stale manifest: the action never asks', JSON.stringify(run.confirmCalls));
+    assert(!(await fs.pathExists(manifestPath)), 'stale manifest: the manifest goes');
+    assert(await fs.pathExists(readme), 'stale manifest: README.md stays');
+    // The stale path removes the manifest file alone, so _bmad/_config/ and _bmad/ stay, now empty.
+    const after = await listing(dir);
+    assert(
+      JSON.stringify(after) === JSON.stringify(before.filter((entry) => entry !== path.join(MANIFEST_DIR, MANIFEST_FILE))),
+      'stale manifest: nothing but the manifest goes',
+      `before: ${before.join(', ')}; after: ${after.join(', ')}`,
+    );
+  });
+
+  console.log('');
+}
+async function testProjectRootFolderValues() {
+  console.log(`${colors.yellow}Test Suite 17: Uninstall and Status With Folder Values That Start With {project-root}${colors.reset}\n`);
+
+  const { readManifest } = require('../tools/cli/lib/manifest');
+  // What the 12.x installer left after an update over a BMAD Method install's
+  // values (one with a backslash): a real skf-skills/ holding a skill, and the
+  // forge-data/ it created with its .gitkeep, which the manifest lists.
+  const bmadMethodProject = async (projectDir) => {
+    await fs.outputFile(path.join(projectDir, 'skf-skills', 'demo', 'SKILL.md'), '# demo\n');
+    await fs.outputFile(path.join(projectDir, 'forge-data', '.gitkeep'), INSTALLER_GITKEEP);
+    await fs.outputFile(
+      path.join(projectDir, '_bmad', '_config', 'skf-manifest.yaml'),
+      yaml.dump({
+        skf_folder: '_bmad/skf',
+        skills_output_folder: '{project-root}/skf-skills',
+        forge_data_folder: String.raw`{project-root}\forge-data`,
+        files: { skf: [], sidecar: [], ide_skills: [], learning: [], output: [path.join('forge-data', '.gitkeep')] },
+      }),
+    );
+  };
+
+  try {
+    const { resolveProjectFolder } = require('../tools/cli/lib/project-folders');
+    const root = path.resolve(os.tmpdir(), 'skf-root');
+    const elsewhere = path.resolve(os.tmpdir(), 'skf-elsewhere', 'skills');
+    const forms = [
+      ['{project-root}/skills', '{project-root}/skills', path.resolve(root, 'skills')],
+      [String.raw`{project-root}\skills`, String.raw`{project-root}\skills`, path.resolve(root, 'skills')],
+      ['{project-root}//skills/', '{project-root}//skills/', path.resolve(root, 'skills')],
+      ['./skills', './skills', path.resolve(root, 'skills')],
+      ['skills', 'skills', path.join(root, 'skills')],
+      ['{project-root} alone', '{project-root}', root],
+      ['an absolute path', elsewhere, elsewhere],
+      // With no separator after it, {project-root} is a folder name, as preflight reads it.
+      ['{project-root}_bmad/x', '{project-root}_bmad/x', path.join(root, '{project-root}_bmad', 'x')],
+    ];
+    for (const [label, value, expected] of forms) {
+      const resolved = resolveProjectFolder(root, value);
+      assert(resolved === expected, `resolveProjectFolder: ${label}`, `got ${resolved}, expected ${expected}`);
+    }
+  } catch (error) {
+    assert(false, 'resolveProjectFolder resolves every form', error.stack);
+  }
+
+  await inProject('root-status', 'status with a {project-root} sidecar_path', async (projectDir) => {
+    const { getStatus } = require('../tools/cli/commands/status');
+    await fs.outputFile(path.join(projectDir, '_bmad', 'skf', 'config.yaml'), 'sidecar_path: "{project-root}/state/sidecar"\n');
+    await fs.outputFile(path.join(projectDir, 'state', 'sidecar', 'forge-tier.yaml'), 'tier: Quick\n');
+    const status = await getStatus(projectDir);
+    assert(
+      status.sidecar.path === 'state/sidecar' && status.sidecar.exists && status.tier === 'Quick',
+      'status: a {project-root} sidecar_path is read from the project root',
+      JSON.stringify(status.sidecar),
+    );
+    const literal = await literalEntries(projectDir);
+    assert(literal.length === 0, 'status: no folder named {project-root} is created', literal.join(', '));
+  });
+
+  await inProject('root-uninstall', 'uninstall with {project-root} values', async (projectDir) => {
+    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
+    await bmadMethodProject(projectDir);
+    const result = await removeOutputScaffolding(projectDir, await readManifest(projectDir));
+    assert(!(await fs.pathExists(path.join(projectDir, 'forge-data'))), 'uninstall: the forge-data/ the installer created goes');
+    assert(await fs.pathExists(path.join(projectDir, 'skf-skills', 'demo', 'SKILL.md')), 'uninstall: skf-skills/ holding a skill stays');
+    assert(
+      JSON.stringify(result) === JSON.stringify({ removed: [path.join(projectDir, 'forge-data', '.gitkeep')], kept: [] }),
+      "uninstall: the installer's .gitkeep is listed as removed, and nothing as kept",
+      JSON.stringify(result),
+    );
+  });
+
+  await inProject('root-uninstall-empty', 'uninstall with an empty real output folder', async (projectDir) => {
+    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
+    await bmadMethodProject(projectDir);
+    // The skill is gone, so skf-skills/ is empty, and the manifest lists no file in it.
+    await fs.remove(path.join(projectDir, 'skf-skills', 'demo'));
+    await removeOutputScaffolding(projectDir, await readManifest(projectDir));
+    assert(
+      !(await fs.pathExists(path.join(projectDir, 'skf-skills'))),
+      'uninstall: a real output folder left empty goes, though the manifest lists no file in it',
+    );
+  });
+
+  await inProject('root-uninstall-earlier', 'uninstall with an earlier manifest', async (projectDir) => {
+    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
+    // An earlier version joined the value to the project folder as it stood.
+    const listed = path.join('{project-root}', 'skf-skills', '.gitkeep');
+    await fs.ensureDir(path.join(projectDir, '{project-root}', 'skf-skills'));
+    await fs.writeFile(path.join(projectDir, listed), INSTALLER_GITKEEP);
+    await removeOutputScaffolding(projectDir, {
+      skills_output_folder: '{project-root}/skf-skills',
+      forge_data_folder: '{project-root}/forge-data',
+      files: { output: [listed] },
+    });
+    assert(
+      !(await fs.pathExists(path.join(projectDir, '{project-root}', 'skf-skills'))),
+      "uninstall: an earlier manifest's literal {project-root}/skf-skills/ goes",
+    );
+  });
+
+  await inProject('root-uninstall-alone', 'uninstall with a {project-root} value alone', async (projectDir) => {
+    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
+    await removeOutputScaffolding(projectDir, {
+      skills_output_folder: '{project-root}',
+      forge_data_folder: 'forge-data',
+      files: { output: [] },
+    });
+    assert(await fs.pathExists(projectDir), 'uninstall: a {project-root} value alone never removes the project folder');
+  });
+
+  await inProject('root-user-gitkeep', "uninstall with the user's own .gitkeep in a real output folder", async (projectDir) => {
+    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
+    await bmadMethodProject(projectDir);
+    const own = path.join(projectDir, 'skf-skills', '.gitkeep');
+    await fs.writeFile(own, 'mine\n');
+    await removeOutputScaffolding(projectDir, await readManifest(projectDir));
+    assert(
+      (await fs.pathExists(own)) && (await fs.readFile(own, 'utf8')) === 'mine\n',
+      "uninstall: the user's own .gitkeep in a real output folder stays",
+    );
+  });
+
+  await inProject('root-uninstall-absolute', 'uninstall with an absolute output entry', async (projectDir) => {
+    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
+    // The manifest entry for a folder on another Windows drive is absolute: path.relative returns it whole.
+    const elsewhere = await makeTempDir('root-uninstall-elsewhere');
+    try {
+      const skills = path.join(elsewhere, 'skills');
+      await fs.ensureDir(skills);
+      await fs.writeFile(path.join(skills, '.gitkeep'), INSTALLER_GITKEEP);
+      const result = await removeOutputScaffolding(projectDir, {
+        skills_output_folder: skills,
+        forge_data_folder: 'forge-data',
+        files: { output: [path.join(skills, '.gitkeep')] },
+      });
+      assert(!(await fs.pathExists(skills)), 'uninstall: an absolute output entry is removed where it points, with its emptied folder');
+      assert(
+        JSON.stringify(result.removed) === JSON.stringify([path.join(skills, '.gitkeep')]) && result.kept.length === 0,
+        'uninstall: the absolute output entry is listed as removed, and nothing as kept',
+        JSON.stringify(result),
+      );
+    } finally {
+      await fs.remove(elsewhere);
+    }
+  });
+
+  // Not through inProject: `..` from its project is the system temp folder. Here the
+  // project is home/project, so every entry points inside the home this test creates.
+  const refusedHome = await makeTempDir('root-uninstall-refused');
+  try {
+    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
+    const projectDir = path.join(refusedHome, 'project');
+    const victim = path.join(refusedHome, 'victim');
+    const absFolder = path.join(refusedHome, 'abs-folder');
+    const otherGitkeep = path.join(refusedHome, 'other', '.gitkeep');
+    const notes = path.join(projectDir, 'notes.txt');
+    const missingFolder = path.join(projectDir, 'missing');
+    const target = path.join(refusedHome, 'target.txt');
+    const link = path.join(projectDir, 'skills', '.gitkeep');
+    await fs.ensureDir(path.join(victim, 'inner'));
+    await fs.writeFile(path.join(victim, 'inner', 'data.txt'), 'victim\n');
+    await fs.ensureDir(absFolder);
+    await fs.writeFile(path.join(absFolder, 'data.txt'), 'absolute\n');
+    await fs.ensureDir(path.dirname(otherGitkeep));
+    await fs.writeFile(otherGitkeep, 'mine\n');
+    await fs.ensureDir(projectDir);
+    await fs.writeFile(notes, INSTALLER_GITKEEP);
+    // The folder of the missing entry exists and is empty.
+    await fs.ensureDir(missingFolder);
+    // `notes` names notes.txt a second time, as an absolute path: it is listed once.
+    const entries = [path.join('..', 'victim'), absFolder, otherGitkeep, 'notes.txt', path.join('missing', '.gitkeep'), notes];
+    const expectedKept = [victim, absFolder, otherGitkeep, notes];
+    if (!IS_WINDOWS) {
+      await fs.writeFile(target, INSTALLER_GITKEEP);
+      await fs.ensureDir(path.dirname(link));
+      await fs.symlink(target, link);
+      entries.push(path.join('skills', '.gitkeep'));
+      expectedKept.push(link);
+      // Under a regular file, so lstat fails with ENOTDIR, not ENOENT: kept and named.
+      entries.push(path.join('notes.txt', '.gitkeep'));
+      expectedKept.push(path.join(notes, '.gitkeep'));
+    }
+    const result = await removeOutputScaffolding(projectDir, { files: { output: entries } });
+    assert(
+      (await fs.readFile(path.join(victim, 'inner', 'data.txt'), 'utf8')) === 'victim\n',
+      'uninstall: a folder entry outside the project stays with its contents',
+    );
+    assert(
+      (await fs.readFile(path.join(absFolder, 'data.txt'), 'utf8')) === 'absolute\n',
+      'uninstall: an absolute folder entry stays with its contents',
+    );
+    assert((await fs.readFile(otherGitkeep, 'utf8')) === 'mine\n', "uninstall: a .gitkeep holding other text than the installer's stays");
+    assert(
+      (await fs.readFile(notes, 'utf8')) === INSTALLER_GITKEEP,
+      "uninstall: a file holding the installer's text under another name than .gitkeep stays",
+    );
+    assert(await fs.pathExists(missingFolder), "uninstall: a missing entry's folder is not cleaned through it");
+    if (!IS_WINDOWS) {
+      assert(
+        (await fs.lstat(link)).isSymbolicLink() && (await fs.readFile(target, 'utf8')) === INSTALLER_GITKEEP,
+        'uninstall: a .gitkeep symlink stays a link, and its target stays',
+      );
+    }
+    assert(result.removed.length === 0, 'uninstall: no entry the installer did not write is listed as removed', JSON.stringify(result));
+    assert(
+      JSON.stringify(result.kept) === JSON.stringify(expectedKept),
+      'uninstall: each entry it keeps is listed as kept, by its resolved path, and the missing one is in neither list',
+      JSON.stringify(result.kept),
+    );
+  } catch (error) {
+    assert(false, 'uninstall with output entries the installer did not write completes without error', error.stack);
+  } finally {
+    await fs.remove(refusedHome);
+  }
+
+  await inProject('root-uninstall-not-list', 'uninstall with an output value that is not a list', async (projectDir) => {
+    const { removeOutputScaffolding } = require('../tools/cli/commands/uninstall');
+    // Letters only: code that iterates the string resolves each character against the
+    // project, and `.`, `/` or `\` would name the project, the filesystem root or a drive root.
+    for (const name of ['a', 'b']) {
+      await fs.ensureDir(path.join(projectDir, name));
+      await fs.writeFile(path.join(projectDir, name, 'data.txt'), 'mine\n');
+    }
+    const result = await removeOutputScaffolding(projectDir, { files: { output: 'ab' } });
+    assert(
+      (await fs.pathExists(path.join(projectDir, 'a', 'data.txt'))) && (await fs.pathExists(path.join(projectDir, 'b', 'data.txt'))),
+      'uninstall: an output value that is not a list removes nothing',
+    );
+    assert(
+      result.removed.length === 0 && result.kept.length === 0,
+      'uninstall: an output value that is not a list reads as no entries',
+      JSON.stringify(result),
+    );
+  });
+
+  console.log('');
+}
+
 async function testUninstallGuardedRemoval() {
-  console.log(`${colors.yellow}Test Suite 20: Uninstall Removes Only What the Installer Wrote${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 18: Uninstall Removes Only What the Installer Wrote${colors.reset}\n`);
 
   const { MANIFEST_DIR, MANIFEST_FILE } = require('../tools/cli/lib/manifest');
   const skfConfig = path.join('_bmad', 'skf', 'config.yaml');
@@ -2573,31 +3662,23 @@ async function testUninstallGuardedRemoval() {
 }
 
 async function testIdeSkillFoldersKeepUserFiles() {
-  console.log(`${colors.yellow}Test Suite 21: IDE Skills Folders Keep the User's shared/ and knowledge/ Files${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 19: Uninstall Keeps the User's Files in IDE shared/ and knowledge/ Folders${colors.reset}\n`);
 
-  const { readManifest, MANIFEST_DIR, MANIFEST_FILE } = require('../tools/cli/lib/manifest');
-  const { UI } = require('../tools/cli/lib/ui');
-  const installCommand = require('../tools/cli/commands/install');
-  const updateCommand = require('../tools/cli/commands/update');
-  const srcDir = path.join(__dirname, '..', 'src');
+  const { MANIFEST_DIR, MANIFEST_FILE } = require('../tools/cli/lib/manifest');
   const skfConfig = path.join('_bmad', 'skf', 'config.yaml');
   const claudeShared = path.join('.claude', 'skills', 'shared');
   const claudeKnowledge = path.join('.claude', 'skills', 'knowledge');
   // Windows has no symlink without a privilege, no mode bit that stops a folder being read, and root reads any folder.
   const noLinks = IS_WINDOWS;
   const noChmod = IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0);
-  const origPrompt = UI.prototype.promptInstall;
-  const origSuccess = UI.prototype.displaySuccess;
-  UI.prototype.displaySuccess = () => {};
 
-  // Run `run` with a new temp folder `home`, the project `home/project` and an empty
-  // `home/bin` for PATH, so every link target and every removal stays in a folder this test creates.
+  // Run `run` with a new temp folder `home` and the project `home/project`, so
+  // every link target and every removal stays in a folder this test creates.
   const inHome = async (description, run) => {
     const home = await makeTempDir('ide-folders');
     try {
       const projectDir = path.join(home, 'project');
       await fs.ensureDir(projectDir);
-      await fs.ensureDir(path.join(home, 'bin'));
       await run(home, projectDir);
     } catch (error) {
       assert(false, `${description} completes without error`, error.stack);
@@ -2609,12 +3690,17 @@ async function testIdeSkillFoldersKeepUserFiles() {
     await fs.ensureDir(path.dirname(file));
     await fs.writeFile(file, text);
   };
-  const copyFromSrc = async (rel, dest) => {
+  // Copy `rel` of the project's installed _bmad/skf/ to `dest`: the bytes uninstall matches an IDE copy against.
+  const copyFromModule = async (projectDir, rel, dest) => {
     await fs.ensureDir(path.dirname(dest));
-    await fs.copy(path.join(srcDir, rel), dest);
+    await fs.copy(path.join(projectDir, '_bmad', 'skf', rel), dest);
   };
+  // A manifest listing _bmad/skf/config.yaml alone, with the fixture's knowledge/ and shared/ installed beside it.
   const writeTestManifest = async (projectDir) => {
     await writeFile(path.join(projectDir, skfConfig), 'user_name: Tester\n');
+    for (const folder of ['knowledge', 'shared']) {
+      await fs.copy(path.join(FIXTURE, '_bmad', 'skf', folder), path.join(projectDir, '_bmad', 'skf', folder));
+    }
     const files = { skf: [skfConfig], sidecar: [], ide_skills: [], learning: [], output: [] };
     await writeFile(path.join(projectDir, MANIFEST_DIR, MANIFEST_FILE), yaml.dump({ version: 'test', module: 'skf', ides: [], files }));
   };
@@ -2656,49 +3742,13 @@ async function testIdeSkillFoldersKeepUserFiles() {
   const sameSnapshot = (before, after) => JSON.stringify(before) === JSON.stringify(after);
   const snapshotDiff = (before, after) =>
     `gone: ${before.filter((entry) => !after.includes(entry)).join(', ')}; new: ${after.filter((entry) => !before.includes(entry)).join(', ')}`;
-  const realInstall = (projectDir, ides) =>
-    runInstall({
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'ide-folders-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides,
-      install_learning: false,
-      _action: 'fresh',
-    });
-  // The install command, its prompt answering a fresh install for `ides` unless `config` says otherwise.
-  const installRun = (home, projectDir, ides, config = {}) => {
-    UI.prototype.promptInstall = async () => ({
-      projectDir,
-      skfFolder: '_bmad/skf',
-      project_name: 'ide-folders-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides,
-      install_learning: false,
-      _action: 'fresh',
-      cancelled: false,
-      ...config,
-    });
-    return captureCommand(projectDir, () => installCommand.action(), [path.join(home, 'bin')]);
-  };
-  const updateRun = (home, projectDir) => captureCommand(projectDir, () => updateCommand.action(), [path.join(home, 'bin')]);
+  const realInstall = (projectDir, ides) => installV12(projectDir, { ides });
   const planLines = (output) =>
     output
       .split('\n')
       .filter((line) => line.includes('×'))
       .map((line) => line.slice(line.indexOf('×')).trimEnd());
   const exitedZero = (run) => JSON.stringify(run.exits) === '[0]';
-  const succeeded = (run) => run.exitCode === undefined && run.thrown === null;
-  // A refused command: exit code 1, the folder and each entry named, the fixed advice, and no stack trace.
-  const refused = (run, entries) =>
-    run.exitCode === 1 &&
-    run.thrown === null &&
-    run.output.includes(`${claudeShared.split(path.sep).join('/')}/ holds files SKF did not install:`) &&
-    entries.every((entry) => run.output.includes(`\n  ${entry}\n`)) &&
-    run.output.includes('Nothing was changed.') &&
-    !run.output.includes('IdeFolderInUseError');
 
   try {
     await inHome('uninstall with user skills in other IDE folders', async (home, projectDir) => {
@@ -2743,105 +3793,38 @@ async function testIdeSkillFoldersKeepUserFiles() {
       assert(claudeLeft.length === 0, 'other IDE folders: .claude/skills/ is left empty', claudeLeft.join(', '));
     });
 
-    await inHome('uninstall with a knowledge/ copy matching only the running src/', async (home, projectDir) => {
+    await inHome('uninstall with a knowledge/ copy matching the installed _bmad/skf/', async (home, projectDir) => {
       await writeTestManifest(projectDir);
       const knowledge = path.join(projectDir, '.cursor', 'skills', 'knowledge');
-      await copyFromSrc(path.join('knowledge', 'zero-hallucination.md'), path.join(knowledge, 'zero-hallucination.md'));
+      await copyFromModule(projectDir, path.join('knowledge', 'skf-knowledge-index.csv'), path.join(knowledge, 'skf-knowledge-index.csv'));
       await writeFile(path.join(knowledge, 'overview.md'), '# my own overview\n');
 
       const run = await runUninstallAction(projectDir);
-      assert(exitedZero(run), 'src/ match: the action exits 0', JSON.stringify(run.exits) + run.output);
+      assert(exitedZero(run), 'module match: the action exits 0', JSON.stringify(run.exits) + run.output);
       assert(
         planLines(run.output).includes('× SKF skills (.cursor/skills/, 1 entry, knowledge/ among them)'),
-        'src/ match: the plan counts knowledge/ as the one entry',
+        'module match: the plan counts knowledge/ as the one entry',
         run.output,
       );
-      assert(!(await fs.pathExists(path.join(knowledge, 'zero-hallucination.md'))), 'src/ match: the copy of src/knowledge/ goes');
+      assert(
+        !(await fs.pathExists(path.join(knowledge, 'skf-knowledge-index.csv'))),
+        'module match: the copy of _bmad/skf/knowledge/ goes',
+      );
       assert(
         (await fs.readFile(path.join(knowledge, 'overview.md'), 'utf8')) === '# my own overview\n',
-        'src/ match: overview.md with other bytes stays',
+        'module match: overview.md with other bytes stays',
       );
       assert(
         JSON.stringify(warnedLines(run.output, IDE_KEPT_HEADER)) ===
           JSON.stringify([path.join('.cursor', 'skills', 'knowledge', 'overview.md')]),
-        'src/ match: the warning names overview.md',
+        'module match: the warning names overview.md',
         run.output,
       );
-    });
-
-    const userSkill = path.join(claudeShared, 'SKILL.md');
-    await inHome('a first install with a user shared/ skill', async (home, projectDir) => {
-      await writeFile(path.join(projectDir, userSkill), '# my shared skill\n');
-      const before = await snapshot(projectDir);
-      const run = await installRun(home, projectDir, ['claude-code']);
-      assert(refused(run, [userSkill]), 'first install: exit code 1, the folder and its file named, no stack trace', run.output);
-      const after = await snapshot(projectDir);
-      assert(sameSnapshot(before, after), 'first install: nothing in the project changes', snapshotDiff(before, after));
-      assert(!(await fs.pathExists(path.join(projectDir, '_bmad'))), 'first install: _bmad/ does not exist');
-    });
-
-    await inHome("skf update with a user file in SKF's shared/", async (home, projectDir) => {
-      await realInstall(projectDir, ['claude-code']);
-      await writeFile(path.join(projectDir, userSkill), '# my shared skill\n');
-      const before = await snapshot(projectDir);
-      const run = await updateRun(home, projectDir);
-      assert(refused(run, [userSkill]), 'update: exit code 1, the folder and its file named', run.output);
-      const after = await snapshot(projectDir);
-      assert(sameSnapshot(before, after), 'update: nothing in the project changes', snapshotDiff(before, after));
-    });
-
-    await inHome("a Fresh install with a user file in SKF's shared/", async (home, projectDir) => {
-      await realInstall(projectDir, ['claude-code']);
-      await writeFile(path.join(projectDir, userSkill), '# my shared skill\n');
-      const before = await snapshot(projectDir);
-      const run = await installRun(home, projectDir, ['claude-code']);
-      assert(refused(run, [userSkill]), 'Fresh install: exit code 1, the folder and its file named', run.output);
-      const after = await snapshot(projectDir);
-      assert(sameSnapshot(before, after), 'Fresh install: nothing in the project changes', snapshotDiff(before, after));
-    });
-
-    await inHome('a first install for two IDEs whose shared/ each hold a user skill', async (home, projectDir) => {
-      const cursorSkill = path.join('.cursor', 'skills', 'shared', 'SKILL.md');
-      await writeFile(path.join(projectDir, userSkill), '# my claude shared skill\n');
-      await writeFile(path.join(projectDir, cursorSkill), '# my cursor shared skill\n');
-      const before = await snapshot(projectDir);
-      const run = await installRun(home, projectDir, ['claude-code', 'cursor']);
-      assert(
-        refused(run, [userSkill, cursorSkill]) && run.output.includes('.cursor/skills/shared/ holds files SKF did not install:'),
-        'two IDEs: exit code 1, both shared/ folders and both files named',
-        run.output,
-      );
-      const after = await snapshot(projectDir);
-      assert(sameSnapshot(before, after), 'two IDEs: nothing in the project changes', snapshotDiff(before, after));
-    });
-
-    await inHome('an install for an IDE whose shared/ is a user skill with bytecode and an OS file', async (home, projectDir) => {
-      const cursorShared = path.join('.cursor', 'skills', 'shared');
-      const entries = [
-        path.join(cursorShared, '.DS_Store'),
-        path.join(cursorShared, 'SKILL.md'),
-        path.join(cursorShared, 'scripts', '__pycache__', 'x.pyc'),
-      ];
-      for (const entry of entries) await writeFile(path.join(projectDir, entry), `${entry}\n`);
-      const before = await snapshot(projectDir);
-      const run = await installRun(home, projectDir, ['cursor']);
-      assert(
-        run.exitCode === 1 &&
-          run.output.includes('.cursor/skills/shared/ holds files SKF did not install:') &&
-          entries.every((entry) => run.output.includes(`\n  ${entry}\n`)),
-        'user skill with bytecode: exit code 1, all three files named',
-        run.output,
-      );
-      const after = await snapshot(projectDir);
-      assert(sameSnapshot(before, after), 'user skill with bytecode: nothing in the project changes', snapshotDiff(before, after));
     });
 
     await inHome("bytecode in SKF's shared/", async (home, projectDir) => {
       await realInstall(projectDir, ['claude-code']);
       const pyc = path.join(projectDir, claudeShared, 'scripts', '__pycache__', 'skf-test.cpython-314.pyc');
-      await writeFile(pyc, Buffer.from([0x0d, 0x0a, 0x00, 0x02]));
-      const run = await updateRun(home, projectDir);
-      assert(succeeded(run), 'bytecode: skf update succeeds', run.output);
       await writeFile(pyc, Buffer.from([0x0d, 0x0a, 0x00, 0x03]));
       const uninstall = await runUninstallAction(projectDir);
       assert(exitedZero(uninstall), 'bytecode: uninstall exits 0', JSON.stringify(uninstall.exits) + uninstall.output);
@@ -2862,10 +3845,6 @@ async function testIdeSkillFoldersKeepUserFiles() {
     await inHome("an earlier version's knowledge/ copy", async (home, projectDir) => {
       await realInstall(projectDir, ['claude-code']);
       await earlierKnowledge(projectDir);
-      const run = await updateRun(home, projectDir);
-      assert(succeeded(run), 'earlier knowledge/: skf update succeeds', run.output);
-      assert(!(await fs.pathExists(path.join(projectDir, claudeKnowledge))), 'earlier knowledge/: skf update removes it and copies none');
-      await earlierKnowledge(projectDir);
       const uninstall = await runUninstallAction(projectDir);
       assert(exitedZero(uninstall), 'earlier knowledge/: uninstall exits 0', JSON.stringify(uninstall.exits) + uninstall.output);
       assert(!(await fs.pathExists(path.join(projectDir, claudeKnowledge))), 'earlier knowledge/: uninstall removes it');
@@ -2875,41 +3854,12 @@ async function testIdeSkillFoldersKeepUserFiles() {
       await realInstall(projectDir, ['claude-code']);
       await earlierKnowledge(projectDir, { listed: false, mine: '# mine\n' });
       const mine = path.join(claudeKnowledge, 'mine.md');
-      const run = await updateRun(home, projectDir);
-      assert(succeeded(run), 'knowledge/ with mine.md: skf update succeeds', run.output);
-      assert(
-        JSON.stringify(await fs.readdir(path.join(projectDir, claudeKnowledge))) === '["mine.md"]',
-        'knowledge/ with mine.md: only mine.md stays',
-      );
-      assert(
-        JSON.stringify(warnedLines(run.output, IDE_KEPT_HEADER)) === JSON.stringify([mine]),
-        'knowledge/ with mine.md: the update names mine.md',
-        run.output,
-      );
-      const underKnowledge = (await readManifest(projectDir)).files.ide_skills.filter((file) =>
-        file.startsWith(`${claudeKnowledge}${path.sep}`),
-      );
-      assert(underKnowledge.length === 0, 'knowledge/ with mine.md: the new manifest lists no path under it', underKnowledge.join(', '));
-      const second = await updateRun(home, projectDir);
-      assert(succeeded(second), 'knowledge/ with mine.md: a second skf update succeeds', second.output);
       const uninstall = await runUninstallAction(projectDir);
       assert(exitedZero(uninstall), 'knowledge/ with mine.md: uninstall exits 0', JSON.stringify(uninstall.exits) + uninstall.output);
       assert(
         (await fs.readFile(path.join(projectDir, mine), 'utf8')) === '# mine\n',
         'knowledge/ with mine.md: mine.md is still there with its bytes',
       );
-    });
-
-    await inHome('a first install with a user knowledge/ skill', async (home, projectDir) => {
-      const skill = path.join(claudeKnowledge, 'SKILL.md');
-      await writeFile(path.join(projectDir, skill), '# my knowledge skill\n');
-      const run = await installRun(home, projectDir, ['claude-code']);
-      assert(succeeded(run), 'user knowledge/: the install succeeds', run.output);
-      assert(
-        (await fs.readFile(path.join(projectDir, skill), 'utf8')) === '# my knowledge skill\n',
-        'user knowledge/: its SKILL.md stays with its bytes',
-      );
-      assert(!(await readManifest(projectDir)).files.ide_skills.includes(skill), 'user knowledge/: files.ide_skills does not list it');
     });
 
     await inHome('uninstall after _bmad/skf/ was removed by hand', async (home, projectDir) => {
@@ -2920,10 +3870,14 @@ async function testIdeSkillFoldersKeepUserFiles() {
       });
       const run = await runUninstallAction(projectDir);
       assert(exitedZero(run), 'no _bmad/skf/: uninstall exits 0', JSON.stringify(run.exits) + run.output);
+      // With _bmad/skf/ gone and the manifest listing no IDE file, nothing shows shared/ is SKF's: it is left as a user's own skill.
       assert(
-        !(await fs.pathExists(path.join(projectDir, claudeShared))),
-        'no _bmad/skf/: .claude/skills/shared/ goes, matched against src/shared/',
+        (await fs.pathExists(path.join(projectDir, claudeShared, 'health-check.md'))) &&
+          planLines(run.output).includes('× SKF skills (.claude/skills/, 3 entries)'),
+        'no _bmad/skf/: shared/ stays and the plan does not count it',
+        run.output,
       );
+      assert(!(await fs.pathExists(path.join(projectDir, '.claude', 'skills', 'skf-forger'))), 'no _bmad/skf/: the skf-* folders still go');
     });
 
     if (noLinks) {
@@ -2934,13 +3888,17 @@ async function testIdeSkillFoldersKeepUserFiles() {
         const skills = path.join(projectDir, '.cursor', 'skills');
         const sharedTarget = path.join(home, 'linked-shared');
         const knowledgeTarget = path.join(home, 'linked-knowledge');
-        await copyFromSrc(path.join('shared', 'health-check.md'), path.join(sharedTarget, 'health-check.md'));
-        await copyFromSrc(path.join('knowledge', 'overview.md'), path.join(knowledgeTarget, 'overview.md'));
+        await copyFromModule(projectDir, path.join('shared', 'health-check.md'), path.join(sharedTarget, 'health-check.md'));
+        await copyFromModule(projectDir, path.join('knowledge', 'overview.md'), path.join(knowledgeTarget, 'overview.md'));
         // An empty folder inside a link target: the cleanup of emptied folders must not reach it.
         await fs.ensureDir(path.join(knowledgeTarget, 'assets'));
         await fs.ensureDir(skills);
         await fs.symlink(sharedTarget, path.join(skills, 'shared'));
-        await copyFromSrc(path.join('knowledge', 'zero-hallucination.md'), path.join(skills, 'knowledge', 'zero-hallucination.md'));
+        await copyFromModule(
+          projectDir,
+          path.join('knowledge', 'skf-knowledge-index.csv'),
+          path.join(skills, 'knowledge', 'skf-knowledge-index.csv'),
+        );
         await fs.symlink(knowledgeTarget, path.join(skills, 'knowledge', 'linked'));
 
         const run = await runUninstallAction(projectDir);
@@ -2957,7 +3915,7 @@ async function testIdeSkillFoldersKeepUserFiles() {
             (await fs.pathExists(path.join(knowledgeTarget, 'assets'))),
           'links: the shared link, both targets, their files and the empty folder in a target stay',
         );
-        assert(!(await fs.pathExists(path.join(skills, 'knowledge', 'zero-hallucination.md'))), 'links: the knowledge copy goes');
+        assert(!(await fs.pathExists(path.join(skills, 'knowledge', 'skf-knowledge-index.csv'))), 'links: the knowledge copy goes');
         assert((await fs.lstat(path.join(skills, 'knowledge', 'linked'))).isSymbolicLink(), 'links: knowledge/linked stays, a link');
         assert(
           JSON.stringify(warnedLines(run.output, IDE_KEPT_HEADER)) ===
@@ -2992,105 +3950,14 @@ async function testIdeSkillFoldersKeepUserFiles() {
       });
     }
 
-    // A .claude/skills/shared before a first install that SKF did not write: the
-    // install stops, names the entry, and changes nothing.
-    const sharedCases = [
-      {
-        label: 'a link to a temp folder',
-        skip: noLinks,
-        entry: claudeShared,
-        make: async (home, projectDir) => {
-          await writeFile(path.join(home, 'elsewhere', 'SKILL.md'), '# elsewhere\n');
-          await fs.ensureDir(path.join(projectDir, '.claude', 'skills'));
-          await fs.symlink(path.join(home, 'elsewhere'), path.join(projectDir, claudeShared));
-        },
-      },
-      {
-        label: 'a plain file',
-        entry: claudeShared,
-        make: (home, projectDir) => writeFile(path.join(projectDir, claudeShared), 'not a folder\n'),
-      },
-      {
-        label: 'a folder holding health-check.md with other bytes',
-        entry: path.join(claudeShared, 'health-check.md'),
-        make: (home, projectDir) => writeFile(path.join(projectDir, claudeShared, 'health-check.md'), '# my health check\n'),
-      },
-      {
-        label: 'a folder holding an unreadable folder',
-        skip: noChmod,
-        entry: path.join(claudeShared, 'locked'),
-        make: (home, projectDir) => writeFile(path.join(projectDir, claudeShared, 'locked', 'notes.md'), '# locked\n'),
-        lock: path.join(claudeShared, 'locked'),
-      },
-    ];
-    for (const { label, skip, entry, make, lock } of sharedCases) {
-      if (skip) {
-        console.log(`${colors.dim}  first install, shared/ ${label}: skipped${colors.reset}`);
-        continue;
-      }
-      await inHome(`a first install with .claude/skills/shared ${label}`, async (home, projectDir) => {
-        await make(home, projectDir);
-        const before = await snapshot(projectDir);
-        let run;
-        if (lock) await fs.chmod(path.join(projectDir, lock), 0o000);
-        try {
-          run = await installRun(home, projectDir, ['claude-code']);
-        } finally {
-          // Restored before the snapshot and before the home folder goes, which both need to read it.
-          if (lock) await fs.chmod(path.join(projectDir, lock), 0o755);
-        }
-        assert(refused(run, [entry]), `shared/ ${label}: exit code 1, ${entry} named`, run.output);
-        const after = await snapshot(projectDir);
-        assert(sameSnapshot(before, after), `shared/ ${label}: nothing in the project changes`, snapshotDiff(before, after));
-      });
-    }
-
-    await inHome('a first install with bytecode and an OS file alone in .claude/skills/shared/', async (home, projectDir) => {
-      const leftovers = [path.join(claudeShared, '.DS_Store'), path.join(claudeShared, 'scripts', '__pycache__', 'x.cpython-314.pyc')];
-      for (const entry of leftovers) await writeFile(path.join(projectDir, entry), `${entry}\n`);
-      const run = await installRun(home, projectDir, ['claude-code']);
-      assert(succeeded(run), 'bytecode alone: the install succeeds', run.output);
-      const left = [];
-      for (const entry of leftovers) {
-        if (await fs.pathExists(path.join(projectDir, entry))) left.push(entry);
-      }
-      assert(left.length === 0, 'bytecode alone: both files go', left.join(', '));
-      assert(await fs.pathExists(path.join(projectDir, claudeShared, 'health-check.md')), "bytecode alone: shared/ holds SKF's copy");
-    });
-
-    await inHome('a first install with an empty .claude/skills/shared/', async (home, projectDir) => {
-      await fs.ensureDir(path.join(projectDir, claudeShared));
-      const run = await installRun(home, projectDir, ['claude-code']);
-      assert(succeeded(run), 'empty shared/: the install succeeds', run.output);
-      const copied = path.join(projectDir, claudeShared, 'health-check.md');
-      assert(
-        (await fs.pathExists(copied)) &&
-          (await fs.readFile(copied)).equals(await fs.readFile(path.join(srcDir, 'shared', 'health-check.md'))),
-        "empty shared/: the folder holds SKF's copy",
-      );
-    });
-
-    if (noChmod) {
-      console.log(`${colors.dim}  first install, unreadable .claude/skills/: skipped on Windows and as root${colors.reset}`);
-    } else {
-      await inHome('a first install with an unreadable .claude/skills/', async (home, projectDir) => {
-        const skills = path.join(projectDir, '.claude', 'skills');
-        await writeFile(path.join(skills, 'mine', 'SKILL.md'), '# mine\n');
-        let run;
-        await fs.chmod(skills, 0o000);
-        try {
-          run = await installRun(home, projectDir, ['claude-code']);
-        } finally {
-          await fs.chmod(skills, 0o755);
-        }
-        assert(run.exitCode === 1 && run.thrown === null, 'unreadable skills folder: exit code 1', run.output);
-        assert(!(await fs.pathExists(path.join(projectDir, '_bmad'))), 'unreadable skills folder: _bmad/ does not exist');
-      });
-    }
-
     await inHome('uninstall after a Fresh install dropped an IDE', async (home, projectDir) => {
       await realInstall(projectDir, ['claude-code', 'cursor']);
-      await realInstall(projectDir, ['claude-code']);
+      // A Fresh install for Claude Code alone wrote a manifest without Cursor and left its folder.
+      const cursorDir = path.join('.cursor', 'skills');
+      await editManifest(projectDir, (manifest) => {
+        manifest.ides = ['claude-code'];
+        manifest.files.ide_skills = manifest.files.ide_skills.filter((file) => !file.startsWith(`${cursorDir}${path.sep}`));
+      });
       const run = await runUninstallAction(projectDir);
       assert(exitedZero(run), 'dropped IDE: uninstall exits 0', JSON.stringify(run.exits) + run.output);
       const left = await fs.readdir(path.join(projectDir, '.cursor', 'skills'));
@@ -3116,34 +3983,13 @@ async function testIdeSkillFoldersKeepUserFiles() {
       );
     });
 
-    // The matrix cells the cases above leave open: a listed shared/ file and an OS
-    // file beside SKF's copy, bytecode alone at uninstall, a first install after
-    // _bmad/ was deleted by hand, IDE folders an install does not select, an SKF
-    // path holding other bytes in a knowledge/ copy, and a plain-file shared and
-    // unreadable folders at uninstall.
     await inHome("a listed shared/ file and an OS file beside SKF's copy", async (home, projectDir) => {
       await realInstall(projectDir, ['claude-code']);
       const retired = path.join(claudeShared, 'retired.md');
       const dsStore = path.join(claudeShared, '.DS_Store');
-      const plant = async () => {
-        await writeFile(path.join(projectDir, retired), '# a file an older version shipped\n');
-        await writeFile(path.join(projectDir, dsStore), 'finder\n');
-        await editManifest(projectDir, (manifest) => manifest.files.ide_skills.push(retired));
-      };
-      await plant();
-      const run = await updateRun(home, projectDir);
-      assert(succeeded(run), 'listed shared/ file: skf update succeeds', run.output);
-      assert(
-        !(await fs.pathExists(path.join(projectDir, retired))) && !(await fs.pathExists(path.join(projectDir, dsStore))),
-        'listed shared/ file: skf update removes it and the OS file beside it',
-      );
-      const copied = path.join(projectDir, claudeShared, 'health-check.md');
-      assert(
-        (await fs.pathExists(copied)) &&
-          (await fs.readFile(copied)).equals(await fs.readFile(path.join(srcDir, 'shared', 'health-check.md'))),
-        "listed shared/ file: skf update copies SKF's shared/ back",
-      );
-      await plant();
+      await writeFile(path.join(projectDir, retired), '# a file an older version shipped\n');
+      await writeFile(path.join(projectDir, dsStore), 'finder\n');
+      await editManifest(projectDir, (manifest) => manifest.files.ide_skills.push(retired));
       const uninstall = await runUninstallAction(projectDir);
       assert(exitedZero(uninstall), 'listed shared/ file: uninstall exits 0', JSON.stringify(uninstall.exits) + uninstall.output);
       assert(!(await fs.pathExists(path.join(projectDir, claudeShared))), 'listed shared/ file: uninstall removes .claude/skills/shared/');
@@ -3173,79 +4019,15 @@ async function testIdeSkillFoldersKeepUserFiles() {
       assert(warnedLines(run.output, IDE_KEPT_HEADER).length === 0, 'bytecode alone at uninstall: no kept file is named', run.output);
     });
 
-    await inHome('a first install after _bmad/ was deleted by hand', async (home, projectDir) => {
-      await realInstall(projectDir, ['claude-code']);
-      await fs.remove(path.join(projectDir, '_bmad'));
-      const run = await installRun(home, projectDir, ['claude-code']);
-      assert(succeeded(run), "no _bmad/: the install succeeds, the IDE's shared/ matched against src/shared/", run.output);
-      const copied = path.join(projectDir, claudeShared, 'health-check.md');
-      assert(
-        (await fs.pathExists(copied)) &&
-          (await fs.readFile(copied)).equals(await fs.readFile(path.join(srcDir, 'shared', 'health-check.md'))),
-        "no _bmad/: shared/ holds SKF's copy again",
-      );
-    });
-
-    await inHome('skf update with an unlisted IDE copy matching the installed _bmad/skf/ alone', async (home, projectDir) => {
-      await realInstall(projectDir, ['claude-code', 'cursor']);
-      // The installed version's health-check.md, other bytes than src/: only _bmad/skf/ matches the cursor copy.
-      const older = '# health check as the installed version shipped it\n';
-      await fs.writeFile(path.join(projectDir, '_bmad', 'skf', 'shared', 'health-check.md'), older);
-      const cursorCopy = path.join(projectDir, '.cursor', 'skills', 'shared', 'health-check.md');
-      await fs.writeFile(cursorCopy, older);
-      const cursorDir = path.join('.cursor', 'skills');
-      await editManifest(projectDir, (manifest) => {
-        manifest.files.ide_skills = manifest.files.ide_skills.filter((file) => !file.startsWith(`${cursorDir}${path.sep}`));
-      });
-      const run = await updateRun(home, projectDir);
-      assert(succeeded(run), 'installed bytes: skf update succeeds, the cursor copy matched against _bmad/skf/', run.output);
-      assert(
-        (await fs.readFile(cursorCopy)).equals(await fs.readFile(path.join(srcDir, 'shared', 'health-check.md'))),
-        "installed bytes: the cursor copy is replaced with src/'s",
-      );
-    });
-
-    await inHome('skf update with user files in IDE folders it does not install into', async (home, projectDir) => {
-      await realInstall(projectDir, ['claude-code', 'cursor']);
-      await realInstall(projectDir, ['claude-code']);
-      await writeFile(path.join(projectDir, '.cursor', 'skills', 'shared', 'mine.md'), '# mine, in the dropped IDE\n');
-      await writeFile(path.join(projectDir, '.github', 'skills', 'shared', 'SKILL.md'), '# my copilot shared skill\n');
-      const others = ['.cursor', '.github'];
-      const before = await Promise.all(others.map((folder) => snapshot(path.join(projectDir, folder))));
-      const run = await updateRun(home, projectDir);
-      assert(succeeded(run), 'unselected IDE folders: skf update succeeds', run.output);
-      const after = await Promise.all(others.map((folder) => snapshot(path.join(projectDir, folder))));
-      assert(
-        sameSnapshot(before, after),
-        'unselected IDE folders: skf update changes nothing in them',
-        snapshotDiff(before.flat(), after.flat()),
-      );
-    });
-
-    await inHome('skf update with an SKF path holding other bytes in a knowledge/ copy', async (home, projectDir) => {
-      await realInstall(projectDir, ['claude-code']);
-      await fs.copy(path.join(projectDir, '_bmad', 'skf', 'knowledge'), path.join(projectDir, claudeKnowledge));
-      const overview = path.join(claudeKnowledge, 'overview.md');
-      await fs.writeFile(path.join(projectDir, overview), '# my own overview\n');
-      const run = await updateRun(home, projectDir);
-      assert(succeeded(run), 'knowledge/ path with other bytes: skf update succeeds', run.output);
-      assert(
-        JSON.stringify(await fs.readdir(path.join(projectDir, claudeKnowledge))) === '["overview.md"]' &&
-          (await fs.readFile(path.join(projectDir, overview), 'utf8')) === '# my own overview\n',
-        'knowledge/ path with other bytes: the matching files go and overview.md stays with its bytes',
-      );
-      assert(
-        JSON.stringify(warnedLines(run.output, IDE_KEPT_HEADER)) === JSON.stringify([overview]),
-        'knowledge/ path with other bytes: the update names overview.md',
-        run.output,
-      );
-    });
-
     await inHome('uninstall with a plain-file shared and unreadable folders in support folders', async (home, projectDir) => {
       await writeTestManifest(projectDir);
       const cursor = path.join(projectDir, '.cursor', 'skills');
       await writeFile(path.join(cursor, 'shared'), 'not a folder\n');
-      await copyFromSrc(path.join('knowledge', 'zero-hallucination.md'), path.join(cursor, 'knowledge', 'zero-hallucination.md'));
+      await copyFromModule(
+        projectDir,
+        path.join('knowledge', 'skf-knowledge-index.csv'),
+        path.join(cursor, 'knowledge', 'skf-knowledge-index.csv'),
+      );
       const locked = [path.join('.cursor', 'skills', 'knowledge', 'locked'), path.join('.github', 'skills', 'shared', 'locked')];
       for (const folder of locked) await writeFile(path.join(projectDir, folder, 'notes.md'), '# locked\n');
       let run;
@@ -3273,14 +4055,13 @@ async function testIdeSkillFoldersKeepUserFiles() {
       );
       assert(
         (await fs.readFile(path.join(cursor, 'shared'), 'utf8')) === 'not a folder\n' &&
-          !(await fs.pathExists(path.join(cursor, 'knowledge', 'zero-hallucination.md'))) &&
+          !(await fs.pathExists(path.join(cursor, 'knowledge', 'skf-knowledge-index.csv'))) &&
           (await Promise.all(locked.map((folder) => fs.pathExists(path.join(projectDir, folder, 'notes.md'))))).every(Boolean),
         'plain file and unreadable folders: the shared file and both locked folders stay, the knowledge copy goes',
       );
     });
-  } finally {
-    UI.prototype.promptInstall = origPrompt;
-    UI.prototype.displaySuccess = origSuccess;
+  } catch (error) {
+    assert(false, 'IDE folder uninstall cases complete without error', error.stack);
   }
 
   console.log('');
@@ -3290,122 +4071,90 @@ async function testIdeSkillFoldersKeepUserFiles() {
 // Skill Forge 13 or later, installed through the skills CLI
 // ============================================================
 
-/**
- * Every file and folder under `dir`, keyed by its path from `dir` with
- * forward slashes: a file maps to its bytes as base64, a folder to '/'.
- */
-async function projectSnapshot(dir, prefix = '') {
-  const snapshot = {};
-  for (const entry of await fs.readdir(path.join(dir, prefix), { withFileTypes: true })) {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) {
-      snapshot[`${rel}/`] = '/';
-      Object.assign(snapshot, await projectSnapshot(dir, rel));
-    } else {
-      snapshot[rel] = (await fs.readFile(path.join(dir, rel))).toString('base64');
-    }
-  }
-  return snapshot;
-}
-
-async function testRefusesOverSkillsCliInstall() {
-  console.log(
-    `${colors.yellow}Test Suite 22: Install, Update and Uninstall Refuse a Project With Skill Forge 13 From the Skills CLI${colors.reset}\n`,
-  );
+async function testUninstallWithSkillsCliInstall() {
+  console.log(`${colors.yellow}Test Suite 20: Uninstall With Skill Forge 13 From the Skills CLI${colors.reset}\n`);
 
   const root = await makeTempDir('skills-cli');
   try {
-    const { assertNoSkillsCliInstall, SkillsCliInstallError } = require('../tools/cli/lib/ide-skills');
+    const { SkillsCliInstallError } = require('../tools/cli/lib/ide-skills');
+    const { readProjectState } = require('../tools/cli/lib/project-state');
     // No tools on PATH, and the registry check answered with no network.
     const noTools = path.join(root, 'no-tools');
     await fs.ensureDir(noTools);
     const preload = path.join(root, 'fake-registry.js');
     await writeCliPreload(preload, '0.0.1');
-    const cli = path.join(__dirname, '..', 'tools', 'cli', 'skf-cli.js');
-    const runCli = (command, cwd) => {
-      const run = spawnSync(process.execPath, ['--require', preload, cli, command], {
-        cwd,
-        env: envWithPath(noTools),
-        encoding: 'utf8',
-        timeout: 60_000,
-      });
-      return { status: run.status, error: run.error, output: `${run.stdout || ''}${run.stderr || ''}`.replaceAll(ANSI, '') };
-    };
-    const advice = {
-      install: 'Update it with "npx skills update" and "bmad setup", not with this installer',
-      update: 'Update it with "npx skills update" and "bmad setup", not with this installer',
-      uninstall: 'Remove it with "npx skills remove" and by asking the bmad skill to remove module skf, not with this uninstaller',
-    };
-    const refusal = (output, record, command) =>
-      output.includes('This project has Skill Forge 13 or later installed through the skills CLI:') &&
-      output.includes(`  ${record}`) &&
-      output.includes(advice[command]) &&
-      output.includes('Nothing was changed.');
+    const env = envWithPath(noTools);
 
-    // A project the skills CLI installed Skill Forge 13 into, for Claude Code.
-    const v7 = path.join(root, 'v7');
-    await fs.outputFile(path.join(v7, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), '[module]\ncode = "skf"\nversion = "13.0.0"\n');
-    await fs.outputFile(path.join(v7, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
-    const before = await projectSnapshot(v7);
-    for (const command of ['install', 'update', 'uninstall']) {
-      const run = runCli(command, v7);
-      assert(
-        run.status === 1,
-        `${command} exits 1 when .claude/skills/bmod-skf/bmod.toml is there`,
-        `${run.status} ${run.error || ''} ${run.output}`,
-      );
-      assert(
-        refusal(run.output, '.claude/skills/bmod-skf/bmod.toml', command),
-        `${command} says why, what to run instead, and names the record it found`,
-        run.output,
-      );
-      assert(!/\n\s+at /.test(run.output), `${command} prints the refusal without a stack trace`, run.output);
-      assert(!(await fs.pathExists(path.join(v7, '_bmad'))), `${command} writes no _bmad/skf/`);
-      assert(
-        JSON.stringify(await projectSnapshot(v7)) === JSON.stringify(before),
-        `${command} changes nothing in the project`,
-        JSON.stringify(Object.keys(await projectSnapshot(v7))),
-      );
-    }
+    // Skill Forge 13 alone: uninstall prints the bmad and skills CLI steps, exits 0 and changes nothing.
+    const v13 = path.join(root, 'v13');
+    await fs.outputFile(path.join(v13, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), '[bmod]\ncode = "skf"\nversion = "13.0.0"\n');
+    await fs.outputFile(path.join(v13, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+    const before = await projectSnapshot(v13);
+    const alone = runCli(preload, ['uninstall'], v13, env);
+    assert(alone.status === 0, 'Skill Forge 13 alone: uninstall exits 0', `${alone.status} ${alone.output}`);
+    assert(
+      alone.output.includes('.claude/skills/bmod-skf/bmod.toml') &&
+        alone.output.includes('Ask the bmad skill to remove module skf') &&
+        alone.output.includes('npx skills remove') &&
+        alone.output.includes('Nothing was changed.'),
+      'Skill Forge 13 alone: uninstall names the record, the bmad removal and npx skills remove',
+      alone.output,
+    );
+    assert(JSON.stringify(await projectSnapshot(v13)) === JSON.stringify(before), 'Skill Forge 13 alone: uninstall changes nothing');
+
+    // Skill Forge 13 with Skill Forge 12 files and no SKF 12 manifest: uninstall also says how to move those aside.
+    const withLeftovers = path.join(root, 'v13-with-leftovers');
+    await fs.copy(v13, withLeftovers);
+    await fs.outputFile(path.join(withLeftovers, '_bmad', 'skf', 'config.yaml'), 'user_name: Tester\n');
+    const leftoversBefore = await projectSnapshot(withLeftovers);
+    const leftovers = runCli(preload, ['uninstall'], withLeftovers, env);
+    assert(
+      leftovers.status === 0 &&
+        leftovers.output.includes(
+          `Skill Forge 12 files are left too: move them into a backup first with npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate.`,
+        ),
+      'Skill Forge 13 with Skill Forge 12 files: uninstall names this release in the migrate command it prints',
+      `${leftovers.status} ${leftovers.output}`,
+    );
+    assert(
+      JSON.stringify(await projectSnapshot(withLeftovers)) === JSON.stringify(leftoversBefore),
+      'Skill Forge 13 with Skill Forge 12 files: uninstall changes nothing',
+    );
 
     // A Skill Forge 12 install (its manifest included) with a Skill Forge 13
-    // install in another platform's skills folder, whose skf-* folder the
+    // record in another platform's skills folder, whose skf-* folder the
     // uninstall's IDE step would otherwise delete.
     const both = path.join(root, 'both');
     await fs.ensureDir(both);
-    await runInstall({
-      projectDir: both,
-      skfFolder: '_bmad/skf',
-      project_name: 'both-test',
-      skills_output_folder: 'skills',
-      forge_data_folder: 'forge-data',
-      ides: ['claude-code'],
-      install_learning: false,
-      _action: 'fresh',
-    });
-    await fs.outputFile(path.join(both, '.agents', 'skills', 'bmod-skf', 'bmod.toml'), '[module]\ncode = "skf"\n');
+    await installV12(both, { ides: ['claude-code'] });
+    await fs.outputFile(path.join(both, '.agents', 'skills', 'bmod-skf', 'bmod.toml'), '[bmod]\ncode = "skf"\n');
     await fs.outputFile(path.join(both, '.agents', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
-    assert(await fs.pathExists(path.join(both, '_bmad', '_config', 'skf-manifest.yaml')), 'the SKF 12 install wrote its manifest');
     const bothBefore = await projectSnapshot(both);
-    for (const command of ['update', 'uninstall']) {
-      const run = runCli(command, both);
-      assert(
-        run.status === 1,
-        `${command} exits 1 over an SKF 12 install when .agents/skills/bmod-skf/bmod.toml is there`,
-        `${run.status} ${run.error || ''} ${run.output}`,
-      );
-      assert(
-        refusal(run.output, '.agents/skills/bmod-skf/bmod.toml', command),
-        `${command} names the record in .agents/skills/`,
-        run.output,
-      );
-      assert(
-        JSON.stringify(await projectSnapshot(both)) === JSON.stringify(bothBefore),
-        `${command} leaves the SKF 12 install, the SKF 13 skill folders and every IDE folder as they were`,
-      );
-    }
-    // Run in process with its confirm prompt answered yes, as a user would: the
-    // refusal comes before the prompt, and the SKF 13 skf-forger/ stays.
+    const refused = runCli(preload, ['uninstall'], both, env);
+    assert(refused.status === 1, 'Skill Forge 12 beside a 13 record: uninstall exits 1', `${refused.status} ${refused.output}`);
+    assert(
+      refused.output.includes('Skill Forge 13 or later is installed or set up for this project:') &&
+        refused.output.includes('  .agents/skills/bmod-skf/bmod.toml') &&
+        refused.output.includes(`"npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate" instead`) &&
+        refused.output.includes('Nothing was changed.'),
+      'Skill Forge 12 beside a 13 record: uninstall names the record and points to migrate',
+      refused.output,
+    );
+    // It names what the removal would delete of Skill Forge 13's: the skill folders and the sidecar, not a module
+    // root the project does not have.
+    assert(
+      refused.output.includes(
+        'would delete what Skill Forge 13 uses: its skf-* skill folders and the sidecar _bmad/_memory/forger-sidecar/.',
+      ) && !refused.output.includes('module root'),
+      'Skill Forge 12 beside a 13 record: the refusal names the skill folders and the sidecar, and no module root',
+      refused.output,
+    );
+    assert(!/\n\s+at /.test(refused.output), 'Skill Forge 12 beside a 13 record: the refusal has no stack trace', refused.output);
+    assert(
+      JSON.stringify(await projectSnapshot(both)) === JSON.stringify(bothBefore),
+      'Skill Forge 12 beside a 13 record: uninstall changes nothing',
+    );
+    // Run in process with its confirm prompt answered yes, as a user would: the refusal comes before the prompt.
     const accepted = await runUninstallAction(both, { answer: true });
     assert(
       accepted.exits.length === 1 && accepted.exits[0] === 1 && accepted.confirmCalls.length === 0,
@@ -3414,45 +4163,834 @@ async function testRefusesOverSkillsCliInstall() {
     );
     assert(
       JSON.stringify(await projectSnapshot(both)) === JSON.stringify(bothBefore),
-      'uninstall answered yes deletes no SKF 13 skill folder and changes nothing',
-      JSON.stringify(Object.keys(await projectSnapshot(both))),
+      'uninstall answered yes deletes no SKF 13 skill folder',
     );
 
-    // Only bmod.toml marks the install: a bmod-skf/ folder without it is not refused.
+    // Only bmod.toml marks the install: a bmod-skf/ folder without it is no record.
     const noRecord = path.join(root, 'no-record');
     await fs.outputFile(path.join(noRecord, '.claude', 'skills', 'bmod-skf', 'notes.md'), 'not a record\n');
-    await assertNoSkillsCliInstall(noRecord);
-    const bare = runCli('update', noRecord);
+    assert((await readProjectState(noRecord, { homeDir: null })).records.length === 0, 'a bmod-skf/ folder without bmod.toml is no record');
+    const bare = runCli(preload, ['uninstall'], noRecord, env);
     assert(
       bare.status === 0 && bare.output.includes('SKF is not installed in this directory.'),
-      'a bmod-skf/ folder without bmod.toml is not refused',
-      `${bare.status} ${bare.output}`,
+      'a bmod-skf/ folder without bmod.toml: SKF is not installed',
+      bare.output,
     );
 
     // Every record found is named, with forward slashes, in a message with no em dash.
     const many = path.join(root, 'many');
     await fs.outputFile(path.join(many, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), '');
     await fs.outputFile(path.join(many, '.cursor', 'skills', 'bmod-skf', 'bmod.toml'), '');
-    for (const command of ['install', 'uninstall']) {
-      let thrown = null;
-      try {
-        await assertNoSkillsCliInstall(many, command);
-      } catch (error) {
-        thrown = error;
-      }
-      assert(thrown instanceof SkillsCliInstallError, `the ${command} check throws SkillsCliInstallError`);
+    const manyRecords = (await readProjectState(many, { homeDir: null })).records.map((record) => record.path);
+    const thrown = new SkillsCliInstallError(manyRecords);
+    assert(
+      thrown.records.toSorted().join(',') === '.claude/skills/bmod-skf/bmod.toml,.cursor/skills/bmod-skf/bmod.toml' &&
+        thrown.records.every((record) => thrown.message.includes(`  ${record}\n`)),
+      'the refusal names every record found',
+      thrown.message,
+    );
+    assert(!thrown.message.includes('\u2014'), 'the refusal holds no em dash');
+
+    // Over a Skill Forge 12 install, any sign of Skill Forge 13 refuses the removal before it asks: a record in
+    // the home folder (npx skills add -g), a [modules.skf] table, or _bmad/skf/scripts/. The refusal names what the
+    // removal would delete of Skill Forge 13's, and only that: the sidecar it reads, its module root when it is
+    // there. A record in the home folder alone, which the removal leaves, gets the install steps, whose migrate
+    // keeps the Skill Forge 12 settings, and the Skill Forge 12 package's uninstall, which does not refuse over it.
+    const fakeHome = path.join(root, 'fake-home');
+    await fs.outputFile(path.join(fakeHome, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+    const homeBefore = await projectSnapshot(fakeHome);
+    const migrateInstead = `"npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate" instead`;
+    for (const [label, add, signal, runEnv, says, saysNot] of [
+      [
+        'a record in the home folder',
+        async () => {},
+        '  ~/.claude/skills/bmod-skf/bmod.toml',
+        { ...env, HOME: fakeHome, USERPROFILE: fakeHome },
+        [
+          'Skill Forge 13 or later is installed for the user, in the home folder:',
+          'The Skill Forge 12 uninstall would not touch it, but it would delete the Skill Forge 12 settings',
+          `"npx bmad-module-skill-forge@${PACKAGE_VERSION} install" prints those steps, whose "bmad migrate skf" step moves`,
+          'To remove Skill Forge 12 alone, run "npx bmad-module-skill-forge@12 uninstall".',
+        ],
+        ['would delete what Skill Forge 13 uses', 'skill folders', 'module root', 'sidecar', migrateInstead],
+      ],
+      [
+        'a [modules.skf] table',
+        (dir) => fs.outputFile(path.join(dir, '_bmad', 'config.toml'), SETUP_CONFIG),
+        '  [modules.skf] in _bmad/config.toml',
+        env,
+        ['would delete what Skill Forge 13 uses: the sidecar _bmad/_memory/forger-sidecar/.', migrateInstead],
+        ['skill folders', 'module root', '@12 uninstall'],
+      ],
+      [
+        "SKF 13's module root",
+        (dir) => fs.outputFile(path.join(dir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'), '# SKF 13\n'),
+        '  _bmad/skf/scripts/',
+        env,
+        [
+          'would delete what Skill Forge 13 uses: its module root _bmad/skf/scripts/ and the sidecar _bmad/_memory/forger-sidecar/.',
+          migrateInstead,
+        ],
+        ['skill folders', '@12 uninstall'],
+      ],
+    ]) {
+      const dir = path.join(root, `v12-and-${label.replaceAll(/\W+/g, '-')}`);
+      await fs.ensureDir(dir);
+      await installV12(dir, { ides: ['claude-code'] });
+      await add(dir);
+      const snapshot = await projectSnapshot(dir);
+      const run = runCli(preload, ['uninstall'], dir, runEnv);
       assert(
-        thrown !== null &&
-          thrown.records.toSorted().join(',') === '.claude/skills/bmod-skf/bmod.toml,.cursor/skills/bmod-skf/bmod.toml' &&
-          thrown.records.every((record) => thrown.message.includes(`  ${record}\n`)) &&
-          thrown.message.includes(advice[command]),
-        `the ${command} refusal names every record found and what to run instead`,
-        thrown && thrown.message,
+        run.status === 1 && run.output.includes(signal) && run.output.includes('Nothing was changed.'),
+        `Skill Forge 12 with ${label}: uninstall exits 1 and names it`,
+        `${run.status} ${run.output}`,
       );
-      assert(thrown !== null && !thrown.message.includes('\u2014'), `the ${command} refusal holds no em dash`);
+      assert(
+        says.every((text) => run.output.includes(text)) && !saysNot.some((text) => run.output.includes(text)),
+        `Skill Forge 12 with ${label}: the refusal names only what the removal would delete of Skill Forge 13's, and what to run`,
+        `${run.status} ${run.output}`,
+      );
+      assert(
+        JSON.stringify(await projectSnapshot(dir)) === JSON.stringify(snapshot),
+        `Skill Forge 12 with ${label}: nothing is removed, the sidecar and _bmad/skf/ included`,
+      );
     }
+    assert(JSON.stringify(await projectSnapshot(fakeHome)) === JSON.stringify(homeBefore), 'the home folder is untouched');
+    // In process, the confirm prompt answering yes: the refusal comes first.
+    const homeProject = path.join(root, 'v12-and-a-record-in-the-home-folder');
+    const savedHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    process.env.HOME = fakeHome;
+    process.env.USERPROFILE = fakeHome;
+    let yes;
+    try {
+      yes = await runUninstallAction(homeProject, { answer: true });
+    } finally {
+      process.env.HOME = savedHome.HOME;
+      process.env.USERPROFILE = savedHome.USERPROFILE;
+    }
+    assert(
+      JSON.stringify(yes.exits) === '[1]' && yes.confirmCalls.length === 0 && (await fs.pathExists(path.join(homeProject, '_bmad', 'skf'))),
+      'Skill Forge 13 in the home folder, answered yes: exit 1 before the prompt, _bmad/skf/ still there',
+      `exits ${yes.exits} prompts ${yes.confirmCalls.length} ${yes.output}`,
+    );
+
+    // A BMAD v6 project, where Skill Forge 13 cannot be set up and migrate refuses: a record in the home folder,
+    // or the [modules.skf] table BMAD v6's custom-module installer wrote for Skill Forge 12, does not stop the
+    // removal. It goes on to its plan and prompt.
+    const v6Manifest = 'installation:\n  version: 6.12.0\nmodules:\n  - name: skf\n    source: custom\n';
+    const v6Table =
+      '[core]\nproject_name = "v6"\n\n[modules.skf]\nsidecar_path = "{project-root}/{value}"\nskills_output_folder = "{project-root}/skills"\n';
+    for (const [label, add, home] of [
+      ['a record in the home folder', async () => {}, fakeHome],
+      ["BMAD v6's [modules.skf] table", (dir) => fs.outputFile(path.join(dir, '_bmad', 'config.toml'), v6Table), null],
+    ]) {
+      const dir = path.join(root, `v6-and-${label.replaceAll(/\W+/g, '-')}`);
+      await fs.ensureDir(dir);
+      await installV12(dir, { ides: ['claude-code'] });
+      await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), v6Manifest);
+      await add(dir);
+      const state = await readProjectState(dir, { homeDir: home });
+      assert(state.v6Only, `BMAD v6 with ${label}: the project reads as BMAD v6`, JSON.stringify(state.v7Markers));
+      const snapshot = await projectSnapshot(dir);
+      const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+      if (home) {
+        process.env.HOME = home;
+        process.env.USERPROFILE = home;
+      }
+      let declined;
+      try {
+        declined = await runUninstallAction(dir, { answer: false });
+      } finally {
+        process.env.HOME = saved.HOME;
+        process.env.USERPROFILE = saved.USERPROFILE;
+      }
+      assert(
+        JSON.stringify(declined.exits) === '[0]' &&
+          declined.confirmCalls.length === 1 &&
+          declined.output.includes('The following will be removed:') &&
+          !declined.output.includes(' migrate'),
+        `BMAD v6 with ${label}: uninstall does not refuse, it shows its plan and asks`,
+        `exits ${declined.exits} prompts ${declined.confirmCalls.length} ${declined.output}`,
+      );
+      assert(
+        JSON.stringify(await projectSnapshot(dir)) === JSON.stringify(snapshot),
+        `BMAD v6 with ${label}: answered no, nothing is removed`,
+      );
+    }
+    assert(JSON.stringify(await projectSnapshot(fakeHome)) === JSON.stringify(homeBefore), 'BMAD v6: the home folder is untouched');
+    // In a BMAD v6 project a record in the project, or _bmad/skf/scripts/, still stops it, and the refusal names the
+    // Skill Forge 12 package's uninstall, not migrate, which refuses there.
+    for (const [label, add, signal, extra] of [
+      [
+        'a record in the project',
+        async (dir) => {
+          await fs.outputFile(path.join(dir, '.agents', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+          await fs.outputFile(path.join(dir, '.agents', 'skills', 'skf-forger', 'bmod.toml'), '[skill]\nbmod = "skf"\n');
+        },
+        '  .agents/skills/bmod-skf/bmod.toml',
+        'first remove the Skill Forge 13 skills with "npx skills remove" (pick bmod-skf and the skf-* skills), then run "npx bmad-module-skill-forge@12 uninstall".',
+      ],
+      [
+        "SKF 13's module root",
+        (dir) => fs.outputFile(path.join(dir, '_bmad', 'skf', 'scripts', 'skf-preflight.py'), '# SKF 13\n'),
+        '  _bmad/skf/scripts/',
+        'run "npx bmad-module-skill-forge@12 uninstall", which removes _bmad/skf/ whole, its scripts/ folder included.',
+      ],
+    ]) {
+      const dir = path.join(root, `v6-and-${label.replaceAll(/\W+/g, '-')}`);
+      await fs.ensureDir(dir);
+      await installV12(dir, { ides: ['claude-code'] });
+      await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), v6Manifest);
+      await add(dir);
+      const snapshot = await projectSnapshot(dir);
+      const run = runCli(preload, ['uninstall'], dir, env);
+      assert(
+        run.status === 1 &&
+          run.output.includes(signal) &&
+          run.output.includes('This project uses BMAD v6') &&
+          run.output.includes(extra) &&
+          !run.output.includes(`@${PACKAGE_VERSION} migrate`),
+        `BMAD v6 with ${label}: uninstall exits 1 and names the Skill Forge 12 uninstall, not migrate`,
+        `${run.status} ${run.output}`,
+      );
+      assert(JSON.stringify(await projectSnapshot(dir)) === JSON.stringify(snapshot), `BMAD v6 with ${label}: nothing is removed`);
+    }
+
+    // A Skill Forge 12 uninstall never removes an skf-* folder holding bmod.toml.
+    const kept = path.join(root, 'kept');
+    await fs.ensureDir(kept);
+    await installV12(kept, { ides: ['claude-code'] });
+    const v13Skill = path.join(kept, '.claude', 'skills', 'skf-brand-new');
+    await fs.outputFile(path.join(v13Skill, 'SKILL.md'), '---\nname: skf-brand-new\n---\n');
+    await fs.outputFile(path.join(v13Skill, 'bmod.toml'), '[skill]\nbmod = "skf"\n');
+    const removed = await runUninstallAction(kept, { answer: true });
+    assert(JSON.stringify(removed.exits) === '[0]', 'an skf-* folder with bmod.toml: the SKF 12 uninstall exits 0', removed.output);
+    assert(
+      (await fs.pathExists(path.join(v13Skill, 'bmod.toml'))) && !(await fs.pathExists(path.join(kept, '.claude', 'skills', 'skf-forger'))),
+      'an skf-* folder with bmod.toml stays, the SKF 12 skf-* folders go',
+    );
   } catch (error) {
-    assert(false, 'skills CLI install refusal test completes without error', error.stack);
+    assert(false, 'uninstall with a skills CLI install completes without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+/**
+ * Write a preload for the CLI that loads the registry stand-in `registry`,
+ * then makes fs-extra fail on cue: `move` from a source path ending in
+ * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
+ * gives), and `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES).
+ * The CLI loads the same fs-extra, so migrate meets the failure in a real run.
+ */
+async function writeFaultPreload(file, registry) {
+  await fs.writeFile(
+    file,
+    [
+      `require(${JSON.stringify(registry)});`,
+      `const fs = require(${JSON.stringify(require.resolve('fs-extra'))});`,
+      'const fault = (code) => Object.assign(new Error(`${code}: injected by the test`), { code });',
+      "const ends = (file, tail) => Boolean(tail) && String(file).replaceAll(String.fromCodePoint(92), '/').endsWith(tail);",
+      'const move = fs.move;',
+      'fs.move = async (source, ...rest) => {',
+      "  if (ends(source, process.env.SKF_TEST_FAIL_MOVE)) throw fault('EBUSY');",
+      '  return move.call(fs, source, ...rest);',
+      '};',
+      'const appendFile = fs.appendFile;',
+      'fs.appendFile = async (target, ...rest) => {',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_APPEND)) throw fault('EACCES');",
+      '  return appendFile.call(fs, target, ...rest);',
+      '};',
+      '',
+    ].join('\n'),
+  );
+}
+
+/** The backup folders in a project, sorted. */
+async function backupsIn(dir) {
+  return (await fs.readdir(dir)).filter((name) => name.startsWith('.skf-v12-backup-')).sort();
+}
+
+async function testMigrateFailures() {
+  console.log(`${colors.yellow}Test Suite 21: Migrate Failures Say What Moved, and a Resumed Run Finishes${colors.reset}\n`);
+
+  if (!PYTHON) {
+    console.log(`${colors.dim}  skipped, no Python 3.11 or later${colors.reset}\n`);
+    return;
+  }
+  const root = await makeTempDir('migrate-failures');
+  try {
+    const registry = path.join(root, 'fake-registry.js');
+    await writeCliPreload(registry, '0.0.1');
+    const preload = path.join(root, 'faults.js');
+    await writeFaultPreload(preload, registry);
+
+    // A move that fails mid-run: the IDE moves go first, so the run stops before _bmad/skf/ and the manifest move.
+    const project = path.join(root, 'move-fails');
+    await makeV13Project(project);
+    const plan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], project));
+    const order = plan?.moves.map((move) => move.path) ?? [];
+    const firstModule = order.findIndex((entry) => entry.startsWith('_bmad/'));
+    assert(
+      firstModule > 0 &&
+        order.slice(0, firstModule).every((entry) => !entry.startsWith('_bmad/')) &&
+        order.at(-1) === '_bmad/_config/skf-manifest.yaml',
+      'the plan moves the IDE copies first, then _bmad/skf/, then the manifest last',
+      order.join(', '),
+    );
+    const failing = '.cursor/skills/skf-create-skill';
+    const failAt = order.indexOf(failing);
+    const gitignoreBefore = await fs.readFile(path.join(project, '.gitignore'));
+    const failedRun = runCli(preload, ['migrate', '--yes', '--json'], project, { ...process.env, SKF_TEST_FAIL_MOVE: failing });
+    const failed = migrateJson(failedRun);
+    assert(
+      failedRun.status === 1 && failed?.status === 'failed' && failed?.failed?.path === failing && failed.failed.error.includes('EBUSY'),
+      'a move that fails: exit 1, status failed, and failed.path names the entry',
+      failedRun.output,
+    );
+    assert(
+      JSON.stringify(failed?.moved) === JSON.stringify(order.slice(0, failAt)),
+      'a move that fails: moved lists only the entries before it, in order',
+      JSON.stringify(failed?.moved),
+    );
+    const notMoved = order.slice(failAt).filter((entry) => !fs.pathExistsSync(path.join(project, entry)));
+    assert(notMoved.length === 0, 'a move that fails: it and every later entry are still in place', notMoved.join(', '));
+    assert(
+      Buffer.compare(await fs.readFile(path.join(project, '.gitignore')), gitignoreBefore) === 0,
+      'a move that fails: .gitignore is untouched',
+    );
+    const [firstBackup] = await backupsIn(project);
+    const failedReport = JSON.parse(await fs.readFile(path.join(project, firstBackup, 'skf-migrate-report.json'), 'utf8'));
+    assert(
+      failedReport.failed?.path === failing && failedReport.moved.length === failAt,
+      'a move that fails: the report in the backup records the failure and the moves',
+      JSON.stringify(failedReport),
+    );
+
+    // Run again once the cause is gone: the SKF 12 shared/ files left are still told apart and move, and the checks pass.
+    const resumed = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], project));
+    assert(
+      resumed?.status === 'migrated' &&
+        resumed.moved.includes(failing) &&
+        resumed.moved.includes('.cursor/skills/shared') &&
+        resumed.moved.includes('_bmad/skf/shared') &&
+        resumed.kept.length === 0,
+      'the resumed run moves what was left, the IDE shared/ folder whole, since _bmad/skf/shared/ is still there to compare with',
+      JSON.stringify(resumed),
+    );
+    assert(
+      resumed?.checks.no_ide_leftovers === true && resumed.checks.module_folder_holds_only_scripts === true,
+      'the resumed run: no SKF 12 file is left',
+      JSON.stringify(resumed?.checks),
+    );
+    assert((await backupsIn(project)).length === 2, 'the resumed run: a second backup folder, beside the first');
+
+    // A read-back that fails (a resolver that skips the custom layer): the file is put back, nothing moves, no backup stays.
+    for (const [label, before] of [
+      ['no _bmad/custom/config.toml', null],
+      ['a _bmad/custom/config.toml already there', '# team overrides\n[core]\nuser_name = "Team"\n'],
+    ]) {
+      const dir = path.join(root, `readback-${before === null ? 'absent' : 'present'}`);
+      await makeV13Project(dir);
+      if (before !== null) await fs.outputFile(path.join(dir, '_bmad', 'custom', 'config.toml'), before);
+      const snapshot = await projectSnapshot(dir);
+      const run = runCli(preload, ['migrate', '--yes', '--json'], dir, { ...process.env, SKIP_LAYER: '_bmad/custom/config.toml' });
+      const json = migrateJson(run);
+      assert(
+        run.status === 1 && json?.status === 'failed' && json.message?.includes('did not read back') && json.moved?.length === 0,
+        `a read-back that fails, ${label}: exit 1, status failed, nothing moved`,
+        run.output,
+      );
+      const after = await projectSnapshot(dir);
+      assert(
+        JSON.stringify(after) === JSON.stringify(snapshot),
+        `a read-back that fails, ${label}: the project is as it was, the config file and the backup folder included`,
+        snapshotChanges(snapshot, after),
+      );
+      const text = runCli(preload, ['migrate', '--yes'], dir, { ...process.env, SKIP_LAYER: '_bmad/custom/config.toml' });
+      assert(
+        text.status === 1 && text.output.includes('migrate failed before moving any file') && !text.output.includes('holds the original'),
+        `a read-back that fails, ${label}: the text says it failed before moving any file`,
+        text.output,
+      );
+    }
+
+    // [modules.skf] as dotted keys: valid TOML that migrate does not edit. Refused before any move, no backup left.
+    const dotted = path.join(root, 'dotted');
+    await makeV13Project(dotted);
+    await fs.outputFile(
+      path.join(dotted, '_bmad', 'custom', 'config.toml'),
+      'modules.skf.forge_data_folder = "{project-root}/forge-data"\n',
+    );
+    const dottedBefore = await projectSnapshot(dotted);
+    const dottedRun = runCli(preload, ['migrate', '--yes', '--json'], dotted);
+    assert(
+      dottedRun.status === 1 && migrateJson(dottedRun)?.message?.includes('in a form migrate does not edit'),
+      '[modules.skf] as dotted keys: exit 1, the message gives the lines to add by hand',
+      dottedRun.output,
+    );
+    const dottedAfter = await projectSnapshot(dotted);
+    assert(
+      JSON.stringify(dottedAfter) === JSON.stringify(dottedBefore),
+      '[modules.skf] as dotted keys: nothing moved, and no empty backup folder is left',
+      snapshotChanges(dottedBefore, dottedAfter),
+    );
+
+    // Every move done, then .gitignore cannot be written: failed, with what moved and a report.
+    const ignore = path.join(root, 'gitignore-fails');
+    await makeV13Project(ignore);
+    await fs.writeFile(path.join(ignore, '.gitignore'), 'node_modules/\n');
+    const ignorePlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], ignore));
+    const ignoreRun = runCli(preload, ['migrate', '--yes', '--json'], ignore, { ...process.env, SKF_TEST_FAIL_APPEND: '.gitignore' });
+    const ignoreJson = migrateJson(ignoreRun);
+    assert(
+      ignoreRun.status === 1 &&
+        ignoreJson?.status === 'failed' &&
+        ignoreJson.failed?.path === '.gitignore' &&
+        JSON.stringify(ignoreJson.moved) === JSON.stringify(ignorePlan?.moves.map((move) => move.path)),
+      '.gitignore fails after the moves: exit 1, failed names .gitignore, moved lists every move',
+      ignoreRun.output,
+    );
+    const [ignoreBackup] = await backupsIn(ignore);
+    const ignoreReport = await fs.readFile(path.join(ignore, ignoreBackup ?? 'none', 'skf-migrate-report.json'), 'utf8').catch(() => null);
+    assert(
+      ignoreReport !== null && JSON.parse(ignoreReport).failed?.path === '.gitignore',
+      '.gitignore fails after the moves: the backup still holds the report',
+      String(ignoreReport),
+    );
+    assert(
+      (await fs.readFile(path.join(ignore, '.gitignore'), 'utf8')) === 'node_modules/\n',
+      '.gitignore fails after the moves: it keeps its bytes',
+    );
+    const ignoreText = runCli(preload, ['migrate', '--yes'], ignore);
+    assert(
+      ignoreText.status === 0 && !ignoreText.output.includes('failed before moving any file'),
+      'run again: only the .gitignore line was left, and it is added',
+      ignoreText.output,
+    );
+  } catch (error) {
+    assert(false, 'migrate failures complete without error', error.stack);
+  } finally {
+    await fs.remove(root);
+  }
+
+  console.log('');
+}
+
+async function testMigrateLeftoversAndUserFiles() {
+  console.log(`${colors.yellow}Test Suite 22: Migrate Leaves the User's Files and Names What It Cannot Move${colors.reset}\n`);
+
+  if (!PYTHON) {
+    console.log(`${colors.dim}  skipped, no Python 3.11 or later${colors.reset}\n`);
+    return;
+  }
+  const root = await makeTempDir('migrate-leftovers');
+  try {
+    const preload = path.join(root, 'fake-registry.js');
+    await writeCliPreload(preload, '0.0.1');
+
+    // A user's file in an IDE shared/ folder: SKF 12's files move one by one around it.
+    const notes = path.join(root, 'notes');
+    await makeV13Project(notes);
+    const userFile = path.join(notes, '.claude', 'skills', 'shared', 'notes.md');
+    await fs.outputFile(userFile, 'my own notes\n');
+    const plan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], notes));
+    const sharedMoves = plan?.moves.filter((move) => move.path.startsWith('.claude/skills/shared')) ?? [];
+    assert(
+      plan?.kept.includes('.claude/skills/shared/notes.md'),
+      "a user's file in shared/: the plan keeps it",
+      JSON.stringify(plan?.kept),
+    );
+    assert(
+      sharedMoves.length > 1 &&
+        sharedMoves.every((move) => move.kind === 'ide-shared' && move.type === 'file' && move.prune === '.claude/skills/shared'),
+      "a user's file in shared/: SKF 12's files there move one by one, each pruning the folder after",
+      JSON.stringify(sharedMoves),
+    );
+    const applied = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], notes));
+    assert(applied?.status === 'migrated', "a user's file in shared/: the migration runs", JSON.stringify(applied));
+    assert(
+      (await fs.readFile(userFile, 'utf8')) === 'my own notes\n' &&
+        JSON.stringify(await filesUnder(path.join(notes, '.claude', 'skills', 'shared'))) === '["notes.md"]',
+      "a user's file in shared/: it stays, and shared/ holds nothing else (the folders the moves emptied are gone)",
+      JSON.stringify(await filesUnder(path.join(notes, '.claude', 'skills', 'shared'))),
+    );
+    const report = JSON.parse(await fs.readFile(path.join(notes, applied.backup, 'skf-migrate-report.json'), 'utf8'));
+    assert(
+      report.kept.includes('.claude/skills/shared/notes.md'),
+      "a user's file in shared/: the report names it as kept",
+      JSON.stringify(report.kept),
+    );
+
+    // An older SKF 12 copy no manifest lists, with other bytes: it stays, the checks say so, and the run exits 1.
+    const stale = path.join(root, 'stale');
+    await makeV13Project(stale);
+    const stalePreflight = path.join(stale, '.agents', 'skills', 'shared', 'scripts', 'skf-preflight.py');
+    await fs.outputFile(stalePreflight, '# skf-preflight.py from an older Skill Forge 12\n');
+    const first = runCli(preload, ['migrate', '--yes', '--json'], stale);
+    const firstJson = migrateJson(first);
+    assert(
+      first.status === 1 &&
+        firstJson?.status === 'migrated' &&
+        firstJson.checks.no_ide_leftovers === false &&
+        firstJson.checks.ide_leftovers.includes('.agents/skills/shared/scripts/skf-preflight.py'),
+      'a check fails: the run exits 1, and the JSON still says migrated, with the check and the file it names',
+      first.output,
+    );
+    for (const args of [
+      ['--dry-run', '--json'],
+      ['--yes', '--json'],
+    ]) {
+      const before = await projectSnapshot(stale);
+      const again = runCli(preload, ['migrate', ...args], stale);
+      const json = migrateJson(again);
+      assert(
+        again.status === 1 &&
+          json?.status === 'leftovers' &&
+          JSON.stringify(json.leftovers) === '[".agents/skills/shared/scripts/skf-preflight.py"]' &&
+          json.backup === null,
+        `a second run, ${args[0]}: status leftovers, exit 1, naming the file, not nothing-to-do`,
+        again.output,
+      );
+      assert(JSON.stringify(await projectSnapshot(stale)) === JSON.stringify(before), `a second run, ${args[0]}: nothing changes`);
+    }
+    const staleText = runCli(preload, ['migrate', '--yes'], stale);
+    assert(
+      staleText.status === 1 &&
+        staleText.stdout.includes('Nothing left to move, but these Skill Forge 12 files are still here:') &&
+        staleText.stdout.includes('  .agents/skills/shared/scripts/skf-preflight.py') &&
+        !staleText.stdout.includes('Nothing to do'),
+      'a second run, as text: it lists the file and says migrate leaves it',
+      staleText.output,
+    );
+    await fs.remove(path.join(stale, '.agents'));
+    const done = runCli(preload, ['migrate', '--dry-run', '--json'], stale);
+    assert(
+      done.status === 0 && migrateJson(done)?.status === 'nothing-to-do',
+      'once the user moved it: nothing to do, exit 0',
+      done.output,
+    );
+
+    // The skills CLI's symlink layout: each SKF 13 skill in .agents/skills/, linked from .claude/skills/ and
+    // .cursor/skills/, and one platform's skills folder a link to another's. migrate never follows a link into an
+    // SKF 13 skill, plans a linked folder once, and leaves every link and SKF 13 skill where it is.
+    if (IS_WINDOWS) {
+      console.log(`${colors.dim}  symlinked skills folders: skipped on Windows${colors.reset}`);
+    } else {
+      const linked = path.join(root, 'linked');
+      await makeV13Project(linked);
+      const claude = path.join(linked, '.claude', 'skills');
+      const agents = path.join(linked, '.agents', 'skills');
+      const skf13 = ['skf-forger', 'skf-init-forge', 'bmod-skf'];
+      for (const name of skf13) {
+        await fs.move(path.join(claude, name), path.join(agents, name));
+        await fs.symlink(path.join('..', '..', '.agents', 'skills', name), path.join(claude, name));
+      }
+      await fs.remove(path.join(linked, '.cursor', 'skills', 'skf-forger'));
+      await fs.symlink(path.join('..', '..', '.agents', 'skills', 'skf-forger'), path.join(linked, '.cursor', 'skills', 'skf-forger'));
+      await fs.ensureDir(path.join(linked, '.windsurf'));
+      await fs.symlink(path.join('..', '.claude', 'skills'), path.join(linked, '.windsurf', 'skills'));
+      const linkedPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], linked));
+      const planned = linkedPlan?.moves.map((move) => move.path) ?? [];
+      assert(
+        linkedPlan?.status === 'planned' &&
+          planned.includes('.claude/skills/skf-setup') &&
+          planned.includes('.cursor/skills/skf-setup') &&
+          !planned.some((entry) => entry.startsWith('.agents/') || entry.startsWith('.windsurf/')) &&
+          !planned.some((entry) => skf13.some((name) => entry === `.claude/skills/${name}` || entry === `.cursor/skills/${name}`)),
+        'symlinked skills folders: the plan moves the SKF 12 copies, no SKF 13 skill or link, and a linked folder once',
+        JSON.stringify(planned),
+      );
+      const linkedRun = runCli(preload, ['migrate', '--yes', '--json'], linked);
+      assert(
+        linkedRun.status === 0 && migrateJson(linkedRun)?.status === 'migrated',
+        'symlinked skills folders: the migration runs',
+        linkedRun.output,
+      );
+      const stays = [];
+      for (const name of skf13) {
+        stays.push(
+          (await fs.pathExists(path.join(agents, name, 'bmod.toml'))) && (await fs.lstat(path.join(claude, name))).isSymbolicLink(),
+        );
+      }
+      stays.push(
+        (await fs.lstat(path.join(linked, '.cursor', 'skills', 'skf-forger'))).isSymbolicLink(),
+        (await fs.lstat(path.join(linked, '.windsurf', 'skills'))).isSymbolicLink(),
+      );
+      assert(stays.every(Boolean), 'symlinked skills folders: every SKF 13 skill and every link stays', JSON.stringify(stays));
+      const linkedAgain = runCli(preload, ['migrate', '--dry-run', '--json'], linked);
+      assert(
+        linkedAgain.status === 0 && migrateJson(linkedAgain)?.status === 'nothing-to-do',
+        'symlinked skills folders: a second run has nothing to do',
+        linkedAgain.output,
+      );
+    }
+
+    // A backup folder of the same minute is never reused: the next name gets -2, then -3.
+    const { applyMigration, planMigration } = require('../tools/cli/lib/migrate');
+    const sameMinute = path.join(root, 'same-minute');
+    await makeV13Project(sameMinute);
+    const now = new Date(2026, 11, 10, 9, 5);
+    const taken = '.skf-v12-backup-20261210-0905';
+    await fs.ensureDir(path.join(sameMinute, taken));
+    const secondPlan = await planMigration(sameMinute, { now });
+    await fs.ensureDir(path.join(sameMinute, `${taken}-2`));
+    const thirdPlan = await planMigration(sameMinute, { now });
+    await fs.remove(path.join(sameMinute, `${taken}-2`));
+    assert(
+      secondPlan.backup === `${taken}-2` && thirdPlan.backup === `${taken}-3`,
+      'a backup folder of the same minute exists: the plan names the next one, -2 then -3',
+      `${secondPlan.backup} ${thirdPlan.backup}`,
+    );
+    const sameMinuteResult = await applyMigration(secondPlan);
+    assert(
+      sameMinuteResult.failed === null &&
+        (await fs.pathExists(path.join(sameMinute, `${taken}-2`, 'skf-migrate-report.json'))) &&
+        (await fs.readdir(path.join(sameMinute, taken))).length === 0,
+      'a backup folder of the same minute exists: the migration writes into the -2 one and leaves the first as it was',
+      JSON.stringify(sameMinuteResult.failed),
+    );
+
+    // BMAD v6 wrote [modules.skf] for Skill Forge 12 as a custom module. Before bmad setup skf, status names setup, not migrate.
+    const custom = path.join(root, 'v6-custom');
+    await makeV6CustomModuleProject(custom);
+    const noTools = path.join(root, 'no-tools');
+    await fs.ensureDir(noTools);
+    const customStatus = runCli(preload, ['status'], custom, envWithPath(noTools));
+    assert(
+      customStatus.status === 0 &&
+        customStatus.stdout.includes('not set up') &&
+        customStatus.stdout.includes('Ask the bmad skill to run "bmad setup skf", then run npx bmad-module-skill-forge@') &&
+        !customStatus.stdout.includes('migrate --dry-run, then --yes'),
+      'a BMAD v6 custom-module table: status says to run bmad setup skf, then migrate, not to migrate now',
+      customStatus.stdout,
+    );
+    // BMAD v6.12 left "{project-root}/{value}" unfilled: status reads it as unset, so the sidecar is the default.
+    assert(
+      /Sidecar: +_bmad\/_memory\/forger-sidecar\/ /.test(customStatus.stdout) && !customStatus.stdout.includes('{value}/'),
+      'the unfilled {value} sidecar: status shows the default sidecar folder, not {value}/',
+      customStatus.stdout,
+    );
+    // With Python, status reads [modules.skf] through the resolver and marks the template it prints.
+    await fs.outputFile(path.join(custom, '_bmad', 'custom', 'config.toml'), '[modules.skf]\nsnippet_skill_root_override = ""\n');
+    const resolved = runCli(preload, ['status'], custom);
+    // Every value starts in one column, the longest key's included, at least two spaces after its colon.
+    const configLines = resolved.stdout.split('\n').filter((line) => /^ {4}[a-z_]+: +\S/.test(line));
+    const columns = new Set(configLines.map((line) => line.indexOf(':') + 1 + line.slice(line.indexOf(':') + 1).search(/\S/)));
+    assert(
+      configLines.some((line) => line.startsWith('    snippet_skill_root_override:  ""')) && configLines.length >= 5 && columns.size === 1,
+      'status: the [modules.skf] values line up, snippet_skill_root_override with two spaces after its colon',
+      configLines.join('\n'),
+    );
+    assert(
+      resolved.stdout.includes('"{project-root}/{value}"  (a template BMAD v6 left unfilled: read as unset)') &&
+        /Sidecar: +_bmad\/_memory\/forger-sidecar\/ /.test(resolved.stdout),
+      'the unfilled {value} sidecar, values read: status marks the template and still shows the default sidecar',
+      resolved.stdout,
+    );
+    const install = runCli(preload, ['install'], custom, envWithPath(noTools));
+    assert(
+      install.stdout.includes('and not set up yet') && install.stdout.includes('bmad setup skf'),
+      'a BMAD v6 custom-module table: install prints the setup steps left',
+      install.stdout,
+    );
+    // After bmad setup skf, which keeps the template: SKF 13's preflight halts on it, so migrate puts the default in its place.
+    const setUp = path.join(root, 'v6-custom-set-up');
+    await makeV6CustomModuleProject(setUp, { setUp: true });
+    const setUpPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], setUp));
+    const sidecarRestore = setUpPlan?.restores.find((restore) => restore.key === 'sidecar_path');
+    assert(
+      setUpPlan?.status === 'planned' &&
+        sidecarRestore?.value === '{project-root}/_bmad/_memory/forger-sidecar' &&
+        sidecarRestore.effective === '{project-root}/{value}' &&
+        sidecarRestore.unusable === true,
+      "after setup: the plan restores the default sidecar_path over the template, though SKF 12's value is the same template",
+      JSON.stringify(setUpPlan),
+    );
+    const setUpText = runCli(preload, ['migrate', '--dry-run'], setUp);
+    assert(
+      setUpText.stdout.includes(
+        'sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"  (now "{project-root}/{value}", which Skill Forge 13 cannot use)',
+      ),
+      'after setup, as text: the restore says the value it replaces cannot be used',
+      setUpText.stdout,
+    );
+    assert(
+      JSON.stringify(setUpPlan?.moves.map((move) => move.path).toSorted()) ===
+        JSON.stringify(['.claude/skills/skf-setup', '_bmad/skf/config.yaml', '_bmad/skf/module-help.csv']),
+      'after setup: the plan moves config.yaml, module-help.csv and the SKF 12 skf-setup copy',
+      JSON.stringify(setUpPlan?.moves),
+    );
+    const applied6 = runCli(preload, ['migrate', '--yes', '--json'], setUp);
+    const applied6Json = migrateJson(applied6);
+    assert(
+      applied6.status === 0 &&
+        applied6Json?.status === 'migrated' &&
+        applied6Json.effective?.sidecar_path === '{project-root}/_bmad/_memory/forger-sidecar' &&
+        applied6Json.checks.preflight_config_ok === true &&
+        applied6Json.checks.preflight.status === 'ok',
+      "after setup, applied: the sidecar reads back as the default, and preflight's config check passes",
+      applied6.output,
+    );
+    const again6 = runCli(preload, ['migrate', '--dry-run', '--json'], setUp);
+    assert(
+      again6.status === 0 && migrateJson(again6)?.status === 'nothing-to-do',
+      'after setup, a second dry run: nothing to do',
+      again6.output,
+    );
+
+    // Nothing to restore: the text plan still says the settings were compared, as the JSON's "restores": [] does.
+    const fixedSidecar = '[modules.skf]\nsidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"\n';
+    const matching = path.join(root, 'v6-custom-matching');
+    await makeV6CustomModuleProject(matching, { setUp: true });
+    await fs.outputFile(path.join(matching, '_bmad', 'custom', 'config.toml'), fixedSidecar);
+    const matchingPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], matching));
+    const matchingText = runCli(preload, ['migrate', '--dry-run'], matching);
+    assert(
+      matchingPlan?.restores.length === 0 &&
+        matchingText.stdout.includes(
+          'Settings: none to restore. Every Skill Forge 12 value already matches [modules.skf], or a note below says why it stays.',
+        ),
+      'no setting to restore: the text plan says so in a Settings line',
+      matchingText.stdout,
+    );
+    const noConfig = path.join(root, 'v6-custom-no-config');
+    await makeV6CustomModuleProject(noConfig, { setUp: true });
+    await fs.outputFile(path.join(noConfig, '_bmad', 'custom', 'config.toml'), fixedSidecar);
+    await fs.remove(path.join(noConfig, '_bmad', 'skf', 'config.yaml'));
+    const noConfigText = runCli(preload, ['migrate', '--dry-run'], noConfig);
+    assert(
+      noConfigText.stdout.includes('Settings: none to restore, as there is no Skill Forge 12 _bmad/skf/config.yaml to read.'),
+      'no SKF 12 config.yaml: the Settings line says there was nothing to read',
+      noConfigText.stdout,
+    );
+    // A config.yaml that is there but does not parse, or cannot be read, is not "no config.yaml": the Settings
+    // line says why nothing was restored, and a warning gives the cause.
+    const badConfig = path.join(root, 'v6-custom-bad-config');
+    await makeV6CustomModuleProject(badConfig, { setUp: true });
+    await fs.outputFile(path.join(badConfig, '_bmad', 'custom', 'config.toml'), fixedSidecar);
+    await fs.writeFile(path.join(badConfig, '_bmad', 'skf', 'config.yaml'), 'user_name: [unclosed\n');
+    const badConfigText = runCli(preload, ['migrate', '--dry-run'], badConfig);
+    assert(
+      badConfigText.stdout.includes(
+        "Settings: none restored, as Skill Forge 12's _bmad/skf/config.yaml does not parse: see the warning below.",
+      ) &&
+        badConfigText.stdout.includes('Warning: _bmad/skf/config.yaml does not parse') &&
+        !badConfigText.stdout.includes('there is no Skill Forge 12'),
+      'an SKF 12 config.yaml that does not parse: the Settings line says so, not that there is none',
+      badConfigText.stdout,
+    );
+    if (IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+      console.log(`${colors.dim}  unreadable config.yaml: skipped on Windows and as root${colors.reset}`);
+    } else {
+      const lockedConfig = path.join(root, 'v6-custom-locked-config');
+      await makeV6CustomModuleProject(lockedConfig, { setUp: true });
+      await fs.outputFile(path.join(lockedConfig, '_bmad', 'custom', 'config.toml'), fixedSidecar);
+      const lockedFile = path.join(lockedConfig, '_bmad', 'skf', 'config.yaml');
+      await fs.chmod(lockedFile, 0o000);
+      let lockedText;
+      try {
+        lockedText = runCli(preload, ['migrate', '--dry-run'], lockedConfig);
+      } finally {
+        await fs.chmod(lockedFile, 0o644);
+      }
+      assert(
+        lockedText.stdout.includes(
+          "Settings: none restored, as Skill Forge 12's _bmad/skf/config.yaml could not be read: see the warning below.",
+        ) &&
+          lockedText.stdout.includes('Warning: _bmad/skf/config.yaml could not be read, so none of its values is restored') &&
+          !lockedText.stdout.includes('there is no Skill Forge 12'),
+        'an SKF 12 config.yaml that cannot be read: the Settings line and a warning say so, not that there is none',
+        lockedText.stdout,
+      );
+    }
+
+    // An empty sidecar_path with no Skill Forge 12 left (a migration an earlier helper ran): migrate repairs it.
+    const emptySidecar = path.join(root, 'empty-sidecar-13');
+    await makeV13Project(emptySidecar, { v12: false });
+    await fs.appendFile(path.join(emptySidecar, '_bmad', 'config.toml'), 'sidecar_path = ""\n');
+    const emptyPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], emptySidecar));
+    assert(
+      emptyPlan?.status === 'planned' &&
+        JSON.stringify(emptyPlan.restores.map((restore) => [restore.key, restore.value, restore.unusable])) ===
+          '[["sidecar_path","{project-root}/_bmad/_memory/forger-sidecar",true]]' &&
+        emptyPlan.moves.length === 0,
+      'an empty sidecar_path, no SKF 12 files: the plan restores the default sidecar and moves nothing',
+      JSON.stringify(emptyPlan),
+    );
+    const emptyRun = runCli(preload, ['migrate', '--yes', '--json'], emptySidecar);
+    assert(
+      emptyRun.status === 0 && migrateJson(emptyRun)?.checks.preflight_config_ok === true,
+      'an empty sidecar_path, applied: preflight passes',
+      emptyRun.output,
+    );
+
+    // The unusable value sits in config.user.toml, above the layer migrate writes: nothing to migrate, but SKF cannot start.
+    const userLayer = path.join(root, 'user-layer');
+    await makeV13Project(userLayer, { v12: false });
+    await fs.outputFile(path.join(userLayer, '_bmad', 'custom', 'config.user.toml'), '[modules.skf]\nsidecar_path = ""\n');
+    const userRun = runCli(preload, ['migrate', '--dry-run', '--json'], userLayer);
+    const userJson = migrateJson(userRun);
+    assert(
+      userRun.status === 1 &&
+        userJson?.status === 'config-error' &&
+        userJson.preflight?.code === 'SIDECAR_UNDEFINED' &&
+        userJson.restores.length === 0 &&
+        userJson.notes.some((note) => note.includes('in _bmad/custom/config.user.toml, a value Skill Forge 13 cannot use: set it there')),
+      'an empty sidecar_path in config.user.toml: config-error, exit 1, preflight code, and a note to fix it there, not nothing-to-do',
+      userRun.output,
+    );
+    const userText = runCli(preload, ['migrate', '--dry-run'], userLayer);
+    assert(
+      userText.status === 1 &&
+        userText.stdout.includes('Nothing left to migrate, but Skill Forge 13 cannot start') &&
+        userText.stdout.includes('SIDECAR_UNDEFINED: Cannot initialize.'),
+      'config-error, as text: it says SKF cannot start and gives the preflight code and message',
+      userText.output,
+    );
+    // status's hint follows what migrate does: a value in config.user.toml is the user's to fix there, and migrate
+    // puts the Skill Forge 12 value, when usable, or else the default in place of one in a lower layer.
+    const { getStatus, statusLines } = require('../tools/cli/commands/status');
+    const statusText = async (dir) =>
+      statusLines(await getStatus(dir))
+        .join('\n')
+        .replaceAll(ANSI, '');
+    const userHint = await statusText(userLayer);
+    assert(
+      userHint.includes('Set sidecar_path yourself in _bmad/custom/config.user.toml: migrate does not write that file') &&
+        !userHint.includes('migrate --dry-run, then --yes'),
+      'an empty sidecar_path in config.user.toml: status says to fix it there, not to run migrate',
+      userHint,
+    );
+    const lowerLayer = path.join(root, 'lower-layer');
+    await makeV13Project(lowerLayer, { v12: false });
+    await fs.appendFile(path.join(lowerLayer, '_bmad', 'config.toml'), 'sidecar_path = ""\n');
+    const lowerHint = await statusText(lowerLayer);
+    assert(
+      lowerHint.includes(
+        'migrate --dry-run, then --yes: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.',
+      ) && !lowerHint.includes('config.user.toml'),
+      'an empty sidecar_path in _bmad/config.toml: status says migrate replaces it with the Skill Forge 12 value or the default',
+      lowerHint,
+    );
+    // The same, with Skill Forge 12 files to move: the migration runs, and its preflight check fails, so it exits 1.
+    const userV12 = path.join(root, 'user-layer-v12');
+    await makeV13Project(userV12);
+    await fs.outputFile(path.join(userV12, '_bmad', 'custom', 'config.user.toml'), '[modules.skf]\nsidecar_path = ""\n');
+    const userV12Run = runCli(preload, ['migrate', '--yes', '--json'], userV12);
+    const userV12Json = migrateJson(userV12Run);
+    assert(
+      userV12Run.status === 1 &&
+        userV12Json?.status === 'migrated' &&
+        userV12Json.checks.preflight_config_ok === false &&
+        userV12Json.checks.preflight.code === 'SIDECAR_UNDEFINED',
+      'a migration that leaves a config SKF cannot start with: migrated, exit 1, the preflight check false with its code',
+      userV12Run.output,
+    );
+  } catch (error) {
+    assert(false, 'migrate leftovers complete without error', error.stack);
   } finally {
     await fs.remove(root);
   }
@@ -3469,28 +5007,40 @@ async function runTests() {
   console.log('SKF CLI Integration Tests');
   console.log(`========================================${colors.reset}\n`);
 
-  await testFreshInstall();
-  await testUpdatePreservesConfig();
-  await testUninstallCleansUp();
-  await testIdeCommandGeneration();
-  await testManifestAccuracy();
-  await testFreshInstallWithoutLearning();
-  await testGitignoreEntries();
-  await testToolReport();
-  await testToolReportHangingStub();
-  await testToolReportIgnoresProjectBinaries();
-  await testToolReportWindowsShims();
-  await testCompareVersions();
-  await testInstallAndUpdateReturn();
-  await testCliPrintsReportAndNotice();
-  await testCliStopsProbesWithoutReport();
-  await testSkillCheckVersionFromPackage();
-  await testTesslVersionFromItsBinary();
-  await testProjectRootFolderValues();
-  await testLeftoverProjectRootFolder();
-  await testUninstallGuardedRemoval();
-  await testIdeSkillFoldersKeepUserFiles();
-  await testRefusesOverSkillsCliInstall();
+  // No skills folder in the user's home reaches a result: os.homedir() reads
+  // HOME, or USERPROFILE on Windows, and the CLI runs inherit both.
+  const home = await makeTempDir('home');
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  FIXTURE = await makeTempDir('fixture');
+  await copyFixture(FIXTURE);
+  try {
+    await testInstallAndUpdateSteps();
+    await testStatus();
+    await testMigrateRefuses();
+    await testMigrateRuns();
+    await testMigrateConfigLayers();
+    await testCommandsReturn();
+    await testCliPrintsReportAndNotice();
+    await testCliStartsNoProbeWithoutReport();
+    await testToolReport();
+    await testToolReportHangingStub();
+    await testToolReportIgnoresProjectBinaries();
+    await testToolReportWindowsShims();
+    await testCompareVersions();
+    await testSkillCheckVersionFromPackage();
+    await testTesslVersionFromItsBinary();
+    await testUninstallCleansUp();
+    await testProjectRootFolderValues();
+    await testUninstallGuardedRemoval();
+    await testIdeSkillFoldersKeepUserFiles();
+    await testUninstallWithSkillsCliInstall();
+    await testMigrateFailures();
+    await testMigrateLeftoversAndUserFiles();
+  } finally {
+    await fs.remove(home);
+    await fs.remove(FIXTURE);
+  }
 
   console.log(`${colors.cyan}========================================`);
   console.log('Test Results:');

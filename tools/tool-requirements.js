@@ -4,6 +4,8 @@
  * src/shared/tool-requirements.yaml is the one list of the external tools SKF
  * uses (Node, Python, uv, git, gh, ast-grep, ccc, qmd, tessl, skill-check,
  * snyk-agent-scan),
+ * at skills/bmod-skf/scripts/shared/tool-requirements.yaml in the SKF 13
+ * layout (tools/layout.js; a checkout's own layout picks the file),
  * with each one's minimum and tested versions. Its header says how those
  * numbers are set. This tool generates the prerequisites table in
  * docs/getting-started.md from it and checks every other copy of those
@@ -34,7 +36,8 @@
  *   ast-grep's tested versions.
  * - The README Acknowledgements table has no row for a tier or optional
  *   tool (its acknowledged_as).
- * - A PEP 723 requires-python header under src/ is below Python's minimum
+ * - A PEP 723 requires-python header under src/ (skills/ in the SKF 13
+ *   layout) is below Python's minimum
  *   (uv runs each script on an interpreter its header allows). A docstring
  *   that quotes a header is not read.
  *
@@ -58,13 +61,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 // Dev-only tool: yaml is a devDependency (the validate job runs npm ci first).
 const YAML = require('yaml');
+const { LAYOUTS, layoutOf } = require('./layout.js');
 
-const REQUIREMENTS = 'src/shared/tool-requirements.yaml';
+// The tool list of the SKF 12 layout. SKF 13 keeps it under the record's
+// scripts/ folder (skills/bmod-skf/scripts/shared/tool-requirements.yaml):
+// requirementsFile(root) gives the one a checkout uses.
+const REQUIREMENTS = LAYOUTS.v12.toolRequirements;
 const PREREQUISITES_DOC = 'docs/getting-started.md';
 const START = '<!-- tool-requirements:start -->';
 const END = '<!-- tool-requirements:end -->';
-const GENERATED_NOTE =
-  '<!-- Generated from src/shared/tool-requirements.yaml by `node tools/tool-requirements.js --write`: edit that file, not this table. -->';
 
 const VERSION = /^\d+(?:\.\d+)*$/;
 const TIERS = ['Quick', 'Forge', 'Forge+', 'Deep'];
@@ -135,6 +140,29 @@ const AST_GREP_PIN = /--with ast-grep-cli==([^\s"]+)/;
 
 class CannotRun extends Error {}
 
+/**
+ * The layout whose tool list the checkout at `root` uses (tools/layout.js):
+ * its own layout's list when that file exists, else the other layout's when
+ * that one does, else its own (and loading reports the file missing). Only
+ * the list's path follows it: the workflow folders and the requires-python
+ * headers are read in the checkout's own layout.
+ */
+function listLayout(root) {
+  const own = layoutOf(root);
+  const order = [own, ...Object.values(LAYOUTS).filter((target) => target !== own)];
+  return order.find((target) => fs.existsSync(path.join(root, target.toolRequirements))) ?? own;
+}
+
+/** The tool list of the checkout at `root`, relative to it. */
+function requirementsFile(root) {
+  return listLayout(root).toolRequirements;
+}
+
+/** The note above the generated table, naming the list it comes from. */
+function generatedNote(file) {
+  return `<!-- Generated from ${file} by \`node tools/tool-requirements.js --write\`: edit that file, not this table. -->`;
+}
+
 function argValue(argv, flag) {
   const index = argv.indexOf(flag);
   return index === -1 ? null : argv[index + 1];
@@ -198,14 +226,15 @@ function parseYaml(text) {
  * result carries `lineOf(...keys)` for findings about the list itself.
  */
 function loadRequirements(root) {
+  const file = requirementsFile(root);
   let text;
   try {
-    text = fs.readFileSync(path.join(root, REQUIREMENTS), 'utf8');
+    text = fs.readFileSync(path.join(root, file), 'utf8');
   } catch {
-    throw new CannotRun(`${REQUIREMENTS} not found`);
+    throw new CannotRun(`${file} not found`);
   }
   const { doc, nodeLine, error } = parseYaml(text);
-  if (error) throw new CannotRun(`${REQUIREMENTS}:${error.line}: ${error.message}`);
+  if (error) throw new CannotRun(`${file}:${error.line}: ${error.message}`);
   const lineOf = (...keys) => {
     for (let depth = keys.length; depth > 0; depth -= 1) {
       const node = doc.getIn(keys.slice(0, depth), true);
@@ -213,7 +242,7 @@ function loadRequirements(root) {
     }
     return 1;
   };
-  return { data: doc.toJS() || {}, lineOf };
+  return { data: doc.toJS() || {}, lineOf, file };
 }
 
 function checkField(type, value, root) {
@@ -233,8 +262,9 @@ function checkField(type, value, root) {
     case 'workflows': {
       if (!Array.isArray(value) || value.length === 0) return 'must be a non-empty list';
       if (value.length === 1 && value[0] === 'all') return null;
-      const unknown = value.filter((name) => typeof name !== 'string' || !fs.existsSync(path.join(root, 'src', `skf-${name}`)));
-      return unknown.length === 0 ? null : `names no src/skf-<name> folder: ${unknown.join(', ')} (or use [all])`;
+      const skillsRoot = layoutOf(root).skillsRoot;
+      const unknown = value.filter((name) => typeof name !== 'string' || !fs.existsSync(path.join(root, skillsRoot, `skf-${name}`)));
+      return unknown.length === 0 ? null : `names no ${skillsRoot}/skf-<name> folder: ${unknown.join(', ')} (or use [all])`;
     }
     case 'minimum': {
       return value === null || (typeof value === 'string' && VERSION.test(value))
@@ -264,7 +294,7 @@ function checkField(type, value, root) {
 function validateRequirements(root, requirements) {
   const { data, lineOf } = requirements;
   const findings = [];
-  const add = (keys, message) => findings.push({ file: REQUIREMENTS, line: lineOf(...keys), message });
+  const add = (keys, message) => findings.push({ file: requirements.file || REQUIREMENTS, line: lineOf(...keys), message });
   if (data.schema_version !== 1) add(['schema_version'], 'schema_version must be 1');
   const tools = data.tools;
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) {
@@ -339,8 +369,8 @@ function renderTable(tools) {
   return [line(table[0]), `| ${widths.map((width) => '-'.repeat(width)).join(' | ')} |`, ...table.slice(1).map((row) => line(row))];
 }
 
-function renderBlock(tools) {
-  return [START, GENERATED_NOTE, '', ...renderTable(tools), '', END];
+function renderBlock(tools, file = REQUIREMENTS) {
+  return [START, generatedNote(file), '', ...renderTable(tools), '', END];
 }
 
 /** The [start, end] line indexes (0-based) of the generated block, or null. */
@@ -358,12 +388,12 @@ function checkTable(root, tools) {
     return [{ file: PREREQUISITES_DOC, line: 1, message: `no ${START} ... ${END} block for the generated prerequisites table` }];
   }
   const current = lines.slice(block[0], block[1] + 1).join('\n');
-  if (current === renderBlock(tools).join('\n')) return [];
+  if (current === renderBlock(tools, requirementsFile(root)).join('\n')) return [];
   return [
     {
       file: PREREQUISITES_DOC,
       line: block[0] + 1,
-      message: `the prerequisites table differs from ${REQUIREMENTS}: run node tools/tool-requirements.js --write (do not edit the table by hand)`,
+      message: `the prerequisites table differs from ${requirementsFile(root)}: run node tools/tool-requirements.js --write (do not edit the table by hand)`,
     },
   ];
 }
@@ -383,7 +413,7 @@ function writeTable(root, tools) {
   if (!block) {
     return { file: PREREQUISITES_DOC, line: 1, message: `no ${START} ... ${END} block to write the table into: add the two markers` };
   }
-  const next = [...lines.slice(0, block[0]), ...renderBlock(tools), ...lines.slice(block[1] + 1)].join(eol);
+  const next = [...lines.slice(0, block[0]), ...renderBlock(tools, requirementsFile(root)), ...lines.slice(block[1] + 1)].join(eol);
   if (next === text) return 'unchanged';
   fs.writeFileSync(file, next);
   return 'written';
@@ -446,7 +476,7 @@ function checkProse(root, tools) {
             findings.push({
               file,
               line: index + 1,
-              message: `"${match[0].trim()}" says ${match[1]}, but the ${tool.name} minimum in ${REQUIREMENTS} is ${tool.minimum}`,
+              message: `"${match[0].trim()}" says ${match[1]}, but the ${tool.name} minimum in ${requirementsFile(root)} is ${tool.minimum}`,
             });
           }
         }
@@ -459,7 +489,7 @@ function checkProse(root, tools) {
             findings.push({
               file,
               line: index + 1,
-              message: `the Python badge says >=${badge[1]}, but the Python minimum in ${REQUIREMENTS} is ${tools.python.minimum}`,
+              message: `the Python badge says >=${badge[1]}, but the Python minimum in ${requirementsFile(root)} is ${tools.python.minimum}`,
             });
           }
         }
@@ -506,7 +536,7 @@ function checkPackageJson(root, tools) {
     findings.push({
       file,
       line: enginesLine,
-      message: `engines.node is ${JSON.stringify(engines ?? null)}, but the Node.js minimum in ${REQUIREMENTS} is ${node.minimum} (">=${node.minimum}.0.0")`,
+      message: `engines.node is ${JSON.stringify(engines ?? null)}, but the Node.js minimum in ${requirementsFile(root)} is ${node.minimum} (">=${node.minimum}.0.0")`,
     });
   }
   const script = (pkg.scripts && pkg.scripts['test:python']) || '';
@@ -519,7 +549,7 @@ function checkPackageJson(root, tools) {
     findings.push({
       file,
       line: scriptLine,
-      message: `test:python pins ast-grep-cli==${pin[1]}, which is not an ast-grep tested version in ${REQUIREMENTS} (${listVersions(astGrep.tested)})`,
+      message: `test:python pins ast-grep-cli==${pin[1]}, which is not an ast-grep tested version in ${requirementsFile(root)} (${listVersions(astGrep.tested)})`,
     });
   }
   return findings;
@@ -534,7 +564,7 @@ function checkNvmrc(root, tools) {
     {
       file: '.nvmrc',
       line: 1,
-      message: `.nvmrc is "${lines[0].trim()}", which is not a Node.js tested version in ${REQUIREMENTS} (${listVersions(tools.node.tested)})`,
+      message: `.nvmrc is "${lines[0].trim()}", which is not a Node.js tested version in ${requirementsFile(root)} (${listVersions(tools.node.tested)})`,
     },
   ];
 }
@@ -619,14 +649,14 @@ function checkWorkflows(root, tools) {
           findings.push({
             file,
             line,
-            message: `node-version is ${value}, but the install smoke test runs the Node.js minimum in ${REQUIREMENTS} (${node.minimum})`,
+            message: `node-version is ${value}, but the install smoke test runs the Node.js minimum in ${requirementsFile(root)} (${node.minimum})`,
           });
         }
       } else if (!VERSION.test(value) || !isTested(node, value)) {
         findings.push({
           file,
           line,
-          message: `node-version ${value} is not a Node.js tested version in ${REQUIREMENTS} (${listVersions(node.tested)})`,
+          message: `node-version ${value} is not a Node.js tested version in ${requirementsFile(root)} (${listVersions(node.tested)})`,
         });
       }
     }
@@ -637,7 +667,7 @@ function checkWorkflows(root, tools) {
         findings.push({
           file,
           line,
-          message: `python-version ${value} is not a Python tested version in ${REQUIREMENTS} (${listVersions(python.tested)})`,
+          message: `python-version ${value} is not a Python tested version in ${requirementsFile(root)} (${listVersions(python.tested)})`,
         });
       }
     }
@@ -653,7 +683,7 @@ function checkWorkflows(root, tools) {
     const where = firstPython || { file: WORKFLOWS_DIR, line: 1 };
     findings.push({
       ...where,
-      message: `no workflow runs Python ${python.minimum}, the minimum in ${REQUIREMENTS}: the minimum needs a CI run`,
+      message: `no workflow runs Python ${python.minimum}, the minimum in ${requirementsFile(root)}: the minimum needs a CI run`,
     });
   }
   return findings;
@@ -724,7 +754,7 @@ function lowerBound(spec) {
 function checkRequiresPython(root, tools) {
   const findings = [];
   const minimum = tools.python.minimum;
-  for (const file of listPython(root, 'src')) {
+  for (const file of listPython(root, layoutOf(root).skillsRoot)) {
     const header = readRequiresPython(readLines(root, file) || []);
     if (!header) continue;
     const floor = lowerBound(header.spec);
@@ -732,7 +762,7 @@ function checkRequiresPython(root, tools) {
     findings.push({
       file,
       line: header.line,
-      message: `requires-python = "${header.spec}" is below the Python minimum in ${REQUIREMENTS}: declare ">=${minimum}"`,
+      message: `requires-python = "${header.spec}" is below the Python minimum in ${requirementsFile(root)}: declare ">=${minimum}"`,
     });
   }
   return findings;
@@ -788,10 +818,10 @@ function main(argv = process.argv.slice(2), env = process.env) {
     if (annotate) console.log(`::error file=${file},line=${finding.line}::${finding.message}`);
   }
   if (findings.length === 0) {
-    console.log(`Tool versions agree with ${REQUIREMENTS}.`);
+    console.log(`Tool versions agree with ${requirementsFile(root)}.`);
     return 0;
   }
-  console.log(`\n${findings.length} finding(s): make each copy match ${REQUIREMENTS}, or change the list and run --write.`);
+  console.log(`\n${findings.length} finding(s): make each copy match ${requirementsFile(root)}, or change the list and run --write.`);
   return 1;
 }
 
@@ -801,6 +831,7 @@ if (require.main === module) {
 
 module.exports = {
   REQUIREMENTS,
+  requirementsFile,
   PREREQUISITES_DOC,
   START,
   END,

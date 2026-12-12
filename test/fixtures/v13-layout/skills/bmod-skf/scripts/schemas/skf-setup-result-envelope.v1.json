@@ -1,0 +1,9 @@
+{
+  "$id": "skf-setup-result-envelope.v1.json",
+  "type": "object",
+  "properties": {
+    "status": { "enum": ["success", "blocked"] },
+    "skf_setup": { "type": "object", "properties": { "tier": { "enum": ["Quick", "Forge"] } } }
+  },
+  "required": ["status"]
+}

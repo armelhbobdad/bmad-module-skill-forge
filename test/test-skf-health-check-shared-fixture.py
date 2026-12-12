@@ -65,7 +65,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = REPO_ROOT / "test" / "fixtures" / "health-check-shared.json"
-HELPER = REPO_ROOT / "src" / "shared" / "scripts" / "skf-health-check-seen.py"
+HELPER = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-health-check-seen.py"
 DRIFT_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "health-check-fixture-drift.yaml"
 # The repository whose copy of the fixture must stay byte-identical, and the branch the drift check reads.
 OTHER_REPO = "armelhbobdad/bmad-module-ultracode-goal"

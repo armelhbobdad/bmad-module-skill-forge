@@ -5,9 +5,13 @@
  * every version number, commit SHA, and library reference the docs cite.
  *
  * What it checks:
- * - The anchor `skf_version` matches `package.json.version` (self-reference invariant
- *   declared in pinned.yaml's header; enforced here at CI/pre-commit time AND bumped
- *   by release.yaml on every release)
+ * - The five places a release writes the SKF version agree with
+ *   `package.json.version`: package-lock.json (`version` and
+ *   `packages[""].version`), .claude-plugin/marketplace.json
+ *   (`plugins[0].version`), the anchor `skf_version` in pinned.yaml and
+ *   skills/bmod-skf/bmod.toml (`[bmod] version`). release.yaml writes all
+ *   five in the release commit; tools/stamp-bmod.js lists and reads them
+ *   (`node tools/stamp-bmod.js --check` runs this check alone)
  * - Every skill listed in `docs/_data/pinned.yaml` actually exists at the
  *   claimed version and commit in $OMS/skills/<name>/<version>/<name>/metadata.json
  * - The metadata.json `version` field matches the anchor `version`
@@ -32,10 +36,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const yaml = require('js-yaml');
 
+const { VERSION_PLACES, versionDrift } = require('./stamp-bmod.js');
+
 const SKF_ROOT = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(SKF_ROOT, 'docs');
 const ANCHORS_PATH = path.join(DOCS_DIR, '_data', 'pinned.yaml');
-const PACKAGE_JSON_PATH = path.join(SKF_ROOT, 'package.json');
 
 function loadAnchors() {
   if (!fs.existsSync(ANCHORS_PATH)) {
@@ -50,36 +55,14 @@ function loadAnchors() {
   }
 }
 
-function checkSkfVersionAgainstPackageJson(anchors) {
-  const errors = [];
-  if (!fs.existsSync(PACKAGE_JSON_PATH)) {
-    errors.push(`CRITICAL: package.json not found at ${PACKAGE_JSON_PATH}`);
-    return errors;
-  }
-  let pkg;
-  try {
-    pkg = JSON.parse(fs.readFileSync(PACKAGE_JSON_PATH, 'utf8'));
-  } catch (error) {
-    errors.push(`CRITICAL: could not parse ${PACKAGE_JSON_PATH}: ${error.message}`);
-    return errors;
-  }
-  const anchorVersion = anchors.skf_version;
-  const packageVersion = pkg.version;
-  if (!anchorVersion) {
-    errors.push(`MISSING_ANCHOR: pinned.yaml has no skf_version key`);
-    return errors;
-  }
-  if (!packageVersion) {
-    errors.push(`MISSING_PKG_VERSION: package.json has no version field`);
-    return errors;
-  }
-  if (anchorVersion !== packageVersion) {
-    errors.push(
-      `SKF_VERSION_DRIFT: pinned.yaml skf_version "${anchorVersion}" !== package.json version "${packageVersion}" ` +
-        `— bump pinned.yaml or check that release.yaml's "Update pinned.yaml skf_version" step fired`,
-    );
-  }
-  return errors;
+// The five version places, as tools/stamp-bmod.js reads them: pinned.yaml's
+// skf_version only in the one line form release.yaml's sed rewrites.
+function checkVersionPlaces() {
+  return versionDrift(SKF_ROOT).map(
+    (problem) =>
+      `VERSION_DRIFT: ${problem}. Set every version place to the package.json version ` +
+      `(see "The five version places" in docs/_internal/RELEASING.md); release.yaml writes all of them in the release commit`,
+  );
 }
 
 function resolveOmsPath(anchors) {
@@ -209,11 +192,7 @@ function main() {
   const anchors = loadAnchors();
   const omsPath = resolveOmsPath(anchors);
 
-  const errors = [
-    ...checkSkfVersionAgainstPackageJson(anchors),
-    ...checkCanonicalFiles(anchors, omsPath),
-    ...checkDocsForStaleVersions(anchors),
-  ];
+  const errors = [...checkVersionPlaces(), ...checkCanonicalFiles(anchors, omsPath), ...checkDocsForStaleVersions(anchors)];
 
   if (errors.length > 0) {
     console.error('DRIFT DETECTED:\n');
@@ -227,7 +206,10 @@ function main() {
   }
 
   const skillCount = Object.keys(anchors.skills).length;
-  console.log(`OK: skf_version ${anchors.skf_version} matches package.json; ${skillCount} skills checked against ${omsPath}, no drift.`);
+  const files = new Set(VERSION_PLACES.map((place) => place.file)).size;
+  console.log(
+    `OK: the ${files} version files hold ${anchors.skf_version}, as package.json does; ${skillCount} skills checked against ${omsPath}, no drift.`,
+  );
   process.exit(0);
 }
 

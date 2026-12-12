@@ -1,0 +1,55 @@
+[
+  { "query": "compile the skill from my brief at forge-data/httpx/skill-brief.yaml", "should_trigger": true },
+  { "query": "create a skill from the brief we wrote yesterday for cocoindex", "should_trigger": true },
+  {
+    "query": "I've got skill-brief.yaml files for zod, valibot and arktype, compile all three in one batch",
+    "should_trigger": true
+  },
+  {
+    "query": "the brief is approved, go ahead and build the skill for pydantic-settings now",
+    "should_trigger": true
+  },
+  { "query": "run create-skill on the tenacity brief, forge tier", "should_trigger": true },
+  {
+    "query": "forge the actual SKILL.md for execa from its brief, with provenance citations",
+    "should_trigger": true
+  },
+  {
+    "query": "Brief's done for date-fns. Now compile it into a verified agent skill with references/ and an evidence report",
+    "should_trigger": true
+  },
+  { "query": "compile a skill: the brief path is forge-data/rich/skill-brief.yaml", "should_trigger": true },
+  { "query": "batch-compile every brief under forge-data/ into skills", "should_trigger": true },
+  {
+    "query": "create the httpx skill from its brief, the source is checked out at vendor/httpx",
+    "should_trigger": true
+  },
+  { "query": "create a BMad skill that drafts our weekly status update", "should_trigger": false },
+  {
+    "query": "scaffold a new skill folder for my deploy workflow with a SKILL.md and a scripts/ dir",
+    "should_trigger": false
+  },
+  {
+    "query": "help me write the brief for an httpx skill, I'm not sure what scope it should have",
+    "should_trigger": false
+  },
+  { "query": "quick skill from https://github.com/encode/httpx, no brief", "should_trigger": false },
+  {
+    "query": "why does tsc say TS2304: Cannot find name 'SkillBrief' in src/brief.ts?",
+    "should_trigger": false
+  },
+  {
+    "query": "create a stack skill for this project from its package.json and requirements.txt",
+    "should_trigger": false
+  },
+  {
+    "query": "update the cocoindex skill after their 0.3 release, keep my [MANUAL] notes",
+    "should_trigger": false
+  },
+  { "query": "convert this prompt into a skill: 'review a PR for security issues'", "should_trigger": false },
+  { "query": "write a project brief for a habit-tracking app", "should_trigger": false },
+  {
+    "query": "test the httpx skill I compiled yesterday for completeness before export",
+    "should_trigger": false
+  }
+]

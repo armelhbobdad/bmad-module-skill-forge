@@ -1,0 +1,10 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+phase = "plan"
+when = "Pre-code stack feasibility verification against architecture and PRD documents"
+writes = "feasibility-report-{project_slug}-latest.md in forge_data_folder"
+after = ["skf-refine-architecture"]

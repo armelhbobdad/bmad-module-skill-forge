@@ -12,7 +12,7 @@ copy test-skf-activation-customization.py keeps (COMMAND, WARNING, FALLBACK,
 FACTS_POINTER):
 
 - the `uv run {resolveCustomizationHelper} ... --project-root
-  {project-root} ... --facts` command, alone in its fence, after the line
+  "{project-root}" ... --facts` command, alone in its fence, after the line
   that binds the helper (BINDING); Setup's alone adds a stderr redirect
   after `--facts` (STDERR_FILES), which the tests that run the fence cut off;
 - the merge sentence that names the override layers from the project root,
@@ -25,8 +25,7 @@ Where the warning goes next is each activation's own sentence and is not
 compared; ROUTE_EXCEPTIONS names the routes that differ most from a plain
 record, so a rewording that drops one shows up here. With a stub `python3`
 that reports 3.10 first on PATH, the bare form fails and the documented
-`uv run` form still returns a team override, from a core that takes
-`--project-root` and from one before 6.11.0 that does not: the stub does not
+`uv run` form still returns a team override from core: the stub does not
 answer uv's interpreter query, so uv skips it and picks an interpreter that
 meets the helper's `requires-python`, which the helper runs core under. No
 step runs core's resolver directly, and the helper runs at all twenty-four
@@ -38,10 +37,9 @@ its paths resolve. An override copied from a customize.toml comment (#1108),
 `#` markers dropped, changes what the step's own command resolves: the
 `!` example drops the project-context default, Rename Skill's two-line
 force setting reaches `workflow`, and an empty path override wins over its
-bundled default, which SKILL.md then falls back to. In a project with SKF
-alone (#1184), the step's own command prints the bundled table with nothing
-on stderr when no override file is there, so the activation has no reason to
-warn, and stops with `not found` when a team or a personal one is.
+bundled default, which SKILL.md then falls back to. In a project without
+BMAD core's resolver, SKF is not set up: the step's own command stops with
+`not found` and names `bmad setup skf`, with or without an override file.
 """
 
 from __future__ import annotations
@@ -61,7 +59,7 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 
 
 def _load(name: str, path: Path):
@@ -74,15 +72,15 @@ def _load(name: str, path: Path):
 # The ten workflows' steps and the strings they share, from their own test.
 AC = _load("skf_activation_customization", REPO / "test" / "test-skf-activation-customization.py")
 # The helper's own test keeps the stand-ins for BMAD core before and from 6.11.0.
-RC = _load("skf_resolve_customization_test", REPO / "test" / "test-skf-resolve-customization.py")
-HELPER = SRC / "shared" / "scripts" / AC.HELPER
+RC = _load("skf_resolve_customization_test", REPO / "tests" / "bmod-skf" / "test_skf_resolve_customization.py")
+HELPER = SRC / "bmod-skf" / "scripts" / AC.HELPER
 
 # Each activation's customization step heading and the heading of the step after it.
 STEPS = {
     **AC.STEPS,
     "skf-audit-skill": ("3. **Resolve workflow customization.**", "4. **Pre-flight"),
     "skf-update-skill": ("4. **Resolve workflow customization.**", "5. Load"),
-    "skf-setup": ("6. **Resolve workflow customization.**", "7. Execute"),
+    "skf-init-forge": ("6. **Resolve workflow customization.**", "7. Execute"),
     "skf-export-skill": ("3. **Resolve workflow customization.**", "4. **Resolve the helpers"),
     "skf-drop-skill": ("3. **Resolve workflow customization.**", "4. **Pre-flight"),
     "skf-forger": ("3. **Resolve agent customization.**", "4. **Resolve `{headless_mode}`**"),
@@ -90,8 +88,8 @@ STEPS = {
 ACTIVATIONS = sorted(STEPS)
 KEY = {skill: "agent" if skill == "skf-forger" else "workflow" for skill in ACTIVATIONS}
 
-# #965: the helper's own `not found` means BMAD core's resolver is missing (SKF alone) and an override file would be
-# skipped (#1184), so a missing helper names itself with no path: a bare `_bmad/` path fails the path-standards scan,
+# #965: the helper's own `not found` means BMAD core's resolver is missing (`bmad setup` has not run), so a missing
+# helper names itself with no path: a bare `_bmad/` path fails the path-standards scan,
 # and `{project-root}` would expand to a home path in a published envelope.
 MISSING_HELPER = "SKF helper skf-resolve-customization.py not found"
 REASON = (f"(`<reason>`: its first stderr line, `{MISSING_HELPER}` when the script is missing, `no JSON` when "
@@ -104,15 +102,15 @@ ROUTE_EXCEPTIONS = {
     **{skill: AC.ROUTES[skill][:1] for skill in ("skf-test-skill", "skf-refine-architecture",
                                                   "skf-create-stack-skill")},
     "skf-audit-skill": ("keep the reason as `{customization_resolver_unavailable}`",),
-    "skf-setup": ("Bind `{customization_resolver_unavailable}` ← that reason (null when the resolver ran)",
+    "skf-init-forge": ("Bind `{customization_resolver_unavailable}` ← that reason (null when the resolver ran)",
                   "print the warning only when `{quiet_mode}` is false"),
     "skf-forger": ("Ferris keeps no run log of his own, so that line opens the greeting",),
 }
 # The activations that bind the helper from skf-preflight.py --helpers instead of probing for it.
-ITEM_4_BINDS = {"skf-setup": "With `{resolveCustomizationHelper}` bound in item 4, run:",
+ITEM_4_BINDS = {"skf-init-forge": "With `{resolveCustomizationHelper}` bound in item 4, run:",
                 "skf-quick-skill": AC.HELPERS_BINDINGS["skf-quick-skill"] + ", and run:"}
 # The activations that save the resolver's stderr for the emitter to read the reason from (#1119).
-STDERR_FILES = {"skf-setup": ' 2> "{run_dir}/resolver.err"'}
+STDERR_FILES = {"skf-init-forge": ' 2> "{run_dir}/resolver.err"'}
 CREATE_STACK_INIT = SRC / "skf-create-stack-skill" / "references" / "init.md"
 PIPELINE_MODE = SRC / "skf-forger" / "references" / "pipeline-mode.md"
 
@@ -159,7 +157,7 @@ def _shared(skill: str) -> str:
 
 
 def test_every_activation_is_compared():
-    """The fifteen workflows and Ferris: every skill folder under src/."""
+    """The fifteen workflows and Ferris: every skill folder under skills/."""
     assert ACTIVATIONS == sorted(p.name for p in SRC.glob("skf-*") if (p / "SKILL.md").is_file())
     assert len(ACTIVATIONS) == 16
 
@@ -169,13 +167,15 @@ def test_the_resolver_runs_through_uv_with_the_project_root(skill):
     step = _step(skill)
     fences = re.findall(r"```bash\n(.*?)```", step, re.S)
     assert [line.strip() for fence in fences for line in fence.splitlines() if line.strip()] == [_command(skill)]
-    # #770: the installed-else-src binding, on one line, before the fence. Setup binds the
-    # helper with the rest of its helpers from item 4's one preflight call (#1117).
+    # #770: the binding to the one module-root path, on one line, before the fence, with no checkout path. Setup
+    # binds the helper with the rest of its helpers from item 4's one preflight call (#1117).
+    for checkout in AC.CHECKOUT_PATHS:
+        assert checkout not in step, (skill, checkout)
     if skill in ITEM_4_BINDS:
         assert AC.BINDING not in step, skill
         binding = ITEM_4_BINDS[skill]
         assert step.index(binding) < step.index("```bash"), skill
-        if skill == "skf-setup":
+        if skill == "skf-init-forge":
             ok = next(line for line in _skill_md(skill).splitlines() if "`status` `ok`" in line)
             assert "`{resolveCustomizationHelper}` from `helpers.<stem>`" in ok
     else:
@@ -186,27 +186,32 @@ def test_the_resolver_runs_through_uv_with_the_project_root(skill):
 
 # The eight calls outside an activation: the on_complete hooks of the report steps of Create, Drop, Update, Audit,
 # Test and Rename Skill (#1116) and Refine Architecture (#1178), and Campaign's kickoff pipe, each with the key it
-# reads and a probe list for the helper, since a compaction may have lost the activation's binding.
+# reads and the helper's path in its own frontmatter, since a compaction may have lost the activation's binding.
 STAGE_CALLS = {
-    "src/skf-create-skill/references/report.md": "workflow.on_complete",
-    "src/skf-drop-skill/references/report.md": "workflow.on_complete",
-    "src/skf-update-skill/references/report.md": "workflow.on_complete",
-    "src/skf-audit-skill/references/report.md": "workflow.on_complete",
-    "src/skf-test-skill/references/report.md": "workflow.on_complete",
-    "src/skf-rename-skill/references/report.md": "workflow.on_complete",
-    "src/skf-refine-architecture/references/report.md": "workflow.on_complete",
-    "src/skf-campaign/references/step-05-skill-loop.md": "workflow.persistent_facts",
+    "skills/skf-create-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-drop-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-update-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-audit-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-test-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-rename-skill/references/report.md": "workflow.on_complete",
+    "skills/skf-refine-architecture/references/report.md": "workflow.on_complete",
+    "skills/skf-campaign/references/step-05-skill-loop.md": "workflow.persistent_facts",
 }
-PROBE_ORDER = [f"{{project-root}}/_bmad/skf/shared/scripts/{AC.HELPER}",
-               f"{{project-root}}/src/shared/scripts/{AC.HELPER}"]
+# The one path under the module root: SKF 13 keeps no checkout fallback.
+HELPER_PATH = f"{{project-root}}/_bmad/skf/scripts/{AC.HELPER}"
+# The rule that rebinds a lost helper names the frontmatter it reads the path from.
+REREAD = re.compile(r"`\{resolveCustomizationHelper\}`[^\n]*\bfrom (?:the|this file's) frontmatter "
+                    r"when it is not bound")
 
 
 @pytest.mark.parametrize("rel", sorted(STAGE_CALLS))
 def test_the_stage_calls_run_the_helper_with_their_key(rel):
     text = _read(REPO / rel)
-    assert yaml.safe_load(text.split("---", 2)[1])["resolveCustomizationProbeOrder"] == PROBE_ORDER
-    [rule] = [line for line in text.splitlines() if "`{resolveCustomizationProbeOrder}` when it is not bound" in line]
-    assert "`{resolveCustomizationHelper}`" in rule
+    assert yaml.safe_load(text.split("---", 2)[1])["resolveCustomizationHelper"] == HELPER_PATH
+    assert "{project-root}/skills/" not in text and "{project-root}/src/" not in text, rel
+    [rule] = [line for line in text.splitlines()
+              if "`{resolveCustomizationHelper}`" in line and "when it is not bound" in line]
+    assert REREAD.search(rule), f"{rel}: the rule does not read the helper from the frontmatter: {rule}"
     assert text.count(RESOLVE_KEY + STAGE_CALLS[rel]) == 1
     assert f"{RESOLVE_KEY}{STAGE_CALLS[rel]} --facts" not in text, rel
 
@@ -216,8 +221,8 @@ def test_the_stage_calls_run_the_helper_with_their_key(rel):
 HOOK_BINDING = ("When `{onCompleteCommand}` is not bound, bind it to the `workflow.on_complete` value this prints, "
                 "or to the one in `{skill-root}/customize.toml` when the resolver cannot run")
 EMPTY_HOOK = {
-    "src/skf-update-skill/references/report.md": "Empty `{onCompleteCommand}` = no-op, no log entry.",
-    "src/skf-test-skill/references/report.md": "If `{onCompleteCommand}` is empty, this hook is a no-op",
+    "skills/skf-update-skill/references/report.md": "Empty `{onCompleteCommand}` = no-op, no log entry.",
+    "skills/skf-test-skill/references/report.md": "If `{onCompleteCommand}` is empty, this hook is a no-op",
 }
 HOOK_STEPS = sorted(rel for rel, key in STAGE_CALLS.items() if key == "workflow.on_complete")
 
@@ -268,8 +273,7 @@ def test_the_hook_call_returns_a_team_on_complete(tmp_path, rel):
 
 
 def test_no_step_runs_core_s_resolver_directly():
-    """Every customization call goes through the helper, which serves a core before 6.11.0 too: core's
-    resolver is named in no src/ Markdown file, and the helper runs at the sixteen activations and the
+    """Every customization call goes through the helper: core's resolver is named in no skills/ Markdown file, and the helper runs at the sixteen activations and the
     eight stage calls."""
     direct, calls = [], 0
     for md in sorted(SRC.rglob("*.md")):
@@ -277,8 +281,8 @@ def test_no_step_runs_core_s_resolver_directly():
         rel = md.relative_to(REPO).as_posix()
         if "resolve_customization.py" in text:
             direct.append(rel)
-        calls += len(re.findall(r"uv run \{resolveCustomizationHelper\} --skill \{skill-root\} "
-                                r"--project-root \{project-root\} --key [\w.]+", text))
+        calls += len(re.findall(r'uv run \{resolveCustomizationHelper\} --skill "\{skill-root\}" '
+                                r'--project-root "\{project-root\}" --key [\w.]+', text))
     assert not direct, f"run core's resolver through {AC.HELPER}: {direct}"
     assert calls == len(ACTIVATIONS) + len(STAGE_CALLS) == 24
 
@@ -295,9 +299,9 @@ def test_the_warning_and_the_fallback_are_the_same_everywhere(skill):
 def test_a_missing_helper_and_a_missing_core_give_different_reasons():
     """#965: the helper prints `not found` when BMAD core's resolver is missing, the documented SKF-alone warning,
     so the reason an activation gives when the helper itself is missing names the helper by its file name, the
-    one the stage calls probe for, with no path and never core's resolver."""
+    one the stage calls read from their frontmatter, with no path and never core's resolver."""
     assert _load("skf_resolve_customization_helper", HELPER).MISSING == "not found"
-    assert all(probe.endswith("/" + AC.HELPER) for probe in PROBE_ORDER)
+    assert HELPER_PATH.endswith("/" + AC.HELPER)
     expected = f"SKF helper {AC.HELPER} not found"
     assert expected == MISSING_HELPER
     assert f"`{expected}` when the script is missing" in REASON
@@ -350,11 +354,10 @@ def test_the_fence_hands_the_activation_one_file_per_project_context(tmp_path, s
 
 
 @pytest.mark.parametrize("skill", ACTIVATIONS)
-def test_the_fence_with_skf_alone_warns_only_when_an_override_is_skipped(tmp_path, skill):
-    """#1184: with no BMAD core resolver in the project, the step's own command and no override file print the
-    bundled table, its persistent_facts resolved, and nothing on stderr: exit 0, so no warning. A team or a
-    personal override file, which only core can merge, exits 1 with `not found` as the first stderr line, the
-    reason the warning quotes."""
+def test_the_fence_without_core_warns_not_found(tmp_path, skill):
+    """With no BMAD core resolver in the project, SKF is not set up: the step's own command exits 1 with
+    `not found` as the first stderr line, the reason the warning quotes, and names `bmad setup skf`, with or
+    without a team or a personal override file. It never prints the bundled table alone."""
     root = tmp_path / "project"
     (root / "docs").mkdir(parents=True)
     (root / "docs" / "project-context.md").write_bytes(b"rule\n")
@@ -366,22 +369,22 @@ def test_the_fence_with_skf_alone_warns_only_when_an_override_is_skipped(tmp_pat
     def run() -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, *words[2:]], capture_output=True, cwd=root, timeout=120, env=env)
 
+    def assert_not_found(label) -> None:
+        done = run()
+        assert (done.returncode, done.stdout) == (1, b""), (skill, label)
+        lines = done.stderr.decode("utf-8").splitlines()
+        assert lines[0] == "not found", (skill, label)
+        assert "bmad setup skf" in lines[1], (skill, label)
+
     assert not (root / "_bmad" / "scripts" / "resolve_customization.py").exists()
-    done = run()
-    assert done.returncode == 0 and done.stderr == b"", done.stderr
-    bundled = tomllib.loads(_read(SRC / skill / "customize.toml"))[KEY[skill]]
-    docs = "file:" + (root / "docs" / "project-context.md").as_posix()
-    facts = [docs] if bundled["persistent_facts"] else []
-    assert json.loads(done.stdout) == {KEY[skill]: {**bundled, "persistent_facts": facts}}, skill
+    assert_not_found("no override")
     custom = root / "_bmad" / "custom"
     custom.mkdir(parents=True)
     for layer in (".toml", ".user.toml"):
         for old in custom.iterdir():
             old.unlink()
         (custom / f"{skill}{layer}").write_bytes(f"[{KEY[skill]}]\n".encode("utf-8"))
-        done = run()
-        assert (done.returncode, done.stdout) == (1, b""), (skill, layer)
-        assert done.stderr.decode("utf-8").splitlines()[0] == "not found", (skill, layer)
+        assert_not_found(layer)
 
 
 @pytest.mark.parametrize("skill", ("skf-campaign", "skf-drop-skill"))
@@ -558,9 +561,8 @@ def test_ferris_applies_the_array_surfaces_an_override_adds():
 # The documented command still reads a team override when python3 is 3.10
 # --------------------------------------------------------------------------
 
-# A stand-in for BMad core's resolver from 6.11.0 (which the BMAD Method installer ships, not this repository):
-# the same PEP 723 header, the same flags and the same three-layer merge, enough to show what `uv run` changes.
-# The core before 6.11.0, which knows no --project-root and declares no requires-python, is the helper test's.
+# A stand-in for BMad core's resolver (which `bmad setup` installs, not this repository): the same PEP 723 header,
+# the same flags and the same three-layer merge, enough to show what `uv run` changes.
 RESOLVER = '''#!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
@@ -610,7 +612,7 @@ OVERRIDES = {
 }
 
 
-CORES = {"6.11+": RESOLVER, "6.10": RC.CORE_6_10}
+CORES = {"6.11+": RESOLVER}
 
 
 def _project(tmp_path: Path, skill: str, core: str) -> tuple[Path, dict]:
@@ -636,12 +638,6 @@ def test_the_command_reads_a_team_override_under_a_python3_without_tomllib(tmp_p
     key, _, (field, value) = OVERRIDES[skill]
     root, env = _project(tmp_path, skill, core)
     skill_root = SRC / skill
-    if core == "6.10":
-        # A core before 6.11.0 reads the overrides of the nearest folder above the skill holding `_bmad` or `.git`:
-        # the project only for a skill installed inside it, never for this checkout's src/.
-        skill_root = root / "_bmad" / "skf" / skill
-        skill_root.mkdir(parents=True)
-        shutil.copyfile(SRC / skill / "customize.toml", skill_root / "customize.toml")
     command = _fence(skill)
     words = [w.replace("{resolveCustomizationHelper}", HELPER.as_posix()).replace("{project-root}", root.as_posix())
              .replace("{skill-root}", skill_root.as_posix()) for w in shlex.split(command)]
@@ -656,9 +652,6 @@ def test_the_command_reads_a_team_override_under_a_python3_without_tomllib(tmp_p
     # The bundled defaults are still there under the override.
     bundled = tomllib.loads(_read(SRC / skill / "customize.toml"))[key]
     assert {k for k in bundled if k != field} <= set(merged)
-    if core == "6.10":  # rejected with the flag, then run again without it
-        calls = [json.loads(line) for line in _read(root / "_bmad" / "scripts" / "calls.jsonl").splitlines()]
-        assert ["--project-root" in call["argv"] for call in calls] == [True, False]
 
 
 # --------------------------------------------------------------------------
@@ -671,12 +664,15 @@ def test_ferris_conventions_state_the_module_level_and_sibling_rules():
     assert conventions.count(AC.MODULE_RULE) == 1
     assert conventions.count(AC.SIBLING_RULE) == 1
     assert "`shared/references/pipeline-contracts.md`" in conventions
-    assert "where every `uv run scripts/...` call runs" in conventions
+    assert ('every script call names its script from it, as `uv run "{skill-root}/scripts/..."`'
+            in conventions)
 
 
 def test_pipeline_mode_says_how_its_paths_resolve():
     note = _read(PIPELINE_MODE).split("## Activation", 1)[0]
-    for token in ("SKILL.md **Conventions**", "each `uv run scripts/...` call runs from the skf-forger skill root"):
+    for token in ("SKILL.md **Conventions**",
+                  'each script call names its script from the skf-forger skill root, as '
+                  '`uv run "{skill-root}/scripts/..."`'):
         assert token in note, token
     # #1167: the run procedure loads no contract file, so the note keeps only the skill-root rule.
     assert "pipeline-contracts" not in note and "_bmad/skf/" not in note

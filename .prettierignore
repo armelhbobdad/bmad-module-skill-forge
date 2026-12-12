@@ -1,6 +1,9 @@
 # Test fixtures with intentionally broken/malformed files
 test/fixtures/**
 
+# BMAD v6's stop: a repeated key on purpose (test/test-installation-components.js)
+skills/module.yaml
+
 # Contributor Covenant (external standard)
 CODE_OF_CONDUCT.md
 

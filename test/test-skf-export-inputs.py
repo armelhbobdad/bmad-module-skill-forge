@@ -51,10 +51,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 EXPORT = SRC / "skf-export-skill"
-REBUILD_PY = SRC / "shared" / "scripts" / "skf-rebuild-managed-sections.py"
-INVENTORY_PY = SRC / "shared" / "scripts" / "skf-skill-inventory.py"
+REBUILD_PY = SRC / "bmod-skf" / "scripts" / "skf-rebuild-managed-sections.py"
+INVENTORY_PY = SRC / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
 
 SKILL_MD = "SKILL.md"
 CONTRACT = "references/invocation-contract.md"
@@ -174,9 +174,10 @@ def test_activation_resolves_every_helper_the_steps_cannot_run_without():
     resolve = _section(skill, "4. **Resolve the helpers and create the run folder.**", "5. **Pre-flight write check.**")
     for name, script in ACTIVATION_HELPERS.items():
         [line] = [line for line in resolve.splitlines() if line.lstrip().startswith(f"- `{{{name}}}` ←")]
-        assert f"`{{project-root}}/_bmad/skf/shared/scripts/{script}`" in line, name
-        assert f"`{{project-root}}/src/shared/scripts/{script}`" in line, name
-        assert (SRC / "shared" / "scripts" / script).is_file(), script
+        expected = rf"\s*- `\{{{name}\}}` ← \{{project-root\}}/_bmad/skf/scripts/{re.escape(script)}[. ]"
+        assert re.match(expected, line), line
+        assert "skills/bmod-skf/" not in line, name
+        assert (SRC / "bmod-skf" / "scripts" / script).is_file(), script
     assert "before any prompt or write" in resolve
     assert 'HALT (exit code 4, `halt_reason: "context-rebuild-failed"`)' in resolve
     # Activation hands over to step 1 only after it: the first prompt is in step 1.
@@ -201,18 +202,28 @@ def test_each_helper_lists_the_steps_that_run_it():
         listed = re.search(r"\((steps? [\d, and]+)\)\.$", line.rstrip())
         assert listed, line
         files = [path.name for path in sorted((EXPORT / "references").glob("*.md"))
-                 if f"{{{name}}}" in path.read_text(encoding="utf-8")]
+                 if f"{{{name}}}" in _step_text(path)]
         assert set(files) <= set(REFERENCE_STEPS), (name, files)
         assert {int(step) for step in re.findall(r"\d+", listed.group(1))} == \
             {REFERENCE_STEPS[file] for file in files}, (name, files)
+
+
+def _step_text(path: Path) -> str:
+    """A step file, with the shared snippet content rules the snippet step loads (its §2.5 and §3 run them)."""
+    text = path.read_text(encoding="utf-8")
+    if path.name == "generate-snippet.md":
+        text += (SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md").read_text(encoding="utf-8")
+    return text
 
 
 def test_skill_md_stays_under_its_token_budget():
     """#1166 architecture-7: SKILL.md measured 2,715 cl100k tokens at 11,006 characters, over the 2,500-token prepass
     guideline. With the headless-only run folder moved to the Run Folder section of references/result-envelope.md,
     the Run log rule added and the trims the issue names, it measures 2,474 cl100k tokens at 10,049 characters.
-    10,050 characters holds it there without a tokenizer."""
-    assert len(_read(SKILL_MD)) < 10_050, len(_read(SKILL_MD))
+    10,050 characters held it there without a tokenizer. SKF 13 reads the config through skf-preflight.py
+    --config-only and binds `ides` from it, which brings it to 2,659 cl100k tokens at 10,719 characters, so the
+    ceiling is 10,750."""
+    assert len(_read(SKILL_MD)) < 10_750, len(_read(SKILL_MD))
     resolve = _section(_read(SKILL_MD), "4. **Resolve the helpers and create the run folder.**",
                        "5. **Pre-flight write check.**")
     [line] = [line for line in resolve.splitlines() if line.lstrip().startswith("- `{validateOutputHelper}` ←")]
@@ -237,27 +248,28 @@ def test_the_append_entries_run_after_the_pre_flight_halts():
 
 
 def test_no_step_resolves_an_activation_helper_again():
-    """One home: a probe order or a halt for a missing helper in a step file restates activation's."""
-    stems = [name[:-len("Helper")] for name in ACTIVATION_HELPERS]
+    """One home: a helper path or a halt for a missing helper in a step file restates activation's."""
     for path in sorted((EXPORT / "references").glob("*.md")):
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(EXPORT).as_posix()
-        for stem in stems:
-            assert f"{stem}ProbeOrder" not in text, f"{rel}: {stem}ProbeOrder"
+        assert "ProbeOrder" not in text, rel
         for name in ACTIVATION_HELPERS:
-            assert not re.search(rf"[Rr]esolve `\{{{name}\}}`", text), f"{rel}: resolves {{{name}}} again"
+            assert not re.search(rf"^{name}:", text, re.M), f"{rel}: declares {name}"
+            assert not re.search(rf"[Rr]esolve `\{{{name}\}}`|[Uu]se `\{{{name}\}}` \(SKF's", text), \
+                f"{rel}: resolves {{{name}}} again"
     assert "**Resolve the helpers**" not in _read(LOAD)
     update = _read(UPDATE)
     assert "### 2. Stage Folder" in update and "### 2. Resolve the Helpers" not in update
     assert "manifest-write-failed\"`): \"`skf-manifest-ops.py` is missing" not in update
-    assert "`{countTokensProbeOrder}` candidate" not in _read(SNIPPET)
+    assert "`{countTokensHelper}` candidate" not in _read(SNIPPET)
     # The two helpers a step resolves itself, both in step 1: the advisory test-report lookup, and the flip helper
     # only a `--version` run needs, which §1 resolves before the skill-selection prompt.
     orders = {key for path in (EXPORT / "references").glob("*.md")
-              for key in re.findall(r"^(\w+ProbeOrder):", path.read_text(encoding="utf-8"), re.M)}
-    assert orders == {"findTestReportProbeOrder", "atomicWriteProbeOrder"}, orders
+              for key in re.findall(r"^(\w+Helper):", path.read_text(encoding="utf-8"), re.M)}
+    assert orders == {"findTestReportHelper", "atomicWriteHelper"}, orders
     early = _read(LOAD).split("**Skill Path Discovery", 1)[0]
-    assert "resolve `{atomicWriteHelper}`" in early and "only a `--version` run needs it" in early
+    assert ("use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) now, before the "
+            "skill-selection prompt below") in early and "only a `--version` run needs it" in early
 
 
 def test_each_activation_helper_has_a_step_that_calls_it():
@@ -287,8 +299,8 @@ def test_no_step_keeps_a_by_hand_fallback_for_a_resolved_helper():
 # #600 leanness and #1162: step 1 §5 renders the verdict and restates none of it
 # --------------------------------------------------------------------------
 
-VALIDATE_PY = SRC / "shared" / "scripts" / "skf-validate-output.py"
-COUNT_TOKENS_PY = SRC / "shared" / "scripts" / "skf-count-tokens.py"
+VALIDATE_PY = SRC / "bmod-skf" / "scripts" / "skf-validate-output.py"
+COUNT_TOKENS_PY = SRC / "bmod-skf" / "scripts" / "skf-count-tokens.py"
 CONFIRM_HEADER = "| # | Name | Version | Type | Authority | Confidence | Exports | References | Generated | Test | Package |"
 
 
@@ -305,7 +317,7 @@ def test_the_confirm_screen_renders_the_export_gate_verdict_without_restating_it
     for field in ("`export_status`", "`validation.metadata.recommended_missing`", "`validation.crossref_7b.orphans`"):
         assert field in summary, field
     # The verdict lost from context: §5 runs the gate again on that package.
-    assert ("Only when it is not in context, run `python3 {validateOutputHelper} {resolved_skill_package} "
+    assert ("Only when it is not in context, run `uv run {validateOutputHelper} {resolved_skill_package} "
             "--export-gate` again: the same package gives the same verdict.") in summary
     gate = _section(_read(LOAD), "**Validation (the export gate):**", "### 3. Read Skill Metadata")
     assert "**Retain this JSON as the export verdict**: §5 renders each skill's package status from it" in gate
@@ -400,8 +412,8 @@ def _run_documented_gate(package: Path) -> dict:
     gate = _section(_read(LOAD), "**Validation (the export gate):**", "### 3. Read Skill Metadata")
     [call] = [line for line in _fenced_lines(gate) if "--export-gate" in line]
     words = shlex.split(call)
-    assert words[:3] == ["python3", "{validateOutputHelper}", "{resolved_skill_package}"], call
-    proc = subprocess.run([sys.executable, str(VALIDATE_PY), str(package), *words[3:]], capture_output=True,
+    assert words[:4] == ["uv", "run", "{validateOutputHelper}", "{resolved_skill_package}"], call
+    proc = subprocess.run([sys.executable, str(VALIDATE_PY), str(package), *words[4:]], capture_output=True,
                           text=True, encoding="utf-8", timeout=60)
     assert proc.stdout, proc.stderr
     return json.loads(proc.stdout)
@@ -547,23 +559,24 @@ def test_the_layout_question_and_the_mismatch_gate_have_headless_defaults():
     for option in ("**[I] IDE skill folder** (default)", "**[S] Shared skills folder**", "**[X] Cancel**",
                    "**GATE [default: I]**: headless", '"gate":"load-skill.snippet-root-layout"'):
         assert option in layout, option
-    assert "`{project-root}/_bmad/skf/config.yaml`" in layout, "the halt message names the project path"
+    assert "under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml`" in layout, \
+        "the halt message names the project path"
     gate = _section(probe, "## Mismatch Gate", "### Choice handling")
     assert "**GATE [default: (d) or (b), by the disk]**: headless, take (d) when `disk_root` is the observed prefix" in gate
     assert '"gate":"load-skill.snippet-root-probe"' in gate and '"disk_root":"{disk_root}"' in gate
     choices = _section(probe, "### Choice handling", None)
     assert "bind `{snippet_skill_root_override}` ← the observed prefix for this run" in choices
-    assert "drop-skill and rename-skill read only `config.yaml`" in choices
+    assert "drop-skill and rename-skill read only the configured value" in choices
 
 
 def test_option_d_binds_the_root_steps_2_and_3_read():
     """architecture-1: (d) used to set a run-only root no stage read."""
     root = _section(_read(SNIPPET), "### 2.7. Resolve Skill Root Path", "### 2.8. ")
-    assert "**If `{snippet_skill_root_override}` is set** (by `config.yaml`, or for this run by step 1's " \
+    assert "**If `{snippet_skill_root_override}` is set** (by SKF's config, or for this run by step 1's " \
            "snippet-root option (d))" in root
     assemble = _section(_read(UPDATE), "#### 4b. Assemble One Body per Target", "#### 4c. ")
     assert '[--skill-root-override "{snippet_skill_root_override}"]' in assemble
-    assert "only when `{snippet_skill_root_override}` is set (by `config.yaml`, or for this run by step 1's " \
+    assert "only when `{snippet_skill_root_override}` is set (by SKF's config, or for this run by step 1's " \
            "snippet-root option (d))" in assemble
     back = _section(_read(LOAD), "### 1b. Snippet Root", "### 1c. ")
     assert "after the mismatch gate's (b) or (d), where (d) binds `{snippet_skill_root_override}`" in back
@@ -587,7 +600,7 @@ def test_a_run_with_passive_context_off_takes_no_snippet_root_question():
     for path in sorted((EXPORT / "references").glob("*.md")):
         assert "{sidecar_path}/preferences.yaml" not in path.read_text(encoding="utf-8"), path.name
     gates = _row(_read(CONTRACT), "Gates")
-    assert ("step 1 §1b, only when config.yaml sets no `snippet_skill_root_override` and `passive_context` is not "
+    assert ("step 1 §1b, only when SKF's config sets no `snippet_skill_root_override` and `passive_context` is not "
             "false:") in gates
     assert "`snippet_skill_root_override` and `passive_context` is not false." in _frontmatter(_read(PROBE))
 
@@ -596,12 +609,12 @@ def _probe_call(project: Path) -> list[str]:
     """The documented root-probe call, filled in as an agent would, without a shell."""
     [call] = [line for line in _fenced_lines(_read(PROBE)) if " root-probe " in line]
     words = shlex.split(call)
-    assert words[:2] == ["python3", "{rebuildManagedSectionsHelper}"], call
+    assert words[:3] == ["uv", "run", "{rebuildManagedSectionsHelper}"], call
     values = {"{rebuildManagedSectionsHelper}": [str(REBUILD_PY)],
               "{skills_output_folder}": [str(project / "skills")], "{reference_root}": [".claude/skills/"],
               "{project-root}": [str(project)]}
     argv = [sys.executable]
-    for word in words[1:]:
+    for word in words[2:]:
         argv.extend(values.get(word, [word]))
     return argv
 
@@ -872,8 +885,8 @@ def _documented_argv(call: str, values: dict, override: str | None = None) -> li
             argv.extend(values[whole.group(1)])
         else:
             argv.append(re.sub(r"@@(\w+)@@", lambda m: str(values[m.group(1)]), word))
-    assert argv[:2] == ["python3", str(REBUILD_PY)], argv
-    return [sys.executable, *argv[1:]]
+    assert argv[:3] == ["uv", "run", str(REBUILD_PY)], argv
+    return [sys.executable, *argv[2:]]
 
 
 @pytest.mark.parametrize("override", [None, "skills/"], ids=["ide-roots", "override"])

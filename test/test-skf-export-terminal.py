@@ -91,9 +91,9 @@ import pytest
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 EXPORT = SRC / "skf-export-skill"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 INVENTORY = SCRIPTS / "skf-skill-inventory.py"
 ATOMIC_WRITE = SCRIPTS / "skf-atomic-write.py"
@@ -111,6 +111,8 @@ PREFIX = "SKF_EXPORT_RESULT_JSON: "
 SKILL_MD = "SKILL.md"
 LOAD = "references/load-skill.md"
 SNIPPET = "references/generate-snippet.md"
+# The snippet's content rules, which the snippet step's §2.5 and §3 load and update-skill's write.md §5 follows too.
+RULES = "../bmod-skf/scripts/shared/references/snippet-content-rules.md"
 UPDATE = "references/update-context.md"
 SUMMARY = "references/summary.md"
 ENVELOPE = "references/result-envelope.md"
@@ -240,16 +242,15 @@ def test_no_export_file_types_the_envelope_or_a_timestamp():
     skill = _read(SKILL_MD)
     assert "captured at activation time" not in skill
     activation = _section(skill, "## On Activation", None)
-    assert ("`{emitEnvelopeHelper}` ← the first existing path of "
-            "`{project-root}/_bmad/skf/shared/scripts/skf-emit-result-envelope.py` and "
-            "`{project-root}/src/shared/scripts/skf-emit-result-envelope.py`") in activation
+    assert "   - `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py.\n" in activation
+    assert "skills/bmod-skf/" not in activation and "first existing path" not in activation
     # #1166 architecture-7: the headless-only run folder lives in the envelope contract, behind one line.
     assert "mktemp -d" not in activation
     assert ("When `{headless_mode}` is true, create the run folder (`references/result-envelope.md`, Run Folder)."
             in activation)
     assert 'mktemp -d "{project-root}/_bmad-output/.skf-run/skf-export-skill-XXXXXXXX"' in _run_folder()
     envelope = _read(ENVELOPE)
-    assert "`shared/scripts/schemas/skf-export-result-envelope.v1.json` describes each field" in envelope
+    assert "the module root's `schemas/skf-export-result-envelope.v1.json` describes each field" in envelope
     for stale in ("stands alone", "back-references no other file", "## Fields"):
         assert stale not in envelope, stale
     # Every payload travels as JSON text: a raw Windows backslash is an invalid escape.
@@ -666,8 +667,8 @@ def test_activation_runs_the_resolver_through_uv_and_records_its_failure():
     #596: a `!` entry drops the project-context default, and customize.toml
     says how; the prepend comment says when SKILL.md runs it (customization-2)."""
     activation = " ".join(_section(_read(SKILL_MD), "## On Activation", None).split())
-    assert ("uv run {resolveCustomizationHelper} --skill {skill-root} "
-            "--project-root {project-root} --key workflow") in activation
+    assert ('uv run {resolveCustomizationHelper} --skill "{skill-root}" '
+            '--project-root "{project-root}" --key workflow') in activation
     assert "{project-root}/_bmad/scripts/resolve_customization.py" not in activation
     for token in ("It merges the bundled `{skill-root}/customize.toml` with "
                   "`{project-root}/_bmad/custom/skf-export-skill.toml` (team overrides, committed) and `.user.toml` "
@@ -715,13 +716,14 @@ def test_conventions_route_every_reference_file():
     skill = _read(SKILL_MD)
     conventions = _section(skill, "## Conventions", "## Role")
     assert ("- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the "
-            "SKF module root (`{project-root}/_bmad/skf/` installed, `src/` in dev), not the skill root") in conventions
-    assert ("- **Sibling skills:** a path that names another SKF skill's folder (`skf-<name>/...`) resolves from the "
-            "SKF module root, and that skill must be installed with this one.") in conventions
+            "SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root") in conventions
+    assert "src/" not in conventions and "in dev" not in conventions
+    assert ("- **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in "
+            "`shared/references/`.") in conventions
     # Export holds no scripts/ folder: the Conventions name only the folders it has.
     assert not (EXPORT / "scripts").exists() and "`scripts/`" not in conventions
     assert "`assets/` holds the snippet and managed-section templates." in conventions
-    assert sorted(p.name for p in (EXPORT / "assets").iterdir()) == ["managed-section-format.md", "snippet-format.md"]
+    assert sorted(p.name for p in (EXPORT / "assets").iterdir()) == ["snippet-format.md"]
     routes = {"load-skill.md": ("preflight-snippet-root-probe.md",),
               "update-context.md": ("orphan-context-detection.md", "orphan-row-detection.md", "manifest-rebuild.md")}
     for loader, files in routes.items():
@@ -920,9 +922,9 @@ def test_the_exit_4_row_names_the_preview_and_the_clear():
     assert "§3b" not in exit_4, "§3b runs nothing that can fail on a clear"
 
 
-@pytest.mark.parametrize("rel, keys", [(LOAD, ["nextStepFile", "findTestReportProbeOrder",
-                                                "atomicWriteProbeOrder"]),
-                                       (SNIPPET, ["nextStepFile", "snippetFormatData"]),
+@pytest.mark.parametrize("rel, keys", [(LOAD, ["nextStepFile", "findTestReportHelper",
+                                                "atomicWriteHelper"]),
+                                       (SNIPPET, ["nextStepFile", "snippetFormatData", "snippetContentRulesData"]),
                                        (UPDATE, ["nextStepFile"])])
 def test_the_step_frontmatters_hold_no_comment(rel, keys):
     """leanness-9: a step's frontmatter holds its keys; its body says what each helper does where it runs it."""
@@ -935,11 +937,12 @@ def test_the_step_frontmatters_hold_no_comment(rel, keys):
 
 @pytest.mark.parametrize("rel", sorted(GATED))
 def test_the_gated_references_hold_what_a_run_needs(rel):
-    """leanness-9: one purpose sentence opens each, with no load comment, Purpose, Inputs or closing recap."""
+    """leanness-9: one purpose sentence opens each, with no load comment, Purpose, Inputs or closing recap.
+    SKF 13 dropped the language comment that opened each, so the title comes first."""
     purpose, headings = GATED[rel]
     text = _read(rel)
-    assert text.startswith("<!-- Config: ")
-    after_title = text.split("\n# ", 1)[1].split("\n\n")
+    assert text.startswith("# ")
+    after_title = text[len("# "):].split("\n\n")
     assert after_title[1].startswith(purpose) and after_title[1].count(". ") == 0, after_title[1]
     assert re.findall(r"^## .+$", text, re.M) == headings
     for stale in ("Static reference", "## Purpose", "## Inputs", "## Downstream contract", "## Scope note",
@@ -984,9 +987,7 @@ def test_load_skill_resolves_the_version_through_the_inventory_helper():
 def test_the_test_report_comes_from_the_shared_helper_for_the_resolved_version():
     load = _read(LOAD)
     frontmatter = load.split("\n---\n", 1)[0]
-    assert ("findTestReportProbeOrder:\n"
-            "  - '{project-root}/_bmad/skf/shared/scripts/skf-find-test-report.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-find-test-report.py'") in frontmatter
+    assert "findTestReportHelper: '{project-root}/_bmad/skf/scripts/skf-find-test-report.py'\n" in frontmatter
     report = _section(load, "### 4b. Check Test Report (Quality Gate)", "### 5. ")
     assert [line for block in _fenced_blocks(report) for line in block] == [
         'uv run {findTestReportHelper} find --forge-data-folder "{forge_data_folder}" --skill-name {skill-name} '
@@ -1202,20 +1203,37 @@ def test_a_version_run_whose_flip_fails_leaves_the_manifest_alone(tmp_path):
 # --------------------------------------------------------------------------
 
 # #1164: the two documented calls of the rebuild helper's `gotchas` action.
-PRIOR_CALL = ('python3 {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
+PRIOR_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_skill_package}/context-snippet.md" '
               '--skills-folder "{skills_output_folder}" --skill {skill-name}')
-RESOLVE_CALL = ('python3 {rebuildManagedSectionsHelper} gotchas resolve "{resolved_skill_package}/context-snippet.md" '
+RESOLVE_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas resolve "{resolved_skill_package}/context-snippet.md" '
                 '--skills-folder "{skills_output_folder}" --skill {skill-name} '
                 '--judgments "{export_stage_dir}/gotchas/{skill-name}.json"')
 FILL_GOTCHAS = "`gotchas` from `{gotchas_line}` (omit the line when it is null)"
 
 
-def test_both_skill_types_use_one_gotchas_resolution():
+def test_the_snippet_step_loads_the_shared_content_rules():
+    """The snippet's content rules sit in shared/references/, where update-skill's write.md §5 reads them too, so
+    update-skill reads no file of this skill: the step's §2.5 and §3 load them and keep no copy."""
     text = _read(SNIPPET)
-    generate = _section(text, "### 3. Generate Snippet Content", "### 4. Verify Token Count")
-    shared = _section(generate, "#### 3a. Gotchas (Both Skill Types)", "#### 3b. ")
-    single = _section(generate, "#### 3b. Single Skills", "#### 3c. ")
-    stack = _section(generate, "#### 3c. Stack Skills", None)
+    front = text[len("---\n"):text.index("\n---\n")]
+    assert "snippetContentRulesData: 'shared/references/snippet-content-rules.md'" in front
+    assert (EXPORT / RULES).resolve() == (SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md").resolve()
+    assert ("as §2.5 of `{snippetContentRulesData}` says, binding `prior_gotchas`, `prior_api` and `is_first_export`"
+            in _section(text, "### 2.5. Check Existing Snippet", "### 2.7. "))
+    assert ("Generate the snippet's content by §3 of `{snippetContentRulesData}`: §3a for the gotchas of both skill "
+            "types, then §3b for a single skill") in _section(text, "### 3. Generate Snippet Content", "### 4. ")
+    assert "#### 3a." not in text and "Bind `prior_gotchas`" not in text
+    rules = _read(RULES)
+    assert "Update Skill's write.md §5 regenerates one by them" in rules
+    assert "generate-snippet.md" not in _read("../skf-update-skill/references/write.md")
+
+
+def test_both_skill_types_use_one_gotchas_resolution():
+    text = _snippet_steps()
+    generate = _generate()
+    shared = _section(generate, "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
+    single = _section(generate, "### 3b. Single Skills", "### 3c. ")
+    stack = _section(generate, "### 3c. Stack Skills", None)
     assert "{manifestOpsHelper}" not in text and " get {skill-name}" not in text, "#1164: the helper reads the manifest"
     assert "the evidence report at `{forge_evidence_report}`" in shared, "the report step 1 §2 bound, never a guess"
     assert [RESOLVE_CALL] in _fenced_blocks(shared)
@@ -1228,7 +1246,7 @@ def test_both_skill_types_use_one_gotchas_resolution():
 def test_the_stack_fill_rule_reads_fields_a_stack_metadata_json_has():
     """Review of #1164: §3c reads the libraries and pairs create-stack-skill writes, the fields the export gate
     counts, not `components` and `integrations`, which a stack's metadata.json does not have."""
-    stack = _section(_read(SNIPPET), "#### 3c. Stack Skills", "### 4. Verify Token Count")
+    stack = _section(_generate(), "### 3c. Stack Skills", None)
     contract = (SRC / "skf-create-stack-skill" / "assets" / "metadata-contract.md").read_text(encoding="utf-8")
     keys = json.loads(re.search(r"```json\n(.*?)```", contract, re.S).group(1)).keys()
     named = re.findall(r"metadata\.json `(\w+)`", stack)
@@ -1265,7 +1283,16 @@ GOTCHAS_PLACEHOLDER = "|gotchas: {at most 3 pitfalls, separated by `; `}"
 
 
 def _generate() -> str:
-    return _section(_read(SNIPPET), "### 3. Generate Snippet Content", "### 4. Verify Token Count")
+    return _section(_read(RULES), "## 3. Snippet Content", None)
+
+
+def _prior() -> str:
+    return _section(_read(RULES), "## 2.5. Prior Snippet", "## 3. Snippet Content")
+
+
+def _snippet_steps() -> str:
+    """The snippet step and the content rules it loads."""
+    return _read(SNIPPET) + _read(RULES)
 
 
 def _line(text: str, start: str) -> str:
@@ -1315,8 +1342,8 @@ def test_the_snippet_format_holds_only_its_templates():
 
 def test_a_gotcha_the_current_skill_md_states_is_derived_not_carried():
     """#810: a deprecation SKILL.md states and the evidence report lacks is kept without `[CARRIED]`."""
-    text = _read(SNIPPET)
-    shared = _section(_generate(), "#### 3a. Gotchas (Both Skill Types)", "#### 3b. ")
+    text = _snippet_steps()
+    shared = _section(_generate(), "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
     sources = _sources(shared)
     assert "a T2-future annotation in the evidence report at `{forge_evidence_report}`, when step 1 §2 bound" in sources
     skill_md = _line(sources, "2. **The current SKILL.md**")
@@ -1348,8 +1375,8 @@ def test_the_gotchas_line_has_one_selection():
     """#810, #1164 (leanness-8): §2.5 is the `prior` call and one binding sentence that names the already-carried
     flag and the null cases; §3a hands its judgments to `resolve`, which applies the slot order, the marker and
     the separator, and shows each warning its result calls for."""
-    text = _read(SNIPPET)
-    prior = _section(text, "### 2.5. Check Existing Snippet", "### 2.7. ")
+    text = _snippet_steps()
+    prior = _prior()
     assert [PRIOR_CALL] in _fenced_blocks(prior)
     binding = _line(prior, "Bind `prior_gotchas` ← its `prior_gotchas`")
     assert _in_order(binding, "`{text, already_carried, read_whole}`", "`already_carried` when the line marked it "
@@ -1359,7 +1386,7 @@ def test_the_gotchas_line_has_one_selection():
     for gone in ("prior_gotchas_content", "prior_gotchas_already_carried", "hard one-cycle expiry",
                  "Distinguish empty from absent", "split `prior_gotchas_content`"):
         assert gone not in text, gone
-    shared = _section(_generate(), "#### 3a. Gotchas (Both Skill Types)", "#### 3b. ")
+    shared = _section(_generate(), "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
     assert "The line holds at most 3 pitfalls" not in shared and "{pitfall-1}" not in shared
     applies = _line(shared, "The helper reads `prior_gotchas` and `is_first_export` again")
     assert _in_order(applies, "the slot order", "the `[CARRIED]` marker with its one-cycle expiry",
@@ -1387,11 +1414,11 @@ def test_the_gotchas_line_has_one_selection():
 
 def test_the_api_line_has_one_ranking():
     """#811: the prior `|api:` names, then the `## Key API Summary` rows, then metadata.json `exports`."""
-    text = _read(SNIPPET)
-    prior = _section(text, "### 2.5. Check Existing Snippet", "### 2.7. ")
+    text = _snippet_steps()
+    prior = _prior()
     assert "`prior_api` ← its `prior_api` (each name, in line order, as `{name, parens}`: `parens` when the line " \
            "wrote it with `()`; `[]` with no `|api:` line)" in prior
-    rank = _line(_section(_generate(), "#### 3b. Single Skills", "#### 3c. "), "2. ")
+    rank = _line(_section(_generate(), "### 3b. Single Skills", "### 3c. "), "2. ")
     assert _in_order(rank, "the prior snippet's `|api:` line", "SKILL.md's `## Key API Summary` table, in row order",
                      "the metadata.json `exports`, in order")
     assert "the Key Components of its `## Component Catalog` rows" in rank
@@ -1418,8 +1445,8 @@ def test_the_api_line_has_one_ranking():
     five = _regeneration()
     assert "top exports" not in five and "top-K" not in five
     assert "Rank the api names and verify the section anchors as " \
-           "`skf-export-skill/references/generate-snippet.md` §3b states" in five
-    assert "`skf-create-skill/assets/skill-sections.md` gives only its line format (pipe-delimited indexed format), " \
+           "`shared/references/snippet-content-rules.md` §3b states" in five
+    assert "`shared/references/skill-sections.md` gives only its line format (pipe-delimited indexed format), " \
            "not the `()` its `|api:` placeholder gives functions: §3b item 2 sets each api name's `()`." in five, \
         "#1093: Update Skill takes no `()` rule from create-skill's first-snippet placeholder"
     exports = _line(five, "- **Headline exports changed**")
@@ -1429,7 +1456,7 @@ def test_the_api_line_has_one_ranking():
 
 def test_an_anchor_skill_md_holds_stays_on_skill_md():
     """#818: only a heading SKILL.md lacks moves to `references/`, and only for a split-body skill."""
-    anchor = _line(_section(_generate(), "#### 3b. Single Skills", "#### 3c. "), "4. ")
+    anchor = _line(_section(_generate(), "### 3b. Single Skills", "### 3c. "), "4. ")
     assert _in_order(anchor, "when SKILL.md has the heading, keep `SKILL.md#{slug}`",
                      "Only when SKILL.md lacks the heading and the skill is split-body",
                      "point the anchor at the `references/{file}.md#{slug}` that holds the heading",
@@ -1438,7 +1465,7 @@ def test_an_anchor_skill_md_holds_stays_on_skill_md():
     assert "- Section anchors must be verified" not in _read(SNIPPET_FORMAT), "#1164: the rule lives in §3b item 4"
     # update-skill regenerates a snippet whose anchors §3b item 4 would place elsewhere.
     trigger = _line(_regeneration(), "- **Anchors changed**")
-    assert "differs from the one `generate-snippet.md` §3b item 4 gives for the merged SKILL.md" in trigger
+    assert "differs from the one `snippet-content-rules.md` §3b item 4 gives for the merged SKILL.md" in trigger
     assert "Record it as `anchors` in `Triggers fired`." in trigger
 
 
@@ -1477,7 +1504,7 @@ def test_a_pitfall_never_holds_the_gotchas_separator():
         text = path.read_text(encoding="utf-8")
         for clause in GONE_GOTCHAS_RULES:
             assert clause not in text, (path.relative_to(REPO).as_posix(), clause[:60])
-    shared = _section(_generate(), "#### 3a. Gotchas (Both Skill Types)", "#### 3b. ")
+    shared = _section(_generate(), "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
     assert [RESOLVE_CALL] in _fenced_blocks(shared)
     assert "reads the line back as the same pitfalls" not in shared, \
         "an unclosed `(` or an odd backtick count still joins a pitfall with the ones after it"
@@ -1637,8 +1664,8 @@ def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
     left without a slot is named with the way to free a slot; a pitfall that joins several needs one
     annotation or one source-2 place stating it whole, and a prior pitfall a source states is written once.
     The judgments file and the carry and drop warnings say the same; the snippet format no longer restates it."""
-    text, fmt = _read(SNIPPET), _read(SNIPPET_FORMAT)
-    shared = _section(_generate(), "#### 3a. Gotchas (Both Skill Types)", "#### 3b. ")
+    text, fmt = _snippet_steps(), _read(SNIPPET_FORMAT)
+    shared = _section(_generate(), "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
     three = _line(_sources(shared), "3. **A prior pitfall still stated:**")
     assert _in_order(three, PRIOR_STATED_CLAUSE, MAIN_CLAIM_CLAUSE, NEW_GOTCHAS_CLAUSE, ONE_PITFALL_CLAUSE,
                      WRITTEN_ONCE_CLAUSE)
@@ -1663,7 +1690,7 @@ def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
     assert "in a single skill" in CARRY_RESTATE and \
         "For a stack skill, which update-skill does not update," in CARRY_RESTATE
     assert "Stack skills cannot be surgically updated" in \
-        _read(REPO / "src" / "skf-update-skill" / "references" / "init.md")
+        _read(REPO / "skills" / "skf-update-skill" / "references" / "init.md")
     drop = _line(shared, "- **When `dropped` is not empty**")
     assert _in_order(drop, DROP_REASONS, DROP_COMES_BACK, DROP_JOINED_ADVICE)
     assert "re-forge the skill with update-skill so its SKILL.md states it, or" not in drop
@@ -1707,7 +1734,7 @@ def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
 def test_a_prior_pitfall_skill_md_still_says_is_kept_unmarked(prior_value, skill_md, report, is_first_export,
                                                                several, expected):
     """#1092: re-exports and a first export, through §3a as written."""
-    text = _read(SNIPPET)
+    text = _snippet_steps()
     for clause in (PRIOR_STATED_CLAUSE, MAIN_CLAIM_CLAUSE, NEW_GOTCHAS_CLAUSE, ONE_PITFALL_CLAUSE,
                    WRITTEN_ONCE_CLAUSE, NO_SLOT_WARNING):
         assert clause in text
@@ -1716,7 +1743,7 @@ def test_a_prior_pitfall_skill_md_still_says_is_kept_unmarked(prior_value, skill
 
 def test_a_prior_pitfall_skill_md_no_longer_says_is_carried_once_then_dropped():
     """#1092: reading SKILL.md whole changes nothing for a pitfall it says nowhere."""
-    assert PRIOR_STATED_CLAUSE in _read(SNIPPET)
+    assert PRIOR_STATED_CLAUSE in _read(RULES)
     first = _resolve_gotchas("a; b", [("Overview", "a")], is_first_export=False)
     assert first == ("a; [CARRIED] b", ["b"], [], [])
     assert _resolve_gotchas(first[0], [("Overview", "a")], is_first_export=False) == ("a", [], ["b"], [])
@@ -1727,7 +1754,7 @@ def test_a_prior_value_that_joins_several_pitfalls_is_carried_once_then_dropped(
     although SKILL.md states each of its pitfalls, so it gets one `[CARRIED]` cycle and is dropped; only its
     pitfall source 2 states comes back, as a new gotcha. An older `, `-joined line whose pitfalls SKILL.md
     states only in prose, or only apart, rides the same one cycle."""
-    text = _read(SNIPPET)
+    text = _snippet_steps()
     assert ONE_PITFALL_CLAUSE in text and CARRY_PROMISE in text and CARRY_RESTATE in text
     whole = "a; b; c; d"
     assert rms.read_gotchas(whole) == [{"text": whole, "already_carried": False, "read_whole": True}]
@@ -1778,7 +1805,7 @@ def test_a_prior_value_that_joins_several_pitfalls_is_carried_once_then_dropped(
 def test_a_joined_prior_pitfall_one_place_states_whole_stays_on_the_line(skill_md, report, is_first_export):
     """#1092: a prior pitfall that joins several, which one gotchas-type bullet or one T2-future annotation
     states whole, is kept unmarked, written once, on every export, never carried, dropped and added back."""
-    text = _read(SNIPPET)
+    text = _snippet_steps()
     assert ONE_PITFALL_CLAUSE in text and WRITTEN_ONCE_CLAUSE in text
     line = rms.write_gotchas([(START_UI, False)])
     for export in range(3):
@@ -1789,7 +1816,7 @@ def test_a_joined_prior_pitfall_one_place_states_whole_stays_on_the_line(skill_m
 
 def test_removing_a_prior_pitfall_gives_a_left_off_gotcha_its_slot():
     """#1092: the no-slot warning's way out, through §3a as written."""
-    assert NO_SLOT_WARNING in _read(SNIPPET) and NO_SLOT_REMEDY in _read(SNIPPET)
+    assert NO_SLOT_WARNING in _read(RULES) and NO_SLOT_REMEDY in _read(RULES)
     skill_md = [("Overview", "a"), ("Overview", "b"), ("Overview", "c"), ("gotchas bullet", "n")]
     assert _resolve_gotchas("a; b; c", skill_md, is_first_export=False) == ("a; b; c", [], [], ["n"])
     freed = _resolve_gotchas("a; b", skill_md, is_first_export=False)
@@ -1856,7 +1883,7 @@ def _api_marks(prior_line: str, ranked_names: list[str], kinds: dict[str, str] |
 def test_the_prior_api_line_sets_the_mark_of_each_name_it_lists():
     """#1093: §3b item 2 keeps a listed name's prior mark and lets `export_type` mark only a new name; the snippet
     format, load-skill's binding and update-skill's trigger say the same."""
-    rank = _line(_section(_generate(), "#### 3b. Single Skills", "#### 3c. "), "2. ")
+    rank = _line(_section(_generate(), "### 3b. Single Skills", "### 3c. "), "2. ")
     assert _in_order(rank, "so the `|api:` line stays the same from export to export while the surface does",
                      "first the `prior_api` names", PRIOR_MARK_CLAUSE + ": " + KIND_REASON, NEW_NAME_CLAUSE)
     assert _line(_read(SNIPPET_FORMAT), "|api: ") == TEMPLATE_API
@@ -1885,7 +1912,7 @@ def test_the_single_skill_template_gives_no_mark_rule_of_its_own():
 def test_an_unchanged_surface_writes_the_same_api_line(prior_line, kinds):
     """#1093: re-ranked on the same surface, each oms-uitripled line comes back as it was, each of its 10 names
     with its prior mark, whichever marks the line holds and with or without a provenance map."""
-    assert PRIOR_MARK_CLAUSE in _read(SNIPPET) and NEW_NAME_CLAUSE in _read(SNIPPET)
+    assert PRIOR_MARK_CLAUSE in _read(RULES) and NEW_NAME_CLAUSE in _read(RULES)
     ranked = list(_prior_marks(prior_line))
     assert ranked == list(UITRIPLED_KINDS), "the prior names rank first, and the surface lists all 10"
     assert _api_marks(prior_line, ranked, kinds) == prior_line
@@ -1894,7 +1921,7 @@ def test_an_unchanged_surface_writes_the_same_api_line(prior_line, kinds):
 def test_the_kinds_alone_set_every_mark_only_when_there_is_no_prior_line():
     """#1093: with no prior snippet every name is new to the line, so the 0.1.0 kinds give the 7a14e80 line,
     which differs from the a02403f line in the 5 marks the issue names."""
-    assert NEW_NAME_CLAUSE in _read(SNIPPET)
+    assert NEW_NAME_CLAUSE in _read(RULES)
     assert _api_marks("", list(UITRIPLED_KINDS), UITRIPLED_KINDS) == UITRIPLED_API_7A14E80
     before, after = _prior_marks(UITRIPLED_API_A02403F), _prior_marks(UITRIPLED_API_7A14E80)
     assert {name for name in before if before[name] != after[name]} == \
@@ -1915,7 +1942,7 @@ LISTED_KINDS = {"useTheme": "const", "ThemeProvider": "function"}
 def test_only_a_name_new_to_the_api_line_takes_its_mark_from_its_kind(kinds, expected):
     """#1093: a new name takes `()` for a function kind and is bare for any other kind, for no kind and with no
     map, while the listed names keep their prior marks against their kinds."""
-    assert PRIOR_MARK_CLAUSE in _read(SNIPPET) and NEW_NAME_CLAUSE in _read(SNIPPET)
+    assert PRIOR_MARK_CLAUSE in _read(RULES) and NEW_NAME_CLAUSE in _read(RULES)
     assert _api_marks("useTheme(), ThemeProvider", ["useTheme", "ThemeProvider", "createTheme"], kinds) == expected
 
 
@@ -1950,9 +1977,9 @@ def _documented_gotchas(workflow: str) -> tuple[dict[str, str], str]:
     if workflow == "update":
         five = _regeneration()
         return _gotchas_calls(five), five
-    text = _read(SNIPPET)
-    steps = _section(text, "### 2.5. Check Existing Snippet", "### 2.7. ") + \
-        _section(_generate(), "#### 3a. Gotchas (Both Skill Types)", "#### 3b. ")
+    text = _snippet_steps()
+    steps = _prior() + \
+        _section(_generate(), "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
     return _gotchas_calls(steps), steps
 
 
@@ -2017,11 +2044,11 @@ def test_a_failed_gotchas_call_halts(workflow):
     """#1164: a `prior` that cannot read the snippet or the manifest, and a `resolve` that still fails after one
     corrected retry, halt without a new halt reason."""
     if workflow == "export":
-        text = _read(SNIPPET)
-        prior = _section(text, "### 2.5. Check Existing Snippet", "### 2.7. ")
+        text = _snippet_steps()
+        prior = _prior()
         assert ("When it exits non-zero, delete the `{export_stage_dir}` folder when it is bound and HALT (exit code 4, "
                 '`halt_reason: "context-rebuild-failed"`, phase `generate-snippet §2.5`)') in prior
-        shared = _section(_generate(), "#### 3a. Gotchas (Both Skill Types)", "#### 3b. ")
+        shared = _section(_generate(), "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
         assert _in_order(shared, "When it exits non-zero, correct the judgments file as its `error` says and run it "
                          "once more.", "When it fails again, delete the `{export_stage_dir}` folder and HALT (exit "
                          'code 4, `halt_reason: "context-rebuild-failed"`, phase `generate-snippet §3a`)')
@@ -2037,8 +2064,7 @@ def test_a_failed_gotchas_call_halts(workflow):
                 'procedure: `phase: "write:context-snippet"`, `path: "{skill_package}/context-snippet.md"`') in five
         write = UPDATE_WRITE.read_text(encoding="utf-8")
         frontmatter = write.split("\n---\n", 1)[0]
-        assert ("rebuildManagedSectionsProbeOrder:\n"
-                "  - '{project-root}/_bmad/skf/shared/scripts/skf-rebuild-managed-sections.py'\n"
-                "  - '{project-root}/src/shared/scripts/skf-rebuild-managed-sections.py'\n") in frontmatter
-        assert "resolve `{rebuildManagedSectionsHelper}` ← first existing path in " \
-               "`{rebuildManagedSectionsProbeOrder}`" in five
+        assert ("rebuildManagedSectionsHelper: '{project-root}/_bmad/skf/scripts/skf-rebuild-managed-sections.py'\n"
+                in frontmatter)
+        assert "use `{rebuildManagedSectionsHelper}` (SKF's `skf-rebuild-managed-sections.py` helper under the " \
+               "module root)" in five

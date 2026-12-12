@@ -2,10 +2,12 @@
  * Installation Component Tests - SKF Module
  *
  * Tests SKF module installation components in isolation:
- * - Module.yaml structure validation
- * - Agent YAML structure validation
+ * - The module record (skills/bmod-skf) and its roster
+ * - BMAD v6's stop: skills/module.yaml, which BMAD v6's installer cannot parse
+ * - The agent skill skf-forger and its customize.toml [agent] block
  * - Path references validation
  * - Workflow existence verification
+ * - The SKF 13 module defaults the CLI carries (tools/cli/lib/v13-defaults.js)
  *
  * These are deterministic unit tests that don't require full installation.
  * Usage: node test/test-installation-components.js
@@ -14,7 +16,11 @@
 const os = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const { stripVTControlCharacters } = require('node:util');
 const yaml = require('js-yaml');
+// The YAML parser BMAD v6's installer uses (bmad-method 6.x depends on yaml ^2.7.0).
+const YAML = require('yaml');
+const { stayOn12Lines } = require('../tools/cli/lib/steps');
 
 async function pathExists(filePath) {
   try {
@@ -44,7 +50,16 @@ function readTomlTable(text, table) {
   return values;
 }
 
-// skf-forger's [agent] block: the metadata a BMAD Method install reads.
+// The two lines BMAD v6 prints when it stops on skills/module.yaml: yaml 2.x shows the line of the repeated key
+// and the one before it, cutting the first past 80 characters and the second past 79 (it counts its newline).
+// They name the helper's update, which prints the BMAD v6 pin with the project's --modules and --tools filled
+// in: the pin with neither list removes any other custom module, and adds bmm to a project without it.
+const V6_STOP_LINES = [
+  '# SKF 13 needs BMAD v7. For the BMAD v6 command that keeps SKF 12, run:',
+  'code: npx bmad-module-skill-forge@13 update (in the project folder)',
+];
+
+// skf-forger's [agent] block: the metadata the roster copies.
 const AGENT_KEYS = ['code', 'name', 'title', 'icon', 'description'];
 
 // ANSI colors
@@ -85,39 +100,158 @@ async function runTests() {
   console.log(`========================================${colors.reset}\n`);
 
   const projectRoot = path.join(__dirname, '..');
+  // The SKF 13 layout: the member skills in skills/, beside the record bmod-skf/, whose scripts/ folder is what
+  // `bmad setup skf` installs to _bmad/skf/scripts/, the module root.
+  const skillsDir = path.join(projectRoot, 'skills');
+  const moduleRoot = path.join(skillsDir, 'bmod-skf', 'scripts');
 
   // ============================================================
-  // Test 1: Module.yaml Structure
+  // Test 1: Module Record (skills/bmod-skf)
   // ============================================================
-  console.log(`${colors.yellow}Test Suite 1: Module Configuration${colors.reset}\n`);
+  // The record `bmad setup skf` reads: its bmod.toml names every member, each
+  // member's bmod.toml names the record, and roster.toml offers Ferris with the
+  // values of skf-forger's [agent] block. The old-format module-help.csv is
+  // gone, and skills/module.yaml is only BMAD v6's stop (Test Suite 1b).
+  console.log(`${colors.yellow}Test Suite 1: Module Record${colors.reset}\n`);
 
   try {
-    const moduleYamlPath = path.join(projectRoot, 'src/module.yaml');
-    const moduleYaml = yaml.load(await fs.readFile(moduleYamlPath, 'utf8'));
+    const { parseToml } = require('../tools/layout.js');
+    const recordDir = path.join(skillsDir, 'bmod-skf');
+    const bmod = parseToml(await fs.readFile(path.join(recordDir, 'bmod.toml'), 'utf8')).bmod ?? {};
 
-    assert(moduleYaml.code === 'skf', 'module.yaml has correct code: skf');
-    assert(typeof moduleYaml.name === 'string' && moduleYaml.name.length > 0, 'module.yaml has name');
-    assert(typeof moduleYaml.description === 'string' && moduleYaml.description.length > 0, 'module.yaml has description');
-    assert(typeof moduleYaml.default_selected === 'boolean', 'module.yaml has boolean default_selected');
-
-    // The agent roster a BMAD Method install writes to _bmad/config.toml as
-    // [agents.<code>]: one entry, the same values as skf-forger's [agent] block.
-    const agents = Array.isArray(moduleYaml.agents) ? moduleYaml.agents : [];
+    assert(bmod.code === 'skf', 'bmod.toml [bmod] code is skf', JSON.stringify(bmod.code));
     assert(
-      agents.length === 1 && agents[0].code === 'skf-forger',
-      'module.yaml agents list has one entry, skf-forger',
-      JSON.stringify(moduleYaml.agents),
+      bmod.update_source === 'github:armelhbobdad/bmad-module-skill-forge/skills',
+      'bmod.toml [bmod] update_source is the repository skills folder',
+      JSON.stringify(bmod.update_source),
     );
-    const agentBlock = readTomlTable(await fs.readFile(path.join(projectRoot, 'src/skf-forger/customize.toml'), 'utf8'), 'agent');
+    const memberFolders = (await fs.readdir(skillsDir, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith('skf-'))
+      .map((entry) => entry.name)
+      .sort();
+    assert(
+      JSON.stringify(bmod.skills) === JSON.stringify(memberFolders),
+      `bmod.toml [bmod] skills lists every skf-* member folder, sorted (${memberFolders.length})`,
+      JSON.stringify(bmod.skills),
+    );
+    const strays = [];
+    for (const member of memberFolders) {
+      const skill = parseToml(await fs.readFile(path.join(skillsDir, member, 'bmod.toml'), 'utf8')).skill ?? {};
+      if (skill.bmod !== 'bmod-skf' || skill.source !== bmod.update_source) strays.push(member);
+    }
+    assert(strays.length === 0, "every member's bmod.toml names bmod-skf and the record's update_source", strays.join(', '));
+    assert(!(await pathExists(path.join(skillsDir, 'module-help.csv'))), 'the old-format module-help.csv is gone');
+
+    // The roster: one member, skf-forger, with the values of its [agent] block (description as persona).
+    const roster = parseToml(await fs.readFile(path.join(recordDir, 'roster.toml'), 'utf8')).members ?? [];
+    assert(
+      roster.length === 1 && roster[0].code === 'skf-forger' && roster[0].skill === 'skf-forger',
+      'roster.toml has one member, skf-forger',
+      JSON.stringify(roster),
+    );
+    const agentBlock = readTomlTable(await fs.readFile(path.join(skillsDir, 'skf-forger', 'customize.toml'), 'utf8'), 'agent');
+    const member = roster[0] ?? {};
+    const copied = { code: member.code, name: member.name, title: member.title, icon: member.icon, description: member.persona };
     for (const key of AGENT_KEYS) {
       assert(
-        typeof agentBlock[key] === 'string' && agents[0]?.[key] === agentBlock[key],
-        `module.yaml agents entry ${key} matches skf-forger/customize.toml [agent]`,
-        `module.yaml: ${JSON.stringify(agents[0]?.[key])}, customize.toml: ${JSON.stringify(agentBlock[key])}`,
+        typeof agentBlock[key] === 'string' && copied[key] === agentBlock[key],
+        `roster.toml skf-forger ${key === 'description' ? 'persona' : key} matches skf-forger/customize.toml [agent] ${key}`,
+        `roster.toml: ${JSON.stringify(copied[key])}, customize.toml: ${JSON.stringify(agentBlock[key])}`,
       );
     }
   } catch (error) {
-    assert(false, 'module.yaml loads and validates', error.message);
+    assert(false, 'the module record loads and validates', error.message);
+  }
+
+  console.log('');
+
+  // ============================================================
+  // Test 1b: BMAD v6's stop (skills/module.yaml)
+  // ============================================================
+  // BMAD v6's installer reads .claude-plugin/marketplace.json, and for a plugin
+  // with no module-help.csv beside its skills it takes the plugin name as the
+  // module code and reads module.yaml from the folder of the first skill listed.
+  // Named skf, the plugin resolves to the code a Skill Forge 12 install has, so
+  // BMAD v6's Quick Update reads that file too, not only a run that adds the
+  // source. Its parse error stops BMAD v6 before it changes the project, and
+  // the two lines it prints name the helper command that prints the BMAD v6
+  // command for the project.
+  console.log(`${colors.yellow}Test Suite 1b: BMAD v6's stop${colors.reset}\n`);
+
+  try {
+    const marketplace = JSON.parse(await fs.readFile(path.join(projectRoot, '.claude-plugin', 'marketplace.json'), 'utf8'));
+    const plugin = marketplace.plugins?.[0] ?? {};
+    assert(plugin.name === 'skf', 'marketplace.json plugins[0].name is skf, the module code', JSON.stringify(plugin.name));
+    const first = String(plugin.skills?.[0] ?? '').replace(/^\.\//, '');
+    assert(
+      path.posix.dirname(first) === 'skills' && (await pathExists(path.join(projectRoot, first, 'SKILL.md'))),
+      "marketplace.json plugins[0].skills' first entry is a skill folder directly under skills/",
+      JSON.stringify(plugin.skills?.[0]),
+    );
+    assert(
+      /^Needs BMAD v7 \(on BMAD v6, add the source at @v12\.0\.1\)\. /.test(plugin.description ?? ''),
+      'marketplace.json plugins[0].description starts by saying it needs BMAD v7, and the source BMAD v6 takes',
+      JSON.stringify(plugin.description),
+    );
+
+    const stopPath = path.join(skillsDir, 'module.yaml');
+    assert(await pathExists(stopPath), 'skills/module.yaml exists');
+    assert(!(await pathExists(path.join(skillsDir, 'SKILL.md'))), 'skills/module.yaml sits in no skill folder (skills/ holds no SKILL.md)');
+    const text = await fs.readFile(stopPath, 'utf8');
+    let message = null;
+    try {
+      YAML.parse(text);
+    } catch (error) {
+      message = error.message;
+    }
+    assert(
+      message !== null && message.startsWith('Map keys must be unique at line '),
+      'skills/module.yaml fails to parse with "Map keys must be unique"',
+      String(message),
+    );
+    const shown = (message ?? '').split('\n').slice(2, 4);
+    assert(
+      JSON.stringify(shown) === JSON.stringify(V6_STOP_LINES),
+      'the parse error shows the two stop lines, whole',
+      JSON.stringify(shown),
+    );
+    const lines = text.split('\n');
+    assert(
+      lines.at(-1) === '' && JSON.stringify(lines.slice(-3, -1)) === JSON.stringify(V6_STOP_LINES),
+      'the stop lines end skills/module.yaml',
+    );
+    assert(
+      V6_STOP_LINES[0].length <= 79 && V6_STOP_LINES[1].length <= 80 && !text.includes('\r'),
+      'the stop lines fit what yaml prints whole: 79 characters for the first, 80 for the second, LF line ends',
+    );
+    const value = V6_STOP_LINES[1].replace(/^code: /, '');
+    assert(
+      !value.includes(': ') && !value.includes(' #') && YAML.parse(`code: ${value}\n`).code === value,
+      'the last stop line is a plain value, so the repeated key is the only error',
+      JSON.stringify(value),
+    );
+    assert(
+      value.startsWith('npx bmad-module-skill-forge@13 update ') &&
+        V6_STOP_LINES[0].startsWith('# SKF 13 needs BMAD v7. ') &&
+        V6_STOP_LINES[0].includes('BMAD v6 command that keeps SKF 12'),
+      "the stop lines say Skill Forge 13 needs BMAD v7 and name the helper's update for the BMAD v6 command",
+    );
+    // The helper prints that command with the lists filled in, never the short form with neither.
+    const printed = stripVTControlCharacters(
+      stayOn12Lines({
+        command: 'update',
+        v6Install: { modules: ['core', 'bmm', 'zzz', 'skf'], ides: ['claude-code'], customSkf: true },
+      }).join('\n'),
+    );
+    assert(
+      printed.includes(
+        'npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm,zzz --tools claude-code -y',
+      ),
+      "the helper's update prints the BMAD v6 pin with the project's modules and IDEs",
+      printed,
+    );
+  } catch (error) {
+    assert(false, "BMAD v6's stop validates", error.message);
   }
 
   console.log('');
@@ -128,57 +262,33 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 2: SKF Agent Structure${colors.reset}\n`);
 
   try {
-    const agentSkillDir = path.join(projectRoot, 'src/skf-forger');
+    const agentSkillDir = path.join(skillsDir, 'skf-forger');
     const agentSkillMd = path.join(agentSkillDir, 'SKILL.md');
-    const agentManifest = path.join(agentSkillDir, 'bmad-skill-manifest.yaml');
 
     assert(await pathExists(agentSkillMd), 'skf-forger/SKILL.md exists');
-    assert(await pathExists(agentManifest), 'skf-forger/bmad-skill-manifest.yaml exists');
+    assert(
+      !(await pathExists(path.join(agentSkillDir, 'bmad-skill-manifest.yaml'))),
+      'skf-forger ships no bmad-skill-manifest.yaml (roster.toml offers Ferris)',
+    );
 
-    if (await pathExists(agentManifest)) {
-      const manifest = yaml.load(await fs.readFile(agentManifest, 'utf8'));
-
-      assert(manifest.type === 'agent', 'Agent manifest has type: agent');
-      assert(manifest.name === 'skf-forger', 'Agent manifest has name: skf-forger');
-      assert(manifest.module === 'skf', 'Agent manifest has module: skf');
-      assert(typeof manifest.displayName === 'string', 'Agent manifest has displayName');
-      assert(typeof manifest.title === 'string', 'Agent manifest has title');
-      assert(typeof manifest.icon === 'string', 'Agent manifest has icon');
-
-      // customize.toml's [agent] block mirrors the manifest. A BMAD Method
-      // install counts a skill as an agent only when its customize.toml has
-      // an [agent] section at the start of a line.
-      const customizePath = path.join(agentSkillDir, 'customize.toml');
-      assert(await pathExists(customizePath), 'skf-forger/customize.toml exists');
-      const customize = (await pathExists(customizePath)) ? await fs.readFile(customizePath, 'utf8') : '';
-      assert(/^\[agent\]/m.test(customize), 'skf-forger/customize.toml has an [agent] section');
-      const agentBlock = readTomlTable(customize, 'agent');
-      const mirrored = {
-        code: manifest.name,
-        name: manifest.displayName,
-        title: manifest.title,
-        icon: manifest.icon,
-        description: manifest.role,
-      };
-      for (const key of AGENT_KEYS) {
-        assert(
-          agentBlock[key] === mirrored[key],
-          `customize.toml [agent] ${key} matches bmad-skill-manifest.yaml`,
-          `customize.toml: ${JSON.stringify(agentBlock[key])}, manifest: ${JSON.stringify(mirrored[key])}`,
-        );
-      }
-      assert(
-        agentBlock.agent_type === 'stateless',
-        'customize.toml [agent] agent_type is stateless',
-        JSON.stringify(agentBlock.agent_type),
-      );
+    // BMAD counts a skill as an agent only when its customize.toml has an
+    // [agent] section at the start of a line; Test 1 holds roster.toml to it.
+    const customizePath = path.join(agentSkillDir, 'customize.toml');
+    assert(await pathExists(customizePath), 'skf-forger/customize.toml exists');
+    const customize = (await pathExists(customizePath)) ? await fs.readFile(customizePath, 'utf8') : '';
+    assert(/^\[agent\]/m.test(customize), 'skf-forger/customize.toml has an [agent] section');
+    const agentBlock = readTomlTable(customize, 'agent');
+    assert(agentBlock.code === 'skf-forger', 'customize.toml [agent] code is skf-forger', JSON.stringify(agentBlock.code));
+    for (const key of AGENT_KEYS) {
+      assert(typeof agentBlock[key] === 'string' && agentBlock[key].length > 0, `customize.toml [agent] has ${key}`);
     }
+    assert(agentBlock.agent_type === 'stateless', 'customize.toml [agent] agent_type is stateless', JSON.stringify(agentBlock.agent_type));
 
     if (await pathExists(agentSkillMd)) {
       const content = await fs.readFile(agentSkillMd, 'utf8');
       assert(content.includes('## Capabilities'), 'Agent SKILL.md has Capabilities section');
       assert(content.includes('## On Activation'), 'Agent SKILL.md has On Activation section');
-      assert(content.includes('skf-setup'), 'Agent capabilities reference skf-setup');
+      assert(content.includes('skf-init-forge'), 'Agent capabilities reference skf-init-forge');
       assert(content.includes('skf-create-skill'), 'Agent capabilities reference skf-create-skill');
     }
   } catch (error) {
@@ -193,7 +303,7 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 3: Knowledge Base${colors.reset}\n`);
 
   try {
-    const skfIndexPath = path.join(projectRoot, 'src/knowledge/skf-knowledge-index.csv');
+    const skfIndexPath = path.join(moduleRoot, 'knowledge', 'skf-knowledge-index.csv');
 
     if (await pathExists(skfIndexPath)) {
       const csvContent = await fs.readFile(skfIndexPath, 'utf8');
@@ -202,7 +312,7 @@ async function runTests() {
       assert(lines.length >= 2, 'skf-knowledge-index.csv has header + at least 1 record', `Found ${lines.length} lines`);
       assert(lines[0].includes('id,name,description,tags,tier,fragment_file'), 'skf-knowledge-index.csv has correct header format');
     } else {
-      assert(false, 'Knowledge index exists', 'src/knowledge/skf-knowledge-index.csv not found');
+      assert(false, 'Knowledge index exists', 'skills/bmod-skf/scripts/knowledge/skf-knowledge-index.csv not found');
     }
   } catch (error) {
     assert(false, 'Knowledge base structure validates', error.message);
@@ -216,7 +326,7 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 4: Workflow Structure${colors.reset}\n`);
 
   const workflowNames = [
-    'setup',
+    'init-forge',
     'analyze-source',
     'brief-skill',
     'create-skill',
@@ -233,7 +343,7 @@ async function runTests() {
   ];
 
   for (const workflowName of workflowNames) {
-    const skillMdPath = path.join(projectRoot, `src/skf-${workflowName}/SKILL.md`);
+    const skillMdPath = path.join(skillsDir, `skf-${workflowName}`, 'SKILL.md');
 
     if (await pathExists(skillMdPath)) {
       const content = await fs.readFile(skillMdPath, 'utf8');
@@ -242,7 +352,7 @@ async function runTests() {
       const hasOverview = content.includes('## Overview');
       assert(hasOverview, `${workflowName}/SKILL.md has Overview section`);
     } else {
-      assert(false, `${workflowName}/SKILL.md exists`, `src/skf-${workflowName}/SKILL.md not found`);
+      assert(false, `${workflowName}/SKILL.md exists`, `skills/skf-${workflowName}/SKILL.md not found`);
     }
   }
 
@@ -254,9 +364,8 @@ async function runTests() {
   console.log(`${colors.yellow}Test Suite 5: Step-File and Resource File Validation${colors.reset}\n`);
 
   const stepFileChains = {
-    setup: {
+    'init-forge': {
       steps: ['detect-and-tier.md', 'ccc-index.md', 'write-config.md', 'auto-index.md', 'report.md', 'health-check.md'],
-      references: ['tier-rules.md'],
     },
     'analyze-source': {
       steps: [
@@ -291,7 +400,7 @@ async function runTests() {
         'write-brief.md',
         'health-check.md',
       ],
-      assets: ['scope-templates.md', 'skill-brief-schema.md'],
+      assets: ['scope-templates.md'],
     },
     'create-skill': {
       steps: [
@@ -308,13 +417,7 @@ async function runTests() {
         'report.md',
         'health-check.md',
       ],
-      assets: ['compile-assembly-rules.md', 'skill-sections.md'],
       references: [
-        'extraction-patterns.md',
-        'extraction-patterns-tracing.md',
-        'entry-points-by-hand.md',
-        'source-resolution-protocols.md',
-        'tier-degradation-rules.md',
         'remote-source-access.md',
         'tessl-review-collect.md',
         'assembly-component-library.md',
@@ -354,7 +457,7 @@ async function runTests() {
         'health-check.md',
       ],
       assets: ['stack-skill-template.md'],
-      references: ['integration-patterns.md', 'manifest-patterns.md', 'compose-mode-rules.md'],
+      references: ['integration-patterns.md', 'manifest-patterns.md'],
     },
     'update-skill': {
       steps: [
@@ -391,7 +494,7 @@ async function runTests() {
         'health-check.md',
       ],
       assets: ['output-section-formats.md'],
-      references: ['inventory-contract.md', 'scoring-rules.md', 'signature-comparison-rules.md', 'source-access-protocol.md'],
+      references: ['inventory-contract.md', 'scoring-rules.md', 'signature-comparison-rules.md'],
     },
     'verify-stack': {
       steps: ['init.md', 'coverage.md', 'integrations.md', 'requirements.md', 'synthesize.md', 'report.md', 'health-check.md'],
@@ -404,7 +507,7 @@ async function runTests() {
     },
     'export-skill': {
       steps: ['load-skill.md', 'generate-snippet.md', 'update-context.md', 'token-report.md', 'summary.md', 'health-check.md'],
-      assets: ['managed-section-format.md', 'snippet-format.md'],
+      assets: ['snippet-format.md'],
     },
     'rename-skill': {
       steps: ['select.md', 'execute.md', 'report.md', 'health-check.md'],
@@ -416,128 +519,110 @@ async function runTests() {
 
   for (const [workflow, files] of Object.entries(stepFileChains)) {
     for (const step of files.steps) {
-      const stepPath = path.join(projectRoot, `src/skf-${workflow}/references/${step}`);
+      const stepPath = path.join(skillsDir, `skf-${workflow}`, 'references', step);
       const exists = await pathExists(stepPath);
       assert(exists, `${workflow}/references/${step} exists`, `Missing step file: ${stepPath}`);
     }
     for (const refFile of files.references || []) {
-      const refPath = path.join(projectRoot, `src/skf-${workflow}/references/${refFile}`);
+      const refPath = path.join(skillsDir, `skf-${workflow}`, 'references', refFile);
       const exists = await pathExists(refPath);
       assert(exists, `${workflow}/references/${refFile} exists`, `Missing reference file: ${refPath}`);
     }
     for (const assetFile of files.assets || []) {
-      const assetPath = path.join(projectRoot, `src/skf-${workflow}/assets/${assetFile}`);
+      const assetPath = path.join(skillsDir, `skf-${workflow}`, 'assets', assetFile);
       const exists = await pathExists(assetPath);
       assert(exists, `${workflow}/assets/${assetFile} exists`, `Missing asset file: ${assetPath}`);
     }
   }
 
+  // The files several skills read: one copy in shared/references/, none left in a skill's folder.
+  const sharedReferences = [
+    'compile-assembly-rules.md',
+    'compose-mode-rules.md',
+    'entry-points-by-hand.md',
+    'extraction-patterns-by-hand.md',
+    'extraction-patterns-tracing.md',
+    'extraction-patterns.md',
+    'managed-section-format.md',
+    'relabel-rule.md',
+    'skill-brief-schema.md',
+    'skill-sections.md',
+    'snippet-content-rules.md',
+    'source-access-protocol.md',
+    'source-resolution-protocols.md',
+    'tier-degradation-rules.md',
+    'tier-rules.md',
+  ];
+  for (const refFile of sharedReferences) {
+    const refPath = path.join(moduleRoot, 'shared', 'references', refFile);
+    assert(await pathExists(refPath), `shared/references/${refFile} exists`, `Missing shared reference: ${refPath}`);
+  }
+
   console.log('');
 
   // ============================================================
-  // Test 6: Installer Config Generation (health_check_repo)
+  // Test 6: SKF 13 Module Defaults (tools/cli/lib/v13-defaults.js)
   // ============================================================
-  console.log(`${colors.yellow}Test Suite 6: Installer Config Generation${colors.reset}\n`);
+  // The npm package ships the CLI alone, so migrate and status carry their own
+  // copy of what skills/bmod-skf/bmod.toml declares. Hold it to the design's
+  // values (A2), with the two keys the workflows also read from [modules.skf]:
+  // ides and snippet_skill_root_override.
+  console.log(`${colors.yellow}Test Suite 6: SKF 13 Module Defaults${colors.reset}\n`);
 
   try {
-    const { Installer } = require('../tools/cli/lib/installer.js');
-    const installer = new Installer();
-
-    const moduleYaml = yaml.load(await fs.readFile(path.join(projectRoot, 'src/module.yaml'), 'utf8'));
-    const expectedRepo = moduleYaml.health_check_repo.default;
-    assert(typeof expectedRepo === 'string' && expectedRepo.length > 0, 'module.yaml declares health_check_repo default');
-
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'skf-config-test-'));
-    try {
-      // Fresh install: generated config carries the module.yaml default
-      await installer.writeConfig(tmpDir, { skfFolder: '_bmad/skf' });
-      const freshConfig = yaml.load(await fs.readFile(path.join(tmpDir, 'config.yaml'), 'utf8'));
-      assert(
-        freshConfig.health_check_repo === expectedRepo,
-        'fresh config.yaml contains health_check_repo with module.yaml default',
-        `Expected ${expectedRepo}, got ${freshConfig.health_check_repo}`,
-      );
-
-      // Update path: key injected into a saved config that lacks it
-      const legacyYaml = '# SKF Configuration - Generated by installer\nuser_name: Dev\nproject_name: Legacy\n';
-      await installer.writeConfig(tmpDir, { skfFolder: '_bmad/skf', _savedConfigYaml: legacyYaml });
-      const migratedText = await fs.readFile(path.join(tmpDir, 'config.yaml'), 'utf8');
-      const migratedConfig = yaml.load(migratedText);
-      assert(
-        migratedConfig.health_check_repo === expectedRepo,
-        'update injects health_check_repo into saved config lacking it',
-        `Expected ${expectedRepo}, got ${migratedConfig.health_check_repo}`,
-      );
-      assert(
-        migratedText.startsWith(legacyYaml),
-        'update preserves original saved config text byte-for-byte',
-        'Saved config text was rewritten',
-      );
-
-      // Update path: existing (customized) value left untouched
-      const customYaml = '# SKF Configuration - Generated by installer\nuser_name: Dev\nhealth_check_repo: my-org/my-fork\n';
-      await installer.writeConfig(tmpDir, { skfFolder: '_bmad/skf', _savedConfigYaml: customYaml });
-      const customText = await fs.readFile(path.join(tmpDir, 'config.yaml'), 'utf8');
-      assert(
-        customText === customYaml,
-        'update leaves saved config with existing health_check_repo untouched',
-        'Saved config text was modified',
-      );
-
-      // Update path: an empty health_check_repo turns the health check off, so an update keeps it as it is,
-      // in each form a user writes it, and keeps a hand-added health_check_autosubmit byte for byte.
-      for (const emptyRepo of ["health_check_repo: ''", 'health_check_repo: ~', 'health_check_repo:']) {
-        const offYaml = `# SKF Configuration - Generated by installer\nuser_name: Dev\n${emptyRepo}\n`;
-        await installer.writeConfig(tmpDir, { skfFolder: '_bmad/skf', _savedConfigYaml: offYaml });
-        const offText = await fs.readFile(path.join(tmpDir, 'config.yaml'), 'utf8');
-        assert(offText === offYaml, `update keeps an empty health_check_repo (${emptyRepo})`, 'The empty key was rewritten');
-      }
-      const autosubmitYaml =
-        '# SKF Configuration - Generated by installer\nuser_name: Dev\nhealth_check_repo: my-org/my-fork\nhealth_check_autosubmit: true\n';
-      await installer.writeConfig(tmpDir, { skfFolder: '_bmad/skf', _savedConfigYaml: autosubmitYaml });
-      const autosubmitText = await fs.readFile(path.join(tmpDir, 'config.yaml'), 'utf8');
-      assert(autosubmitText === autosubmitYaml, 'update keeps health_check_autosubmit byte for byte', 'The saved config text was modified');
-
-      // Update path: saved config without trailing newline gets the key on its own line
-      const noNewlineYaml = '# SKF Configuration - Generated by installer\nuser_name: Dev\nproject_name: Legacy';
-      await installer.writeConfig(tmpDir, { skfFolder: '_bmad/skf', _savedConfigYaml: noNewlineYaml });
-      const noNewlineText = await fs.readFile(path.join(tmpDir, 'config.yaml'), 'utf8');
-      const noNewlineConfig = yaml.load(noNewlineText);
-      assert(
-        noNewlineConfig.health_check_repo === expectedRepo,
-        'update injects health_check_repo into saved config lacking trailing newline',
-        `Expected ${expectedRepo}, got ${noNewlineConfig.health_check_repo}`,
-      );
-      assert(
-        noNewlineText.startsWith(`${noNewlineYaml}\nhealth_check_repo: `),
-        'update appends key without gluing to the last line',
-        'Injected key was glued onto the last saved line',
-      );
-
-      // Update path: top-level array doc restored verbatim, no injection
-      const arrayYaml = '- alpha\n- beta\n';
-      await installer.writeConfig(tmpDir, { skfFolder: '_bmad/skf', _savedConfigYaml: arrayYaml });
-      const arrayText = await fs.readFile(path.join(tmpDir, 'config.yaml'), 'utf8');
-      assert(
-        arrayText === arrayYaml,
-        'update restores top-level array config verbatim without injection',
-        'Array-shaped saved config was modified',
-      );
-
-      // Update path: bare-scalar doc restored verbatim, no injection
-      const scalarYaml = 'just a bare scalar\n';
-      await installer.writeConfig(tmpDir, { skfFolder: '_bmad/skf', _savedConfigYaml: scalarYaml });
-      const scalarText = await fs.readFile(path.join(tmpDir, 'config.yaml'), 'utf8');
-      assert(
-        scalarText === scalarYaml,
-        'update restores bare-scalar config verbatim without injection',
-        'Scalar-shaped saved config was modified',
-      );
-    } finally {
-      await fs.rm(tmpDir, { recursive: true, force: true });
-    }
+    const defaults = require('../tools/cli/lib/v13-defaults.js');
+    const same = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
+    const questions = { skills_output_folder: '{project-root}/skills', forge_data_folder: '{project-root}/forge-data' };
+    const configDefaults = {
+      sidecar_path: '{project-root}/_bmad/_memory/forger-sidecar',
+      health_check_repo: 'armelhbobdad/bmad-module-skill-forge',
+      health_check_autosubmit: false,
+      ides: ['claude-code'],
+      snippet_skill_root_override: '',
+    };
+    assert(
+      same(defaults.CONFIG_QUESTIONS, questions),
+      'the config questions and their defaults are the design A2 values',
+      JSON.stringify(defaults.CONFIG_QUESTIONS),
+    );
+    assert(
+      same(defaults.CONFIG_DEFAULTS, configDefaults),
+      'the config defaults are the design A2 values, with ides ["claude-code"] and an empty snippet_skill_root_override',
+      JSON.stringify(defaults.CONFIG_DEFAULTS),
+    );
+    assert(
+      same(defaults.MODULE_DEFAULTS, { ...questions, ...configDefaults }),
+      'MODULE_DEFAULTS holds every key, questions first',
+      JSON.stringify(defaults.MODULE_DEFAULTS),
+    );
+    assert(
+      same(defaults.REQUIRED_BMAD, { skill: 'bmad', version: '7.2.1', source: 'github:bmad-code-org/BMAD-METHOD/skills/core-tools' }),
+      'SKF 13 requires the bmad skill 7.2.1 from the BMAD core tools',
+      JSON.stringify(defaults.REQUIRED_BMAD),
+    );
+    assert(
+      defaults.UPDATE_SOURCE === 'github:armelhbobdad/bmad-module-skill-forge/skills' &&
+        defaults.REPOSITORY === 'armelhbobdad/bmad-module-skill-forge' &&
+        defaults.MODULE_CODE === 'skf' &&
+        defaults.RECORD_FOLDER === 'bmod-skf',
+      'the update source, repository, module code and record folder',
+    );
+    assert(
+      same(defaults.FOLDER_KEYS, ['skills_output_folder', 'forge_data_folder', 'sidecar_path']) && same(defaults.LIST_KEYS, ['ides']),
+      'the folder keys are the three paths, and ides is the one list',
+    );
+    assert(
+      [
+        defaults.CONFIG_QUESTIONS,
+        defaults.CONFIG_DEFAULTS,
+        defaults.CONFIG_DEFAULTS.ides,
+        defaults.MODULE_DEFAULTS,
+        defaults.REQUIRED_BMAD,
+      ].every((value) => Object.isFrozen(value)),
+      'the defaults cannot be changed at run time',
+    );
   } catch (error) {
-    assert(false, 'installer config generation validates', error.message);
+    assert(false, 'SKF 13 module defaults validate', error.message);
   }
 
   console.log('');
@@ -545,22 +630,18 @@ async function runTests() {
   // ============================================================
   // Test 7: Paths Resolve in the Installed Layout
   // ============================================================
-  // An installed project has _bmad/skf/ and no src/ tree. Install the module
-  // into a temp project with the installer's own copy routine, then resolve
-  // what the step files point at against that layout rather than against src/.
-  // A probe order may end with a third entry, the path relative to the SKF
-  // module root (the shared health check's helper, for a plugin install, which
-  // has neither {project-root} path): it must name the same file.
+  // An SKF 13 project has the record's scripts/ at _bmad/skf/scripts/ (the
+  // module root `bmad setup skf` installs) and the skills in an agent skills
+  // folder (the skills CLI's copy), and no skills/ tree of SKF's. Copy both
+  // into a temp project that way, then resolve what the step files point at
+  // against that layout rather than against the checkout.
   console.log(`${colors.yellow}Test Suite 7: Paths Resolve in the Installed Layout${colors.reset}\n`);
 
   try {
-    const { Installer } = require('../tools/cli/lib/installer.js');
-    const { findSrcPathRefs, PAIR_SCAN_EXTENSIONS } = require('../tools/validate-file-refs.js');
-
-    const INSTALLED = '{project-root}/_bmad/skf/';
-    const DEV = '{project-root}/src/';
+    const MODULE_ROOT = '{project-root}/_bmad/skf/scripts/';
     const PROJECT_ROOT_PATH = /\{project-root\}\/[^\s'"<>})\]`]+/g;
     const RUNTIME_PART = /[{*]/;
+    const HELPER_KEY = /^[A-Za-z][A-Za-z0-9]*Helper$/;
 
     const walkFiles = async (dir) => {
       const out = [];
@@ -581,33 +662,40 @@ async function runTests() {
 
     const tmpProject = await fs.mkdtemp(path.join(os.tmpdir(), 'skf-install-layout-'));
     try {
-      const skfDir = path.join(tmpProject, '_bmad', 'skf');
-      await new Installer().copySrcFiles(skfDir);
+      const installedRoot = path.join(tmpProject, '_bmad', 'skf', 'scripts');
+      const agentSkills = path.join(tmpProject, '.claude', 'skills');
+      await require('fs-extra').copy(moduleRoot, installedRoot);
+      for (const entry of await fs.readdir(skillsDir, { withFileTypes: true })) {
+        if (entry.isDirectory() && (entry.name.startsWith('skf-') || entry.name === 'bmod-skf')) {
+          await require('fs-extra').copy(path.join(skillsDir, entry.name), path.join(agentSkills, entry.name));
+        }
+      }
       const inProject = (ref) => path.join(tmpProject, ...ref.slice('{project-root}/'.length).split('/'));
       const relTo = (file) => path.relative(tmpProject, file).split(path.sep).join('/');
-      const files = await walkFiles(skfDir);
+      const files = await walkFiles(agentSkills);
 
-      assert(!(await pathExists(path.join(tmpProject, 'src'))), 'installed project has no src/ tree');
+      assert(!(await pathExists(path.join(tmpProject, 'skills'))), 'installed project has no skills/ tree of SKF');
 
-      // The health check's helper finds the step files two folders above itself, never through {project-root}:
-      // installed, that is _bmad/skf/, which must hold each workflow it fingerprints with its references/ folder.
-      const seenHelper = path.join(skfDir, 'shared', 'scripts', 'skf-health-check-seen.py');
-      assert(await pathExists(seenHelper), 'the health-check helper is at _bmad/skf/shared/scripts/ when installed');
+      // The health check's helper runs from the module root and finds each workflow it fingerprints in the
+      // project's agent skills folders, never through {project-root}.
+      const seenHelper = path.join(installedRoot, 'skf-health-check-seen.py');
+      assert(await pathExists(seenHelper), 'the health-check helper is at _bmad/skf/scripts/ when installed');
       const workflowsTuple = (await fs.readFile(seenHelper, 'utf8')).match(/^WORKFLOWS = \(([\s\S]*?)\n\)/m);
       const workflows = workflowsTuple ? [...workflowsTuple[1].matchAll(/"(skf-[a-z-]+)"/g)].map((m) => m[1]) : [];
       const missingReferences = [];
       for (const workflow of workflows) {
-        if (!(await pathExists(path.join(skfDir, workflow, 'references')))) missingReferences.push(workflow);
+        if (!(await pathExists(path.join(agentSkills, workflow, 'references')))) missingReferences.push(workflow);
       }
       assert(
         workflows.length === 15 && missingReferences.length === 0,
-        `every workflow the health-check helper names has _bmad/skf/<workflow>/references/ (${workflows.length})`,
+        `every workflow the health-check helper names has .claude/skills/<workflow>/references/ (${workflows.length})`,
         missingReferences.join(', '),
       );
 
-      const probeFailures = [];
+      const helperFailures = [];
       const valueFailures = [];
-      const probeKeys = new Set();
+      const probeOrders = [];
+      let helperCount = 0;
       for (const file of files.filter((f) => f.endsWith('.md'))) {
         const rel = relTo(file);
         const match = (await fs.readFile(file, 'utf8')).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
@@ -622,16 +710,20 @@ async function runTests() {
         if (!fm || typeof fm !== 'object') continue;
 
         for (const [key, value] of Object.entries(fm)) {
-          if (key.endsWith('ProbeOrder')) {
-            probeKeys.add(`${rel}#${key}`);
-            const suffix = typeof value?.[0] === 'string' && value[0].startsWith(INSTALLED) ? value[0].slice(INSTALLED.length) : null;
-            const moduleRoot = Array.isArray(value) && value.length === 3 && value[2] === suffix;
-            if (!Array.isArray(value) || (value.length !== 2 && !moduleRoot) || suffix === null || value[1] !== DEV + suffix) {
-              probeFailures.push(`${rel} ${key}: not [${INSTALLED}<path>, ${DEV}<path>(, <path>)]: ${JSON.stringify(value)}`);
-            } else if (!(await pathExists(inProject(value[0])))) {
-              probeFailures.push(`${rel} ${key}: missing when installed: ${value[0]}`);
-            } else if (!(await pathExists(path.join(projectRoot, 'src', ...suffix.split('/'))))) {
-              probeFailures.push(`${rel} ${key}: missing in the dev checkout: ${value[1]}`);
+          if (key.endsWith('ProbeOrder')) probeOrders.push(`${rel} ${key}`);
+          if (HELPER_KEY.test(key)) {
+            helperCount++;
+            if (typeof value !== 'string' || value === '') {
+              helperFailures.push(`${rel} ${key}: not one path: ${JSON.stringify(value)}`);
+            } else if (value.startsWith('{project-root}/')) {
+              if (!value.startsWith(MODULE_ROOT)) helperFailures.push(`${rel} ${key}: not under ${MODULE_ROOT}: ${value}`);
+              else if (!(await pathExists(inProject(value)))) helperFailures.push(`${rel} ${key}: missing when installed: ${value}`);
+            } else {
+              // A skill's own script, relative to its skill root.
+              const skillRoot = path.join(agentSkills, rel.split('/')[2]);
+              if (!(await pathExists(path.join(skillRoot, ...value.split('/'))))) {
+                helperFailures.push(`${rel} ${key}: missing in its skill: ${value}`);
+              }
             }
             continue;
           }
@@ -645,29 +737,18 @@ async function runTests() {
         }
       }
 
-      assert(probeKeys.size > 0, `found *ProbeOrder lists to check (${probeKeys.size})`);
-      assert(probeFailures.length === 0, 'every *ProbeOrder is [installed, src] and resolves when installed', probeFailures.join('\n  '));
+      assert(probeOrders.length === 0, 'no *ProbeOrder list is left: each helper is one <stem>Helper path', probeOrders.join('\n  '));
+      assert(helperCount > 0, `found *Helper paths to check (${helperCount})`);
+      assert(
+        helperFailures.length === 0,
+        'every *Helper is one module-root or skill path and resolves when installed',
+        helperFailures.join('\n  '),
+      );
       assert(
         valueFailures.length === 0,
         'every other {project-root}/ frontmatter path resolves when installed',
         valueFailures.join('\n  '),
       );
-
-      // Every paired {project-root}/src/<path> in any shipped file, fenced code
-      // included, has an installed twin the installer actually ships.
-      const twinFailures = [];
-      let pairedCount = 0;
-      for (const file of files.filter((f) => PAIR_SCAN_EXTENSIONS.has(path.extname(f)))) {
-        for (const ref of findSrcPathRefs(await fs.readFile(file, 'utf8'))) {
-          if (!ref.paired || RUNTIME_PART.test(ref.path)) continue;
-          pairedCount++;
-          if (!(await pathExists(path.join(skfDir, ...ref.path.split('/'))))) {
-            twinFailures.push(`${relTo(file)}:${ref.line} ${INSTALLED}${ref.path}`);
-          }
-        }
-      }
-      assert(pairedCount > 0, `found paired src/ paths to check (${pairedCount})`);
-      assert(twinFailures.length === 0, 'every installed twin of a src/ path exists when installed', twinFailures.join('\n  '));
     } finally {
       await fs.rm(tmpProject, { recursive: true, force: true });
     }

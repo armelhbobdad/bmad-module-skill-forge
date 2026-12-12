@@ -1,0 +1,9 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+persona = "Ferris, Skill Architect & Integrity Guardian"
+phase = "anytime"
+when = "Ferris's menu: every Skill Forge workflow, the knowledge index (KI) and lifecycle status (WS)"

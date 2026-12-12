@@ -1,0 +1,329 @@
+[
+  { "query": "quick skill from https://github.com/encode/httpx", "expect": "skf-quick-skill", "also_ok": [] },
+  { "query": "make a skill for the npm package zod, no brief needed", "expect": "skf-quick-skill", "also_ok": [] },
+  {
+    "query": "I just want a fast agent skill for the tenacity library, skip all the planning",
+    "expect": "skf-quick-skill",
+    "also_ok": []
+  },
+  { "query": "skill from package: date-fns", "expect": "skf-quick-skill", "also_ok": [] },
+
+  {
+    "query": "compile the skill from forge-data/httpx/skill-brief.yaml",
+    "expect": "skf-create-skill",
+    "also_ok": []
+  },
+  {
+    "query": "the brief for cocoindex is approved, create the skill now",
+    "expect": "skf-create-skill",
+    "also_ok": []
+  },
+  { "query": "batch-compile all the briefs in forge-data/", "expect": "skf-create-skill", "also_ok": [] },
+  {
+    "query": "create a skill from my valibot brief with full provenance citations",
+    "expect": "skf-create-skill",
+    "also_ok": []
+  },
+
+  { "query": "talk to Ferris", "expect": "skf-forger", "also_ok": [] },
+  { "query": "open the Skill Forge agent", "expect": "skf-forger", "also_ok": [] },
+  {
+    "query": "Ferris, which workflow should I use for a monorepo with 40 packages?",
+    "expect": "skf-forger",
+    "also_ok": []
+  },
+  {
+    "query": "I want to chat with the forge master about my skill pipeline",
+    "expect": "skf-forger",
+    "also_ok": []
+  },
+
+  { "query": "set up the forge", "expect": "skf-init-forge", "also_ok": [] },
+  { "query": "initialize the forge in this repo and tell me my tier", "expect": "skf-init-forge", "also_ok": [] },
+  {
+    "query": "ast-grep and qmd are on my PATH now, re-detect my forge tools",
+    "expect": "skf-init-forge",
+    "also_ok": []
+  },
+  {
+    "query": "rebuild the forge config, my capability tier is stuck on Quick",
+    "expect": "skf-init-forge",
+    "also_ok": []
+  },
+
+  { "query": "test the httpx skill before export", "expect": "skf-test-skill", "also_ok": [] },
+  { "query": "verify skill completeness for the zod skill", "expect": "skf-test-skill", "also_ok": [] },
+  {
+    "query": "give me a completeness score and gap report for my cocoindex skill",
+    "expect": "skf-test-skill",
+    "also_ok": []
+  },
+  { "query": "run the quality gate on skills/rich before I ship it", "expect": "skf-test-skill", "also_ok": [] },
+
+  { "query": "audit the httpx skill for drift", "expect": "skf-audit-skill", "also_ok": [] },
+  {
+    "query": "has my zod skill drifted from upstream since 3.22?",
+    "expect": "skf-audit-skill",
+    "also_ok": []
+  },
+  {
+    "query": "drift report for the date-fns skill please, severity graded",
+    "expect": "skf-audit-skill",
+    "also_ok": []
+  },
+  {
+    "query": "check whether the tenacity skill still matches the library's source",
+    "expect": "skf-audit-skill",
+    "also_ok": []
+  },
+
+  {
+    "query": "analyze this monorepo's source for skill opportunities",
+    "expect": "skf-analyze-source",
+    "also_ok": []
+  },
+  {
+    "query": "what should I turn into skills in this big repo? give me recommended briefs",
+    "expect": "skf-analyze-source",
+    "also_ok": []
+  },
+  {
+    "query": "discover skill candidates across packages/ and services/",
+    "expect": "skf-analyze-source",
+    "also_ok": []
+  },
+
+  { "query": "create a skill brief for the httpx library", "expect": "skf-brief-skill", "also_ok": [] },
+  {
+    "query": "help me scope a skill for pydantic before compiling it",
+    "expect": "skf-brief-skill",
+    "also_ok": []
+  },
+  {
+    "query": "brief a skill: cocoindex, I only care about the flow API",
+    "expect": "skf-brief-skill",
+    "also_ok": []
+  },
+
+  {
+    "query": "run a campaign to forge skills for all 12 libraries in our stack",
+    "expect": "skf-campaign",
+    "also_ok": []
+  },
+  { "query": "resume the skill campaign we paused yesterday", "expect": "skf-campaign", "also_ok": [] },
+  {
+    "query": "orchestrate skills for react, zod and trpc in their dependency order",
+    "expect": "skf-campaign",
+    "also_ok": []
+  },
+
+  { "query": "create a stack skill for this project", "expect": "skf-create-stack-skill", "also_ok": [] },
+  {
+    "query": "forge a stack skill from our package.json and requirements.txt",
+    "expect": "skf-create-stack-skill",
+    "also_ok": []
+  },
+  {
+    "query": "compose a stack skill from my existing skills and the architecture doc",
+    "expect": "skf-create-stack-skill",
+    "also_ok": []
+  },
+
+  { "query": "deprecate version 1.2.0 of my httpx skill", "expect": "skf-drop-skill", "also_ok": [] },
+  {
+    "query": "mark the 0.9 version of my rich skill deprecated and rebuild the context files",
+    "expect": "skf-drop-skill",
+    "also_ok": []
+  },
+  {
+    "query": "deprecate the whole cocoindex skill, we stopped using that library",
+    "expect": "skf-drop-skill",
+    "also_ok": []
+  },
+
+  {
+    "query": "export the httpx skill and update the managed section in AGENTS.md",
+    "expect": "skf-export-skill",
+    "also_ok": []
+  },
+  {
+    "query": "package my zod skill and write its context snippet into CLAUDE.md",
+    "expect": "skf-export-skill",
+    "also_ok": []
+  },
+  { "query": "export a skill: date-fns, for Cursor's .cursorrules", "expect": "skf-export-skill", "also_ok": [] },
+
+  {
+    "query": "refine our architecture doc against the generated skills and the verify-stack report",
+    "expect": "skf-refine-architecture",
+    "also_ok": []
+  },
+  {
+    "query": "update docs/architecture.md using what the VS report found about our skills",
+    "expect": "skf-refine-architecture",
+    "also_ok": []
+  },
+  {
+    "query": "the stack skills are generated, now refine the architecture document with them",
+    "expect": "skf-refine-architecture",
+    "also_ok": []
+  },
+
+  {
+    "query": "rename my httpx skill to httpx-client across all its versions",
+    "expect": "skf-rename-skill",
+    "also_ok": []
+  },
+  { "query": "rename a skill: zod to zod-v4", "expect": "skf-rename-skill", "also_ok": [] },
+  {
+    "query": "change the name of the cocoindex skill everywhere, context files included",
+    "expect": "skf-rename-skill",
+    "also_ok": []
+  },
+
+  {
+    "query": "update the zod skill after the 4.0 release, keep my [MANUAL] sections",
+    "expect": "skf-update-skill",
+    "also_ok": []
+  },
+  { "query": "regenerate the httpx skill, the source changed a lot", "expect": "skf-update-skill", "also_ok": [] },
+  {
+    "query": "the audit found drift in my rich skill, now refresh it from source",
+    "expect": "skf-update-skill",
+    "also_ok": []
+  },
+
+  {
+    "query": "verify our tech stack against the architecture and PRD before we start coding",
+    "expect": "skf-verify-stack",
+    "also_ok": []
+  },
+  {
+    "query": "is this stack feasible? check docs/architecture.md and docs/prd.md against the libraries we picked",
+    "expect": "skf-verify-stack",
+    "also_ok": []
+  },
+  {
+    "query": "verify stack: react 19 + trpc + drizzle, per our PRD",
+    "expect": "skf-verify-stack",
+    "also_ok": []
+  },
+
+  {
+    "query": "build a BMad skill that turns our meeting notes into action items",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "create a new skill that formats our ADRs into the team template",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  { "query": "scaffold a skill for our release checklist", "expect": "bmad-toolsmith", "also_ok": [] },
+  { "query": "make an agent called Rex that reviews Terraform plans", "expect": "bmad-toolsmith", "also_ok": [] },
+  { "query": "validate my module at skills/ before I tag a release", "expect": "bmad-toolsmith", "also_ok": [] },
+  { "query": "validate the skill I just built against BMad's rules", "expect": "bmad-toolsmith", "also_ok": [] },
+  {
+    "query": "migrate my old v6 module at src/ into a v7 bmod record",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "review the skill at skills/report-writer and make it BMad compliant",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  { "query": "audit my changelog skill for BMad compliance", "expect": "bmad-toolsmith", "also_ok": [] },
+  {
+    "query": "convert this prompt to a skill: 'summarize a PR diff and flag risky files'",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "turn the steps in notes/deploy-steps.md into a reusable skill",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "cut my report-writer skill down, its SKILL.md is 600 lines",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  {
+    "query": "update my pr-reviewer skill so it also checks for leaked secrets",
+    "expect": "bmad-toolsmith",
+    "also_ok": []
+  },
+  { "query": "package these three skills into a BMad module", "expect": "bmad-toolsmith", "also_ok": [] },
+
+  {
+    "query": "run the trigger evals for my skf-quick-skill description",
+    "expect": "bmad-eval",
+    "also_ok": []
+  },
+  { "query": "benchmark my brainstorming skill against the bare model", "expect": "bmad-eval", "also_ok": [] },
+  { "query": "check my installed skills for overlapping descriptions", "expect": "bmad-eval", "also_ok": [] },
+  {
+    "query": "grade my report-writer skill's output against its rubric",
+    "expect": "bmad-eval",
+    "also_ok": []
+  },
+  { "query": "test the triggers of my changelog skill", "expect": "bmad-eval", "also_ok": [] },
+
+  { "query": "hey bmad, what should I do next?", "expect": "bmad", "also_ok": [] },
+  { "query": "bmad, which modules are installed here?", "expect": "bmad", "also_ok": [] },
+  {
+    "query": "bmad, what do I run to configure the skf module after adding it?",
+    "expect": "bmad",
+    "also_ok": []
+  },
+  { "query": "bmad, how do I migrate my SKF 12 install to 13?", "expect": "bmad", "also_ok": [] },
+  { "query": "give me a BMad capabilities overview for this project", "expect": "bmad", "also_ok": [] },
+
+  {
+    "query": "implement the story in stories/2-3-export-retry.md end to end",
+    "expect": "bmad-build",
+    "also_ok": []
+  },
+  {
+    "query": "fix the bug described in bugs/parser-whitespace.md: plan, code, review and verify",
+    "expect": "bmad-build",
+    "also_ok": []
+  },
+  {
+    "query": "build the CSV export feature specified in docs/specs/csv-export.md",
+    "expect": "bmad-build",
+    "also_ok": []
+  },
+  {
+    "query": "here's the ticket in tickets/ENG-88.md, add retries to src/http_client.py and implement it",
+    "expect": "bmad-build",
+    "also_ok": []
+  },
+
+  {
+    "query": "Winston, draft an ADR on choosing Postgres over DynamoDB",
+    "expect": "bmad-agent-architect",
+    "also_ok": []
+  },
+  {
+    "query": "I need a technical architecture for a multi-tenant skill registry service",
+    "expect": "bmad-agent-architect",
+    "also_ok": []
+  },
+  {
+    "query": "do a production readiness review of our ingestion pipeline design",
+    "expect": "bmad-agent-architect",
+    "also_ok": []
+  },
+  {
+    "query": "evaluate build versus buy for our feature-flag system",
+    "expect": "bmad-agent-architect",
+    "also_ok": []
+  },
+
+  { "query": "what's the difference between a Python package and a module?", "expect": null, "also_ok": [] },
+  { "query": "what is an agentskills.io SKILL.md file for?", "expect": null, "also_ok": [] },
+  { "query": "write a haiku about blacksmiths forging swords", "expect": null, "also_ok": [] },
+  { "query": "explain what drift means in Terraform state", "expect": null, "also_ok": [] }
+]

@@ -21,91 +21,46 @@ Want to see the full audit on a real shipped skill before you install anything? 
 
 ## Install
 
-One command, on any platform. Requires Node.js ≥ 22, Python ≥ 3.11, and `uv` ([full tool matrix below](#prerequisites-full-reference)).
+Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` skill sets it up. It works on any platform and requires Node.js ≥ 22, Python ≥ 3.11, and `uv` ([full tool matrix below](#prerequisites-full-reference)). From your project folder:
 
-```bash
-npx bmad-module-skill-forge install
-```
+1. **Add the `bmad` skill** (BMAD v7's core tools), when the project does not have it yet:
 
-You'll be asked for a project name, where to save your skills and SKF's workspace files, which IDEs to configure, and whether to add the learning material (a copy of these docs in `_skf-learn/`). The installer puts SKF in `_bmad/skf/` and copies its workflow skills and their `shared/` folder to each IDE's skills folder (for example `.claude/skills/` or `.cursor/skills/`), so your IDE loads them natively. SKF needs the name `shared` in those folders: when a `shared/` there holds a file SKF did not install, such as a skill of your own named `shared`, `install` and `update` stop before changing anything and list each such file, so you can rename or move your skill and run the command again.
+   ```bash
+   npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"
+   ```
 
-SKF 12 installs with its own installer (above, or on a BMAD v6 project through BMAD's installer, below); installing it with `npx skills add` or as a Claude Code plugin is not supported in 12.x.
+2. **Install Skill Forge**, pinned to a release tag (take the newest `v13.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)):
 
-### As a custom module during BMAD v6 installation
+   ```bash
+   npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"
+   ```
 
-This path is for BMAD v6 projects only. On BMAD v7, `npx bmad-method install` cannot install SKF 12: use the standalone installer above, which also adds SKF to an existing BMAD v7 project.
+   The skills CLI asks which agents to install it for, such as Claude Code, Cursor or Codex, and copies Ferris, the workflow skills and the module record, `bmod-skf/`, into each agent's skills folder (for example `.claude/skills/`), so your IDE loads them natively. BMAD v7's installer can do this step instead: `npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v13.0.0`.
 
-```bash
-npx bmad-method@6 install
-```
+3. **Set it up:** ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). Setup asks where to save the skills SKF compiles (`skills/` by default) and its working files (`forge-data/`), writes your answers under `[modules.skf]` in `_bmad/config.toml`, and installs SKF's scripts into `_bmad/skf/scripts/`.
 
-Step through the installer prompts:
+4. **Set up your forge:** run `/skf-init-forge`, or start Ferris and give him `SF`, as [Your first skill](#1-set-up-your-forge) shows.
 
-- **"Do you want to install custom or community modules (Git URL or local path)?"**: Yes
-- **"Git URL or local path:"**: paste the SKF repo URL, pinned to the 12.0.1 tag:
+`npx bmad-module-skill-forge@13 install` prints these steps pinned to its own version, leaving out step 1 when the project already has the `bmad` skill, and changes nothing.
 
-```
-https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1
-```
+**Coming from Skill Forge 12?** Follow [Upgrading to SKF 13](/docs/upgrading-to-13.md): after step 3, `bmad migrate skf` moves the Skill Forge 12 files into a backup and keeps your settings. On a BMAD v6 project, stay on Skill Forge 12, which still installs with `npx bmad-module-skill-forge@12 install`. Added it as a custom module of BMAD v6's installer? Pin that source to the 12.0.1 tag instead: from the project folder, run `npx bmad-module-skill-forge@13 update`, which prints the BMAD v6 command for the project on that machine, then that command, and do both once on each machine. Until you do, BMAD v6 stops on Skill Forge 13 before it changes the project, and names that helper command. To write the command yourself, `npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules <modules> --tools <tools> -y`, put every module the project has but `core` and Skill Forge in `--modules`, comma-separated (`core` alone when there is none), and every IDE in `--tools`: without `--modules`, BMAD v6 removes any other custom module, one added with `--custom-source`, and adds `bmm` to a project without it. The upgrade guide's [Who upgrades](/docs/upgrading-to-13.md#who-upgrades) gives the details, for another custom module, from a local folder or a git repository, and for a CI job too. To move to Skill Forge 13, upgrade the project to BMAD v7 first (`npx bmad-method@7 install`, then ask your agent to run `bmad setup`, which cleans up BMAD v6), then continue at step 2 of the upgrade guide. Installing Skill Forge 13 as a Claude Code plugin is not verified and not supported in 13.0.0.
 
-Keep the `@v12.0.1`. Without a tag, BMAD v6 follows the repository's `main` branch, where Skill Forge 13 will land, and Skill Forge 13 needs BMAD v7. BMAD v6 takes the tag as an `@` suffix, not `#`: it accepts `#v12.0.1` without an error but ignores it, so the source stays on `main`.
+### Updating Skill Forge
 
-Or, if you've already cloned the repo locally, check out the tag in your clone (`git checkout v12.0.1`) and provide the path to the repo root instead. BMAD v6 takes no `@` tag on a local path and installs what the clone holds, so keep the clone on the tag:
+From your project folder, add SKF again at the newer tag, `npx skills add armelhbobdad/bmad-module-skill-forge#v13.x.y --skill "*"`: the install above is pinned to a tag, and `npx skills update` keeps it on that tag. Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`): it installs the new version's scripts and offers any migration the new version brings. Installed from the default branch, not a tag? `npx skills update`, then `bmad setup`, updates it. Neither touches the skills you generated or your forge state (tier and preferences). Afterwards, run `@Ferris SF` so SKF re-detects your tools.
 
-```
-/path/to/bmad-module-skill-forge
-```
+### The helper CLI
 
-This installs BMAD v6 core and SKF together, with full IDE integration, manifests, and help catalog. See [BMAD Synergy](/docs/bmad-synergy.md) for how SKF workflows pair with the BMAD Method and other BMAD modules.
+The npm package, `bmad-module-skill-forge`, is a helper that installs nothing. Run it from your project folder:
 
-#### Already added SKF without a version?
-
-If you pasted the bare repository URL, with no `@v12.0.1`, pin it now, before Skill Forge 13 lands on `main`. From the project folder, run:
-
-```bash
-npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm --tools claude-code -y
-```
-
-- **Keep `-y`.** Without it, BMAD v6 offers Quick Update first on a project it already installed, and Quick Update ignores `--custom-source`, so it pins nothing.
-- **List every other module the project has in `--modules`,** comma-separated, such as `bmm,tea`. BMAD v6 removes an installed module that `--modules` leaves out.
-- **List every IDE the project is set up for in `--tools`,** comma-separated, such as `claude-code,cursor`. BMAD v6 removes its skills from an IDE that `--tools` leaves out. `_bmad/_config/manifest.yaml` lists the project's modules under `modules` and its IDEs under `ides`.
-- **Run it once on each machine.** BMAD v6 keeps the pin in its shared cache, `~/.bmad/cache/custom-modules/`, which every project on that machine uses. Its later runs there, Quick Update included, stay on 12.0.1 until a run passes the URL without the tag again. In CI, put `@v12.0.1` in the `--custom-source` URL of the job's own command: a runner that starts with an empty `~/.bmad` keeps no pin between jobs.
-
-To check the pin, open `~/.bmad/cache/custom-modules/github.com/armelhbobdad/bmad-module-skill-forge/.bmad-source.json`: `"version"` reads `"v12.0.1"` once pinned, and `null` without a pin. The installer's `SKF: Skill Forge ... v12.0.1` line shows the version it installed, which is 12.0.1 with or without a pin until Skill Forge 13 lands on `main`. Do not go by `_bmad/_config/manifest.yaml`: it still lists `skf` with `version: main` after the pin.
-
-### Add SKF to an existing BMAD project
-
-If you already have BMAD installed, v6 or v7, you can add SKF afterward by running the standalone installer in the same directory:
-
-```bash
-npx bmad-module-skill-forge install
-```
-
-The installer detects the existing `_bmad/` directory and installs SKF alongside your current modules. See [BMAD Synergy](/docs/bmad-synergy.md) for integration patterns with your existing BMAD workflows.
-
-### Updating an existing SKF installation
-
-To move to a newer (or older) SKF version, run the installer again in your project directory:
-
-```bash
-npx bmad-module-skill-forge@latest install
-```
-
-The installer reads the installed version from your manifest and shows the change in the prompt, for example `v0.10.0 → v1.0.0 available`. Pick **Update** to replace the SKF files while keeping your `config.yaml` and your forge state (tier and preferences). The option label names the direction you're moving (upgrade, reinstall of the same version, or downgrade), so you always see exactly what you're about to apply. Pick **Fresh install** to remove the installed SKF files in `_bmad/skf/` and answer the install questions again, with your previous answers filled in. Neither option touches the skills you generated or your forge state. The installer then prints its [tool report](#the-tool-report). Afterwards, run `@Ferris SF` so SKF re-detects your tools.
-
-> The `@latest` suffix forces npx to fetch the newest published version instead of reusing a cached copy from a previous run.
-
-### Other installer commands
-
-Run these from your project folder:
-
-- `npx bmad-module-skill-forge@latest update` refreshes SKF files without asking questions. It keeps `config.yaml` and your forge state (tier and preferences). It then prints the [tool report](#the-tool-report), followed by the update notice when a newer SKF version is published.
-- `npx bmad-module-skill-forge status` shows the installation, its IDEs, your forge tier and the tools the last setup detected. Below them it prints the [tool report](#the-tool-report), which lists each tool installed now against its minimum version, with the command that upgrades it, and then the output folders.
-- `npx bmad-module-skill-forge uninstall` lists what it will remove and asks first. It removes SKF, your forge state in `_bmad/_memory/forger-sidecar/`, `_skf-learn/` and, in each IDE skills folder, the `skf-*` folders, the files SKF installed in `shared/` (and in the `knowledge/` copy earlier versions put there) and each folder those removals leave empty. It keeps every other file in those two folders, and before it asks it names each one it keeps beside files SKF installed. It keeps the skills you generated, your `forge-data/`, and the SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`.
+- `npx bmad-module-skill-forge@latest install` and `npx bmad-module-skill-forge@latest update` print the install or update steps above, with Skill Forge pinned to the helper's version, and change nothing. Before Skill Forge 13 is set up, both print the setup steps left. When the installed Skill Forge is the helper's version or newer, they do not add SKF again: they start with `bmad setup`, needed after any re-add at a tag, and name a newer helper's `update` for a later release. In a project that still holds Skill Forge 12 they add the migration step after setup, and in a BMAD v6 project they say to stay on Skill Forge 12: for a custom module of BMAD v6's installer, with the pin command above, the project's modules and IDEs filled in. `update` then prints the update notice when a newer SKF version is published. The `@latest` suffix forces npx to fetch the newest published version instead of reusing a cached copy from a previous run.
+- `npx bmad-module-skill-forge status` shows which Skill Forge the project holds (13, 12, both or none), its version, your `[modules.skf]` settings and your forge tier. Below them it prints the [tool report](#the-tool-report), which lists each tool installed now against its minimum version, with the command that upgrades it, and then any Skill Forge 12 files a migration would move.
+- `npx bmad-module-skill-forge migrate` converts a Skill Forge 12 install once Skill Forge 13 is set up: see [Upgrading to SKF 13](/docs/upgrading-to-13.md).
+- `npx bmad-module-skill-forge uninstall` removes a Skill Forge 12 install. Over a Skill Forge 12 install with Skill Forge 13 there too, it exits 1 and changes nothing, and says what to run instead: `migrate`, or `npx bmad-module-skill-forge@12 uninstall` in a BMAD v6 project or when Skill Forge 13 is installed only in the home folder. For Skill Forge 13 it prints the two removal steps and changes nothing: ask your agent to run `bmad remove module skf`, then remove what is left with `npx skills remove`. Neither removes the skills you generated, your `forge-data/` or the SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`.
 
 ### The tool report
 
-After a successful `install` or `update`, and in `status`, the installer checks the tools SKF uses and prints one line per tool: the version it found and how that version compares with the tool's minimum. For example:
+`status` checks the tools SKF uses, against the minimums of the SKF version installed in the project, and prints one line per tool: the version it found and how that version compares with the tool's minimum. For example:
 
 ```
   Tools
@@ -114,7 +69,7 @@ After a successful `install` or `update`, and in `status`, the installer checks 
     ccc       -        optional, Forge+ tier  https://github.com/cocoindex-io/cocoindex-code
 ```
 
-Each tool reads `ok`, `upgrade to >= <minimum>` with the command that upgrades it, `missing` or `optional` with where to get it, or `installed, version unknown` when SKF cannot read its version. The minimums are the ones in the [Prerequisites](#prerequisites-full-reference) table. The check waits at most about 3 seconds for the tools to answer and never changes the command's exit code. It runs no tool from your project folder and never runs `npx`, so `tessl` and `skill-check`, which SKF runs through `npx`, read as optional when they are not installed. It never looks for `snyk-agent-scan` either: SKF runs the version it pins through `uvx`, so that line always reads `optional, runs through uvx`. It never runs `tessl` or `skill-check`: on a tessl that has never run, any tessl command accepts tessl's Terms. It reads tessl's version from the name of the binary tessl installs, the one tessl's npm and Homebrew packages also run, and the version of `skill-check`, which has no `--version` option, from its installed package. An `@tessl/cli` before 0.63.0 is tessl itself, so its package gives the version. tessl reads `installed, version unknown` when it was installed with winget, pnpm or Volta, when an npm or Homebrew tessl's binary is not installed at `~/.local/bin/tessl` (`%LOCALAPPDATA%\tessl\bin\tessl.exe` on Windows), or when two files in tessl's `versions` folder have the size of the Windows copy, `tessl\bin\tessl.exe`. So does a `skill-check` installed with pnpm or Volta, or with yarn or bun on Windows.
+Each tool reads `ok`, `upgrade to >= <minimum>` with the command that upgrades it, `missing` or `optional` with where to get it, or `installed, version unknown` when SKF cannot read its version. The minimums are the ones in the [Prerequisites](#prerequisites-full-reference) table. With no SKF installed in the project, it checks no tool and says so. The check waits at most about 3 seconds for the tools to answer and never changes the command's exit code. It runs no tool from your project folder and never runs `npx`, so `tessl` and `skill-check`, which SKF runs through `npx`, read as optional when they are not installed. It never looks for `snyk-agent-scan` either: SKF runs the version it pins through `uvx`, so that line always reads `optional, runs through uvx`. It never runs `tessl` or `skill-check`: on a tessl that has never run, any tessl command accepts tessl's Terms. It reads tessl's version from the name of the binary tessl installs, the one tessl's npm and Homebrew packages also run, and the version of `skill-check`, which has no `--version` option, from its installed package. An `@tessl/cli` before 0.63.0 is tessl itself, so its package gives the version. tessl reads `installed, version unknown` when it was installed with winget, pnpm or Volta, when an npm or Homebrew tessl's binary is not installed at `~/.local/bin/tessl` (`%LOCALAPPDATA%\tessl\bin\tessl.exe` on Windows), or when two files in tessl's `versions` folder have the size of the Windows copy, `tessl\bin\tessl.exe`. So does a `skill-check` installed with pnpm or Volta, or with yarn or bun on Windows.
 
 A tier tool below its minimum does not count toward your tier. With an ast-grep older than 0.45.3, `@Ferris SF` leaves you at Quick, whatever else you have installed. Setup's FORGE STATUS report then shows an upgrade line for the tool, and a `--headless` or `--quiet` setup adds a `tool_below_minimum` warning to its `SKF_SETUP_RESULT_JSON` envelope. Upgrade the tool and run `@Ferris SF` again. A tool with no minimum, or one whose version SKF cannot read, never lowers your tier.
 
@@ -122,7 +77,7 @@ A tier tool below its minimum does not count toward your tier. With an ast-grep 
 
 ## Your first skill
 
-**Talking to Ferris.** These docs write each command as `@Ferris <code>`, which means "ask Ferris to run this". First start Ferris in your IDE. In Claude Code, Cursor and most other IDEs, type `/skf-forger`. In Codex, type `$skf-forger`, and in Pi, `/skill:skf-forger`. Some IDEs have no command: ask to talk to Ferris and the IDE loads him. The installer prints the right command for each IDE you picked. When Ferris shows his menu, type the code, for example `SF`. Each workflow is also a skill of its own, so `/skf-setup` runs Setup Forge without the menu. To leave Ferris, say `dismiss`.
+**Talking to Ferris.** These docs write each command as `@Ferris <code>`, which means "ask Ferris to run this". First start Ferris in your IDE. In Claude Code, Cursor and most other IDEs, type `/skf-forger`. In Codex, type `$skf-forger`, and in Pi, `/skill:skf-forger`. Some IDEs have no command: ask to talk to Ferris and the IDE loads him. When Ferris shows his menu, type the code, for example `SF`. Each workflow is also a skill of its own, so `/skf-init-forge` runs Setup Forge without the menu. To leave Ferris, say `dismiss`.
 
 ### 1. Set up your forge
 
@@ -206,7 +161,7 @@ Analyzes your project's dependencies and generates a consolidated stack skill wi
 Most users only need Node.js, Python, and `uv`. The other tools unlock more capabilities, and Setup detects which ones you have and their versions, and sets your tier automatically. You can install them later: run `@Ferris SF` again afterwards and your tier goes up.
 
 <!-- tool-requirements:start -->
-<!-- Generated from src/shared/tool-requirements.yaml by `node tools/tool-requirements.js --write`: edit that file, not this table. -->
+<!-- Generated from skills/bmod-skf/scripts/shared/tool-requirements.yaml by `node tools/tool-requirements.js --write`: edit that file, not this table. -->
 
 | Tool                                                                  | Used for                                                                                                                                                                                          | Minimum | Tested on        | Install                                                   |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------- | --------------------------------------------------------- |
@@ -242,20 +197,23 @@ On Windows, SKF transparently falls back to NTFS junctions when symlink privileg
 
 ## Configuration
 
-The installer saves two folder settings and the health-check repository in `_bmad/skf/config.yaml`, where you can also add two optional settings by hand. SKF also reads one setting from BMAD's core config, and a few runtime preferences live in `_bmad/_memory/forger-sidecar/preferences.yaml`:
+`bmad setup skf` saves SKF's settings under `[modules.skf]` in `_bmad/config.toml`: the two folders it asks for, and the others with their defaults. Do not edit that file, which setup rewrites. To change a setting, add it under `[modules.skf]` in `_bmad/custom/config.toml` (shared with your team) or `_bmad/custom/config.user.toml` (just for you), for example `health_check_autosubmit = true`. SKF reads these only through BMAD's resolver, and also reads two settings from BMAD's core config, `project_name` and `output_folder`. A few runtime preferences live in `_bmad/_memory/forger-sidecar/preferences.yaml`, which `/skf-init-forge` creates on its first run from the defaults Skill Forge ships, and never overwrites once you have one:
 
 | Variable                      | Purpose                                                                                                                                                                                                                                                                  | Default                                                             |
 |-------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------|
 | `skills_output_folder`        | Where generated skills are saved                                                                                                                                                                                                                                         | `{project-root}/skills`                                             |
 | `forge_data_folder`           | Where SKF keeps its working files: skill briefs, test and evidence reports, and Verify Stack reports                                                                                                                                                                     | `{project-root}/forge-data`                                         |
-| `health_check_repo`           | The repository the health check files its findings on (`OWNER/REPO`, or `HOST/OWNER/REPO` for GitHub Enterprise). Keep the key and leave it empty (`health_check_repo: ''`) to turn the health check off; with no key, as in a BMAD Method install, it uses the default  | `armelhbobdad/bmad-module-skill-forge`                              |
-| `health_check_autosubmit`     | Add `true` by hand to let a headless run file its bug findings as GitHub issues; friction and gap findings stay queued. Allow its `gh` commands first: see [Submitting from headless runs](/docs/workflows.md#submitting-from-headless-runs)                             | unset (off)                                                         |
-| `output_folder`               | Where Refine Architecture (RA) saves refined architecture documents. *Inherited from BMAD Core Config.*                                                                                                                                                                  | Set by BMAD Core Config; `_bmad-output` in a standalone SKF install |
+| `sidecar_path`                | Ferris's memory folder, where he keeps your tier and preferences                                                                                                                                                                                                         | `{project-root}/_bmad/_memory/forger-sidecar`                       |
+| `health_check_repo`           | The repository the health check files its findings on (`OWNER/REPO`, or `HOST/OWNER/REPO` for GitHub Enterprise). Set it to the empty string (`health_check_repo = ""`) to turn the health check off; with no value it uses the default                                  | `armelhbobdad/bmad-module-skill-forge`                              |
+| `health_check_autosubmit`     | Set `true` to let a headless run file its bug findings as GitHub issues; friction and gap findings stay queued. Allow its `gh` commands first: see [Submitting from headless runs](/docs/workflows.md#submitting-from-headless-runs)                                     | `false`                                                             |
+| `ides`                        | The IDEs whose context file (`CLAUDE.md`, `AGENTS.md` or `.cursorrules`) Export Skill writes, as a list such as `["claude-code", "cursor"]`                                                                                                                                | `claude-code`                                                       |
+| `project_name`                | Your project's name: the default for a stack skill's name (`<project_name>-stack`) and a campaign's name, and part of Analyze Source's report file name. *BMAD's core setting, under `[core]`.*                                                                           | Your project folder's name                                          |
+| `output_folder`               | Where Refine Architecture (RA) saves refined architecture documents. *BMAD's core setting, under `[core]`.*                                                                                                                                                               | `{project-root}/_bmad-output`                                       |
 | `tier_override`               | Force a specific tier for comparison or testing (in `_bmad/_memory/forger-sidecar/preferences.yaml`)                                                                                                                                                                     | `~` (auto-detect)                                                   |
 | `headless_mode`               | Skip confirmation gates in all workflows (in `_bmad/_memory/forger-sidecar/preferences.yaml`)                                                                                                                                                                            | `false`                                                             |
 | `passive_context`             | Let Export Skill write `context-snippet.md` and update the SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`; set to `false` to skip both (in `_bmad/_memory/forger-sidecar/preferences.yaml`)                                                                   | `true`                                                              |
 | `tessl_review_workspace`      | Opt in to Tessl Review: the Tessl workspace Create Skill and Test Skill review each skill in (in `_bmad/_memory/forger-sidecar/preferences.yaml`). Uploads the skill's files to Tessl and spends Tessl credits; needs the `tessl` CLI and `tessl login` or `TESSL_TOKEN` | `~` (off)                                                           |
-| `snippet_skill_root_override` | For a repo that keeps its skills in one folder such as `skills/` instead of an IDE skill folder: the path the context index points at (in `_bmad/skf/config.yaml`). When Export finds existing snippets that point elsewhere, it asks you to set it                      | unset                                                               |
+| `snippet_skill_root_override` | For a repo that keeps its skills in one folder such as `skills/` instead of an IDE skill folder: the path the context index points at (under `[modules.skf]`). When Export finds existing snippets that point elsewhere, it asks you to set it                      | unset                                                               |
 
 **If you use ccc** (the semantic code search tool behind the Forge+ tier), setup keeps everything SKF writes to `skills_output_folder` and `forge_data_folder` out of its search index, so searches find your code rather than generated skills.
 
@@ -266,7 +224,7 @@ The installer saves two folder settings and the health-check repository in `_bma
 
 Workflows also write into, move, rename or delete only the skill folders SKF generated. Before a workflow writes a new version into an existing skill folder, moves a flat skill into the versioned layout, renames a skill or deletes one, it checks that the skill's `metadata.json` carries the SKF marker, and stops before changing anything when it does not. Drop and rename also leave a folder in `forge_data_folder` that SKF did not generate where it is. Verify Stack, Refine Architecture and Stack Skill in compose mode read only the skills SKF generated and list the others once as not SKF output. See [Troubleshooting](/docs/troubleshooting.md) for the messages you may see.
 
-**Do not add a `!` entry** to `exclude_patterns` for a path in `skills_output_folder` or `forge_data_folder`. ccc applies a `!` entry against every exclusion. While setup excludes the folder whole, even an entry that names a single file or a path that does not exist, such as `!skills/my-tool`, brings back all SKF output in the folder, each skill twice (through its version folder and its `active` link). Such an entry in a `/*` or `/**` form also brings back `node_modules` and hidden folders below it. To keep content of your own in that folder searchable, put it in a folder of its own there and re-run `/skf-setup` (`@Ferris SF`): setup then excludes only the entries SKF generated, and your content stays indexed with no `!` entry. A folder inside a folder that setup always excludes, such as `_bmad-output` or `.claude`, stays excluded whole, so keep content you want searchable outside it. Setup warns on every run while a `!` entry cancels one of its exclusions, including after that content is gone and setup excludes the folder whole again.
+**Do not add a `!` entry** to `exclude_patterns` for a path in `skills_output_folder` or `forge_data_folder`. ccc applies a `!` entry against every exclusion. While setup excludes the folder whole, even an entry that names a single file or a path that does not exist, such as `!skills/my-tool`, brings back all SKF output in the folder, each skill twice (through its version folder and its `active` link). Such an entry in a `/*` or `/**` form also brings back `node_modules` and hidden folders below it. To keep content of your own in that folder searchable, put it in a folder of its own there and re-run `/skf-init-forge` (`@Ferris SF`): setup then excludes only the entries SKF generated, and your content stays indexed with no `!` entry. A folder inside a folder that setup always excludes, such as `_bmad-output` or `.claude`, stays excluded whole, so keep content you want searchable outside it. Setup warns on every run while a `!` entry cancels one of its exclusions, including after that content is gone and setup excludes the folder whole again.
 
 Setup (`@Ferris SF`) records the tools it detected, your tier and the state of your search indexes in `_bmad/_memory/forger-sidecar/forge-tier.yaml`.
 
@@ -285,10 +243,9 @@ Setup (`@Ferris SF`) records the tools it detected, your tier and the state of y
 ## Need help?
 
 If you run into issues:
-1. On a BMAD v6 project, run `/bmad-help`: it analyzes your current state and suggests what to do next
-   (e.g. `/bmad-help my quick skill has low confidence scores, how do I improve them?`).
-   BMAD v7's advisor, `/bmad`, does not know SKF's workflows (SKF is not a BMAD v7 module), so ask Ferris instead.
-   *Provided by the [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD); not available in standalone SKF installations.*
+1. Ask BMAD's advisor, `/bmad`: it knows SKF's workflows and suggests what to do next
+   (e.g. `/bmad my quick skill has low confidence scores, how do I improve them?`).
+   *Provided by BMAD v7's core tools, which SKF installs with.*
 2. Run `@Ferris SF` to check your tool availability and tier
 3. Check `_bmad/_memory/forger-sidecar/forge-tier.yaml` for the tools SKF detected and your current tier
 4. If a workflow gave you friction, ask Ferris to run the health check for that session, or [open an issue](https://github.com/armelhbobdad/bmad-module-skill-forge/issues/new/choose). See [Workflow Health Check](/docs/workflows.md#terminal-step-health-check).

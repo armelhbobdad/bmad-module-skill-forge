@@ -15,14 +15,18 @@
  * - the guard on given states: minor and major over an unpublished version
  *   refused with a message that names resume, patch and the prereleases
  *   allowed, and no refusal once npm has the version or when no release
- *   commit carries it (a hand bump);
+ *   commit carries it (a hand bump); a stable bump at or below npm's latest
+ *   dist-tag refused first, whatever else holds, a prerelease never, and a
+ *   package npm has no latest for passing;
  * - both commands end to end on throwaway repositories with an origin, in a
  *   fresh clone as actions/checkout makes it, with real git and gh and npm
  *   answering from a table: the tag anchor, a squash-merged head fetched
  *   from refs/pull/<n>/head, the --base and --date of the notes (the stable
  *   tag before the version even when its own tag is on the release commit),
  *   the step outputs, what the summary says to do if the run stops later,
- *   the lookups a decision never needs, and a lookup that keeps failing
+ *   the lookups a decision never needs (a prerelease within the
+ *   major.minor reads nothing, a stable one only npm's dist-tags), a
+ *   package npm has never seen (E404), and a lookup that keeps failing
  *   (exit 2 after six tries).
  */
 
@@ -277,6 +281,32 @@ test('guard: no refusal once npm has the version, or when no release commit carr
   assert.ok(releaseState.decideGuard(guardState('major', { releaseCommit: null })).pass);
 });
 
+test('guard: a stable bump at or below npm latest is refused, before any other check', () => {
+  const same = releaseState.decideGuard(guardState('patch', { latest: '3.0.1' }));
+  refused(same, 'patch gives 3.0.1, which is not above 3.0.1', 'npm already has it', 'dispatch again');
+  assert.strictEqual(same.heading, 'Stable release not above npm latest');
+  // 12.x ended at 13.0.0: a patch of 12.0.1 would send latest back.
+  const older = releaseState.decideGuard(guardState('patch', { version: '12.0.1', latest: '13.0.0' }));
+  refused(older, 'patch gives 12.0.2, which is not above 13.0.0', 'back from 13.0.0', "main's 12.0.1 is behind npm");
+  // A major over an unpublished 3.0.0 that is also below latest names latest, not resume.
+  const both = releaseState.decideGuard(guardState('major', { latest: '9.0.0' }));
+  refused(both, 'major gives 4.0.0, which is not above 9.0.0');
+  assert.ok(!both.refusal.includes('version_bump=resume'), both.refusal);
+});
+
+test('guard: a stable bump above npm latest, or with no latest, passes and says so; a prerelease never reads it', () => {
+  const above = releaseState.decideGuard(guardState('patch', { latest: '3.0.0' }));
+  assert.strictEqual(above.pass, "patch gives 3.0.1, within the major.minor of 3.0.0. It is above 3.0.0, npm's latest.");
+  const none = releaseState.decideGuard(guardState('major', { npm: true, latest: null }));
+  assert.ok(none.pass && none.pass.endsWith('npm has no latest version yet.'), JSON.stringify(none));
+  for (const bump of ['alpha', 'beta', 'rc']) {
+    const verdict = releaseState.decideGuard(guardState(bump, { latest: '9.0.0' }));
+    assert.ok(verdict.pass && !verdict.pass.includes('latest'), `${bump}: ${JSON.stringify(verdict)}`);
+  }
+  // The skip refusal keeps its own heading.
+  assert.strictEqual(releaseState.decideGuard(guardState('major', { latest: '2.2.0' })).heading, 'Unpublished release on main');
+});
+
 test('guard: an unpublished prerelease cut is skipped only by a higher major.minor', () => {
   // major and minor from 3.0.0-rc.1 give 3.0.0, the same line; major from 2.3.0-rc.1 gives 3.0.0.
   assert.ok(releaseState.decideGuard(guardState('minor', { version: '3.0.0-rc.1' })).pass);
@@ -413,7 +443,7 @@ function botPr(cut, overrides = {}) {
  * gh and npm answering from a table: each route answers the calls whose
  * joined arguments contain its `match`, in order, repeating its last answer.
  */
-function fakeIo(cut, { published = ['2.2.0'], release = false, prs = null, checks = GREEN_RUNS, npm = null } = {}) {
+function fakeIo(cut, { published = ['2.2.0'], release = false, prs = null, checks = GREEN_RUNS, npm = null, tags = null } = {}) {
   const calls = [];
   const routes = {
     gh: [
@@ -430,7 +460,10 @@ function fakeIo(cut, { published = ['2.2.0'], release = false, prs = null, check
       { match: `repos/${REPO}/rulesets`, answers: [ok([{ name: 'Default', id: 5 }])] },
       { match: '/check-runs?per_page=100 --paginate --slurp', answers: [ok([{ total_count: checks.length, check_runs: checks }])] },
     ],
-    npm: [{ match: 'view example-tool versions --json', answers: npm || [ok(published)] }],
+    npm: [
+      { match: 'view example-tool versions --json', answers: npm || [ok(published)] },
+      { match: 'view example-tool dist-tags --json', answers: tags || [ok({ latest: '2.2.0' })] },
+    ],
   };
   const answer = (tool) => (args) => {
     calls.push([tool, ...args]);
@@ -683,17 +716,55 @@ test('resume end to end: npm is read again after a failure, and six failures sto
   assert.deepStrictEqual(result.outputs, {});
 });
 
-test('guard end to end: major over an unpublished release commit on main is refused; patch reads nothing', () => {
+test('guard end to end: major over an unpublished release commit on main is refused; patch reads only the dist-tags, rc nothing', () => {
   const cut = makeCut();
   const io = fakeIo(cut);
-  const result = runTool(cut, io, ['guard', '--bump', 'major'], { GITHUB_ACTIONS: 'true' });
+  const summary = path.join(cut.base, 'guard-summary.md');
+  const result = runTool(cut, io, ['guard', '--bump', 'major'], { GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summary });
   assert.strictEqual(result.status, 1, result.out);
   assert.ok(result.out.includes('::error::major gives 4.0.0, past v3.0.0'), result.out);
   assert.ok(result.out.includes(`(commit ${cut.head.slice(0, 7)}, "release: bump to v3.0.0")`), result.out);
+  assert.ok(fs.readFileSync(summary, 'utf8').startsWith('### Unpublished release on main\n\n**Refused:** major gives 4.0.0'));
   const patchIo = fakeIo(cut);
   const patch = runTool(cut, patchIo, ['guard', '--bump', 'patch']);
   assert.strictEqual(patch.status, 0, patch.out);
-  assert.deepStrictEqual(patchIo.calls, []);
+  assert.ok(patch.out.includes("patch gives 3.0.1, within the major.minor of 3.0.0. It is above 2.2.0, npm's latest."), patch.out);
+  assert.deepStrictEqual(patchIo.calls, [['npm', 'view', 'example-tool', 'dist-tags', '--json']]);
+  const rcIo = fakeIo(cut);
+  assert.strictEqual(runTool(cut, rcIo, ['guard', '--bump', 'rc']).status, 0);
+  assert.deepStrictEqual(rcIo.calls, []);
+});
+
+test('guard end to end: a stable bump not above npm latest is refused, in the log, the annotation and the summary', () => {
+  const cut = makeCut();
+  const summary = path.join(cut.base, 'guard-summary.md');
+  const io = fakeIo(cut, { tags: [ok({ latest: '3.0.1', rc: '3.0.1-rc.0' })] });
+  const result = runTool(cut, io, ['guard', '--bump', 'patch'], { GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summary });
+  assert.strictEqual(result.status, 1, result.out);
+  assert.ok(result.out.includes('::error::patch gives 3.0.1, which is not above 3.0.1'), result.out);
+  assert.ok(result.out.includes('Nothing was committed.'), result.out);
+  const text = fs.readFileSync(summary, 'utf8');
+  assert.ok(text.startsWith('### Stable release not above npm latest\n\n**Refused:** patch gives 3.0.1'), text);
+});
+
+test('guard end to end: a package npm has never seen has no latest, and passes', () => {
+  const cut = makeCut();
+  const e404 = { status: 1, stdout: JSON.stringify({ error: { code: 'E404', summary: 'Not Found' } }), stderr: 'npm error code E404\n' };
+  const result = runTool(cut, fakeIo(cut, { tags: [e404] }), ['guard', '--bump', 'patch']);
+  assert.strictEqual(result.status, 0, result.out);
+  assert.ok(result.out.includes('npm has no latest version yet.'), result.out);
+});
+
+test('guard end to end: the dist-tags are read again after a failure, and six failures stop with exit 2', () => {
+  const cut = makeCut();
+  const flaky = fakeIo(cut, { tags: [DOWN, ok({ latest: '2.2.0' })] });
+  assert.strictEqual(runTool(cut, flaky, ['guard', '--bump', 'patch']).status, 0);
+  assert.strictEqual(called(flaky, 'sleep', '10000').length, 1);
+  const down = fakeIo(cut, { tags: [DOWN] });
+  const result = runTool(cut, down, ['guard', '--bump', 'patch']);
+  assert.strictEqual(result.status, 2, result.out);
+  assert.strictEqual(called(down, 'npm', 'dist-tags').length, 6);
+  assert.ok(result.out.includes('Reading the dist-tags of example-tool on npm failed 6 times'), result.out);
 });
 
 test('guard end to end: a squash-merged release commit counts, and a published version passes', () => {
@@ -706,14 +777,14 @@ test('guard end to end: a squash-merged release commit counts, and a published v
   assert.ok(published.out.includes('npm has 3.0.0'), published.out);
 });
 
-test('guard end to end: a hand-set version with no release commit passes without reading npm', () => {
+test("guard end to end: a hand-set version with no release commit passes without reading npm's versions", () => {
   const cut = makeCut();
   write(cut.checkout, { 'package.json': packageJson('3.1.0-rc.0') });
   commit(cut.checkout, 'chore: set 3.1.0-rc.0 by hand');
   const io = fakeIo(cut);
   const result = runTool(cut, io, ['guard', '--bump', 'major']);
   assert.strictEqual(result.status, 0, result.out);
-  assert.deepStrictEqual(called(io, 'npm', 'view'), []);
+  assert.deepStrictEqual(called(io, 'npm', 'versions'), []);
 });
 
 test('usage: a missing or unknown bump, and an unknown command, exit 2', () => {

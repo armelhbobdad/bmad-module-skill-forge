@@ -1,76 +1,60 @@
 /**
- * SKF Quick Update Command
- * Replaces SKF files and reinstalls agent skill without re-prompting.
- * Preserves config.yaml and sidecar state.
+ * SKF Update Command
+ * Prints the steps that update Skill Forge and changes nothing. Skill Forge
+ * 13 updates through the skills CLI (adding it again at the newer tag) and
+ * bmad setup; one not set up yet gets the steps left, as install prints
+ * them. A Skill Forge 12 install moves to 13 with the install steps and
+ * migrate, or, in a BMAD v6 project, updates with the Skill Forge 12 package.
  */
 
 const chalk = require('chalk');
-const path = require('node:path');
-const fs = require('fs-extra');
-const yaml = require('js-yaml');
-const { assertNoSkillsCliInstall } = require('../lib/ide-skills');
-const { Installer } = require('../lib/installer');
-const { startToolCheck } = require('../lib/tool-check');
-const { UI } = require('../lib/ui');
+const { installLines } = require('./install');
+const { readProjectState } = require('../lib/project-state');
+const { installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
 
-const SKF_FOLDER = '_bmad/skf';
+/** The lines update prints for a project's state. */
+function updateLines(state, version) {
+  // First: a BMAD v6 project stays on 12, even when Skill Forge 13 is installed for the user, in the home folder.
+  if (state.v6Only) return stayOn12Lines({ command: state.v12 ? 'update' : 'install', version, v6Install: state.v6Install });
+  // Installed by the skills CLI and not set up yet: bmad setup skf comes before any update, and migrate refuses until then.
+  if (state.v13 && !state.setUp) return installLines(state, version);
+  if (state.v13) {
+    const record = state.records[0];
+    const installed = record.version ? `Skill Forge ${record.version}` : 'Skill Forge 13 or later';
+    return [
+      `${installed} is installed through the skills CLI (${record.path}). Update it there:`,
+      ...updateSteps({ version, v12: state.v12 || state.v12Leftovers, installed: record.version }),
+    ];
+  }
+  if (state.v12) {
+    return [
+      `Skill Forge 12 is installed here (${state.v12Signals[0]}). Skill Forge ${version} replaces it through the skills CLI and BMAD v7:`,
+      '',
+      ...installSteps({ version, bmadFound: state.bmadSkill.length > 0, v12: true }),
+    ];
+  }
+  return [
+    'Skill Forge is not installed in this directory. To install it:',
+    '',
+    ...installSteps({ version, bmadFound: state.bmadSkill.length > 0, v12: false }),
+  ];
+}
 
 module.exports = {
   command: 'update',
-  description: 'Update SKF files and reinstall agent skill (preserves config and sidecar)',
+  description: 'Print the steps that update Skill Forge (skills CLI and bmad setup, or migrate from 12); changes nothing',
   options: [],
-  // Returns rather than exiting, so skf-cli.js prints the update notice after
-  // it; a failure sets process.exitCode.
+  updateLines,
+  // Returns rather than exiting, so skf-cli.js prints the update notice after it.
   action: async () => {
-    // The tool probes run while the files copy.
-    const printToolReport = startToolCheck();
-    try {
-      const projectDir = process.cwd();
-      const skfDir = path.join(projectDir, SKF_FOLDER);
-
-      // Before anything else: Skill Forge 13 or later, installed through the skills CLI, is updated there.
-      await assertNoSkillsCliInstall(projectDir);
-
-      if (!(await fs.pathExists(skfDir))) {
-        console.log(chalk.yellow('\n  SKF is not installed in this directory.'));
-        console.log(chalk.dim('  Run: npx bmad-module-skill-forge install\n'));
-        return;
-      }
-
-      console.log('');
-      console.log(chalk.hex('#F59E0B').bold('  Skill Forge — Quick Update'));
-      console.log(chalk.dim('  Replacing SKF files, preserving config and sidecar.\n'));
-
-      const installer = new Installer();
-      const result = await installer.install({
-        projectDir,
-        skfFolder: SKF_FOLDER,
-        _action: 'update',
-      });
-
-      if (result && result.success) {
-        // Read config to get IDEs for post-update notes
-        let ides = [];
-        try {
-          const configContent = await fs.readFile(path.join(skfDir, 'config.yaml'), 'utf8');
-          const config = yaml.load(configContent);
-          ides = config?.ides || [];
-        } catch {
-          /* use empty */
-        }
-        const ui = new UI();
-        ui.displaySuccess(SKF_FOLDER, ides, 'update');
-        await printToolReport();
-      } else {
-        console.error(chalk.red('\nUpdate failed.'));
-        process.exitCode = 1;
-      }
-    } catch (error) {
-      console.error(chalk.red('\nUpdate failed:'), error.message);
-      process.exitCode = 1;
-    } finally {
-      // An update that fails, or finds no SKF here, prints no report: stop the probes still running.
-      printToolReport.stop();
-    }
+    const version = require('../../../package.json').version;
+    const state = await readProjectState(process.cwd());
+    console.log('');
+    console.log(chalk.hex('#F59E0B').bold('  Skill Forge: Update'));
+    console.log('');
+    for (const line of updateLines(state, version)) console.log(line);
+    console.log('');
+    console.log(chalk.dim('  This command changed nothing.'));
+    console.log('');
   },
 };

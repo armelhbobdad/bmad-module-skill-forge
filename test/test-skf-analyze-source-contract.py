@@ -70,7 +70,7 @@ fixtures:
   batch call, run here as documented on the contexts section 2's template
   gives; a version computed at build time comes from the schema asset's
   skf-extract-public-api.py --resolve-version call (run on a dynamic
-  pyproject.toml), whose probe order both brief steps resolve; the asset
+  pyproject.toml), whose `<stem>Helper` path both brief steps resolve; the asset
   keeps only the sections the steps read, recommend loads none of it, and
   the three brief templates leave out the keys the writer drops.
 - #1128: the split's section 4a lists each workspace package's files and
@@ -100,10 +100,10 @@ import yaml
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 AN = SRC / "skf-analyze-source"
 REFS = AN / "references"
-SCRIPTS = SRC / "shared" / "scripts"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 WRITER = SCRIPTS / "skf-write-skill-brief.py"
 VALIDATOR = SCRIPTS / "skf-validate-brief-schema.py"
@@ -617,7 +617,7 @@ def _auto_context(notes: str, **over) -> dict:
     [template] = _fenced(_section(_read(AUTO), "### 8. Write Skill Briefs", "**Gate every brief"), "json")
     values = {"skill_name": "rust-lang", "project_path": "https://github.com/rust-lang/rust",
               "detected_language": "rust", "forge_tier": "Forge", "current_date": "2026-10-01",
-              "user_name": "armel", "scope_type": "full-library", "scope.notes": notes,
+              "author_name": "armel", "scope_type": "full-library", "scope.notes": notes,
               "1-3 sentence description based on shape, language, and manifest name":
                   "The Rust language: its guide and standard library. Use when writing Rust.",
               "include_patterns": "compiler/**/*.rs", "exclude_patterns": "**/tests/**",
@@ -690,7 +690,7 @@ def test_the_interactive_brief_is_written_through_the_writer(tmp_path):
     values = {"unit-name": "animato", "version, or null": None, "source_repo": "/src/animato",
               "the unit's ref, or null": None,
               "language": "rust", "description": "Animation core. Use when animating.",
-              "forge_tier": "Deep", "current_date": "2026-10-01", "user_name": "armel",
+              "forge_tier": "Deep", "current_date": "2026-10-01", "author_name": "armel",
               "scope.type": "full-library", "scope.include": "crates/animato-core/**",
               "scope.exclude": "**/tests/**", "scope.notes": "Composite of the core's crates; the team's pick."}
     context = _fill(template, values)
@@ -776,7 +776,7 @@ def _generate_context(name: str, source_repo: str) -> dict:
     values = {"unit-name": name, "version, or null": None, "source_repo": source_repo,
               "the unit's ref, or null": None, "language": "typescript",
               "description": "Helpers. Use when testing.", "forge_tier": "Forge", "current_date": "2026-11-13",
-              "user_name": "armel", "scope.type": "full-library", "scope.include": "src/**",
+              "author_name": "armel", "scope.type": "full-library", "scope.include": "src/**",
               "scope.exclude": "**/tests/**", "scope.notes": "One package."}
     return _fill(template, values)
 
@@ -855,12 +855,13 @@ def test_both_brief_steps_resolve_the_extractor_or_halt(path, phase):
     """#1127 determinism-9: the version lookup's extractor is resolved with the brief writer and the
     validator, so a missing script halts there."""
     text = _read(path)
-    assert ("extractPublicApiProbeOrder:\n  - '{project-root}/_bmad/skf/shared/scripts/skf-extract-public-api.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-extract-public-api.py'\n") in text.split("\n---\n", 1)[0] + "\n"
+    assert "extractPublicApiHelper: '{project-root}/_bmad/skf/scripts/skf-extract-public-api.py'\n" \
+        in text.split("\n---\n", 1)[0] + "\n"
     [line] = [line for line in text.splitlines()
-              if "**`{extractPublicApiHelper}`** from `{extractPublicApiProbeOrder}`" in line]
-    assert "**`{validateBriefSchemaHelper}`** from `{validateBriefSchemaProbeOrder}`" in line
-    assert f'HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `{phase}`)' in line
+              if "`{writeSkillBriefHelper}`, `{validateBriefSchemaHelper}` and `{extractPublicApiHelper}` are SKF's "
+              "`skf-write-skill-brief.py`, `skf-validate-brief-schema.py` and `skf-extract-public-api.py` helpers "
+              "under the module root." in line]
+    assert f'If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `{phase}`)' in line
 
 
 @pytest.mark.parametrize("files, expected", [
@@ -961,7 +962,7 @@ def test_the_docs_only_brief_is_written_from_its_trimmed_context(tmp_path):
     [template] = _fenced(_section(text, "### 4. Write skill brief via canonical writer", "### 5."), "json")
     url = "https://docs.example.com/guide"
     context = _fill(template, {"skill_name": "example-guide", "url": url, "forge_tier": "Quick",
-                               "current_date": "2026-11-13", "user_name": "armel"})
+                               "current_date": "2026-11-13", "author_name": "armel"})
     assert not set(DROPPED_KEYS) & set(context) and "target_ref" not in context, sorted(context)
     run_dir = _run_dir(tmp_path)
     forge = tmp_path / "forge-data"
@@ -992,7 +993,7 @@ def test_the_auto_path_has_no_grep_pre_filter_and_no_echoed_tree():
     assert '--tree-file "{run_dir}/tree.txt"' in _one_command(text, "uv run {shapeDetectHelper}")
     language = _one_command(_section(text, "### 5. Generate", "### 6. Build"), "uv run {detectLanguageHelper} --tree-file")
     assert language == 'uv run {detectLanguageHelper} --tree-file "{run_dir}/tree.txt" [--workspace-signal {workspace_kind}]'
-    assert "detectWorkspacesProbeOrder:" in text.split("\n---\n", 1)[0]
+    assert "detectWorkspacesHelper:" in text.split("\n---\n", 1)[0]
     assert "{detectLanguageHelper}" not in _read(CORPORA), "6b reuses the language §5 detected"
 
 
@@ -1210,8 +1211,10 @@ def test_each_boundary_is_classified_by_one_documented_call(tmp_path):
     assert ("step 1a §3 (shape detection script error, exit code 2), and its split branch §4a (shape detection "
             "fails on a package whose files git tracks);") in row3
     front = _read(SPLIT).split("\n---\n", 1)[0]
-    assert "shapeDetectProbeOrder:\n  - '{project-root}/_bmad/skf/shared/scripts/skf-shape-detect.py'" in front
-    assert "**`{shapeDetectHelper}`** from `{shapeDetectProbeOrder}`" in _read(SPLIT)
+    assert "shapeDetectHelper: '{project-root}/_bmad/skf/scripts/skf-shape-detect.py'" in front.splitlines()
+    assert ("`{skillInventoryHelper}`, `{detectLanguageHelper}` and `{shapeDetectHelper}` are SKF's "
+            "`skf-skill-inventory.py`, `skf-detect-language.py` and `skf-shape-detect.py` helpers under the module "
+            "root.") in _read(SPLIT)
 
     repo = tmp_path / "mono"
     files = {
@@ -1959,8 +1962,8 @@ def test_step_e_counts_the_demo_files_and_scores_the_registry():
     """#1125 determinism-6: identify-units resolves skf-detect-registry.py and runs both subcommands per kept
     unit, and the heuristics name their outputs as the component-library tests."""
     text = _read(IDENTIFY)
-    assert "detectRegistryProbeOrder:\n  - '{project-root}/_bmad/skf/shared/scripts/skf-detect-registry.py'\n" \
-        "  - '{project-root}/src/shared/scripts/skf-detect-registry.py'" in text.split("\n---\n", 1)[0]
+    assert "detectRegistryHelper: '{project-root}/_bmad/skf/scripts/skf-detect-registry.py'" \
+        in text.split("\n---\n", 1)[0].splitlines()
     step_e = _section(text, "**Step E: Classify boundary type**", "### 3. Build Unit Classification Table")
     assert _one_command(step_e, "{detectRegistryHelper} demo") == \
         'uv run {detectRegistryHelper} demo --files-from "{the unit\'s tree_file}"'

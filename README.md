@@ -25,15 +25,6 @@ _Skill Forge analyzes your code repositories, documentation, and developer disco
 
 </div>
 
-> [!IMPORTANT]
-> **Skill Forge 13 is coming, and it needs BMAD v7.** If you added Skill Forge to a BMAD v6 project as a custom module from the bare repository URL, with no version, pin it to 12.0.1 now, before 13 lands on `main`. From the project folder, run:
->
-> ```bash
-> npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm --tools claude-code -y
-> ```
->
-> Keep `-y`, list every other module the project has in `--modules` (such as `bmm,tea`) and every IDE it is set up for in `--tools`, and run it once on each machine. [Getting Started](docs/getting-started.md#already-added-skf-without-a-version) explains each rule and how to check the pin.
-
 ---
 
 ## The Problem
@@ -75,13 +66,16 @@ The skill told the agent the real function name, the real parameters, and that t
 
 Linux, Windows, and macOS supported ([platform details](https://armelhbobdad.github.io/bmad-module-skill-forge/getting-started/#platform-support)). Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/) >= 3.11, and [uv](https://docs.astral.sh/uv/) (Python package runner).
 
+Skill Forge is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) v7 module. From your project folder, install it with the skills CLI, pinned to a release tag (take the newest `v13.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)), adding BMAD v7's `bmad` skill first when the project does not have it:
+
 ```bash
-npx bmad-module-skill-forge install
+npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"
+npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"
 ```
 
-You'll be asked for a project name, where to save skills and workspace files, which IDEs you use, and whether to install learning material. When the install completes, open your IDE and start Ferris, the SKF agent. Type `/skf-forger` in Claude Code, Cursor and most other IDEs, or `$skf-forger` in Codex. IDEs that load skills on their own, such as GitHub Copilot, start Ferris when you ask for him. The installer prints the exact command for each IDE you picked. Then give Ferris the menu code `SF`; this page writes that step as `@Ferris SF`. Ferris reports the tools it found and your capability tier, which is how much analysis those tools allow. See the [docs](https://armelhbobdad.github.io/bmad-module-skill-forge/getting-started/) for other install methods.
+Then ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`): it asks where to save skills and workspace files. When setup completes, start Ferris, the SKF agent. Type `/skf-forger` in Claude Code, Cursor and most other IDEs, or `$skf-forger` in Codex. IDEs that load skills on their own, such as GitHub Copilot, start Ferris when you ask for him. Then give Ferris the menu code `SF`; this page writes that step as `@Ferris SF`. Ferris reports the tools it found and your capability tier, which is how much analysis those tools allow. `npx bmad-module-skill-forge@13 install` prints these steps for your project. See the [docs](https://armelhbobdad.github.io/bmad-module-skill-forge/getting-started/) for the details.
 
-SKF 12 installs with its own installer (or, on a BMAD v6 project, through BMAD's installer, with the source pinned to `@v12.0.1` as the note at the top shows); installing it with `npx skills add` or as a Claude Code plugin is not supported in 12.x.
+Coming from Skill Forge 12? `bmad migrate skf` moves its files into a backup and keeps your settings: see [Upgrading to SKF 13](https://armelhbobdad.github.io/bmad-module-skill-forge/upgrading-to-13/). On a BMAD v6 project, stay on Skill Forge 12 (`npx bmad-module-skill-forge@12 install`), or upgrade it to BMAD v7 first (`npx bmad-method@7 install`, then `bmad setup`) and continue at step 2 of the upgrade guide. Added Skill Forge as a custom module of BMAD v6's installer? From the project folder, run `npx bmad-module-skill-forge@13 update`, the command BMAD v6 names when it stops on Skill Forge 13: it prints the BMAD v6 command that pins the source to Skill Forge 12, with the project's modules and IDEs filled in. To write that command yourself, `npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules <modules> --tools <tools> -y`, put every module the project has but `core` and Skill Forge in `--modules` (`core` alone when there is none) and every IDE in `--tools`: without `--modules`, BMAD v6 removes any other custom module, one added with `--custom-source`, and adds `bmm` to a project without it. [Upgrading to SKF 13](https://armelhbobdad.github.io/bmad-module-skill-forge/upgrading-to-13/#who-upgrades) has the details. Installing Skill Forge 13 as a Claude Code plugin is not supported in 13.0.0.
 
 ## Quick Start
 
@@ -145,7 +139,7 @@ If it doesn't, that's a bug. Open an issue and SKF will republish the skill with
 
 ## Help SKF Improve
 
-Every workflow ends with a health check. If it finds a problem in SKF's own instructions, it shows you the drafted issues and, only if you approve, files them on GitHub with your account: the bug reports with **[Y]**, every finding with **[A]**. Duplicates are detected, so reporting a known problem again is safe. Friction notes and gaps go to a local queue unless you choose to submit them too. Headless runs queue every finding unless you add `health_check_autosubmit: true` to `_bmad/skf/config.yaml`, which files their bug reports, and an empty `health_check_repo` there turns the health check off. **Please let workflows run to completion**, or [open an issue](https://github.com/armelhbobdad/bmad-module-skill-forge/issues/new/choose) directly. [Full details →](https://armelhbobdad.github.io/bmad-module-skill-forge/workflows/#terminal-step-health-check)
+Every workflow ends with a health check. If it finds a problem in SKF's own instructions, it shows you the drafted issues and, only if you approve, files them on GitHub with your account: the bug reports with **[Y]**, every finding with **[A]**. Duplicates are detected, so reporting a known problem again is safe. Friction notes and gaps go to a local queue unless you choose to submit them too. Headless runs queue every finding unless you set `health_check_autosubmit = true` under `[modules.skf]` in `_bmad/custom/config.toml`, which files their bug reports, and an empty `health_check_repo` there turns the health check off. **Please let workflows run to completion**, or [open an issue](https://github.com/armelhbobdad/bmad-module-skill-forge/issues/new/choose) directly. [Full details →](https://armelhbobdad.github.io/bmad-module-skill-forge/workflows/#terminal-step-health-check)
 
 ## Learn More
 
@@ -159,6 +153,7 @@ The docs are organized into three buckets: **Why** (start here), **Try** (do stu
 **Try**
 
 - **[Getting Started](https://armelhbobdad.github.io/bmad-module-skill-forge/getting-started/)**: Install, first skill, prereqs, and config
+- **[Upgrading to SKF 13](https://armelhbobdad.github.io/bmad-module-skill-forge/upgrading-to-13/)**: Move a Skill Forge 12 install to the BMAD v7 module, keeping your settings
 - **[Forge-Auto](https://armelhbobdad.github.io/bmad-module-skill-forge/forge-auto/)**: The zero-ceremony path, one command from a repo or doc URL to a verified skill
 - **[Campaign](https://armelhbobdad.github.io/bmad-module-skill-forge/campaign/)**: Orchestrate many coordinated skills across sessions with dependency tracking and resume
 - **[How It Works](https://armelhbobdad.github.io/bmad-module-skill-forge/how-it-works/)**: Plain-English walkthrough of one skill being built, end to end
@@ -171,7 +166,7 @@ The docs are organized into three buckets: **Why** (start here), **Try** (do stu
 - **[Architecture](https://armelhbobdad.github.io/bmad-module-skill-forge/architecture/)**: Runtime flow, 7 tools, workspace artifacts, security, and the design decisions behind them
 - **[Skill Model](https://armelhbobdad.github.io/bmad-module-skill-forge/skill-model/)**: Capability tiers, confidence tiers, output format, dual-output strategy, ownership model
 - **[Agents](https://armelhbobdad.github.io/bmad-module-skill-forge/agents/)**: Ferris, the single AI agent that runs every SKF workflow
-- **[BMAD Synergy](https://armelhbobdad.github.io/bmad-module-skill-forge/bmad-synergy/)**: How SKF pairs with the BMAD Method's agents and its optional modules: Test Architect (TEA), Toolsmith, Creative and, on BMAD v6, Game Dev Studio (GDS)
+- **[BMAD Synergy](https://armelhbobdad.github.io/bmad-module-skill-forge/bmad-synergy/)**: How SKF pairs with the BMAD Method's agents and its optional modules: Test Architect (TEA), Toolsmith, Creative and, with SKF 12 on BMAD v6, Game Dev Studio (GDS)
 - **[Troubleshooting](https://armelhbobdad.github.io/bmad-module-skill-forge/troubleshooting/)**: Common errors (forge setup, skill briefs, tier confidence, run locks, campaigns) and how to resolve them
 
 ## Acknowledgements
@@ -205,7 +200,7 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 ---
 
-**Skill Forge (SKF)**: a standalone [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) module for agent skill compilation.
+**Skill Forge (SKF)**: a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) v7 module for agent skill compilation.
 
 [![Contributors](https://contrib.rocks/image?repo=armelhbobdad/bmad-module-skill-forge)](https://github.com/armelhbobdad/bmad-module-skill-forge/graphs/contributors)
 

@@ -39,28 +39,28 @@ import pytest
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 RENAME = SRC / "skf-rename-skill"
-SKILL = "src/skf-rename-skill/SKILL.md"
-SELECT = "src/skf-rename-skill/references/select.md"
-EXECUTE = "src/skf-rename-skill/references/execute.md"
-REPORT = "src/skf-rename-skill/references/report.md"
-EXIT_CODES = "src/skf-rename-skill/references/exit-codes.md"
-CONTRACT = "src/skf-rename-skill/references/invocation-contract.md"
+SKILL = "skills/skf-rename-skill/SKILL.md"
+SELECT = "skills/skf-rename-skill/references/select.md"
+EXECUTE = "skills/skf-rename-skill/references/execute.md"
+REPORT = "skills/skf-rename-skill/references/report.md"
+EXIT_CODES = "skills/skf-rename-skill/references/exit-codes.md"
+CONTRACT = "skills/skf-rename-skill/references/invocation-contract.md"
 CUSTOMIZE = RENAME / "customize.toml"
-EMITTER = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
-SCHEMA = json.loads((SRC / "shared" / "scripts" / "schemas" / "skf-rename-skill-result-envelope.v1.json")
+EMITTER = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+SCHEMA = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-rename-skill-result-envelope.v1.json")
                    .read_text(encoding="utf-8"))
 PREFIX = "SKF_RENAME_SKILL_RESULT_JSON: "
 FLAG = "--acknowledge-official"
-# Each probe order select.md §1 resolves, and the helper it names in the start-run halt.
+# Each helper select.md §1 resolves, and the script it names in the start-run halt.
 SELECT_HELPERS = {
-    "runLockProbeOrder": ("{runLockHelper}", "skf-run-lock.py"),
-    "emitEnvelopeProbeOrder": ("{emitEnvelopeHelper}", "skf-emit-result-envelope.py"),
-    "manifestOpsProbeOrder": ("{manifestOpsHelper}", "skf-manifest-ops.py"),
-    "skillInventoryProbeOrder": ("{skillInventoryHelper}", "skf-skill-inventory.py"),
-    "skillRosterProbeOrder": ("{skillRosterHelper}", "skf-skill-roster.py"),
-    "rewriteSkillNameProbeOrder": ("{rewriteSkillNameHelper}", "skf-rewrite-skill-name.py"),
+    "{runLockHelper}": "skf-run-lock.py",
+    "{emitEnvelopeHelper}": "skf-emit-result-envelope.py",
+    "{manifestOpsHelper}": "skf-manifest-ops.py",
+    "{skillInventoryHelper}": "skf-skill-inventory.py",
+    "{skillRosterHelper}": "skf-skill-roster.py",
+    "{rewriteSkillNameHelper}": "skf-rewrite-skill-name.py",
 }
 
 
@@ -214,13 +214,14 @@ def test_execute_binds_one_manifest_flag():
 def test_select_resolves_every_helper_it_calls_before_the_first_question():
     select = _read(SELECT)
     start = _section(select, "### 1. Start the Run", "### 2. ")
-    for order, (helper, script) in SELECT_HELPERS.items():
-        assert f"`{helper}` ← first existing path in `{{{order}}}`" in start, helper
+    assert start.startswith("### 1. Start the Run\n\nResolve, as one batch of file-existence checks, ")
+    for helper, script in SELECT_HELPERS.items():
+        assert f"`{helper}` (SKF's `{script}` helper under the module root)" in start, helper
         assert f"`{script}`" in start, script
     assert "all six stay bound for the rest of the run" in start
     # §1 is the only place select.md resolves a helper.
     after = select[select.index("### 2. Read the Skill Roster"):]
-    assert "first existing path in" not in after
+    assert "first existing path in" not in after and "helper under the module root" not in after
 
 
 def test_select_has_no_in_prompt_fallback():
@@ -486,7 +487,7 @@ def test_the_report_lists_what_it_shows():
 # #1158 architecture-1: each context file is rebuilt with its own skill root
 # --------------------------------------------------------------------------
 
-REBUILD_PY = SRC / "shared" / "scripts" / "skf-rebuild-managed-sections.py"
+REBUILD_PY = SRC / "bmod-skf" / "scripts" / "skf-rebuild-managed-sections.py"
 OVERRIDE_GROUP = '[--skill-root-override "{snippet_skill_root_override}"]'
 
 
@@ -519,8 +520,8 @@ def _documented_argv(call: str, values: dict, override: str | None) -> list[str]
             argv.extend(values[whole.group(1)])
         else:
             argv.append(re.sub(r"@@(\w+)@@", lambda m: str(values[m.group(1)]), word))
-    assert argv[:2] == ["python3", str(REBUILD_PY)], argv
-    return [sys.executable, *argv[1:]]
+    assert argv[:3] == ["uv", "run", str(REBUILD_PY)], argv
+    return [sys.executable, *argv[2:]]
 
 
 @pytest.mark.parametrize("override", [None, "skills/"], ids=["ide-roots", "override"])
@@ -599,7 +600,7 @@ def test_the_rename_names_the_installed_copies_it_leaves():
     """The rows point at `{skill_root}{new_name}/`, but no step renames the copy `npx skills add`
     installed under the old name: step 2 finds it, the envelope warns, and the report says how to reinstall."""
     copies = _installed_copies()
-    assert ("When `snippet_skill_root_override` is unset in `config.yaml`, list the copies under the `skill_root` "
+    assert ("When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_root` "
             "of the `target_context_files` entries") in copies
     check = _installed_check()
     for token in (f"for root in {INSTALLED_ROOTS}; do", '[ "{project-root}/${root}" -ef "{skills_output_folder}" ] '
@@ -701,9 +702,9 @@ def test_a_verify_failed_halt_says_how_to_recover():
 # helpers, never from a file the step reads or a join it makes by hand
 # --------------------------------------------------------------------------
 
-ROSTER = SRC / "shared" / "scripts" / "skf-skill-roster.py"
-INVENTORY = SRC / "shared" / "scripts" / "skf-skill-inventory.py"
-MANIFEST_OPS = SRC / "shared" / "scripts" / "skf-manifest-ops.py"
+ROSTER = SRC / "bmod-skf" / "scripts" / "skf-skill-roster.py"
+INVENTORY = SRC / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
+MANIFEST_OPS = SRC / "bmod-skf" / "scripts" / "skf-manifest-ops.py"
 SKF_MARK = {"generated_by": "create-skill"}
 
 
@@ -835,7 +836,7 @@ def test_the_manifest_entry_is_checked_by_the_helper_before_the_backup(tmp_path)
 # #1181: step 1 §7b predicts step 2 §5's check before anything is copied
 # --------------------------------------------------------------------------
 
-REWRITE = SRC / "shared" / "scripts" / "skf-rewrite-skill-name.py"
+REWRITE = SRC / "bmod-skf" / "scripts" / "skf-rewrite-skill-name.py"
 PREDICT_GROUP = '[--forge-group "{old_forge_group}" --moved-folder "{forge_data_folder}"]'
 
 
@@ -1048,8 +1049,9 @@ def test_the_narration_no_stage_acts_on_is_gone():
                   "skf-export-skill/"):
         assert stale not in skill, stale
     lines = skill.splitlines()
-    for line in ("   - `snippet_skill_root_override` (optional)", "   Stash both as workflow-context variables."):
-        assert line in lines, line
+    assert "   Stash both as workflow-context variables." in lines
+    assert "and `snippet_skill_root_override` (empty when unset) from `config`" \
+        in _section(skill, "1. **Load config.**", "2. **Bind the invocation once**")
     assert "   Apply the scalar fallback now. For each of the two scalars," in skill
     select, execute = _read(SELECT), _read(EXECUTE)
     for stale in ("The lock sits beside", "renews it before the copy", "named recovery path"):

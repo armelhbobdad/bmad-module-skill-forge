@@ -28,7 +28,7 @@ import yaml
 
 
 REPO = Path(__file__).resolve().parent.parent
-SHARED = REPO / "src" / "shared" / "scripts"
+SHARED = REPO / "skills" / "bmod-skf" / "scripts"
 RESOLVER = SHARED / "skf-resolve-authoritative-files.py"
 VALIDATOR = SHARED / "skf-validate-brief-schema.py"
 QUICK_BATCH = SHARED / "skf-quick-batch.py"
@@ -38,7 +38,7 @@ WRITER = SHARED / "skf-write-skill-brief.py"
 EXTRACTOR = SHARED / "skf-extract-public-api.py"
 CLASSIFIER = SHARED / "skf-classify-changed-files.py"
 REGISTRY = SHARED / "skf-detect-registry.py"
-COVERAGE_INPUTS = REPO / "src" / "skf-test-skill" / "scripts" / "load-coverage-inputs.py"
+COVERAGE_INPUTS = REPO / "skills" / "skf-test-skill" / "scripts" / "load-coverage-inputs.py"
 
 
 def _load(path: Path, name: str):

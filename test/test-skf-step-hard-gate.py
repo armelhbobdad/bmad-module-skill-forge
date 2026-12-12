@@ -65,8 +65,9 @@ import pytest
 import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-TS_DIR = REPO_ROOT / "src" / "skf-test-skill"
+TS_DIR = REPO_ROOT / "skills" / "skf-test-skill"
 REFS = TS_DIR / "references"
+SHARED_REFS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references"  # the files several skills read
 STEP_FILE = REFS / "step-hard-gate.md"
 INIT_FILE = REFS / "init.md"
 DETECT_FILE = REFS / "detect-mode.md"
@@ -91,7 +92,7 @@ SCORE_SIGNATURES = TS_DIR / "scripts" / "score-signatures.py"
 COMBINE = TS_DIR / "scripts" / "combine-external-scores.py"
 BUILD_CONTEXT = TS_DIR / "scripts" / "build-result-context.py"
 CONTRACT_FILE = REFS / "invocation-contract.md"
-VERIFY_PROVENANCE = REPO_ROOT / "src" / "shared" / "scripts" / "skf-verify-provenance-completeness.py"
+VERIFY_PROVENANCE = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py"
 
 LEDGER_BINDING = "{forge_version}/test-findings-{run_id}.json"
 GATE_CMD = (
@@ -356,8 +357,10 @@ class TestStepFileStructure:
     def test_step_title_format(self, text: str) -> None:
         assert re.search(r"^# Step 4c: Hard Gate$", text, re.MULTILINE)
 
-    def test_communication_language_config(self, text: str) -> None:
-        assert "{communication_language}" in text
+    def test_no_communication_language_config(self, text: str) -> None:
+        """BMAD v7 binds no communication_language: the step names neither language key nor a Config line."""
+        assert "{communication_language}" not in text and "{document_output_language}" not in text
+        assert "<!-- Config:" not in text
 
     @pytest.mark.parametrize("section", ["### §1. Run the Gate", "### §2. Evaluate Gate",
                                          "### §3. Block: Critical or High Gaps",
@@ -691,7 +694,7 @@ class TestGapSeverityTable:
                 in rows["brief-scope-stale"])
         loader = _load("skf_load_coverage_inputs_for_step_test", TS_DIR / "scripts" / "load-coverage-inputs.py")
         assert loader.DEFLATION_PCT == 25
-        protocol = _read(REFS / "source-access-protocol.md")
+        protocol = _read(SHARED_REFS / "source-access-protocol.md")
         # v4.0.0 quality gate run 1 review: the loader applies the guard and the row states its criterion, so the
         # protocol names the guard and what the model does with it, never the criterion again
         assert "unless `guards.deflation.fires` (a Medium `metadata-drift` gap" in protocol
@@ -886,7 +889,7 @@ class TestStagesRecordTheirGaps:
                 "`reference_line`.") in contract
         assert '"other_file": "references/api-reference.md", "other_line": 40' in contract
         # #1035: a method pair also gives its entries' `owner`, which the Source reads, and the example shows one
-        assert ("Each file is its path in the package, such as `references/api-reference.md`. A pair of a "
+        assert ("Each file is its path in the package, such as references/api-reference.md. A pair of a "
                 "`method`'s forms also gives the `owner` its entries give (`agents` above), so the split-body Source "
                 "reads that owner's member, never a same-named declaration elsewhere; `owner` is not validated."
                 ) in contract
@@ -935,7 +938,7 @@ class TestStagesRecordTheirGaps:
         # #1026: the surface paragraph says what a surface no runner extraction built writes for that list, and
         # load-coverage-inputs.py's docstring which surfaces those are (#1188)
         assert "and are `null` when no runner extraction looked for them." in _flow(
-            _read(REFS / "source-access-protocol.md"))
+            _read(SHARED_REFS / "source-access-protocol.md"))
         assert ("null with no extraction or with one the per-file scan replaces, which looks for none, so null means "
                 "never looked for") in _flow(_load("skf_coverage_inputs_for_split_body_test",
                                                    TS_DIR / "scripts" / "load-coverage-inputs.py").__doc__)
@@ -1286,10 +1289,11 @@ class TestStaleNameLineCheck:
         text = _read(COVERAGE_FILE)
         return text[text.index("- **Stale names**"):text.index("### 4. The Denominator Record")]
 
-    def test_the_call_is_fenced_with_its_probe_order(self, section: str) -> None:
+    def test_the_call_is_fenced_with_its_helper_path(self, section: str) -> None:
         assert self.CALL in _fence(section, self.CALL)
-        assert _frontmatter(COVERAGE_FILE)["verifyProvenanceCompletenessProbeOrder"][-1] == \
-            "{project-root}/src/shared/scripts/skf-verify-provenance-completeness.py"
+        # One path, under the module root: SKF 13 keeps no checkout fallback.
+        assert _frontmatter(COVERAGE_FILE)["verifyProvenanceCompletenessHelper"] == \
+            "{project-root}/_bmad/skf/scripts/skf-verify-provenance-completeness.py"
         # #1007: the brief's scope narrows the walk, and a skill with no brief runs the call without it
         assert "and run once (leave `--brief` out with no brief):" in _flow(section)
 
@@ -2139,7 +2143,8 @@ class TestOutputFormats:
     def test_the_gap_report_format_is_the_scripts_alone(self, text: str, tmp_path: pathlib.Path) -> None:
         """The asset names the render and keeps no copy of its format or effort strings to drift."""
         pointer = _flow(_slice(text, "## Gap Report", "## Discovery Quality Subsection"))
-        assert "`uv run scripts/gap-ledger.py render --ledger <ledger> --heading` prints the Gap Report" in pointer
+        assert ('`uv run "{skill-root}/scripts/gap-ledger.py" render --ledger <ledger> --heading` prints the Gap '
+                "Report") in pointer
         for gone in ("## Gap Entry Format", "## Effort Estimation Guidelines", "**Total Gaps:**", "### GAP-{NNN}"):
             assert gone not in text, gone
         ledger = tmp_path / f"test-findings-{RUN_ID}.json"

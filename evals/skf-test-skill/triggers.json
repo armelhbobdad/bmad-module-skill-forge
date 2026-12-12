@@ -1,0 +1,40 @@
+[
+  { "query": "test the httpx skill before I export it", "should_trigger": true },
+  { "query": "verify skill completeness for skills/zod", "should_trigger": true },
+  {
+    "query": "does my cocoindex skill cover the library's whole public API? run the completeness check",
+    "should_trigger": true
+  },
+  { "query": "run the quality gate on the date-fns skill I just compiled", "should_trigger": true },
+  {
+    "query": "score my pydantic-settings skill for completeness and give me the gap report",
+    "should_trigger": true
+  },
+  { "query": "test a skill: execa, contextual mode", "should_trigger": true },
+  {
+    "query": "check that the SKILL.md and references/ of my rich skill are coherent before shipping it",
+    "should_trigger": true
+  },
+  { "query": "is my tenacity skill complete enough for an agent to use? test it", "should_trigger": true },
+  { "query": "naive-mode completeness test on this project's stack skill", "should_trigger": true },
+  {
+    "query": "I compiled the valibot skill, now test it so I know if it's ready to export",
+    "should_trigger": true
+  },
+  { "query": "test whether my skill's description triggers on the right prompts", "should_trigger": false },
+  {
+    "query": "run the evals for my brainstorming skill and compare it against the bare model",
+    "should_trigger": false
+  },
+  { "query": "write unit tests for the parse_brief function in tools/brief.py", "should_trigger": false },
+  { "query": "audit my httpx skill for drift against the latest source", "should_trigger": false },
+  { "query": "review this skill and make it BMad compliant", "should_trigger": false },
+  { "query": "validate my module's bmod.toml", "should_trigger": false },
+  { "query": "verify our tech stack against the PRD before coding", "should_trigger": false },
+  { "query": "run the test suite and tell me what fails", "should_trigger": false },
+  { "query": "export the httpx skill now that it passed testing", "should_trigger": false },
+  {
+    "query": "check my SKILL.md frontmatter has a Use when clause and stays under 1024 characters",
+    "should_trigger": false
+  }
+]

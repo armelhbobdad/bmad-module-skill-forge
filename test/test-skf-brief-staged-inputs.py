@@ -70,9 +70,9 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SKILL_DIR = REPO / "src" / "skf-brief-skill"
+SKILL_DIR = REPO / "skills" / "skf-brief-skill"
 REFERENCES = SKILL_DIR / "references"
-SCRIPTS = REPO / "src" / "shared" / "scripts"
+SCRIPTS = REPO / "skills" / "bmod-skf" / "scripts"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 PREFLIGHT = REFERENCES / "preflight.md"
 GATHER_INTENT = REFERENCES / "gather-intent.md"
@@ -325,7 +325,7 @@ def test_step_two_lists_the_repository_through_the_probe():
     assert "base64" not in _read(ANALYZE_TARGET) and "base64" not in _read(VERSION_RESOLUTION)
     assert "`truncated`" in section
     # a missing probe halts with an envelope like any listing failure
-    [missing] = [line for line in section.splitlines() if line.startswith("- **No candidate path, or no JSON**")]
+    [missing] = [line for line in section.splitlines() if line.startswith("- **A missing helper, or no JSON**")]
     assert "--halt-reason target-inaccessible`" in missing
     # every cause the probe reports is classified
     causes = re.search(r"^CAUSES = \(([^)]*)\)", _read(SCRIPTS / "skf-github-probe.py"), re.M).group(1)
@@ -677,7 +677,7 @@ def test_a_public_repository_is_read_without_gh():
     calls = []
     for path in (ANALYZE_TARGET, SCOPE_DEFINITION):
         text = _read(path)
-        assert "githubFetchProbeOrder:" in text.split("\n---\n", 1)[0], path.name
+        assert "githubFetchHelper:" in text.split("\n---\n", 1)[0], path.name
         calls += [line.strip() for block in _blocks(text, "{githubFetchHelper}") for line in block.splitlines()
                   if "{githubFetchHelper}" in line]
     assert len(calls) == 6 and all(call.startswith(prefix) for call in calls), calls
@@ -1072,7 +1072,7 @@ def _parse_target_block() -> str:
 
 def test_the_target_prompt_routes_every_kind_parse_target_returns():
     text = _read(GATHER_INTENT)
-    assert "resolvePackageProbeOrder:" in text and "emitBriefEnvelopeProbeOrder" not in text
+    assert "resolvePackageHelper:" in text and "emitBriefEnvelopeHelper" not in text
     routes = text[text.index("Route on the `kind` it returns:"):text.index("#### 3.1a Branch")]
     kinds = re.search(r"^KINDS = \(([^)]*)\)", _read(SCRIPTS / "skf-resolve-package.py"), re.M).group(1)
     for kind in re.findall(r'"([a-z-]+)"', kinds):
@@ -1238,7 +1238,7 @@ def test_the_tier_a_list_is_the_runners_reexport_targets():
                    "leave `scope.tier_a_include` unset and say so in the reason",
                    "any language but Python, JavaScript and TypeScript, the ones whose re-exports step 2 traces"):
         assert needle in quick, needle
-    assert "extractPublicApiProbeOrder:" in section and "extractPublicApiProbeOrder" not in _read(SCOPE_DEFINITION)
+    assert "extractPublicApiHelper:" in section and "extractPublicApiHelper" not in _read(SCOPE_DEFINITION)
     # a clone this file makes holds only the scope's folders, and goes once the runner has run
     assert "sparse-checkout set" in section
     assert 'remove a clone made for it (`rm -rf "{run_dir}/clone"`)' in section

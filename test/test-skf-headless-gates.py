@@ -2,7 +2,7 @@
 """Every gate of the 15 workflows names its headless default or a coded HALT (#594).
 
 A headless run must never wait for a reply that cannot come, make up a
-value or widen what it acts on. src/shared/references/headless-gate-convention.md
+value or widen what it acts on. skills/bmod-skf/scripts/shared/references/headless-gate-convention.md
 gives every gate a `**GATE [default: <option>]**` annotation, so this file
 scans SKILL.md and the step files (references/, code blocks included, tables
 left out):
@@ -76,20 +76,18 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = REPO / "src"
+SRC = REPO / "skills"
 WORKFLOWS = sorted(d.name for d in SRC.iterdir()
                    if d.is_dir() and d.name.startswith("skf-") and d.name != "skf-forger")
-CONVENTION = SRC / "shared" / "references" / "headless-gate-convention.md"
+CONVENTION = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "headless-gate-convention.md"
 
 WAIT_RE = re.compile(
     r"(?i)\bwait for (?:the )?(?:user|operator)|\bwait for (?:their|a reply|input)|\bhalt and wait\b"
@@ -139,7 +137,7 @@ INTERACTIVE_ONLY = {
 NO_RECORD = {
     ("skf-analyze-source", "references/step-auto-scope-coexistence.md"):
         "The envelope's `coexistence` field carries the choice",
-    ("skf-setup", "references/auto-index.md"):
+    ("skf-init-forge", "references/auto-index.md"):
         "step 4 passes the flags that decided it, and the emitter records the decision with its `source`",
     # Update's §4b test-report offer: headless keeps normal mode and warns.
     ("skf-update-skill", "references/load-baseline.md"):
@@ -266,7 +264,7 @@ def test_an_interactive_only_gate_is_one_headless_runs_skip(key):
 def test_brief_envelope_has_no_headless_decisions():
     """Why brief's gates log their choices instead of recording them: its
     schema has nowhere to put them."""
-    schema = json.loads(_read(SRC / "shared" / "scripts" / "schemas" / "skf-brief-result-envelope.v1.json"))
+    schema = json.loads(_read(SRC / "bmod-skf" / "scripts" / "schemas" / "skf-brief-result-envelope.v1.json"))
     assert "headless_decisions" not in schema["properties"]
 
 
@@ -413,20 +411,30 @@ EXPORT_RUN_LOG_RULE = (
 EXPORT_STEP_FILES = ("load-skill", "generate-snippet", "update-context")
 # "(code `x`)", "under code `x`" and "the codes `x`, `y` and `z`" at a display site.
 CODE_RE = re.compile(r"\bcodes? ((?:`[a-z_]+`(?:, | and )?)+)")
-EXPORT_SECTION_RE = re.compile(r"^###+ (\d+(?:\.\d+)?[a-z]?)\.", re.M)
+EXPORT_SECTION_RE = re.compile(r"^##+ (\d+(?:\.\d+)?[a-z]?)\.", re.M)
+# The snippet step runs §2.5 and §3 from the shared content rules, which keep its section numbers.
+SNIPPET_RULES = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md"
 
 
 def _export_named_codes() -> dict[str, str]:
     """Each code a step file names, with its site: `<step file> §<section>`."""
     named = {}
     for stem in EXPORT_STEP_FILES:
-        text = _read(EXPORT / "references" / f"{stem}.md")
-        for m in CODE_RE.finditer(text):
-            section = EXPORT_SECTION_RE.findall(text[:m.start()])[-1]
-            for code in re.findall(r"`([a-z_]+)`", m.group(1)):
-                assert code not in named, f"{code} is named twice"
-                named[code] = f"{stem} §{section}"
+        texts = [_read(EXPORT / "references" / f"{stem}.md")]
+        if stem == "generate-snippet":
+            texts.append(_read(SNIPPET_RULES))
+        for text in texts:
+            _name_codes(named, stem, text)
     return named
+
+
+def _name_codes(named: dict[str, str], stem: str, text: str) -> None:
+    """Add each code `text` names, with its site, to `named`."""
+    for m in CODE_RE.finditer(text):
+        section = EXPORT_SECTION_RE.findall(text[:m.start()])[-1]
+        for code in re.findall(r"`([a-z_]+)`", m.group(1)):
+            assert code not in named, f"{code} is named twice"
+            named[code] = f"{stem} §{section}"
 
 
 def _export_listed_codes() -> dict[str, str]:
@@ -468,7 +476,7 @@ def test_each_export_step_names_a_code_at_its_display_site():
             '"**Note:** This skill\'s last test report records no verdict.') in load
     snippet = _read(EXPORT / "references" / "generate-snippet.md")
     assert ("In the run log, these warnings take the codes `gotchas_left_off`, `gotchas_carried` and "
-            "`gotchas_dropped_stale`, in the order of the bullets.") in snippet
+            "`gotchas_dropped_stale`, in the order of the bullets.") in _read(SNIPPET_RULES)
     assert 'emit warning (code `snippet_trimmed`): "**{skill-name}: snippet trimmed to 300 tokens:**' in snippet
     update = _read(EXPORT / "references" / "update-context.md")
     assert ('- each `skipped_integrity[]` entry (code `managed_section_skipped_integrity`): "**Manifest integrity '
@@ -495,7 +503,7 @@ def test_the_run_log_command_records_the_detail_as_it_is(tmp_path):
     [command] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*'<code>: <skill>: <detail>')`", rule)
     detail = "SKF could not check this skill`s test report: $(touch pwned) cost $HOME and `id`"
     run_dir = tmp_path / ".skf-run" / "skf-export-skill-abcd1234"
-    emitter = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
+    emitter = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
     line = (command.replace("uv run {emitEnvelopeHelper}", f'"{sys.executable}" "{emitter.as_posix()}"')
             .replace("{run_dir}", run_dir.as_posix())
             .replace("<code>", "test_report_unchecked").replace("<skill>", "zod").replace("<detail>", detail))
@@ -517,7 +525,7 @@ FOREGROUND_RULE = (
     "a subagent in the background when the flag is left out), with parallel ones as several such calls in one "
     "message, and wait for every long-running command to exit before the next instruction; in a headless run, never "
     "end a turn while either still runs, since under `claude -p` a run stops when its turn ends.")
-SKILLS = sorted(d.name for d in SRC.iterdir() if (d / "SKILL.md").is_file())
+SKILLS = sorted(d.name for d in SRC.iterdir() if d.name.startswith("skf-") and (d / "SKILL.md").is_file())
 # Ferris, the agent, states his standing rules under Critical Actions; each workflow under Workflow Rules.
 RULES_HEADING = {skill: "## Critical Actions" if skill == "skf-forger" else "## Workflow Rules" for skill in SKILLS}
 # What the scan refuses anywhere under src/: the background flag set, a background agent, a detached process, and any
@@ -543,10 +551,11 @@ FLAG_DEFAULT = ("passing `run_in_background: false` on every Agent call (Claude 
 SCANNED = {".md", ".py", ".yaml", ".toml", ".json", ".csv"}
 # The sites that recommended a background run, or a timeout only a background run enforces, and what they say now.
 FORMER_BACKGROUND_SITES = {
-    "knowledge/tool-resolution.md": ("Several Agent calls in one message, each with `run_in_background: false`",
-                                     "`xargs -P` (it waits for every job)",
-                                     "Agent tool with `run_in_background: false`, sequential per unit"),
-    "skf-setup/references/ccc-index.md": (
+    "bmod-skf/scripts/knowledge/tool-resolution.md": (
+        "Several Agent calls in one message, each with `run_in_background: false`",
+        "`xargs -P` (it waits for every job)",
+        "Agent tool with `run_in_background: false`, sequential per unit"),
+    "skf-init-forge/references/ccc-index.md": (
         f"Run the call in the foreground with the shell's longest timeout ({INTERACTIVE_INDEX}); a call the shell "
         "stops at that timeout goes on as the paragraph after the command says:",
         "Go on to section 3 however the call ends: a non-zero exit, or a call the shell stopped, is no workflow error "
@@ -587,7 +596,7 @@ HEADLESS_CONTRACTS = {
     "skf-quick-skill": "references/invocation-contract.md",
     "skf-refine-architecture": "SKILL.md",
     "skf-rename-skill": "references/invocation-contract.md",
-    "skf-setup": "references/invocation-contract.md",
+    "skf-init-forge": "references/invocation-contract.md",
     "skf-test-skill": "references/invocation-contract.md",
     "skf-update-skill": "references/invocation-contract.md",
     "skf-verify-stack": "references/invocation-contract.md",
@@ -777,7 +786,7 @@ def test_batch_contracts_say_a_batch_with_no_summary_has_no_result(skill):
     row_copy, latest, phases, no_event, next_step = BATCH_CONTRACTS[skill]
     # a printed event wins over a halt line after it (Create Skill §4 halts on a summarize a compaction repeated)
     after = "A printed `batch_summary` event stays the batch's result even if a halt line follows it"
-    # a batch refused with no halt line (Quick Skill's python3/uv check, no emitter) is not called cut off alone
+    # a batch refused with no halt line (Quick Skill's uv check, no emitter) is not called cut off alone
     halt = (f"a halt line of its own {phases} says why it stopped, and with no halt line it was cut off or could not "
             "print its halt line")
     rule = (BATCH_NO_RESULT, "`batch_summary` event and the summary file its `summary_path` names",
@@ -852,76 +861,57 @@ def test_campaign_unattended_settles_only_the_dependency_gate():
 
 
 # --------------------------------------------------------------------------
-# #1149: Create Skill checks python3 and uv before anything runs through uv
+# #1149: Create Skill checks uv before anything runs through uv
 # --------------------------------------------------------------------------
 
-EMITTER = SRC / "shared" / "scripts" / "skf-emit-result-envelope.py"
-CS_RUNTIME_HALT = "**HARD HALT** (exit code 3, `helper-missing`, phase `on-activation:runtime`)"
+CS_RUNTIME_HALT = '**HARD HALT** (exit code 3, `halt_reason: "helper-missing"`, phase `on-activation:runtime`)'
 
 
 def test_create_skill_checks_the_runtime_before_its_first_uv_run():
-    """#1149 enhancement-5: On Activation binds the emitter (step 1), then checks `python3` and `uv` (step 2)
-    before the resolver's `uv run` (step 5). A missing tool is a HARD HALT, exit 3 `helper-missing` at phase
-    `on-activation:runtime`, that ends the run under `--batch` too: with only `uv` missing it emits through
-    `python3`, the emitter needing only the standard library, and with no `python3` or no emitter path it shows
-    the message alone. The fence's payload, given to the emitter, prints a line the schema accepts."""
+    """#1149 enhancement-5: On Activation binds the emitter (step 1), then checks `uv` (step 2) before the
+    preflight's `uv run` (step 3) and the resolver's (step 5). A missing `uv` is a HARD HALT, exit 3
+    `helper-missing` at phase `on-activation:runtime`, that ends the run under `--batch` too. Every Python call
+    goes through `uv`, the emitter's included, so nothing calls `python3` and the halt displays its message
+    alone, in every mode."""
     activation = _read(SRC / "skf-create-skill" / "SKILL.md").split("## On Activation", 1)[1].split("\n## ", 1)[0]
     parts = re.split(r"(?m)^(\d+)\. ", activation)
     steps = {int(parts[i]): parts[i + 1] for i in range(1, len(parts), 2)}
     assert sorted(steps) == [1, 2, 3, 4, 5, 6]
-    for n, opener in ((1, "Resolve `{emitEnvelopeHelper}` ←"), (2, "**Check the runtime.**"),
-                      (3, "Load config from"), (4, "**Resolve `{headless_mode}`**"),
+    for n, opener in ((1, "Resolve `{emitEnvelopeHelper}` \u2190"), (2, "**Check the runtime.**"),
+                      (3, "**Load config.** Bind `{preflightHelper}` \u2190"), (4, "**Resolve `{headless_mode}`**"),
                       (5, "**Resolve workflow customization.**"), (6, "If `--batch` was given")):
         assert steps[n].startswith(opener), (n, steps[n][:60])
     flat = " ".join(activation.split())
-    assert (flat.index("Resolve `{emitEnvelopeHelper}` ←") < flat.index("`command -v python3`")
-            < flat.index("`command -v uv`") < flat.index("uv run {"))
-    # the runtime check's emit is the only command fenced before step 5's resolver call
+    assert (flat.index("Resolve `{emitEnvelopeHelper}` \u2190") < flat.index("`command -v uv`")
+            < flat.index('uv run "{preflightHelper}"') < flat.index("uv run {resolveCustomizationHelper}"))
+    assert "python3" not in activation
+    # no command is fenced before step 5's resolver call: the runtime check runs none, step 3 its preflight inline
     early = activation.split("\n5. ", 1)[0]
-    fences = re.findall(r"```bash\n(.*?)```", early, re.S)
-    assert len(fences) == 1 and "uv run" not in fences[0]
+    assert "```" not in early
+    config = " ".join(steps[3].split())
+    assert ('**HARD HALT** (exit code 3, `halt_reason: "helper-missing"`, phase `on-activation:config`) before any '
+            'write: "SKF cannot load its config: {its `error`, else its first stderr line, else: SKF is not set up in '
+            'this project, so ask the bmad skill to run `bmad setup skf`}"') in config
     runtime = " ".join(steps[2].split())
     assert CS_RUNTIME_HALT in runtime
-    # python3 is checked for itself too: extract's by-hand recipes, validate and generate-artifacts call it directly
-    assert runtime.startswith("**Check the runtime.** Every helper, the customization resolver and every envelope "
-                              "run through `uv run`, and the Extract, Validate and Generate Artifacts stages also "
-                              "call `python3` directly, so confirm")
-    codes = json.loads(_read(SRC / "shared" / "scripts" / "schemas" / "skf-create-skill-result-envelope.v1.json"))
+    assert runtime.startswith("**Check the runtime.** Every helper, the customization resolver, every envelope and "
+                              "every Python snippet a stage runs go through `uv run`, so confirm that `uv` is on "
+                              "`$PATH` (`command -v uv`).")
+    codes = json.loads(_read(SRC / "bmod-skf" / "scripts" / "schemas" / "skf-create-skill-result-envelope.v1.json"))
     assert codes["$defs"]["skf-envelope"]["const"]["exit_codes"]["helper-missing"] == 3
     # the schema's phase list names the new phase for a pipeline author
     assert ("generate-artifacts, on-activation:runtime when On Activation's runtime check finds no uv, or batch-mode "
             "for a --batch run") in codes["properties"]["phase"]["description"]
-    for token in ("confirm that `python3` and `uv` are both on `$PATH`",
-                  '"**Create Skill needs `{the missing tool}`, which is not on your PATH.** Install it (`uv` from '
-                  "<https://docs.astral.sh/uv/getting-started/installation/>, `python3` from "
-                  '<https://www.python.org/downloads/>), then re-run."',
+    for token in ('"**Create Skill needs `uv`, which is not on your PATH.** Install it from '
+                  '<https://docs.astral.sh/uv/getting-started/installation/>, then re-run."',
                   "Nothing is written, and the halt ends the run, under `--batch` too.",
-                  "when only `uv` is missing, emit in every mode with `python3` in place of `uv run` and display the "
-                  "line it prints",
-                  "with `python3` missing, or no `{emitEnvelopeHelper}` path, display the message alone"):
+                  "The emitter runs through `uv` as well, so this halt displays its message alone, in every mode."):
         assert token in runtime, token
-    # the contract reads the new halt line and its exit code
+    # the contract reads the halt and its exit code
     contract = _read(SRC / "skf-create-skill" / "references" / "invocation-contract.md")
     [exit_row] = [line for line in contract.splitlines() if line.startswith("| **Exit codes** |")]
-    assert ("3 (no `uv`, `python3`, forge config, source, helper or documentation; a run with no `python3` prints no "
-            "halt line)") in exit_row
-    # the fenced command and its heredoc payload, run as written with the interpreter in place of `python3`
-    block = textwrap.dedent(fences[0])
-    head, rest = block.split(" <<'SKF_JSON'\n", 1)
-    payload = rest.split("\nSKF_JSON", 1)[0]
-    words = shlex.split(head)
-    assert words[:2] == ["python3", "{emitEnvelopeHelper}"]
-    assert words[2:] == ["emit-halt", "--workflow", "skf-create-skill", "--target", "stderr"]
-    assert not re.search(r"\{[A-Za-z_ -]+\}|<[a-z][^>]*>", payload), "the payload is typed out whole"
-    fields = json.loads(payload)
-    assert fields["reason"].startswith("Create Skill needs uv, which is not on your PATH.")
-    proc = subprocess.run([sys.executable, str(EMITTER), *words[2:]], input=payload.encode("utf-8"),
-                          capture_output=True, timeout=60)
-    assert proc.returncode == 0, proc.stderr
-    [line] = [ln for ln in proc.stderr.decode("utf-8").splitlines()
-              if ln.startswith("SKF_CREATE_SKILL_RESULT_JSON: ")]
-    envelope = json.loads(line.split(": ", 1)[1])
-    assert (envelope["status"], envelope["exit_code"], envelope["halt_reason"], envelope["phase"]) == (
-        "failed", 3, "helper-missing", "on-activation:runtime")
-    assert envelope["summary"] == {"halt_reason": "helper-missing", "evidence_report": None}
-    assert envelope["headless_decisions"] == [] and envelope["result_path"] is None
+    assert ("3 (no `uv`, forge config, source, helper or documentation; a run with no `uv` prints no halt line)"
+            in exit_row)
+    # no stage calls Python but through uv: the by-hand recipes, validate and generate-artifacts included
+    for md in sorted((SRC / "skf-create-skill").rglob("*.md")):
+        assert not re.search(r"(?<!uv run )\bpython3? ", _read(md)), md.name

@@ -19,7 +19,7 @@ import re
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-CS_DIR = REPO_ROOT / "src" / "skf-create-skill"
+CS_DIR = REPO_ROOT / "skills" / "skf-create-skill"
 STEP_AUTO_SHARD = CS_DIR / "references" / "step-auto-shard.md"
 STEP_DOC_SOURCES = CS_DIR / "references" / "step-doc-sources.md"
 STEP_DOC_ROT = CS_DIR / "references" / "step-doc-rot.md"
@@ -44,7 +44,7 @@ def _read(path: pathlib.Path) -> str:
 class TestStepAutoShardExists:
     def test_file_exists(self) -> None:
         assert STEP_AUTO_SHARD.exists(), (
-            "src/skf-create-skill/references/step-auto-shard.md must exist"
+            "skills/skf-create-skill/references/step-auto-shard.md must exist"
         )
 
 

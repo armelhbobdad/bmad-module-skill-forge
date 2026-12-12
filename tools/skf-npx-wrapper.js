@@ -5,7 +5,7 @@
  * Ensures proper execution when run via npx from npm registry.
  */
 
-const { execSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -13,7 +13,8 @@ const fs = require('node:fs');
 const isNpxExecution = __dirname.includes('_npx') || __dirname.includes('.npm');
 
 if (isNpxExecution) {
-  // Running via npx - spawn child process to preserve user's working directory
+  // Running via npx - spawn child process to preserve user's working directory.
+  // No shell: each argument reaches the CLI as it was given, spaces and quotes included.
   const args = process.argv.slice(2);
   const cliPath = path.join(__dirname, 'cli', 'skf-cli.js');
 
@@ -22,14 +23,19 @@ if (isNpxExecution) {
     process.exit(1);
   }
 
-  try {
-    execSync(`node "${cliPath}" ${args.join(' ')}`, {
-      stdio: 'inherit',
-      cwd: process.cwd(),
-    });
-  } catch (error) {
-    process.exit(error.status || 1);
+  const result = spawnSync(process.execPath, [cliPath, ...args], {
+    stdio: 'inherit',
+    cwd: process.cwd(),
+  });
+
+  if (result.error) {
+    console.error('Error: Could not run skf-cli.js:', result.error.message);
+    process.exit(1);
   }
+  if (result.signal) {
+    process.kill(process.pid, result.signal);
+  }
+  process.exit(result.status ?? 1);
 } else {
   // Local execution - use require
   require('./cli/skf-cli.js');

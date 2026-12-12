@@ -8,6 +8,14 @@
  *
  * The pure check is called directly; the exit-code and output tests drive the
  * tool against throwaway fixture trees through its --src-dir override.
+ *
+ * The SKF 13 layout (a copy of test/fixtures/v13-layout/, scanned at its
+ * skills/ folder): {project-root}/_bmad/skf/scripts/<p> resolves under
+ * skills/bmod-skf/scripts/ and any other _bmad/skf/<p> under the record, so a
+ * v12-style _bmad/skf/shared/ path is broken; BMAD's own _bmad/ files are
+ * not checked; a knowledge index row resolves from the module root;
+ * {skill-root}/<p> resolves from the naming skill's folder; the src/ twin
+ * rule is dropped. Without --src-dir the checkout's layout picks the folder.
  */
 
 const assert = require('node:assert');
@@ -17,6 +25,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const TOOL = path.join(__dirname, '..', 'tools', 'validate-file-refs.js');
+const V13_FIXTURE = path.join(__dirname, 'fixtures', 'v13-layout');
 const { findSrcPathRefs } = require(TOOL);
 
 let passed = 0;
@@ -207,6 +216,146 @@ test('in GitHub Actions: a ::warning annotation and a job-summary row', () => {
 test('--src-dir without an existing directory exits 2', () => {
   const result = spawnSync(process.execPath, [TOOL, '--src-dir', path.join(os.tmpdir(), 'vfr-does-not-exist-zz')], { encoding: 'utf8' });
   assert.strictEqual(result.status, 2, result.stdout + result.stderr);
+});
+
+// --- The SKF 13 layout ------------------------------------------------------
+
+/** Copy the folder `from` into `to` (fs.cpSync is experimental before Node.js 22.3). */
+function copyTree(from, to) {
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) {
+      fs.mkdirSync(target, { recursive: true });
+      copyTree(source, target);
+    } else {
+      fs.copyFileSync(source, target);
+    }
+  }
+}
+
+/** Child-process environment with no CI annotations or job summary. */
+function quietEnv() {
+  const env = { ...process.env };
+  delete env.GITHUB_ACTIONS;
+  delete env.GITHUB_STEP_SUMMARY;
+  return env;
+}
+
+/**
+ * Copy the v13 fixture, write `files` over it (paths relative to its root,
+ * null deletes) and run the tool on its skills/ folder.
+ */
+function runV13(files = {}, flags = ['--strict']) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vfr-v13-'));
+  tmpRoots.push(root);
+  copyTree(V13_FIXTURE, root);
+  for (const [rel, body] of Object.entries(files)) {
+    const full = path.join(root, rel);
+    if (body === null) {
+      fs.rmSync(full, { force: true });
+      continue;
+    }
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, body);
+  }
+  const result = spawnSync(process.execPath, [TOOL, '--src-dir', path.join(root, 'skills'), ...flags], {
+    encoding: 'utf8',
+    env: quietEnv(),
+  });
+  return { root, status: result.status, out: result.stdout + result.stderr };
+}
+
+test('v13: the fixture tree passes --strict, and the src/ twin rule is not applied', () => {
+  const { status, out } = runV13({}, ['--strict', '--verbose']);
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /\(SKF 13 layout: the src\/ twin rule does not apply\)/);
+  assert.match(out, /Broken references: 0/);
+  assert.doesNotMatch(out, /Unpaired src\/ paths/);
+  for (const ok of ['skf/scripts/skf-demo-helper.py', 'references/halts.md', 'scripts/build-report.py', 'knowledge/overview.md']) {
+    assert.ok(out.includes(`[OK] ${ok}`), `${ok}:\n${out}`);
+  }
+});
+
+test('v13: _bmad/skf/scripts/<p> resolves under skills/bmod-skf/scripts/, and a v12 _bmad/skf/shared/ path is broken', () => {
+  const { status, out } = runV13({
+    'skills/skf-init-forge/references/paths.md':
+      'Run `{project-root}/_bmad/skf/scripts/missing.py`.\n' +
+      'Read `{project-root}/_bmad/skf/scripts/shared/references/pipeline-contracts.md`.\n' +
+      'Read `{project-root}/_bmad/skf/shared/references/pipeline-contracts.md`.\n',
+  });
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /Target not found: skills[\\/]bmod-skf[\\/]scripts[\\/]missing\.py/);
+  assert.match(out, /Target not found: skills[\\/]bmod-skf[\\/]shared[\\/]references[\\/]pipeline-contracts\.md/);
+  assert.match(out, /Broken references: 2/);
+});
+
+test("v13: {skill-root}/<p> resolves from the naming skill's folder; a {placeholder}, a glob and closing punctuation are handled", () => {
+  const { status, out } = runV13({
+    'skills/skf-forger/references/r.md':
+      'Load `{skill-root}/customize.toml`, then {skill-root}/references/missing.md.\n' +
+      'Each {skill-root}/references/{name}.md and `{skill-root}/scripts/*.py` is built at runtime.\n',
+    'skills/bmod-skf/scripts/shared/record.md': 'The record keeps {skill-root}/bmod.toml; and {skill-root}/roster.toml.\n',
+  });
+  assert.strictEqual(status, 1, out);
+  assert.match(
+    out,
+    /\[BROKEN] references\/missing\.md \(line 1\)\n {5}Target not found: skills[\\/]skf-forger[\\/]references[\\/]missing\.md/,
+  );
+  assert.match(out, /Target not found: skills[\\/]bmod-skf[\\/]roster\.toml/);
+  assert.match(out, /Broken references: 2/);
+});
+
+test("v13: BMAD's own _bmad/ files are not checked, and a knowledge index row resolves from the module root", () => {
+  const index = 'skills/bmod-skf/scripts/knowledge/skf-knowledge-index.csv';
+  const { status, out } = runV13({
+    [index]: `${fs.readFileSync(path.join(V13_FIXTURE, index), 'utf8')}gone,Gone,"x","y",core,knowledge/missing.md\n`,
+    'skills/skf-init-forge/references/bmad.md':
+      'Read `{project-root}/_bmad/config.toml`, `{project-root}/_bmad/config.user.toml` and `{project-root}/_bmad/scripts/resolve_config.py`.\n',
+  });
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /Target not found: skills[\\/]bmod-skf[\\/]scripts[\\/]knowledge[\\/]missing\.md/);
+  assert.match(out, /Broken references: 1/);
+});
+
+test('v13: a {project-root}/src/ path with no installed twin is not reported (SKF 13 has no src/ fallback)', () => {
+  const { status, out } = runV13({ 'skills/skf-init-forge/references/s.md': `${S('shared/p.md')}\n` });
+  assert.strictEqual(status, 0, out);
+  assert.doesNotMatch(out, /\[SRC-PATH]/);
+});
+
+test('v12: a {skill-root} path is not read, as before', () => {
+  const { status, out } = runTool({ 'skf-a/SKILL.md': 'Load `{skill-root}/references/missing.md`.\n' }, ['--strict']);
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /References checked: 0/);
+});
+
+test("without --src-dir, the checkout's layout picks skills/ (v13) or src/ (v12)", () => {
+  const checkout = (tree) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vfr-checkout-'));
+    tmpRoots.push(root);
+    fs.mkdirSync(path.join(root, 'tools'));
+    for (const name of ['validate-file-refs.js', 'layout.js'])
+      fs.copyFileSync(path.join(__dirname, '..', 'tools', name), path.join(root, 'tools', name));
+    fs.symlinkSync(path.join(__dirname, '..', 'node_modules'), path.join(root, 'node_modules'), 'junction');
+    tree(root);
+    const result = spawnSync(process.execPath, [path.join(root, 'tools', 'validate-file-refs.js'), '--strict'], {
+      encoding: 'utf8',
+      env: quietEnv(),
+    });
+    return { root, status: result.status, out: result.stdout + result.stderr };
+  };
+  const v13 = checkout((root) => copyTree(V13_FIXTURE, root));
+  assert.strictEqual(v13.status, 0, v13.out);
+  assert.ok(v13.out.includes(`Validating file references in: ${path.join(v13.root, 'skills')} (SKF 13 layout`), v13.out);
+  const v12 = checkout((root) => {
+    fs.mkdirSync(path.join(root, 'src', 'skf-a'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src', 'module.yaml'), 'code: skf\n');
+    fs.writeFileSync(path.join(root, 'src', 'skf-a', 's.md'), `${S('shared/p.md')}\n`);
+  });
+  assert.strictEqual(v12.status, 1, v12.out);
+  assert.ok(v12.out.includes(`Validating file references in: ${path.join(v12.root, 'src')}\n`), v12.out);
+  assert.match(v12.out, /Unpaired src\/ paths: 1/);
 });
 
 for (const root of tmpRoots) fs.rmSync(root, { recursive: true, force: true });

@@ -1,0 +1,10 @@
+schema_version: 1
+tools:
+  node:
+    name: Node.js
+    minimum: "22"
+    tested: ["22"]
+  ast_grep:
+    name: ast-grep
+    minimum: "0.45.3"
+    tested: ["0.45.3"]

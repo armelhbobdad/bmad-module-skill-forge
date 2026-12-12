@@ -1,0 +1,5 @@
+type: added
+scope: skf-init-forge
+summary: |
+  Setup Forge (`/skf-init-forge`) now creates `preferences.yaml` in the sidecar from the defaults Skill Forge ships when the sidecar has none, and never edits one you already have. When the sidecar lies under `_bmad/_memory/` and no line of the project's `.gitignore` keeps that folder out of git, it also adds `_bmad/_memory/` to `.gitignore`, creating the file when there is none. Skill Forge 12's npm installer wrote both; Skill Forge 13 installs through the skills CLI and `bmad setup skf`, which write neither. A second run changes nothing, and a write that fails halts setup `blocked` with `error.phase` `step 2:seed-sidecar`.
+prs: [1303]

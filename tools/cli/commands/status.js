@@ -1,208 +1,259 @@
 /**
  * SKF Status Command
- * Shows installation state, version, tier, configured IDEs, and sidecar status,
- * and under the tier the last setup recorded, the tools installed now.
+ * Reports which Skill Forge the project holds (13 from the skills CLI, 12
+ * from the npm installer, both, or none), the record version, the
+ * [modules.skf] config, the forge tier, the tools installed now against the
+ * installed tool-requirements.yaml, and the Skill Forge 12 files migrate
+ * would move (its own plan of the moves, which only reads), with any detect
+ * signal of migration-1.toml that plan leaves. It changes nothing.
  */
 
-const chalk = require('chalk');
 const path = require('node:path');
+const chalk = require('chalk');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
 const { readManifest } = require('../lib/manifest');
+const { planMoves } = require('../lib/migrate');
 const { resolveProjectFolder } = require('../lib/project-folders');
-const { getAvailablePlatforms } = require('../lib/ide-skills');
+const {
+  CONFIG_LAYERS,
+  V12_CONFIG,
+  V12_MODULE_DIR,
+  V13_PREFLIGHT,
+  isUnfilled,
+  isUnusable,
+  posix,
+  readProjectState,
+} = require('../lib/project-state');
+const { findPython, readTomlFiles, resolveConfig } = require('../lib/python');
+const { commands } = require('../lib/steps');
 const { startToolCheck } = require('../lib/tool-check');
+const { MODULE_CODE, MODULE_DEFAULTS } = require('../lib/v13-defaults');
 
-const SKF_FOLDER = '_bmad/skf';
-const SIDECAR_FOLDER = '_bmad/_memory/forger-sidecar';
+const amber = chalk.hex('#F59E0B');
+/** The user's own config layer: migrate writes under it, so a value there is theirs to fix. */
+const USER_LAYER = CONFIG_LAYERS[2];
 
-function getIdeNames() {
-  const names = { other: 'Other' };
-  for (const p of getAvailablePlatforms()) {
-    names[p.value] = p.label;
-  }
-  return names;
-}
-
-async function readYaml(filePath) {
+async function readYaml(file) {
   try {
-    const content = await fs.readFile(filePath, 'utf8');
-    return yaml.load(content) || {};
+    const data = yaml.load(await fs.readFile(file, 'utf8'));
+    return data && typeof data === 'object' ? data : {};
   } catch {
     return null;
   }
 }
 
-async function getStatus(projectDir) {
-  const skfDir = path.join(projectDir, SKF_FOLDER);
-  const sidecarDir = path.join(projectDir, SIDECAR_FOLDER);
-
-  const installed = await fs.pathExists(skfDir);
-  if (!installed) {
-    return { installed: false };
+/** The [modules.skf] keys _bmad/custom/config.user.toml sets, or [] when it sets none or cannot be read. */
+function userLayerKeys(python, root) {
+  const file = path.join(root, USER_LAYER);
+  try {
+    const table = readTomlFiles(python, [file])[file]?.data?.modules?.[MODULE_CODE];
+    return table && typeof table === 'object' && !Array.isArray(table) ? Object.keys(table) : [];
+  } catch {
+    return [];
   }
-
-  // Read config
-  const config = await readYaml(path.join(skfDir, 'config.yaml'));
-
-  // Read forge tier
-  const forgeTier = await readYaml(path.join(sidecarDir, 'forge-tier.yaml'));
-
-  // Read preferences
-  const preferences = await readYaml(path.join(sidecarDir, 'preferences.yaml'));
-
-  // Check agent skill in module dir (always present when installed)
-  const agentInstalled = await fs.pathExists(path.join(skfDir, 'skf-forger', 'SKILL.md'));
-
-  // Count workflow skills (skf-* directories with SKILL.md, excluding the forger agent)
-  let workflowCount = 0;
-  if (await fs.pathExists(skfDir)) {
-    const entries = await fs.readdir(skfDir);
-    for (const entry of entries) {
-      if (!entry.startsWith('skf-') || entry === 'skf-forger') continue;
-      const skillPath = path.join(skfDir, entry, 'SKILL.md');
-      if (await fs.pathExists(skillPath)) {
-        workflowCount++;
-      }
-    }
-  }
-
-  // Check output folders
-  const skillsFolder = config?.skills_output_folder || 'skills';
-  const forgeDataFolder = config?.forge_data_folder || 'forge-data';
-  const skillsFolderExists = await fs.pathExists(resolveProjectFolder(projectDir, skillsFolder));
-  const forgeDataFolderExists = await fs.pathExists(resolveProjectFolder(projectDir, forgeDataFolder));
-
-  // Check sidecar state
-  const sidecarExists = await fs.pathExists(sidecarDir);
-  const tierDetected = forgeTier?.tier != null;
-
-  // Read manifest
-  const manifest = await readManifest(projectDir);
-
-  return {
-    installed: true,
-    config,
-    forgeTier,
-    preferences,
-    agentInstalled,
-    workflowCount,
-    skillsFolder,
-    skillsFolderExists,
-    forgeDataFolder,
-    forgeDataFolderExists,
-    sidecarExists,
-    tierDetected,
-    manifest,
-  };
 }
 
 /**
- * Print the status. `printToolReport` prints what is installed now, below
- * the tier and tools the last setup recorded.
+ * The project's status. `resolve` (default true) reads [modules.skf] through
+ * the project's resolve_config.py when Python 3.11 or later is there, and,
+ * when a value it reads is one Skill Forge 13 cannot use, which keys
+ * _bmad/custom/config.user.toml sets (`userKeys`).
  */
-async function displayStatus(status, version, printToolReport) {
-  console.log('');
-  console.log(chalk.hex('#F59E0B').bold('  Skill Forge — Status'));
-  console.log(chalk.dim(`  v${version}`));
-  console.log('');
+async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
+  const root = path.resolve(projectDir);
+  const state = await readProjectState(root, homeDir === undefined ? {} : { homeDir });
 
-  if (!status.installed) {
-    console.log(chalk.yellow('  Not installed.'));
-    console.log(chalk.dim('  Run: npx bmad-module-skill-forge install'));
-    console.log('');
-    await printToolReport();
-    return;
-  }
-
-  const config = status.config || {};
-
-  // Installation
-  const manifest = status.manifest;
-  console.log(chalk.white.bold('  Installation'));
-  console.log(`    Project:      ${chalk.hex('#FBBF24')(config.project_name || '(unknown)')}`);
-  console.log(`    SKF folder:   ${chalk.dim(SKF_FOLDER + '/')}`);
-  console.log(`    Agent:        ${status.agentInstalled ? chalk.green('installed') : chalk.yellow('not installed')}`);
-  console.log(`    Skills:       ${chalk.white(status.workflowCount)}`);
-  if (manifest) {
-    console.log(
-      `    Installed:    ${chalk.dim(manifest.installed_at ? new Date(manifest.installed_at).toLocaleDateString() : '(unknown)')}`,
-    );
-    console.log(`    Manifest:     ${chalk.green('present')}`);
-  } else {
-    console.log(`    Manifest:     ${chalk.yellow('missing')} ${chalk.dim('(reinstall to generate)')}`);
-  }
-  console.log('');
-
-  // IDEs
-  const ides = config.ides || [];
-  const ideNames = getIdeNames();
-  console.log(chalk.white.bold('  IDEs'));
-  if (ides.length > 0) {
-    for (const ide of ides) {
-      console.log(`    ${chalk.green('●')} ${ideNames[ide] || ide}`);
+  let config = null;
+  let configError = null;
+  let userKeys = [];
+  if (resolve && state.resolver && state.moduleTableIn.length > 0) {
+    const python = findPython();
+    if (python) {
+      const resolved = resolveConfig(python, root, [`modules.${MODULE_CODE}`]);
+      if (resolved.ok) {
+        config = resolved.data[`modules.${MODULE_CODE}`] || {};
+        const unusable = Object.keys(MODULE_DEFAULTS).some((key) => key in config && isUnusable(key, config[key]));
+        if (unusable && state.moduleTableIn.includes(posix(USER_LAYER))) userKeys = userLayerKeys(python, root);
+      } else {
+        configError = resolved.error.split('\n')[0];
+      }
+    } else {
+      configError = 'Python 3.11 or later was not found, so the values were not read';
     }
-  } else {
-    console.log(chalk.dim('    None configured'));
   }
-  console.log('');
 
-  // Forge Tier
-  const ft = status.forgeTier || {};
-  const tools = ft.tools || {};
-  console.log(chalk.white.bold('  Forge Tier'));
-  if (status.tierDetected) {
-    const tierColors = { Quick: chalk.yellow, Forge: chalk.hex('#F59E0B'), 'Forge+': chalk.hex('#E88D0E'), Deep: chalk.hex('#FCD34D') };
-    const tierColor = tierColors[ft.tier] || chalk.white;
-    console.log(`    Tier:         ${tierColor(ft.tier)}`);
-    console.log(`    Detected:     ${chalk.dim(ft.tier_detected_at || '(unknown)')}`);
-  } else {
-    console.log(chalk.dim('    Not detected yet — run @Ferris SF'));
-  }
-  console.log(`    ast-grep:     ${formatTool(tools.ast_grep)}`);
-  console.log(`    gh CLI:       ${formatTool(tools.gh_cli)}`);
-  console.log(`    ccc:          ${formatTool(tools.ccc)}`);
-  console.log(`    QMD:          ${formatTool(tools.qmd)}`);
-  console.log('');
+  const v12Config = state.v12 ? await readYaml(path.join(root, V12_CONFIG)) : null;
+  const manifest = state.v12 || state.v12Leftovers ? await readManifest(root) : null;
+  let v12Version = manifest?.version ?? null;
+  if (!v12Version) v12Version = (await fs.readFile(path.join(root, V12_MODULE_DIR, 'VERSION'), 'utf8').catch(() => '')).trim() || null;
 
-  await printToolReport();
+  // The sidecar the workflows read: [modules.skf] first, then SKF 12's config, then the default. An
+  // empty value is no folder (the workflows halt on it), and BMAD v6's unfilled "{project-root}/{value}"
+  // template is no value, so each falls through.
+  const given = (value) => (isUnusable('sidecar_path', value) ? null : value);
+  const sidecarValue = given(config?.sidecar_path) || given(v12Config?.sidecar_path) || MODULE_DEFAULTS.sidecar_path;
+  const sidecarDir = resolveProjectFolder(root, sidecarValue);
+  const forgeTier = await readYaml(path.join(sidecarDir, 'forge-tier.yaml'));
 
-  // Output Folders
-  console.log(chalk.white.bold('  Output Folders'));
-  console.log(`    Skills:       ${status.skillsFolder}/ ${status.skillsFolderExists ? chalk.green('✓') : chalk.yellow('missing')}`);
-  console.log(`    Forge data:   ${status.forgeDataFolder}/ ${status.forgeDataFolderExists ? chalk.green('✓') : chalk.yellow('missing')}`);
-  console.log('');
+  // What migrate would move, then each detect signal it would leave in place.
+  const moves = state.v12 || state.v12Leftovers ? (await planMoves(root, manifest)).moves : [];
+  const leftovers = moves.map((move) => `${move.path}${move.type === 'folder' ? '/' : ''}`);
+  const covered = (signal) => moves.some((move) => signal === move.path || signal.startsWith(`${move.path}/`));
+  leftovers.push(...state.v12Signals.filter((signal) => !covered(signal)));
 
-  // Sidecar
-  console.log(chalk.white.bold('  Sidecar'));
-  console.log(`    State:        ${status.sidecarExists ? chalk.green('initialized') : chalk.yellow('missing')}`);
-  console.log(`    Location:     ${chalk.dim(SIDECAR_FOLDER + '/')}`);
-  console.log('');
+  return {
+    projectDir: root,
+    kind: state.v13 ? (state.v12 ? 'both' : 'v13') : state.v12 ? 'v12' : 'none',
+    state,
+    config,
+    configError,
+    userKeys,
+    v12: state.v12 ? { version: v12Version, ides: manifest?.ides ?? v12Config?.ides ?? [], config: v12Config } : null,
+    sidecar: { path: path.relative(root, sidecarDir).split(path.sep).join('/') || '.', exists: await fs.pathExists(sidecarDir) },
+    tier: forgeTier?.tier ?? null,
+    tierDetectedAt: forgeTier?.tier_detected_at ?? null,
+    leftovers,
+  };
 }
 
-function formatTool(value) {
-  if (value === true || value === 'available') return chalk.green('available');
-  if (value == null) return chalk.dim('not detected');
-  return chalk.yellow(String(value));
+function label(text) {
+  return `    ${text.padEnd(14)}`;
+}
+
+/**
+ * The next step toward a Skill Forge 13 setup: "bmad setup skf" only once Skill
+ * Forge 13 is installed in a BMAD v7 project. A BMAD v6 project needs BMAD v7
+ * first (or stays on Skill Forge 12), and a project without Skill Forge 13
+ * installs it first: install prints the steps for both.
+ */
+function setupAdvice(state) {
+  if (state.v13 && !state.v6Only) return 'ask the bmad skill to run "bmad setup skf"';
+  const install = commands().helperInstall;
+  return state.v6Only
+    ? `Skill Forge 13 needs BMAD v7: ${install} prints the steps (or to stay on Skill Forge 12)`
+    : `install Skill Forge 13 first: ${install} prints the steps`;
+}
+
+function statusLines(status) {
+  const { state } = status;
+  const lines = [chalk.white.bold('  Installation')];
+  const kinds = {
+    v13: chalk.green('Skill Forge 13 (skills CLI)'),
+    v12: chalk.yellow('Skill Forge 12 (npm installer)'),
+    both: chalk.yellow('Skill Forge 13 (skills CLI), with Skill Forge 12 files left'),
+    none: chalk.dim('not installed'),
+  };
+  lines.push(`${label('State:')}${kinds[status.kind]}`);
+  for (const record of state.records)
+    lines.push(`${label('Record:')}${record.path} ${chalk.dim(`(version ${record.version ?? 'unknown'})`)}`);
+  if (status.v12)
+    lines.push(
+      `${label('SKF 12:')}${status.v12.version ? `v${status.v12.version}` : 'version unknown'}${status.v12.ides.length > 0 ? chalk.dim(`, for ${status.v12.ides.join(', ')}`) : ''}`,
+    );
+  const bmad = state.v7Markers.length > 0 ? chalk.green('v7') : state.v6Manifest ? chalk.yellow('v6') : chalk.dim('not found');
+  lines.push(
+    `${label('BMAD:')}${bmad}${state.bmadSkill.length > 0 ? chalk.dim(` (bmad skill: ${state.bmadSkill[0]})`) : ''}`,
+    '',
+    chalk.white.bold(`  Config [modules.${MODULE_CODE}]`),
+  );
+  if (state.moduleTableIn.length === 0) {
+    const setUpNext = state.v13 && !state.v6Only;
+    lines.push(`    ${setUpNext ? chalk.yellow('missing') : chalk.dim('missing')}${setUpNext ? chalk.dim(`: ${setupAdvice(state)}`) : ''}`);
+  } else {
+    lines.push(`${label('In:')}${state.moduleTableIn.join(', ')}`);
+    if (!state.setUp) {
+      lines.push(
+        `    ${chalk.yellow('not set up')}${chalk.dim(`: no ${posix(V13_PREFLIGHT)} (BMAD v6 can write this table for Skill Forge 12); ${setupAdvice(state)}`)}`,
+      );
+    }
+    if (status.config) {
+      // One column for every key, the longest (snippet_skill_root_override:) included, with two spaces after it.
+      const width = Math.max(...Object.keys(MODULE_DEFAULTS).map((key) => key.length + 1)) + 2;
+      const unusable = [];
+      for (const key of Object.keys(MODULE_DEFAULTS)) {
+        if (!(key in status.config)) continue;
+        const why = isUnfilled(status.config[key]) ? 'a template BMAD v6 left unfilled' : 'a value Skill Forge 13 cannot use';
+        const mark = isUnusable(key, status.config[key]) ? chalk.dim(`  (${why}: read as unset)`) : '';
+        if (mark !== '') unusable.push(key);
+        lines.push(`    ${`${key}:`.padEnd(width)}${JSON.stringify(status.config[key])}${mark}`);
+      }
+      // bmad setup keeps an existing value, so migrate is what replaces it, but not in the user's own layer, which sits above the one it writes.
+      if (unusable.length > 0 && state.setUp) {
+        const mine = unusable.filter((key) => status.userKeys.includes(key));
+        if (mine.length < unusable.length)
+          lines.push(
+            chalk.dim(
+              `    Run ${commands().migrateCli} --dry-run, then --yes: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.`,
+            ),
+          );
+        if (mine.length > 0)
+          lines.push(
+            chalk.dim(
+              `    Set ${mine.join(', ')} yourself in ${posix(USER_LAYER)}: migrate does not write that file, so it cannot replace a value there.`,
+            ),
+          );
+      }
+    } else if (status.configError) {
+      lines.push(chalk.dim(`    values not read: ${status.configError}`));
+    }
+  }
+  lines.push('', chalk.white.bold('  Forge Tier'));
+  if (status.tier) {
+    lines.push(`${label('Tier:')}${amber(status.tier)}${status.tierDetectedAt ? chalk.dim(` (detected ${status.tierDetectedAt})`) : ''}`);
+  } else {
+    lines.push(chalk.dim(`    Not detected yet: run ${status.kind === 'v12' ? '@Ferris SF' : '/skf-init-forge (Ferris menu SF)'}`));
+  }
+  lines.push(`${label('Sidecar:')}${status.sidecar.path}/ ${status.sidecar.exists ? chalk.green('present') : chalk.yellow('missing')}`, '');
+  return lines;
+}
+
+function leftoverLines(status) {
+  if (status.leftovers.length === 0) return [];
+  const c = commands();
+  const lines = [chalk.white.bold('  Skill Forge 12 files'), ...status.leftovers.map((entry) => `    ${entry}`)];
+  if (status.kind === 'both' && !status.state.v6Only) {
+    lines.push(
+      chalk.dim(
+        status.state.setUp
+          ? `    Move them into a backup: ${c.migrateCli} --dry-run, then --yes`
+          : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateCli}`,
+      ),
+    );
+  } else {
+    lines.push(chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge 13 (or to stay on 12 in a BMAD v6 project).`));
+  }
+  lines.push('');
+  return lines;
 }
 
 module.exports = {
   command: 'status',
-  description: 'Show SKF installation state, version, tier, and configuration',
+  description: 'Show which Skill Forge the project holds, its config, tier, tools and Skill Forge 12 leftovers',
   options: [],
   getStatus,
+  statusLines,
+  // Returns rather than exiting, so skf-cli.js prints the update notice after
+  // it; a failure sets process.exitCode.
   action: async () => {
-    const printToolReport = startToolCheck();
+    const projectDir = process.cwd();
+    // The probes run while the status is read.
+    const printToolReport = startToolCheck({ projectDir });
     try {
-      const projectDir = process.cwd();
-      const packageJson = require('../../../package.json');
+      const version = require('../../../package.json').version;
       const status = await getStatus(projectDir);
-      await displayStatus(status, packageJson.version, printToolReport);
+      console.log('');
+      console.log(chalk.hex('#F59E0B').bold('  Skill Forge: Status'));
+      console.log(chalk.dim(`  this package: v${version}`));
+      console.log('');
+      for (const line of statusLines(status)) console.log(line);
+      await printToolReport();
+      for (const line of leftoverLines(status)) console.log(line);
     } catch (error) {
       // No report follows: stop the probes still running, so none outlives the exit.
       printToolReport.stop();
       console.error(chalk.red('\nFailed to read status:'), error.message);
-      process.exit(1);
+      process.exitCode = 1;
     }
   },
 };

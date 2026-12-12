@@ -36,11 +36,11 @@ import subprocess
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SHARED_HEALTH_CHECK = REPO / "src" / "shared" / "health-check.md"
+SHARED_HEALTH_CHECK = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "health-check.md"
 ISSUE_TEMPLATE = REPO / ".github" / "ISSUE_TEMPLATE" / "workflow-health-check.md"
 WORKFLOWS_DOC = REPO / "docs" / "workflows.md"
 DEDUP_WORKFLOW = REPO / ".github" / "workflows" / "health-check-dedup.yaml"
-HELPER = REPO / "src" / "shared" / "scripts" / "skf-health-check-seen.py"
+HELPER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-health-check-seen.py"
 
 # §3 names, fingerprints and drafts every finding, whatever its route (#226): its rules run from its heading to
 # **Write the draft.**, and §5a starts at the seen-cache lookup.
@@ -157,7 +157,7 @@ def test_the_step_says_how_to_name_the_step_file_and_the_section():
         # Round 1 architecture-2: the relays that hold an instruction of their own are step files too. Round 2: the
         # section comes from the innermost-section rule, since Update Skill's relay has three headings, and a defect in
         # its steps 1 to 1c named under the H1 or under `Steps` would get two fingerprints.
-        "A defect in what a workflow's own `references/health-check.md` does besides loading this step (Update "
+        "A defect in what a workflow's own `health-check.md` reference does besides loading this step (Update "
         "Skill's, Quick Skill's and Verify Stack's) takes that file, its section found by the innermost-section "
         "rule above.",
     ):
@@ -228,9 +228,10 @@ def test_the_helpers_slug_and_key_rules_give_the_steps_examples():
 
 def test_the_defect_key_examples_name_real_things():
     """The examples are the step files' and the code's own names, not invented ones."""
-    src = REPO / "src"
+    src = REPO / "skills"
     assert "def floor_check(" in _read(src / "skf-test-skill" / "scripts" / "validate-inventory.py")
-    assert "`--orphan-action`" in _read(src / "skf-setup" / "references" / "auto-index.md")
+    assert "`--orphan-action=remove`" in _read(src / "skf-init-forge" / "references" / "auto-index.md")
+    assert "`--orphan-action`" in _read(src / "skf-init-forge" / "references" / "invocation-contract.md")
     contract = _read(src / "skf-test-skill" / "references" / "inventory-contract.md")
     # The missing-rule example names its case in the step file's own words: the rule for a `const` holding a
     # component exists. Whether the contract later adds the function case (#970) does not matter here: the example
@@ -247,26 +248,26 @@ def test_the_step_hashes_nothing_and_works_no_cache_by_hand():
     for gone in ("sha1sum", "shasum", "python -c", "timeout 10", "Read `{seenCachePath}`", "append to `{seenCachePath}`",
                  "Read the existing file", "**Legacy records.**"):
         assert gone not in text, gone
-    calls = re.findall(r"^uv run \{seenCacheHelper\} ([\w-]+)(?: |$)", text, re.MULTILINE)
-    # §3 reads the settings once, fingerprints and checks each finding and takes the version for its draft's
-    # Environment; §5a-i and §5b each have a plain record call and one with --regression; §5c queues each finding
-    # that stays local.
+    calls = re.findall(r'^uv run "?\{seenCacheHelper\}"? ([\w-]+)(?: |$)', text, re.MULTILINE)
+    # §0 reads the settings once (its off switch); §3 fingerprints and checks each finding and takes the version for
+    # its draft's Environment; §5a-i and §5b each have a plain record call and one with --regression; §5c queues each
+    # finding that stays local.
     assert calls == ["settings", "fingerprint", "check-draft", "version", "lookup", "record", "record", "record",
                      "record", "queue"], calls
     frontmatter = text.split("\n---\n", 1)[0]
-    # The last entry resolves from the SKF module root, as the path convention says: a plugin install has neither
-    # {project-root} path.
-    assert ("seenCacheProbeOrder:\n  - '{project-root}/_bmad/skf/shared/scripts/skf-health-check-seen.py'\n"
-            "  - '{project-root}/src/shared/scripts/skf-health-check-seen.py'\n"
-            "  - 'shared/scripts/skf-health-check-seen.py'\n") in frontmatter + "\n"
+    # One path, under the SKF module root, as the path convention says: SKF 13 keeps no checkout fallback.
+    assert "\nseenCacheHelper: '{project-root}/_bmad/skf/scripts/skf-health-check-seen.py'\n" in frontmatter + "\n"
+    assert "{project-root}/src/" not in frontmatter and "{project-root}/skills/" not in frontmatter
     assert "seenCachePath: '$HOME/.skf/health-check-seen.json'" in frontmatter
+    # §0 names the helper for its settings call, and §3 uses the one it named.
+    off_switch = _flow(_slice(text, "**Off switch.**", "### 1."))
+    assert ("`{seenCacheHelper}` is SKF's `skf-health-check-seen.py` helper under the module root (the path "
+            "convention above), where a plugin install keeps it.") in off_switch
     step = _flow(_slice(text, DRAFT, WRITE_DRAFT))
-    assert "Resolve `{seenCacheHelper}` from `{seenCacheProbeOrder}`; first existing path wins." in step
-    assert ("Its last entry resolves from the SKF module root (the path convention above), where a plugin install "
-            "keeps it.") in step
+    assert "**The helper.** `{seenCacheHelper}` is the helper §0 resolved." in step
     assert "> **Path convention:** This file is referenced as `shared/health-check.md`" in text
     # No helper, no hand-rolled fallback: the findings stay local, with their own reason.
-    assert ("If no candidate exists, give each finding the fingerprint `N/A`, write its draft by hand as **Write the "
+    assert ("If it is missing, give each finding the fingerprint `N/A`, write its draft by hand as **Write the "
             "draft** says, and send every finding that §4 does not discard to the local queue (§5c) with the "
             "missing-helper reason: there is no fallback.") in step
     assert "Never hash a fingerprint or read or write `{seenCachePath}` by hand: the helper does both." in step
@@ -535,7 +536,7 @@ def test_the_issue_template_records_every_fingerprint_input():
         assert needle in defect, needle
     assert "file name, severity" not in defect
     # A manual filer computes the fields with the helper, and needs no push access for the labels.
-    assert ("uv run src/shared/scripts/skf-health-check-seen.py fingerprint --severity <severity> --workflow "
+    assert ("uv run skills/bmod-skf/scripts/skf-health-check-seen.py fingerprint --severity <severity> --workflow "
             "<workflow> --step-file <file>.md --stdin < names.json") in fingerprint
     assert ("Without push access you cannot set labels: the dedup Action reads this section and the Severity one, adds "
             "the labels, and links your report to any existing canonical issue.") in fingerprint
@@ -871,7 +872,7 @@ def test_a_report_filed_without_labels_is_labeled_from_skfs_title(tmp_path, seve
 
 @needs_node
 def test_the_title_is_read_whatever_its_case(tmp_path):
-    calls = _run_dedup(tmp_path, _bare(12, "[Health-Check][Bug][FP-1234ABC] skf-setup: x", ""), [])
+    calls = _run_dedup(tmp_path, _bare(12, "[Health-Check][Bug][FP-1234ABC] skf-init-forge: x", ""), [])
     assert calls == [["createLabel", BARE_FP], _labeled(12, "health-check", "workflow-improvement", "bug", BARE_FP)]
 
 
@@ -985,7 +986,7 @@ def test_the_action_header_says_it_flags_and_never_closes_a_section_match():
     assert "adds the `possible-duplicate` label" in header
     assert "It closes nothing on that match" in header
     assert "numbered below this one" in header
-    assert "client-side dedup in src/shared/health-check.md" in header
+    assert "client-side dedup in skills/bmod-skf/scripts/shared/health-check.md" in header
 
 
 def test_the_action_header_says_a_report_without_labels_is_labeled():

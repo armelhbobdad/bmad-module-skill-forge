@@ -37,7 +37,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC = REPO_ROOT / "src"
+SRC = REPO_ROOT / "skills"
 REFS = SRC / "skf-update-skill" / "references"
 INIT = REFS / "init.md"
 MERGE = REFS / "merge.md"
@@ -52,16 +52,13 @@ GAP_CHECK = REFS / "gap-spot-check.md"
 MERGE_WRITE = REFS / "merge-write.md"
 WRITE_META = REFS / "write-metadata.md"
 SKILL = SRC / "skf-update-skill" / "SKILL.md"
-SCHEMA = SRC / "shared" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
-SCRIPTS = SRC / "shared" / "scripts"
+SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
+SCRIPTS = SRC / "bmod-skf" / "scripts"
 ATOMIC_WRITE = SCRIPTS / "skf-atomic-write.py"
 SYMLINK = SCRIPTS / "skf-update-active-symlink.py"
 INVENTORY = SCRIPTS / "skf-skill-inventory.py"
 HASH_CONTENT = SCRIPTS / "skf-hash-content.py"
-ATOMIC_PATHS = [
-    "{project-root}/_bmad/skf/shared/scripts/skf-atomic-write.py",
-    "{project-root}/src/shared/scripts/skf-atomic-write.py",
-]
+ATOMIC_PATH = "{project-root}/_bmad/skf/scripts/skf-atomic-write.py"
 CALL_RE = re.compile(r"uv run \{atomicWriteHelper\} (stage-dir|commit-dir) (.+)")
 
 
@@ -88,7 +85,7 @@ def _step(section: str, number: int) -> str:
     """Numbered step `number` of the version-folder list in merge §6b."""
     folder = _slice(section, "**Create the version folder**", "**Write the merged files in place**")
     start = f"\n{number}. **"
-    end = f"\n{number + 1}. **" if f"\n{number + 1}. **" in folder else "\n\nIf no `{atomicWriteProbeOrder}`"
+    end = f"\n{number + 1}. **" if f"\n{number + 1}. **" in folder else "\n\nIf `{atomicWriteHelper}` is missing"
     return _slice(folder, start, end)
 
 
@@ -100,8 +97,10 @@ def _step(section: str, number: int) -> str:
 def test_merge_declares_the_atomic_write_helper():
     text = _read(MERGE_WRITE)
     frontmatter = text[4:text.index("\n---\n", 4) + 1]
-    assert yaml.safe_load(frontmatter)["atomicWriteProbeOrder"] == ATOMIC_PATHS
-    assert "HALT if neither resolves" in frontmatter
+    assert yaml.safe_load(frontmatter)["atomicWriteHelper"] == ATOMIC_PATH
+    assert "{project-root}/skills/bmod-skf/scripts/" not in frontmatter and "{project-root}/src/" not in frontmatter
+    assert ("# `{atomicWriteHelper}`: §6b stages and publishes the version folder.\n"
+            "# HALT if it is missing: a folder copied in place would leave a half-copied\n") in frontmatter
 
 
 def test_merge_chooses_the_new_version():
@@ -167,7 +166,7 @@ def test_merge_stages_copies_publishes_and_rebinds_in_order():
     assert "`{skill_package}` ← `{skill_group}/{new_version}/{skill_name}`" in rebind
     assert "`{forge_version}` ← `{forge_data_folder}/{skill_name}/{new_version}`" in rebind
     assert "`{manual_inventory}` keeps the amended path merge.md §4 bound" in rebind
-    failure = _slice(six_b, "If no `{atomicWriteProbeOrder}` candidate resolves", "**Write the merged files in place**")
+    failure = _slice(six_b, "If `{atomicWriteHelper}` is missing", "**Write the merged files in place**")
     assert "its rollback removes what this section created" in failure and "merge:new-version-folder" in failure
     assert "none of which existed before `begin` recorded them" in failure
 
@@ -213,7 +212,7 @@ def test_init_follows_the_active_link():
             "{symlink_target}") in step2
     bind = _slice(_read(INIT), "**Bind** from the `resolve` object:", "\n")
     assert "`{active_version}` and `{baseline_version}` ← `chosen_version`" in bind
-    us = _slice(_read(SRC / "knowledge" / "version-paths.md"),
+    us = _slice(_read(SRC / "bmod-skf" / "scripts" / "knowledge" / "version-paths.md"),
                 "**Update-skill (US)** writes each new version into a folder of its own", "\n")
     assert "Manifest-lag guard" in us and "a second update before an export builds on the first" in us
 
@@ -277,7 +276,7 @@ def test_read_only_modes_never_reach_merge():
 
 
 def test_docs_and_knowledge_describe_version_folders():
-    paths = _read(SRC / "knowledge" / "version-paths.md")
+    paths = _read(SRC / "bmod-skf" / "scripts" / "knowledge" / "version-paths.md")
     us = _slice(paths, "**Update-skill (US)** writes each new version into a folder of its own", "\n")
     for token in ("`skf-atomic-write.py stage-dir`", "`commit-dir`", "`halted-for-write-failure`",
                   "`--detect-only` and `--dry-run` create nothing"):
@@ -480,7 +479,7 @@ def test_manual_inventory_stays_out_of_every_version_folder(tmp_path):
             "read its output instead") in five
     assert "never in a version folder" in five
     # The knowledge file other workflows read agrees: no inventory in {version}/, the new one among the .skf- names.
-    paths = _read(SRC / "knowledge" / "version-paths.md")
+    paths = _read(SRC / "bmod-skf" / "scripts" / "knowledge" / "version-paths.md")
     forge_tree = _slice(paths, "### forge_data_folder\n", "`skill-brief.yaml` stays at")
     version_entries = _slice(forge_tree, "    {version}/\n", "  _campaign/")
     assert "provenance-map.json" in version_entries and ".manual-inventory.json" not in version_entries

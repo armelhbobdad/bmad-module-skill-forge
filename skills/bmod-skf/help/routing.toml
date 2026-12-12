@@ -1,0 +1,74 @@
+[module]
+role = "Compile provenance-backed agent skills from code, docs and packages, then test, export and keep them current."
+not_for = "Authoring BMad skills, agents or modules (bmad-toolsmith) or measuring them (bmad-eval)."
+rules = [
+  "Ferris (skf-forger) is the entry point for an unclear Skill Forge ask.",
+  "No forge tier yet: run skf-init-forge before any compile, test or audit.",
+  "A skill compiled here teaches agents someone else's code; building or validating a BMad skill belongs to bmad-toolsmith.",
+]
+
+[[routes]]
+kind = "entry"
+when = "Unsure which Skill Forge workflow fits, or wants the menu and lifecycle status"
+recommend = "skf-forger"
+why = "Ferris's menu reaches every workflow and shows the forge tier and the briefs in flight."
+
+[[routes]]
+kind = "state"
+when = "No forge tier yet (Setup Forge never ran)"
+recommend = "skf-init-forge"
+why = "Detects the tools and sets the capability tier the other workflows read."
+
+[[routes]]
+kind = "intent"
+when = "A skill for one package or GitHub repository, fast"
+recommend = "skf-quick-skill"
+alt = ["skf-create-skill"]
+why = "No brief needed; the public API is read from the source."
+
+[[routes]]
+kind = "intent"
+when = "A large repository or monorepo: what is worth a skill"
+recommend = "skf-analyze-source"
+why = "Maps the repository and recommends skill briefs."
+
+[[routes]]
+kind = "intent"
+when = "A scoped, high-quality skill from a codebase"
+recommend = "skf-brief-skill"
+alt = ["skf-create-skill"]
+why = "The brief fixes the scope; create compiles it."
+
+[[routes]]
+kind = "intent"
+when = "One skill for the project's whole stack and how its libraries fit together"
+recommend = "skf-create-stack-skill"
+why = "Consolidates the stack with its integration patterns."
+
+[[routes]]
+kind = "intent"
+when = "The source changed since a skill was compiled (drift)"
+recommend = "skf-audit-skill"
+alt = ["skf-update-skill"]
+why = "Audit reports the drift; update regenerates and keeps [MANUAL] sections."
+
+[[routes]]
+kind = "intent"
+when = "Before coding: is the planned stack feasible"
+recommend = "skf-verify-stack"
+alt = ["skf-refine-architecture"]
+why = "Checks the stack against the architecture and PRD before any code."
+
+[[routes]]
+kind = "state"
+when = "A BMAD Method architecture exists and coding has not started"
+recommend = "skf-verify-stack"
+alt = ["skf-refine-architecture"]
+why = "Verifies the chosen stack against the architecture and PRD with the skills Skill Forge compiled."
+
+# A slot hands off to another module's skill: Verify Stack and Refine Architecture read an architecture.
+[[slots]]
+module = "method"
+when = "Verify Stack or Refine Architecture is wanted but the project has no architecture document"
+recommend = "bmad-agent-architect"
+why = "Method's architect writes the architecture both workflows read."

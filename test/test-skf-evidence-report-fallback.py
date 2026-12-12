@@ -24,16 +24,16 @@ import sys
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-TS_DIR = REPO_ROOT / "src" / "skf-test-skill"
+TS_DIR = REPO_ROOT / "skills" / "skf-test-skill"
 SCORE_FILE = TS_DIR / "references" / "score.md"
 REPORT_FILE = TS_DIR / "references" / "report.md"
 SKILL_MD = TS_DIR / "SKILL.md"
 CONTRACT_FILE = TS_DIR / "references" / "invocation-contract.md"
 BUILD_CONTEXT = TS_DIR / "scripts" / "build-result-context.py"
 GAP_LEDGER = TS_DIR / "scripts" / "gap-ledger.py"
-PIPELINE_CONTRACTS = REPO_ROOT / "src" / "shared" / "references" / "pipeline-contracts.md"
-VERSION_PATHS = REPO_ROOT / "src" / "knowledge" / "version-paths.md"
-INVENTORY = REPO_ROOT / "src" / "shared" / "scripts" / "skf-skill-inventory.py"
+PIPELINE_CONTRACTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"
+VERSION_PATHS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "knowledge" / "version-paths.md"
+INVENTORY = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
 # The names #1190 retired with the fallback file: its name, its frontmatter key, its result field and settle's flag.
 RETIRED = ("evidence-report-fallback.md", "evidenceReportPath", "evidence_report_path", "--evidence-report")
 
@@ -483,7 +483,7 @@ class TestPipelineContractsFallback:
 
 
 def _swept() -> list[pathlib.Path]:
-    """Every text file under src/skf-test-skill/, every docs/ page, README.md and pipeline-contracts.md."""
+    """Every text file under skills/skf-test-skill/, every docs/ page, README.md and pipeline-contracts.md."""
     files = [p for p in sorted(TS_DIR.rglob("*")) if p.is_file() and p.suffix in (".md", ".py", ".toml", ".yaml",
                                                                                    ".json", ".txt")]
     files += sorted((REPO_ROOT / "docs").rglob("*.md")) + [REPO_ROOT / "README.md", PIPELINE_CONTRACTS]
@@ -493,10 +493,10 @@ def _swept() -> list[pathlib.Path]:
 class TestRetiredFallbackFile:
     def test_the_sweep_reads_the_files_it_names(self) -> None:
         names = {p.relative_to(REPO_ROOT).as_posix() for p in _swept()}
-        for name in ("src/skf-test-skill/references/score.md", "src/skf-test-skill/scripts/build-result-context.py",
-                     "src/skf-test-skill/references/invocation-contract.md", "docs/forge-auto.md",
+        for name in ("skills/skf-test-skill/references/score.md", "skills/skf-test-skill/scripts/build-result-context.py",
+                     "skills/skf-test-skill/references/invocation-contract.md", "docs/forge-auto.md",
                      "docs/verifying-a-skill.md", "docs/troubleshooting.md", "docs/workflows.md", "README.md",
-                     "src/shared/references/pipeline-contracts.md"):
+                     "skills/bmod-skf/scripts/shared/references/pipeline-contracts.md"):
             assert name in names, name
 
     @pytest.mark.parametrize("token", RETIRED)

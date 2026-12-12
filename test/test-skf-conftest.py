@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for test/conftest.py, the suite-wide git environment scrub, and
+"""Tests for conftest.py, the suite-wide git environment scrub, and
 for the matching `unset` line in .husky/pre-commit.
 
-- pytest loads test/conftest.py for an explicit file argument, as when one
+- pytest loads conftest.py for an explicit file argument, as when one
   test file is run on its own (package.json test:python collects the whole
   folder), and drops every listed variable before a test starts: checked in
   a child pytest whose environment carries what a git hook exports (CI never
@@ -34,13 +34,13 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 THIS_FILE = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
-CONFTEST_PATH = REPO_ROOT / "test" / "conftest.py"
+CONFTEST_PATH = REPO_ROOT / "conftest.py"
 HOOK_PATH = REPO_ROOT / ".husky" / "pre-commit"
 HELPER_COPIES = {
-    "src/shared/scripts/skf-check-workspace-drift.py",
-    "src/shared/scripts/skf-merge-ccc-exclusions.py",
-    "src/shared/scripts/skf-ccc-git-hygiene.py",
-    "src/shared/scripts/skf-source-tree.py",
+    "skills/bmod-skf/scripts/skf-check-workspace-drift.py",
+    "skills/bmod-skf/scripts/skf-merge-ccc-exclusions.py",
+    "skills/bmod-skf/scripts/skf-ccc-git-hygiene.py",
+    "skills/bmod-skf/scripts/skf-source-tree.py",
 }
 
 
@@ -70,7 +70,7 @@ def _run(argv: list[str], cwd: Path, **kwargs) -> subprocess.CompletedProcess:
 def _location_var_copies() -> dict[str, tuple[str, ...]]:
     """Every top-level `GIT_LOCATION_VARS = (...)` under src/, by path."""
     copies = {}
-    for path in sorted((REPO_ROOT / "src").rglob("*.py")):
+    for path in sorted((REPO_ROOT / "skills").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in tree.body:
             if isinstance(node, ast.Assign) and any(
@@ -196,7 +196,7 @@ def test_ceiling_holds_inside_an_enclosing_repository(tmp_path: Path) -> None:
     )
     env = dict(os.environ)
     env.pop("GIT_CEILING_DIRECTORIES", None)
-    drift = "test/test-skf-check-workspace-drift.py"
+    drift = "tests/bmod-skf/test_skf_check_workspace_drift.py"
     proc = _run(
         [
             sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
@@ -223,7 +223,7 @@ def test_scrub_list_covers_git_local_env_vars(tmp_path: Path) -> None:
     missing = sorted(local_vars - set(conftest.SCRUBBED_GIT_VARS))
     assert not missing, (
         f"git on PATH lists {', '.join(missing)} in `git rev-parse --local-env-vars`; "
-        "add them to SCRUBBED_GIT_VARS in test/conftest.py"
+        "add them to SCRUBBED_GIT_VARS in conftest.py"
     )
 
 
@@ -233,7 +233,7 @@ def test_git_location_var_copies_are_identical_and_scrubbed() -> None:
     assert len(set(copies.values())) == 1, copies
     unscrubbed = sorted(set(next(iter(copies.values()))) - set(conftest.SCRUBBED_GIT_VARS))
     assert not unscrubbed, (
-        f"add {', '.join(unscrubbed)} to SCRUBBED_GIT_VARS in test/conftest.py"
+        f"add {', '.join(unscrubbed)} to SCRUBBED_GIT_VARS in conftest.py"
     )
 
 

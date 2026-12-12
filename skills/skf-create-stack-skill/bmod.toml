@@ -1,0 +1,10 @@
+[skill]
+bmod = "bmod-skf"
+source = "github:armelhbobdad/bmad-module-skill-forge/skills"
+
+# Optional compact Turn-1 help metadata read by bmad knowledge.py --digest.
+[skill.help]
+phase = "implement"
+when = "Consolidated project stack skill with integration patterns, code-mode or compose-mode"
+writes = "SKILL.md in skills_output_folder"
+after = ["skf-test-skill"]
