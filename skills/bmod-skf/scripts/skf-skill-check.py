@@ -786,3 +786,761 @@ def discover_skill_files(config: "Config") -> list[str]:
                 if any(rx.match(rel) for rx in include_res) and not any(rx.match(rel) for rx in exclude_res):
                     found[os.path.abspath(full)] = None
     return sorted(found, key=js_sort_key)
+
+
+# ---------------------------------------------------------------------------
+# 5. Markdown links
+# ---------------------------------------------------------------------------
+
+_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+_FENCE_RE = re.compile(r"^(```+|~~~+)")
+_TITLED_RE = re.compile(
+    f"^([^{JS_WS_CLASS}]+)[{JS_WS_CLASS}]+[\"'(]{_JS_NOT_LINE_TERMINATOR}*\\Z"
+)
+_EDGE_QUOTE_RE = re.compile(r"^['\"]|['\"]\Z")
+_EXTERNAL_RE = re.compile(r"^(?:https?:|mailto:|tel:|data:|javascript:)", re.IGNORECASE | re.ASCII)
+_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", re.DOTALL)
+
+
+def _fence_ranges(content: str) -> list[tuple[int, int]]:
+    """Fenced blocks as inclusive UTF-16 offset ranges. Like skill-check, each
+    line advances the offset by its length plus 1 even when it ended in CRLF."""
+    ranges, offset, active = [], 0, None
+    for line in js_split_lines(content):
+        match = _FENCE_RE.match(line.lstrip(JS_WS_CHARS))
+        if match:
+            marker = match.group(1)[0]
+            if active is None:
+                active = (marker, offset)
+            elif active[0] == marker:
+                ranges.append((active[1], offset + js_len(line)))
+                active = None
+        offset += js_len(line) + 1
+    if active is not None:
+        ranges.append((active[1], js_len(content)))
+    return ranges
+
+
+def _code_span_ranges(content: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in _CODE_SPAN_RE.finditer(content)]
+
+
+def normalize_target(raw_target: str) -> str:
+    target = js_trim(raw_target)
+    if not target:
+        return ""
+    if target.startswith("<") and target.endswith(">"):
+        target = js_trim(target[1:-1])
+    titled = _TITLED_RE.match(target)
+    if titled:
+        target = titled.group(1)
+    return js_trim(_EDGE_QUOTE_RE.sub("", target))
+
+
+def is_local_resolvable(target: str) -> bool:
+    if not target or target.startswith("#") or target.startswith("/"):
+        return False
+    if "{" in target or "}" in target:
+        return False
+    return not _EXTERNAL_RE.match(target)
+
+
+def strip_query_and_fragment(target: str) -> str:
+    return js_trim(target.split("#")[0].split("?")[0])
+
+
+@dataclass
+class MarkdownLink:
+    raw_target: str
+    target: str
+    line: int
+    column: int
+
+
+def extract_links(content: str, skip_code_spans: bool = False) -> list[MarkdownLink]:
+    fences = _fence_ranges(content)
+    spans = _code_span_ranges(content) if skip_code_spans else []
+    links, consumed_cp, consumed_u16 = [], 0, 0
+    for match in _LINK_RE.finditer(content):
+        index = match.start()
+        consumed_u16 += js_len(content[consumed_cp:index])
+        consumed_cp = index
+        if any(start <= consumed_u16 <= end for start, end in fences):
+            continue
+        if any(start <= index < end for start, end in spans):
+            continue
+        prior_lines = js_split_lines(content[:index])
+        links.append(
+            MarkdownLink(match.group(1), normalize_target(match.group(1)), len(prior_lines), js_len(prior_lines[-1]) + 1)
+        )
+    return links
+
+
+def resolve_local_target(file_path: str, target: str) -> str:
+    return os.path.normpath(os.path.join(os.path.dirname(file_path), strip_query_and_fragment(target)))
+
+
+# ---------------------------------------------------------------------------
+# 6. Rules: the registry
+# ---------------------------------------------------------------------------
+
+SPEC_FIELDS = ("name", "description", "license", "compatibility", "metadata", "allowed-tools")
+# Claude Code skill frontmatter fields (its changelog names each one). The skf
+# profile knows them, so harness fields stop tripping frontmatter.unknown_fields.
+SKF_EXTRA_KNOWN_FIELDS = (
+    "argument-hint", "disable-model-invocation", "user-invocable", "model", "effort", "context",
+    "agent", "hooks", "paths", "disallowed-tools", "display-name", "default-enabled", "fallback",
+    "background",
+)
+DEFAULT_LIMITS = {
+    "maxDescriptionChars": 1024,
+    "maxBodyLines": 500,
+    "minDescriptionChars": 50,
+    "maxBodyTokens": 5000,
+    "maxNameChars": 64,
+    "maxCompatibilityChars": 500,
+}
+DEFAULT_INCLUDE = ["**/SKILL.md"]
+DEFAULT_EXCLUDE = [
+    "**/node_modules/**", "**/.git/**", "**/dist/**", "**/build/**", "**/.next/**", "**/coverage/**",
+    "**/fixtures/**",
+]
+SCORE_WEIGHTS = {"frontmatter": 30, "description": 30, "body": 20, "links": 10, "file": 10}
+DESCRIPTION_PADDING = " Include clear triggers, constraints, and expected outcomes."
+
+
+@dataclass
+class Finding:
+    message: str
+    suggestion: str | None = None
+    line: int | None = None
+    column: int | None = None
+    severity: str | None = None
+
+
+@dataclass(frozen=True)
+class Rule:
+    """One rule. Adding a rule is one evaluate function plus one entry in RULES.
+
+    category: the score category ("frontmatter", "description", "body",
+    "links", "file") or None for no score weight (every skf.* rule for now).
+    fixable: whether --fix has an edit for it (see FIX_ORDER).
+    profiles: the profiles that run it. cross_skill: evaluated over all
+    skills by `check` after the engine (duplicates.*), not per skill.
+    """
+
+    id: str
+    description: str
+    default_severity: str
+    category: str | None
+    evaluate: Callable[[Skill, "Config"], list[Finding]] | None
+    fixable: bool = False
+    profiles: tuple[str, ...] = PROFILES
+    cross_skill: bool = False
+
+
+def _normalize_name(name: Any) -> str:
+    if not isinstance(name, str):
+        return ""
+    return js_trim(_EDGE_QUOTE_RE.sub("", name))
+
+
+def _get_description(skill: Skill) -> str:
+    if not skill.frontmatter:
+        return ""
+    value = skill.frontmatter.get("description")
+    return js_trim(value) if isinstance(value, str) else ""
+
+
+def _num(value: float | int) -> str:
+    return js_number_string(value)
+
+
+def r_frontmatter_required(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is not None:
+        return []
+    return [Finding(
+        skill.parse_error or "missing or invalid YAML frontmatter (--- ... ---)",
+        "Add YAML frontmatter at the top: ---\\nname: my-skill\\ndescription: Use when ...\\n---",
+        1, 1,
+    )]
+
+
+def r_name_required(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None or js_truthy(skill.frontmatter.get("name")):
+        return []
+    return [Finding('missing frontmatter "name"', f'Add "name: {skill.slug}" to frontmatter.', 1, 1)]
+
+
+def r_description_required(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None or js_truthy(skill.frontmatter.get("description")):
+        return []
+    return [Finding(
+        'missing frontmatter "description"',
+        'Add a "description:" field. Start with "Use when" to explain triggers.',
+        1, 1,
+    )]
+
+
+def _nfkc(text: str) -> str:
+    return unicodedata.normalize("NFKC", text)
+
+
+def r_name_matches_directory(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    name = _normalize_name(skill.frontmatter.get("name"))
+    if not name:
+        return []
+    same = _nfkc(name) == _nfkc(skill.slug) if config.profile == "skf" else name == skill.slug
+    if same:
+        return []
+    return [Finding(
+        f'name "{name}" does not match directory "{skill.slug}"',
+        f'Rename to "name: {skill.slug}" or rename the directory to "{name}".',
+    )]
+
+
+_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+
+
+def _skills_ref_name_ok(name: str) -> bool:
+    """The skills-ref rule (skf profile): NFKC, lowercase, Unicode letters and
+    digits and single inner hyphens."""
+    name = _nfkc(name)
+    return (
+        name == name.lower()
+        and not name.startswith("-")
+        and not name.endswith("-")
+        and "--" not in name
+        and all(ch.isalnum() or ch == "-" for ch in name)
+    )
+
+
+def r_name_slug_format(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    name = _normalize_name(skill.frontmatter.get("name"))
+    if not name:
+        return []
+    ok = _skills_ref_name_ok(name) if config.profile == "skf" else bool(_SLUG_RE.match(name))
+    if ok:
+        return []
+    return [Finding(
+        "name must use lowercase letters, numbers, and hyphens only",
+        f'Use "name: {skill.slug}" (derived from directory name).',
+    )]
+
+
+def r_name_max_length(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    name = _normalize_name(skill.frontmatter.get("name"))
+    if not name:
+        return []
+    limit = config.limits["maxNameChars"]
+    if js_len(name) <= limit:
+        return []
+    return [Finding(
+        f"name length {js_len(name)} exceeds max {_num(limit)}",
+        f"Shorten the name to {_num(limit)} characters or fewer.",
+    )]
+
+
+def _field_order_wrong(skill: Skill, config: "Config") -> bool:
+    if config.profile == "skf":
+        keys = top_level_key_order(skill.frontmatter_raw) if skill.frontmatter is not None else []
+        return "name" in keys and "description" in keys and keys.index("name") > keys.index("description")
+    raw = skill.frontmatter_raw
+    if not raw:
+        return False
+    name_idx, desc_idx = raw.find("name:"), raw.find("description:")
+    return name_idx != -1 and desc_idx != -1 and name_idx >= desc_idx
+
+
+def r_field_order(skill: Skill, config: "Config") -> list[Finding]:
+    if not _field_order_wrong(skill, config):
+        return []
+    return [Finding(
+        "frontmatter field order should be: name, description",
+        'Reorder so "name:" comes before "description:" in frontmatter.',
+    )]
+
+
+def r_unknown_fields(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    known = set(SPEC_FIELDS) | set(config.extra_known_fields)
+    if config.profile == "skf":
+        known |= set(SKF_EXTRA_KNOWN_FIELDS)
+    unknown = [key for key in skill.frontmatter if key not in known]
+    if not unknown:
+        return []
+    plural = "field" if len(unknown) == 1 else "fields"
+    return [Finding(
+        f"unknown frontmatter {plural}: {', '.join(unknown)}",
+        f"The spec defines: {', '.join(SPEC_FIELDS)}. Remove or rename unrecognized fields.",
+    )]
+
+
+def r_compatibility_max_length(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    value = skill.frontmatter.get("compatibility")
+    if not isinstance(value, str):
+        return []
+    limit = config.limits["maxCompatibilityChars"]
+    length = js_len(js_trim(value))
+    if length <= limit:
+        return []
+    return [Finding(
+        f"compatibility length {length} exceeds max {_num(limit)}",
+        f"Shorten the compatibility field to {_num(limit)} characters or fewer.",
+    )]
+
+
+def r_metadata_string_values(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    metadata = skill.frontmatter.get("metadata")
+    if metadata is None:
+        return []
+    if not isinstance(metadata, dict):
+        return [Finding(
+            "metadata must be a key-value object",
+            "Use metadata as a YAML mapping, e.g. metadata:\\n  author: example-org",
+        )]
+    non_string = [key for key, value in metadata.items() if not isinstance(value, str)]
+    if not non_string:
+        return []
+    return [Finding(
+        f"metadata values must be strings; non-string keys: {', '.join(non_string)}",
+        'Convert metadata values to strings, e.g. version: "1.0" instead of version: 1.0',
+    )]
+
+
+def r_allowed_tools_format(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    value = skill.frontmatter.get("allowed-tools")
+    if value is None or isinstance(value, str):
+        return []
+    return [Finding(
+        "allowed-tools must be a string (space-delimited tool list)",
+        "Use a space-delimited string, e.g. allowed-tools: Bash(git:*) Read",
+    )]
+
+
+def r_description_non_empty(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    raw = skill.frontmatter.get("description")
+    if raw is None:
+        return []
+    if js_trim(js_string(raw)):
+        return []
+    return [Finding(
+        "description is empty or whitespace-only",
+        'Provide a meaningful description. Start with "Use when" to help agents match this skill.',
+    )]
+
+
+def r_description_max_length(skill: Skill, config: "Config") -> list[Finding]:
+    description = _get_description(skill)
+    if not description:
+        return []
+    limit = config.limits["maxDescriptionChars"]
+    if js_len(description) <= limit:
+        return []
+    return [Finding(
+        f"description length {js_len(description)} exceeds max {_num(limit)}",
+        f"Shorten description to {_num(limit)} characters or fewer.",
+    )]
+
+
+USE_WHEN_RE = re.compile(f"\\buse[{JS_WS_CLASS}]+when\\b", re.IGNORECASE | re.ASCII)
+
+
+def r_use_when_phrase(skill: Skill, config: "Config") -> list[Finding]:
+    description = _get_description(skill)
+    if not description or USE_WHEN_RE.search(description):
+        return []
+    return [Finding(
+        'description should contain "Use when" phrasing',
+        'Start description with "Use when" to help agents match this skill to user intent.',
+    )]
+
+
+def r_min_recommended_length(skill: Skill, config: "Config") -> list[Finding]:
+    description = _get_description(skill)
+    if not description:
+        return []
+    minimum = config.limits["minDescriptionChars"]
+    if js_len(description) >= minimum:
+        return []
+    return [Finding(
+        f"description is short ({js_len(description)} chars), recommended min is {_num(minimum)}",
+        "Add more detail about when and why an agent should use this skill.",
+    )]
+
+
+def r_body_max_lines(skill: Skill, config: "Config") -> list[Finding]:
+    lines = len(js_split_lines(skill.body))
+    limit = config.limits["maxBodyLines"]
+    if lines <= limit:
+        return []
+    if config.profile == "skf":
+        suggestion = (
+            'Move the largest "## Full ..." sections into references/*.md with SKF\'s '
+            "skf-shard-body.py, or trim the body by hand."
+        )
+    else:
+        suggestion = (
+            'Run "npx skill-check split-body <skill-dir-or-file>" to preview section-based extraction '
+            'into references/*.md, then re-run with "--write". For editorial cleanup, use '
+            "docs/skills/split-into-references/SKILL.md "
+            "(https://github.com/thedaviddias/skill-check/blob/main/docs/skills/split-into-references/SKILL.md)."
+        )
+    return [Finding(f"body lines {lines} exceeds max {_num(limit)}", suggestion)]
+
+
+def r_body_max_tokens(skill: Skill, config: "Config") -> list[Finding]:
+    tokens = js_word_count(skill.body)
+    limit = config.limits["maxBodyTokens"]
+    if tokens <= limit:
+        return []
+    return [Finding(
+        f"body token estimate {tokens} exceeds max {_num(limit)}",
+        f"Reduce body to ~{_num(limit)} tokens or fewer. Token count is a whitespace-split approximation.",
+    )]
+
+
+def r_trailing_newline(skill: Skill, config: "Config") -> list[Finding]:
+    content = skill.content
+    if not content.endswith("\n"):
+        return [Finding("file should end with a newline", "Add a single newline at the end of the file.")]
+    extra = content.endswith("\n\n") or (config.profile == "skf" and content.endswith("\n\r\n"))
+    if extra:
+        return [Finding(
+            "file has multiple trailing newlines; use a single newline",
+            "Remove extra blank lines at the end of the file.",
+        )]
+    return []
+
+
+def _link_target(link: MarkdownLink, config: "Config") -> str:
+    target = link.target
+    if config.profile == "skf" and target.startswith("./references/"):
+        target = target[2:]
+    return target
+
+
+def _broken_links(skill: Skill, config: "Config", references: bool) -> list[tuple[MarkdownLink, str]]:
+    out = []
+    for link in extract_links(skill.content, skip_code_spans=config.profile == "skf"):
+        target = _link_target(link, config)
+        if not is_local_resolvable(target) or target.startswith("references/") != references:
+            continue
+        if not os.path.exists(resolve_local_target(skill.file_path, link.target)):
+            out.append((link, link.target))
+    return out
+
+
+def r_local_markdown_resolves(skill: Skill, config: "Config") -> list[Finding]:
+    return [
+        Finding(
+            f"broken local link: {link.raw_target}",
+            f"Create the file at {target} or fix the link path.",
+            link.line, link.column,
+        )
+        for link, target in _broken_links(skill, config, references=False)
+    ]
+
+
+def r_references_resolve(skill: Skill, config: "Config") -> list[Finding]:
+    return [
+        Finding(
+            f"broken references link: {link.raw_target}",
+            f"Create {target} in the skill directory or remove the link.",
+            link.line, link.column,
+        )
+        for link, target in _broken_links(skill, config, references=True)
+    ]
+
+
+def r_skf_description_angle_brackets(skill: Skill, config: "Config") -> list[Finding]:
+    if skill.frontmatter is None:
+        return []
+    value = skill.frontmatter.get("description")
+    if not isinstance(value, str) or not js_trim(value):
+        return []
+    count = value.count("<") + value.count(">")
+    if not count:
+        return []
+    return [Finding(
+        f"description contains {count} angle bracket(s) ('<' or '>'); "
+        "the Claude platform does not accept XML tags in a skill description",
+        "Remove the angle brackets, or spell a placeholder without them (NAME, not <name>).",
+    )]
+
+
+RULES: tuple[Rule, ...] = (
+    Rule("frontmatter.required", "SKILL.md must have valid YAML frontmatter.", "error", "frontmatter",
+         r_frontmatter_required, fixable=True),
+    Rule("frontmatter.name_required", "Frontmatter must include name.", "error", "frontmatter",
+         r_name_required, fixable=True),
+    Rule("frontmatter.description_required", "Frontmatter must include description.", "error", "frontmatter",
+         r_description_required, fixable=True),
+    Rule("frontmatter.name_matches_directory", "Frontmatter name must match skill directory slug.", "error",
+         "frontmatter", r_name_matches_directory, fixable=True),
+    Rule("frontmatter.name_slug_format", "Frontmatter name must match slug spec.", "error", "frontmatter",
+         r_name_slug_format, fixable=True),
+    Rule("frontmatter.name_max_length", "Frontmatter name must not exceed 64 characters.", "error",
+         "frontmatter", r_name_max_length),
+    Rule("frontmatter.field_order", "Frontmatter should list name before description.", "error",
+         "frontmatter", r_field_order, fixable=True),
+    Rule("frontmatter.unknown_fields",
+         "Frontmatter should only contain spec-defined fields (name, description, license, compatibility, "
+         "metadata, allowed-tools).", "warn", "frontmatter", r_unknown_fields),
+    Rule("frontmatter.compatibility_max_length",
+         "Compatibility field must not exceed 500 characters when provided.", "warn", "frontmatter",
+         r_compatibility_max_length),
+    Rule("frontmatter.metadata_string_values", "Metadata field must be a map of string keys to string values.",
+         "warn", "frontmatter", r_metadata_string_values),
+    Rule("frontmatter.allowed_tools_format", "allowed-tools field must be a space-delimited string.", "warn",
+         "frontmatter", r_allowed_tools_format),
+    Rule("description.non_empty", "Description must not be empty or whitespace-only.", "error", "description",
+         r_description_non_empty),
+    Rule("description.max_length", "Description must be within configured max length.", "error", "description",
+         r_description_max_length),
+    Rule("description.use_when_phrase", 'Description should include "Use when" phrasing.', "warn",
+         "description", r_use_when_phrase, fixable=True),
+    Rule("description.min_recommended_length", "Description should meet recommended minimum length.", "warn",
+         "description", r_min_recommended_length, fixable=True),
+    Rule("body.max_lines", "Body should stay within configured line limit.", "error", "body", r_body_max_lines),
+    Rule("body.max_tokens", "Body should stay within configured token limit.", "warn", "body", r_body_max_tokens),
+    Rule("file.trailing_newline_single", "File should end with exactly one trailing newline.", "warn", "file",
+         r_trailing_newline, fixable=True),
+    Rule("links.local_markdown_resolves", "Local markdown links should resolve.", "warn", "links",
+         r_local_markdown_resolves),
+    Rule("links.references_resolve", "references/* links should resolve within skill directory.", "warn", "links",
+         r_references_resolve),
+    Rule("duplicates.name", "Skills should have unique names (check only).", "warn", "file", None,
+         cross_skill=True),
+    Rule("duplicates.description", "Skills should have distinct descriptions (check only).", "warn", "file", None,
+         cross_skill=True),
+    Rule("skf.description_angle_brackets",
+         "Description must hold no angle brackets: the Claude platform rejects XML tags there.", "error", None,
+         r_skf_description_angle_brackets, profiles=("skf",)),
+)
+RULES_BY_ID = {rule.id: rule for rule in RULES}
+
+
+def score_category(rule_id: str) -> str | None:
+    rule = RULES_BY_ID.get(rule_id)
+    if rule is not None:
+        return rule.category
+    for prefix in ("frontmatter", "description", "body", "links"):
+        if rule_id.startswith(prefix + "."):
+            return prefix
+    return None if rule_id.startswith("skf.") else "file"
+
+
+# ---------------------------------------------------------------------------
+# 7. Config and engine
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Config:
+    cwd: str
+    roots: list[str]
+    roots_abs: list[str]
+    include: list[str]
+    exclude: list[str]
+    limits: dict
+    rules: dict
+    allowlist: list[str]
+    output_format: str
+    report_path: str | None
+    fail_on_warning: bool
+    strict: bool
+    lenient: bool
+    profile: str = "parity"
+    skill_dir_name: str | None = None
+    extra_known_fields: list[str] = field(default_factory=list)
+
+
+_CONFIG_KEYS = ("roots", "include", "exclude", "limits", "rules", "allowlist", "plugins", "output", "frontmatter")
+
+
+def _is_string_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def read_config_file(path: str) -> dict:
+    """Read and validate a skill-check.config.json (same checks and messages as
+    skill-check 1.2.0, plus `frontmatter.extraKnownFields` from its PR #5)."""
+    if not os.path.exists(path):
+        raise CliError(f"Config file not found: {path}")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise CliError(f"Invalid JSON in {path}: {exc}") from None
+    where = f" ({path})"
+    if not isinstance(data, dict):
+        raise CliError(f"Invalid config{where}: config must be an object")
+    for key in data:
+        if key not in _CONFIG_KEYS:
+            raise CliError(f'Invalid config{where}: unknown key "{key}"')
+    for key in ("roots", "include", "exclude", "allowlist", "plugins"):
+        if key in data and not _is_string_list(data[key]):
+            raise CliError(f"Invalid config{where}: {key} must be string[]")
+    if data.get("plugins"):
+        raise CliError(f"Invalid config{where}: plugins are not supported (JavaScript plugins were not ported)")
+    limits = data.get("limits")
+    if limits is not None:
+        if not isinstance(limits, dict):
+            raise CliError(f"Invalid config{where}: limits must be an object")
+        for key, value in limits.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise CliError(f"Invalid config{where}: limits.{key} must be a positive number")
+    rules = data.get("rules")
+    if rules is not None:
+        if not isinstance(rules, dict):
+            raise CliError(f"Invalid config{where}: rules must be an object")
+        if any(value not in ("off", "warn", "error") for value in rules.values()):
+            raise CliError(f"Invalid config{where}: rules values must be off|warn|error")
+    output = data.get("output")
+    if output is not None:
+        if not isinstance(output, dict):
+            raise CliError(f"Invalid config{where}: output must be an object")
+        if "format" in output and output["format"] not in ("text", "json", "sarif", "html", "github"):
+            raise CliError(f"Invalid config{where}: output.format must be text|json|sarif|html|github")
+        if "reportPath" in output and not isinstance(output["reportPath"], str):
+            raise CliError(f"Invalid config{where}: output.reportPath must be string")
+    front = data.get("frontmatter")
+    if front is not None:
+        if not isinstance(front, dict) or set(front) - {"extraKnownFields"}:
+            raise CliError(f"Invalid config{where}: frontmatter must be an object with extraKnownFields only")
+        if "extraKnownFields" in front and not _is_string_list(front["extraKnownFields"]):
+            raise CliError(f"Invalid config{where}: frontmatter.extraKnownFields must be string[]")
+    return data
+
+
+def _normalize_list(values: list[str] | None, fallback: list[str]) -> list[str]:
+    if not values:
+        return list(fallback)
+    return [js_trim(v) for v in values if js_trim(v)]
+
+
+def resolve_config(cwd: str, target: str | None, opts: argparse.Namespace) -> Config:
+    if getattr(opts, "strict", False) and getattr(opts, "lenient", False):
+        raise CliError("Cannot use --strict and --lenient together.")
+    file_config: dict = {}
+    if getattr(opts, "config", None):
+        file_config = read_config_file(os.path.abspath(os.path.join(cwd, opts.config)))
+    include = getattr(opts, "include", None) or file_config.get("include")
+    exclude = getattr(opts, "exclude", None) or file_config.get("exclude")
+    limits = dict(DEFAULT_LIMITS)
+    limits.update(file_config.get("limits") or {})
+    if getattr(opts, "max_body_lines", None) is not None:
+        limits["maxBodyLines"] = opts.max_body_lines
+    if getattr(opts, "max_description_chars", None) is not None:
+        limits["maxDescriptionChars"] = opts.max_description_chars
+    output = dict(file_config.get("output") or {})
+    fmt = getattr(opts, "format", None) or output.get("format") or "text"
+    if fmt not in FORMATS:
+        raise CliError(f'Invalid format "{fmt}". Use json|sarif|text.')
+    rules = dict(file_config.get("rules") or {})
+    if getattr(opts, "lenient", False):
+        rules["frontmatter.name_matches_directory"] = "off"
+    roots = [target] if target else _normalize_list(file_config.get("roots"), ["."])
+    extra = list((file_config.get("frontmatter") or {}).get("extraKnownFields") or [])
+    extra += [f for f in (getattr(opts, "known_field", None) or []) if f]
+    report_path = output.get("reportPath")
+    return Config(
+        cwd=cwd,
+        roots=roots,
+        roots_abs=[os.path.abspath(os.path.join(cwd, r)) for r in roots],
+        include=_normalize_list(include, DEFAULT_INCLUDE),
+        exclude=_normalize_list(exclude, DEFAULT_EXCLUDE),
+        limits=limits,
+        rules=rules,
+        allowlist=list(file_config.get("allowlist") or []),
+        output_format=fmt,
+        report_path=os.path.abspath(os.path.join(cwd, report_path)) if report_path else None,
+        fail_on_warning=bool(getattr(opts, "fail_on_warning", False) or getattr(opts, "strict", False)),
+        strict=bool(getattr(opts, "strict", False)),
+        lenient=bool(getattr(opts, "lenient", False)),
+        profile=getattr(opts, "profile", None) or "parity",
+        skill_dir_name=getattr(opts, "skill_dir_name", None) or None,
+        extra_known_fields=extra,
+    )
+
+
+def is_allowlisted(skill_id: str, allowlist: list[str]) -> bool:
+    return any(pattern == skill_id or glob_match(skill_id, pattern) for pattern in allowlist)
+
+
+def active_rules(profile: str) -> list[Rule]:
+    return [rule for rule in RULES if profile in rule.profiles and not rule.cross_skill]
+
+
+def make_diagnostic(rule_id: str, severity: str, finding: Finding, file: str) -> dict:
+    diag = {
+        "ruleId": rule_id,
+        "severity": severity,
+        "message": finding.message,
+        "file": file,
+        "line": finding.line if finding.line is not None else 1,
+        "column": finding.column if finding.column is not None else 1,
+    }
+    if finding.suggestion is not None:
+        diag["suggestion"] = finding.suggestion
+    return diag
+
+
+def run_engine(skills: list[Skill], config: Config) -> list[dict]:
+    diagnostics: list[dict] = []
+    for skill in skills:
+        allowlisted = is_allowlisted(skill.id, config.allowlist)
+        for rule in active_rules(config.profile):
+            level = config.rules.get(rule.id) or rule.default_severity
+            if level == "off":
+                continue
+            findings = rule.evaluate(skill, config) if rule.evaluate else []
+            if not findings or allowlisted:
+                continue
+            for finding in findings:
+                severity = finding.severity or ("error" if level == "error" else "warn")
+                if config.strict and severity == "warn":
+                    severity = "error"
+                diagnostics.append(make_diagnostic(rule.id, severity, finding, skill.relative_path))
+    diagnostics.sort(
+        key=lambda d: (locale_key(d["file"]), d["line"], d["column"], locale_key(d["ruleId"]))
+    )
+    return diagnostics
+
+
+@dataclass
+class Analysis:
+    config: Config
+    skills: list[Skill]
+    diagnostics: list[dict]
+
+
+def analyze(config: Config) -> Analysis:
+    skills = [build_skill(path, config) for path in discover_skill_files(config)]
+    return Analysis(config, skills, run_engine(skills, config))
+
+
+def summarize(skill_count: int, diagnostics: list[dict]) -> dict:
+    return {
+        "skillCount": skill_count,
+        "errorCount": sum(1 for d in diagnostics if d["severity"] == "error"),
+        "warningCount": sum(1 for d in diagnostics if d["severity"] == "warn"),
+    }
+
+
