@@ -391,7 +391,9 @@ def test_bmad_v6_custom_module_is_pinned_to_skf_12():
                  "BMAD v6 removes an installed module that `--modules` leaves out",
                  "**List every IDE the project is set up for in `--tools`,**",
                  "BMAD v6 removes its skills from an IDE that `--tools` leaves out",
-                 "**Run it once on each machine.**", "`~/.bmad/cache/custom-modules/`"):
+                 "**Run it once on each machine.**", "`~/.bmad/cache/custom-modules/`",
+                 "In CI, put `@v12.0.1` in the `--custom-source` URL of the job's own command",
+                 "a runner that starts with an empty `~/.bmad` keeps no pin between jobs"):
         assert rule in pin, rule
     check = _paragraph(section, "To check the pin")
     for token in ("/.bmad-source.json`", '`"version"` reads `"v12.0.1"` once pinned', "and `null` without a pin",
