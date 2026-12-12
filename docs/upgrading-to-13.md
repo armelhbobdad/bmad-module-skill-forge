@@ -39,8 +39,6 @@ Skill Forge 13 is a BMAD v7 module. Skill Forge 12 came with its own npm install
 
 Not sure which one you have? `npx bmad-module-skill-forge status` reports which Skill Forge the project holds (13, 12, both or none) and the Skill Forge 12 files a migration would move.
 
-**Release candidates.** Until 13.0.0 is published, `@13` finds no release, so a command written `npx bmad-module-skill-forge@13` on this page fails. Pin the exact version you test instead, such as `npx bmad-module-skill-forge@13.0.0-rc.1`: it is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your agent's skills folder once step 2 has run.
-
 ## Before you start
 
 - You need Node.js 22 or later, Python 3.11 or later and `uv`, as for Skill Forge 12 ([prerequisites](/docs/getting-started.md#prerequisites-full-reference)). The migration runs Python 3.11 or later itself.

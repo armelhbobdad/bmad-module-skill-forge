@@ -3097,3 +3097,11 @@ def test_each_pin_page_warns_that_a_later_bmad_v6_run_must_keep_skill_forge_sele
         assert f"{explanation} {V6_KEEP_SKF}" in pages[name], name
     assert pages["upgrading-to-13"].endswith(
         f"adds the BMad Method module (`bmm`) to a project that does not have it. {V6_KEEP_SKF}")
+
+
+def test_the_user_docs_name_no_release_candidate():
+    """13.0.0 is published, so `@13` resolves and no page tells a user to pin a release candidate instead."""
+    for path in (README, *sorted(DOCS.glob("*.md"))):
+        text = _read(path)
+        assert not re.search(r"\d+\.\d+\.\d+-rc\.\d", text), path.name
+        assert "Release candidates." not in text, path.name
