@@ -1544,3 +1544,103 @@ def summarize(skill_count: int, diagnostics: list[dict]) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# 8. Duplicates, score, baseline
+# ---------------------------------------------------------------------------
+
+
+def _duplicate(rule_id: str, message: str, suggestion: str, skill: Skill) -> dict:
+    return {
+        "ruleId": rule_id,
+        "severity": "warn",
+        "message": message,
+        "suggestion": suggestion,
+        "file": skill.relative_path,
+        "line": 1,
+        "column": 1,
+    }
+
+
+def detect_duplicates(skills: list[Skill]) -> list[dict]:
+    out: list[dict] = []
+    by_name: dict[str, list[Skill]] = {}
+    for skill in skills:
+        if skill.frontmatter and js_truthy(skill.frontmatter.get("name")):
+            by_name.setdefault(js_string(skill.frontmatter["name"]), []).append(skill)
+    for name, group in by_name.items():
+        if len(group) > 1:
+            for skill in group:
+                others = ", ".join(s.relative_path for s in group if s is not skill)
+                out.append(_duplicate(
+                    "duplicates.name", f'duplicate skill name "{name}" shared with: {others}',
+                    "Ensure each skill has a unique name.", skill,
+                ))
+    by_desc: dict[str, list[Skill]] = {}
+    for skill in skills:
+        if skill.frontmatter and js_truthy(skill.frontmatter.get("description")):
+            desc = js_trim(js_string(skill.frontmatter["description"])).lower()
+            if js_len(desc) >= 20:
+                by_desc.setdefault(desc, []).append(skill)
+    for group in by_desc.values():
+        if len(group) > 1:
+            for skill in group:
+                others = ", ".join(s.relative_path for s in group if s is not skill)
+                out.append(_duplicate(
+                    "duplicates.description", f"identical description shared with: {others}",
+                    "Write distinct descriptions so agents can differentiate skills.", skill,
+                ))
+    return out
+
+
+def compute_scores(skills: list[Skill], diagnostics: list[dict]) -> list[dict]:
+    by_file: dict[str, list[dict]] = {}
+    for diag in diagnostics:
+        by_file.setdefault(diag["file"], []).append(diag)
+    scores = []
+    for skill in skills:
+        penalties = dict.fromkeys(SCORE_WEIGHTS, 0.0)
+        for diag in by_file.get(skill.relative_path, []):
+            category = score_category(diag["ruleId"])
+            if category is not None:
+                penalties[category] += 1 if diag["severity"] == "error" else 0.5
+        breakdown = {cat: js_round(max(0, w - penalties[cat] * w)) for cat, w in SCORE_WEIGHTS.items()}
+        scores.append({
+            "skillId": skill.id,
+            "relativePath": skill.relative_path,
+            "score": min(100, max(0, sum(breakdown.values()))),
+            "breakdown": breakdown,
+        })
+    return scores
+
+
+def _baseline_key(diag: dict) -> str:
+    """`${file}|${ruleId}|${line}|${column}|${message}` as a JavaScript template builds it."""
+    return "|".join(
+        "undefined" if key not in diag else js_string(diag[key])
+        for key in ("file", "ruleId", "line", "column", "message")
+    )
+
+
+def load_baseline(path: str) -> list[dict]:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise CliError(f"Cannot read baseline {path}: {exc}") from None
+    if not isinstance(data, dict):
+        raise CliError(f"Invalid baseline {path}: expected a JSON object with diagnostics[]")
+    diagnostics = data.get("diagnostics")
+    if diagnostics is None:
+        return []
+    if not isinstance(diagnostics, list) or not all(isinstance(d, dict) for d in diagnostics):
+        raise CliError(f"Invalid baseline {path}: diagnostics must be an array of objects")
+    return diagnostics
+
+
+def diff_baseline(current: list[dict], baseline: list[dict]) -> dict:
+    base_keys = {_baseline_key(d) for d in baseline}
+    current_keys = {_baseline_key(d) for d in current}
+    return {
+        "new": sum(1 for d in current if _baseline_key(d) not in base_keys),
+        "fixed": sum(1 for d in baseline if _baseline_key(d) not in current_keys),
+        "unchanged": sum(1 for d in current if _baseline_key(d) in base_keys),
