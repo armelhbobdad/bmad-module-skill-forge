@@ -898,6 +898,54 @@ def test_cli_runs_as_a_script(tmp_path):
     assert proc.returncode == 0 and json.loads(proc.stdout)["tool"]["name"] == "skf-skill-check"
 
 
+def test_lone_surrogate_is_escaped_as_json_stringify_does(tmp_path):
+    skill(tmp_path, "tool", f'name: "tool\\ud800"\ndescription: {GOOD}')
+    code, out, _ = run(["check", "skills", "--format", "json"], tmp_path)
+    assert code == 1
+    out.encode("utf-8")  # no raw surrogate left
+    assert '"message": "name \\"tool\\ud800\\" does not match directory \\"tool\\"",' in out
+    for fmt in ("sarif", "text"):
+        code, out, _ = run(["check", "skills", "--format", fmt], tmp_path)
+        assert code == 1 and "\\ud800" in out
+        out.encode("utf-8")
+
+
+@pytest.mark.parametrize("fmt", ["json", "text"])
+def test_cli_writes_utf8_with_lf_on_a_legacy_code_page(tmp_path, fmt):
+    write(tmp_path / "skills" / "\u5de5\u5177" / "SKILL.md",
+          f"---\nname: tool\ndescription: {GOOD}\n---\n\nBody\n")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    proc = subprocess.run([sys.executable, str(SCRIPT), "check", "skills", "--format", fmt],
+                          cwd=tmp_path, capture_output=True, env=env)
+    assert proc.returncode == 1, proc.stderr
+    text = proc.stdout.decode("utf-8")
+    assert b"\r\n" not in proc.stdout
+    assert "skills/\u5de5\u5177/SKILL.md" in text
+    if fmt == "json":
+        assert json.loads(text)["diagnostics"][0]["message"] == 'name "tool" does not match directory "\u5de5\u5177"'
+
+
+def test_text_output_escapes_terminal_sequences(tmp_path):
+    skill(tmp_path, "a", f'name: "a\\e]0;pwned\\a\\e[2J"\ndescription: {GOOD}\n"x\\e[31m": 1',
+          body="\n# A\n\nSee [doc](\x1b[31mred\x1b[0m.md) and \u202ereversed.\n")
+    code, out, _ = run(["check", "skills", "--format", "text"], tmp_path)
+    assert code == 1
+    assert "\x1b" not in out and "\x07" not in out
+    assert "\\x1b]0;pwned\\x07\\x1b[2J" in out and "\\x1b[31m" in out
+    write(tmp_path / "b" / "skills" / "a" / "SKILL.md", f"---\nname: a\ndescription: {GOOD}\n---\n\nBody\n")
+    code, out, _ = run(["diff", "skills", "b/skills"], tmp_path)
+    assert code == 0 and "\x1b" not in out and "\\x1b" in out
+
+
+def test_text_output_groups_each_file_once(tmp_path):
+    for slug in ("b", "a"):
+        skill(tmp_path, slug, "name: a\ndescription: Use when two skills share a name and the same description.")
+    code, out, _ = run(["check", "skills", "--format", "text"], tmp_path)
+    headers = [line for line in out.splitlines() if line.startswith("skills/")]
+    assert headers == ["skills/a/SKILL.md", "skills/b/SKILL.md"]
+    assert out.count("duplicates.name") == 2 and code == 1
+
+
 def test_header_carries_both_licenses():
     head = SCRIPT.read_text(encoding="utf-8")[:4000]
     assert "SKF Skill Check, a Python port of skill-check 1.2.0" in head

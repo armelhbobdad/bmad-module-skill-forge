@@ -2210,7 +2210,25 @@ def tool_block(profile: str) -> dict:
 
 
 def to_json_text(data: Any) -> str:
-    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    """JSON.stringify(data, null, 2) plus a newline. Like JSON.stringify, a lone
+    surrogate (from a YAML "\\ud800" escape) is written as a \\udXXXX escape, so
+    the output is always valid UTF-8."""
+    text = join_surrogate_pairs(json.dumps(data, indent=2, ensure_ascii=False))
+    return _SURROGATE_RE.sub(lambda m: f"\\u{ord(m.group()):04x}", text) + "\n"
+
+
+# Characters a terminal acts on: C0 controls but tab, DEL, C1 controls, the
+# bidirectional overrides and isolates, and lone surrogates.
+_UNSAFE_TEXT_RE = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+
+
+def safe_text(text: str) -> str:
+    """Text from a skill file, made safe to print: escape sequences cannot
+    reach the terminal (\\x1b is printed as those four characters)."""
+    text = join_surrogate_pairs(text)
+    return _UNSAFE_TEXT_RE.sub(
+        lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) <= 0xFF else f"\\u{ord(m.group()):04x}", text
+    )
 
 
 def to_sarif(diagnostics: list[dict], profile: str) -> dict:
@@ -2248,22 +2266,25 @@ def render_text(summary: dict, diagnostics: list[dict], scores: list[dict], fixe
         out.append(f"Auto-fix: {done} of {len(fixes)} fixable finding(s) fixed")
         for fix in fixes:
             state = "fixed  " if fix["applied"] else "skipped"
-            out.append(f"  {state} {fix['file']} {fix['ruleId']}" + (f" ({fix['reason']})" if "reason" in fix else ""))
+            reason = f" ({safe_text(fix['reason'])})" if "reason" in fix else ""
+            out.append(f"  {state} {safe_text(fix['file'])} {fix['ruleId']}{reason}")
         out.append("")
+    # One header per file: the duplicates findings come after the sorted ones,
+    # so group by file (a stable sort keeps each file's own order).
     current = None
-    for diag in diagnostics:
+    for diag in sorted(diagnostics, key=lambda d: js_sort_key(d["file"])):
         if diag["file"] != current:
             current = diag["file"]
-            out.append(current)
+            out.append(safe_text(current))
         level = "ERR" if diag["severity"] == "error" else "WRN"
-        out.append(f"  {diag['line']}:{diag['column']} {level} {diag['ruleId']} {diag['message']}")
+        out.append(f"  {diag['line']}:{diag['column']} {level} {diag['ruleId']} {safe_text(diag['message'])}")
         if "suggestion" in diag:
-            out.append(f"      {diag['suggestion']}")
+            out.append(f"      {safe_text(diag['suggestion'])}")
     if diagnostics:
         out.append("")
     for score in scores:
         parts = " ".join(f"{k} {v}" for k, v in score["breakdown"].items())
-        out.append(f"Score {score['score']:>3}  {score['relativePath']}  ({parts})")
+        out.append(f"Score {score['score']:>3}  {safe_text(score['relativePath'])}  ({parts})")
     if scores:
         overall = js_round(sum(s["score"] for s in scores) / len(scores))
         out.append(f"Overall score: {overall}")
@@ -2354,17 +2375,20 @@ def cmd_diff(opts: argparse.Namespace) -> int:
             "tool": tool_block(opts.profile or "parity"),
         }))
         return 0
+    a, b = safe_text(opts.a), safe_text(opts.b)
     out = [
-        f"Diff: {opts.a} vs {opts.b}",
-        f"  Only in {opts.a}: {len(only_a)} diagnostic(s)",
-        f"  Only in {opts.b}: {len(only_b)} diagnostic(s)",
+        f"Diff: {a} vs {b}",
+        f"  Only in {a}: {len(only_a)} diagnostic(s)",
+        f"  Only in {b}: {len(only_b)} diagnostic(s)",
         f"  Shared: {len(shared)} diagnostic(s)",
     ]
-    for label, group in ((opts.a, only_a), (opts.b, only_b)):
+    for label, group in ((a, only_a), (b, only_b)):
         if group:
             out.append("")
             out.append(f"Only in {label}:")
-            out.extend(f"  {'ERR' if d['severity'] == 'error' else 'WRN'} {d['ruleId']} {d['message']}" for d in group)
+            out.extend(
+                f"  {'ERR' if d['severity'] == 'error' else 'WRN'} {d['ruleId']} {safe_text(d['message'])}" for d in group
+            )
     sys.stdout.write("\n".join(out) + "\n")
     return 0
 
@@ -2531,5 +2555,19 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
 
+def _force_utf8(*streams) -> None:
+    """Reconfigure stdout and stderr to UTF-8 with LF line ends, keeping each
+    stream's error handler (as the sibling helpers do). A Windows pipe is
+    otherwise cp1252, which cannot print every path or name, and CRLF."""
+    for stream in streams:
+        if hasattr(stream, "reconfigure"):
+            errors = getattr(stream, "errors", None)
+            if errors is None:
+                stream.reconfigure(encoding="utf-8", newline="\n")
+            else:
+                stream.reconfigure(encoding="utf-8", errors=errors, newline="\n")
+
+
 if __name__ == "__main__":
+    _force_utf8(sys.stdout, sys.stderr)
     sys.exit(main())
