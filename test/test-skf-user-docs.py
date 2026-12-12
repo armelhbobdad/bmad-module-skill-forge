@@ -2804,10 +2804,11 @@ def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     assert "once SKF is added again at a newer tag" in synergy
 
 
-def test_bmad_v6_custom_module_advice_gives_the_pin_command_bmad_v6_prints():
-    """A BMAD v6 custom-module user stays on Skill Forge 12 by pinning the source at v12.0.1 with -y: the docs give
-    the command BMAD v6 prints when it stops on skills/module.yaml, says it removes any other custom module and adds
-    bmm, and points such a project to the helper, which fills in the --modules and --tools steps.js builds."""
+def test_bmad_v6_custom_module_advice_leads_with_the_helper_bmad_v6_names():
+    """A BMAD v6 custom-module user stays on Skill Forge 12 by pinning the source at v12.0.1: skills/module.yaml's
+    stop names the helper's update, which prints the pin with the lists steps.js fills in, and the docs lead with that
+    command, then give the pin to write by hand with both lists and -y, never the short form that removes any other
+    custom module."""
     steps = _read(STEPS)
     assert "const LAST_V12_TAG = 'v12.0.1';" in steps
     assert "const sources = [`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...folders].join(',');" in steps
