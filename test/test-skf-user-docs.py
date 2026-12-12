@@ -2761,6 +2761,17 @@ def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
     assert "a Skill Forge 13 record beside a Skill Forge 12 manifest" not in contract
 
 
+def test_getting_started_says_when_uninstall_refuses_and_what_to_run():
+    """Over a Skill Forge 12 install with Skill Forge 13 there too, uninstall exits 1 and changes nothing: Getting
+    Started says so, and names migrate and the Skill Forge 12 package's uninstall, as the refusal does."""
+    [bullet] = [line for line in _read(GETTING_STARTED).splitlines()
+                if line.startswith("- `npx bmad-module-skill-forge uninstall`")]
+    for token in ("with Skill Forge 13 there too, it exits 1 and changes nothing",
+                  "`migrate`, or `npx bmad-module-skill-forge@12 uninstall` in a BMAD v6 project",
+                  "when Skill Forge 13 is installed only in the home folder"):
+        assert token in bullet, token
+
+
 def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     """The install the docs give is pinned to a tag, which `npx skills update` keeps, so the update steps lead with
     the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
@@ -2826,6 +2837,13 @@ def test_release_notes_give_the_commands_the_docs_give():
     assert "`npx bmad-module-skill-forge@12`" not in helper["migration"]
     assert "`npx bmad-module-skill-forge@12 install`" in helper["migration"]
     assert "with the BMAD v6 command that pins its source to `v12.0.1`" in helper["summary"]
+    # uninstall's refusal over Skill Forge 12: migrate outside BMAD v6, the Skill Forge 12 package's uninstall in it.
+    assert "since the removal would delete Skill Forge 13's skill folders" not in helper["summary"]
+    for token in ("Outside a BMAD v6 project, that is a `bmod-skf` record",
+                  "for a record only in the home folder, which the removal leaves",
+                  "In a BMAD v6 project only a record in the project or `_bmad/skf/scripts/` stops it, and it names "
+                  "`npx bmad-module-skill-forge@12 uninstall`"):
+        assert token in helper["summary"], token
     layout = fragment("skills-cli-module-layout")["migration"]
     assert "it runs `npx bmad-module-skill-forge@<version> migrate` at the installed record's version" in layout
     assert "it runs `npx bmad-module-skill-forge@13 migrate`" not in layout
