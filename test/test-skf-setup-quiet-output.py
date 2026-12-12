@@ -1393,6 +1393,35 @@ def test_notices_promise_no_abort_window():
     assert "Next time, to refresh only the tier without paying the ccc re-index cost" in rerun
 
 
+def test_the_rerun_notice_names_the_index_cost_only_when_an_index_is_due():
+    """#1315: the re-run notice promised a ccc re-index cost on every re-run, even with no ccc, with a fresh index
+    that step 1b keeps, or under `--ccc-skip-index`. Its first sentence now names no index, and one sentence per
+    case follows it, each on the flags step 1b passes on (decide_index_action in skf-merge-ccc-exclusions.py)."""
+    notice = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
+    rerun = notice.split("**Re-run notice:**", 1)[1]
+    first = next(line for line in rerun.splitlines() if line.startswith('"**Forge already set up here:**'))
+    assert first.endswith("The tools were just re-probed, and setup now refreshes this project's config.\""), first
+    assert "index" not in first
+    assert ("When `{ccc}` is true and `{require_tier_satisfied}` is not `false`, follow it with the one sentence "
+            "below that fits this run.") in rerun
+    cases = {line.split(":", 1)[0]: line.split(":", 1)[1] for line in rerun.splitlines() if line.startswith("- ")}
+    assert list(cases) == [
+        "- `{ccc_skip_index}` is true",
+        "- `{ccc_skip_index}` is false and `{ccc_index_fresh}` is true",
+        "- `{ccc_skip_index}` is false and `{ccc_index_fresh}` is false",
+    ]
+    skip, fresh, stale = cases.values()
+    assert "leaves the ccc index as it is" in skip
+    assert "The ccc index is current, so setup keeps it and rebuilds it only if this run changes SKF's exclusions" in fresh
+    assert "The ccc index is not current, so setup also builds or refreshes it." in stale
+    # Only a run that builds an index is told how to skip the cost next time.
+    cost = "Next time, to refresh only the tier without paying the ccc re-index cost, run it with `--ccc-skip-index`."
+    assert cost in stale and cost not in skip and cost not in fresh and rerun.count("re-index cost") == 1
+    # A missed --require-tier defers the build: the closing sentence alone speaks for the index.
+    assert rerun.index("- `{ccc_skip_index}` is false and `{ccc_index_fresh}` is false") < rerun.index(
+        "When `{require_tier_satisfied}` is `false`, end the one you display with")
+
+
 def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_out():
     """A first run builds the ccc index with ccc's own embedding provider, which may be a remote API: the preamble
     says so, and names the flag that skips the index, before any index is built (the re-run notice alone named the

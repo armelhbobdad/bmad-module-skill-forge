@@ -171,6 +171,14 @@ Subcommands:
                  "integrations": [{"a": "<a>", "b": "<b>", "tier": "<tier>"}, ...],
                  "hubs": [{"library": "<library>", "partners": ["<library>", ...]}, ...],
                  "library_order": ["<library>", ...]}
+              With --skf-root (the installed module, {project-root}/_bmad/skf)
+              it adds "skf_version": "<version>", metadata.json's
+              tool_versions.skf, which skf-render-quick-metadata.py beside
+              this script reads as Quick Skill does: the [bmod] version of
+              SKF's record, bmod-skf/bmod.toml, in the project's agent
+              skills folders, else in the home folder's, else the version
+              of a package.json in --skf-root, else the first line of its
+              VERSION file, else "unknown".
   provenance  writes provenance-map.json to --target atomically
               (generate-output section 7), in the mode the extraction
               bundle --bundle names: the object --input holds (the map's
@@ -304,6 +312,7 @@ CLI:
   uv run skf-render-stack-metadata.py pair-tiers --bundle extraction-bundle.json --pairs -
   uv run skf-render-stack-metadata.py metadata --input stack.json
   uv run skf-render-stack-metadata.py metadata --bundle extraction-bundle.json
+  uv run skf-render-stack-metadata.py metadata --bundle extraction-bundle.json --skf-root _bmad/skf
   uv run skf-render-stack-metadata.py provenance --records export-records.json --bundle extraction-bundle.json \\
       --pairs pair-intersect.json --input - --target provenance-map.json
   uv run skf-render-stack-metadata.py provenance --records compose-entries.json --bundle extraction-bundle.json \\
@@ -320,9 +329,10 @@ Exit codes:
   0  the JSON is printed (relabel: the records pass the label check)
   1  relabel only: a violation no rule fixes is left; the JSON lists it in
      coherence.violations, and the file holds every label that was fixed
-  2  a usage, read, write or input error, or skf-render-metadata-stats.py
-     missing beside this script for relabel: one line on stderr, no JSON,
-     nothing written
+  2  a usage, read, write or input error, skf-render-metadata-stats.py
+     missing beside this script for relabel, or skf-render-quick-metadata.py
+     missing for metadata --skf-root: one line on stderr, no JSON, nothing
+     written
 """
 
 from __future__ import annotations
@@ -378,6 +388,9 @@ _NO_EVIDENCE_TIER = "T1-low"
 _STATS_HELPER = "skf-render-metadata-stats.py"
 # The stats helper's shape for a stack's records.
 _STATS_SHAPE = "stack"
+# The installed SKF's version (metadata --skf-root): skf-render-quick-metadata.py
+# beside this script reads it, the one reader Quick Skill and Create Skill share.
+_QUICK_HELPER = "skf-render-quick-metadata.py"
 # The method a record takes when nothing shows an ast-grep rule matched it.
 _READ_BY_EYE_METHOD = "source_reading"
 # The extraction_method values that name an ast-grep match, and the label a
@@ -668,20 +681,38 @@ def parse_records(data) -> list[dict]:
 # --------------------------------------------------------------------------
 
 
-def _load_stats_rules():
-    """skf-render-metadata-stats.py beside this script, as a module. Raises ImportError."""
-    path = Path(__file__).resolve().parent / _STATS_HELPER
+def _load_sibling(filename: str, name: str, missing: str):
+    """The helper `filename` beside this script, as a module named `name`.
+
+    Raises ImportError, whose message ends with `missing` when the file is
+    not there.
+    """
+    path = Path(__file__).resolve().parent / filename
     if not path.is_file():
-        raise ImportError(f"{_STATS_HELPER} not found beside {Path(__file__).name}: no label check can run")
-    spec = importlib.util.spec_from_file_location("skf_render_metadata_stats_rules", path)
+        raise ImportError(f"{filename} not found beside {Path(__file__).name}: {missing}")
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
-        raise ImportError(f"{_STATS_HELPER} beside {Path(__file__).name} cannot be loaded")
+        raise ImportError(f"{filename} beside {Path(__file__).name} cannot be loaded")
     module = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(module)
     except (OSError, SyntaxError) as exc:
-        raise ImportError(f"{_STATS_HELPER} beside {Path(__file__).name} cannot be loaded: {exc}") from exc
+        raise ImportError(f"{filename} beside {Path(__file__).name} cannot be loaded: {exc}") from exc
     return module
+
+
+def _load_stats_rules():
+    """skf-render-metadata-stats.py beside this script, as a module. Raises ImportError."""
+    return _load_sibling(_STATS_HELPER, "skf_render_metadata_stats_rules", "no label check can run")
+
+
+def installed_skf_version(skf_root: str) -> str:
+    """metadata.json's tool_versions.skf: the installed SKF's version, read from
+    --skf-root by skf-render-quick-metadata.py's probe_skf_version, beside this
+    script, as Quick Skill and Create Skill read it. Raises ImportError."""
+    quick = _load_sibling(_QUICK_HELPER, "skf_render_quick_metadata_version",
+                          "the installed SKF's version cannot be read")
+    return quick.probe_skf_version(skf_root)
 
 
 def label_check(stats, entries: list[dict]) -> tuple[dict, dict]:
@@ -1725,7 +1756,10 @@ def _cmd_pair_tiers(args: argparse.Namespace) -> dict:
 
 
 def _cmd_metadata(args: argparse.Namespace) -> dict:
-    return stack_metadata(*_stack(args, "metadata"))
+    result = stack_metadata(*_stack(args, "metadata"))
+    if args.skf_root is not None:
+        result["skf_version"] = installed_skf_version(args.skf_root)
+    return result
 
 
 def _cmd_provenance(args: argparse.Namespace) -> dict:
@@ -1937,6 +1971,12 @@ def _build_parser() -> argparse.ArgumentParser:
                 "--pairs",
                 help="with a code-mode --bundle: path to the qualifying pairs, a JSON array of {a, b}, "
                      "or '-' for stdin",
+            )
+        else:
+            command.add_argument(
+                "--skf-root",
+                help="the installed SKF module folder ({project-root}/_bmad/skf): adds skf_version, "
+                     "metadata.json's tool_versions.skf",
             )
         command.set_defaults(func=func)
     text = ("write provenance-map.json from the run's files: its entries and integrations, "

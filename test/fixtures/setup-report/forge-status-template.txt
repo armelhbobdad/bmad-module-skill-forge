@@ -26,8 +26,8 @@
   {end if}
 
   {if hygiene_result is "completed":}
-  QMD Registry:
-  {hygiene_healthy} collection(s) healthy
+  QMD Registry:{if hygiene_healthy, hygiene_empty and hygiene_pending are all 0: " empty. Collections are created automatically when you run /skf-create-skill."}
+  {if hygiene_healthy, hygiene_empty or hygiene_pending is above 0: {hygiene_healthy} collection(s) healthy}
   {if hygiene_empty > 0: {hygiene_empty} registered collection(s) hold no indexed files, so Deep-tier searches find nothing in them: {hygiene_empty_collections, comma-separated}}
   {if an empty name's cause is "folder missing": Folder missing: {the collections with that cause, comma-separated}. Re-indexing cannot refill a collection whose folder is gone: run `qmd collection remove <name>` for each, and the next Deep-tier setup drops its registry entry}
   {if an empty name's cause is "folder present": Folder present: {the collections with that cause, comma-separated}. When the folder holds files its pattern matches (as after a reset index), run `qmd update` (it re-indexes every collection on this machine and empties any whose folder is gone), then `qmd embed -c <name>`; when it holds none, run `qmd collection remove <name>`}
@@ -45,10 +45,6 @@
   CCC Registry: {ccc_registry_stale_cleaned} stale entry/entries cleaned
   {end if}
 
-  {if hygiene_result is "completed" and hygiene_healthy is 0 and hygiene_empty is 0 and hygiene_pending is 0:}
-  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill.
-  {end if}
-
   {if hygiene_result is "qmd_unavailable":}
   QMD Registry: skipped (qmd unavailable; if the daemon is stopped, `qmd start` restores it).
   {end if}
@@ -62,7 +58,7 @@
   {if ccc_index_result is "failed": indexing failed, semantic discovery unavailable this session ({ccc_indexing_failed_reason})}
   {if ccc_exclusion_warnings is non-empty:}
   CCC exclusion notes:
-  {for each entry in ccc_exclusion_warnings: - {entry}, its {project-root} shown as the resolved project root}
+  {for each entry in ccc_exclusion_warnings: - {entry}, as the merge helper wrote it}
   {end if}
   {end if}
 

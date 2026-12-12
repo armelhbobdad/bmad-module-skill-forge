@@ -40,8 +40,7 @@ Setup detects your installed tools and sets your tier automatically:
   - qmd 2.0.1
   - ccc (daemon healthy)
 
-  QMD Registry:
-  0 collection(s) healthy
+  QMD Registry: empty. Collections are created automatically when you run /skf-create-skill.
   23 orphaned collection(s) kept
 
   CCC Index:

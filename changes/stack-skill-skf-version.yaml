@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-create-stack-skill
+summary: |
+  A stack's `metadata.json` now records the Skill Forge version that wrote it in `tool_versions.skf`. The stack contract held a `{skf_version}` placeholder that nothing filled on Skill Forge 13, so a stack could be written with that literal text, or a guessed version. Create Stack Skill now reads the version the way Quick Skill and Create Skill do, from `[bmod] version` in `bmod-skf/bmod.toml` in your agent skills folder, and writes `unknown` when no installed copy gives one.
+issues: [1315]
+prs: [1321]

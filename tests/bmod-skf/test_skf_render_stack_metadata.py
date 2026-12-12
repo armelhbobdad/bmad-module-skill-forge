@@ -43,7 +43,11 @@ section 3, generate-output sections 6 and 7):
     library that records none counting as community); its library_order
     ranks by distinct partners, then file_count (code mode) or tier
     (compose mode), then name, and its hubs are the libraries of 3 partners
-    or more in that order, each with its partners by name
+    or more in that order, each with its partners by name; with --skf-root
+    it adds skf_version, the installed SKF's version, as
+    skf-render-quick-metadata.py reads it (SKF's record in the project's
+    agent skills folders first, then the home folder's, else "unknown"), and
+    exits 2 when that helper is not beside it
   - `pair-tiers` and `metadata` read a file or stdin, stdin as UTF-8 even
     where the console's code page is cp1252; a malformed input exits 2 with
     one line on stderr and no JSON; with --bundle (a file, never stdin) they
@@ -376,6 +380,69 @@ def test_relabel_needs_the_stats_helper_beside_it(tmp_path):
     assert (result.returncode, result.stdout) == (2, "")
     assert "skf-render-metadata-stats.py not found" in result.stderr
     assert path.read_bytes() == data
+
+
+def _skf_record(skills: Path, version: str) -> None:
+    """SKF's record, bmod-skf/bmod.toml, in an agent skills folder."""
+    (skills / "bmod-skf").mkdir(parents=True)
+    (skills / "bmod-skf" / "bmod.toml").write_text(f'[bmod]\nname = "bmod-skf"\nversion = "{version}"\n',
+                                                   encoding="utf-8")
+
+
+def _metadata_with_root(script: Path, tmp_path: Path, *extra: str) -> subprocess.CompletedProcess:
+    """`metadata --input` on a one-library stack, the home folder an empty one under tmp_path."""
+    data = tmp_path / "stack.json"
+    data.write_text(json.dumps(stack([("react", "T1", None)])), encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+    return subprocess.run([sys.executable, str(script), "metadata", "--input", str(data), *extra],
+                          capture_output=True, text=True, env=env)
+
+
+def test_metadata_reads_the_installed_skf_version_from_skf_root(tmp_path):
+    """#1315: a stack's metadata.json had tool_versions.skf "{skf_version}" that nothing set. With --skf-root,
+    metadata gives skf_version as Quick Skill reads it: SKF's record in the project's agent skills folder first,
+    then the home folder's, else a package.json in the module folder, else "unknown"."""
+    skf_root = tmp_path / "project" / "_bmad" / "skf"
+    skf_root.mkdir(parents=True)
+    result = _metadata_with_root(SCRIPT, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "skf_version" not in json.loads(result.stdout), "only --skf-root adds the field"
+    assert json.loads(_metadata_with_root(SCRIPT, tmp_path, "--skf-root", str(skf_root)).stdout)[
+        "skf_version"] == "unknown"
+    (skf_root / "package.json").write_text('{"version": "12.9.0"}', encoding="utf-8")
+    _skf_record(tmp_path / "home" / ".agents" / "skills", "13.0.0")
+    assert json.loads(_metadata_with_root(SCRIPT, tmp_path, "--skf-root", str(skf_root)).stdout)[
+        "skf_version"] == "13.0.0"
+    _skf_record(tmp_path / "project" / ".claude" / "skills", "13.0.1")
+    out = json.loads(_metadata_with_root(SCRIPT, tmp_path, "--skf-root", str(skf_root)).stdout)
+    assert out["skf_version"] == "13.0.1"
+    assert out["library_count"] == 1 and out["confidence_tier"] == "T1"
+    # The one reader: the module's own function, the probe of the Quick Skill helper.
+    quick = _load(SCRIPTS / "skf-render-quick-metadata.py", "skf_render_quick_metadata_for_stack")
+    assert mod.installed_skf_version(str(skf_root)) == quick.probe_skf_version(str(skf_root))
+
+
+def test_metadata_skf_root_needs_the_quick_metadata_helper_beside_it(tmp_path):
+    """Installed without skf-render-quick-metadata.py, --skf-root cannot read a version: exit 2, no JSON."""
+    alone = tmp_path / "scripts" / SCRIPT.name
+    alone.parent.mkdir()
+    alone.write_bytes(SCRIPT.read_bytes())
+    result = _metadata_with_root(alone, tmp_path, "--skf-root", str(tmp_path / "project" / "_bmad" / "skf"))
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "skf-render-quick-metadata.py not found" in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert _metadata_with_root(alone, tmp_path).returncode == 0, "metadata without --skf-root needs no helper"
+
+
+def test_pair_tiers_takes_no_skf_root(tmp_path):
+    result = _metadata_with_root(SCRIPT, tmp_path)
+    assert result.returncode == 0
+    data = tmp_path / "stack.json"
+    refused = subprocess.run([sys.executable, str(SCRIPT), "pair-tiers", "--input", str(data), "--skf-root", "x"],
+                             capture_output=True, text=True)
+    assert refused.returncode == 2 and "--skf-root" in refused.stderr
 
 
 @pytest.mark.parametrize("args, content, needle", [

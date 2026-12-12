@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  Setup's re-run notice no longer promises a ccc re-index cost on every re-run. It said setup refreshes the config and the ccc index, and suggested `--ccc-skip-index` to avoid the re-index cost, even without ccc, with a current index that setup keeps, or when the run already had `--ccc-skip-index`. It now names the index only when ccc is installed: a current index is kept and rebuilt only if SKF's exclusions change, a run with `--ccc-skip-index` leaves the index as it is, and only a run that builds or refreshes the index suggests `--ccc-skip-index` for next time.
+issues: [1315]
+prs: [1321]
