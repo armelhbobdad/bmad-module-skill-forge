@@ -40,9 +40,11 @@
  *   node tools/toolsmith-gate.js [--bmad-root <dir>] [--root <dir>] [--baseline <file>]
  *
  * Exit codes: 0 every finding is in the baseline and every entry was found;
- * 1 a new finding or a stale entry; 2 a usage error, BMAD scripts missing or
- * at another version, a baseline that does not load, or a validator that
- * did not run.
+ * 1 a new finding or a stale entry, and nothing else; 2 the gate could not
+ * run, so it found nothing: a usage error or a broken setup (a --root with
+ * no skills/ folder, a baseline that is missing, cannot be read or does not
+ * load, BMAD scripts missing or at another version, uv missing, or a
+ * validator that did not run).
  */
 
 const { spawnSync } = require('node:child_process');
@@ -365,6 +367,32 @@ function report({ added, stale, matched }, baselineRel) {
   return { lines, annotations };
 }
 
+/**
+ * A --root the gate can check holds a skills/ folder. Without one it is a
+ * broken setup (exit 2), not a finding (exit 1).
+ *
+ * @throws {GateError} when root has no skills/ folder
+ */
+function checkRoot(root) {
+  if (!fs.statSync(path.join(root, 'skills'), { throwIfNoEntry: false })?.isDirectory()) {
+    throw new GateError(`no skills/ folder under ${root}: pass --root a checkout of this repository`);
+  }
+}
+
+/**
+ * The baseline's text.
+ *
+ * @throws {GateError} when the file is missing or cannot be read (a folder, no permission)
+ */
+function readBaseline(baselinePath) {
+  try {
+    return fs.readFileSync(baselinePath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new GateError(`no baseline at ${baselinePath}`);
+    throw new GateError(`cannot read the baseline at ${baselinePath}: ${error.message}`);
+  }
+}
+
 function main(argv) {
   let root = REPO;
   let bmadRoot = null;
@@ -388,8 +416,8 @@ function main(argv) {
   const baselineRel = path.relative(root, baselinePath).split(path.sep).join('/');
 
   try {
-    if (!fs.existsSync(baselinePath)) throw new GateError(`no baseline at ${baselinePath}`);
-    const { bmadVersion, entries } = parseBaseline(fs.readFileSync(baselinePath, 'utf8'));
+    checkRoot(root);
+    const { bmadVersion, entries } = parseBaseline(readBaseline(baselinePath));
     const scripts = resolveBmad(bmadRoot, bmadVersion);
     console.log(`toolsmith-gate: BMAD-METHOD ${bmadVersion} validators from ${bmadRoot}`);
     const { findings, summary } = collectFindings(root, scripts);
@@ -416,6 +444,7 @@ module.exports = {
   fromConfigReads,
   fromSkillReport,
   fromValidateManifests,
+  main,
   parseBaseline,
   recordVersion,
   report,
