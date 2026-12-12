@@ -80,7 +80,13 @@ Now that section 2 has bound `{previous_tier}` and `{previous_detection_date}`, 
 
 **Re-run notice:** when `{previous_tier}` is non-null:
 
-"**Forge already set up here:** {previous_tier} tier, detected {previous_detection_date}. The tools were just re-probed, and setup now refreshes this project's config and ccc index. Next time, to refresh only the tier without paying the ccc re-index cost, run it with `--ccc-skip-index`."
+"**Forge already set up here:** {previous_tier} tier, detected {previous_detection_date}. The tools were just re-probed, and setup now refreshes this project's config."
+
+When `{ccc}` is true and `{require_tier_satisfied}` is not `false`, follow it with the one sentence below that fits this run. A run without ccc touches no ccc index, so it gets none, and the closing sentence for a missed `--require-tier` speaks for the index:
+
+- `{ccc_skip_index}` is true: "With `--ccc-skip-index`, setup keeps SKF's exclusions in the ccc settings current and leaves the ccc index as it is."
+- `{ccc_skip_index}` is false and `{ccc_index_fresh}` is true: "The ccc index is current, so setup keeps it and rebuilds it only if this run changes SKF's exclusions in the ccc settings."
+- `{ccc_skip_index}` is false and `{ccc_index_fresh}` is false: "The ccc index is not current, so setup also builds or refreshes it. Next time, to refresh only the tier without paying the ccc re-index cost, run it with `--ccc-skip-index`."
 
 When `{require_tier_satisfied}` is `false`, end the one you display with: "`--require-tier {require_tier}` is not met: this run writes the detected tier but builds no ccc index and runs no registry hygiene."
 
