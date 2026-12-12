@@ -48,7 +48,7 @@ Step through the installer prompts:
 https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1
 ```
 
-Keep the `@v12.0.1`. BMAD v6 takes the tag as an `@` suffix, not `#`. Without one, it follows the repository's `main` branch, where Skill Forge 13 will land, and Skill Forge 13 needs BMAD v7.
+Keep the `@v12.0.1`. Without a tag, BMAD v6 follows the repository's `main` branch, where Skill Forge 13 will land, and Skill Forge 13 needs BMAD v7. BMAD v6 takes the tag as an `@` suffix, not `#`: it accepts `#v12.0.1` without an error but ignores it, so the source stays on `main`.
 
 Or, if you've already cloned the repo locally, check out the tag in your clone (`git checkout v12.0.1`) and provide the path to the repo root instead. BMAD v6 takes no `@` tag on a local path and installs what the clone holds, so keep the clone on the tag:
 

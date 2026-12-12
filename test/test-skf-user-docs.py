@@ -381,8 +381,8 @@ def test_bmad_v6_custom_module_is_pinned_to_skf_12():
     section = _slice(started, "### As a custom module during BMAD v6 installation",
                      "### Add SKF to an existing BMAD project")
     assert f"```\n{V6_SOURCE}\n```" in section
-    for token in ("as an `@` suffix, not `#`", "Skill Forge 13 needs BMAD v7", "`git checkout v12.0.1`",
-                  "BMAD v6 takes no `@` tag on a local path"):
+    for token in ("as an `@` suffix, not `#`", "accepts `#v12.0.1` without an error but ignores it",
+                  "Skill Forge 13 needs BMAD v7", "`git checkout v12.0.1`", "BMAD v6 takes no `@` tag on a local path"):
         assert token in section, token
     pin = _slice(section, "#### Already added SKF without a version?", "To check the pin")
     assert V6_PIN in pin
