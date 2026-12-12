@@ -5,6 +5,8 @@ ignores:
   - node_modules/**
   - test/fixtures/**
   - CODE_OF_CONDUCT.md
+  # Per-machine context file (git-ignored) that a dogfood install's Export Skill writes
+  - CLAUDE.md
   - _bmad/**
   - _bmad*/**
   - .*/**

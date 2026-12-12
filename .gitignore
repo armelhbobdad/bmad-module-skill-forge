@@ -57,6 +57,8 @@ skills-lock.json
 .codex
 # Agent skills folder the skills CLI writes for some agents (per machine)
 .agents/
+# cocoindex-code's index, which Setup Forge's `ccc init` creates in a dogfood install (per machine)
+/.cocoindex_code/
 
 # Astro / Documentation Build
 website/.astro/
