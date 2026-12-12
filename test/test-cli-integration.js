@@ -4461,6 +4461,11 @@ async function writeFaultPreload(file, registry) {
       "  if (ends(target, process.env.SKF_TEST_FAIL_APPEND)) throw fault('EACCES');",
       '  return appendFile.call(fs, target, ...rest);',
       '};',
+      'const readdir = fs.readdir;',
+      'fs.readdir = async (target, ...rest) => {',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault('EACCES');",
+      '  return readdir.call(fs, target, ...rest);',
+      '};',
       '',
     ].join('\n'),
   );
@@ -4595,6 +4600,73 @@ async function testMigrateFailures() {
       '[modules.skf] as dotted keys: nothing moved, and no empty backup folder is left',
       snapshotChanges(dottedBefore, dottedAfter),
     );
+
+    // _bmad/skf/ cannot be listed (EACCES): status and the plan say what they can, and a warning says why the
+    // entries of _bmad/skf/ stay, where status failed and migrate printed a stack before (#1315).
+    const unlisted = path.join(root, 'module-unlisted');
+    await makeV13Project(unlisted);
+    const unlistedWarning = '_bmad/skf/ could not be listed (EACCES): its entries are left where they are.';
+    const noTools = path.join(root, 'no-tools');
+    await fs.ensureDir(noTools);
+    const unlistedStatus = runCli(preload, ['status'], unlisted, { ...envWithPath(noTools), SKF_TEST_FAIL_READDIR: '_bmad/skf' });
+    assert(
+      unlistedStatus.status === 0 &&
+        !unlistedStatus.output.includes('Failed to read status') &&
+        unlistedStatus.stdout.includes(`Warning: ${unlistedWarning}`) &&
+        unlistedStatus.stdout.includes('_bmad/_config/skf-manifest.yaml'),
+      '_bmad/skf/ cannot be listed: status exits 0, lists what it can and warns about the folder',
+      unlistedStatus.output,
+    );
+    const unlistedEnv = { ...process.env, SKF_TEST_FAIL_READDIR: '_bmad/skf' };
+    const unlistedPlanRun = runCli(preload, ['migrate', '--dry-run', '--json'], unlisted, unlistedEnv);
+    const unlistedPlan = migrateJson(unlistedPlanRun);
+    assert(
+      unlistedPlanRun.status === 0 &&
+        unlistedPlan?.status === 'planned' &&
+        unlistedPlan.warnings.includes(unlistedWarning) &&
+        !unlistedPlan.moves.some((move) => move.kind === 'module') &&
+        unlistedPlan.moves.some((move) => move.path === '_bmad/_config/skf-manifest.yaml'),
+      '_bmad/skf/ cannot be listed: the plan moves none of its entries, moves the rest, and warns',
+      unlistedPlanRun.output,
+    );
+    const unlistedText = runCli(preload, ['migrate', '--dry-run'], unlisted, unlistedEnv);
+    assert(
+      unlistedText.status === 0 && unlistedText.stdout.includes(`Warning: ${unlistedWarning}`) && !/\n\s+at /.test(unlistedText.output),
+      '_bmad/skf/ cannot be listed: the text plan warns, with no stack trace',
+      unlistedText.output,
+    );
+    const unlistedRun = runCli(preload, ['migrate', '--yes', '--json'], unlisted, unlistedEnv);
+    const unlistedResult = migrateJson(unlistedRun);
+    assert(
+      unlistedRun.status === 1 &&
+        unlistedResult?.status === 'migrated' &&
+        unlistedResult.checks.module_folder_holds_only_scripts === false &&
+        (await fs.pathExists(path.join(unlisted, '_bmad', 'skf', 'config.yaml'))),
+      '_bmad/skf/ cannot be listed, applied: its entries stay, and the check that it holds only scripts/ is false, not true',
+      unlistedRun.output,
+    );
+    // The same with the folder's permissions taken away, on POSIX as a user other than root.
+    if (IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+      console.log(`${colors.dim}  _bmad/skf/ with mode 000: skipped on Windows and as root${colors.reset}`);
+    } else {
+      const locked = path.join(root, 'module-locked');
+      await makeV13Project(locked);
+      const lockedDir = path.join(locked, '_bmad', 'skf');
+      await fs.chmod(lockedDir, 0o000);
+      let lockedStatus;
+      try {
+        lockedStatus = runCli(preload, ['status'], locked, envWithPath(noTools));
+      } finally {
+        await fs.chmod(lockedDir, 0o755);
+      }
+      assert(
+        lockedStatus.status === 0 &&
+          !lockedStatus.output.includes('Failed to read status') &&
+          lockedStatus.stdout.includes(`Warning: ${unlistedWarning}`),
+        '_bmad/skf/ with mode 000: status exits 0 and warns about the folder',
+        lockedStatus.output,
+      );
+    }
 
     // Every move done, then .gitignore cannot be written: failed, with what moved and a report.
     const ignore = path.join(root, 'gitignore-fails');

@@ -1,0 +1,5 @@
+type: fixed
+scope: helper-cli
+summary: |
+  `npx bmad-module-skill-forge status` and `migrate` now go on when `_bmad/skf/` cannot be listed, for example for lack of permission. `status` stopped with "Failed to read status" and `migrate` printed a stack trace. Both now leave that folder's entries where they are and warn "`_bmad/skf/` could not be listed (`EACCES`): its entries are left where they are.", and a `migrate` that applies its plan reports the check `module_folder_holds_only_scripts` as false, where it read the folder as empty and said true.
+issues: [1315]

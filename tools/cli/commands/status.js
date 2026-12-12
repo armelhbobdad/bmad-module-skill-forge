@@ -96,8 +96,9 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
   const sidecarDir = resolveProjectFolder(root, sidecarValue);
   const forgeTier = await readYaml(path.join(sidecarDir, 'forge-tier.yaml'));
 
-  // What migrate would move, then each detect signal it would leave in place.
-  const moves = state.v12 || state.v12Leftovers ? (await planMoves(root, manifest)).moves : [];
+  // What migrate would move, then each detect signal it would leave in place, and why it would leave any entry it cannot plan.
+  const planned = state.v12 || state.v12Leftovers ? await planMoves(root, manifest) : { moves: [], warnings: [] };
+  const { moves } = planned;
   const leftovers = moves.map((move) => `${move.path}${move.type === 'folder' ? '/' : ''}`);
   const covered = (signal) => moves.some((move) => signal === move.path || signal.startsWith(`${move.path}/`));
   leftovers.push(...state.v12Signals.filter((signal) => !covered(signal)));
@@ -114,6 +115,7 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
     tier: forgeTier?.tier ?? null,
     tierDetectedAt: forgeTier?.tier_detected_at ?? null,
     leftovers,
+    warnings: planned.warnings,
   };
 }
 
@@ -209,10 +211,13 @@ function statusLines(status) {
 }
 
 function leftoverLines(status) {
-  if (status.leftovers.length === 0) return [];
+  const warnings = status.warnings ?? [];
+  if (status.leftovers.length === 0 && warnings.length === 0) return [];
   const c = commands();
   const lines = [chalk.white.bold('  Skill Forge 12 files'), ...status.leftovers.map((entry) => `    ${entry}`)];
-  if (status.kind === 'both' && !status.state.v6Only) {
+  for (const warning of warnings) lines.push(chalk.yellow(`    Warning: ${warning}`));
+  // The next step, when there is something listed to move.
+  if (status.leftovers.length > 0 && status.kind === 'both' && !status.state.v6Only) {
     lines.push(
       chalk.dim(
         status.state.setUp
@@ -220,7 +225,7 @@ function leftoverLines(status) {
           : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateByHand}`,
       ),
     );
-  } else {
+  } else if (status.leftovers.length > 0) {
     lines.push(chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge 13 (or to stay on 12 in a BMAD v6 project).`));
   }
   lines.push('');

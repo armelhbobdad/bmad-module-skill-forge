@@ -319,10 +319,18 @@ async function planMoves(projectDir, manifest) {
   if (moduleStat && moduleStat.isSymbolicLink()) {
     warnings.push(`${posix(V12_MODULE_DIR)}/ is a link: its entries are left where they are.`);
   } else if (moduleStat && moduleStat.isDirectory()) {
-    for (const name of (await fs.readdir(moduleDir)).sort()) {
-      if (name === V13_SCRIPTS) continue;
-      const stat = await fs.lstat(path.join(moduleDir, name));
-      moves.push({ path: posix(path.join(V12_MODULE_DIR, name)), kind: 'module', type: stat.isDirectory() ? 'folder' : 'file' });
+    // A folder that cannot be listed, or an entry that cannot be read, plans none of its entries: status and the
+    // plan still say what they can, and the warning names the cause.
+    try {
+      const entries = [];
+      for (const name of (await fs.readdir(moduleDir)).sort()) {
+        if (name === V13_SCRIPTS) continue;
+        const stat = await fs.lstat(path.join(moduleDir, name));
+        entries.push({ path: posix(path.join(V12_MODULE_DIR, name)), kind: 'module', type: stat.isDirectory() ? 'folder' : 'file' });
+      }
+      moves.push(...entries);
+    } catch (error) {
+      warnings.push(`${posix(V12_MODULE_DIR)}/ could not be listed (${error.code ?? error.message}): its entries are left where they are.`);
     }
   }
   if (await fs.lstat(path.join(projectDir, V12_MANIFEST)).catch(() => null))
@@ -825,14 +833,15 @@ async function applyMigration(plan, { env = process.env } = {}) {
  * holds its status, code and error).
  */
 async function checkResult(projectDir, plan) {
-  const entries = await fs.readdir(path.join(projectDir, V12_MODULE_DIR)).catch(() => []);
+  // A folder that is gone holds nothing; one that cannot be listed is not shown to hold only scripts/.
+  const entries = await fs.readdir(path.join(projectDir, V12_MODULE_DIR)).catch((error) => (error.code === 'ENOENT' ? [] : null));
   // The skills-folder signals of migration-1.toml's detect: shared/scripts/skf-preflight.py, or an skf-* folder without bmod.toml.
   const ideLeft = (await readProjectState(projectDir, { homeDir: null })).v12Signals.filter((signal) => !signal.startsWith('_bmad/'));
   const backupIgnores = plan.backup
     ? (await fs.readFile(path.join(projectDir, plan.backup, '.gitignore'), 'utf8').catch(() => '')).split(/\r?\n/).includes('*')
     : null;
   return {
-    module_folder_holds_only_scripts: entries.every((name) => name === V13_SCRIPTS),
+    module_folder_holds_only_scripts: entries !== null && entries.every((name) => name === V13_SCRIPTS),
     no_skf_manifest: !(await fs.pathExists(path.join(projectDir, V12_MANIFEST))),
     no_ide_leftovers: ideLeft.length === 0,
     ide_leftovers: ideLeft,
