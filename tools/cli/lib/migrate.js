@@ -362,9 +362,12 @@ async function readV12Config(projectDir) {
 
 /**
  * The restores TEA's rule allows, and a note for every other config.yaml key
- * SKF 13 handles differently.
+ * SKF 13 handles differently. `inUserLayer(key)` says whether
+ * _bmad/custom/config.user.toml sets the key, and `inCustom(key)` gives the
+ * value _bmad/custom/config.toml, the layer the restores are written to, sets
+ * (undefined for none).
  */
-function planRestores(projectDir, v12, effective, core, inUserLayer = () => false) {
+function planRestores(projectDir, v12, effective, core, { inUserLayer = () => false, inCustom = () => {} } = {}) {
   const restores = [];
   const notes = [];
   const old = v12 ?? {};
@@ -419,7 +422,8 @@ function planRestores(projectDir, v12, effective, core, inUserLayer = () => fals
     }
     if (LIST_KEYS.includes(key)) {
       // With no layer holding the key, the restore is the first list: there is nothing to append to.
-      const restore = listRestore(key, v12[key], inLayers ? current : null);
+      const own = inCustom(key);
+      const restore = listRestore(key, v12[key], inLayers ? current : null, Array.isArray(own) ? listOf(own) : null);
       if (restore.note) notes.push(restore.note);
       if (restore.value) restores.push({ key, value: restore.value, expect: restore.expect, v12: v12[key], effective: current });
       continue;
@@ -468,26 +472,30 @@ function planRestores(projectDir, v12, effective, core, inUserLayer = () => fals
  * The restore of a list key whose effective value is still the default. BMAD
  * v7 appends a list to the list a lower config layer holds, and replaces any
  * other value (config_utils.py structural_merge). So over a list a layer
- * holds (`layered`, null when no layer holds the key), only the SKF 12 items
- * it lacks are written, and the result also keeps the items it had; over
- * anything else, the SKF 12 list is written whole. Returns the
- * value to write (null for none), the list the resolver then reads, and a
- * note when that list is not the SKF 12 list.
+ * holds (`layered`, the resolved value, null when no layer holds the key),
+ * only the SKF 12 items it lacks are written, and the result also keeps the
+ * items it had; over anything else, the SKF 12 list is written whole. The
+ * write replaces the key's line in _bmad/custom/config.toml, so when that
+ * layer holds a list itself (`own`, its items), the line keeps them and the
+ * missing items follow. Returns the value to write (null for none), the list
+ * the resolver then reads, and a note when that list is not the SKF 12 list.
  */
-function listRestore(key, v12Value, layered) {
+function listRestore(key, v12Value, layered, own = null) {
   const want = listOf(v12Value);
   if (!Array.isArray(layered)) return { value: want, expect: want };
   const have = listOf(layered);
   const missing = want.filter((item) => !have.includes(item));
   const extra = have.filter((item) => !want.includes(item));
   const expect = [...have, ...missing];
-  const kept = `BMAD adds a list to the list a lower config layer sets, so ${JSON.stringify(extra)} from that layer stays`;
+  const kept = own
+    ? `${JSON.stringify(extra)} stays, as migrate adds to the list ${posix(CUSTOM_CONFIG)} sets and BMAD adds a list to the list a lower config layer sets`
+    : `BMAD adds a list to the list a lower config layer sets, so ${JSON.stringify(extra)} from that layer stays`;
   if (missing.length === 0) {
     return { value: null, note: `${key}: the Skill Forge 12 list ${JSON.stringify(want)} is not restored: ${kept}.` };
   }
   const note =
     extra.length > 0 ? `${key} will read ${JSON.stringify(expect)}, not the Skill Forge 12 list ${JSON.stringify(want)}: ${kept}.` : null;
-  return { value: missing, expect, note };
+  return { value: own ? [...own, ...missing] : missing, expect, note };
 }
 
 /**
@@ -576,7 +584,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   }
   // A value in the user's own layer is theirs to fix: a restore in _bmad/custom/config.toml sits under it.
   const inUserLayer = (key) => lookup(parsed[CONFIG_LAYERS[2]], ['modules', MODULE_CODE, key]) !== undefined;
-  const { restores, notes } = planRestores(root, v12, effective, core, inUserLayer);
+  // The value the layer migrate writes sets already: a list restore keeps its items, since the write replaces its line.
+  const inCustom = (key) => lookup(parsed[CUSTOM_CONFIG], ['modules', MODULE_CODE, key]);
+  const { restores, notes } = planRestores(root, v12, effective, core, { inUserLayer, inCustom });
   const manifest = await readManifest(root);
   const planned = await planMoves(root, manifest);
   warnings.push(...planned.warnings);

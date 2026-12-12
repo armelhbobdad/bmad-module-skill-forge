@@ -1993,6 +1993,45 @@ async function testMigrateConfigLayers() {
       'an SKF 12 list without the default, over a list: the result keeps the default, and a note names the list it reads',
       JSON.stringify(narrowRun),
     );
+
+    // _bmad/custom/config.toml, the layer migrate writes, holds ides itself, over the string bmad setup seeds into
+    // _bmad/config.toml: its line is replaced, so it keeps its own items and the missing ones follow.
+    const customList = path.join(tmp, 'custom-list');
+    await makeV13Project(customList);
+    await fs.appendFile(path.join(customList, '_bmad', 'config.toml'), 'ides = "claude-code"\n');
+    const customListFile = path.join(customList, '_bmad', 'custom', 'config.toml');
+    await fs.outputFile(customListFile, '[modules.skf]\nides = ["claude-code"]\n');
+    const customListPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], customList));
+    assert(
+      JSON.stringify(customListPlan?.restores.find((entry) => entry.key === 'ides')?.value) === '["claude-code","cursor"]',
+      'ides in the custom layer: the restore writes the items that layer holds, then the missing one',
+      JSON.stringify(customListPlan?.restores),
+    );
+    const customListRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], customList));
+    assert(
+      customListRun?.status === 'migrated' &&
+        JSON.stringify(customListRun.effective?.ides) === '["claude-code","cursor"]' &&
+        (await fs.readFile(customListFile, 'utf8')).includes('\nides = ["claude-code", "cursor"]\n'),
+      'ides in the custom layer: the migration reads back the SKF 12 list, the custom line holding both items',
+      JSON.stringify(customListRun),
+    );
+    const customListAgain = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], customList));
+    assert(
+      customListAgain?.status === 'nothing-to-do',
+      'ides in the custom layer: a second run has nothing to do',
+      JSON.stringify(customListAgain),
+    );
+    // The same list over several lines: migrate does not edit it, and the line it says to write keeps the custom item.
+    const customLines = path.join(tmp, 'custom-lines');
+    await makeV13Project(customLines);
+    await fs.appendFile(path.join(customLines, '_bmad', 'config.toml'), 'ides = "claude-code"\n');
+    await fs.outputFile(path.join(customLines, '_bmad', 'custom', 'config.toml'), '[modules.skf]\nides = [\n  "claude-code",\n]\n');
+    const customLinesRun = migrateJson(runCli(preload, ['migrate', '--yes', '--json'], customLines));
+    assert(
+      customLinesRun?.status === 'failed' && customLinesRun.message.includes('\n  ides = ["claude-code", "cursor"]'),
+      'ides over several lines in the custom layer: the hand edit it asks for keeps the custom item',
+      JSON.stringify(customLinesRun),
+    );
   } catch (error) {
     assert(false, 'migrate config layers complete without error', error.stack);
   } finally {
