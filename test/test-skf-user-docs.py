@@ -2758,7 +2758,10 @@ def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
                   "a newer helper's `update` for a later release",
                   "the BMAD v6 install command that pins that source to `v12.0.1`",
                   "every other module the manifest records in `--modules` (`core` alone when it records none)",
-                  "the folder of each other custom module it records from a local folder that is still there"):
+                  "the folder of each other custom module it records from a local folder that is still there",
+                  "the git source of each other custom module it records from a repository BMAD v6's cache on this "
+                  "machine (`~/.bmad/cache/custom-modules/`) has no clone of",
+                  "each custom module whose recorded folder is not there, with that folder"):
         assert token in install, token
     [migrate] = [line for line in surface.splitlines() if line.startswith("  - `migrate` converts")]
     assert "(`leftovers`)" in migrate and "(`config-error`)" in migrate
@@ -2816,6 +2819,10 @@ def test_bmad_v6_custom_module_advice_leads_with_the_helper_bmad_v6_names():
     assert ("...new Set([`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...gitSources.map(({ source }) => source), "
             "...folders]),") in steps
     assert "`npx bmad-method@6 install --custom-source ${sources} --modules ${modules} --tools ${tools} -y`" in steps
+    # Another custom module's git source goes in only when this machine has no clone of it, so one pinned here stays
+    # pinned; a local folder that is gone gets a note, since BMAD v6 would drop that module's settings.
+    assert ".filter(({ name, cloned }) => !NOT_LISTED.has(name) && !cloned)" in steps
+    assert "which is not on this machine." in steps and "settings and its source record." in steps
     # --modules core where the manifest records no module but core and Skill Forge: -y alone would add bmm.
     assert "modules: others.length > 0 ? others.join(',') : 'core'," in steps
     # The stop's last two lines: the comment before the repeated key, and the key, which yaml prints after its error.
@@ -2841,12 +2848,21 @@ def test_bmad_v6_custom_module_advice_leads_with_the_helper_bmad_v6_names():
     for token in (f"From the project folder, run:\n\n    ```bash\n    {V6_HELPER}\n    ```",
                   "prints the BMAD v6 command that pins the source, with the project's modules and IDEs filled in",
                   "once on each machine", "`~/.bmad/cache/custom-modules/`",
+                  "Run the helper, then that command, from the project folder, once on each machine: the command "
+                  "depends on what the machine has",
+                  "Notes under the command say why, and what to do first when a custom module's local folder is not "
+                  "on this machine",
                   "A CI job that installs with BMAD v6 starts with an empty cache, so its own install command pins",
                   f"To write the command yourself:\n\n    ```bash\n    {V6_PIN}\n    ```",
                   "every module the project has but `core` and Skill Forge, comma-separated",
                   "BMAD v6 removes an installed module that `--modules` leaves out",
                   "adds the BMad Method module (`bmm`) to a project that does not have it",
                   "every IDE the project uses", "(its `localPath` in the manifest)",
+                  "When that folder is not on this machine, put it back first, or add the folder where the module is "
+                  "now: otherwise BMAD v6 keeps the module's files but drops its settings and its source record",
+                  "(its `repoUrl` in the manifest) when this machine has no clone of it in BMAD v6's cache "
+                  "(`~/.bmad/cache/custom-modules/<host>/<owner>/<repo>`), with `@<tag>` if you pinned that module",
+                  "Leave it out when the clone is there, so a module pinned on this machine stays pinned",
                   "without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`",
                   "BMAD v6 takes the tag as an `@` suffix",
                   "the run stops before it changes the project, a Quick Update included",
@@ -2901,7 +2917,10 @@ def test_release_notes_give_the_commands_the_docs_give():
                   f"command keeping Skill Forge 12: `{V6_HELPER}`, run from the project folder",
                   "with every other module the project has in `--modules` (`core` alone when it has none)",
                   "remove any other custom module, one added with `--custom-source`",
-                  "the folder of each other custom module it added from a local folder after Skill Forge's source"):
+                  "the folder of each other custom module it added from a local folder after Skill Forge's source",
+                  "with the git source of each one it added from a repository this machine's BMAD v6 cache has no "
+                  "clone of",
+                  "A note under it names any custom module whose local folder is not on this machine"):
         assert token in stop, token
     # The stop names the helper, not the pin with no lists.
     assert "@v12.0.1 -y`" not in stop
@@ -2924,6 +2943,8 @@ def test_release_notes_give_the_commands_the_docs_give():
     assert "`npx bmad-module-skill-forge@12`" not in helper["migration"]
     assert "`npx bmad-module-skill-forge@12 install`" in helper["migration"]
     assert "with the BMAD v6 command that pins its source to `v12.0.1`" in helper["summary"]
+    assert ("the git source of each other custom module it added from a repository this machine's BMAD v6 cache has "
+            "no clone of") in helper["summary"]
     # uninstall's refusal over Skill Forge 12: migrate outside BMAD v6, the Skill Forge 12 package's uninstall in it.
     assert "since the removal would delete Skill Forge 13's skill folders" not in helper["summary"]
     for token in ("Outside a BMAD v6 project, that is a `bmod-skf` record",

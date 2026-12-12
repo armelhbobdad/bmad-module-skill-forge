@@ -17,7 +17,7 @@ Skill Forge 13 is a BMAD v7 module. Skill Forge 12 came with its own npm install
     npx bmad-module-skill-forge@13 update
     ```
 
-    It reads the project's `_bmad/_config/manifest.yaml` and prints the BMAD v6 command that pins the source, with the project's modules and IDEs filled in. Run that command from the project folder, once on each machine: BMAD v6 keeps the pin in its cache there (`~/.bmad/cache/custom-modules/`), so its later updates on that machine stay on 12.0.1. A CI job that installs with BMAD v6 starts with an empty cache, so its own install command pins the source the same way.
+    It reads the project's `_bmad/_config/manifest.yaml` and prints the BMAD v6 command that pins the source, with the project's modules and IDEs filled in, and the sources of its other custom modules where this machine needs them. Notes under the command say why, and what to do first when a custom module's local folder is not on this machine. Run the helper, then that command, from the project folder, once on each machine: the command depends on what the machine has, and BMAD v6 keeps the pin in its cache there (`~/.bmad/cache/custom-modules/`), so its later updates on that machine stay on 12.0.1. A CI job that installs with BMAD v6 starts with an empty cache, so its own install command pins the source the same way.
 
     To write the command yourself:
 
@@ -27,7 +27,9 @@ Skill Forge 13 is a BMAD v7 module. Skill Forge 12 came with its own npm install
 
     - `--modules`: every module the project has but `core` and Skill Forge, comma-separated, such as `bmm,tea`, or `core` alone when there is none. The manifest lists them under `modules:`. BMAD v6 removes an installed module that `--modules` leaves out, and without `--modules` it removes any other custom module, one the project added with `--custom-source`, and adds the BMad Method module (`bmm`) to a project that does not have it.
     - `--tools`: every IDE the project uses, comma-separated, such as `claude-code,cursor`, as the manifest lists them under `ides:`.
-    - `--custom-source`: after the Skill Forge URL, add the folder of each other custom module the project added from a local folder (its `localPath` in the manifest), comma-separated. BMAD v6 reinstalls such a module only from its folder: without it, the run fails partway through.
+    - `--custom-source`: after the Skill Forge URL, add, comma-separated:
+      - the folder of each other custom module the project added from a local folder (its `localPath` in the manifest). BMAD v6 reinstalls such a module only from its folder: without it, the run fails partway through. When that folder is not on this machine, put it back first, or add the folder where the module is now: otherwise BMAD v6 keeps the module's files but drops its settings and its source record.
+      - the source of each other custom module the project added from a git repository (its `repoUrl` in the manifest) when this machine has no clone of it in BMAD v6's cache (`~/.bmad/cache/custom-modules/<host>/<owner>/<repo>`), with `@<tag>` if you pinned that module to one: without it, BMAD v6 keeps the module's files but drops its settings and its source record. Leave it out when the clone is there, so a module pinned on this machine stays pinned.
     - Keep `-y`: without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`.
 
     BMAD v6 takes the tag as an `@` suffix. Without one, it follows the default branch, which holds Skill Forge 13, and Skill Forge 13 cannot run on BMAD v6: once BMAD v6 reads it, the run stops before it changes the project, a Quick Update included, with "Installation failed: Map keys must be unique" and two lines that name `npx bmad-module-skill-forge@13 update` ([Troubleshooting](/docs/troubleshooting.md#installation-failed-map-keys-must-be-unique) shows them).
