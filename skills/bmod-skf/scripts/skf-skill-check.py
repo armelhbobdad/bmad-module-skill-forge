@@ -2025,3 +2025,90 @@ def apply_fixes(analysis: Analysis, fix_description: bool) -> tuple[list[dict], 
                 entry["reason"] = outcome.reasons.get(rule_id, "nothing to change")
             fixes.append(entry)
     return fixes, updated
+
+
+# ---------------------------------------------------------------------------
+# 10. Output formats
+# ---------------------------------------------------------------------------
+
+
+def skf_version() -> str:
+    """The [bmod] version of bmod-skf/bmod.toml beside this scripts folder."""
+    try:
+        import tomllib
+
+        with open(Path(__file__).resolve().parent.parent / "bmod.toml", "rb") as handle:
+            version = tomllib.load(handle).get("bmod", {}).get("version")
+        return str(version) if version else "unknown"
+    except (OSError, ValueError, ImportError):
+        return "unknown"
+
+
+def tool_block(profile: str) -> dict:
+    return {"name": TOOL_NAME, "version": skf_version(), "parity": PARITY_TARGET, "profile": profile}
+
+
+def to_json_text(data: Any) -> str:
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def to_sarif(diagnostics: list[dict], profile: str) -> dict:
+    rules: dict[str, dict] = {}
+    for diag in diagnostics:
+        rules.setdefault(diag["ruleId"], {"id": diag["ruleId"], "shortDescription": {"text": diag["ruleId"]}})
+    return {
+        "version": "2.1.0",
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "runs": [{
+            "tool": {"driver": {
+                "name": TOOL_NAME,
+                "informationUri": "https://github.com/armelhbobdad/bmad-module-skill-forge",
+                "version": skf_version(),
+                "rules": list(rules.values()),
+            }},
+            "results": [{
+                "ruleId": diag["ruleId"],
+                "level": "error" if diag["severity"] == "error" else "warning",
+                "message": {"text": diag["message"]},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": diag["file"]},
+                    "region": {"startLine": diag["line"], "startColumn": diag["column"]},
+                }}],
+            } for diag in diagnostics],
+        }],
+    }
+
+
+def render_text(summary: dict, diagnostics: list[dict], scores: list[dict], fixes: list[dict],
+                baseline: dict | None, profile: str) -> str:
+    out = [f"SKF Skill Check (port of {PARITY_TARGET}, profile {profile})", ""]
+    if fixes:
+        done = sum(1 for f in fixes if f["applied"])
+        out.append(f"Auto-fix: {done} of {len(fixes)} fixable finding(s) fixed")
+        for fix in fixes:
+            state = "fixed  " if fix["applied"] else "skipped"
+            out.append(f"  {state} {fix['file']} {fix['ruleId']}" + (f" ({fix['reason']})" if "reason" in fix else ""))
+        out.append("")
+    current = None
+    for diag in diagnostics:
+        if diag["file"] != current:
+            current = diag["file"]
+            out.append(current)
+        level = "ERR" if diag["severity"] == "error" else "WRN"
+        out.append(f"  {diag['line']}:{diag['column']} {level} {diag['ruleId']} {diag['message']}")
+        if "suggestion" in diag:
+            out.append(f"      {diag['suggestion']}")
+    if diagnostics:
+        out.append("")
+    for score in scores:
+        parts = " ".join(f"{k} {v}" for k, v in score["breakdown"].items())
+        out.append(f"Score {score['score']:>3}  {score['relativePath']}  ({parts})")
+    if scores:
+        overall = js_round(sum(s["score"] for s in scores) / len(scores))
+        out.append(f"Overall score: {overall}")
+    out.append(
+        f"Skills: {summary['skillCount']}  Errors: {summary['errorCount']}  Warnings: {summary['warningCount']}"
+    )
+    if baseline is not None:
+        out.append(f"Baseline: {baseline['fixed']} fixed {baseline['new']} new {baseline['unchanged']} unchanged")
+    return "\n".join(out) + "\n"
