@@ -636,6 +636,11 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     : [];
   const sidecar = await fs.pathExists(path.join(root, SIDECAR_DIR));
   const gitignore = sidecar && !(await gitignoreCovers(root));
+  // The record this project uses, the project's before the home folder's: the version to add Skill Forge 13 at.
+  const record = state.records.find((entry) => entry.scope === 'project') ?? state.records.find((entry) => entry.scope === 'global');
+  const recorded = String(record?.version ?? '')
+    .trim()
+    .replace(/^v/, '');
 
   const changes = restores.length > 0 || planned.moves.length > 0;
   // A detect signal migrate does not move, such as an IDE shared/ file whose
@@ -657,6 +662,8 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     notes,
     warnings,
     agentsLeft,
+    // A version only, so nothing else reaches a command the user runs (skf-preflight.py's VERSION_RE); null for none.
+    installedVersion: /^[\dA-Za-z][\dA-Za-z.+-]*$/.test(recorded) ? recorded : null,
     sidecar: sidecar ? posix(SIDECAR_DIR) : null,
     gitignore: { add: gitignore, entry: GITIGNORE_ENTRY },
     hasTableInCustom: lookup(parsed[CUSTOM_CONFIG], ['modules', MODULE_CODE]) !== undefined,

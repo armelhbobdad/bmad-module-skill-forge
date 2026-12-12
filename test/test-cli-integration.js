@@ -1894,6 +1894,46 @@ async function testMigrateRuns() {
       'dry run --json: Cursor is named as left with no Skill Forge 13 skills',
       JSON.stringify(dry?.agents_left),
     );
+    // The command that adds Skill Forge 13 for those IDEs names the installed record's version, the project's before
+    // the home folder's, not this helper's: npx can run another helper than the release installed (#1315).
+    const recorded = path.join(root, 'recorded');
+    await makeV13Project(recorded);
+    const recordFile = path.join(recorded, '.claude', 'skills', 'bmod-skf', 'bmod.toml');
+    const setRecord = async (text) =>
+      fs.writeFile(
+        recordFile,
+        (await fs.readFile(path.join(project, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), 'utf8')).replace('version = "13.0.0"', text),
+      );
+    const recordHome = path.join(root, 'record-home');
+    await fs.outputFile(
+      path.join(recordHome, '.claude', 'skills', 'bmod-skf', 'bmod.toml'),
+      BMOD_SKF_RECORD.replace('version = "13.0.0"', 'version = "13.0.9"'),
+    );
+    const homeEnv = { ...process.env, HOME: recordHome, USERPROFILE: recordHome };
+    const addFor = (version) =>
+      `Install Skill Forge 13 for them with npx skills add armelhbobdad/bmad-module-skill-forge#v${version} --skill "*"`;
+    await setRecord('version = "13.0.7"');
+    const recordedText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
+    assert(
+      recordedText.status === 0 && recordedText.stdout.includes(addFor('13.0.7')),
+      "an IDE left without Skill Forge 13: the command names the project record's version, before the home folder's",
+      recordedText.stdout,
+    );
+    await fs.remove(path.join(recorded, '.claude', 'skills', 'bmod-skf'));
+    const homeText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
+    assert(
+      homeText.status === 0 && homeText.stdout.includes(addFor('13.0.9')),
+      "an IDE left without Skill Forge 13, the record in the home folder alone: the command names that record's version",
+      homeText.stdout,
+    );
+    await fs.ensureDir(path.dirname(recordFile));
+    await setRecord('version = "13.0.7 && echo nope"');
+    const oddText = runCli(preload, ['migrate', '--dry-run'], recorded);
+    assert(
+      oddText.status === 0 && oddText.stdout.includes(addFor(PACKAGE_VERSION)) && !oddText.stdout.includes('echo nope'),
+      "an IDE left without Skill Forge 13, a record version that is no version: the command names this helper's version",
+      oddText.stdout,
+    );
     assert(
       dry?.notes.some((note) => note.startsWith('user_name is not read any more')),
       'dry run --json: a note says user_name is not read any more',

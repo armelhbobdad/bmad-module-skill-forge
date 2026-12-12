@@ -113,10 +113,14 @@ function planLines(plan, { preview = false } = {}) {
   return lines;
 }
 
-/** The warnings for IDEs that are left with no Skill Forge 13 skills. */
+/**
+ * The warnings for IDEs that are left with no Skill Forge 13 skills, with the
+ * command that adds Skill Forge 13 at the installed record's version, or at
+ * this helper's `version` when no record gives one.
+ */
 function agentLines(plan, version) {
   if (plan.agentsLeft.length === 0) return [];
-  const c = commands(version);
+  const c = commands(plan.installedVersion ?? version);
   return [
     chalk.yellow('These IDEs had Skill Forge 12 and have no Skill Forge 13 skills in their skills folder:'),
     ...plan.agentsLeft.map((agent) => chalk.yellow(`  ${agent.name} (${agent.folder}/)`)),
