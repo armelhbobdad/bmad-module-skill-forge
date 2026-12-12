@@ -54,10 +54,11 @@ describes, so a change on one side that the other does not follow fails:
   migration-1.toml reads, and gives the helper's update steps, exit codes and
   uninstall refusals; Getting Started and the upgrade guide update a
   tag-pinned install by adding it again at the newer tag, and they and the
-  README give BMAD v6's custom-module users the pin command BMAD v6 prints
-  when it stops on skills/module.yaml, with `-y`, the custom modules it
-  removes and the `--modules` the helper fills in, as the pending release
-  notes in changes/ do.
+  README send BMAD v6's custom-module users to the helper command BMAD v6
+  names when it stops on skills/module.yaml, then give the pin to write by
+  hand, with both lists and `-y`, never the short form that removes any
+  other custom module, as the pending release notes in changes/ do; the
+  troubleshooting entry quotes what BMAD v6 prints.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -105,13 +106,16 @@ MIGRATE_COMMAND = REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js"
 STEPS = REPO_ROOT / "tools" / "cli" / "lib" / "steps.js"
 UPGRADING = DOCS / "upgrading-to-13.md"
 CHANGES = REPO_ROOT / "changes"
-# The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4: -y, or BMAD v6
-# defaults to Quick Update, which skips --custom-source. With no --modules and --tools, -y keeps BMAD's own modules
-# (built in or in its module list) and the IDEs, adds bmm to a project without it, and removes any other custom
-# module whose source BMAD v6 still has (ui.js getDefaultModules, _retainUnavailableInstalledModules). The helper
-# fills both lists in instead, so it keeps every module.
-V6_PIN = "npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y"
-# The helper command that prints the pin with the project's --modules and --tools filled in (steps.js).
+# The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4, in the form the docs
+# give for writing it by hand: -y, or BMAD v6 defaults to Quick Update, which skips --custom-source, and both lists,
+# since with -y and neither list BMAD v6 keeps only its own modules (built in or in its module list): it adds bmm to a
+# project without it and removes any other custom module whose source it still has (ui.js getDefaultModules,
+# _retainUnavailableInstalledModules). The placeholders keep a shell from running it as it is.
+V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 "
+          "--modules <modules> --tools <tools> -y")
+# That pin with neither list: no page and no release note gives it.
+V6_SHORT_PIN = "npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y"
+# The helper command BMAD v6's stop names, which prints the pin with the project's lists filled in (steps.js).
 V6_HELPER = "npx bmad-module-skill-forge@13 update"
 # BMAD v6's stop: the last two lines of skills/module.yaml, which BMAD v6 prints when it cannot parse the file.
 V6_STOP = SRC / "module.yaml"
@@ -2752,7 +2756,9 @@ def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
                   "`npx skills update` updates only an install from the default branch",
                   "they print no re-add: `bmad setup` comes first",
                   "a newer helper's `update` for a later release",
-                  "the BMAD v6 install command that pins that source to `v12.0.1`"):
+                  "the BMAD v6 install command that pins that source to `v12.0.1`",
+                  "every other module the manifest records in `--modules` (`core` alone when it records none)",
+                  "the folder of each other custom module it records from a local folder that is still there"):
         assert token in install, token
     [migrate] = [line for line in surface.splitlines() if line.startswith("  - `migrate` converts")]
     assert "(`leftovers`)" in migrate and "(`config-error`)" in migrate
@@ -2815,39 +2821,54 @@ def test_bmad_v6_custom_module_advice_gives_the_pin_command_bmad_v6_prints():
     assert second == f"code: {V6_HELPER} (in the project folder)"
     for path in (GETTING_STARTED, UPGRADING, README, TROUBLESHOOTING):
         text = _read(path)
-        assert V6_PIN in text, path.name
-        # Every BMAD v6 custom-source command the page gives is the pin, -y included.
+        # The helper first, then the pin to write by hand, with both lists and -y.
+        assert f"`{V6_HELPER}`" in text and V6_PIN in text, path.name
+        assert text.index(V6_HELPER) < text.index(V6_PIN), path.name
+        # Every BMAD v6 custom-source command the page gives is that pin: never the short one, which drops any other
+        # custom module.
         for command in re.findall(r"npx bmad-method@6 install --custom-source [^`\n]*", text):
             assert command == V6_PIN, (path.name, command)
-        # The short pin drops any other custom module: no page says it keeps every module.
-        assert "removes any other custom module, one " in text, path.name
-        assert f"`{V6_HELPER}`" in text, path.name
-        # --modules core keeps a project with no module but core and Skill Forge as it is; the helper leaves
-        # a <modules> placeholder there.
-        assert ("(`core` alone when there is none)" in text
-                or "(put `core` there when Skill Forge is the only other one)" in text), path.name
+        assert V6_SHORT_PIN not in text, path.name
+        for token in ("removes any other custom module, one ", "`core` alone when there is none"):
+            assert token in text, (path.name, token)
         for claim in ("keeps the project's modules and IDEs", "keeps every module and IDE"):
             assert claim not in text, (path.name, claim)
     who = _slice(_read(UPGRADING), "## Who upgrades", "## Before you start")
-    for token in ("BMAD v6 takes the tag as an `@` suffix",
-                  "the run stops before it changes the project, a Quick Update included",
-                  "\"Installation failed: Map keys must be unique\"",
-                  "without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`",
-                  "keeps its own modules (the BMad Method module, `bmm`, and the ones it lists, such as `tea`) and "
-                  "the project's IDEs, adds `bmm` to a project that does not have it, and removes any other custom "
-                  "module, one the project added with `--custom-source`",
-                  "For a project with such a module, or without `bmm`, list in `--modules` every module",
-                  f"such as `{V6_HELPER}` run from the project folder",
+    for token in (f"From the project folder, run:\n\n    ```bash\n    {V6_HELPER}\n    ```",
+                  "prints the BMAD v6 command that pins the source, with the project's modules and IDEs filled in",
+                  "once on each machine", "`~/.bmad/cache/custom-modules/`",
+                  "A CI job that installs with BMAD v6 starts with an empty cache, so its own install command pins",
+                  f"To write the command yourself:\n\n    ```bash\n    {V6_PIN}\n    ```",
+                  "every module the project has but `core` and Skill Forge, comma-separated",
                   "BMAD v6 removes an installed module that `--modules` leaves out",
-                  "`~/.bmad/cache/custom-modules/`",
-                  "print the command with the project's modules and IDEs filled in"):
+                  "adds the BMad Method module (`bmm`) to a project that does not have it",
+                  "every IDE the project uses", "(its `localPath` in the manifest)",
+                  "without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`",
+                  "BMAD v6 takes the tag as an `@` suffix",
+                  "the run stops before it changes the project, a Quick Update included",
+                  f"\"Installation failed: Map keys must be unique\" and two lines that name `{V6_HELPER}`",
+                  "(/docs/troubleshooting.md#installation-failed-map-keys-must-be-unique)"):
         assert token in who, token
-    stop = _slice(_read(TROUBLESHOOTING), '### BMAD v6: "Installation failed: Map keys must be unique"', "\n### ")
-    for token in ("\"SKF 13 needs BMAD v7\"", "`skills/module.yaml`", "before it changes the project",
-                  "on Modify and on Quick Update", "Keep `-y`", "(/docs/upgrading-to-13.md#who-upgrades)",
-                  "Read the fix below before you run it as printed",
-                  "it adds `bmm` to a project without it and removes any other custom module",
-                  f"run `{V6_HELPER}` from the project folder instead"):
+    # Troubleshooting: the heading is the error users search for, and the entry quotes what BMAD v6 prints, the two
+    # lines skills/module.yaml ends with included, at the line of its repeated key.
+    stop = _slice(_read(TROUBLESHOOTING), '### "Installation failed: Map keys must be unique"\n', "\n### ")
+    lines = _read(V6_STOP).splitlines()
+    printed = "\n".join([
+        "```text",
+        f"■  Installation failed: Map keys must be unique at line {len(lines)}, column 1:",
+        "│",
+        f"│  {first}",
+        f"│  {second}",
+        "│  ^",
+        "```",
+    ])
+    assert printed in stop
+    for token in ("on Modify and on Quick Update", "BMAD v6 stopping on purpose, before it changes anything",
+                  "`skills/module.yaml`",
+                  "The `YAMLParseError` and stack trace BMAD v6 prints after them are expected, not a crash",
+                  f"**Fix:** from the project folder, run `{V6_HELPER}`", "once on each machine", "keep `-y`",
+                  "A CI job that installs with BMAD v6 pins the source in its own command",
+                  "(/docs/upgrading-to-13.md#who-upgrades)"):
         assert token in stop, token
 
 
@@ -2861,7 +2882,8 @@ def test_release_notes_give_the_commands_the_docs_give():
         assert "--skill '*'" not in _read(path), path.name
     docs = fragment("docs-skf-13-install-and-upgrade")["summary"]
     assert '`npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"`' in docs
-    assert "pins that source to `v12.0.1`" in docs
+    assert f"pins that source to `v12.0.1` with the command `{V6_HELPER}` prints for the project" in docs
+    assert "\"Installation failed: Map keys must be unique\"" in docs
     record = fragment("bmad-v7-module-record")
     # BMAD v6's installer reads marketplace.json, whose plugin is skf, and stops on skills/module.yaml.
     assert "no longer see Skill Forge" not in record["summary"]
@@ -2874,19 +2896,25 @@ def test_release_notes_give_the_commands_the_docs_give():
                   f"two lines that say Skill Forge 13 needs BMAD v7 and name the command that prints the BMAD v6 "
                   f"command keeping Skill Forge 12: `{V6_HELPER}`, run from the project folder",
                   "with every other module the project has in `--modules` (`core` alone when it has none)",
-                  "remove any other custom module, one added with `--custom-source`"):
+                  "remove any other custom module, one added with `--custom-source`",
+                  "the folder of each other custom module it added from a local folder after Skill Forge's source"):
         assert token in stop, token
     # The stop names the helper, not the pin with no lists.
     assert "@v12.0.1 -y`" not in stop
     helper = fragment("helper-cli-prints-install-steps")
     for name, entry in (("bmad-v7-module-record", record), ("helper-cli-prints-install-steps", helper)):
-        assert f"`{V6_PIN}`" in entry["migration"], name
-        assert "every other module the project has in `--modules`" in entry["migration"], name
-        assert "removes any other custom module, one added with `--custom-source`" in entry["migration"], name
-        assert f"`{V6_HELPER}`" in entry["migration"], name
+        # The helper first, then the pin to write by hand.
+        migration = entry["migration"]
+        assert f"`{V6_HELPER}`" in migration and f"`{V6_PIN}`" in migration, name
+        assert migration.index(V6_HELPER) < migration.index(V6_PIN), name
+        for token in ("every other module the project has in `--modules` (`core` alone when there is none)",
+                      "removes any other custom module, one added with `--custom-source`", "once on each machine"):
+            assert token in migration, (name, token)
     for path in sorted(CHANGES.glob("*.yaml")):
+        text = _read(path)
+        assert V6_SHORT_PIN not in text, path.name
         for claim in ("keeps the project's modules and IDEs", "keeps every module and IDE"):
-            assert claim not in _read(path), (path.name, claim)
+            assert claim not in text, (path.name, claim)
     assert "Keep `-y`: without it, BMAD v6 defaults to Quick Update" in record["migration"]
     # v12.0.1's helper only prints its help without a subcommand.
     assert "`npx bmad-module-skill-forge@12`" not in helper["migration"]

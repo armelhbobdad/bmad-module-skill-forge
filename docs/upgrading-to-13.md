@@ -11,13 +11,26 @@ Skill Forge 13 is a BMAD v7 module. Skill Forge 12 came with its own npm install
 
 - **Skill Forge 12 alone, or on a BMAD v7 project:** follow the steps below. Skill Forge 13 needs BMAD v7's core tools (the `bmad` skill, 7.2.1 or later); step 1 adds them when the project does not have them yet.
 - **Skill Forge 12 on a BMAD v6 project:** stay on Skill Forge 12. Skill Forge 13 does not run on BMAD v6. Keep installing and updating with `npx bmad-module-skill-forge@12 install` and `npx bmad-module-skill-forge@12 update`; without the `@12`, the helper sees the BMAD v6 project and prints that same advice.
-  - **Added Skill Forge as a custom module of BMAD v6's installer** (`npx bmad-method@6 install` with this repository as a custom source)? Pin that source to the 12.0.1 tag instead. From the project folder, on each machine:
+  - **Added Skill Forge as a custom module of BMAD v6's installer** (`npx bmad-method@6 install` with this repository as a custom source)? Pin that source to the 12.0.1 tag instead. From the project folder, run:
 
     ```bash
-    npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y
+    npx bmad-module-skill-forge@13 update
     ```
 
-    BMAD v6 takes the tag as an `@` suffix. Without one, it follows the default branch, which holds Skill Forge 13, and Skill Forge 13 cannot run on BMAD v6: once BMAD v6 reads it, the run stops before it changes the project, a Quick Update included, with "Installation failed: Map keys must be unique" and two lines that give this command. Keep `-y`: without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`. With `-y` and no lists, BMAD v6 keeps its own modules (the BMad Method module, `bmm`, and the ones it lists, such as `tea`) and the project's IDEs, adds `bmm` to a project that does not have it, and removes any other custom module, one the project added with `--custom-source`. For a project with such a module, or without `bmm`, list in `--modules` every module the project has but `core` and Skill Forge, comma-separated (`core` alone when there is none), and in `--tools` its IDEs: BMAD v6 removes an installed module that `--modules` leaves out. Without the `@12`, the helper's `install` and `update`, such as `npx bmad-module-skill-forge@13 update` run from the project folder, print the command with the project's modules and IDEs filled in. BMAD v6 keeps the pin in its cache on your machine (`~/.bmad/cache/custom-modules/`), so its later updates there stay on 12.0.1.
+    It reads the project's `_bmad/_config/manifest.yaml` and prints the BMAD v6 command that pins the source, with the project's modules and IDEs filled in. Run that command from the project folder, once on each machine: BMAD v6 keeps the pin in its cache there (`~/.bmad/cache/custom-modules/`), so its later updates on that machine stay on 12.0.1. A CI job that installs with BMAD v6 starts with an empty cache, so its own install command pins the source the same way.
+
+    To write the command yourself:
+
+    ```bash
+    npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules <modules> --tools <tools> -y
+    ```
+
+    - `--modules`: every module the project has but `core` and Skill Forge, comma-separated, such as `bmm,tea`, or `core` alone when there is none. The manifest lists them under `modules:`. BMAD v6 removes an installed module that `--modules` leaves out, and without `--modules` it removes any other custom module, one the project added with `--custom-source`, and adds the BMad Method module (`bmm`) to a project that does not have it.
+    - `--tools`: every IDE the project uses, comma-separated, such as `claude-code,cursor`, as the manifest lists them under `ides:`.
+    - `--custom-source`: after the Skill Forge URL, add the folder of each other custom module the project added from a local folder (its `localPath` in the manifest), comma-separated. BMAD v6 reinstalls such a module only from its folder: without it, the run fails partway through.
+    - Keep `-y`: without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`.
+
+    BMAD v6 takes the tag as an `@` suffix. Without one, it follows the default branch, which holds Skill Forge 13, and Skill Forge 13 cannot run on BMAD v6: once BMAD v6 reads it, the run stops before it changes the project, a Quick Update included, with "Installation failed: Map keys must be unique" and two lines that name `npx bmad-module-skill-forge@13 update` ([Troubleshooting](/docs/troubleshooting.md#installation-failed-map-keys-must-be-unique) shows them).
   - **To move to Skill Forge 13,** upgrade the project to BMAD v7 first: back up `_bmad/` and `_bmad-output/` (or commit them), run `npx bmad-method@7 install`, then ask your agent to run `bmad setup`, which cleans up what BMAD v6 left. BMAD v7's installer adds the `bmad` skill, so continue at step 2 below.
   - BMAD's clean-up leaves a second backup, `.v6-v7-migration-backup-<datetime>/`, a full copy of `_bmad/`. [Rolling back](#rolling-back) puts Skill Forge 12 back on the BMAD v7 project; BMAD v6's own files come back only from BMAD's backup.
 - **A project with no Skill Forge yet:** there is nothing to migrate. Follow [Getting Started → Install](/docs/getting-started.md#install).
@@ -171,4 +184,4 @@ These steps put back Skill Forge 12's own install, on a BMAD v7 project. Skill F
 
 ## Not supported in 13.0.0
 
-Installing Skill Forge 13 from the repository's `.claude-plugin/marketplace.json` is not supported in 13.0.0: install it with the skills CLI and set it up with `bmad setup skf`. That covers a Claude Code plugin install, which is not verified, of the plugin now named `skf` (`skill-forge` before 13.0.0), and BMAD v6's custom-module installer (`npx bmad-method@6 install` with this repository as a custom source), which reads that file and stops on Skill Forge 13 before it changes the project. To keep Skill Forge 12 through BMAD v6, pin that source to `@v12.0.1`, as [Who upgrades](#who-upgrades) says.
+Installing Skill Forge 13 from the repository's `.claude-plugin/marketplace.json` is not supported in 13.0.0: install it with the skills CLI and set it up with `bmad setup skf`. That covers a Claude Code plugin install, which is not verified, of the plugin now named `skf` (`skill-forge` before 13.0.0), and BMAD v6's custom-module installer (`npx bmad-method@6 install` with this repository as a custom source), which reads that file and stops on Skill Forge 13 before it changes the project. To keep Skill Forge 12 through BMAD v6, pin that source to `@v12.0.1` with the command `npx bmad-module-skill-forge@13 update` prints for the project, as [Who upgrades](#who-upgrades) says.
