@@ -1130,6 +1130,51 @@ async function testInstallAndUpdateSteps() {
         output,
       );
     }
+    // Custom modules installed from a local folder: BMAD v6 6.12.4 reinstalls one only when --custom-source names its
+    // folder again (with --modules alone it fails partway through), so the pin adds each folder that is still there,
+    // after Skill Forge's source. A folder that is gone stays out: BMAD v6 then keeps that module as it is.
+    for (const [label, folderName] of [
+      ['a local custom module', 'zzz-src'],
+      ['a local custom module in a folder with a space', 'my modules'],
+    ]) {
+      const v6Local = await project(`v6-custom-module-${folderName.replaceAll(' ', '-')}`, async (dir) => {
+        await fs.ensureDir(path.join(dir, folderName));
+        await fs.ensureDir(path.join(dir, 'skf-src'));
+        await fs.outputFile(
+          path.join(dir, '_bmad', '_config', 'manifest.yaml'),
+          [
+            'installation:',
+            '  version: 6.12.4',
+            'modules:',
+            '  - name: core',
+            '  - name: bmm',
+            '  - name: zzz',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, folderName))}`,
+            '  - name: gone',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, 'gone-src'))}`,
+            '  - name: skf',
+            '    source: custom',
+            `    localPath: ${JSON.stringify(path.join(dir, 'skf-src'))}`,
+            'ides:',
+            '  - claude-code',
+            '',
+          ].join('\n'),
+        );
+      });
+      const sources = `https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1,${path.join(v6Local, folderName)}`;
+      const quoted = folderName.includes(' ') || sources.includes('\\') ? `"${sources}"` : sources;
+      const output = await run('update', v6Local, `BMAD v6 custom module beside ${label}`);
+      assert(
+        output.includes(`npx bmad-method@6 install --custom-source ${quoted} --modules bmm,zzz,gone --tools claude-code -y`) &&
+          !output.includes('gone-src') &&
+          !output.includes('skf-src') &&
+          output.includes('--custom-source also names the folder of each custom module'),
+        `BMAD v6 custom module beside ${label}: the pin names that module's folder after Skill Forge's source, not a folder that is gone or Skill Forge's own`,
+        output,
+      );
+    }
     // A manifest that names no IDE: a --tools placeholder, which the shell refuses to run as it is, and what goes there.
     const v6CustomBare = await project('v6-custom-module-bare', async (dir) => {
       await fs.outputFile(

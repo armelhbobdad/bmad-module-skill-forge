@@ -111,8 +111,12 @@ function v6UpgradeSteps() {
 }
 
 /**
- * The pin command's two lists, from what the project's BMAD v6 manifest
- * records (`v6Install`, project-state.js). --modules: every module it records
+ * The pin command's sources and lists, from what the project's BMAD v6
+ * manifest records (`v6Install`, project-state.js). --custom-source: Skill
+ * Forge at the last 12 tag, then the folder of each other custom module
+ * installed from a local folder that is still there, since BMAD v6 (6.12.4)
+ * finds such a module's files only when its folder is given again, and with
+ * --modules alone fails partway through. --modules: every module it records
  * but core, skf and skill-forge (NOT_LISTED), since BMAD v6 removes an
  * installed module --modules leaves out; or core alone when it records no
  * other, since with -y and no --modules BMAD v6 adds bmm. --tools: its IDEs,
@@ -121,9 +125,16 @@ function v6UpgradeSteps() {
 function v6PinLists(v6Install) {
   const others = [...new Set((v6Install?.modules ?? []).filter((code) => !NOT_LISTED.has(code)))];
   const ides = [...new Set(v6Install?.ides ?? [])];
+  const folders = [
+    ...new Set((v6Install?.localSources ?? []).filter(({ name }) => !NOT_LISTED.has(name)).map(({ path: folder }) => folder)),
+  ];
+  const sources = [`https://github.com/${REPOSITORY}@${LAST_V12_TAG}`, ...folders].join(',');
   return {
     others,
     ides,
+    folders,
+    // Double quotes, which bash, zsh, PowerShell and cmd.exe all take, around a folder with a space or a backslash.
+    sources: /^[\w@%+=:,./~-]+$/.test(sources) ? sources : `"${sources}"`,
     modules: others.length > 0 ? others.join(',') : 'core',
     tools: ides.length > 0 ? ides.join(',') : '<tools>',
   };
@@ -141,14 +152,19 @@ function v6PinLists(v6Install) {
  * project here (`npx bmad-module-skill-forge@13 update`) for that reason.
  */
 function v6PinCommand(v6Install) {
-  const { modules, tools } = v6PinLists(v6Install);
-  return `npx bmad-method@6 install --custom-source https://github.com/${REPOSITORY}@${LAST_V12_TAG} --modules ${modules} --tools ${tools} -y`;
+  const { sources, modules, tools } = v6PinLists(v6Install);
+  return `npx bmad-method@6 install --custom-source ${sources} --modules ${modules} --tools ${tools} -y`;
 }
 
-/** What the pin command's lists and -y do, and where BMAD v6 keeps the pin. */
+/** What the pin command's sources, lists and -y do, and where BMAD v6 keeps the pin. */
 function v6PinNotes(v6Install) {
-  const { others, ides } = v6PinLists(v6Install);
+  const { others, ides, folders } = v6PinLists(v6Install);
   return [
+    ...(folders.length > 0
+      ? [
+          '--custom-source also names the folder of each custom module _bmad/_config/manifest.yaml records as installed from a local folder: without it, BMAD v6 cannot reinstall that module and fails partway through.',
+        ]
+      : []),
     others.length > 0
       ? '--modules names every other module _bmad/_config/manifest.yaml records, since BMAD v6 removes an installed module it leaves out.'
       : '--modules is core alone, since _bmad/_config/manifest.yaml records no other module but skf: without --modules, BMAD v6 would add bmm.',

@@ -169,8 +169,10 @@ function definesModuleTable(text) {
 
 /**
  * What a BMAD v6 manifest records: the code of each module it installed, the
- * IDEs it set up, and whether Skill Forge came from a custom source (`npx
- * bmad-method@6 install --custom-source <repository>`). Null when the file is
+ * IDEs it set up, whether Skill Forge came from a custom source (`npx
+ * bmad-method@6 install --custom-source <repository>`), and each custom
+ * module installed from a local folder that is still there (`localSources`:
+ * its code and the folder, as the manifest records it). Null when the file is
  * missing or does not parse.
  */
 async function readV6Install(root) {
@@ -182,10 +184,16 @@ async function readV6Install(root) {
   }
   if (!data || typeof data !== 'object') return null;
   const entries = Array.isArray(data.modules) ? data.modules.filter((entry) => entry && typeof entry.name === 'string') : [];
+  const localSources = [];
+  for (const entry of entries) {
+    if (entry.source !== 'custom' || typeof entry.localPath !== 'string' || entry.localPath === '') continue;
+    if (await isDirectory(path.resolve(root, entry.localPath))) localSources.push({ name: entry.name, path: entry.localPath });
+  }
   return {
     modules: entries.map((entry) => entry.name),
     ides: Array.isArray(data.ides) ? data.ides.filter((ide) => typeof ide === 'string') : [],
     customSkf: entries.some((entry) => entry.name === MODULE_CODE && entry.source === 'custom'),
+    localSources,
   };
 }
 
