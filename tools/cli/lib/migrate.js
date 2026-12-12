@@ -347,13 +347,19 @@ function plainTrue(text, key) {
 
 /**
  * The config.yaml of the SKF 12 install, parsed, or null when there is none;
- * throws when it does not parse. health_check_autosubmit is read as SKF 12
- * read it (see plainTrue), not as YAML's boolean.
+ * throws when it cannot be read (the error's `unreadable` set) or does not
+ * parse. health_check_autosubmit is read as SKF 12 read it (see plainTrue),
+ * not as YAML's boolean.
  */
 async function readV12Config(projectDir) {
   const file = path.join(projectDir, V12_CONFIG);
-  const text = await fs.readFile(file, 'utf8').catch(() => null);
-  if (text === null) return null;
+  let text;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw Object.assign(new Error(`${error.code ?? error.message}`), { unreadable: true });
+  }
   const loaded = yaml.load(text);
   const data = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : {};
   if (Object.hasOwn(data, AUTOSUBMIT_KEY)) data[AUTOSUBMIT_KEY] = plainTrue(text, AUTOSUBMIT_KEY);
@@ -575,11 +581,16 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
 
   const warnings = [];
   let v12 = null;
+  // What the plan says of SKF 12's config.yaml: read, none (no file), unreadable or unparsable.
+  let v12Config = 'none';
   try {
     v12 = await readV12Config(root);
+    if (v12) v12Config = 'read';
   } catch (error) {
+    v12Config = error.unreadable ? 'unreadable' : 'unparsable';
+    const what = error.unreadable ? 'could not be read' : 'does not parse';
     warnings.push(
-      `${posix(V12_CONFIG)} does not parse, so none of its values is restored (it still moves into the backup): ${error.message.split('\n')[0]}`,
+      `${posix(V12_CONFIG)} ${what}, so none of its values is restored (it still moves into the backup): ${error.message.split('\n')[0]}`,
     );
   }
   // A value in the user's own layer is theirs to fix: a restore in _bmad/custom/config.toml sits under it.
@@ -612,8 +623,8 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     python,
     backup: changes ? await backupName(root, now) : null,
     configFile: posix(CUSTOM_CONFIG),
-    // Whether SKF 12's config.yaml was read, so the plan can say the settings were compared.
-    v12Config: v12 !== null,
+    // Whether SKF 12's config.yaml was read ('read', 'none', 'unreadable' or 'unparsable'), so the plan can say the settings were compared.
+    v12Config,
     restores,
     moves: planned.moves,
     kept: planned.kept,

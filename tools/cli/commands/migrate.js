@@ -79,13 +79,14 @@ function planLines(plan, { preview = false } = {}) {
       lines.push(`  ${restore.key} = ${JSON.stringify(restore.value)}  ${chalk.dim(`(now ${JSON.stringify(restore.effective)}, ${now})`)}`);
     }
   } else {
-    // Said even when nothing is restored, so the plan shows the settings were compared.
-    lines.push(
-      '',
-      plan.v12Config
-        ? `Settings: none to restore. Every Skill Forge 12 value already matches [modules.skf]${plan.notes.length > 0 ? ', or a note below says why it stays' : ''}.`
-        : 'Settings: none to restore, as there is no Skill Forge 12 _bmad/skf/config.yaml to read.',
-    );
+    // Said even when nothing is restored, so the plan shows the settings were compared, or why they were not.
+    const settings = {
+      read: `Settings: none to restore. Every Skill Forge 12 value already matches [modules.skf]${plan.notes.length > 0 ? ', or a note below says why it stays' : ''}.`,
+      none: 'Settings: none to restore, as there is no Skill Forge 12 _bmad/skf/config.yaml to read.',
+      unreadable: "Settings: none restored, as Skill Forge 12's _bmad/skf/config.yaml could not be read: see the warning below.",
+      unparsable: "Settings: none restored, as Skill Forge 12's _bmad/skf/config.yaml does not parse: see the warning below.",
+    };
+    lines.push('', settings[plan.v12Config] ?? settings.none);
   }
   if (plan.moves.length > 0) {
     lines.push('', `Move into ${backup}/ (same path inside it):`);

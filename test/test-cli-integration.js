@@ -4495,6 +4495,46 @@ async function testMigrateLeftoversAndUserFiles() {
       'no SKF 12 config.yaml: the Settings line says there was nothing to read',
       noConfigText.stdout,
     );
+    // A config.yaml that is there but does not parse, or cannot be read, is not "no config.yaml": the Settings
+    // line says why nothing was restored, and a warning gives the cause.
+    const badConfig = path.join(root, 'v6-custom-bad-config');
+    await makeV6CustomModuleProject(badConfig, { setUp: true });
+    await fs.outputFile(path.join(badConfig, '_bmad', 'custom', 'config.toml'), fixedSidecar);
+    await fs.writeFile(path.join(badConfig, '_bmad', 'skf', 'config.yaml'), 'user_name: [unclosed\n');
+    const badConfigText = runCli(preload, ['migrate', '--dry-run'], badConfig);
+    assert(
+      badConfigText.stdout.includes(
+        "Settings: none restored, as Skill Forge 12's _bmad/skf/config.yaml does not parse: see the warning below.",
+      ) &&
+        badConfigText.stdout.includes('Warning: _bmad/skf/config.yaml does not parse') &&
+        !badConfigText.stdout.includes('there is no Skill Forge 12'),
+      'an SKF 12 config.yaml that does not parse: the Settings line says so, not that there is none',
+      badConfigText.stdout,
+    );
+    if (IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+      console.log(`${colors.dim}  unreadable config.yaml: skipped on Windows and as root${colors.reset}`);
+    } else {
+      const lockedConfig = path.join(root, 'v6-custom-locked-config');
+      await makeV6CustomModuleProject(lockedConfig, { setUp: true });
+      await fs.outputFile(path.join(lockedConfig, '_bmad', 'custom', 'config.toml'), fixedSidecar);
+      const lockedFile = path.join(lockedConfig, '_bmad', 'skf', 'config.yaml');
+      await fs.chmod(lockedFile, 0o000);
+      let lockedText;
+      try {
+        lockedText = runCli(preload, ['migrate', '--dry-run'], lockedConfig);
+      } finally {
+        await fs.chmod(lockedFile, 0o644);
+      }
+      assert(
+        lockedText.stdout.includes(
+          "Settings: none restored, as Skill Forge 12's _bmad/skf/config.yaml could not be read: see the warning below.",
+        ) &&
+          lockedText.stdout.includes('Warning: _bmad/skf/config.yaml could not be read, so none of its values is restored') &&
+          !lockedText.stdout.includes('there is no Skill Forge 12'),
+        'an SKF 12 config.yaml that cannot be read: the Settings line and a warning say so, not that there is none',
+        lockedText.stdout,
+      );
+    }
 
     // An empty sidecar_path with no Skill Forge 12 left (a migration an earlier helper ran): migrate repairs it.
     const emptySidecar = path.join(root, 'empty-sidecar-13');
