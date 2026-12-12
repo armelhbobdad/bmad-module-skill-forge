@@ -3,3 +3,4 @@ scope: skf-refine-architecture
 summary: |
   When `skf-enumerate-stack-skills.py`, `skf-validate-feasibility-report.py` or `skf-comention-pairs.py` is missing, Refine Architecture's halt message now says to ask the bmad skill to run `bmad setup skf` from the project root, which reinstalls those scripts in `_bmad/skf/scripts/`, then re-run Refine Architecture. It used to say to re-install SKF with `npx bmad-module-skill-forge install`, which on Skill Forge 13 prints install steps and installs nothing.
 issues: [1315]
+prs: [1322]

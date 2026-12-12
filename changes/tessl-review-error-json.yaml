@@ -2,3 +2,4 @@ type: fixed
 scope: skf-create-skill, skf-test-skill
 summary: |
   Tessl Review now reads the errors tessl 0.129.0 and later print. Since 0.129.0, a `tessl review run --json` or `tessl review view --json` that fails prints an `{"error": {...}}` document on stdout instead of a message on stderr, and Tessl Review read that document as a review and reported `parse-failure` (Tessl Review output could not be read). It now reads the error's message as it read tessl's text: a signed-out user gets `signed-out`, a run id Tessl does not know gets `unknown-run`, a workspace error names the `tessl_review_workspace` preference, and a network error while Create Skill or Test Skill waits for the review is tried again instead of ending the wait.
+prs: [1322]
