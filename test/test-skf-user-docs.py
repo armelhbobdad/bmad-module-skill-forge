@@ -3065,3 +3065,35 @@ def test_the_upgrade_guide_gives_the_advice_of_the_install_message_it_never_show
     setup = _slice(steps, "3. **Set it up:**", "4. **Migrate:**")
     assert "Accept the defaults it proposes: step 4 puts back each Skill Forge 12 answer you had changed." in setup
     assert "accept the migration setup offers, or ask your agent to run `bmad migrate skf` later" in steps
+
+
+# BMAD v6 deletes _bmad/skf/ on any later run that leaves `skf` unselected, pin or no pin (#1315, #1310): every page
+# that explains the pin's `--modules` says it in these words, so a search finds them all.
+V6_KEEP_SKF = ("Keep Skill Forge selected in every later BMAD v6 run in that project: pass its `@v12.0.1` source "
+               "again, or put `skf` in `--modules`. A run that leaves it out, such as `-y` with another module's "
+               "`--custom-source` and no `--modules`, deletes `_bmad/skf/`, pinned to Skill Forge 12 or not.")
+
+
+def test_each_pin_page_warns_that_a_later_bmad_v6_run_must_keep_skill_forge_selected():
+    """The README, Getting Started, the upgrade guide's Who upgrades and the troubleshooting entry for BMAD v6's stop
+    each say, in the paragraph that explains the pin's `--modules`, that a later BMAD v6 run leaving Skill Forge
+    unselected deletes `_bmad/skf/`; the README and Getting Started say it in the same place, after the same
+    sentence, since #1310 says they give the same command."""
+    explanation = ("removes any other custom module, one added with `--custom-source`, and adds `bmm` to a project "
+                   "without it.")
+    pages = {
+        "README": _paragraph(_read(README), "Coming from Skill Forge 12?"),
+        "getting-started": _paragraph(_read(GETTING_STARTED), "**Coming from Skill Forge 12?**"),
+        "troubleshooting": _paragraph(
+            _slice(_read(TROUBLESHOOTING), '### "Installation failed: Map keys must be unique"\n', "\n### "),
+            "**Fix:** from the project folder"),
+        "upgrading-to-13": [line for line in _slice(_read(UPGRADING), "## Who upgrades", "## Before you start")
+                            .splitlines() if line.lstrip().startswith("- `--modules`:")][0],
+    }
+    for name, text in pages.items():
+        assert text.count(V6_KEEP_SKF) == 1, name
+        assert text.count("deletes `_bmad/skf/`") == 1, name
+    for name in ("README", "getting-started", "troubleshooting"):
+        assert f"{explanation} {V6_KEEP_SKF}" in pages[name], name
+    assert pages["upgrading-to-13"].endswith(
+        f"adds the BMad Method module (`bmm`) to a project that does not have it. {V6_KEEP_SKF}")
