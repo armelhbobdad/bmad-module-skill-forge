@@ -2112,3 +2112,263 @@ def render_text(summary: dict, diagnostics: list[dict], scores: list[dict], fixe
     if baseline is not None:
         out.append(f"Baseline: {baseline['fixed']} fixed {baseline['new']} new {baseline['unchanged']} unchanged")
     return "\n".join(out) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# 11. Commands
+# ---------------------------------------------------------------------------
+
+
+def cmd_check(opts: argparse.Namespace) -> int:
+    cwd = os.getcwd()
+    config = resolve_config(cwd, opts.target, opts)
+    if config.profile == "skf" and opts.target and not os.path.exists(config.roots_abs[0]):
+        raise CliError(f"Target not found: {opts.target}")
+    if opts.fix_description and not opts.fix:
+        raise CliError("--fix-description requires --fix.")
+    analysis = analyze(config)
+    fixes: list[dict] = []
+    files_updated: list[str] = []
+    if opts.fix:
+        fixes, files_updated = apply_fixes(analysis, opts.fix_description)
+        if files_updated:
+            analysis = analyze(config)
+    diagnostics = analysis.diagnostics + detect_duplicates(analysis.skills)
+    summary = summarize(len(analysis.skills), diagnostics)
+    scores = compute_scores(analysis.skills, diagnostics)
+    baseline = None
+    if opts.baseline:
+        baseline = diff_baseline(diagnostics, load_baseline(os.path.abspath(os.path.join(cwd, opts.baseline))))
+    if config.output_format == "json":
+        data: dict[str, Any] = {
+            "summary": summary,
+            "diagnostics": diagnostics,
+            "metadata": {
+                "roots": config.roots, "include": config.include, "exclude": config.exclude,
+                "format": config.output_format,
+            },
+            "scores": scores,
+        }
+        if baseline is not None:
+            data["baseline"] = baseline
+        data["fixes"] = fixes
+        data["filesUpdated"] = files_updated
+        data["tool"] = tool_block(config.profile)
+        text = to_json_text(data)
+    elif config.output_format == "sarif":
+        text = to_json_text(to_sarif(diagnostics, config.profile))
+    else:
+        text = render_text(summary, diagnostics, scores, fixes, baseline, config.profile)
+    if config.report_path and config.output_format in ("json", "sarif"):
+        os.makedirs(os.path.dirname(config.report_path) or ".", exist_ok=True)
+        atomic_write_text(config.report_path, text)
+    sys.stdout.write(text)
+    if summary["errorCount"] > 0 or (config.fail_on_warning and summary["warningCount"] > 0):
+        return 1
+    return 0
+
+
+def cmd_diff(opts: argparse.Namespace) -> int:
+    cwd = os.getcwd()
+    results = []
+    for target in (opts.a, opts.b):
+        config = resolve_config(cwd, target, opts)
+        results.append(analyze(config).diagnostics)
+
+    def key(diag: dict) -> str:
+        return f"{diag['ruleId']}|{diag['message']}"
+
+    keys_a, keys_b = {key(d) for d in results[0]}, {key(d) for d in results[1]}
+    only_a = [d for d in results[0] if key(d) not in keys_b]
+    only_b = [d for d in results[1] if key(d) not in keys_a]
+    shared = [d for d in results[0] if key(d) in keys_b]
+    if opts.format == "json":
+        sys.stdout.write(to_json_text({
+            "a": opts.a,
+            "b": opts.b,
+            "counts": {"onlyA": len(only_a), "onlyB": len(only_b), "shared": len(shared)},
+            "onlyA": only_a,
+            "onlyB": only_b,
+            "shared": shared,
+            "tool": tool_block(opts.profile or "parity"),
+        }))
+        return 0
+    out = [
+        f"Diff: {opts.a} vs {opts.b}",
+        f"  Only in {opts.a}: {len(only_a)} diagnostic(s)",
+        f"  Only in {opts.b}: {len(only_b)} diagnostic(s)",
+        f"  Shared: {len(shared)} diagnostic(s)",
+    ]
+    for label, group in ((opts.a, only_a), (opts.b, only_b)):
+        if group:
+            out.append("")
+            out.append(f"Only in {label}:")
+            out.extend(f"  {'ERR' if d['severity'] == 'error' else 'WRN'} {d['ruleId']} {d['message']}" for d in group)
+    sys.stdout.write("\n".join(out) + "\n")
+    return 0
+
+
+def _rule_json(rule: Rule) -> dict:
+    return {
+        "id": rule.id,
+        "description": rule.description,
+        "defaultSeverity": rule.default_severity,
+        "category": rule.category,
+        "fixable": rule.fixable,
+        "profiles": list(rule.profiles),
+        "crossSkill": rule.cross_skill,
+    }
+
+
+def cmd_rules(opts: argparse.Namespace) -> int:
+    profile = opts.profile or "parity"
+    listed = [r for r in RULES if profile in r.profiles and (opts.format == "json" or not r.cross_skill)]
+    if opts.rule_id:
+        rule = RULES_BY_ID.get(opts.rule_id)
+        if rule is None:
+            sys.stderr.write(f"Unknown rule: {opts.rule_id}\n")
+            return 2
+        if opts.format == "json":
+            sys.stdout.write(to_json_text(_rule_json(rule)))
+            return 0
+        sys.stdout.write(
+            f"{rule.id}\n  Severity : {rule.default_severity}\n  Fixable  : {'yes' if rule.fixable else 'no'}\n"
+            f"  {rule.description}\n"
+        )
+        return 0
+    if opts.format == "json":
+        sys.stdout.write(to_json_text({"rules": [_rule_json(r) for r in listed], "tool": tool_block(profile)}))
+        return 0
+    lines = ["Built-in rules:\n"]
+    for rule in listed:
+        lines.append(f"  {rule.id} ({rule.default_severity}){' [fixable]' if rule.fixable else ''}")
+        lines.append(f"    {rule.description}")
+    sys.stdout.write("\n".join(lines) + "\n")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# 12. Command line
+# ---------------------------------------------------------------------------
+
+COMMANDS = ("check", "diff", "rules")
+
+
+def _positive_number(value: str) -> float | int:
+    """skill-check's parseNumber: JavaScript Number(), finite and above 0."""
+    text = js_trim(value)
+    try:
+        if text == "":
+            number: float = 0.0
+        elif re.match(r"^0[xX][0-9a-fA-F]+$", text):
+            number = int(text[2:], 16)
+        elif re.match(r"^0[oO][0-7]+$", text):
+            number = int(text[2:], 8)
+        elif re.match(r"^0[bB][01]+$", text):
+            number = int(text[2:], 2)
+        elif re.match(r"^[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$", text):
+            number = float(text)
+        else:
+            raise ValueError
+    except ValueError:
+        number = math.nan
+    if not math.isfinite(number) or number <= 0:
+        raise argparse.ArgumentTypeError(f'Expected a positive number, got "{value}".')
+    return int(number) if float(number).is_integer() else number
+
+
+def _comma_list(values: list[str] | None) -> list[str] | None:
+    if not values:
+        return None
+    out = [part.strip() for value in values for part in value.split(",")]
+    return [part for part in out if part] or None
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str):  # usage errors exit 2, message on stderr
+        self.print_usage(sys.stderr)
+        raise CliError(f"{self.prog}: error: {message}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(
+        prog="skf-skill-check.py",
+        description="SKF Skill Check: a Python port of skill-check 1.2.0 (lint, score and fix SKILL.md files).",
+        allow_abbrev=False,
+    )
+    sub = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
+
+    def common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--profile", choices=PROFILES, default="parity",
+                       help="parity (default) reproduces skill-check 1.2.0; skf fixes its quirks")
+        p.add_argument("--config", help="skill-check.config.json to read (no config file is read without it)")
+        p.add_argument("--no-security-scan", action="store_true", help=argparse.SUPPRESS)
+        p.add_argument("--skip-security", action="store_true", help=argparse.SUPPRESS)
+
+    check = sub.add_parser("check", help="validate, score and optionally fix skills", allow_abbrev=False)
+    check.add_argument("target", nargs="?", help="a skill folder, a SKILL.md, or a folder of skills")
+    common(check)
+    check.add_argument("--format", choices=FORMATS)
+    check.add_argument("--fix", action="store_true", help="apply safe line edits for fixable findings")
+    check.add_argument("--fix-description", action="store_true",
+                       help="with --fix, also rewrite description (use_when_phrase, min length, missing)")
+    check.add_argument("--skill-dir-name", help="the skill's folder name, for name_matches_directory")
+    check.add_argument("--known-field", action="append", default=[], help="an extra known frontmatter field")
+    check.add_argument("--strict", action="store_true", help="treat warnings as errors")
+    check.add_argument("--lenient", action="store_true", help="turn frontmatter.name_matches_directory off")
+    check.add_argument("--fail-on-warning", action="store_true", help="exit 1 when any warning is reported")
+    check.add_argument("--max-body-lines", type=_positive_number)
+    check.add_argument("--max-description-chars", type=_positive_number)
+    check.add_argument("--include", action="append", help="include glob(s), comma-separated; replace the defaults")
+    check.add_argument("--exclude", action="append", help="exclude glob(s), comma-separated; replace the defaults")
+    check.add_argument("--baseline", help="a previous JSON report to count new, fixed and unchanged findings")
+    check.set_defaults(func=cmd_check)
+
+    diff = sub.add_parser("diff", help="compare the diagnostics of two skill folders", allow_abbrev=False)
+    diff.add_argument("a")
+    diff.add_argument("b")
+    common(diff)
+    diff.add_argument("--format", choices=("text", "json"), default="text")
+    diff.set_defaults(func=cmd_diff)
+
+    rules = sub.add_parser("rules", help="list the rules or show one", allow_abbrev=False)
+    rules.add_argument("rule_id", nargs="?")
+    rules.add_argument("--profile", choices=PROFILES, default="parity")
+    rules.add_argument("--format", choices=("text", "json"), default="text")
+    rules.set_defaults(func=cmd_rules)
+    return parser
+
+
+def normalize_argv(argv: list[str]) -> list[str]:
+    """skill-check's root form: no arguments or leading options mean `check .`,
+    a leading path means `check <path>`."""
+    if not argv:
+        return ["check", "."]
+    first = argv[0]
+    if first in COMMANDS or first in ("-h", "--help"):
+        return argv
+    if first.startswith("-"):
+        return ["check", ".", *argv]
+    return ["check", *argv]
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        opts = build_parser().parse_args(normalize_argv(args))
+        if getattr(opts, "command", None) == "check":
+            opts.include = _comma_list(opts.include)
+            opts.exclude = _comma_list(opts.exclude)
+        return opts.func(opts)
+    except CliError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 2
+    except SystemExit as exc:  # --help
+        return int(exc.code or 0) if isinstance(exc.code, int) else 2
+    except Exception as exc:  # noqa: BLE001 (an internal error is exit 2, never a traceback on stdout)
+        sys.stderr.write(f"skf-skill-check: internal error: {exc.__class__.__name__}: {exc}\n")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
