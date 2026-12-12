@@ -1231,6 +1231,38 @@ async function testStatus() {
       notSetUpText.stdout,
     );
 
+    // "bmad setup skf" is the next step only for Skill Forge 13 in a BMAD v7 project. BMAD v6's custom-module installer
+    // wrote [modules.skf] for Skill Forge 12: in a BMAD v6 project, with Skill Forge 13 installed for the user or not,
+    // status points to install (BMAD v7 first, or stay on 12); in a BMAD v7 project without Skill Forge 13, to installing it.
+    const v6Home = path.join(root, 'v6-home');
+    await fs.outputFile(path.join(v6Home, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+    for (const [label, v7, home] of [
+      ['BMAD v6, no Skill Forge 13', false, null],
+      ['BMAD v6, Skill Forge 13 in the home folder', false, v6Home],
+      ['BMAD v7, no Skill Forge 13', true, null],
+    ]) {
+      const dir = path.join(root, label.replaceAll(/\W+/g, '-'));
+      await fs.outputFile(path.join(dir, '_bmad', '_config', 'manifest.yaml'), 'installation:\n  version: 6.12.0\n');
+      await fs.outputFile(
+        path.join(dir, '_bmad', 'config.toml'),
+        '[modules.skf]\nsidecar_path = "{project-root}/{value}"\nskills_output_folder = "{project-root}/skills"\n',
+      );
+      await fs.outputFile(path.join(dir, '_bmad', 'skf', 'config.yaml'), 'sidecar_path: "{project-root}/{value}"\n');
+      await fs.outputFile(path.join(dir, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+      if (v7) await fs.outputFile(path.join(dir, '.claude', 'skills', 'bmod-core-tools', 'bmod.toml'), '[bmod]\ncode = "core-tools"\n');
+      const env = { ...envWithPath(noTools), ...(home ? { HOME: home, USERPROFILE: home } : {}) };
+      const run = runCli(preload, ['status'], dir, env);
+      const install = `npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps`;
+      assert(
+        run.status === 0 &&
+          run.stdout.includes('not set up') &&
+          !run.stdout.includes('bmad setup skf') &&
+          run.stdout.includes(v7 ? `install Skill Forge 13 first: ${install}` : `Skill Forge 13 needs BMAD v7: ${install}`),
+        `${label}: status does not say to run bmad setup skf, it points to install`,
+        run.stdout,
+      );
+    }
+
     // Between npx skills add and bmad setup skf: no _bmad/ yet, so the tool list is the record's own copy.
     const { installedRequirements } = require('../tools/cli/lib/tool-check');
     const added = path.join(root, 'added-only');

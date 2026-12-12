@@ -90,6 +90,20 @@ function label(text) {
   return `    ${text.padEnd(14)}`;
 }
 
+/**
+ * The next step toward a Skill Forge 13 setup: "bmad setup skf" only once Skill
+ * Forge 13 is installed in a BMAD v7 project. A BMAD v6 project needs BMAD v7
+ * first (or stays on Skill Forge 12), and a project without Skill Forge 13
+ * installs it first: install prints the steps for both.
+ */
+function setupAdvice(state) {
+  if (state.v13 && !state.v6Only) return 'ask the bmad skill to run "bmad setup skf"';
+  const install = commands().helperInstall;
+  return state.v6Only
+    ? `Skill Forge 13 needs BMAD v7: ${install} prints the steps (or to stay on Skill Forge 12)`
+    : `install Skill Forge 13 first: ${install} prints the steps`;
+}
+
 function statusLines(status) {
   const { state } = status;
   const lines = [chalk.white.bold('  Installation')];
@@ -113,14 +127,13 @@ function statusLines(status) {
     chalk.white.bold(`  Config [modules.${MODULE_CODE}]`),
   );
   if (state.moduleTableIn.length === 0) {
-    lines.push(
-      `    ${state.v13 ? chalk.yellow('missing') : chalk.dim('missing')}${state.v13 ? chalk.dim(': ask the bmad skill to run "bmad setup skf"') : ''}`,
-    );
+    const setUpNext = state.v13 && !state.v6Only;
+    lines.push(`    ${setUpNext ? chalk.yellow('missing') : chalk.dim('missing')}${setUpNext ? chalk.dim(`: ${setupAdvice(state)}`) : ''}`);
   } else {
     lines.push(`${label('In:')}${state.moduleTableIn.join(', ')}`);
     if (!state.setUp) {
       lines.push(
-        `    ${chalk.yellow('not set up')}${chalk.dim(`: no ${posix(V13_PREFLIGHT)} (BMAD v6 can write this table for Skill Forge 12); ask the bmad skill to run "bmad setup skf"`)}`,
+        `    ${chalk.yellow('not set up')}${chalk.dim(`: no ${posix(V13_PREFLIGHT)} (BMAD v6 can write this table for Skill Forge 12); ${setupAdvice(state)}`)}`,
       );
     }
     if (status.config) {
@@ -155,7 +168,7 @@ function leftoverLines(status) {
   if (status.leftovers.length === 0) return [];
   const c = commands();
   const lines = [chalk.white.bold('  Skill Forge 12 files'), ...status.leftovers.map((entry) => `    ${entry}`)];
-  if (status.kind === 'both') {
+  if (status.kind === 'both' && !status.state.v6Only) {
     lines.push(
       chalk.dim(
         status.state.setUp
