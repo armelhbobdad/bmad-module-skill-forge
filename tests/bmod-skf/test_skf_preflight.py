@@ -520,31 +520,36 @@ class TestPreflightProjectRootPlaceholder:
                                        "{project-root}_bmad/_memory/forger-sidecar"])
     def test_a_placeholder_names_only_the_remedies_that_change_it(self, tmp_path, value):
         """`bmad setup skf` keeps an existing value, so it is no remedy for the placeholder BMAD v6's installer
-        left: the error names the custom config line, ready to paste, and Skill Forge's migration run again,
-        which repairs it."""
+        left: the error names the custom config line, ready to paste, and Skill Forge's migration, which
+        repairs it."""
         root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": value})
         error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
         assert "ask the bmad skill to run bmad setup skf" not in error.lower()
         assert "in [modules.skf], which bmad setup skf keeps." in error
         assert ('Set sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
-                "_bmad/custom/config.toml, or run Skill Forge's migration again "
+                "_bmad/custom/config.toml, or run Skill Forge's migration "
                 "(npx bmad-module-skill-forge@13 migrate), and retry.") in error
 
-    @pytest.mark.parametrize("config", [{"sidecar_path": ""}, {}], ids=["empty", "absent"])
-    def test_an_undefined_sidecar_path_also_names_setup(self, tmp_path, config):
-        """With no value, `bmad setup skf` writes the default, so the error names it beside the custom config."""
+    @pytest.mark.parametrize("config", [{"sidecar_path": ""}, {"sidecar_path": ["_bmad/_memory/forger-sidecar"]}, {}],
+                             ids=["empty", "array", "absent"])
+    def test_an_undefined_sidecar_path_names_the_remedies_of_a_placeholder(self, tmp_path, config):
+        """`bmad setup skf` writes the default only for a key that is absent, and keeps an empty one, so the
+        error never names it: it names the custom config line and the migration, which repair every case, as
+        docs/troubleshooting.md does."""
         root = make_project(tmp_path, config={**SETUP_ANSWERS, **config})
         error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
-        assert error == ("Cannot initialize. sidecar_path is not defined in [modules.skf]. Set it under [modules.skf] "
-                         "in _bmad/custom/config.toml to {project-root}/_bmad/_memory/forger-sidecar, or ask the bmad "
-                         "skill to run bmad setup skf, and retry.")
+        assert error == ("Cannot initialize. sidecar_path is not defined in [modules.skf]. Set sidecar_path = "
+                         '"{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
+                         "_bmad/custom/config.toml, or run Skill Forge's migration "
+                         "(npx bmad-module-skill-forge@13 migrate), and retry.")
+        assert "bmad setup skf" not in error
         assert mod.DEFAULT_SIDECAR_PATH == tomllib.loads(
             (REPO / "skills" / "bmod-skf" / "bmod.toml").read_text(encoding="utf-8"))["bmod"]["config_defaults"][
             "sidecar_path"]
 
-    def test_following_the_undefined_advice_reads_the_sidecar(self, tmp_path):
-        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": "{project-root}/{value}"},
-                            **RETURNING_USER)
+    @pytest.mark.parametrize("value", ["{project-root}/{value}", ""], ids=["placeholder", "empty"])
+    def test_following_the_undefined_advice_reads_the_sidecar(self, tmp_path, value):
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": value}, **RETURNING_USER)
         error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
         line = re.search(r'Set (sidecar_path = "\S+?") under \[modules\.skf\] in _bmad/custom/config\.toml',
                          error).group(1)
@@ -1266,6 +1271,17 @@ class TestForgerActivation:
         assert "--helpers" not in _step("Preflight.")
         named = set(re.findall(r"`([A-Z]+(?:_[A-Z]+)+)`", _step("Preflight.")))
         assert named == reachable
+
+    @pytest.mark.parametrize("value", ["", "{project-root}/{value}"], ids=["empty", "placeholder"])
+    def test_a_hard_halt_relays_the_remedy_its_error_names(self, tmp_path, value):
+        """Not every halt names the bmad skill: SIDECAR_UNDEFINED names the custom config line and the migration,
+        since `bmad setup skf` keeps the value. So Ferris halts with the error's own remedy and claims none."""
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": value})
+        error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
+        assert "bmad skill" not in error and "_bmad/custom/config.toml" in error
+        [line] = [line for line in _step("Preflight.").splitlines() if "`status` `hard-halt`" in line]
+        assert line.endswith("HARD HALT with its `error` text, which names the remedy.")
+        assert "bmad" not in line
 
     def test_headless_mode_comes_from_the_preflight(self):
         step = _step("Resolve `{headless_mode}`")

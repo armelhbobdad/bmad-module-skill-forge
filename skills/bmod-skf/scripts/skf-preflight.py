@@ -68,10 +68,9 @@ value and adds its absolute path: `output_folder_resolved`,
 `skills_output_folder_resolved`, `forge_data_folder_resolved` ("" for an
 empty value) and `sidecar_path_resolved`. A sidecar_path that is empty, or
 still holds a placeholder once `{project-root}` is expanded, halts with
-SIDECAR_UNDEFINED, flag or not. For a placeholder, which `bmad setup skf`
-keeps, its error names only the `_bmad/custom/config.toml` line and Skill
-Forge's migration run again; for an empty value, that line or
-`bmad setup skf`.
+SIDECAR_UNDEFINED, flag or not. `bmad setup skf` keeps a value that is
+there, empty or not, so its error names only the `_bmad/custom/config.toml`
+line and Skill Forge's migration, which repairs both.
 
 Output: JSON to stdout with the resolved config and the sidecar state.
 `warnings` lists what the run should display and go on from, such as SKF 12
@@ -138,8 +137,14 @@ LEGACY_REMEDY = (
 PROJECT_ROOT_RE = re.compile(r"\A\{project-root\}(?:[/\\]+|\Z)")
 PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
 FOLDER_KEYS = ("output_folder", "skills_output_folder", "forge_data_folder")
-# The record's sidecar_path default, which `bmad setup skf` writes into [modules.skf].
+# The record's sidecar_path default, which `bmad setup skf` writes into [modules.skf] only when the key is absent.
 DEFAULT_SIDECAR_PATH = "{project-root}/_bmad/_memory/forger-sidecar"
+# A SIDECAR_UNDEFINED halt's remedy, for an empty value and a placeholder alike: `bmad setup skf` keeps a value
+# that is there, so it names the custom config line, ready to paste, and the migration, which repairs both.
+SIDECAR_REMEDY = (
+    f'Set sidecar_path = "{DEFAULT_SIDECAR_PATH}" under [modules.skf] in _bmad/custom/config.toml, or run Skill '
+    "Forge's migration (npx bmad-module-skill-forge@13 migrate), and retry."
+)
 
 # --helpers: a `<stem>Helper` key in a stage's frontmatter, the frontmatter
 # itself, and the helper no stage declares because every SKILL.md activation
@@ -518,25 +523,12 @@ def load_config(project_root):
     # Validate sidecar_path before any folder check, so that
     # --allow-missing-sidecar never reads an unresolved path as a first run.
     sidecar_path, placeholder = resolve_folder(resolved["sidecar_path"], project_root)
-    if placeholder:
-        # An unfilled template, such as the "{project-root}/{value}" BMAD v6's installer writes: `bmad setup skf`
-        # keeps an existing value, so only the custom config, or the migration that repairs it, sets it.
-        return _halt(
-            "SIDECAR_UNDEFINED",
-            f"Cannot initialize. sidecar_path holds the placeholder {placeholder} in [modules.skf], which bmad setup "
-            f'skf keeps. Set sidecar_path = "{DEFAULT_SIDECAR_PATH}" under [modules.skf] in '
-            "_bmad/custom/config.toml, or run Skill Forge's migration again (npx bmad-module-skill-forge@13 migrate), "
-            "and retry.",
-            config=resolved, warnings=warnings,
-        )
-    if not sidecar_path:
-        return _halt(
-            "SIDECAR_UNDEFINED",
-            "Cannot initialize. sidecar_path is not defined in [modules.skf]. Set it under [modules.skf] in "
-            f"_bmad/custom/config.toml to {DEFAULT_SIDECAR_PATH}, or ask the bmad skill to run bmad setup skf, and "
-            "retry.",
-            config=resolved, warnings=warnings,
-        )
+    if placeholder or not sidecar_path:
+        # A placeholder is an unfilled template, such as the "{project-root}/{value}" BMAD v6's installer writes.
+        found = (f"holds the placeholder {placeholder} in [modules.skf], which bmad setup skf keeps" if placeholder
+                 else "is not defined in [modules.skf]")
+        return _halt("SIDECAR_UNDEFINED", f"Cannot initialize. sidecar_path {found}. {SIDECAR_REMEDY}",
+                     config=resolved, warnings=warnings)
     resolved["sidecar_path_resolved"] = sidecar_path
     return {"status": "ok", "config": resolved, "warnings": warnings}
 
