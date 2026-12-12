@@ -4382,6 +4382,86 @@ async function testMigrateLeftoversAndUserFiles() {
       done.output,
     );
 
+    // The skills CLI's symlink layout: each SKF 13 skill in .agents/skills/, linked from .claude/skills/ and
+    // .cursor/skills/, and one platform's skills folder a link to another's. migrate never follows a link into an
+    // SKF 13 skill, plans a linked folder once, and leaves every link and SKF 13 skill where it is.
+    if (IS_WINDOWS) {
+      console.log(`${colors.dim}  symlinked skills folders: skipped on Windows${colors.reset}`);
+    } else {
+      const linked = path.join(root, 'linked');
+      await makeV13Project(linked);
+      const claude = path.join(linked, '.claude', 'skills');
+      const agents = path.join(linked, '.agents', 'skills');
+      const skf13 = ['skf-forger', 'skf-init-forge', 'bmod-skf'];
+      for (const name of skf13) {
+        await fs.move(path.join(claude, name), path.join(agents, name));
+        await fs.symlink(path.join('..', '..', '.agents', 'skills', name), path.join(claude, name));
+      }
+      await fs.remove(path.join(linked, '.cursor', 'skills', 'skf-forger'));
+      await fs.symlink(path.join('..', '..', '.agents', 'skills', 'skf-forger'), path.join(linked, '.cursor', 'skills', 'skf-forger'));
+      await fs.ensureDir(path.join(linked, '.windsurf'));
+      await fs.symlink(path.join('..', '.claude', 'skills'), path.join(linked, '.windsurf', 'skills'));
+      const linkedPlan = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], linked));
+      const planned = linkedPlan?.moves.map((move) => move.path) ?? [];
+      assert(
+        linkedPlan?.status === 'planned' &&
+          planned.includes('.claude/skills/skf-setup') &&
+          planned.includes('.cursor/skills/skf-setup') &&
+          !planned.some((entry) => entry.startsWith('.agents/') || entry.startsWith('.windsurf/')) &&
+          !planned.some((entry) => skf13.some((name) => entry === `.claude/skills/${name}` || entry === `.cursor/skills/${name}`)),
+        'symlinked skills folders: the plan moves the SKF 12 copies, no SKF 13 skill or link, and a linked folder once',
+        JSON.stringify(planned),
+      );
+      const linkedRun = runCli(preload, ['migrate', '--yes', '--json'], linked);
+      assert(
+        linkedRun.status === 0 && migrateJson(linkedRun)?.status === 'migrated',
+        'symlinked skills folders: the migration runs',
+        linkedRun.output,
+      );
+      const stays = [];
+      for (const name of skf13) {
+        stays.push(
+          (await fs.pathExists(path.join(agents, name, 'bmod.toml'))) && (await fs.lstat(path.join(claude, name))).isSymbolicLink(),
+        );
+      }
+      stays.push(
+        (await fs.lstat(path.join(linked, '.cursor', 'skills', 'skf-forger'))).isSymbolicLink(),
+        (await fs.lstat(path.join(linked, '.windsurf', 'skills'))).isSymbolicLink(),
+      );
+      assert(stays.every(Boolean), 'symlinked skills folders: every SKF 13 skill and every link stays', JSON.stringify(stays));
+      const linkedAgain = runCli(preload, ['migrate', '--dry-run', '--json'], linked);
+      assert(
+        linkedAgain.status === 0 && migrateJson(linkedAgain)?.status === 'nothing-to-do',
+        'symlinked skills folders: a second run has nothing to do',
+        linkedAgain.output,
+      );
+    }
+
+    // A backup folder of the same minute is never reused: the next name gets -2, then -3.
+    const { applyMigration, planMigration } = require('../tools/cli/lib/migrate');
+    const sameMinute = path.join(root, 'same-minute');
+    await makeV13Project(sameMinute);
+    const now = new Date(2026, 11, 10, 9, 5);
+    const taken = '.skf-v12-backup-20261210-0905';
+    await fs.ensureDir(path.join(sameMinute, taken));
+    const secondPlan = await planMigration(sameMinute, { now });
+    await fs.ensureDir(path.join(sameMinute, `${taken}-2`));
+    const thirdPlan = await planMigration(sameMinute, { now });
+    await fs.remove(path.join(sameMinute, `${taken}-2`));
+    assert(
+      secondPlan.backup === `${taken}-2` && thirdPlan.backup === `${taken}-3`,
+      'a backup folder of the same minute exists: the plan names the next one, -2 then -3',
+      `${secondPlan.backup} ${thirdPlan.backup}`,
+    );
+    const sameMinuteResult = await applyMigration(secondPlan);
+    assert(
+      sameMinuteResult.failed === null &&
+        (await fs.pathExists(path.join(sameMinute, `${taken}-2`, 'skf-migrate-report.json'))) &&
+        (await fs.readdir(path.join(sameMinute, taken))).length === 0,
+      'a backup folder of the same minute exists: the migration writes into the -2 one and leaves the first as it was',
+      JSON.stringify(sameMinuteResult.failed),
+    );
+
     // BMAD v6 wrote [modules.skf] for Skill Forge 12 as a custom module. Before bmad setup skf, status names setup, not migrate.
     const custom = path.join(root, 'v6-custom');
     await makeV6CustomModuleProject(custom);
