@@ -50,6 +50,12 @@ Surfaced by `/skf-init-forge` when SKF 13's scripts are installed but BMAD's con
 
 **Fix:** ask your agent to run `bmad setup skf`, then `bmad migrate skf`, which moves the Skill Forge 12 files into a backup and keeps your settings. Then re-run `/skf-init-forge`. See [Upgrading to SKF 13](/docs/upgrading-to-13.md) for the whole move. On a BMAD v6 project, stay on Skill Forge 12 instead: Skill Forge 13 does not run there.
 
+### BMAD v6: "Installation failed: Map keys must be unique" and "SKF 13 needs BMAD v7"
+
+Printed by BMAD v6's installer (`npx bmad-method@6 install`) in a project that added Skill Forge as a custom module from this repository without a tag, once BMAD v6 reads Skill Forge 13 from it: on a run that adds the source, on Modify and on Quick Update. Skill Forge 13 is a BMAD v7 module and cannot run on BMAD v6, so its `skills/module.yaml` stops BMAD v6's installer on purpose, before it changes the project. The two lines under the error give the command to run instead.
+
+**Fix:** pin the source to Skill Forge 12's last tag, once on each machine, from the project folder: `npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y`. Keep `-y`. [Upgrading to SKF 13 → Who upgrades](/docs/upgrading-to-13.md#who-upgrades) says what the command keeps, and how to move the project to BMAD v7 and Skill Forge 13 instead.
+
 ### A message says "Re-install SKF"
 
 Many halt messages end with "Re-install SKF" or "Re-install SKF, then re-run ..." when a file SKF needs is missing. The wording comes from Skill Forge 12, whose npm installer copied every file. On Skill Forge 13 it means:

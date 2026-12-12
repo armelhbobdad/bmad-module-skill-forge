@@ -54,9 +54,10 @@ describes, so a change on one side that the other does not follow fails:
   migration-1.toml reads, and gives the helper's update steps, exit codes and
   uninstall refusals; Getting Started and the upgrade guide update a
   tag-pinned install by adding it again at the newer tag, and they and the
-  README give BMAD v6's custom-module users the pin command the helper
-  prints, with `-y` and the rule for `--modules`, as the pending release
-  notes in changes/ do.
+  README give BMAD v6's custom-module users the pin command BMAD v6 prints
+  when it stops on skills/module.yaml, with `-y` and the rule for the
+  `--modules` the helper fills in, as the pending release notes in changes/
+  do.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -105,9 +106,11 @@ STEPS = REPO_ROOT / "tools" / "cli" / "lib" / "steps.js"
 UPGRADING = DOCS / "upgrading-to-13.md"
 CHANGES = REPO_ROOT / "changes"
 # The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4: -y, or BMAD v6
-# defaults to Quick Update, which skips --custom-source, and --modules naming every other module the project has.
-V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 "
-          "--modules bmm --tools claude-code -y")
+# defaults to Quick Update, which skips --custom-source. With no --modules and --tools, -y keeps every installed
+# module and IDE (and adds bmm to a project without it); the helper fills both lists in instead.
+V6_PIN = "npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y"
+# BMAD v6's stop: the last two lines of skills/module.yaml, which BMAD v6 prints when it cannot parse the file.
+V6_STOP = SRC / "module.yaml"
 
 # SKF 12's installers: SKF 13 is set up by `bmad setup skf`, so no SKF 13 remedy names them.
 INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
@@ -2791,14 +2794,18 @@ def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     assert "once SKF is added again at a newer tag" in synergy
 
 
-def test_bmad_v6_custom_module_advice_gives_the_pin_command_the_helper_prints():
-    """A BMAD v6 custom-module user stays on Skill Forge 12 by pinning the source at v12.0.1 with -y, every other
-    module in --modules and the IDEs in --tools: the docs give that command, the one steps.js builds."""
+def test_bmad_v6_custom_module_advice_gives_the_pin_command_bmad_v6_prints():
+    """A BMAD v6 custom-module user stays on Skill Forge 12 by pinning the source at v12.0.1 with -y: the docs give
+    the command BMAD v6 prints when it stops on skills/module.yaml, and the --modules and --tools steps.js fills in."""
     steps = _read(STEPS)
     assert "const LAST_V12_TAG = 'v12.0.1';" in steps
     assert "`npx bmad-method@6 install --custom-source https://github.com/${REPOSITORY}@${LAST_V12_TAG} `" in steps
     assert "`--modules ${list(modules, '<modules>')} --tools ${list(ides, '<tools>')} -y`" in steps
-    for path in (GETTING_STARTED, UPGRADING, README):
+    # The stop's last two lines: the comment before the repeated key, and the key, which yaml prints after its error.
+    first, second = _read(V6_STOP).splitlines()[-2:]
+    assert first.startswith("# SKF 13 needs BMAD v7. On BMAD v6: ") and second.startswith("code: ")
+    assert f"{first.split(': ', 1)[1]} {second.removeprefix('code: ')}" == V6_PIN
+    for path in (GETTING_STARTED, UPGRADING, README, TROUBLESHOOTING):
         text = _read(path)
         assert V6_PIN in text, path.name
         # Every BMAD v6 custom-source command the page gives is the pin, -y included.
@@ -2806,11 +2813,18 @@ def test_bmad_v6_custom_module_advice_gives_the_pin_command_the_helper_prints():
             assert command == V6_PIN, (path.name, command)
     who = _slice(_read(UPGRADING), "## Who upgrades", "## Before you start")
     for token in ("BMAD v6 takes the tag as an `@` suffix",
-                  "BMAD v6 removes an installed module that `--modules` leaves out",
+                  "the run stops before it changes the project, a Quick Update included",
+                  "\"Installation failed: Map keys must be unique\"",
                   "without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`",
+                  "keeps every module and IDE the project has, and adds the BMad Method module (`bmm`)",
+                  "BMAD v6 removes an installed module that `--modules` leaves out",
                   "`~/.bmad/cache/custom-modules/`",
-                  "print this command with the project's modules and IDEs filled in"):
+                  "print the command with the project's modules and IDEs filled in"):
         assert token in who, token
+    stop = _slice(_read(TROUBLESHOOTING), '### BMAD v6: "Installation failed: Map keys must be unique"', "\n### ")
+    for token in ("\"SKF 13 needs BMAD v7\"", "`skills/module.yaml`", "before it changes the project",
+                  "on Modify and on Quick Update", "Keep `-y`", "(/docs/upgrading-to-13.md#who-upgrades)"):
+        assert token in stop, token
 
 
 def test_release_notes_give_the_commands_the_docs_give():
@@ -2825,14 +2839,20 @@ def test_release_notes_give_the_commands_the_docs_give():
     assert '`npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"`' in docs
     assert "pins that source to `v12.0.1`" in docs
     record = fragment("bmad-v7-module-record")
-    # BMAD v6's installer reads marketplace.json and installs Skill Forge 13 from an unpinned source.
+    # BMAD v6's installer reads marketplace.json, whose plugin is skf, and stops on skills/module.yaml.
     assert "no longer see Skill Forge" not in record["summary"]
-    assert "installs Skill Forge 13 as a module named `skill-forge`" in record["summary"]
+    assert "installs Skill Forge 13 as a module named `skill-forge`" not in record["summary"]
+    assert "BMAD v6's installer now reads Skill Forge 13, which cannot run on BMAD v6, and stops before it changes " \
+           "the project" in record["summary"]
+    stop = fragment("bmad-v6-stops-on-skill-forge-13")["summary"]
+    for token in (f"`{V6_PIN}`", "\"Installation failed: Map keys must be unique\"", "`skills/module.yaml`",
+                  "now named `skf`, the module code, in place of `skill-forge`", "on Modify or on Quick Update"):
+        assert token in stop, token
     helper = fragment("helper-cli-prints-install-steps")
     for name, entry in (("bmad-v7-module-record", record), ("helper-cli-prints-install-steps", helper)):
         assert f"`{V6_PIN}`" in entry["migration"], name
         assert "every other module the project has in `--modules`" in entry["migration"], name
-    assert "keep `-y`: without it, BMAD v6 defaults to Quick Update" in record["migration"]
+    assert "Keep `-y`: without it, BMAD v6 defaults to Quick Update" in record["migration"]
     # v12.0.1's helper only prints its help without a subcommand.
     assert "`npx bmad-module-skill-forge@12`" not in helper["migration"]
     assert "`npx bmad-module-skill-forge@12 install`" in helper["migration"]
