@@ -58,7 +58,13 @@ describes, so a change on one side that the other does not follow fails:
   names when it stops on skills/module.yaml, then give the pin to write by
   hand, with both lists and `-y`, never the short form that removes any
   other custom module, as the pending release notes in changes/ do; the
-  troubleshooting entry quotes what BMAD v6 prints.
+  troubleshooting entry quotes what BMAD v6 prints;
+- the 13.0.1 follow-ups of #1315: the docs give one command form for
+  running migrate by hand, say how `ides` lists add up across config
+  files (read through the vendored BMAD v7 resolver), which workflows
+  record a commit SHA, why the skills CLI install shows no install
+  message, and, on every pin page, that a later BMAD v6 run must keep
+  Skill Forge selected; no page names a release candidate.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
