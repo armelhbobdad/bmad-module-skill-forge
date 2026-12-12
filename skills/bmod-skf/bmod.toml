@@ -2,7 +2,7 @@
 
 [bmod]
 code = "skf"
-version = "13.0.0-rc.0"
+version = "13.0.0-rc.1"
 update_source = "github:armelhbobdad/bmad-module-skill-forge/skills"
 skills = [
   "skf-analyze-source",
