@@ -1644,3 +1644,384 @@ def diff_baseline(current: list[dict], baseline: list[dict]) -> dict:
         "new": sum(1 for d in current if _baseline_key(d) not in base_keys),
         "fixed": sum(1 for d in baseline if _baseline_key(d) not in current_keys),
         "unchanged": sum(1 for d in current if _baseline_key(d) in base_keys),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 9. --fix: surgical line edits, verified, written atomically
+# ---------------------------------------------------------------------------
+
+NAME_RULES = (
+    "frontmatter.required", "frontmatter.name_required", "frontmatter.name_matches_directory",
+    "frontmatter.name_slug_format",
+)
+DESCRIPTION_RULES = (
+    "frontmatter.description_required", "description.use_when_phrase", "description.min_recommended_length",
+)
+FIX_ORDER = NAME_RULES + DESCRIPTION_RULES + ("frontmatter.field_order", "file.trailing_newline_single")
+NEEDS_FIX_DESCRIPTION = "description changes need --fix-description (SKF descriptions are user-approved)"
+
+_PLAIN_UNSAFE_START = set("-?:,[]{}#&*!|>'\"%@`")
+
+
+def _resolves_to_string(text: str) -> bool:
+    for first in {text[:1], ""}:
+        for _, regexp in Yaml12CoreLoader.yaml_implicit_resolvers.get(first, []):
+            if regexp.match(text):
+                return False
+    return True
+
+
+def render_scalar(text: str) -> str:
+    """A YAML scalar for `text`: plain when that reads back as the same string,
+    else double-quoted (a JSON string is a valid YAML double-quoted scalar)."""
+    plain_ok = (
+        text != ""
+        and text == text.strip(" ")
+        and text[0] not in _PLAIN_UNSAFE_START
+        and not re.search(r":(?:\s|$)|\s#|[\x00-\x1f\x7f\u0085  ﻿]", text)
+        and not text.startswith(("---", "..."))
+        and _resolves_to_string(text)
+    )
+    return text if plain_ok else json.dumps(text, ensure_ascii=False)
+
+
+def ensure_use_when(description: str) -> str:
+    trimmed = js_trim(description)
+    if not trimmed or USE_WHEN_RE.search(trimmed):
+        return trimmed
+    first = trimmed[0]
+    if ord(first) > 0xFFFF:  # JavaScript's trimmed[0] is half a surrogate pair: unchanged
+        return f"Use when {trimmed}"
+    return f"Use when {first.lower()}{trimmed[1:]}"
+
+
+def ensure_min_length(description: str, minimum: float) -> str:
+    value = js_trim(description)
+    while js_len(value) < minimum:
+        value += DESCRIPTION_PADDING
+    return value
+
+
+def default_description(slug: str) -> str:
+    return f"Use when {slug} should be selected for a task based on explicit user intent and clear context."
+
+
+@dataclass
+class _Line:
+    text: str
+    sep: str | None  # the line break after it, None when the line is new
+
+
+class FrontmatterEditor:
+    """The frontmatter block as lines, edited in place."""
+
+    def __init__(self, content: str, raw_start: int, raw_end: int, eol: str):
+        self.head, self.tail, self.eol = content[:raw_start], content[raw_end:], eol
+        pieces = re.split(r"(\r?\n)", content[raw_start:raw_end])
+        self.lines = [_Line(pieces[i], pieces[i + 1] if i + 1 < len(pieces) else None)
+                      for i in range(0, len(pieces), 2)]
+
+    def render(self) -> str:
+        out = []
+        for idx, line in enumerate(self.lines):
+            out.append(line.text)
+            if idx < len(self.lines) - 1:
+                out.append(line.sep or self.eol)
+        return self.head + "".join(out) + self.tail
+
+    def entry(self, key: str) -> tuple[int, int] | None:
+        """[start, end) of a top-level key's lines: its key line, then every
+        indented or blank line up to the next column-0 line (trailing blanks out)."""
+        key_re = re.compile(rf"^(?:{re.escape(key)}|\"{re.escape(key)}\"|'{re.escape(key)}')[ \t]*:(?:[ \t]|$)")
+        for start, line in enumerate(self.lines):
+            if key_re.match(line.text):
+                end = start + 1
+                while end < len(self.lines) and (self.lines[end].text == "" or self.lines[end].text[0] in " \t"):
+                    end += 1
+                while end > start + 1 and self.lines[end - 1].text.strip() == "":
+                    end -= 1
+                return start, end
+        return None
+
+    def set_scalar(self, key: str, value: str, insert_at: int = 0, keep_block: bool = False) -> bool:
+        """Give `key` the string `value`; returns whether the text changed.
+        With keep_block, a block scalar (| or >) keeps its header and gets
+        the value as one indented line."""
+        span = self.entry(key)
+        if span is None:
+            if all(line.text.strip() == "" for line in self.lines):
+                self.lines = [_Line(f"{key}: {render_scalar(value)}", None)]
+            else:
+                self.lines.insert(min(insert_at, len(self.lines)), _Line(f"{key}: {render_scalar(value)}", None))
+            return True
+        start, end = span
+        line = self.lines[start]
+        key_part, _, rest = line.text.partition(":")
+        new_text = None
+        if end - start == 1:
+            new_text = self._replace_inline_value(key_part, rest, value)
+        if new_text is None:
+            block = re.match(r"^[ \t]*([|>])([-+]?[1-9]?|[1-9]?[-+]?)[ \t]*(?:#.*)?$", rest)
+            if keep_block and block and "\n" not in value and end - start > 1:
+                indent = re.match(r"^[ \t]*", self.lines[start + 1].text).group(0) or "  "
+                replacement = [_Line(line.text, line.sep), _Line(indent + value, self.lines[end - 1].sep)]
+                self.lines[start:end] = replacement
+                return True
+            new_text = f"{key_part}: {render_scalar(value)}"
+            sep = self.lines[end - 1].sep
+            self.lines[start:end] = [_Line(new_text, sep)]
+            return True
+        changed = new_text != line.text
+        self.lines[start] = _Line(new_text, line.sep)
+        return changed
+
+    @staticmethod
+    def _replace_inline_value(key_part: str, rest: str, value: str) -> str | None:
+        """The key line with a new one-line value, its comment kept; None when
+        the old value is not a one-line plain or quoted scalar."""
+        stripped = rest.lstrip(" \t")
+        spacing = rest[: len(rest) - len(stripped)] or " "
+        if not stripped or stripped.startswith("#"):
+            comment = " " + stripped if stripped else ""
+            return f"{key_part}:{spacing}{render_scalar(value)}{comment}"
+        if stripped[0] in "|>[{&!*":
+            return None
+        if stripped[0] in "\"'":
+            pattern = r'^"(?:[^"\\]|\\.)*"' if stripped[0] == '"' else r"^'(?:[^']|'')*'"
+            match = re.match(pattern, stripped)
+            if not match:
+                return None
+            after = stripped[match.end():]
+        else:
+            comment_at = re.search(r"[ \t]+#", stripped)
+            after = stripped[comment_at.start():] if comment_at else ""
+        if after.strip() and not re.match(r"^[ \t]+#", after):
+            return None
+        return f"{key_part}:{spacing}{render_scalar(value)}{after.rstrip()}"
+
+    def move_to_top(self, key: str) -> bool:
+        span = self.entry(key)
+        if span is None or span[0] == 0:
+            return False
+        start, end = span
+        block = self.lines[start:end]
+        if block[-1].sep is None:
+            block[-1] = _Line(block[-1].text, self.eol)
+        del self.lines[start:end]
+        if start == len(self.lines) and self.lines:
+            self.lines[-1] = _Line(self.lines[-1].text, None)
+        self.lines[0:0] = block
+        return True
+
+
+def _canon(value: Any) -> Any:
+    if isinstance(value, float) and math.isnan(value):
+        return ("nan",)
+    if isinstance(value, dict):
+        return tuple((k, _canon(v)) for k, v in value.items())
+    if isinstance(value, list):
+        return tuple(_canon(v) for v in value)
+    return (type(value).__name__, value)
+
+
+@dataclass
+class FixOutcome:
+    content: str
+    applied: dict[str, bool]
+    reasons: dict[str, str]
+
+
+def _fix_frontmatter(skill: Skill, content: str, rule_ids: set[str], config: Config,
+                     fix_description: bool, outcome_reasons: dict[str, str]) -> tuple[str, set[str]]:
+    """Apply the frontmatter group of fixes; returns (content, applied rule ids)."""
+    eol = "\r\n" if "\r\n" in content else "\n"
+    wanted_fm = rule_ids & set(NAME_RULES + DESCRIPTION_RULES + ("frontmatter.field_order",))
+    desc_rules = wanted_fm & set(DESCRIPTION_RULES)
+    if desc_rules and not fix_description:
+        for rule_id in desc_rules:
+            outcome_reasons[rule_id] = NEEDS_FIX_DESCRIPTION
+        wanted_fm -= desc_rules
+    if not wanted_fm:
+        return content, set()
+
+    def refuse(reason: str) -> tuple[str, set[str]]:
+        for rule_id in wanted_fm:
+            outcome_reasons.setdefault(rule_id, reason)
+        return content, set()
+
+    match = FRONTMATTER_RE.match(content)
+    parsed = parse_frontmatter(content)
+    applied: set[str] = set()
+    if match is None:
+        if content.startswith("﻿"):
+            return refuse("the file starts with a byte order mark, which hides its frontmatter; remove it by hand")
+        if content.startswith("---"):
+            return refuse("the frontmatter block is not closed by a --- line; fix it by hand")
+        lines = [f"name: {render_scalar(skill.slug)}"]
+        if fix_description:
+            lines.append(f"description: {render_scalar(default_description(skill.slug))}")
+            applied |= wanted_fm & set(DESCRIPTION_RULES)
+        body = content
+        if body and not body.startswith("\n") and not body.startswith("\r\n"):
+            body = eol + body
+        new_content = "---" + eol + eol.join(lines) + eol + "---" + eol + body
+        applied |= wanted_fm & set(NAME_RULES)
+        expected_name, expected_desc = skill.slug, default_description(skill.slug) if fix_description else None
+        before: dict = {}
+    else:
+        if parsed.error and parsed.error != "frontmatter must be a YAML object":
+            return refuse("the frontmatter is not valid YAML; it is kept as is: fix it by hand")
+        before = parsed.frontmatter if parsed.frontmatter is not None else {}
+        if parsed.frontmatter is None:
+            try:
+                value = load_yaml(parsed.raw or "")
+            except ValueError:
+                value = "invalid"
+            if value is not None:
+                return refuse("the frontmatter is not a YAML mapping; it is kept as is: fix it by hand")
+        editor = FrontmatterEditor(content, match.start(1), match.end(1), eol)
+        expected_name = before.get("name")
+        name_wanted = wanted_fm & set(NAME_RULES)
+        if name_wanted:
+            editor.set_scalar("name", skill.slug, insert_at=0)
+            expected_name = skill.slug
+            applied |= name_wanted
+        expected_desc = before.get("description")
+        if fix_description and (desc_rules or (applied and not js_truthy(before.get("description")))):
+            current = before.get("description")
+            description = js_trim(current) if isinstance(current, str) else ""
+            if not description:
+                description = default_description(skill.slug)
+            if "description.use_when_phrase" in rule_ids:
+                description = ensure_use_when(description)
+            if "description.min_recommended_length" in rule_ids:
+                description = ensure_min_length(description, config.limits["minDescriptionChars"])
+            name_span = editor.entry("name")
+            editor.set_scalar("description", description, insert_at=name_span[1] if name_span else 0,
+                              keep_block=True)
+            expected_desc = description
+            applied |= desc_rules
+        if "frontmatter.field_order" in wanted_fm:
+            # skill-check's order: name, then description, then the rest as written.
+            editor.move_to_top("description")
+            if editor.move_to_top("name"):
+                applied.add("frontmatter.field_order")
+            elif editor.entry("name") is None:
+                outcome_reasons["frontmatter.field_order"] = "no top-level name key to move; fix it by hand"
+        new_content = editor.render()
+
+    if new_content == content:
+        return content, set()
+    check = parse_frontmatter(new_content)
+    ok = check.frontmatter is not None and check.body == (parsed.body if match else check.body)
+    if ok:
+        after = check.frontmatter
+        if _canon(after.get("name")) != _canon(expected_name):
+            ok = False
+        got_desc = after.get("description")
+        if expected_desc is not before.get("description"):
+            ok = ok and isinstance(got_desc, str) and js_trim(got_desc) == expected_desc
+        elif _canon(got_desc) != _canon(expected_desc):
+            ok = False
+        rest_after = {k: v for k, v in after.items() if k not in ("name", "description")}
+        rest_before = {k: v for k, v in before.items() if k not in ("name", "description")}
+        if _canon(rest_after) != _canon(rest_before):
+            ok = False
+        if ok and "frontmatter.field_order" in applied:
+            probe = Skill(**{**skill.__dict__, "frontmatter": check.frontmatter, "frontmatter_raw": check.raw})
+            if _field_order_wrong(probe, config):
+                applied.discard("frontmatter.field_order")
+                outcome_reasons["frontmatter.field_order"] = "moving the name key did not fix the order"
+    if not ok:
+        return refuse("the edit could not be verified by parsing it back; the file is kept as is")
+    return new_content, applied
+
+
+def normalize_trailing_newline(content: str) -> str:
+    eol = "\r\n" if "\r\n" in content else "\n"
+    return re.sub(r"(?:\r?\n)+\Z", "", content) + eol
+
+
+def fix_skill(skill: Skill, rule_ids: set[str], config: Config, fix_description: bool) -> FixOutcome:
+    reasons: dict[str, str] = {}
+    if not skill.utf8_valid:
+        for rule_id in rule_ids:
+            reasons[rule_id] = "the file is not valid UTF-8; it is kept as is"
+        return FixOutcome(skill.content, dict.fromkeys(rule_ids, False), reasons)
+    content, applied = _fix_frontmatter(skill, skill.content, rule_ids, config, fix_description, reasons)
+    if "file.trailing_newline_single" in rule_ids:
+        normalized = normalize_trailing_newline(content)
+        if normalized != content:
+            content = normalized
+            applied.add("file.trailing_newline_single")
+    for rule_id in rule_ids:
+        if rule_id not in applied and rule_id not in reasons:
+            reasons[rule_id] = "nothing to change"
+    return FixOutcome(content, {r: r in applied for r in rule_ids}, reasons)
+
+
+def atomic_write_text(target: str, text: str) -> None:
+    """Write via a sibling temp file, fsync and rename (SKF's atomic-write idiom)."""
+    data = text.encode("utf-8")
+    tmp = target + ".skf-tmp"
+    # O_BINARY (Windows only; 0 elsewhere) stops the text-mode \n -> \r\n
+    # translation that would otherwise corrupt verbatim writes on Windows.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+    try:
+        mode = stat.S_IMODE(os.stat(target).st_mode)
+    except OSError:
+        mode = 0o644
+    try:
+        fd = os.open(tmp, flags, mode)
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        deadline = time.monotonic() + _REPLACE_WAIT_SECONDS
+        while True:
+            try:
+                os.replace(tmp, target)
+                break
+            except PermissionError:
+                if not _IS_WINDOWS or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def apply_fixes(analysis: Analysis, fix_description: bool) -> tuple[list[dict], list[str]]:
+    by_file: dict[str, list[str]] = {}
+    skills = {skill.relative_path: skill for skill in analysis.skills}
+    for diag in analysis.diagnostics:
+        rule = RULES_BY_ID.get(diag["ruleId"])
+        if rule is None or not rule.fixable or diag["file"] not in skills:
+            continue
+        ids = by_file.setdefault(diag["file"], [])
+        if diag["ruleId"] not in ids:
+            ids.append(diag["ruleId"])
+    fixes, updated = [], []
+    for rel, ids in by_file.items():
+        skill = skills[rel]
+        outcome = fix_skill(skill, set(ids), analysis.config, fix_description)
+        if outcome.content != skill.content:
+            try:
+                atomic_write_text(skill.file_path, outcome.content)
+                updated.append(rel)
+            except OSError as exc:
+                outcome.applied = dict.fromkeys(ids, False)
+                outcome.reasons = dict.fromkeys(ids, f"write failed: {exc}")
+        for rule_id in sorted(ids, key=FIX_ORDER.index):
+            entry = {"ruleId": rule_id, "file": rel, "applied": outcome.applied[rule_id]}
+            if not entry["applied"]:
+                entry["reason"] = outcome.reasons.get(rule_id, "nothing to change")
+            fixes.append(entry)
+    return fixes, updated
