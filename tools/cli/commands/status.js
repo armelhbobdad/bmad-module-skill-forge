@@ -184,7 +184,7 @@ function statusLines(status) {
         if (mine.length < unusable.length)
           lines.push(
             chalk.dim(
-              `    Run ${commands().migrateCli} --dry-run, then --yes: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.`,
+              `    Run ${commands().migrateByHand}: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.`,
             ),
           );
         if (mine.length > 0)
@@ -216,8 +216,8 @@ function leftoverLines(status) {
     lines.push(
       chalk.dim(
         status.state.setUp
-          ? `    Move them into a backup: ${c.migrateCli} --dry-run, then --yes`
-          : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateCli}`,
+          ? `    Move them into a backup: ${c.migrateByHand}`
+          : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateByHand}`,
       ),
     );
   } else {

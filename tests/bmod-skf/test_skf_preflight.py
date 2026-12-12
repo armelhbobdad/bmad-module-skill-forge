@@ -528,7 +528,8 @@ class TestPreflightProjectRootPlaceholder:
         assert "in [modules.skf], which bmad setup skf keeps." in error
         assert ('Set sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
                 "_bmad/custom/config.toml, or run Skill Forge's migration "
-                "(npx bmad-module-skill-forge@13 migrate), and retry.") in error
+                "(npx bmad-module-skill-forge@13 migrate --dry-run, then the same with --yes, from the project "
+                "folder), and retry.") in error
 
     @pytest.mark.parametrize("config", [{"sidecar_path": ""}, {"sidecar_path": ["_bmad/_memory/forger-sidecar"]}, {}],
                              ids=["empty", "array", "absent"])
@@ -541,7 +542,8 @@ class TestPreflightProjectRootPlaceholder:
         assert error == ("Cannot initialize. sidecar_path is not defined in [modules.skf]. Set sidecar_path = "
                          '"{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
                          "_bmad/custom/config.toml, or run Skill Forge's migration "
-                         "(npx bmad-module-skill-forge@13 migrate), and retry.")
+                         "(npx bmad-module-skill-forge@13 migrate --dry-run, then the same with --yes, from the "
+                         "project folder), and retry.")
         assert "bmad setup skf" not in error
         assert mod.DEFAULT_SIDECAR_PATH == tomllib.loads(
             (REPO / "skills" / "bmod-skf" / "bmod.toml").read_text(encoding="utf-8"))["bmod"]["config_defaults"][

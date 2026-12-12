@@ -1,0 +1,5 @@
+type: fixed
+scope: helper-cli
+summary: |
+  Every command the helper prints to run the migration by hand is now the one form the docs give: `npx bmad-module-skill-forge@13 migrate --dry-run`, then the same with `--yes`, from the project folder. `status` (to repair a value Skill Forge 13 cannot use, or to move the Skill Forge 12 files left), the migrate step of `install` and `update`, and `uninstall` named `npx bmad-module-skill-forge@<this package's version> migrate` instead, a third spelling beside the preflight's and the docs'. The command pins the major, `@13`, which finds the newest 13.x release and never a cached Skill Forge 12 copy; `update` pins the installed record's major when that one is newer than the helper's.
+issues: [1315]

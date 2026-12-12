@@ -5,8 +5,11 @@
  * is pinned: BMAD's core tools to the version SKF requires, Skill Forge to
  * this package's own version. So is every command of this package it prints:
  * npx can reuse a cached Skill Forge 12 copy, which has no migrate, and npm's
- * latest can still be a 12 release. `--skill "*"` is quoted with double
- * quotes, which bash, zsh, PowerShell and cmd.exe all pass on as `*`.
+ * latest can still be a 12 release. migrate is pinned to this package's
+ * major (`@13`), the one form every message gives, skf-preflight.py's
+ * included: it finds the newest 13.x release, whose JSON keeps its keys
+ * across 13.x. `--skill "*"` is quoted with double quotes, which bash, zsh,
+ * PowerShell and cmd.exe all pass on as `*`.
  */
 
 const chalk = require('chalk');
@@ -26,16 +29,28 @@ const LAST_V12_TAG = 'v12.0.1';
  */
 const NOT_LISTED = new Set(['core', MODULE_CODE, 'skill-forge']);
 
+/**
+ * What a migrate command pins: the major (`13` for 13.0.1 and 13.1.0-rc.1),
+ * so npx finds the newest release of that line, as skf-preflight.py's remedy
+ * says. A prerelease of a new major finds none until that major is released.
+ */
+function migratePin(version) {
+  return /^v?(\d+)\.\d+\.\d+(?:[-+]\S*)?$/.exec(String(version).trim())?.[1] ?? version;
+}
+
 /** The pinned commands, by a package version: this package's own when none is given. */
 function commands(version = PACKAGE_VERSION) {
   const core = REQUIRED_BMAD.source.replace(/^github:/, '');
+  const migrateCli = `npx bmad-module-skill-forge@${migratePin(version)} migrate`;
   return {
     bmad: `npx skills add ${core}#v${REQUIRED_BMAD.version} --skill "*"`,
     skf: `npx skills add ${REPOSITORY}#v${version} --skill "*"`,
     skfThroughBmad: `npx bmad-method install -m ${REPOSITORY}/skills#v${version}`,
     setup: 'bmad setup skf',
     migrate: 'bmad migrate skf',
-    migrateCli: `npx bmad-module-skill-forge@${version} migrate`,
+    migrateCli,
+    // The one way every message says to run migrate by hand (docs/troubleshooting.md and skf-preflight.py give the same).
+    migrateByHand: `${migrateCli} --dry-run, then the same with --yes, from the project folder`,
     helperInstall: `npx bmad-module-skill-forge@${version} install`,
     helperStatus: `npx bmad-module-skill-forge@${version} status`,
     initForge: '/skf-init-forge',
@@ -92,7 +107,8 @@ function installSteps({ version, bmadFound, v12, installed = false }) {
   if (v12) {
     lines.push(
       ...step(number++, `Move the Skill Forge 12 files aside: ask your agent to run ${cmd(c.migrate)}`, [
-        chalk.dim(`It runs ${c.migrateCli}, which moves them into a backup folder and restores your SKF 12 settings.`),
+        chalk.dim('It moves them into a backup folder and restores your SKF 12 settings.'),
+        chalk.dim(`Without an agent, run ${c.migrateByHand}.`),
       ]),
     );
   }
@@ -304,8 +320,9 @@ function helperTag(installed) {
  * re-adding at this version updates nothing or goes back (npx can serve an
  * older cached copy of this package), so the steps leave it out. bmad setup
  * still comes first, since the re-add at a tag that put that version there
- * needs it, the migrate step runs the installed version's, and a last line
- * names a newer helper's update for a later release.
+ * needs it, the migrate step's command pins the installed version's major
+ * (a newer major than this helper's included), and a last line names a newer
+ * helper's update for a later release.
  */
 function updateSteps({ version, v12, installed = null }) {
   const c = commands(version);
@@ -337,7 +354,7 @@ function updateSteps({ version, v12, installed = null }) {
   if (v12) {
     lines.push(
       ...step(number++, `Move the Skill Forge 12 files aside: ask your agent to run ${cmd(c.migrate)}`, [
-        chalk.dim(`It runs ${(atOrPast ? commands(installed) : c).migrateCli}.`),
+        chalk.dim(`Without an agent, run ${(atOrPast ? commands(installed) : c).migrateByHand}.`),
       ]),
     );
   }

@@ -70,7 +70,9 @@ empty value) and `sidecar_path_resolved`. A sidecar_path that is empty, or
 still holds a placeholder once `{project-root}` is expanded, halts with
 SIDECAR_UNDEFINED, flag or not. `bmad setup skf` keeps a value that is
 there, empty or not, so its error names only the `_bmad/custom/config.toml`
-line and Skill Forge's migration, which repairs both.
+line and Skill Forge's migration, which repairs both, as
+`npx bmad-module-skill-forge@13 migrate --dry-run`, then the same with
+`--yes`, from the project folder.
 
 Output: JSON to stdout with the resolved config and the sidecar state.
 `warnings` lists what the run should display and go on from, such as SKF 12
@@ -140,10 +142,12 @@ FOLDER_KEYS = ("output_folder", "skills_output_folder", "forge_data_folder")
 # The record's sidecar_path default, which `bmad setup skf` writes into [modules.skf] only when the key is absent.
 DEFAULT_SIDECAR_PATH = "{project-root}/_bmad/_memory/forger-sidecar"
 # A SIDECAR_UNDEFINED halt's remedy, for an empty value and a placeholder alike: `bmad setup skf` keeps a value
-# that is there, so it names the custom config line, ready to paste, and the migration, which repairs both.
+# that is there, so it names the custom config line, ready to paste, and the migration, which repairs both. The
+# migration's command is the one the helper CLI prints (tools/cli/lib/steps.js, migrateByHand).
 SIDECAR_REMEDY = (
     f'Set sidecar_path = "{DEFAULT_SIDECAR_PATH}" under [modules.skf] in _bmad/custom/config.toml, or run Skill '
-    "Forge's migration (npx bmad-module-skill-forge@13 migrate), and retry."
+    "Forge's migration (npx bmad-module-skill-forge@13 migrate --dry-run, then the same with --yes, from the "
+    "project folder), and retry."
 )
 
 # --helpers: a `<stem>Helper` key in a stage's frontmatter, the frontmatter
