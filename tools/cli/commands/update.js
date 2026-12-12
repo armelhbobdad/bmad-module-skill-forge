@@ -19,7 +19,7 @@ function updateLines(state, version) {
     const installed = record.version ? `Skill Forge ${record.version}` : 'Skill Forge 13 or later';
     return [
       `${installed} is installed through the skills CLI (${record.path}). Update it there:`,
-      ...updateSteps({ version, v12: state.v12 || state.v12Leftovers }),
+      ...updateSteps({ version, v12: state.v12 || state.v12Leftovers, installed: record.version }),
     ];
   }
   if (state.v12) {

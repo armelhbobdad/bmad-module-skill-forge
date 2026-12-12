@@ -1079,13 +1079,20 @@ async function testInstallAndUpdateSteps() {
       );
     }
 
+    // The update steps re-add Skill Forge at this package's version only over an older install.
+    const OLDER = '13.0.0-alpha.1';
+    const recordAt = async (dir, recordVersion) => {
+      const record = path.join(dir, '.claude', 'skills', 'bmod-skf', 'bmod.toml');
+      await fs.writeFile(record, (await fs.readFile(record, 'utf8')).replace('version = "13.0.0"', `version = "${recordVersion}"`));
+    };
     const v13 = await project('v13', async (dir) => {
       await makeV13Project(dir, { v12: false });
+      await recordAt(dir, OLDER);
     });
     for (const command of ['install', 'update']) {
       const output = await run(command, v13, 'Skill Forge 13 install');
       assert(
-        output.includes('Skill Forge 13.0.0 is') &&
+        output.includes(`Skill Forge ${OLDER} is`) &&
           output.includes('(.claude/skills/bmod-skf/bmod.toml)') &&
           inOrder(output, [skf, 'npx skills update', 'bmad setup']) &&
           !output.includes('bmad migrate skf'),
@@ -1122,6 +1129,7 @@ async function testInstallAndUpdateSteps() {
     }
     const both = await project('v13-and-v12', async (dir) => {
       await makeV13Project(dir);
+      await recordAt(dir, OLDER);
     });
     const bothUpdate = await run('update', both, 'Skill Forge 13 beside 12');
     assert(
@@ -1129,6 +1137,34 @@ async function testInstallAndUpdateSteps() {
       'Skill Forge 13 beside 12: update ends with the migrate step',
       bothUpdate,
     );
+    // Installed at this package's version or a newer one (npx can serve an older cached copy): adding Skill Forge
+    // again at this version would update nothing or go back, so the steps name a newer helper's update instead.
+    const tag = /^\d+\.\d+\.\d+-(alpha|beta|rc)\b/.exec(version)?.[1] ?? 'latest';
+    for (const [label, recordVersion, why] of [
+      ['newer', '99.0.0', `Skill Forge 99.0.0 is newer than this helper (${version})`],
+      ['the same', version, `Skill Forge ${version} is this helper's own version`],
+    ]) {
+      for (const v12 of [false, true]) {
+        const dir = await project(`v13-${label.replaceAll(/\W+/g, '-')}-${v12}`, async (dir) => {
+          await makeV13Project(dir, { v12 });
+          await recordAt(dir, recordVersion);
+        });
+        for (const command of ['install', 'update']) {
+          const output = await run(command, dir, `Skill Forge 13 at ${label} version${v12 ? ', beside 12' : ''}`);
+          const newerTag = recordVersion === version ? tag : 'latest';
+          assert(
+            !output.includes(skf) &&
+              !output.includes('Add Skill Forge again') &&
+              output.includes(why) &&
+              output.includes(`1. Run a newer helper's update: npx bmad-module-skill-forge@${newerTag} update`) &&
+              output.includes('bmad migrate skf') === v12 &&
+              (!v12 || output.includes(`It runs npx bmad-module-skill-forge@${recordVersion} migrate.`)),
+            `Skill Forge 13 at ${label} version${v12 ? ', beside 12' : ''}: ${command} does not re-add this version, it names a newer helper's update`,
+            output,
+          );
+        }
+      }
+    }
   } catch (error) {
     assert(false, 'install and update steps complete without error', error.stack);
   } finally {

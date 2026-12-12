@@ -127,12 +127,74 @@ function stayOn12Lines({ command, version = PACKAGE_VERSION }) {
 }
 
 /**
+ * -1, 0 or 1 as the release `a` is older than, the same as or newer than `b`,
+ * by semver precedence (a prerelease comes before its release, 13.0.0-rc.2
+ * after 13.0.0-rc.1); null when either is no x.y.z version.
+ */
+function compareReleases(a, b) {
+  const parse = (text) => {
+    const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([\dA-Za-z.-]+))?(?:\+\S*)?$/.exec(String(text ?? '').trim());
+    return match ? { core: match.slice(1, 4).map(Number), pre: match[4] ? match[4].split('.') : [] } : null;
+  };
+  const [x, y] = [parse(a), parse(b)];
+  if (!x || !y) return null;
+  for (let index = 0; index < 3; index++) {
+    if (x.core[index] !== y.core[index]) return x.core[index] < y.core[index] ? -1 : 1;
+  }
+  if (x.pre.length === 0 || y.pre.length === 0) return Math.sign(y.pre.length - x.pre.length);
+  for (let index = 0; index < Math.max(x.pre.length, y.pre.length); index++) {
+    const [left, right] = [x.pre[index], y.pre[index]];
+    if (left === undefined) return -1;
+    if (right === undefined) return 1;
+    if (left === right) continue;
+    const [leftNumber, rightNumber] = [/^\d+$/.test(left), /^\d+$/.test(right)];
+    if (leftNumber && rightNumber) return Math.sign(Number(left) - Number(right));
+    if (leftNumber !== rightNumber) return leftNumber ? -1 : 1;
+    return left < right ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * The npm tag a newer helper for `installed` is published under: a release
+ * candidate's (alpha, beta, rc) for a prerelease, else latest.
+ */
+function helperTag(installed) {
+  return /^\d+\.\d+\.\d+-(alpha|beta|rc)\b/.exec(String(installed))?.[1] ?? 'latest';
+}
+
+/**
  * The update steps for a Skill Forge 13 install. Re-adding at this version
  * comes first: the skills CLI keeps an install pinned to a tag, as the
- * printed install command is, on that tag.
+ * printed install command is, on that tag. When the installed record's
+ * version (`installed`) is this package's or newer, re-adding at this version
+ * updates nothing or goes back, so the steps name a newer helper instead
+ * (npx can serve an older cached copy of this package), and the migrate step
+ * runs the installed version's.
  */
-function updateSteps({ version, v12 }) {
+function updateSteps({ version, v12, installed = null }) {
   const c = commands(version);
+  const order = installed ? compareReleases(installed, version) : null;
+  if (order !== null && order >= 0) {
+    const lines = [
+      ...step(1, `Run a newer helper's update: ${cmd(`npx bmad-module-skill-forge@${helperTag(installed)} update`)}`, [
+        chalk.dim(
+          order > 0
+            ? `Skill Forge ${installed} is newer than this helper (${version}): adding Skill Forge again at ${version} would put an older one back.`
+            : `Skill Forge ${installed} is this helper's own version: it has no newer one to add.`,
+        ),
+        chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate}, then ${c.setupAll}, updates it.`),
+      ]),
+    ];
+    if (v12) {
+      lines.push(
+        ...step(2, `Move the Skill Forge 12 files aside: ask your agent to run ${cmd(c.migrate)}`, [
+          chalk.dim(`It runs ${commands(installed).migrateCli}.`),
+        ]),
+      );
+    }
+    return lines;
+  }
   const lines = [
     ...step(1, `Add Skill Forge again at this version: ${cmd(c.skf)}`, [
       chalk.dim(`Installed from the default branch, not a tag? ${c.skillsUpdate} updates it.`),
@@ -158,4 +220,4 @@ function removeSteps() {
   ];
 }
 
-module.exports = { commands, installSteps, removeSteps, stayOn12Lines, updateSteps, v6UpgradeSteps, v6UpgradeText };
+module.exports = { commands, compareReleases, installSteps, removeSteps, stayOn12Lines, updateSteps, v6UpgradeSteps, v6UpgradeText };
