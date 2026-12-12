@@ -5247,6 +5247,19 @@ async function testMigrateLeftoversAndUserFiles() {
       "an empty sidecar_path in _bmad/config.toml: skf-preflight.py's remedy gives status's migrate command",
       JSON.stringify(lowerPreflight),
     );
+    // The docs give the same command and steps (test/test-skf-user-docs.py, MIGRATE_DRY_RUN, which pins the docs to
+    // it), so steps.js, skf-preflight.py and the docs cannot drift apart (#1315).
+    const docsTest = await fs.readFile(path.join(__dirname, 'test-skf-user-docs.py'), 'utf8');
+    const docsDryRun = [...docsTest.matchAll(/^MIGRATE_DRY_RUN = "([^"]+)"$/gm)].map((match) => match[1]);
+    const docsForm = `${docsDryRun[0]}, then the same with --yes, from the project folder`;
+    assert(
+      docsDryRun.length === 1 &&
+        require('../tools/cli/lib/steps').commands().migrateByHand === docsForm &&
+        lowerHint.includes(`Run ${docsForm}:`) &&
+        lowerPreflight.error?.includes(`(${docsForm}), and retry.`),
+      "the docs' migrate command (MIGRATE_DRY_RUN), then --yes, from the project folder: steps.js, status and skf-preflight.py give it",
+      JSON.stringify({ docsDryRun, preflight: lowerPreflight.error }),
+    );
     // The same, with Skill Forge 12 files to move: the migration runs, and its preflight check fails, so it exits 1.
     const userV12 = path.join(root, 'user-layer-v12');
     await makeV13Project(userV12);
