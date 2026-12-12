@@ -119,7 +119,10 @@ function v6UpgradeSteps() {
  * Quick Update, which skips --custom-source. --modules lists every other
  * module the manifest records, since BMAD v6 removes an installed module
  * --modules leaves out, and --tools its IDEs. A list the manifest cannot
- * give is a placeholder the user fills in.
+ * give is a placeholder the user fills in. Keep both lists: the shorter form
+ * skills/module.yaml prints (-y alone) selects only BMAD's own modules, so it
+ * adds bmm to a project without it and removes any other custom module whose
+ * source BMAD v6 still has; the docs send such a project here.
  */
 function v6PinCommand(v6Install) {
   const modules = [...new Set((v6Install?.modules ?? []).filter((code) => !NOT_LISTED.has(code)))];
