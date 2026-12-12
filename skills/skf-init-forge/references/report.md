@@ -17,7 +17,7 @@ Display the FORGE STATUS banner that `{emitEnvelopeHelper}` renders from the run
 - Never inline-render the envelope JSON — the script owns the schema; drift breaks pipelines
 - Display messages only when `{quiet_mode}` is false; the one exception is the envelope line section 4 builds, which section 5 displays last
 - When `{quiet_mode}` is true, write no assistant text at all between tool calls: no status, progress or step-transition notes, however brief
-- If section 4 finds `{emitEnvelopeHelper}` missing, halt with phase `step 4:helper-missing`, `path` set to its frontmatter path, and reason `Setup cannot proceed: skf-emit-result-envelope.py was not found. Reinstall SKF, then re-run /skf-init-forge.` With no envelope helper to call, display that reason alone as the run's one line (`references/halt-contract.md`)
+- If section 4 finds `{emitEnvelopeHelper}` missing, halt with phase `step 4:helper-missing`, `path` set to its frontmatter path, and reason `Setup cannot proceed: skf-emit-result-envelope.py was not found. Ask the bmad skill to run bmad setup skf from the project root, then re-run /skf-init-forge.` With no envelope helper to call, display that reason alone as the run's one line (`references/halt-contract.md`)
 
 ## MANDATORY SEQUENCE
 

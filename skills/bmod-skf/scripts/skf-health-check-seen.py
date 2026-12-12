@@ -8,9 +8,9 @@ that its draft names no folder of the user's, the seen-issue cache that every
 SKF workflow on the machine shares, the local queue a finding waits in, and
 the SKF version a report names.
 
-src/shared/health-check.md, the last step of every SKF workflow, files a
-finding as a GitHub issue once per defect on a machine and reports a fixed
-defect that comes back as a regression. This helper owns the deterministic
+shared/health-check.md in the module root, the last step of every SKF
+workflow, files a finding as a GitHub issue once per defect on a machine and
+reports a fixed defect that comes back as a regression. This helper owns the deterministic
 part of that: the repository and autosubmit setting read through preflight,
 the workflow and step file in one form whatever the install,
 the section slug from its heading and the defect key from a name, the two
@@ -47,11 +47,15 @@ step passes none, so every workflow reads and writes the same file.
 Every file this helper reads besides the cache it finds from its own place,
 the SKF module root (skills/bmod-skf/scripts/ in a checkout or a plugin,
 _bmad/skf/scripts/ when installed), never {project-root}: the shared health
-check in its shared/ folder, and each workflow's references/ in the member
-skill folders beside the record bmod-skf/ (a checkout's or a plugin's
-skills/, an agent's skills folder) or, for the _bmad/skf/scripts/ module root,
-in the agent skills folders of the project that holds _bmad/
-(.claude/skills/, .agents/skills/, ...).
+check in its shared/ folder, and each workflow's references/ and the record's
+bmod.toml in the skills folder that holds the record bmod-skf/ and its member
+skill folders (a checkout's or a plugin's skills/, an agent's skills folder)
+or, for the _bmad/skf/scripts/ module root, in the agent skills folders of
+the project that holds _bmad/ (.claude/skills/, .agents/skills/, ..., by
+name), then in those of the home folder, where a global install
+(`npx skills add -g`) puts them. There a member skill folder that holds
+bmod.toml, an SKF 13 one, comes before one that holds none, a copy SKF 12
+left.
 
 settings
 --------
@@ -367,21 +371,27 @@ version
 -------
 The version of the SKF this helper belongs to, first hit wins:
 
-  1. the first line of VERSION in the folder above the module root
+  1. `version` in the [bmod] table of the record, bmod-skf/bmod.toml, in the
+     first skills folder that holds one, searched as the member skills are
+     (above): the version a release stamps. `bmad setup` installs only the
+     module root, so an install's version is read from the record the
+     skills CLI put in the project's or the home folder's skills folder
+  2. the first line of VERSION in the folder above the module root
      (_bmad/skf/VERSION, which the SKF 12 installer wrote)
-  2. package.json two folders above that one, the folder that holds
+  3. package.json two folders above that one, the folder that holds
      skills/, when its name is
      bmad-module-skill-forge (a checkout, or a plugin, which is one), read
      with skf-render-quick-metadata.py's probe_skf_version (the sibling in
      this folder)
-  3. .claude-plugin/marketplace.json there, when its name is
+  4. .claude-plugin/marketplace.json there, when its name is
      bmad-module-skill-forge: plugins[0].version
 
 A file that is missing, unreadable or malformed, or gives no version or the
 sentinel "unknown", falls through to the next. A sibling that cannot be
-loaded gives no version.
+loaded gives no version past the record.
 
-  Output: {"version": "11.0.0", "source": "VERSION" | "package.json"
+  Output: {"version": "13.0.0", "source": "bmod-skf/bmod.toml" | "VERSION"
+                                          | "package.json"
                                           | ".claude-plugin/marketplace.json"}
           or {"version": null, "source": "N/A"} when nothing gives one or
           the sibling cannot be loaded. Always exit 0.
@@ -413,6 +423,7 @@ import secrets
 import shlex
 import sys
 import time
+import tomllib
 import unicodedata
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -558,6 +569,10 @@ OWN_STEP_PATH = HERE / OWN_FOLDER / RELAY
 SOURCE_TREE_HELPER = HERE / "skf-source-tree.py"
 RUN_LOCK_HELPER = HERE / "skf-run-lock.py"
 QUICK_METADATA_HELPER = HERE / "skf-render-quick-metadata.py"
+# SKF 13's record, beside its member skill folders in a skills folder; each member skill folder holds a bmod.toml too,
+# which a copy SKF 12 left in a skills folder does not.
+RECORD_FOLDER = "bmod-skf"
+RECORD_FILE = "bmod.toml"
 # The name a package.json or marketplace.json in the folder that holds skills/ must carry to give the version.
 PACKAGE_NAME = "bmad-module-skill-forge"
 # What probe_skf_version returns when it finds no version.
@@ -621,22 +636,79 @@ def _own_step_file(step_file: str, parts: list[str]) -> tuple[str, Path]:
     return OWN_STEP_FILE, OWN_STEP_PATH
 
 
-def workflow_references(workflow: str, here: Path = HERE) -> Path:
-    """The references/ folder of a workflow, found from the module root `here`, never from the project's root.
+def _installed(here: Path) -> bool:
+    """Whether the module root `here` is an install's, <project>/_bmad/skf/scripts/, with no member skill beside it."""
+    return here.parent.name == "skf" and here.parent.parent.name == "_bmad"
+
+
+def _home() -> Path | None:
+    """The home folder (Path.home()), or None when it cannot be told."""
+    try:
+        return Path.home()
+    except (RuntimeError, KeyError, OSError):
+        return None
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except (OSError, RuntimeError):
+        return a == b
+
+
+def _is_dir(path: Path) -> bool:
+    """path.is_dir(), False for a path that cannot be read (is_dir raises PermissionError through 3.13)."""
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def skills_folders(here: Path = HERE, home: Path | None = None) -> list[Path]:
+    """The folders that may hold SKF's record and member skills, in the order they are searched, from the module root
+    `here`, never from the project's root.
 
     The member skills sit beside the record bmod-skf/, two folders above its scripts/: in a checkout's or a plugin's
-    skills/ and in an agent's skills folder. An install's module root, _bmad/skf/scripts/, has none beside it: there
-    the workflow is the first of the project's agent skills folders (<project>/.<agent>/skills/, by name) that holds
-    it. A workflow found nowhere gives the folder beside the record, which the caller finds empty.
+    skills/ and in an agent's skills folder, the one folder searched. An install's module root, _bmad/skf/scripts/,
+    has none beside it: there they are the project's agent skills folders (<project>/.<agent>/skills/, by name), then
+    the home folder's (home, Path.home() unless given), where `npx skills add -g` puts them. A folder that cannot be
+    read holds nothing.
+    """
+    if not _installed(here):
+        return [here.parent.parent]
+    project = here.parents[2]
+    home = _home() if home is None else home
+    bases = [project] + ([home] if home is not None and not _same_folder(home, project) else [])
+    folders: list[Path] = []
+    for base in bases:
+        try:
+            folders += sorted(p for p in base.glob(".*/skills") if _is_dir(p))
+        except OSError:
+            continue
+    return folders
+
+
+def workflow_references(workflow: str, here: Path = HERE, home: Path | None = None) -> Path:
+    """The references/ folder of a workflow, in the skills folders skills_folders searches.
+
+    The folder beside the record comes first. For an install's module root, the first member skill folder that holds
+    bmod.toml (SKF 13's) wins over the first that holds none (a copy SKF 12 left, before `bmad migrate skf`). A
+    workflow found nowhere gives the folder beside the record, which the caller finds empty.
     """
     beside = here.parent.parent / workflow / "references"
-    if beside.is_dir() or here.parent.name != "skf" or here.parent.parent.name != "_bmad":
+    if _is_dir(beside) or not _installed(here):
         return beside
-    try:
-        installed = sorted(p for p in here.parents[2].glob(f".*/skills/{workflow}/references") if p.is_dir())
-    except OSError:
-        installed = []
-    return installed[0] if installed else beside
+    found = [folder / workflow / "references" for folder in skills_folders(here, home)]
+    found = [references for references in found if _is_dir(references)]
+    own = [references for references in found if _is_file(references.parent / RECORD_FILE)]
+    return (own or found or [beside])[0]
 
 
 def step_file_path(workflow: str, step_file: str) -> tuple[str, Path]:
@@ -1514,9 +1586,31 @@ def _usable(version) -> str | None:
     return version.strip()
 
 
-def skf_version(module_root: Path = MODULE_ROOT) -> dict:
-    """{"version", "source"} of the SKF the module root belongs to; {"version": None, "source": "N/A"} without one."""
+def record_version(here: Path = HERE, home: Path | None = None) -> str | None:
+    """The [bmod] version of the first record, bmod-skf/bmod.toml, in the skills folders skills_folders searches that
+    gives one; None without one (never raises)."""
+    for folder in skills_folders(here, home):
+        try:
+            data = tomllib.loads((folder / RECORD_FOLDER / RECORD_FILE).read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError):
+            continue
+        record = data.get("bmod")
+        version = _usable(record.get("version")) if isinstance(record, dict) else None
+        if version:
+            return version
+    return None
+
+
+def skf_version(module_root: Path = MODULE_ROOT, home: Path | None = None) -> dict:
+    """{"version", "source"} of the SKF the module root belongs to; {"version": None, "source": "N/A"} without one.
+
+    module_root is the folder above the module root. The record comes first, found from the module root as the member
+    skills are, and needs no sibling.
+    """
     none = {"version": None, "source": "N/A"}
+    version = record_version(module_root / HERE.name, home)
+    if version:
+        return {"version": version, "source": f"{RECORD_FOLDER}/{RECORD_FILE}"}
     try:
         probe = _load(QUICK_METADATA_HELPER).probe_skf_version
         above = module_root.parent.parent  # the checkout or plugin that holds skills/bmod-skf/

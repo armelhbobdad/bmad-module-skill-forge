@@ -194,9 +194,11 @@ Subcommands:
            reference-app brief's notes alone (another scope type takes
            none, and a key the stats helper wrote is refused). It stamps
            generation_date (UTC, to the second), reads tool_versions.skf
-           under --skf-root (the installed module) as
-           skf-render-quick-metadata.py does (package.json's version, else
-           the VERSION file's first line, else "unknown", with a warning),
+           from --skf-root (the installed module) as
+           skf-render-quick-metadata.py does (SKF's record
+           bmod-skf/bmod.toml in the project's or the home folder's agent
+           skills folders, else package.json's version, else the VERSION
+           file's first line, else "unknown", with a warning),
            and writes skill_type "single", spec_version "1.3",
            generated_by "create-skill", dependencies [] and compatibility
            "". The inventory is not changed.
@@ -1329,8 +1331,9 @@ def main(argv: list[str] | None = None) -> int:
             write(args.target, metadata)
             commit = metadata["source_commit"]
             if skf_version == "unknown":
-                warnings.append(f"tool_versions.skf is unknown: {args.skf_root.as_posix()} holds no package.json "
-                                "or VERSION file with a version")
+                warnings.append("tool_versions.skf is unknown: no SKF record (bmod-skf/bmod.toml) gives a "
+                                f"version, and {args.skf_root.as_posix()} holds no package.json or VERSION file "
+                                "with one")
             result = {"status": "ok", "target": args.target.as_posix(), "exports": len(metadata["exports"]),
                       "commit_short": commit[:8] if commit else "unknown",
                       "tool_versions": metadata["tool_versions"], "warnings": warnings}

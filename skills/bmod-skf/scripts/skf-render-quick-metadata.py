@@ -58,10 +58,14 @@ takes its value from them:
   source_package the first extraction's package_name, else name
   description    the first extraction's description
 
-and tool_versions.skf, unless the payload names skf_version, is probed
-under --skf-root (the installed module, {project-root}/_bmad/skf): the
-`version` of its package.json, else the first line of its VERSION file,
-else "unknown". --output also writes the rendered metadata.json there.
+and tool_versions.skf, unless the payload names skf_version, is the
+installed SKF's version, read from --skf-root (the installed module,
+{project-root}/_bmad/skf): the [bmod] version of SKF's record,
+bmod-skf/bmod.toml, in the project's agent skills folders
+(<project>/.<agent>/skills/, by name), else in the home folder's, where
+`npx skills add -g` puts it; else the `version` of a package.json in
+--skf-root, else the first line of its VERSION file (SKF 12's), else
+"unknown". --output also writes the rendered metadata.json there.
 
 Without --input, the whole payload comes on stdin, every field typed:
 
@@ -99,10 +103,13 @@ import argparse
 import datetime as dt
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 
 REQUIRED_FIELDS = ("name", "language", "source_repo")
+# SKF's record, in an agent's skills folder: SKF 13 writes its version only there.
+RECORD = ("bmod-skf", "bmod.toml")
 
 
 def _normalize_exports(raw) -> list[str]:
@@ -132,11 +139,60 @@ def _iso_utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def probe_skf_version(skf_root: str | Path | None) -> str:
-    """The installed SKF's version: package.json `version`, else the VERSION file's first line, else "unknown"."""
+def _home() -> Path | None:
+    """The home folder (Path.home()), or None when it cannot be told."""
+    try:
+        return Path.home()
+    except (RuntimeError, KeyError, OSError):
+        return None
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except (OSError, RuntimeError):
+        return a == b
+
+
+def record_version(skf_root: str | Path, home: Path | None = None) -> str | None:
+    """The [bmod] version of SKF's record, bmod-skf/bmod.toml, for an install's module folder, <project>/_bmad/skf.
+
+    The first record that gives one, in the project's agent skills folders (<project>/.<agent>/skills/, by name),
+    then in the home folder's (home, Path.home() unless given), where `npx skills add -g` puts them. None for a
+    folder of any other shape, or without one; never raises. skf-health-check-seen.py's record_version searches the
+    same folders from the module root, _bmad/skf/scripts/: a test holds the two together.
+    """
+    root = Path(skf_root)
+    if root.name != "skf" or root.parent.name != "_bmad":
+        return None
+    project = root.parent.parent
+    home = _home() if home is None else home
+    for base in [project] + ([home] if home is not None and not _same_folder(home, project) else []):
+        try:
+            folders = sorted(base.glob(".*/skills"))
+        except OSError:
+            continue
+        for folder in folders:
+            try:
+                data = tomllib.loads(folder.joinpath(*RECORD).read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError):
+                continue
+            record = data.get("bmod")
+            version = record.get("version") if isinstance(record, dict) else None
+            if isinstance(version, str) and version.strip() and version.strip() != "unknown":
+                return version.strip()
+    return None
+
+
+def probe_skf_version(skf_root: str | Path | None, home: Path | None = None) -> str:
+    """The installed SKF's version: its record's (record_version, for an install's <project>/_bmad/skf), else
+    package.json `version`, else the VERSION file's first line, else "unknown"."""
     if not skf_root:
         return "unknown"
     root = Path(skf_root)
+    version = record_version(root, home)
+    if version:
+        return version
     try:
         version = json.loads((root / "package.json").read_text(encoding="utf-8-sig")).get("version")
         if isinstance(version, str) and version.strip():

@@ -13,8 +13,9 @@ helper itself:
   a stray argument fails the test.
 - A flag-only helper listed in FLAG_ONLY (argparse, no subcommands, such as
   skf-render-metadata-stats.py, skf-names-present.py, the recipe runner
-  skf-extract-public-api.py and the customization helper
-  skf-resolve-customization.py every activation runs): the same check,
+  skf-extract-public-api.py, the customization helper
+  skf-resolve-customization.py every activation runs and Setup Forge's
+  sidecar seeder skf-seed-sidecar.py): the same check,
   so a missing positional or required flag, an unknown flag or a value
   outside a flag's choices fails the test.
 - skf-manifest-ops.py takes the skills folder first and answers a command
@@ -92,6 +93,8 @@ FLAG_ONLY = frozenset({
     SRC / "bmod-skf" / "scripts" / "skf-summarize-validation.py",
     SRC / "skf-test-skill" / "scripts" / "combine-external-scores.py",
     SRC / "bmod-skf" / "scripts" / "skf-check-urls.py",  # Brief Skill's three doc-URL checks (#1139)
+    # Setup Forge's step 2 seeds the sidecar's preferences.yaml with it.
+    SRC / "bmod-skf" / "scripts" / "skf-seed-sidecar.py",
 })
 
 FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
@@ -553,6 +556,8 @@ FLAG_ONLY_MUST_FIND = [
     # Quick Skill step 5 §6 summarizes the four saved validator outputs for its skill package (#1120).
     ("skills/skf-quick-skill/references/write-and-validate.md", "skf-summarize-validation.py",
      ("--skill-check", "--frontmatter", "--output", "--security", "--skill-dir")),
+    # Setup Forge step 2 seeds the sidecar it names, under the project root it names.
+    ("skills/skf-init-forge/references/write-config.md", "skf-seed-sidecar.py", ("--sidecar", "--project-root")),
 ]
 
 
@@ -649,6 +654,10 @@ def test_manifest_ops_commands_are_read_from_its_parser():
     # queue needs its repository and its title, and takes no --cache.
     ("skf-health-check-seen.py", ' queue --queue-dir "{q}" --body-file "{b}" --title "{t}"'),
     ("skf-health-check-seen.py", ' queue --queue-dir "{q}" --body-file "{b}" --title "{t}" --repo "{r}" --cache "{c}"'),
+    # The sidecar seeder: the project root left out, an abbreviated flag, a stray argument.
+    ("skf-seed-sidecar.py", ' --sidecar "{sidecar_path}"'),
+    ("skf-seed-sidecar.py", ' --sidecar "{sidecar_path}" --project "{project-root}"'),
+    ("skf-seed-sidecar.py", ' --sidecar "{sidecar_path}" --project-root "{project-root}" "{x}"'),
 ])
 def test_the_checker_rejects_broken_calls(script, rest):
     assert call_error(_script(script), rest), f"{script}{rest} must not fit the CLI"
@@ -688,6 +697,7 @@ def test_the_checker_rejects_broken_calls(script, rest):
     ("skf-health-check-seen.py", " version"),
     ("skf-health-check-seen.py",
      ' queue --queue-dir "{localFallbackFolder}" --body-file "{b}" --title "{title}" --repo "{healthCheckRepo}"'),
+    ("skf-seed-sidecar.py", ' --sidecar "{sidecar_path}" --project-root "{project-root}" 2> "{run_dir}/seed.err"'),
 ])
 def test_the_checker_accepts_valid_calls(script, rest):
     assert call_error(_script(script), rest) is None

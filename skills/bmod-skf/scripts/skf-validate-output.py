@@ -1697,6 +1697,8 @@ USAGE = (
     "       uv run skf-validate-output.py <draft-dir> --snippet-check --package <skill-package-dir>"
 )
 WORKSPACE_FLAGS = ("--forge-version", "--active-link", "--expected-version")
+# Every flag that takes a value: one given none exits 2 with "needs a value", never 1, a validation FAIL's code.
+VALUE_FLAGS = ("--generated-by", "--skill-type", "--forge-tier", *WORKSPACE_FLAGS)
 
 
 class ArgumentsError(Exception):
@@ -1712,6 +1714,7 @@ def _build_parser():
     parser = _Parser(
         prog="skf-validate-output.py",
         description="Validate a skill package (SKILL.md, context-snippet.md, metadata.json) and print JSON.",
+        allow_abbrev=False,  # a flag is spelled in full: an abbreviation is an unknown argument, ignored
     )
     parser.add_argument("pkg_dir", metavar="skill-package-dir",
                         help="the skill package, or with --snippet-check the snippet draft folder")
@@ -1732,11 +1735,12 @@ def _build_parser():
 
 def main(argv=None):
     """Exit 1 with the usage when the package folder is missing; exit 2 for a flag value the run cannot use
-    (a workspace flag with no value among them); unknown arguments are ignored, as they always were."""
+    (a flag of VALUE_FLAGS with no value among them); unknown arguments, an abbreviated flag among them, are ignored,
+    as they always were."""
     try:
         args, _ = _build_parser().parse_known_args(argv)
     except ArgumentsError as e:
-        flag = next((f for f in WORKSPACE_FLAGS if f"argument {f}:" in str(e)), None)
+        flag = next((f for f in VALUE_FLAGS if f"argument {f}:" in str(e)), None)
         if flag:
             print(f"Error: {flag} needs a value", file=sys.stderr)
             return 2

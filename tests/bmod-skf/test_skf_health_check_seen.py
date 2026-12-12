@@ -53,6 +53,7 @@ import shlex
 import subprocess
 import sys
 import time
+import tomllib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -335,15 +336,83 @@ class TestFixedForm:
         references.mkdir(parents=True)
         (references / "inventory-contract.md").write_bytes(
             (SRC / "skf-test-skill" / "references" / "inventory-contract.md").read_bytes())
-        env = {**os.environ}
+        env = _home_isolated(tmp_path)  # a global SKF install on this machine is not searched
         for step_file in ("inventory-contract.md", f"{agent}/skills/skf-test-skill/references/inventory-contract.md"):
             installed = _cli(*_stdin_args(step_file), stdin=_names(), helper=copied, env=env)
             checkout = _cli(*_stdin_args(step_file), stdin=_names(), env=env)
             assert installed[0] == checkout[0] == 0, installed[2] + checkout[2]
             assert json.loads(installed[1]) == json.loads(checkout[1]) == _sample_out(FP_A, "const-holding-function")
         # Another step file is not in that tree, though the checkout has it.
-        code, _, err = _cli(*_stdin_args("report.md"), stdin=_names(), helper=copied)
+        code, _, err = _cli(*_stdin_args("report.md"), stdin=_names(), helper=copied, env=env)
         assert code == 2 and "--step-file" in json.loads(err)["message"]
+
+    @staticmethod
+    def _member(skills: Path, *, record: bool, step_file: bool = True) -> None:
+        """Test Skill's member folder in a skills folder: an SKF 13 one holds bmod.toml, a copy SKF 12 left holds
+        none. Without step_file its references/ holds another file only."""
+        references = skills / "skf-test-skill" / "references"
+        references.mkdir(parents=True)
+        if record:
+            (references.parent / "bmod.toml").write_text('[skill]\nbmod = "bmod-skf"\n', encoding="utf-8")
+        name = "inventory-contract.md" if step_file else "an-skf-12-step.md"
+        (references / name).write_bytes((SRC / "skf-test-skill" / "references" / "inventory-contract.md").read_bytes())
+
+    @staticmethod
+    def _installed_helper(project: Path) -> Path:
+        (project / "_bmad" / "skf" / "scripts").mkdir(parents=True)
+        copied = project / "_bmad" / "skf" / "scripts" / HELPER.name
+        copied.write_bytes(HELPER.read_bytes())
+        return copied
+
+    def test_a_global_install_reads_the_member_skills_under_the_home_folder(self, tmp_path):
+        """`npx skills add -g` puts the member skills under the home folder and `bmad setup skf` the module root in
+        the project: the step file is found there, so the finding gets its fingerprint."""
+        copied = self._installed_helper(tmp_path / "project")
+        env = _home_isolated(tmp_path)
+        self._member(tmp_path / "home" / ".claude" / "skills", record=True)
+        code, out, err = _cli(*_stdin_args("inventory-contract.md"), stdin=_names(), helper=copied, env=env)
+        assert code == 0, err
+        assert json.loads(out) == _sample_out(FP_A, "const-holding-function")
+
+    @pytest.mark.parametrize("skf_13_in", ["project", "home"])
+    def test_an_skf_13_member_comes_before_a_copy_skf_12_left(self, tmp_path, skf_13_in):
+        """Before `bmad migrate skf`, a project's skills folder can still hold SKF 12's copy of a workflow, which
+        holds no bmod.toml: the SKF 13 member skill, in the project or under the home folder, is the one read, though
+        the copy's folder (.agents/) sorts first."""
+        project = tmp_path / "project"
+        copied = self._installed_helper(project)
+        env = _home_isolated(tmp_path)
+        self._member(project / ".agents" / "skills", record=False, step_file=False)
+        self._member((project if skf_13_in == "project" else tmp_path / "home") / ".claude" / "skills", record=True)
+        code, out, err = _cli(*_stdin_args("inventory-contract.md"), stdin=_names(), helper=copied, env=env)
+        assert code == 0, err
+        assert json.loads(out)["fp"] == FP_A
+
+    def test_the_projects_member_skills_come_before_the_home_folders(self, tmp_path):
+        project = tmp_path / "project"
+        copied = self._installed_helper(project)
+        env = _home_isolated(tmp_path)
+        self._member(project / ".claude" / "skills", record=True, step_file=False)
+        self._member(tmp_path / "home" / ".agents" / "skills", record=True)
+        code, _, err = _cli(*_stdin_args("inventory-contract.md"), stdin=_names(), helper=copied, env=env)
+        assert code == 2 and "is no file of skf-test-skill/references/" in json.loads(err)["message"]
+
+    @pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                        reason="a folder's mode bits deny nothing on Windows or to root")
+    def test_a_folder_the_search_cannot_read_holds_nothing(self, tmp_path):
+        """A dot folder of the home folder that cannot be read (is_dir raises PermissionError through Python 3.13) is
+        passed over, never a crash, and the project's member skills are still read."""
+        project = tmp_path / "project"
+        here = self._installed_helper(project).parent
+        self._member(project / ".claude" / "skills", record=False)
+        locked = tmp_path / "home" / ".locked"
+        (locked / "skills").mkdir(parents=True)
+        locked.chmod(0)
+        try:
+            assert _mod().workflow_references("skf-test-skill", here, tmp_path / "home") == (
+                project / ".claude" / "skills" / "skf-test-skill" / "references")
+        finally:
+            locked.chmod(0o755)
 
     def test_the_record_in_an_agent_skills_folder_reads_the_skills_beside_it(self, tmp_path):
         """A record whose scripts/ run from an agent's skills folder finds the member skills beside it, before any
@@ -1569,10 +1638,15 @@ def test_the_steps_lookup_and_record_calls_share_the_default_cache(tmp_path):
     assert set(json.loads(cache.read_text(encoding="utf-8"))) == {FP_A, FP_B}
 
 
+def _checkout_record_version() -> str:
+    """The version the release stamps into this checkout's record, skills/bmod-skf/bmod.toml."""
+    return tomllib.loads((SRC / "bmod-skf" / "bmod.toml").read_text(encoding="utf-8"))["bmod"]["version"]
+
+
 def test_the_steps_version_call_prints_this_checkouts_version():
     (line,) = _step_calls("version")
-    version = json.loads((REPO / "package.json").read_text(encoding="utf-8"))["version"]
-    assert _run_step_call(line, {}, dict(os.environ)) == {"version": version, "source": "package.json"}
+    assert _run_step_call(line, {}, dict(os.environ)) == {"version": _checkout_record_version(),
+                                                          "source": "bmod-skf/bmod.toml"}
 
 
 # --------------------------------------------------------------------------
@@ -1591,10 +1665,20 @@ def _install(root: Path, module: str, quick_metadata: bytes | None = None) -> Pa
     return scripts / HELPER.name
 
 
-def _version(helper: Path) -> dict:
-    code, out, err = _cli("version", helper=helper)
+def _version(helper: Path, tmp_path: Path) -> dict:
+    """What `version` prints for the helper copy, with HOME at tmp_path/home: a global SKF install on this machine is
+    not read."""
+    code, out, err = _cli("version", helper=helper, env=_home_isolated(tmp_path))
     assert code == 0 and err == "", err
     return json.loads(out)
+
+
+def _skf_record(skills: Path, version="13.0.0", text: str | None = None) -> None:
+    """SKF 13's record, bmod-skf/bmod.toml, in a skills folder, with that [bmod] version (or that text)."""
+    (skills / "bmod-skf").mkdir(parents=True, exist_ok=True)
+    if text is None:
+        text = f'# Everything true of the whole skf module.\n\n[bmod]\ncode = "skf"\nversion = {json.dumps(version)}\n'
+    (skills / "bmod-skf" / "bmod.toml").write_text(text, encoding="utf-8")
 
 
 def _package(folder: Path, name: str = "bmad-module-skill-forge", version: str = "9.8.7") -> None:
@@ -1607,32 +1691,78 @@ def _marketplace(folder: Path, name: str = "bmad-module-skill-forge", version="9
         json.dumps({"name": name, "plugins": [{"name": "skf", "version": version}]}), encoding="utf-8")
 
 
+RECORD_SOURCE = "bmod-skf/bmod.toml"
+
+
 class TestVersion:
-    def test_a_cli_install_reads_the_version_file(self, tmp_path):
+    @pytest.mark.parametrize("agent", [".claude", ".agents"])
+    def test_an_install_reads_the_record_in_the_projects_skills_folder(self, tmp_path, agent):
+        """`bmad setup skf` installs the module root, _bmad/skf/scripts/, and writes no VERSION: the version is the
+        record's, which the skills CLI put in the project's skills folder. SKF 12's VERSION, which a project keeps
+        until `bmad migrate skf`, does not answer."""
         helper = _install(tmp_path / "project", "_bmad/skf")
-        (tmp_path / "project" / "_bmad" / "skf" / "VERSION").write_text("11.0.0", encoding="utf-8")
+        (tmp_path / "project" / "_bmad" / "skf" / "VERSION").write_text("12.0.1", encoding="utf-8")
+        _skf_record(tmp_path / "project" / agent / "skills", "13.0.0")
         # A project's own package.json, under another name, gives no version.
         _package(tmp_path / "project", name="my-app", version="0.1.0")
-        assert _version(helper) == {"version": "11.0.0", "source": "VERSION"}
+        assert _version(helper, tmp_path) == {"version": "13.0.0", "source": RECORD_SOURCE}
+
+    def test_a_global_install_reads_the_record_under_the_home_folder(self, tmp_path):
+        helper = _install(tmp_path / "project", "_bmad/skf")
+        (tmp_path / "project" / "_bmad" / "skf" / "VERSION").write_text("12.0.1", encoding="utf-8")
+        _skf_record(tmp_path / "home" / ".claude" / "skills", "13.1.0")
+        assert _version(helper, tmp_path) == {"version": "13.1.0", "source": RECORD_SOURCE}
+
+    def test_the_projects_record_comes_before_the_home_folders(self, tmp_path):
+        helper = _install(tmp_path / "project", "_bmad/skf")
+        _skf_record(tmp_path / "project" / ".claude" / "skills", "13.0.0")
+        _skf_record(tmp_path / "home" / ".agents" / "skills", "13.1.0")
+        assert _version(helper, tmp_path) == {"version": "13.0.0", "source": RECORD_SOURCE}
+
+    @pytest.mark.parametrize("text", ["[bmod\n", '[bmod]\ncode = "skf"\n', '[bmod]\nversion = ""\n',
+                                      '[bmod]\nversion = "unknown"\n', "[bmod]\nversion = 13\n",
+                                      'bmod = "13.0.0"\n'],
+                             ids=["malformed", "no-version", "empty", "sentinel", "not-a-string", "not-a-table"])
+    def test_a_record_that_gives_no_version_falls_through(self, tmp_path, text):
+        helper = _install(tmp_path / "project", "_bmad/skf")
+        _skf_record(tmp_path / "project" / ".agents" / "skills", text=text)
+        _skf_record(tmp_path / "home" / ".claude" / "skills", "13.1.0")
+        assert _version(helper, tmp_path) == {"version": "13.1.0", "source": RECORD_SOURCE}
+
+    def test_an_install_with_no_record_reads_the_version_file(self, tmp_path):
+        helper = _install(tmp_path / "project", "_bmad/skf")
+        (tmp_path / "project" / "_bmad" / "skf" / "VERSION").write_text("11.0.0", encoding="utf-8")
+        _package(tmp_path / "project", name="my-app", version="0.1.0")
+        assert _version(helper, tmp_path) == {"version": "11.0.0", "source": "VERSION"}
+
+    def test_a_checkout_or_a_plugin_reads_its_own_record_first(self, tmp_path):
+        """A checkout's or a plugin's module root sits in the record, so its bmod.toml is read, before VERSION and
+        package.json, and no other skills folder is."""
+        helper = _install(tmp_path / "plugin", "skills/bmod-skf")
+        _skf_record(tmp_path / "plugin" / "skills", "9.9.9")
+        (tmp_path / "plugin" / "skills" / "bmod-skf" / "VERSION").write_text("1.2.3\n", encoding="utf-8")
+        _package(tmp_path / "plugin")
+        _skf_record(tmp_path / "home" / ".claude" / "skills", "13.1.0")
+        assert _version(helper, tmp_path) == {"version": "9.9.9", "source": RECORD_SOURCE}
 
     def test_a_checkout_or_a_plugin_reads_its_package_json(self, tmp_path):
         helper = _install(tmp_path / "plugin", "skills/bmod-skf")
         _package(tmp_path / "plugin")
         _marketplace(tmp_path / "plugin")
-        assert _version(helper) == {"version": "9.8.7", "source": "package.json"}
+        assert _version(helper, tmp_path) == {"version": "9.8.7", "source": "package.json"}
 
     def test_the_version_file_is_read_directly(self, tmp_path):
         """probe_skf_version reads a package.json beside VERSION first: the VERSION rung reads the file itself."""
         helper = _install(tmp_path / "project", "_bmad/skf")
         (tmp_path / "project" / "_bmad" / "skf" / "VERSION").write_text("2.0.0\nnot this line\n", encoding="utf-8")
         _package(tmp_path / "project" / "_bmad" / "skf", version="7.7.7")
-        assert _version(helper) == {"version": "2.0.0", "source": "VERSION"}
+        assert _version(helper, tmp_path) == {"version": "2.0.0", "source": "VERSION"}
 
     def test_the_version_file_comes_first(self, tmp_path):
         helper = _install(tmp_path / "plugin", "skills/bmod-skf")
         (tmp_path / "plugin" / "skills" / "bmod-skf" / "VERSION").write_text("1.2.3\n", encoding="utf-8")
         _package(tmp_path / "plugin")
-        assert _version(helper) == {"version": "1.2.3", "source": "VERSION"}
+        assert _version(helper, tmp_path) == {"version": "1.2.3", "source": "VERSION"}
 
     @pytest.mark.parametrize("package", ["another-name", "broken", "no-version", None])
     def test_the_marketplace_follows_a_package_json_that_gives_none(self, tmp_path, package):
@@ -1644,7 +1774,7 @@ class TestVersion:
         elif package:
             _package(tmp_path / "plugin", name=package)
         _marketplace(tmp_path / "plugin")
-        assert _version(helper) == {"version": "9.8.6", "source": ".claude-plugin/marketplace.json"}
+        assert _version(helper, tmp_path) == {"version": "9.8.6", "source": ".claude-plugin/marketplace.json"}
 
     @pytest.mark.parametrize("layout", ["nothing", "unknown-version-file", "empty-version-file", "other-marketplace",
                                         "marketplace-without-version", "broken-marketplace"])
@@ -1661,25 +1791,27 @@ class TestVersion:
         elif layout == "broken-marketplace":
             (tmp_path / "plugin" / ".claude-plugin").mkdir()
             (tmp_path / "plugin" / ".claude-plugin" / "marketplace.json").write_text("[", encoding="utf-8")
-        assert _version(helper) == {"version": None, "source": "N/A"}
+        assert _version(helper, tmp_path) == {"version": None, "source": "N/A"}
 
     @pytest.mark.parametrize("sibling", [b"raise SystemExit(3)\n", b"def probe_skf_version(\n", b"x = 1\n", None],
                              ids=["exits", "syntax-error", "no-probe", "missing"])
     def test_a_broken_sibling_gives_no_version_and_never_blocks(self, tmp_path, sibling):
         helper = _install(tmp_path / "project", "_bmad/skf", quick_metadata=sibling if sibling else False)
         (tmp_path / "project" / "_bmad" / "skf" / "VERSION").write_text("11.0.0", encoding="utf-8")
-        assert _version(helper) == {"version": None, "source": "N/A"}
+        assert _version(helper, tmp_path) == {"version": None, "source": "N/A"}
+        # The record needs no sibling.
+        _skf_record(tmp_path / "project" / ".claude" / "skills", "13.0.0")
+        assert _version(helper, tmp_path) == {"version": "13.0.0", "source": RECORD_SOURCE}
 
     def test_a_probe_that_raises_gives_no_version(self, tmp_path):
         helper = _install(tmp_path / "plugin", "skills/bmod-skf",
                           quick_metadata=b"def probe_skf_version(root):\n    raise RuntimeError(root)\n")
         _package(tmp_path / "plugin")
         _marketplace(tmp_path / "plugin")
-        assert _version(helper) == {"version": None, "source": "N/A"}
+        assert _version(helper, tmp_path) == {"version": None, "source": "N/A"}
 
     def test_this_checkout(self):
-        version = json.loads((REPO / "package.json").read_text(encoding="utf-8"))["version"]
-        assert _mod().skf_version() == {"version": version, "source": "package.json"}
+        assert _mod().skf_version() == {"version": _checkout_record_version(), "source": RECORD_SOURCE}
 
 
 # --------------------------------------------------------------------------
@@ -2401,6 +2533,18 @@ class TestSettings:
         if options.get("legacy"):
             (project / "_bmad" / "skf" / "config.yaml").write_text("health_check_repo: ''\n", encoding="utf-8")
         assert _settings(tmp_path, project) == DEFAULT
+
+    @pytest.mark.parametrize("value, shown", [('["me/fork"]', '["me/fork"]'),
+                                              ('{ owner = "me", repo = "fork" }', '{"owner": "me", "repo": "fork"}'),
+                                              ("[]", "[]"), ("{}", "{}")],
+                             ids=["array", "table", "empty-array", "empty-table"])
+    def test_a_table_or_array_in_the_config_is_invalid_not_off(self, tmp_path, value, shown):
+        """Preflight writes a health_check_repo that is no scalar as its JSON text: the check is not turned off
+        by a repository written in the wrong form, the step reports it as invalid."""
+        raw = (v7.toml_table("core", v7.CORE) + "\n" + v7.toml_table("modules.skf", SKF_WITHOUT_HEALTH)
+               + f"health_check_repo = {value}\n")
+        project = v7.make_v7_project(tmp_path / "project", raw_config=raw)
+        assert _settings(tmp_path, project) == _invalid(shown)
 
     def test_a_config_the_resolver_cannot_read_makes_the_repository_invalid(self, tmp_path):
         project = v7.make_v7_project(tmp_path / "project", raw_config="[core\n")

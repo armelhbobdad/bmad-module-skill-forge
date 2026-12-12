@@ -846,7 +846,7 @@ def test_write_tools_ccc_from_needs_detect_from(tmp_path):
 
 
 def test_init_prefs_is_gone():
-    """The installer writes preferences.yaml (setupSidecar); setup no longer does."""
+    """This helper writes no preferences.yaml: Setup Forge's step 2 seeds it through skf-seed-sidecar.py."""
     assert not hasattr(mod, "PREFERENCES_TEMPLATE") and not hasattr(mod, "cmd_init_prefs")
     done = subprocess.run([sys.executable, str(SCRIPT_PATH), "init-prefs", "--target", "x.yaml"],
                           capture_output=True, text=True, timeout=10)

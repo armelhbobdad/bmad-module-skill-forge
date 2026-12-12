@@ -15,6 +15,7 @@ are.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import importlib.util
 import json
@@ -24,6 +25,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -125,6 +127,20 @@ class TestPreflightHappyPath:
         assert config["health_check_autosubmit"] is True
         assert config["ides"] == ["claude-code", "cursor"]
         assert config["snippet_skill_root_override"] == ""
+
+    @pytest.mark.parametrize("value, shown", [('["owner/repo"]', '["owner/repo"]'),
+                                              ('{ owner = "o", repo = "r" }', '{"owner": "o", "repo": "r"}'),
+                                              ("[]", "[]"), ("{}", "{}")],
+                             ids=["array", "table", "empty-array", "empty-table"])
+    def test_a_table_or_array_health_check_repo_is_its_json_text(self, tmp_path, value, shown):
+        """Never "": the health check reads "" as off, so a repository written as a table or an array would turn
+        the check off where it is invalid."""
+        skf = {key: v for key, v in v7.SKF.items() if key != "health_check_repo"}
+        raw = (v7.toml_table("core", v7.CORE) + "\n" + v7.toml_table("modules.skf", skf)
+               + f"health_check_repo = {value}\n")
+        root = make_project(tmp_path, raw_config=raw)
+        assert run_preflight(str(root))["config"]["health_check_repo"] == shown
+        assert mod.load_config(str(root))["config"]["health_check_repo"] == shown
 
     def test_tier_forge_plus(self, tmp_path):
         root = make_project(
@@ -327,8 +343,9 @@ class TestPreflightTierOverride:
         assert result["derived"]["tier_source"] == "override"
 
     def test_an_override_before_any_sf_run_is_a_tier(self, tmp_path):
-        """The installer seeds `tier: ~`, and the workflows apply a valid `tier_override` over it, so Ferris's
-        first-run gate reads `derived.tier`, not `is_first_run` (lane review finding 9)."""
+        """SKF 12's installer seeded `tier: ~`, which a migrated sidecar keeps, and the workflows apply a valid
+        `tier_override` over it, so Ferris's first-run gate reads `derived.tier`, not `is_first_run` (lane review
+        finding 9)."""
         root = make_project(tmp_path, preferences={"tier_override": "Forge"}, forge_tier={"tier": None})
         derived = run_preflight(str(root))["derived"]
         assert (derived["tier"], derived["tier_source"], derived["is_first_run"]) == ("Forge", "override", True)
@@ -499,14 +516,46 @@ class TestPreflightProjectRootPlaceholder:
         assert result["code"] == "SIDECAR_UNDEFINED"
         assert f"sidecar_path holds the placeholder {placeholder} in [modules.skf]" in result["error"]
 
-    def test_following_the_undefined_advice_reads_the_sidecar(self, tmp_path):
-        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": "{project-root}/{value}"},
-                            **RETURNING_USER)
+    @pytest.mark.parametrize("value", ["{project-root}/{value}", "{sidecar_path}",
+                                       "{project-root}_bmad/_memory/forger-sidecar"])
+    def test_a_placeholder_names_only_the_remedies_that_change_it(self, tmp_path, value):
+        """`bmad setup skf` keeps an existing value, so it is no remedy for the placeholder BMAD v6's installer
+        left: the error names the custom config line, ready to paste, and Skill Forge's migration, which
+        repairs it."""
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": value})
         error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
-        suggested = re.search(r"in _bmad/custom/config\.toml to (\S+?),", error).group(1)
+        assert "ask the bmad skill to run bmad setup skf" not in error.lower()
+        assert "in [modules.skf], which bmad setup skf keeps." in error
+        assert ('Set sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
+                "_bmad/custom/config.toml, or run Skill Forge's migration "
+                "(npx bmad-module-skill-forge@13 migrate), and retry.") in error
+
+    @pytest.mark.parametrize("config", [{"sidecar_path": ""}, {"sidecar_path": ["_bmad/_memory/forger-sidecar"]}, {}],
+                             ids=["empty", "array", "absent"])
+    def test_an_undefined_sidecar_path_names_the_remedies_of_a_placeholder(self, tmp_path, config):
+        """`bmad setup skf` writes the default only for a key that is absent, and keeps an empty one, so the
+        error never names it: it names the custom config line and the migration, which repair every case, as
+        docs/troubleshooting.md does."""
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, **config})
+        error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
+        assert error == ("Cannot initialize. sidecar_path is not defined in [modules.skf]. Set sidecar_path = "
+                         '"{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
+                         "_bmad/custom/config.toml, or run Skill Forge's migration "
+                         "(npx bmad-module-skill-forge@13 migrate), and retry.")
+        assert "bmad setup skf" not in error
+        assert mod.DEFAULT_SIDECAR_PATH == tomllib.loads(
+            (REPO / "skills" / "bmod-skf" / "bmod.toml").read_text(encoding="utf-8"))["bmod"]["config_defaults"][
+            "sidecar_path"]
+
+    @pytest.mark.parametrize("value", ["{project-root}/{value}", ""], ids=["placeholder", "empty"])
+    def test_following_the_undefined_advice_reads_the_sidecar(self, tmp_path, value):
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": value}, **RETURNING_USER)
+        error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
+        line = re.search(r'Set (sidecar_path = "\S+?") under \[modules\.skf\] in _bmad/custom/config\.toml',
+                         error).group(1)
         custom = root / "_bmad" / "custom"
         custom.mkdir(parents=True)
-        (custom / "config.toml").write_text(f'[modules.skf]\nsidecar_path = "{suggested}"\n', encoding="utf-8")
+        (custom / "config.toml").write_text(f"[modules.skf]\n{line}\n", encoding="utf-8")
         result = run_preflight(str(root), allow_missing_sidecar=True)
         assert result["status"] == "ok"
         assert result["sidecar"]["missing"] is False
@@ -674,6 +723,12 @@ class TestPreflightCli:
         assert done.stdout == ""
         assert "usage:" in done.stderr
 
+    def test_the_docstring_gives_the_usage_exit_code_the_parser_uses(self):
+        """A caller that trusts the docstring reads a usage error's exit code right: 1, the hard halt's."""
+        doc = " ".join(ast.get_docstring(ast.parse(SCRIPT.read_text(encoding="utf-8"))).split())
+        assert "A usage error exits 1 too, with the usage on stderr and no JSON." in doc
+        assert "Exit 2" not in doc and "exit 2" not in doc
+
     @pytest.mark.parametrize(("legacy", "code"), [(False, "CONFIG_MISSING"), (True, "CONFIG_LEGACY")])
     def test_both_halts_exit_1_with_their_json(self, tmp_path, legacy, code):
         root = v7.make_v7_project(tmp_path, resolver=False, config_toml=False, legacy=legacy)
@@ -785,7 +840,8 @@ class TestPreflightHelpers:
         assert out["helpers"]["detectTools"] is None and out["helpers"]["emitEnvelope"] is None
         assert out["helpers_missing"] == ["skf-detect-tools.py", "skf-emit-result-envelope.py"]
         assert out["error"] == ("Cannot initialize. SKF helpers not found: skf-detect-tools.py, "
-                                "skf-emit-result-envelope.py. Reinstall SKF, then retry.")
+                                "skf-emit-result-envelope.py. Ask the bmad skill to run bmad setup skf from the "
+                                "project root, then retry.")
         assert out["config"]["project_name"] == "test-project"
         assert out["derived"]["headless_mode"] is True
         assert out["sidecar"]["missing"] is False
@@ -832,6 +888,40 @@ class TestPreflightHelpers:
         assert "detectToolsHelper differs between " in out["error"]
         assert str(skill / "references" / "a.md") in out["error"] and str(skill / "references" / "b.md") in out["error"]
 
+    @pytest.mark.parametrize(("record", "tag"), [
+        ('[bmod]\nname = "bmod-skf"\nversion = "13.0.0-rc.1"\n', "v13.0.0-rc.1"),
+        ('[bmod]\nversion = "v13.1.0"\n', "v13.1.0"),
+        # nothing but a version reaches the command the user runs
+        ('[bmod]\nversion = "13.0.0\' --skill x; rm -rf ~"\n', "v<version>"),
+        ('[bmod]\nversion = ""\n', "v<version>"),
+        ('[bmod]\nversion = 13\n', "v<version>"),
+        ("[bmod\n", "v<version>"),
+        (None, "v<version>"),
+    ])
+    def test_a_malformed_skill_names_the_skills_cli_at_the_records_version(self, tmp_path, record, tag):
+        """HELPERS_MALFORMED is about a step file of the skill, which the skills CLI installs and `bmad setup skf`
+        does not: its remedy adds Skill Forge again at the version of the record beside the skill, then runs setup.
+        HELPERS_MISSING keeps setup alone."""
+        root = make_project(tmp_path)
+        place(root, RESOLVER)
+        skill = make_skill(root, {"a.md": "a: [\n"})
+        if record is not None:
+            (skill.parent / "bmod-skf").mkdir()
+            (skill.parent / "bmod-skf" / "bmod.toml").write_text(record, encoding="utf-8")
+        error = run_preflight(str(root), helpers_root=skill)["error"]
+        command = f'npx skills add armelhbobdad/bmad-module-skill-forge#{tag} --skill "*"'
+        assert f"Add Skill Forge again with the skills CLI at the installed version: {command}" in error
+        assert ("<version> is the version under [bmod]" in error) is (tag == "v<version>")
+        assert error.endswith("with -g for a global install. Then ask the bmad skill to run bmad setup skf from the "
+                              "project root, then retry.")
+        assert "\n" not in error and "rm -rf" not in error
+        assert mod.malformed_remedy(skill) in error and mod.HELPERS_REMEDY not in error
+        place(root, "skf-detect-tools.py")
+        missing = run_preflight(str(root), helpers_root=make_skill(tmp_path / "other", {"a.md": helper(
+            "emitEnvelope", "skf-emit-result-envelope.py")}))
+        assert missing["code"] == "HELPERS_MISSING" and missing["error"].endswith(mod.HELPERS_REMEDY)
+        assert "npx skills add" not in missing["error"]
+
     def test_a_stage_that_redeclares_the_built_in_differently_is_malformed(self, tmp_path):
         root = make_project(tmp_path)
         place(root, RESOLVER)
@@ -860,7 +950,12 @@ class TestPreflightHelpers:
         assert done.returncode == 1, done.stdout
         out = json.loads(done.stdout)
         assert out["status"] == "hard-halt" and out["code"] == "HELPERS_MALFORMED"
-        assert out["error"].startswith("Cannot initialize. ") and out["error"].endswith(". Reinstall SKF, then retry.")
+        # the skill's own files: the skills CLI installs them, at the version its record names
+        assert out["error"].startswith("Cannot initialize. ") and out["error"].endswith(
+            ". Add Skill Forge again with the skills CLI at the installed version: npx skills add "
+            'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*" (<version> is the version under [bmod] in '
+            "bmod-skf/bmod.toml in your skills folder), with -g for a global install. Then ask the bmad skill to run "
+            "bmad setup skf from the project root, then retry.")
         assert "\n" not in out["error"]
         assert str(skill if stages is None else skill / "references" / "a.md") in out["error"]
         assert out["config"]["project_name"] == "test-project"
@@ -1177,6 +1272,17 @@ class TestForgerActivation:
         named = set(re.findall(r"`([A-Z]+(?:_[A-Z]+)+)`", _step("Preflight.")))
         assert named == reachable
 
+    @pytest.mark.parametrize("value", ["", "{project-root}/{value}"], ids=["empty", "placeholder"])
+    def test_a_hard_halt_relays_the_remedy_its_error_names(self, tmp_path, value):
+        """Not every halt names the bmad skill: SIDECAR_UNDEFINED names the custom config line and the migration,
+        since `bmad setup skf` keeps the value. So Ferris halts with the error's own remedy and claims none."""
+        root = make_project(tmp_path, config={**SETUP_ANSWERS, "sidecar_path": value})
+        error = run_preflight(str(root), allow_missing_sidecar=True)["error"]
+        assert "bmad skill" not in error and "_bmad/custom/config.toml" in error
+        [line] = [line for line in _step("Preflight.").splitlines() if "`status` `hard-halt`" in line]
+        assert line.endswith("HARD HALT with its `error` text, which names the remedy.")
+        assert "bmad" not in line
+
     def test_headless_mode_comes_from_the_preflight(self):
         step = _step("Resolve `{headless_mode}`")
         assert "`derived.headless_mode` is true" in step
@@ -1210,6 +1316,36 @@ class TestForgerActivation:
         assert [command for command in INSTALLERS if command in _read(FORGER_SKILL)] == []
         assert "to initialize your forge environment" not in _read(FORGER_SKILL)
         assert "suggest running SF" not in _read(FORGER_SKILL)
+
+
+# What ships: the skills the skills CLI installs (the module root `bmad setup skf` installs among them), the npm
+# helper CLI and its wrapper, and the docs. CHANGELOG.md and changes/ are records of the past, never shipped prose.
+SHIPPED = ("skills", "tools/cli", "tools/skf-npx-wrapper.js", "docs", "README.md")
+SHIPPED_SUFFIXES = {".md", ".mdx", ".py", ".js", ".cjs", ".mjs", ".json", ".yaml", ".yml", ".toml", ".csv", ".txt"}
+
+
+def _shipped_files():
+    for entry in SHIPPED:
+        path = REPO / entry
+        if path.is_file():
+            yield path
+        else:
+            yield from (p for p in sorted(path.rglob("*")) if p.is_file() and p.suffix in SHIPPED_SUFFIXES
+                        and "node_modules" not in p.parts)
+
+
+def test_no_shipped_file_says_reinstall_skf():
+    """SKF 12's remedy for a missing helper. In SKF 13 the helpers sit in the module root, _bmad/skf/scripts/, which
+    `bmad setup skf` installs, so every helper-missing halt names that command instead (HELPERS_REMEDY and each
+    step's own halt)."""
+    hits = [f"{p.relative_to(REPO).as_posix()}:{n}" for p in _shipped_files()
+            for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+            if re.search(r"(?i)\breinstall skf\b", line)]
+    assert hits == []
+    assert mod.HELPERS_REMEDY == "Ask the bmad skill to run bmad setup skf from the project root, then retry."
+    files = list(_shipped_files())
+    assert REPO / "skills" / "bmod-skf" / "scripts" / "skf-preflight.py" in files
+    assert REPO / "skills" / "skf-init-forge" / "references" / "report.md" in files
 
 
 class TestForgerMenu:
