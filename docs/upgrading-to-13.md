@@ -10,7 +10,14 @@ Skill Forge 13 is a BMAD v7 module. Skill Forge 12 came with its own npm install
 ## Who upgrades
 
 - **Skill Forge 12 alone, or on a BMAD v7 project:** follow the steps below. Skill Forge 13 needs BMAD v7's core tools (the `bmad` skill, 7.2.1 or later); step 1 adds them when the project does not have them yet.
-- **Skill Forge 12 on a BMAD v6 project:** stay on Skill Forge 12. Skill Forge 13 does not run on BMAD v6. Keep installing and updating with `npx bmad-module-skill-forge@12 install` and `npx bmad-module-skill-forge@12 update`; without the `@12`, the helper sees the BMAD v6 project and prints that same advice. Added Skill Forge as a custom module of BMAD v6's installer (`npx bmad-method@6 install` with this repository as a custom source)? Pin that source to `https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1`: BMAD v6 takes the tag as an `@` suffix, and without one it installs Skill Forge 13, which cannot run there.
+- **Skill Forge 12 on a BMAD v6 project:** stay on Skill Forge 12. Skill Forge 13 does not run on BMAD v6. Keep installing and updating with `npx bmad-module-skill-forge@12 install` and `npx bmad-module-skill-forge@12 update`; without the `@12`, the helper sees the BMAD v6 project and prints that same advice.
+  - **Added Skill Forge as a custom module of BMAD v6's installer** (`npx bmad-method@6 install` with this repository as a custom source)? Pin that source to the 12.0.1 tag instead. From the project folder, on each machine:
+
+    ```bash
+    npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm --tools claude-code -y
+    ```
+
+    BMAD v6 takes the tag as an `@` suffix: without one, it installs Skill Forge 13, which cannot run there. List in `--modules` every other module the project has, comma-separated, such as `bmm,tea`: BMAD v6 removes an installed module that `--modules` leaves out. List in `--tools` the IDEs the project is set up for. Keep `-y`: without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`. BMAD v6 keeps the pin in its cache on your machine (`~/.bmad/cache/custom-modules/`), so its later updates there stay on 12.0.1. Without the `@12`, the helper's `install` and `update` print this command with the project's modules and IDEs filled in.
   - **To move to Skill Forge 13,** upgrade the project to BMAD v7 first: back up `_bmad/` and `_bmad-output/` (or commit them), run `npx bmad-method@7 install`, then ask your agent to run `bmad setup`, which cleans up what BMAD v6 left. BMAD v7's installer adds the `bmad` skill, so continue at step 2 below.
   - BMAD's clean-up leaves a second backup, `.v6-v7-migration-backup-<datetime>/`, a full copy of `_bmad/`. [Rolling back](#rolling-back) puts Skill Forge 12 back on the BMAD v7 project; BMAD v6's own files come back only from BMAD's backup.
 - **A project with no Skill Forge yet:** there is nothing to migrate. Follow [Getting Started → Install](/docs/getting-started.md#install).

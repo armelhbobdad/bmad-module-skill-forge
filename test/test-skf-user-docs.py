@@ -52,7 +52,10 @@ describes, so a change on one side that the other does not follow fails:
 - docs/_internal/STABILITY.md, the contract the npm package ships, covers
   every `migrate --json` status the helper CLI prints and every key
   migration-1.toml reads, and gives the helper's update steps, exit codes and
-  uninstall refusals.
+  uninstall refusals; Getting Started and the upgrade guide update a
+  tag-pinned install by adding it again at the newer tag, and they and the
+  README give BMAD v6's custom-module users the pin command the helper
+  prints, with `-y` and the rule for `--modules`.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -97,6 +100,13 @@ VALIDATE_OUTPUT = SRC / "bmod-skf" / "scripts" / "skf-validate-output.py"
 STABILITY = DOCS / "_internal" / "STABILITY.md"
 MIGRATION_1 = SRC / "bmod-skf" / "migration-1.toml"
 MIGRATE_COMMAND = REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js"
+STEPS = REPO_ROOT / "tools" / "cli" / "lib" / "steps.js"
+UPGRADING = DOCS / "upgrading-to-13.md"
+README = REPO_ROOT / "README.md"
+# The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4: -y, or BMAD v6
+# defaults to Quick Update, which skips --custom-source, and --modules naming every other module the project has.
+V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 "
+          "--modules bmm --tools claude-code -y")
 
 # SKF 12's installers: SKF 13 is set up by `bmad setup skf`, so no SKF 13 remedy names them.
 INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
@@ -2744,3 +2754,44 @@ def test_stability_gives_the_update_steps_exit_codes_and_refusals_the_cli_has():
                   "applies its plan and one of its checks fails", "when `uninstall` refuses"):
         assert token in exits, token
     assert "a Skill Forge 13 record beside a Skill Forge 12 manifest" not in contract
+
+
+def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
+    """The install the docs give is pinned to a tag, which `npx skills update` keeps, so the update steps lead with
+    the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
+    readd = 'npx skills add armelhbobdad/bmad-module-skill-forge#v13.x.y --skill "*"'
+    for name, section in (
+        ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
+        ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
+    ):
+        default_branch = "Installed from the default branch, not a tag? `npx skills update`"
+        assert readd in section and default_branch in section, name
+        assert section.index(readd) < section.index(default_branch), name
+        assert "Run `npx skills update`" not in section, name
+    steps = _slice(_read(STEPS), "function updateSteps(", "\n}\n")
+    assert steps.index("Add Skill Forge again at this version") < steps.index("c.skillsUpdate} updates it")
+    synergy = _paragraph(_read(SYNERGY).split("Since Skill Forge 13, SKF is a BMAD v7 module", 1)[1],
+                         "- **`bmad` lists SKF.**")
+    assert "once SKF is added again at a newer tag" in synergy
+
+
+def test_bmad_v6_custom_module_advice_gives_the_pin_command_the_helper_prints():
+    """A BMAD v6 custom-module user stays on Skill Forge 12 by pinning the source at v12.0.1 with -y, every other
+    module in --modules and the IDEs in --tools: the docs give that command, the one steps.js builds."""
+    steps = _read(STEPS)
+    assert "const LAST_V12_TAG = 'v12.0.1';" in steps
+    assert "`npx bmad-method@6 install --custom-source https://github.com/${REPOSITORY}@${LAST_V12_TAG} `" in steps
+    assert "`--modules ${list(modules, '<modules>')} --tools ${list(ides, '<tools>')} -y`" in steps
+    for path in (GETTING_STARTED, UPGRADING, README):
+        text = _read(path)
+        assert V6_PIN in text, path.name
+        # Every BMAD v6 custom-source command the page gives is the pin, -y included.
+        for command in re.findall(r"npx bmad-method@6 install --custom-source [^`\n]*", text):
+            assert command == V6_PIN, (path.name, command)
+    who = _slice(_read(UPGRADING), "## Who upgrades", "## Before you start")
+    for token in ("BMAD v6 takes the tag as an `@` suffix",
+                  "BMAD v6 removes an installed module that `--modules` leaves out",
+                  "without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`",
+                  "`~/.bmad/cache/custom-modules/`",
+                  "print this command with the project's modules and IDEs filled in"):
+        assert token in who, token
