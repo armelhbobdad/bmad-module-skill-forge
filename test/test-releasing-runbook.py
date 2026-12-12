@@ -40,6 +40,10 @@ Covers:
     its post-publish step, no verification comment expecting rc or alpha,
     and the install smoke dispatch with an exact version, the run found by
     its title, and its install-smoke.json record
+  - 13.0.0: the runbook says to dispatch major right after next/v13 merges
+    and finish it in the same sitting, since BMAD v6's stop in
+    skills/module.yaml names a helper command that fails until npm has
+    13.0.0
 """
 
 from __future__ import annotations
@@ -59,6 +63,8 @@ RELEASING = REPO_ROOT / "docs" / "_internal" / "RELEASING.md"
 RELEASE_YAML = REPO_ROOT / ".github" / "workflows" / "release.yaml"
 INSTALL_SMOKE = REPO_ROOT / ".github" / "workflows" / "install-smoke.yaml"
 LAUNCH_AUDIT = REPO_ROOT / "release-audits" / "v1.0.0-launch-audit.md"
+# BMAD v6's stop on Skill Forge 13: its last line names the helper command to run.
+V6_STOP = REPO_ROOT / "skills" / "module.yaml"
 BASELINES = REPO_ROOT / "release-audits" / "baselines"
 RULESET_BASELINE = BASELINES / "baseline-ruleset-Default.json"
 ENV_BASELINE = BASELINES / "baseline-env-release.json"
@@ -434,3 +440,32 @@ def test_the_install_smoke_test_is_dispatched_with_an_exact_version():
     # PyYAML reads the bare `on` key as the boolean True.
     assert "version" in workflow[True]["workflow_dispatch"]["inputs"]
     assert "Post-publish verification (NFR9)" not in text()
+
+
+# --------------------------------------------------------------------------
+# 13.0.0: BMAD v6's stop names a helper npm has only once 13.0.0 is out
+# --------------------------------------------------------------------------
+
+
+def test_the_13_release_is_dispatched_right_after_next_v13_merges():
+    """skills/module.yaml, which next/v13 brings to main, stops BMAD v6 on Skill Forge 13 and names the helper's
+    update at @13, which fails until npm has 13.0.0; the publish runs only after the bot PR merges into main. The
+    runbook says to dispatch major right after the merge and finish the cut in the same sitting."""
+    last = V6_STOP.read_text(encoding="utf-8").splitlines()[-1]
+    match = re.fullmatch(r"code: (npx bmad-module-skill-forge@13 update) \(in the project folder\)", last)
+    assert match, last
+    body = section("Merge and release in one sitting")
+    for token in (
+        "**13.0.0: dispatch `major` right after `next/v13` merges, and finish it in the same sitting.**",
+        "`skills/module.yaml`",
+        f"tell the user to run `{match.group(1)}`",
+        "Until npm has 13.0.0, that command fails",
+        "`npm error code ETARGET`",
+        "`npm view bmad-module-skill-forge@13` gives E404",
+        "the publish runs only after the bot PR merges into `main`",
+        "`gh workflow run release.yaml -f version_bump=major --ref main`",
+        "resume it at once ([§ Finishing a cut whose bot PR merged](#finishing-a-cut-whose-bot-pr-merged))",
+        "`npm view bmad-module-skill-forge@13 version` prints `13.0.0`",
+        "do not point the stop at `@rc`",
+    ):
+        assert token in body, token
