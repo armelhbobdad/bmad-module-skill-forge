@@ -2980,3 +2980,43 @@ def test_the_docs_give_one_command_form_for_migrate():
     for path in (README, *sorted(DOCS.glob("*.md"))):
         assert "migrate --project-root ." not in _read(path), path.name
     assert "path.resolve(options.projectRoot || process.cwd())" in _read(MIGRATE_COMMAND)
+
+
+def test_the_docs_say_how_ides_lists_add_up_across_config_files(tmp_path):
+    """BMAD's resolver adds a list to the list a lower config file sets and lets any other value replace it, so a
+    list of IDEs can never drop one: Getting Started and the upgrade guide say so and give the comma-separated
+    string that replaces the lists, and SKF's preflight, through the vendored resolver, reads what they say."""
+    configuration = _slice(_read(GETTING_STARTED), "## Configuration", "**If you use ccc**")
+    lists = _paragraph(configuration, "**`ides` in more than one file.**")
+    for token in ("`_bmad/config.toml`, then `_bmad/custom/config.toml`, then `_bmad/custom/config.user.toml`",
+                  "When two of them set a list, the higher file's items are added to the lower file's",
+                  "otherwise the higher file's value replaces the lower one",
+                  "reads as `claude-code` and `cursor`: a list can add IDEs to a list below it, never drop one",
+                  "write them as one comma-separated string, such as `ides = \"cursor\"`"):
+        assert token in lists, token
+    keys = _slice(_read(UPGRADING), "## Config keys", "## Updating Skill Forge 13 later")
+    for token in ("When two of these files set a list, the higher file's items are added to the lower file's",
+                  "adds Cursor to them and drops none",
+                  "write them as one comma-separated string, such as `ides = \"cursor\"`, which replaces the lists"):
+        assert token in keys, token
+
+    spec = importlib.util.spec_from_file_location(
+        "v7_project_user_docs", REPO_ROOT / "test" / "fixtures" / "bmad-v7" / "v7_project.py")
+    v7 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(v7)
+    preflight = _script(SRC / "bmod-skf" / "scripts" / "skf-preflight.py")
+    # `bmad setup skf` writes the record's default, a string; the migration writes a list over it.
+    project = v7.make_v7_project(tmp_path, extra_skf={"ides": "claude-code"})
+    custom = project / "_bmad" / "custom"
+    custom.mkdir(parents=True)
+    (custom / "config.toml").write_text(v7.toml_table("modules.skf", {"ides": ["claude-code"]}), encoding="utf-8")
+
+    def ides(user_value) -> list[str]:
+        (custom / "config.user.toml").write_text(v7.toml_table("modules.skf", {"ides": user_value}), encoding="utf-8")
+        result = preflight.load_config(project)
+        assert result["status"] == "ok", result
+        return result["config"]["ides"]
+
+    assert ides(["cursor"]) == ["claude-code", "cursor"]
+    assert ides("cursor") == ["cursor"]
+    assert ides("claude-code,cursor") == ["claude-code", "cursor"]

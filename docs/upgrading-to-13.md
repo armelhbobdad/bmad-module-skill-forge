@@ -164,6 +164,8 @@ Skill Forge 13 reads its settings only through BMAD v7's resolver, which merges 
 health_check_autosubmit = true
 ```
 
+When two of these files set a list, the higher file's items are added to the lower file's; otherwise the higher file's value replaces the lower one. So when `_bmad/custom/config.toml` lists IDEs, as the migration writes them, `ides = ["cursor"]` in `_bmad/custom/config.user.toml` adds Cursor to them and drops none. To set the IDEs outright, write them as one comma-separated string, such as `ides = "cursor"`, which replaces the lists below it.
+
 The keys and their defaults are the seven in [Settings it restores](#settings-it-restores). [Getting Started → Configuration](/docs/getting-started.md#configuration) says what each one does, with the runtime preferences Ferris keeps in his memory folder.
 
 ## Updating Skill Forge 13 later
