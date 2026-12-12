@@ -1,4 +1,5 @@
 type: docs
 summary: |
   For a project that added Skill Forge as a custom module of BMAD v6's installer, the README, Getting Started, the upgrade guide and Troubleshooting now say, next to the pin command's `--modules`, that every later BMAD v6 run in the project must keep Skill Forge selected: pass its `@v12.0.1` source again, or put `skf` in `--modules`. A run that leaves it out, such as `-y` with another module's `--custom-source` and no `--modules`, deletes `_bmad/skf/`, pinned to Skill Forge 12 or not.
+prs: [1318]
 issues: [1310, 1315]

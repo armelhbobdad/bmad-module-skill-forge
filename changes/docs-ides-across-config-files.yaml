@@ -1,4 +1,5 @@
 type: docs
 summary: |
   Getting Started's Configuration section and the upgrade guide's config keys now say how `ides` reads when more than one config file sets it. BMAD's resolver adds a list to the list a lower file sets, so a list in `_bmad/custom/config.user.toml` can add IDEs to the ones `_bmad/custom/config.toml` lists but never drop one. To set the IDEs outright, write them as one comma-separated string, such as `ides = "cursor"`, which replaces the lists below it.
+prs: [1318]
 issues: [1315]
