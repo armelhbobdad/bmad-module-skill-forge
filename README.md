@@ -25,6 +25,15 @@ _Skill Forge analyzes your code repositories, documentation, and developer disco
 
 </div>
 
+> [!IMPORTANT]
+> **Skill Forge 13 is coming, and it needs BMAD v7.** If you added Skill Forge to a BMAD v6 project as a custom module from the bare repository URL, with no version, pin it to 12.0.1 now, before 13 lands on `main`. From the project folder, run:
+>
+> ```bash
+> npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 --modules bmm --tools claude-code -y
+> ```
+>
+> Keep `-y`, list every other module the project has in `--modules` (such as `bmm,tea`) and every IDE it is set up for in `--tools`, and run it once on each machine. [Getting Started](docs/getting-started.md#already-added-skf-without-a-version) explains each rule and how to check the pin.
+
 ---
 
 ## The Problem
@@ -72,7 +81,7 @@ npx bmad-module-skill-forge install
 
 You'll be asked for a project name, where to save skills and workspace files, which IDEs you use, and whether to install learning material. When the install completes, open your IDE and start Ferris, the SKF agent. Type `/skf-forger` in Claude Code, Cursor and most other IDEs, or `$skf-forger` in Codex. IDEs that load skills on their own, such as GitHub Copilot, start Ferris when you ask for him. The installer prints the exact command for each IDE you picked. Then give Ferris the menu code `SF`; this page writes that step as `@Ferris SF`. Ferris reports the tools it found and your capability tier, which is how much analysis those tools allow. See the [docs](https://armelhbobdad.github.io/bmad-module-skill-forge/getting-started/) for other install methods.
 
-SKF 12 installs with its own installer (or, on a BMAD v6 project, through BMAD's installer); installing it with `npx skills add` or as a Claude Code plugin is not supported in 12.x.
+SKF 12 installs with its own installer (or, on a BMAD v6 project, through BMAD's installer, with the source pinned to `@v12.0.1` as the note at the top shows); installing it with `npx skills add` or as a Claude Code plugin is not supported in 12.x.
 
 ## Quick Start
 

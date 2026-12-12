@@ -91,6 +91,11 @@ UPDATE_WRITE = SRC / "skf-update-skill" / "references" / "write.md"
 VALIDATE_OUTPUT = SRC / "shared" / "scripts" / "skf-validate-output.py"
 
 INSTALLERS = ("npx bmad-module-skill-forge install", "npx bmad-method@6 install")
+# BMAD v6 follows the default branch for a custom source with no `@<tag>`, and Skill Forge 13
+# (BMAD v7 only) lands on main, so the docs give the source pinned to the 12.0.1 tag.
+V6_SOURCE = "https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1"
+V6_PIN = f"npx bmad-method@6 install --custom-source {V6_SOURCE} --modules bmm --tools claude-code -y"
+BARE_SOURCE_RE = re.compile(r"(?<!\()https://github\.com/armelhbobdad/bmad-module-skill-forge(?![\w@/.#-])")
 EXIT_ROW_RE = re.compile(r"^\s*\| (\d+)\s+\| ([a-z-]+)\s+\|", re.M)
 BOLD_PATH_RE = re.compile(r"\*\*([^*]+)\*\* \(")
 NUMBER_WORDS = {3: "three", 4: "four", 5: "five", 6: "six", 7: "seven"}
@@ -356,6 +361,54 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
                   "start Ferris again and give him SF", "KI says so when the knowledge index is missing",
                   "Ferris names the file and the parser error"):
         assert token in entry, token
+    # On BMAD v6 the custom module is the 12.0.1 tag, with the rules for --modules and --tools.
+    assert V6_PIN in entry
+    for token in ("every other module the project has in `--modules`", "its IDEs in `--tools`",
+                  "(/docs/getting-started.md#as-a-custom-module-during-bmad-v6-installation)"):
+        assert token in entry, token
+
+
+def test_bmad_v6_custom_module_is_pinned_to_skf_12():
+    """The README, Getting Started and Troubleshooting give BMAD v6 the 12.0.1 tag, never the bare URL.
+
+    Without `@v12.0.1`, BMAD v6 clones the default branch, where Skill Forge 13 (BMAD v7 only) lands.
+    The verified pin needs `-y` (an interactive run on an existing install defaults to Quick Update,
+    which ignores `--custom-source`), every other module in `--modules` and every IDE in `--tools`
+    (BMAD v6 removes, without asking, the modules and the IDE skills the lists leave out), and holds
+    for every project on the machine because it lives in BMAD v6's shared cache.
+    """
+    readme, started = _read(REPO_ROOT / "README.md"), _read(GETTING_STARTED)
+    section = _slice(started, "### As a custom module during BMAD v6 installation",
+                     "### Add SKF to an existing BMAD project")
+    assert f"```\n{V6_SOURCE}\n```" in section
+    for token in ("as an `@` suffix, not `#`", "accepts `#v12.0.1` without an error but ignores it",
+                  "Skill Forge 13 needs BMAD v7", "`git checkout v12.0.1`", "BMAD v6 takes no `@` tag on a local path"):
+        assert token in section, token
+    pin = _slice(section, "#### Already added SKF without a version?", "To check the pin")
+    assert V6_PIN in pin
+    for rule in ("**Keep `-y`.**", "Quick Update ignores `--custom-source`, so it pins nothing",
+                 "**List every other module the project has in `--modules`,**",
+                 "BMAD v6 removes an installed module that `--modules` leaves out",
+                 "**List every IDE the project is set up for in `--tools`,**",
+                 "BMAD v6 removes its skills from an IDE that `--tools` leaves out",
+                 "**Run it once on each machine.**", "`~/.bmad/cache/custom-modules/`",
+                 "In CI, put `@v12.0.1` in the `--custom-source` URL of the job's own command",
+                 "a runner that starts with an empty `~/.bmad` keeps no pin between jobs"):
+        assert rule in pin, rule
+    check = _paragraph(section, "To check the pin")
+    for token in ("/.bmad-source.json`", '`"version"` reads `"v12.0.1"` once pinned', "and `null` without a pin",
+                  "12.0.1 with or without a pin until Skill Forge 13 lands on `main`"):
+        assert token in check, token
+    banner = _slice(readme, "> [!IMPORTANT]", "\n---\n")
+    assert readme.index("> [!IMPORTANT]") < readme.index("## The Problem")
+    for token in ("Skill Forge 13 is coming, and it needs BMAD v7.", V6_PIN, "Keep `-y`",
+                  "every other module the project has in `--modules`", "every IDE it is set up for in `--tools`",
+                  "once on each machine", "(docs/getting-started.md#already-added-skf-without-a-version)"):
+        assert token in banner, token
+    for name, text in (("README", readme), ("Getting Started", started),
+                       ("Troubleshooting", _read(TROUBLESHOOTING))):
+        assert not BARE_SOURCE_RE.search(text), name
+        assert "bmad-module-skill-forge#v12" not in text, name
 
 
 def test_agents_doc_lists_the_first_run_paths_ferris_highlights():
