@@ -35,7 +35,7 @@ Ferris makes the same check before he greets you and stops with "Cannot initiali
 
 Surfaced by `/skf-init-forge`, Ferris and every other workflow, with the code `SIDECAR_UNDEFINED`, when `sidecar_path` under `[modules.skf]` is empty, not set, or holds a placeholder such as `{value}`. A project that got Skill Forge 12 through BMAD v6's installer has `sidecar_path = "{project-root}/{value}"` in `_bmad/config.toml`: BMAD v6 left that template unfilled, and `bmad setup skf` keeps a value that is already there, so running setup again changes nothing.
 
-**Fix:** run `npx bmad-module-skill-forge@<version> migrate --project-root . --dry-run`, then the same with `--yes`, where `<version>` is the Skill Forge 13 you installed: it writes the default into `_bmad/custom/config.toml`. Or add it yourself, under `[modules.skf]` in `_bmad/custom/config.toml`:
+**Fix:** from the project folder, run `npx bmad-module-skill-forge@13 migrate --dry-run`, then the same with `--yes`: it writes the default into `_bmad/custom/config.toml`. Or add it yourself, under `[modules.skf]` in `_bmad/custom/config.toml`:
 
 ```toml
 [modules.skf]

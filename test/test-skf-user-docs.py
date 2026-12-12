@@ -117,6 +117,9 @@ V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbo
 V6_SHORT_PIN = "npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y"
 # The helper command BMAD v6's stop names, which prints the pin with the project's lists filled in (steps.js).
 V6_HELPER = "npx bmad-module-skill-forge@13 update"
+# The one form the docs give for running migrate by hand, the sidecar_path repair included: `@13`, which npx resolves
+# to the newest 13.x, from the project folder, which migrate takes as its project root (#1315).
+MIGRATE_DRY_RUN = "npx bmad-module-skill-forge@13 migrate --dry-run"
 # BMAD v6's stop: the last two lines of skills/module.yaml, which BMAD v6 prints when it cannot parse the file.
 V6_STOP = SRC / "module.yaml"
 
@@ -407,7 +410,7 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
     sidecar = _slice(troubleshooting, '### "Cannot initialize. sidecar_path holds the placeholder {value}"', "\n### ")
     for token in ("`SIDECAR_UNDEFINED`", "`bmad setup skf` keeps a value that is already there",
                   'sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"', "`_bmad/custom/config.toml`",
-                  "migrate --project-root . --dry-run"):
+                  f"from the project folder, run `{MIGRATE_DRY_RUN}`, then the same with `--yes`"):
         assert token in sidecar, token
     assert "which `bmad setup skf` does not fix: see the next entry" in entry
     # Halt messages carried over from 12.0.1 say "Re-install SKF": on SKF 13 that is setup, after a re-add with
@@ -2955,3 +2958,25 @@ def test_release_notes_give_the_commands_the_docs_give():
     layout = fragment("skills-cli-module-layout")["migration"]
     assert "it runs `npx bmad-module-skill-forge@<version> migrate` at the installed record's version" in layout
     assert "it runs `npx bmad-module-skill-forge@13 migrate`" not in layout
+
+
+# --------------------------------------------------------------------------
+# 13.0.1: the docs follow-ups of #1315
+# --------------------------------------------------------------------------
+
+
+def test_the_docs_give_one_command_form_for_migrate():
+    """Troubleshooting's sidecar_path repair and the upgrade guide's manual migration are one command, run from the
+    project folder, with no `--project-root` (migrate defaults to the current folder) and no version to look up."""
+    sidecar = _slice(_read(TROUBLESHOOTING), '### "Cannot initialize. sidecar_path holds the placeholder {value}"',
+                     "\n### ")
+    assert f"**Fix:** from the project folder, run `{MIGRATE_DRY_RUN}`, then the same with `--yes`:" in sidecar
+    assert "@<version> migrate" not in sidecar
+    upgrading = _read(UPGRADING)
+    manual = _slice(upgrading, "To run it yourself instead, read the plan, then apply it:", "Without `--yes`")
+    assert f"```bash\n   {MIGRATE_DRY_RUN}\n   npx bmad-module-skill-forge@13 migrate --yes\n   ```" in manual
+    assert f"`{MIGRATE_DRY_RUN} --json` prints `\"status\": \"nothing-to-do\"`" in upgrading
+    assert "Run each command from the project root, in this order." in upgrading
+    for path in (README, *sorted(DOCS.glob("*.md"))):
+        assert "migrate --project-root ." not in _read(path), path.name
+    assert "path.resolve(options.projectRoot || process.cwd())" in _read(MIGRATE_COMMAND)

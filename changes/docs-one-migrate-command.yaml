@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  Troubleshooting's `SIDECAR_UNDEFINED` entry and the upgrade guide now give one command for running the migration by hand, the `sidecar_path` repair included: from the project folder, `npx bmad-module-skill-forge@13 migrate --dry-run`, then the same with `--yes`. There is no version to look up and no `--project-root` to pass.
+issues: [1315]

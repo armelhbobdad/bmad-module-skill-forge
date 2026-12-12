@@ -76,8 +76,8 @@ Run each command from the project root, in this order.
    To run it yourself instead, read the plan, then apply it:
 
    ```bash
-   npx bmad-module-skill-forge@13 migrate --project-root . --dry-run
-   npx bmad-module-skill-forge@13 migrate --project-root . --yes
+   npx bmad-module-skill-forge@13 migrate --dry-run
+   npx bmad-module-skill-forge@13 migrate --yes
    ```
 
    Without `--yes`, in a terminal, `migrate` shows the plan and asks before it changes anything. Add `--json` for one JSON object instead of text. A dry run names the backup folder `.skf-v12-backup-<YYYYMMDD-HHMM>/`, since its name is the minute the plan is applied; `--yes` prints the real one. Run step 3 before this step in every case: `migrate` refuses and changes nothing when step 3 has not run, that is when `[modules.skf]` lacks setup's answers or `_bmad/skf/scripts/` is missing. A `[modules.skf]` that BMAD v6 wrote for Skill Forge 12 is not a setup. When there is nothing to migrate but Skill Forge 13 still cannot start, `migrate` says so with status `config-error` and the code SKF's preflight halts with. On a project BMAD v6 still runs, it refuses with the steps to BMAD v7.
@@ -145,7 +145,7 @@ After it applies the plan, `bmad migrate skf` checks seven things and reports ea
 4. No skills folder in the project holds Skill Forge 12's `shared/scripts/skf-preflight.py` or an `skf-*` folder without a `bmod.toml`.
 5. The backup exists, holds everything that moved and its `.gitignore` of `*`, and `git status` does not list it.
 6. SKF reads its config with no Skill Forge 12 warning: `uv run _bmad/skf/scripts/skf-preflight.py --project-root . --config-only` prints `"status": "ok"`. `migrate` runs this check itself, as `checks.preflight_config_ok`.
-7. A second dry run finds nothing to do: `npx bmad-module-skill-forge@13 migrate --project-root . --dry-run --json` prints `"status": "nothing-to-do"`. A `"status": "leftovers"` lists Skill Forge 12 files the migration left because their bytes differ from what Skill Forge 12 installed, such as a copy an older Skill Forge 12 left: move or delete each yourself.
+7. A second dry run finds nothing to do: `npx bmad-module-skill-forge@13 migrate --dry-run --json` prints `"status": "nothing-to-do"`. A `"status": "leftovers"` lists Skill Forge 12 files the migration left because their bytes differ from what Skill Forge 12 installed, such as a copy an older Skill Forge 12 left: move or delete each yourself.
 
 `migrate --yes` exits 1 when a check fails, and its `--json` result still says `migrated`, with the `checks`.
 
