@@ -50,6 +50,15 @@ Surfaced by `/skf-init-forge` when SKF 13's scripts are installed but BMAD's con
 
 **Fix:** ask your agent to run `bmad setup skf`, then `bmad migrate skf`, which moves the Skill Forge 12 files into a backup and keeps your settings. Then re-run `/skf-init-forge`. See [Upgrading to SKF 13](/docs/upgrading-to-13.md) for the whole move. On a BMAD v6 project, stay on Skill Forge 12 instead: Skill Forge 13 does not run there.
 
+### A message says "Re-install SKF"
+
+Many halt messages end with "Re-install SKF" or "Re-install SKF, then re-run ..." when a file SKF needs is missing. The wording comes from Skill Forge 12, whose npm installer copied every file. On Skill Forge 13 it means:
+
+1. When the missing file belongs to a skill, in that skill's folder in your agent's skills folder, first add Skill Forge again with the skills CLI at the version you have installed: `npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`, with `-g` for a global install. `<version>` is `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder.
+2. Ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). It reinstalls the module scripts in `_bmad/skf/scripts/`, where most of the files these messages name live.
+
+Then re-run the workflow that stopped. Neither step touches the skills you generated or your forge data.
+
 ### Forge reports ast-grep is unavailable
 
 If setup reports that ast-grep was not detected, install it to unlock the Forge tier: <https://ast-grep.github.io>. Re-run `@Ferris SF` afterward and your tier upgrades automatically. If `tier_override` is set in `_bmad/_memory/forger-sidecar/preferences.yaml`, setup keeps that tier instead; set it to `~` to use the detected one.

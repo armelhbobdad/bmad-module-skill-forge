@@ -381,6 +381,19 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
                   "migrate --project-root . --dry-run"):
         assert token in sidecar, token
     assert "which `bmad setup skf` does not fix: see the next entry" in entry
+    # Halt messages carried over from 12.0.1 say "Re-install SKF": on SKF 13 that is setup, after a re-add with
+    # the skills CLI when a skill's own files are missing, never the old installer.
+    reinstall = _slice(troubleshooting, '### A message says "Re-install SKF"', "\n### ")
+    for token in (
+        "`bmad setup skf`",
+        "reinstalls the module scripts in `_bmad/skf/scripts/`",
+        "add Skill Forge again with the skills CLI at the version you have installed",
+        'npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"',
+        "`version` under `[bmod]` in `bmod-skf/bmod.toml`",
+    ):
+        assert token in reinstall, token
+    for command in INSTALLERS:
+        assert command not in reinstall, ("troubleshooting", command)
     legacy = _slice(troubleshooting, '### "Setup cannot proceed: this project holds the SKF 12 config"', "\n### ")
     for token in ("`_bmad/skf/config.yaml`", "`CONFIG_LEGACY`", "SKF 12 files remain in this project",
                   "when SKF 13's scripts are installed but BMAD's config has no `[modules.skf]` table",
