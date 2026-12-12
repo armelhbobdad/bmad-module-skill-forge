@@ -473,7 +473,8 @@
   },
   {
    "src": "null: a\ntrue: c\n1: d\n1.5: e\n0x1F: f\nname: z\n2: y\n.inf: q\n1e21: r\n4294967295: s\n4294967294: t\n007: u\n-1: v\n01: w",
-   "ok": false
+   "ok": false,
+   "error": "Map keys must be unique at line 14, column 1:"
   },
   {
    "src": "<<: {a: 1}\nb: 2",
@@ -608,19 +609,23 @@
   },
   {
    "src": "a: 1\na: 2",
-   "ok": false
+   "ok": false,
+   "error": "Map keys must be unique at line 2, column 1:"
   },
   {
    "src": "a: 1\nA: 2\ntrue: 3\nTrue: 4",
-   "ok": false
+   "ok": false,
+   "error": "Map keys must be unique at line 4, column 1:"
   },
   {
    "src": "null: 1\n~: 2",
-   "ok": false
+   "ok": false,
+   "error": "Map keys must be unique at line 2, column 1:"
   },
   {
    "src": "1: x\n1.0: y",
-   "ok": false
+   "ok": false,
+   "error": "Map keys must be unique at line 2, column 1:"
   },
   {
    "src": "1: x\n'1': y",
@@ -656,7 +661,8 @@
   },
   {
    "src": "m:\n  a: 1\n  a: 2",
-   "ok": false
+   "ok": false,
+   "error": "Map keys must be unique at line 3, column 3:"
   },
   {
    "src": "desc: >\n  hello\n  world\n",
@@ -852,7 +858,8 @@
   },
   {
    "src": "a: b\n\tc: d",
-   "ok": false
+   "ok": false,
+   "error": "Tabs are not allowed as indentation at line 2, column 1:"
   },
   {
    "src": "a: b #c\nd: e#f",
@@ -941,7 +948,8 @@
   },
   {
    "src": "a: b: c",
-   "ok": false
+   "ok": false,
+   "error": "Nested mappings are not allowed in compact mappings at line 1, column 4:"
   },
   {
    "src": "a: 1\n...\n",
@@ -1106,23 +1114,28 @@
   },
   {
    "src": "a: [unclosed",
-   "ok": false
+   "ok": false,
+   "error": "Flow sequence in block collection must be sufficiently indented and end with a ] at line 1, column 13:"
   },
   {
    "src": "a: \"unclosed",
-   "ok": false
+   "ok": false,
+   "error": "Missing closing \"quote at line 1, column 13:"
   },
   {
    "src": "a: 'unclosed",
-   "ok": false
+   "ok": false,
+   "error": "Missing closing 'quote at line 1, column 13:"
   },
   {
    "src": "a: b\n  c: d",
-   "ok": false
+   "ok": false,
+   "error": "Nested mappings are not allowed in compact mappings at line 1, column 4:"
   },
   {
    "src": "a:\n  - x\n  - y\n b: z",
-   "ok": false
+   "ok": false,
+   "error": "All mapping items must start at the same column at line 4, column 1:"
   },
   {
    "src": "key with spaces: v\n'quoted key': w\n\"dq key\": x",
@@ -1156,15 +1169,18 @@
   },
   {
    "src": "a: @foo",
-   "ok": false
+   "ok": false,
+   "error": "Plain value cannot start with reserved character @ at line 1, column 4:"
   },
   {
    "src": "a: `foo",
-   "ok": false
+   "ok": false,
+   "error": "Plain value cannot start with reserved character ` at line 1, column 4:"
   },
   {
    "src": "a: %foo",
-   "ok": false
+   "ok": false,
+   "error": "Plain value cannot start with directive indicator character % at line 1, column 4:"
   },
   {
    "src": "a: !foo bar",
@@ -1184,7 +1200,8 @@
   },
   {
    "src": "a: *undefined",
-   "ok": false
+   "ok": false,
+   "error": "Unresolved alias (the anchor must be set before the alias): undefined"
   },
   {
    "src": "a: &anchor",
@@ -1235,11 +1252,13 @@
   },
   {
    "src": "a: -\n",
-   "ok": false
+   "ok": false,
+   "error": "Unexpected block-seq-ind on same line with key at line 1, column 4:"
   },
   {
    "src": "a: - b",
-   "ok": false
+   "ok": false,
+   "error": "Unexpected block-seq-ind on same line with key at line 1, column 4:"
   },
   {
    "src": "a: --- x",
@@ -1259,11 +1278,13 @@
   },
   {
    "src": "a: |\n  text\n b: x",
-   "ok": false
+   "ok": false,
+   "error": "All mapping items must start at the same column at line 3, column 1:"
   },
   {
    "src": "name: x\ndescription: y\n---\nz: 1",
-   "ok": false
+   "ok": false,
+   "error": "Source contains multiple documents; please use YAML.parseAllDocuments() at line 3, column 1:"
   },
   {
    "src": "%YAML 1.1\n---\na: yes",
@@ -1283,7 +1304,8 @@
   },
   {
    "src": "a: 'x' trailing",
-   "ok": false
+   "ok": false,
+   "error": "Unexpected scalar at node end at line 1, column 8:"
   },
   {
    "src": "a: \"x\" # ok",
@@ -1630,7 +1652,8 @@
   },
   {
    "src": "a: |\n    indented more\n  less",
-   "ok": false
+   "ok": false,
+   "error": "All mapping items must start at the same column at line 3, column 1:"
   },
   {
    "src": "a:\n- x\n- y",
@@ -1868,7 +1891,8 @@
   },
   {
    "src": "a:\n\t- x",
-   "ok": false
+   "ok": false,
+   "error": "Tabs are not allowed as indentation at line 2, column 1:"
   },
   {
    "src": "a: 1\n\t\nb: 2",
@@ -1934,7 +1958,8 @@
   },
   {
    "src": "\ta: 1",
-   "ok": false
+   "ok": false,
+   "error": "Tabs are not allowed as indentation at line 1, column 1:"
   },
   {
    "src": "a: 'x'\t",
@@ -1963,6 +1988,2694 @@
       {
        "t": "str",
        "v": "b"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\u001by",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u001by"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\fy",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\fy"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\u007fy",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u007fy"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\u0092y",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u0092y"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\ufffey",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\ufffey"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\uffffy",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\uffffy"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\u0001y",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u0001y"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\u0000y\nb: 2",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u0000y"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: x\u0000",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u0000"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: \"x\u0000y\"",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u0000y"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "# c\u001b\na: 1",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 'x\u001b'",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\u001b"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "\u001bk: 1",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "\u001bk",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: \"\\ud83d\\ude00\"",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "\ud83d\ude00"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: \"x\\ud800\"",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x\ud800"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: \"\\ude00\\ud83d\"",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "\ude00\ud83d"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "\"\\ud83d\\ude00\": 1",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "\ud83d\ude00",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: &x 1\nb: &x 2\nc: *x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "1"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: &x [1]\nb: *x\nc: &x 2\nd: *x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "num",
+         "v": "1"
+        }
+       ]
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "num",
+         "v": "1"
+        }
+       ]
+      }
+     ],
+     [
+      "c",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ],
+     [
+      "d",
+      {
+       "t": "num",
+       "v": "2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: &a x\nb: [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a]",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "str",
+       "v": "x"
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "str",
+         "v": "x"
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: &a x\nb: [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a]",
+   "ok": false,
+   "error": "Excessive alias count indicates a resource exhaustion attack"
+  },
+  {
+   "src": "a0: &a0 [x]\na1: &a1 [*a0, *a0, *a0, *a0, *a0, *a0, *a0, *a0, *a0]\na2: [*a1, *a1, *a1, *a1, *a1, *a1, *a1, *a1, *a1]",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a0",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "str",
+         "v": "x"
+        }
+       ]
+      }
+     ],
+     [
+      "a1",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "str",
+           "v": "x"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     [
+      "a2",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "t": "list",
+         "v": [
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          },
+          {
+           "t": "list",
+           "v": [
+            {
+             "t": "str",
+             "v": "x"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a0: &a0 [x]\na1: &a1 [*a0, *a0, *a0, *a0, *a0, *a0, *a0, *a0, *a0]\na2: [*a1, *a1, *a1, *a1, *a1, *a1, *a1, *a1, *a1, *a1]",
+   "ok": false,
+   "error": "Excessive alias count indicates a resource exhaustion attack"
+  },
+  {
+   "src": "a0: &a0 [\"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\", \"x\"]\na1: &a1 [*a0, *a0, *a0, *a0, *a0, *a0, *a0, *a0, *a0, *a0]\na2: &a2 [*a1, *a1, *a1, *a1, *a1, *a1, *a1, *a1, *a1, *a1]\na3: &a3 [*a2, *a2, *a2, *a2, *a2, *a2, *a2, *a2, *a2, *a2]\na4: &a4 [*a3, *a3, *a3, *a3, *a3, *a3, *a3, *a3, *a3, *a3]\na5: &a5 [*a4, *a4, *a4, *a4, *a4, *a4, *a4, *a4, *a4, *a4]\ndescription: [*a5, *a5, *a5, *a5, *a5, *a5, *a5, *a5, *a5, *a5]",
+   "ok": false,
+   "error": "Excessive alias count indicates a resource exhaustion attack"
+  },
+  {
+   "src": "d: &d [x, *d]",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "d",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "str",
+         "v": "x"
+        },
+        {
+         "t": "cycle"
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: &a []\nb: [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a, *a]",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "list",
+       "v": []
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        },
+        {
+         "t": "list",
+         "v": []
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: &a {k: v}\nb: [*a, *a]",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "map",
+       "v": [
+        [
+         "k",
+         {
+          "t": "str",
+          "v": "v"
+         }
+        ]
+       ]
+      }
+     ],
+     [
+      "b",
+      {
+       "t": "list",
+       "v": [
+        {
+         "t": "map",
+         "v": [
+          [
+           "k",
+           {
+            "t": "str",
+            "v": "v"
+           }
+          ]
+         ]
+        },
+        {
+         "t": "map",
+         "v": [
+          [
+           "k",
+           {
+            "t": "str",
+            "v": "v"
+           }
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "Infinity"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "Infinity"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000: x",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "Infinity",
+      {
+       "t": "str",
+       "v": "x"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "9007199254740993: a\n9007199254740992: b",
+   "ok": false,
+   "error": "Map keys must be unique at line 2, column 1:"
+  },
+  {
+   "src": "a: 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "Infinity"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: -9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "-Infinity"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "src": "a: 9007199254740993",
+   "ok": true,
+   "value": {
+    "t": "map",
+    "v": [
+     [
+      "a",
+      {
+       "t": "num",
+       "v": "9007199254740992"
       }
      ]
     ]
@@ -2277,6 +4990,14 @@
   [
    "0.30000000000000004",
    "0.30000000000000004"
+  ],
+  [
+   "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "Infinity"
+  ],
+  [
+   "-9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+   "-Infinity"
   ]
  ],
  "strings": [
@@ -2359,6 +5080,30 @@
   [
    "[{}]",
    "[object Object]"
+  ],
+  [
+   "&d [a, *d]",
+   "a,"
+  ],
+  [
+   "&d [a, [b, *d]]",
+   "a,b,"
+  ],
+  [
+   "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "Infinity"
+  ],
+  [
+   "9007199254740993",
+   "9007199254740992"
+  ],
+  [
+   "-9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+   "-Infinity"
+  ],
+  [
+   "[\"\\ud83d\\ude00\"]",
+   "\ud83d\ude00"
   ]
  ]
 }

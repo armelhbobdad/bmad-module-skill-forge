@@ -30,6 +30,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -212,18 +213,22 @@ def test_parity_fix_golden(entry, tmp_path):
 # --------------------------------------------------------------------------- JavaScript semantics
 
 
-def encode(value) -> dict:
+def encode(value, _active: frozenset = frozenset()) -> dict:
+    """The capture's enc(): the same shape for a Python value, cycles included."""
     if value is None:
         return {"t": "null"}
-    if isinstance(value, list):
-        return {"t": "list", "v": [encode(v) for v in value]}
+    if isinstance(value, (list, dict)):
+        if id(value) in _active:
+            return {"t": "cycle"}
+        active = _active | {id(value)}
+        if isinstance(value, list):
+            return {"t": "list", "v": [encode(v, active) for v in value]}
+        return {"t": "map", "v": [[k, encode(v, active)] for k, v in value.items()]}
     if isinstance(value, bool):
         return {"t": "bool", "v": value}
     if isinstance(value, (int, float)):
         return {"t": "num", "v": sc.js_number_string(value)}
-    if isinstance(value, str):
-        return {"t": "str", "v": value}
-    return {"t": "map", "v": [[k, encode(v)] for k, v in value.items()]}
+    return {"t": "str", "v": value}
 
 
 # Inputs where the port knowingly differs from the yaml package. A `%YAML 1.1`
@@ -384,6 +389,77 @@ def test_slug_comes_from_the_last_skills_segment_in_parity(tmp_path):
     assert report["scores"][0]["skillId"] == f"{tmp_path.name}/proj"
     _, report = check_json(tmp_path, str(path.parent), "--skill-dir-name", "my-skill")
     assert report["diagnostics"] == [] and report["scores"][0]["skillId"] == f"{tmp_path.name}/my-skill"
+
+
+# --------------------------------------------------------------------------- hostile and unusual YAML
+
+
+GOOD = "Use when testing the thing that matters a lot here"
+
+
+@pytest.mark.parametrize("char", ["\x1b", "\x0c", "\x7f", "\x92", "\ufffe", "\uffff", "\x01", "\x00"],
+                         ids=["esc", "ff", "del", "c1", "fffe", "ffff", "soh", "nul"])
+def test_control_characters_lint_like_the_yaml_package(tmp_path, char):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    skill(tmp_path, "ctl", f"name: ctl\ndescription: {GOOD} {char}tail\nfoo: 1")
+    code, report = check_json(tmp_path, "skills")
+    assert report["summary"]["skillCount"] == 2
+    assert [(d["ruleId"], d["message"]) for d in report["diagnostics"]] == [
+        ("frontmatter.unknown_fields", "unknown frontmatter field: foo")]  # NUL does not cut the block short
+    assert code == 0
+
+
+def test_alias_bomb_is_rejected_quickly_as_the_yaml_package_does(tmp_path):
+    levels = "".join(f"a{i}: &a{i} [" + ", ".join([f"*a{i - 1}"] * 9) + "]\n" for i in range(1, 9))
+    skill(tmp_path, "bomb", "name: bomb\na0: &a0 [" + ", ".join(['"lol"'] * 9) + "]\n" + levels + "description: *a8")
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    started = time.monotonic()
+    code, report = check_json(tmp_path, "skills")
+    assert time.monotonic() - started < 5
+    assert code == 1 and report["summary"]["skillCount"] == 2
+    assert [(d["ruleId"], d["message"]) for d in report["diagnostics"]] == [(
+        "frontmatter.required",
+        "invalid YAML frontmatter: Excessive alias count indicates a resource exhaustion attack",
+    )]
+
+
+def test_recursive_alias_joins_like_array_join(tmp_path):
+    skill(tmp_path, "rec", "name: rec\ndescription: &d [Use when recursion happens in a description list, *d]")
+    code, report = check_json(tmp_path, "skills")
+    assert code == 0 and report["diagnostics"] == []
+    assert sc.js_string(sc.load_yaml("&d [a, [b, *d]]")) == "a,b,"
+    path = skill(tmp_path / "fixit", "rec", "name: wrong\ndescription: " + GOOD + "\ntags: &t [a, *t]")
+    fixed = fix(tmp_path / "fixit")
+    assert fixed["filesUpdated"] == ["skills/rec/SKILL.md"] and b"name: rec\n" in path.read_bytes()
+
+
+def test_huge_integers_are_javascript_numbers(tmp_path):
+    skill(tmp_path, "big", "name: big\ndescription: 1" + "0" * 400)
+    skill(tmp_path, "key", f"name: key\ndescription: {GOOD}\n1" + "0" * 400 + ": x\nlicense: " + "1" * 5000)
+    code, report = check_json(tmp_path, "skills")
+    assert code == 0
+    assert [(d["file"], d["message"]) for d in report["diagnostics"]] == [
+        ("skills/key/SKILL.md", "unknown frontmatter field: Infinity")]
+    assert sc.js_number_string(10**400) == "Infinity" and sc.js_number_string(-(10**400)) == "-Infinity"
+    assert sc.js_number_string(2**53 + 1) == "9007199254740992"
+
+
+def test_surrogate_pair_escapes_join_into_one_character(tmp_path):
+    skill(tmp_path, "emo", 'name: "emo-\\ud83d\\ude00"\ndescription: "Use when \\ud83d\\ude00 testing the thing that matters"')
+    code, report = check_json(tmp_path, "skills")
+    assert code == 1
+    messages = {d["ruleId"]: d["message"] for d in report["diagnostics"]}
+    assert messages["frontmatter.name_matches_directory"] == 'name "emo-\U0001F600" does not match directory "emo"'
+    path = skill(tmp_path / "f", "short", 'name: short\ndescription: "Short \\ud83d\\ude00"')
+    fixed = fix(tmp_path / "f", "--fix-description")
+    assert all(f["applied"] for f in fixed["fixes"])
+    assert "description: Use when short \U0001F600 Include clear triggers" in path.read_text(encoding="utf-8")
+
+
+def test_an_anchor_may_be_defined_again(tmp_path):
+    assert sc.load_yaml("a: &x 1\nb: &x 2\nc: *x") == {"a": 1, "b": 2, "c": 2}
+    skill(tmp_path, "anchors", f"name: &n anchors\ndescription: {GOOD}\nmetadata:\n  a: &n x\n  b: *n")
+    assert check_json(tmp_path, "skills")[1]["diagnostics"] == []
 
 
 # --------------------------------------------------------------------------- the skf profile

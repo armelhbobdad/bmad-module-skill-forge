@@ -156,14 +156,24 @@ def js_round(value: float) -> int:
     return int(math.floor(value + 0.5))
 
 
+def js_number(value: float | int) -> float | int:
+    """The IEEE double JavaScript holds for a number: an integer past 2**53
+    loses precision, and one past the largest double becomes Infinity."""
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) > 2**53:
+        try:
+            return float(value)
+        except OverflowError:
+            return math.inf if value > 0 else -math.inf
+    return value
+
+
 def js_number_string(value: float | int) -> str:
     """Number.prototype.toString() for a JavaScript number (an IEEE double)."""
     if isinstance(value, bool):
         return "true" if value else "false"
+    value = js_number(value)
     if isinstance(value, int):
-        if abs(value) <= 2**53:
-            return str(value)
-        value = float(value)
+        return str(value)
     if math.isnan(value):
         return "NaN"
     if math.isinf(value):
@@ -202,8 +212,9 @@ def js_truthy(value: Any) -> bool:
     return True  # arrays and objects are truthy in JavaScript, even empty ones
 
 
-def js_string(value: Any) -> str:
-    """String(value) for a value YAML.parse produced."""
+def js_string(value: Any, _active: set[int] | None = None) -> str:
+    """String(value) for a value YAML.parse produced. Like Array.prototype.join,
+    a list that contains itself (a recursive alias) joins as ""."""
     if value is None:
         return "null"
     if isinstance(value, str):
@@ -211,7 +222,14 @@ def js_string(value: Any) -> str:
     if isinstance(value, (bool, int, float)):
         return js_number_string(value)
     if isinstance(value, list):
-        return ",".join("" if item is None else js_string(item) for item in value)
+        active = set() if _active is None else _active
+        if id(value) in active:
+            return ""
+        active.add(id(value))
+        try:
+            return ",".join("" if item is None else js_string(item, active) for item in value)
+        finally:
+            active.discard(id(value))
     return "[object Object]"
 
 
@@ -267,7 +285,62 @@ class Yaml12CoreLoader(yaml.SafeLoader):
     strings); `<<` is an ordinary key. A repeated key in any mapping raises
     "Map keys must be unique". Mappings load as JavaScript objects would:
     keys become strings and array-index keys come first.
+
+    Like the yaml package: control characters, DEL, C1 controls and
+    U+FFFE/U+FFFF are accepted (PyYAML's YAML 1.1 reader rejects them); an
+    anchor may be defined again; and alias expansion is capped as yaml's
+    maxAliasCount (100) caps it, so a small file cannot expand into an
+    exponential structure ("Excessive alias count indicates a resource
+    exhaustion attack").
     """
+
+    def check_printable(self, data: str) -> None:
+        return None
+
+    def compose_document(self):
+        self._alias_data: dict[str, list[int]] = {}  # anchor -> [count, alias count]
+        self._children: dict[int, list[tuple[str, Any]]] = {}  # id(collection node) -> its items
+        return super().compose_document()
+
+    def compose_node(self, parent, index):
+        items = self._children.setdefault(id(parent), []) if parent is not None else None
+        event = self.peek_event()
+        if isinstance(event, yaml.AliasEvent):
+            name = event.anchor
+            if name in self.anchors:
+                if items is not None:
+                    items.append(("alias", name))
+                data = self._alias_data[name]
+                data[0] += 1
+                if data[1] == 0:
+                    data[1] = self._alias_weight(self.anchors[name])
+                if data[0] * data[1] > MAX_ALIAS_COUNT:  # yaml's message, which has no position
+                    raise yaml.YAMLError("Excessive alias count indicates a resource exhaustion attack")
+            return super().compose_node(parent, index)
+        name = getattr(event, "anchor", None)
+        if name is not None:
+            self.anchors.pop(name, None)  # YAML lets an anchor be defined again; the last one wins
+            self._alias_data[name] = [1, 0]
+        node = super().compose_node(parent, index)
+        if items is not None:
+            items.append(("node", node))
+        return node
+
+    def _alias_weight(self, node: yaml.Node) -> int:
+        """yaml's getAliasCount: 1 for a scalar; for a collection the largest
+        weight of its items, an alias weighing its anchor's count times its
+        anchor's own weight at this moment."""
+        if isinstance(node, yaml.ScalarNode):
+            return 1
+        best = 0
+        for kind, item in self._children.get(id(node), ()):
+            if kind == "alias":
+                data = self._alias_data.get(item)
+                weight = data[0] * data[1] if data else 0
+            else:
+                weight = self._alias_weight(item)
+            best = max(best, weight)
+        return best
 
 
 def _scan_to_next_token(self) -> None:
@@ -353,6 +426,8 @@ Yaml12CoreLoader.add_implicit_resolver(
 )
 
 
+MAX_ALIAS_COUNT = 100  # the yaml package's default maxAliasCount
+
 _INT_RE = re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$")
 _FLOAT_RE = re.compile(
     r"^(?:[-+]?\.(?:inf|Inf|INF)|\.nan|\.NaN|\.NAN"
@@ -372,7 +447,10 @@ def _construct_int(loader: Yaml12CoreLoader, node: yaml.ScalarNode) -> int | str
         return int(text[2:], 8)
     if text.startswith("0x"):
         return int(text[2:], 16)
-    return int(text, 10)
+    try:
+        return int(text, 10)
+    except ValueError:  # past Python's int digit limit: Number() gives Infinity
+        return float(text)
 
 
 def _construct_float(loader: Yaml12CoreLoader, node: yaml.ScalarNode) -> float | str:
@@ -426,13 +504,13 @@ def _key_identity(key: Any) -> tuple | None:
     if isinstance(key, (int, float)):
         if isinstance(key, float) and math.isnan(key):
             return None
-        return ("number", key)
+        return ("number", js_number(key))  # JavaScript ===: 2**53 + 1 equals 2**53
     if isinstance(key, str):
         return ("string", key)
     return None  # a collection key is never equal to another node
 
 
-def _js_property_name(key: Any) -> str:
+def _js_property_name(key: Any, _active: frozenset[int] = frozenset()) -> str:
     """The property name a JavaScript object gets for a YAML key."""
     if isinstance(key, str):
         return key
@@ -440,10 +518,13 @@ def _js_property_name(key: Any) -> str:
         return ""
     if isinstance(key, (bool, int, float)):
         return js_number_string(key)
-    if isinstance(key, list):
-        return "[ " + ", ".join(_js_property_name(item) for item in key) + " ]"
-    if isinstance(key, dict):
-        return "{ " + ", ".join(f"{k}: {_js_property_name(v)}" for k, v in key.items()) + " }"
+    if isinstance(key, (list, dict)):
+        if id(key) in _active:
+            return "[Circular]"
+        active = _active | {id(key)}
+        if isinstance(key, list):
+            return "[ " + ", ".join(_js_property_name(item, active) for item in key) + " ]"
+        return "{ " + ", ".join(f"{k}: {_js_property_name(v, active)}" for k, v in key.items()) + " }"
     return str(key)
 
 
@@ -509,20 +590,55 @@ Yaml12CoreLoader.construct_mapping = _construct_mapping  # type: ignore[assignme
 
 
 # YAML 1.2 dropped NEL, LS and PS from the line breaks; PyYAML (YAML 1.1)
-# still breaks lines on them. They are swapped for private-use stand-ins
-# while parsing and swapped back in every scalar.
-_BREAKS_1_1 = "\x85\u2028\u2029"
-_STAND_INS = "\uf8f0\uf8f1\uf8f2"
-_TO_STAND_IN = str.maketrans(_BREAKS_1_1, _STAND_INS)
-_FROM_STAND_IN = str.maketrans(_STAND_INS, _BREAKS_1_1)
+# still breaks lines on them, and it reads NUL as the end of its input. Each is
+# swapped for a stand-in (a noncharacter the text does not hold) while parsing
+# and swapped back in every scalar.
+_SWAPPED = "\x00\x85\u2028\u2029"
+_STAND_IN_POOL = [chr(c) for c in (*range(0xFDD0, 0xFDF0), *range(0xF8F0, 0xF900))]
+
+
+def _prepare_yaml(text: str) -> tuple[str, dict | None]:
+    """The text PyYAML should read, and the table that undoes the swap."""
+    unswap = None
+    if any(ch in text for ch in _SWAPPED):
+        stand_ins = "".join([ch for ch in _STAND_IN_POOL if ch not in text][: len(_SWAPPED)])
+        if len(stand_ins) == len(_SWAPPED):
+            text = text.translate(str.maketrans(_SWAPPED, stand_ins))
+            unswap = str.maketrans(stand_ins, _SWAPPED)
+    if not text.endswith(("\n", "\r")):
+        text += "\n"
+    return text, unswap
+
+
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+
+
+def join_surrogate_pairs(text: str) -> str:
+    """Join escaped surrogate pairs ("\\ud83d\\ude00") into one character, as
+    UTF-16 strings do in JavaScript. A lone surrogate stays as it is."""
+    if not _SURROGATE_RE.search(text):
+        return text
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
 
 
 def _construct_scalar(self, node):
     value = yaml.constructor.BaseConstructor.construct_scalar(self, node)
-    return value.translate(_FROM_STAND_IN) if getattr(self, "swap_breaks", False) else value
+    unswap = getattr(self, "unswap", None)
+    if unswap is not None:
+        value = value.translate(unswap)
+    return join_surrogate_pairs(value)
 
 
 Yaml12CoreLoader.construct_scalar = _construct_scalar  # type: ignore[assignment]
+
+
+def _yaml_error(exc: BaseException) -> ValueError:
+    if isinstance(exc, yaml.MarkedYAMLError):
+        mark = exc.problem_mark or exc.context_mark
+        problem = exc.problem or exc.context or "invalid YAML"
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        return ValueError(f"{problem}{where}")
+    return ValueError(str(exc) or exc.__class__.__name__)
 
 
 def load_yaml(text: str) -> Any:
@@ -531,24 +647,17 @@ def load_yaml(text: str) -> Any:
     Input that does not end in a line break gets one, since the yaml package
     reads the end of input as one (a last `key: |` block keeps its newline).
     """
-    swap = any(ch in text for ch in _BREAKS_1_1) and not any(ch in text for ch in _STAND_INS)
-    if swap:
-        text = text.translate(_TO_STAND_IN)
-    if not text.endswith(("\n", "\r")):
-        text += "\n"
-    loader = Yaml12CoreLoader(text)
-    loader.swap_breaks = swap
+    prepared, unswap = _prepare_yaml(text)
+    loader = None
     try:
+        loader = Yaml12CoreLoader(prepared)
+        loader.unswap = unswap
         return loader.get_single_data()
-    except yaml.MarkedYAMLError as exc:
-        mark = exc.problem_mark or exc.context_mark
-        problem = exc.problem or exc.context or "invalid YAML"
-        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
-        raise ValueError(f"{problem}{where}") from None
     except (yaml.YAMLError, RecursionError, ValueError, OverflowError, TypeError) as exc:
-        raise ValueError(str(exc) or exc.__class__.__name__) from None
+        raise _yaml_error(exc) from None
     finally:
-        loader.dispose()
+        if loader is not None:
+            loader.dispose()
 
 
 FRONTMATTER_RE = re.compile(r"^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|\Z)")
@@ -581,13 +690,20 @@ def top_level_key_order(raw: str | None) -> list[str]:
     """Top-level keys in source order (before JavaScript's index-first order)."""
     if raw is None:
         return []
+    prepared, unswap = _prepare_yaml(raw)
+    loader = None
     try:
-        root = yaml.compose(raw, Loader=Yaml12CoreLoader)
-    except (yaml.YAMLError, RecursionError):
+        loader = Yaml12CoreLoader(prepared)
+        root = loader.get_single_node()
+    except (yaml.YAMLError, RecursionError, ValueError):
         return []
+    finally:
+        if loader is not None:
+            loader.dispose()
     if not isinstance(root, yaml.MappingNode):
         return []
-    return [k.value for k, _ in root.value if isinstance(k, yaml.ScalarNode)]
+    keys = [k.value for k, _ in root.value if isinstance(k, yaml.ScalarNode)]
+    return [join_surrogate_pairs(k.translate(unswap) if unswap else k) for k in keys]
 
 
 # ---------------------------------------------------------------------------
@@ -1816,13 +1932,16 @@ class FrontmatterEditor:
         return True
 
 
-def _canon(value: Any) -> Any:
+def _canon(value: Any, _active: frozenset[int] = frozenset()) -> Any:
     if isinstance(value, float) and math.isnan(value):
         return ("nan",)
-    if isinstance(value, dict):
-        return tuple((k, _canon(v)) for k, v in value.items())
-    if isinstance(value, list):
-        return tuple(_canon(v) for v in value)
+    if isinstance(value, (dict, list)):
+        if id(value) in _active:
+            return ("cycle",)
+        active = _active | {id(value)}
+        if isinstance(value, dict):
+            return tuple((k, _canon(v, active)) for k, v in value.items())
+        return tuple(_canon(v, active) for v in value)
     return (type(value).__name__, value)
 
 

@@ -4,7 +4,13 @@
 Run once, by hand, with Node and network (npx downloads skill-check@1.2.0 the
 first time); the tests themselves never run Node:
 
-    python3 test/fixtures/skill-check-1.2.0/capture_goldens.py [--only ID]...
+    python3 test/fixtures/skill-check-1.2.0/capture_goldens.py [--only ID]... [--js]
+
+`--only ID` recaptures one golden and `--js` the JavaScript goldens alone. A
+partial recapture first checks that Node, ICU, the locale and the yaml copy
+are the ones goldens/_capture.json records, and refuses otherwise, then
+records the recapture there. Node's localeCompare follows LANG and LC_ALL,
+so both are pinned to en_US.UTF-8 for every Node and npx call.
 
 For each entry of manifest.json it builds the corpus (upstream/ plus every file
 of synthetic.json) in a fresh temporary folder, runs
@@ -43,11 +49,19 @@ def build_corpus(dest: Path) -> None:
         path = dest / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content.encode("utf-8"))
+    # symlinks.json: link path -> link target (relative), for the symlink cases.
+    for rel, target in json.loads((HERE / "symlinks.json").read_text(encoding="utf-8")).items():
+        link = dest / rel
+        link.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, link, target_is_directory=(link.parent / target).is_dir())
+
+
+LOCALE = "en_US.UTF-8"
 
 
 def env() -> dict:
     out = {k: v for k, v in os.environ.items() if k not in ("CI", "FORCE_COLOR")}
-    out.update({"NO_COLOR": "1", "SKILL_CHECK_NO_BANNER": "1"})
+    out.update({"NO_COLOR": "1", "SKILL_CHECK_NO_BANNER": "1", "LANG": LOCALE, "LC_ALL": LOCALE})
     return out
 
 
@@ -100,14 +114,22 @@ const [skillCheckDir, casesFile] = process.argv.slice(1);
 const yamlEntry = require.resolve('yaml', { paths: [skillCheckDir] });
 const YAML = require(yamlEntry);
 const yamlVersion = JSON.parse(fs.readFileSync(path.join(path.dirname(yamlEntry), '..', 'package.json'), 'utf8')).version;
-function enc(v) {
+function enc(v, active = new Set()) {
   if (v === null) return { t: 'null' };
-  if (Array.isArray(v)) return { t: 'list', v: v.map(enc) };
+  if (typeof v === 'object') {
+    if (active.has(v)) return { t: 'cycle' };
+    active.add(v);
+    try {
+      if (Array.isArray(v)) return { t: 'list', v: v.map((x) => enc(x, active)) };
+      return { t: 'map', v: Object.keys(v).map((k) => [k, enc(v[k], active)]) };
+    } finally {
+      active.delete(v);
+    }
+  }
   switch (typeof v) {
     case 'string': return { t: 'str', v };
     case 'number': return { t: 'num', v: String(v) };
     case 'boolean': return { t: 'bool', v };
-    case 'object': return { t: 'map', v: Object.keys(v).map((k) => [k, enc(v[k])]) };
     default: return { t: typeof v };
   }
 }
@@ -116,7 +138,7 @@ const prevWarn = process.emitWarning;
 process.emitWarning = () => {};
 const yamlOut = cases.yaml.map((src) => {
   try { return { src, ok: true, value: enc(YAML.parse(src)) }; }
-  catch (e) { return { src, ok: false }; }
+  catch (e) { return { src, ok: false, error: String(e && e.message).split('\n')[0] }; }
 });
 process.emitWarning = prevWarn;
 const locale = [...cases.locale].sort((a, b) => a.localeCompare(b));
@@ -135,35 +157,70 @@ def capture_js_goldens(out_dir: Path) -> dict:
         sys.exit("node not found on PATH")
     proc = subprocess.run(
         [node, "-e", NODE_JS_GOLDENS, str(skill_check_dir()), str(HERE / "js_cases.json")],
-        capture_output=True, text=True, encoding="utf-8", check=True,
+        capture_output=True, text=True, encoding="utf-8", check=True, env=env(),
     )
     data = json.loads(proc.stdout)
     (out_dir / "_javascript.json").write_text(json.dumps(data, indent=1, ensure_ascii=True) + "\n", encoding="utf-8")
     return data
 
 
+def versions() -> dict:
+    """Node, ICU, locale and yaml as the capture sees them (one node call)."""
+    node = shutil.which("node")
+    if node is None:
+        sys.exit("node not found on PATH")
+    script = (
+        "const y=require(require('node:path').join(require.resolve('yaml',{paths:[process.argv[1]]}),"
+        "'..','..','package.json'));"
+        "console.log(JSON.stringify({node:process.version,icu:process.versions.icu,"
+        "locale:Intl.DateTimeFormat().resolvedOptions().locale,yaml:y.version}))"
+    )
+    proc = subprocess.run([node, "-e", script, str(skill_check_dir())], capture_output=True, text=True,
+                          encoding="utf-8", check=True, env=env())
+    return json.loads(proc.stdout)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--only", action="append", default=[], help="capture only this golden id")
+    parser.add_argument("--js", action="store_true", help="capture only the JavaScript goldens")
     opts = parser.parse_args()
     manifest = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["goldens"]
     out_dir = HERE / "goldens"
     out_dir.mkdir(exist_ok=True)
+    partial = bool(opts.only or opts.js)
+    meta_path = out_dir / "_capture.json"
+    if partial:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        now = versions()
+        drift = {k: (meta[k], now[k]) for k in ("node", "icu", "locale", "yaml") if meta[k] != now[k]}
+        if drift:
+            sys.exit(f"refusing a partial recapture: the environment differs from _capture.json: {drift}")
+        unknown = set(opts.only) - {e["id"] for e in manifest}
+        if unknown:
+            sys.exit(f"unknown golden id(s): {sorted(unknown)}")
     for entry in manifest:
-        if opts.only and entry["id"] not in opts.only:
+        if partial and entry["id"] not in opts.only:
             continue
         data = capture(entry)
         (out_dir / f"{entry['id']}.json").write_text(
             json.dumps(data, indent=1, ensure_ascii=True) + "\n", encoding="utf-8"
         )
         print(f"{entry['id']}: exit {data['exitCode']}")
-    if not opts.only:
+    if not partial or opts.js:
         js = capture_js_goldens(out_dir)
+    if partial:
+        meta.setdefault("recaptured", []).append({
+            "date": datetime.date.today().isoformat(),
+            "ids": sorted(opts.only) + (["_javascript"] if opts.js else []),
+        })
+        meta["goldens"] = len(manifest)
+    else:
         npx_version = subprocess.run([shutil.which("npx"), "--version"], capture_output=True, text=True).stdout.strip()
         meta = {
             "captured": datetime.date.today().isoformat(),
             "command": f"npx -y {PACKAGE} <args> (--no-security-scan added to check)",
-            "env": "NO_COLOR=1 SKILL_CHECK_NO_BANNER=1, CI unset, cwd = a fresh copy of the corpus",
+            "env": f"NO_COLOR=1 SKILL_CHECK_NO_BANNER=1 LANG=LC_ALL={LOCALE}, CI unset, cwd = a fresh copy of the corpus",
             "npx": npx_version,
             "node": js["nodeVersion"],
             "icu": js["icu"],
@@ -171,7 +228,7 @@ def main() -> int:
             "yaml": js["yamlVersion"],
             "goldens": len(manifest),
         }
-        (out_dir / "_capture.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
+    meta_path.write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
     return 0
 
 
