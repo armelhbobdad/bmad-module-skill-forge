@@ -75,7 +75,7 @@ Every halting pre-flight check has now passed: run each entry in `workflow.activ
 
 **Refine without a report.** `--vs-report-path none` answers the report question as typing `none` at the prompt does, in every mode: skip the probe and the path mode below, use no report, and say "VS report skipped (--vs-report-path none)." (in headless, log it).
 
-**Find the [VS] report first.** Unless `--vs-report-path none` was passed, use `{validateFeasibilityReportHelper}` (SKF's `skf-validate-feasibility-report.py` helper under the module root). If it is missing, or `uv` cannot start it, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `init:feasibility-validator`: "Refine Architecture cannot read a [VS] report: `skf-validate-feasibility-report.py` is not installed. Re-install SKF (`npx bmad-module-skill-forge install`), or refine without a report with `--vs-report-path none`."
+**Find the [VS] report first.** Unless `--vs-report-path none` was passed, use `{validateFeasibilityReportHelper}` (SKF's `skf-validate-feasibility-report.py` helper under the module root). If it is missing, or `uv` cannot start it, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `init:feasibility-validator`: "Refine Architecture cannot read a [VS] report: `skf-validate-feasibility-report.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run Refine Architecture, or refine without a report with `--vs-report-path none`."
 
 Unless `--vs-report-path` was passed, run the probe (the first command) before asking anything: it reads the `-latest` report [VS] wrote for `{project_name}`, whose file name the helper builds. A path from `--vs-report-path`, or one typed at the prompt, goes through the path mode (the second), which checks and reads that file exactly as `--locate` does and prints the same JSON:
 
@@ -177,7 +177,7 @@ Bind `{architecture_doc_hash}` ← the `content_hash` it prints: §3c records it
 
 ### 2. Scan Skills Folder
 
-`{enumerateStackSkillsHelper}` is SKF's `skf-enumerate-stack-skills.py` helper under the module root. If it is missing, `uv` cannot start it, or the command below exits non-zero (a `{skills_output_folder}` that does not exist, say), HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `init:inventory`: "Refine Architecture cannot list the skills: {its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed. Re-install SKF (`npx bmad-module-skill-forge install`).}" No step walks `{skills_output_folder}` by hand.
+`{enumerateStackSkillsHelper}` is SKF's `skf-enumerate-stack-skills.py` helper under the module root. If it is missing, `uv` cannot start it, or the command below exits non-zero (a `{skills_output_folder}` that does not exist, say), HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `init:inventory`: "Refine Architecture cannot list the skills: {its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run Refine Architecture.}" No step walks `{skills_output_folder}` by hand.
 
 ```bash
 uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" --reliability > "{run_dir}/skill-inventory.json"

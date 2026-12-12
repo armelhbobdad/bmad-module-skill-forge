@@ -93,7 +93,7 @@ uv run {preservationScript} verdicts --report "{vs_report_path}" --generated-at 
   uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-inventory.json" -o "{run_dir}/skill-terms.json"
   ```
 
-  If the helper is missing, `uv` cannot start it, or this command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `issue-detection:vs-report`, naming its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed. Re-install SKF (`npx bmad-module-skill-forge install`). **2 with no JSON:** a malformed call: fix it and run it again.
+  If the helper is missing, `uv` cannot start it, or this command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `issue-detection:vs-report`, naming its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run Refine Architecture. **2 with no JSON:** a malformed call: fix it and run it again.
 - **3**, or `uv` cannot start the script: HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `issue-detection:vs-report`, naming its `error` (the shared feasibility-report reader is not installed).
 
 **For each VS-sourced issue, include dual citations:**
