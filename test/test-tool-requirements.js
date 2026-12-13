@@ -116,6 +116,16 @@ function makeV12Root() {
   return root;
 }
 
+/** The checkout's tested versions of a tool, as findings list them. */
+function testedList(key) {
+  return loadRequirements(REPO).data.tools[key].tested.join(', ');
+}
+
+/** testedList(key) escaped for a RegExp. */
+function testedPattern(key) {
+  return testedList(key).replaceAll('.', String.raw`\.`);
+}
+
 function read(root, file) {
   return fs.readFileSync(path.join(root, file), 'utf8');
 }
@@ -273,7 +283,7 @@ test('package.json engines.node', () => {
 test('.nvmrc', () => {
   const root = makeRoot();
   write(root, '.nvmrc', '23\n');
-  expectFinding(root, '.nvmrc', 1, /not a Node\.js tested version .* \(22, 24\)/);
+  expectFinding(root, '.nvmrc', 1, new RegExp(String.raw`not a Node\.js tested version .* \(${testedPattern('node')}\)`));
 });
 
 test('the install smoke test runs the Node.js minimum', () => {
@@ -307,7 +317,12 @@ jobs:
           node-version: "20"
 `,
   );
-  expectFinding(root, file, lineOf(root, file, 'node-version: "20"'), /node-version 20 is not a Node\.js tested version .* \(22, 24\)/);
+  expectFinding(
+    root,
+    file,
+    lineOf(root, file, 'node-version: "20"'),
+    new RegExp(String.raw`node-version 20 is not a Node\.js tested version .* \(${testedPattern('node')}\)`),
+  );
 });
 
 test('a CI python-version that is not a tested version', () => {
@@ -318,7 +333,7 @@ test('a CI python-version that is not a tested version', () => {
     root,
     file,
     lineOf(root, file, 'python-version: "3.13"'),
-    /python-version 3\.13 is not a Python tested version .* \(3\.11, 3\.12\)/,
+    new RegExp(String.raw`python-version 3\.13 is not a Python tested version .* \(${testedPattern('python')}\)`),
   );
 });
 
@@ -380,9 +395,9 @@ jobs:
   assert.deepStrictEqual(
     out.split('\n').filter((line) => /^\S+:\d+: /.test(line)),
     [
-      `${file}:${lineOf(root, file, '- node: "20"')}: node-version 20 is not a Node.js tested version in ${V13_REQUIREMENTS} (22, 24)`,
-      `${file}:${lineOf(root, file, 'python: ["3.11", "3.10"]')}: python-version 3.10 is not a Python tested version in ${V13_REQUIREMENTS} (3.11, 3.12)`,
-      `${file}:${lineOf(root, file, '["3.12", "3.13"]')}: python-version 3.13 is not a Python tested version in ${V13_REQUIREMENTS} (3.11, 3.12)`,
+      `${file}:${lineOf(root, file, '- node: "20"')}: node-version 20 is not a Node.js tested version in ${V13_REQUIREMENTS} (${testedList('node')})`,
+      `${file}:${lineOf(root, file, 'python: ["3.11", "3.10"]')}: python-version 3.10 is not a Python tested version in ${V13_REQUIREMENTS} (${testedList('python')})`,
+      `${file}:${lineOf(root, file, '["3.12", "3.13"]')}: python-version 3.13 is not a Python tested version in ${V13_REQUIREMENTS} (${testedList('python')})`,
     ],
   );
 });
@@ -420,9 +435,9 @@ jobs:
   assert.deepStrictEqual(
     out.split('\n').filter((line) => /^\S+:\d+: /.test(line)),
     [
-      `${file}:${lineOf(root, file, 'node-version: "21"')}: node-version 21 is not a Node.js tested version in ${V13_REQUIREMENTS} (22, 24)`,
-      `${file}:${lineOf(root, file, 'python-version: |')}: python-version 3.9 is not a Python tested version in ${V13_REQUIREMENTS} (3.11, 3.12)`,
-      `${file}:${lineOf(root, file, '&python "3.8"')}: python-version 3.8 is not a Python tested version in ${V13_REQUIREMENTS} (3.11, 3.12)`,
+      `${file}:${lineOf(root, file, 'node-version: "21"')}: node-version 21 is not a Node.js tested version in ${V13_REQUIREMENTS} (${testedList('node')})`,
+      `${file}:${lineOf(root, file, 'python-version: |')}: python-version 3.9 is not a Python tested version in ${V13_REQUIREMENTS} (${testedList('python')})`,
+      `${file}:${lineOf(root, file, '&python "3.8"')}: python-version 3.8 is not a Python tested version in ${V13_REQUIREMENTS} (${testedList('python')})`,
     ],
   );
 });
@@ -707,7 +722,10 @@ test('a hand edit to the table is reported, and --write puts it back', () => {
 
 test('a new minimum: --write regenerates the table, and every stale copy is still reported', () => {
   const root = makeRoot();
-  edit(root, V13_REQUIREMENTS, 'minimum: "3.11"\n    tested: ["3.11", "3.12"]', 'minimum: "3.12"\n    tested: ["3.12"]');
+  const pythonTested = loadRequirements(root)
+    .data.tools.python.tested.map((version) => `"${version}"`)
+    .join(', ');
+  edit(root, V13_REQUIREMENTS, `minimum: "3.11"\n    tested: [${pythonTested}]`, 'minimum: "3.12"\n    tested: ["3.12"]');
   const checked = run(root);
   assert.strictEqual(checked.status, 1, checked.out);
   assert.match(checked.out, /docs\/getting-started\.md:\d+: the prerequisites table differs/);

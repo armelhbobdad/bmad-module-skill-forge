@@ -3492,6 +3492,34 @@ def test_cli_derive_name_batch_private_and_members(tmp_path):
         ("web", "target"), ("acme-core", "manifest"), ("aws-sdk", "members"), ("x", "target")]
 
 
+def test_cli_derive_name_from_members_warns_nothing(tmp_path):
+    """The members' shared name, from Go module paths and from words, with
+    every DeprecationWarning an error: os.path.commonprefix, which Python 3.15
+    deprecates, printed one to stderr on each run there."""
+    names = tmp_path / "names.json"
+    names.write_bytes(json.dumps([
+        {"target": "/src/repo", "members": ["github.com/x/repo/v2/a", "github.com/x/repo/v2/b"]},
+        {"target": "/src/serde", "members": ["serde", "serde_json", "serde_derive"]},
+    ]).encode("utf-8"))
+    proc = subprocess.run([sys.executable, "-W", "error::DeprecationWarning", str(INVENTORY_PY),
+                           "derive-name", "--from", str(names)], capture_output=True, timeout=60)
+    stderr = proc.stderr.decode("utf-8", errors="replace")
+    assert (proc.returncode, stderr) == (0, ""), stderr
+    out = json.loads(proc.stdout.decode("utf-8"))
+    assert [(n["name"], n["basis"]) for n in out["names"]] == [("repo", "members"), ("serde", "members")]
+
+
+@pytest.mark.parametrize("sequences, expected", [
+    ([["github.com", "x", "a"], ["github.com", "x", "b"]], ["github.com", "x"]),
+    ([["serde"], ["serde", "json"]], ["serde"]),
+    ([["a", "b"], ["c", "b"]], []),
+    ([["a", "b"]], ["a", "b"]),
+    ([], []),
+], ids=["shared-folders", "one-is-a-prefix", "none-shared", "one-sequence", "no-sequences"])
+def test_common_prefix_compares_whole_segments(sequences, expected):
+    assert mod._common_prefix(sequences) == expected
+
+
 def test_cli_derive_name_tells_clashing_names_apart(tmp_path):
     """Two folders named api would make skf-count-imports.py refuse the units."""
     names = tmp_path / "names.json"

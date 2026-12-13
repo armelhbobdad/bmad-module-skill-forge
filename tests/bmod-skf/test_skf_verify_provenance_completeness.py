@@ -212,6 +212,7 @@ import os
 import re
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -3993,6 +3994,26 @@ class TestDefinedAt:
         entries = [{"export_name": "run", "source_file": "packages/a/src/index.ts", "source_line": 1}]
         assert _defined_at(tmp_path, capsys, files, ["Task", "Other"], entries) == {
             "Task": "packages/a/lib/task.ts:1", "Other": None}
+
+    def test_the_walk_root_warns_nothing(self, tmp_path: Path, capsys) -> None:
+        """os.path.commonprefix, which Python 3.15 deprecates, found the shared folder and warned on each run."""
+        files = {"package.json": "{}", "packages/a/package.json": "{}",
+                 "packages/a/src/index.ts": "export function run() {}\n",
+                 "packages/a/src/util.ts": "export function util() {}\n",
+                 "packages/a/lib/task.ts": "export class Task {}\n"}
+        entries = [{"export_name": "run", "source_file": "packages/a/src/index.ts", "source_line": 1},
+                   {"export_name": "util", "source_file": "packages/a/src/util.ts", "source_line": 1}]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            assert _defined_at(tmp_path, capsys, files, ["Task"], entries) == {"Task": "packages/a/lib/task.ts:1"}
+
+    @pytest.mark.parametrize("folders, expected", [
+        ([("packages", "a", "src"), ("packages", "a", "lib")], ["packages", "a"]),
+        ([("packages", "a"), ("packages", "ab")], ["packages"]),
+        ([("src",), ("lib",)], []),
+    ], ids=["shared-folders", "no-partial-segment", "none-shared"])
+    def test_common_prefix_compares_whole_segments(self, folders, expected) -> None:
+        assert mod._common_prefix(folders) == expected
 
     # #1007: oms-uitripled's shape. The entries span two packages and `packages/` holds no package.json, so the
     # walk root is the source root, and the docs app keeps a copy of the provider file the brief leaves out.

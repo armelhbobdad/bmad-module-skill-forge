@@ -913,6 +913,7 @@ import bisect
 import copy
 import importlib.util
 import io
+import itertools
 import json
 import os
 import posixpath
@@ -3658,6 +3659,13 @@ class _Renames:
         return m.group(2), (module if module.endswith(".") else module + ".") + imported
 
 
+def _common_prefix(sequences):
+    """The segments every sequence starts with, in order (os.path.commonprefix,
+    deprecated in Python 3.15, compared them the same way)."""
+    columns = itertools.takewhile(lambda column: len(set(column)) == 1, zip(*sequences))
+    return [column[0] for column in columns]
+
+
 class _DeclarationLookup:
     """Where the source declares the stale names (classify-stale's
     `defined_at`): a column-0 declaration, an alias that renames included, a
@@ -3785,7 +3793,7 @@ class _DeclarationLookup:
             widen.add(family)
         if not folders:
             return ()
-        shared = self._real_folder(tuple(os.path.commonprefix(folders)))
+        shared = self._real_folder(tuple(_common_prefix(folders)))
         roots = [self._package_root(shared, family) for family in sorted(widen)]
         return min((r for r in roots if r is not None), key=len, default=shared)
 

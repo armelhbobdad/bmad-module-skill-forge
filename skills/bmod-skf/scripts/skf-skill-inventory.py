@@ -249,6 +249,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -2224,6 +2225,13 @@ def _manifest_skill_name(manifest_name):
     return _kebab(s)
 
 
+def _common_prefix(sequences):
+    """The segments every sequence starts with, in order (os.path.commonprefix,
+    deprecated in Python 3.15, compared them the same way)."""
+    columns = itertools.takewhile(lambda column: len(set(column)) == 1, zip(*sequences))
+    return [column[0] for column in columns]
+
+
 def _members_skill_name(members):
     """The name the members of a merged unit share ("" when none).
 
@@ -2242,11 +2250,11 @@ def _members_skill_name(members):
         return _kebab(groups.pop().split(".")[-1]) if len(groups) == 1 else ""
     paths = [[seg for seg in n.split("/") if seg] for n in names]
     if all(len(p) > 1 and "." in p[0] for p in paths):
-        common = os.path.commonprefix(paths)
+        common = _common_prefix(paths)
         if common and _MAJOR_VERSION_SEGMENT.fullmatch(common[-1]):
             common = common[:-1]
         return _kebab(common[-1]) if len(common) > 1 else ""
-    common = os.path.commonprefix([_manifest_skill_name(n).split("-") for n in names])
+    common = _common_prefix([_manifest_skill_name(n).split("-") for n in names])
     return "-".join(word for word in common if word)
 
 
