@@ -26,7 +26,7 @@ with `NO_COLOR=1`, `SKILL_CHECK_NO_BANNER=1`, `LANG` and `LC_ALL` set to
 `LC_ALL` (a Danish locale sorts `aa` after `zebra`), so the script pins both
 for every Node and npx call. It records the exit code, stdout and stderr in
 `goldens/<id>.json`, plus, for a `fix` entry, every file under the target
-after the run. `goldens/_capture.json` records the versions: npx 11.21.3,
+after the run (the target itself when it is a file). `goldens/_capture.json` records the versions: npx 11.21.3,
 Node v26.15.0, ICU 78.3, locale en-US, and yaml 2.9.1 (the copy skill-check
 1.2.0 resolved; it asks for `yaml ^2.8.2` and ships no lock file, so a later
 npx cache may resolve another 2.x).
@@ -48,7 +48,14 @@ the goldens from `exclude-dir-trailing-slash` on: excludes that end in a
 slash, brace ranges past the limit, reversed or with a step (in include
 patterns and in the allowlist), an anchor defined again after it was aliased,
 a fan of symlinks, a fix through two paths to one file and a fix of a lone
-surrogate escape.
+surrogate escape. Its third round added the goldens from
+`alias-weight-whole-node` on: alias weights counted over a whole node, keys
+written as aliases, mutually recursive lists turned into text, a chain of
+1000 nested aliases beside an ordinary skill, lists that reach back to the
+outermost one, a fix of a `SKILL.md` given as the target, a bracket and an
+escaped bracket in a folder segment, and braces around a globstar in a config
+include and exclude (1.2.0 splits `--include` and `--exclude` values at
+commas, so those two goldens use config files).
 
 ## Layout
 
@@ -139,11 +146,20 @@ on the walk and checks each skill once per path.
 
 Unit tests, not goldens, cover what the corpus cannot hold: folders that
 cannot be read (1.2.0's `EACCES` message, reproduced), names and arguments
-that are not valid UTF-8, files swapped for symlinks during a write, read-only
+that are not valid UTF-8, files and folders swapped for symlinks during a
+write, read-only folders, report paths that are folders or links to missing
 folders, and the inputs 1.2.0 takes many seconds on (a 4-level fan of empty
-list aliases, 26 s, and a 5-level one, which stops with "Invalid string
-length", exit 2). The script's docstring lists every other difference: the
-`--fix` writes that differ (a read-only folder it declines, a hard link it splits),
-the YAML cases PyYAML reads otherwise (a lone CR inside the frontmatter, and
-the name of a list or mapping used as a key when it holds an alias), and the
-skf profile's own choices.
+list aliases, 26 s; a 5-level one, which stops with "Invalid string length",
+exit 2; and lists that reach back to the outermost one, 40 s at 5 levels of
+100). Every test that could grow without bound runs in a child process with a
+timeout and, on POSIX, a 2 GiB address-space limit.
+
+The script's docstring lists every other difference: the `--fix` and report
+writes that differ (a read-only file or folder, a hard link it splits, a
+report it cannot write), the YAML cases PyYAML reads otherwise (a lone CR,
+anchor names, deep flow nesting, tagged values turned into text, the name of
+a list or mapping used as a key, the stand-in characters), the discovery
+cases fast-glob reads otherwise (the base folder each pattern starts from,
+brace grammar, a leading `!` and `(x)`, astral characters, the order of
+names beyond Latin letters, a backslash in a folder name, a current folder
+whose name is not valid UTF-8), and the skf profile's own choices.
