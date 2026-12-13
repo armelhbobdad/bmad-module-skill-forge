@@ -3767,6 +3767,19 @@ def test_is_junction_reads_no_junction_where_there_is_none(tmp_path):
     assert not mod._is_junction(str(folder)) and not mod._is_junction(str(tmp_path / "missing"))
 
 
+def test_the_contract_says_what_setup_still_does_through_a_linked_run_root():
+    """sweep-runs leaves a linked or junction `.skf-run` alone, but the run folder is still made and removed
+    through it (SKILL.md's mkdir and mktemp, report.md's rmdir), so the contract names both halves."""
+    refs = ROOT / "skills" / "skf-init-forge"
+    contract = " ".join((refs / "references" / "invocation-contract.md").read_text(encoding="utf-8").split())
+    assert ("When `.skf-run` is itself a link or junction, setup writes no `.gitignore` there and removes no old run "
+            "folder, though it still makes its own run folder through the link and removes it when the run ends"
+            ) in contract
+    assert 'mktemp -d "{project-root}/_bmad-output/.skf-run/skf-setup-XXXXXXXX"' in (refs / "SKILL.md").read_text(
+        encoding="utf-8")
+    assert 'rmdir "{run_dir}"' in (refs / "references" / "report.md").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("args,message", [
     (["--run-root", "{tmp}/_bmad-output", "--prefix", "skf-setup-"], "--run-root must name the .skf-run folder"),
     (["--run-root", "{tmp}/.skf-run", "--prefix", "skf-"], "--prefix must be skf- plus a workflow name"),
