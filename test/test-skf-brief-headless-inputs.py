@@ -825,28 +825,27 @@ def test_include_globs_that_span_workspaces_select_none():
     workspaces = _section(_read(ANALYZE_TARGET), "### 1b. Detect Monorepo / Workspace Layout")
     [gate] = [line for line in workspaces.splitlines() if line.startswith("**GATE [default: the workspace an")]
     warning = "warn: include globs span workspaces {names}; analyzing at repo root"
-    # Review round 1 of PR #1329: with nested workspaces a glob names the innermost one, so a glob aimed at
-    # crates/core/macros does not also name crates/core and turn into a span.
-    for needle in ("each glob names the workspace whose path and a `/` begin it (`packages/sdk/src/**` names "
-                   "`packages/sdk`), the one with the longest such path when workspaces nest "
-                   "(`crates/core/macros/src/**` names `crates/core/macros`, not `crates/core`)",
-                   # Review round 2: globs aimed at an outer workspace and one nested inside it select the outer
-                   # one, as main did; only workspaces that are not nested span.
-                   "When the workspaces the globs name all lie inside one of them, or are that one "
-                   "(`crates/core/src/**` with `crates/core/macros/src/**` names `crates/core` and "
-                   "`crates/core/macros`, which lies inside it), auto-select that outermost one",
-                   "When they name workspaces that do not all lie inside one of them, select none: leave "
-                   "`monorepo_workspace` unset and analyze at the repo root, which every glob is relative to;",
+    # Review round 3 of PR #1329: one rule for every nesting. The deepest workspace that begins every glob aimed at a
+    # workspace is selected, so a glob aimed at crates/core/macros selects it, the pair core + core/macros selects
+    # core, and the siblings core/macros + core/derive select core too; only globs no workspace begins all span.
+    for needle in ("take those that begin with a workspace's path and a `/` (`packages/sdk/src/**` begins with "
+                   "`packages/sdk`), and auto-select the deepest workspace whose path and a `/` begin every one of them",
+                   "`crates/core/macros/src/**` alone selects `crates/core/macros`, even though `crates/core` is a "
+                   "workspace too",
+                   "with `crates/core/src/**` beside it, `crates/core`",
+                   "`crates/core/macros/src/**` with `crates/core/derive/src/**`, two workspaces inside `crates/core`, "
+                   "selects `crates/core`, which begins both",
+                   "When no workspace begins them all, select none: leave `monorepo_workspace` unset and analyze at "
+                   "the repo root, which every glob is relative to;",
                    f'log `"{warning}"`, with `{{names}}` the names of those workspaces joined by `, `',
                    f"write it to `{{run_dir}}/warning.txt` with a file write, never `echo`, and run {RECORD_FILE}",
                    "Otherwise (no `include` glob begins with a workspace's path) default to repo root"):
         assert needle in gate, needle
-    assert gate.index("auto-select that outermost one") < gate.index("When they name workspaces that do not all")
-    assert gate.index("When they name workspaces that do not all") < gate.index("Otherwise")
+    assert gate.index("auto-select the deepest workspace") < gate.index("When no workspace begins them all")
+    assert gate.index("When no workspace begins them all") < gate.index("Otherwise")
     rules = _section(_read(ANALYZE_TARGET), "## Rules")
     [ratify] = [line for line in rules.splitlines() if line.startswith("- **Ratify run (`ratify_mode: true`):**")]
     assert ("§1b selects, without asking, the workspace its GATE's rule picks from the hydrated `scope.include` "
-            "globs: each glob names the workspace with the longest path that begins it, and the outermost of the "
-            "named workspaces is selected when the others lie inside it (the repo root when no glob names one, and "
-            "the repo root when the named workspaces do not all lie inside one of them, with `monorepo_workspace` "
-            "unset and the warning §1b's GATE records for that case).") in ratify
+            "globs: the deepest workspace whose path and a `/` begin every glob that begins with a workspace's path "
+            "(the repo root when no glob does, and the repo root when no workspace begins them all, with "
+            "`monorepo_workspace` unset and the warning §1b's GATE records for that case).") in ratify
