@@ -3,3 +3,4 @@ scope: skf-init-forge
 summary: |
   Setup now keeps its scratch folders out of `git status`. It gives `_bmad-output/.skf-run/`, where every workflow keeps its run folders, a `.gitignore` holding `*`, so git ignores everything in that folder while the rest of `_bmad-output/` stays in git. Each run also removes the `skf-setup-*` folders there that nothing changed in for 7 days, such as the one a halted setup run keeps for diagnosis. The `.skf-run/` folder itself stays, holding that `.gitignore`.
 issues: [1315]
+prs: [1328]
