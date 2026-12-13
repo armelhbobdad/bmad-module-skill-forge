@@ -45,11 +45,14 @@ def _scope_words(scope: dict) -> str:
     """ccc-discover.md §3's `{scope_words}`, as its Where list defines it."""
     terms: list[str] = []
     for pattern in scope["include"]:
-        plain = [part for part in pattern.split("/") if part and not GLOB_CHARS & set(part)]
+        parts = [part for part in pattern.split("/") if part]
+        plain = [i for i, part in enumerate(parts) if not GLOB_CHARS & set(part)]
         if not plain:
             continue
-        term = plain[-1].rsplit(".", 1)[0] if "." in plain[-1] else plain[-1]
-        if term not in terms:
+        term = parts[plain[-1]].lstrip(".")
+        if plain[-1] == len(parts) - 1:  # it ends the pattern: a file name, so its extension goes
+            term = term.split(".", 1)[0]
+        if term and term not in terms:
             terms.append(term)
     return " ".join([scope["type"].replace("-", " "), *terms])
 
@@ -62,7 +65,12 @@ def test_the_discovery_query_reads_the_scope_object():
     assert "`{scope_words}` is `scope.type` with its hyphens as spaces" in section
     assert "one term for each `scope.include` pattern, in brief order, each term once" in section
     assert "drop include terms from the end until the query fits" in section
-    assert "If `{scope_words}` is under 10 characters, append terms from `brief.description`" in section
+    assert ("when the name and the scope type words alone are longer than 80 characters, drop the scope type "
+            "words too. Never cut the name or a word.") in section
+    # The fallback reads the include terms: the scope type words alone are 10 characters or more.
+    assert "If the include terms total under 10 characters (no term counts as 0), append words" in section
+    enum = json.loads(_read(BRIEF_SCHEMA))["properties"]["scope"]["properties"]["type"]["enum"]
+    assert min(len(t.replace("-", " ")) for t in enum if t != "docs-only") >= 10
     # The schema the rule reads: scope is an object whose type is an enum and include a list.
     scope = json.loads(_read(BRIEF_SCHEMA))["properties"]["scope"]
     assert scope["type"] == "object"
@@ -81,6 +89,16 @@ def test_the_worked_example_renders_as_the_rule_says():
     assert len(query) <= 80
     # A pattern made only of globs adds no term; a file pattern adds its folder's name.
     assert _scope_words({"type": "public-api", "include": ["**/*.py", "pkg/server/*.py"]}) == "public api server"
+
+
+def test_every_example_segment_in_the_rule_renders_as_it_says():
+    """The rule's own examples, dot-named folders and file names included."""
+    section = _slice(_read(REFS / "ccc-discover.md"), "### 3. Construct Semantic Query", "### 4.")
+    examples = re.findall(r"`([^`\s]+)` gives `([^`\s]+)`", section)
+    assert len(examples) == 5, examples
+    for pattern, term in examples:
+        assert _scope_words({"type": "full-library", "include": [pattern]}) == f"full library {term}", pattern
+    assert _scope_words({"type": "full-library", "include": ["./**", "**/*.py"]}) == "full library"
 
 
 def test_doc_detection_reads_the_docs_folder_at_the_resolved_ref():

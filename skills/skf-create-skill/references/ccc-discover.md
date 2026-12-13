@@ -55,11 +55,11 @@ Build the discovery query from the brief data. The brief's `scope` is an object 
 
 Where:
 - `brief.name` is the skill name from the brief
-- `{scope_words}` is `scope.type` with its hyphens as spaces (`full-library` gives `full library`), then one term for each `scope.include` pattern, in brief order, each term once: the pattern's last path segment that holds no glob character (`*`, `?`, `[`, `{`), without its file extension (`src/tinylib/core/**` gives `core`, `src/tinylib/plugins/*.py` gives `plugins`). A pattern with no such segment (`**/*.py`) adds no term.
+- `{scope_words}` is `scope.type` with its hyphens as spaces (`full-library` gives `full library`), then one term for each `scope.include` pattern, in brief order, each term once: the pattern's last path segment that holds no glob character (`*`, `?`, `[`, `{`), without a leading dot, and without its extension (from its first dot on) only when that segment ends the pattern, as a file name does (`src/tinylib/core/**` gives `core`, `src/tinylib/plugins/*.py` gives `plugins`, `.github/**` gives `github`, `lib/foo.bar/**` gives `foo.bar`, `src/index.d.ts` gives `index`). A pattern with no such segment (`**/*.py`), or one that leaves no text, adds no term.
 
 For example, a brief with `name: tinylib`, `scope.type: specific-modules` and `scope.include: ["src/tinylib/core/**", "src/tinylib/plugins/*.py"]` gives the query `"tinylib specific modules core plugins"`.
 
-**Query length cap:** Truncate to 80 characters if longer, since ccc semantic search is sensitive to overly long queries. When truncating, keep the full skill name and the scope type, and drop include terms from the end until the query fits. If `{scope_words}` is under 10 characters, append terms from `brief.description` to fill the remaining space.
+**Query length cap:** Truncate to 80 characters if longer, since ccc semantic search is sensitive to overly long queries. When truncating, keep the full skill name and drop include terms from the end until the query fits; when the name and the scope type words alone are longer than 80 characters, drop the scope type words too. Never cut the name or a word. If the include terms total under 10 characters (no term counts as 0), append words from `brief.description` while the query stays within 80 characters.
 
 ### 4. Execute CCC Semantic Search
 
