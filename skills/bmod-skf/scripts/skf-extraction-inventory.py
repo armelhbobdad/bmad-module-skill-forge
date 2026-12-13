@@ -312,6 +312,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -1204,7 +1205,8 @@ def _recipe_ids() -> set[str]:
 def _pattern_parses(pattern: str, language: str) -> bool:
     """False only when the ast-grep on PATH refuses `pattern` as a pattern of `language` (exit 8). True when it
     parses, and when no ast-grep is found, the language is not one it knows or the run fails otherwise, since
-    none of those says anything of the pattern."""
+    none of those says anything of the pattern. It runs in a new empty folder: ast-grep reads the sgconfig.yml
+    of the folder it runs in, and exits 8 for every pattern when that file is broken."""
     try:
         exe = _sibling("skf-source-tree.py")._resolve_outside_cwd("ast-grep")
     except (InventoryError, AttributeError):
@@ -1212,8 +1214,9 @@ def _pattern_parses(pattern: str, language: str) -> bool:
     if not exe:
         return True
     try:
-        proc = subprocess.run([exe, "run", "-p", pattern, "-l", language, "--stdin"], input="",
-                              capture_output=True, text=True, timeout=30)
+        with tempfile.TemporaryDirectory(prefix="skf-pattern-check-") as folder:
+            proc = subprocess.run([exe, "run", "-p", pattern, "-l", language, "--stdin"], input="",
+                                  capture_output=True, text=True, timeout=30, cwd=folder)
     except (OSError, subprocess.SubprocessError):
         return True
     return proc.returncode != AST_GREP_PATTERN_ERROR

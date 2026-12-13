@@ -1323,6 +1323,35 @@ def _stub_ast_grep(tmp_path, refused):
     return stub
 
 
+def test_supplementary_patterns_check_a_pattern_outside_the_project_folder(tmp_path, monkeypatch):
+    """item1-rest F4: ast-grep reads the sgconfig.yml of the folder it runs in and exits 8 for every pattern
+    when that file is broken, so the check runs in a new empty folder: a project's broken sgconfig.yml cannot
+    make a pattern look refused. The stand-in exits 8 whenever its folder holds an sgconfig.yml, as ast-grep
+    0.51.3 does there."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "sgconfig.yml").write_text("ruleDirs: [\n  - x\n", encoding="utf-8")
+    stub = tmp_path / "ast-grep-stub.py"
+    stub.write_text("import os, sys\nsys.exit(8 if os.path.exists('sgconfig.yml') else 1)\n", encoding="utf-8")
+    folders = []
+    real_run = subprocess.run
+
+    def run(argv, **kwargs):
+        folders.append(kwargs.get("cwd"))
+        return real_run([sys.executable, str(stub), *argv[1:]], **kwargs)
+
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: "ag"}))
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    pattern = "def $F($$$): $$$"
+    data = {"exports": [{"extraction_method": "ast-grep", "ast_node_type": "function_definition",
+                         "ast_recipe": pattern}]}
+    assert mod.supplementary_patterns(data, [], "python") == [
+        {"ast_recipe": pattern, "ast_node_type": "function_definition"}]
+    assert len(folders) == 1 and folders[0] and Path(folders[0]).resolve() != project.resolve()
+    assert not Path(folders[0]).exists()  # removed after the check
+
+
 def test_supplementary_patterns_keep_only_find_code_patterns(tmp_path, monkeypatch):
     """A prose sentence ast-grep refuses and an id of the shared recipe set, which a recipe run by hand records,
     are no find_code pattern: only the pattern stays."""
