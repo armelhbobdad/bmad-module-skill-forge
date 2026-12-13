@@ -202,7 +202,13 @@ consumers that read only skills/cycles/warnings are unaffected):
                             re-deriving a ratio + threshold comparison).
       The raw counts are emitted alongside the boolean so a caller's halt
       message can still render "{warning_count} warning(s) across
-      {skill_count} skill(s)".
+      {skill_count} skill(s)". Beside them:
+        analyzable_count  - the skills whose skill_type is not `stack`: a
+                            stack skill is composed from other skills, so
+                            a caller that analyzes skills one by one (Verify
+                            Stack's two-skill minimum and skillsAnalyzed)
+                            counts these, while the failure budget above
+                            still counts every skill.
 
   --expect-hashes FILE
       Compare each skill's metadata_hash with the one FILE recorded for it
@@ -1666,6 +1672,9 @@ def _cmd_enumerate(args: argparse.Namespace) -> int:
     if args.reliability:
         result.update(
             compute_reliability(len(result["skills"]), len(result["warnings"]))
+        )
+        result["analyzable_count"] = sum(
+            1 for entry in result["skills"] if entry.get("skill_type") != "stack"
         )
     if expected is not None:
         result.update(compare_hashes(result["skills"], expected))

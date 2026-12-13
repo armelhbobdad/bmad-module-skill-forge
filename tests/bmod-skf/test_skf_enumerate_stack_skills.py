@@ -922,6 +922,18 @@ class TestComputeReliability:
         assert payload["warning_count"] == 0
         assert payload["unreliable_ratio"] == 0.0
 
+    def test_cli_reliability_counts_the_skills_that_are_not_stacks(self, tmp_path: Path) -> None:
+        """Review of #1326: a stack skill is composed from other skills, so Verify Stack's two-skill minimum and
+        skillsAnalyzed count analyzable_count, while skill_count, the failure budget's, still counts it."""
+        _make_skill(tmp_path, "zod", metadata={"name": "zod", "skill_type": "single", "exports": ["z"]})
+        _make_skill(tmp_path, "app-stack", metadata={
+            "name": "app-stack", "skill_type": "stack", "generated_by": "create-stack-skill", "exports": ["s"]})
+        _make_skill(tmp_path, "early", metadata={"name": "early", "exports": ["e"]})
+        payload = json.loads(_run_cli("enumerate", str(tmp_path), "--reliability").stdout)
+        assert payload["skill_count"] == 3 and payload["analyzable_count"] == 2
+        no_flag = json.loads(_run_cli("enumerate", str(tmp_path)).stdout)
+        assert "analyzable_count" not in no_flag
+
     def test_cli_reliability_unreliable_when_many_warnings(self, tmp_path: Path) -> None:
         # 1 skill with exports + 2 SKF skills that resolve to zero exports
         # emit "no exports found" warnings => 2 warnings / 5 total = 0.40 >

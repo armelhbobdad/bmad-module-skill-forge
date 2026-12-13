@@ -1030,6 +1030,39 @@ def test_a_stack_skill_is_its_own_subdivision_never_an_orphan(tmp_path):
     assert entries["zod"]["skill_type"] is None and entries["zod"]["source_repo_basename"] == "zod"
 
 
+def test_a_stack_skill_is_not_one_of_the_two_skills_the_run_needs(tmp_path):
+    """Review of #1326, item 9: a stack skill is composed from other skills, so a skills folder holding one
+    single skill and one stack has one skill to analyze. The two-skill check, its message and skillsAnalyzed
+    read the helper's analyzable_count; the failure budget keeps skill_count, every skill SKF generated."""
+    init = _read(REFERENCES / "init.md")
+    assert "`{analyzable_count}` ← `analyzable_count` (the skills whose `skill_type` is not `stack`" in init
+    gate = _section(init, "- At least 2 skills SKF generated", "\n\n")
+    assert gate.startswith("- At least 2 skills SKF generated, not counting stack skills, must exist "
+                           "(`{analyzable_count}`;")
+    assert "**Cannot proceed.** Only {analyzable_count} skill(s) SKF generated, not counting stack skills" in gate
+    assert "{skill_count}" not in gate
+    budget = _section(init, "**Failure-budget guard:**", "\n")
+    assert "across {skill_count} skill(s)" in budget and "analyzable_count" not in budget
+    # The documented call, on one single skill and one stack: two skills, one to analyze, so the run stops.
+    [call] = [line.strip() for line in init.splitlines()
+              if line.strip().startswith("uv run {enumerateStackSkillsHelper} enumerate ")]
+    skills = tmp_path / "skills"
+    _skill(skills, "zod", "# Zod\n", "https://github.com/colinhacks/zod")
+    package = skills / "app-stack" / "1.0.0" / "app-stack"
+    package.mkdir(parents=True)
+    (package / "SKILL.md").write_bytes(b"# App stack\n")
+    (package / "metadata.json").write_bytes(json.dumps({
+        "name": "app-stack", "skill_type": "stack", "generated_by": "create-stack-skill", "confidence_tier": "T1",
+        "exports": ["appStack"], "libraries": ["zod"]}).encode("utf-8"))
+    words = shlex.split(call.split(" > ", 1)[0].replace("{skills_output_folder}", skills.as_posix()))
+    assert words[:3] == ["uv", "run", "{enumerateStackSkillsHelper}"], words
+    proc = _run([ENUMERATE, *words[3:]])
+    assert proc.returncode == 0, proc.stderr
+    inventory = json.loads(proc.stdout)
+    assert inventory["skill_count"] == 2 and inventory["analyzable_count"] == 1
+    assert inventory["inventory_reliable"] is True
+
+
 def test_other_technologies_count_only_what_the_system_runs(tmp_path):
     """hc other-technologies-inclusion-rule: every unmatched name reached the Missing row and its [CS]/[QS]
     advice, while Refine Architecture already left out languages, protocols and data formats. Section 2 counts a
@@ -1793,7 +1826,7 @@ def test_step_4_fills_only_the_per_run_keys():
             "previousReport", "skillsAnalyzed", "stepsCompleted"]
     at = [fill.index(f"`{key}`" if key != "stepsCompleted" else f"`{key}: ") for key in keys]
     assert at == sorted(at), keys
-    assert "`stepsCompleted: ['init']`" in fill and "`skillsAnalyzed` ← `{skill_count}`" in fill
+    assert "`stepsCompleted: ['init']`" in fill and "`skillsAnalyzed` ← `{analyzable_count}`" in fill
     for gone in ("**Populate frontmatter", "provisional until step 5", "This skill produces the feasibility report "
                  "schema", "**Populate producer-local bookkeeping keys"):
         assert gone not in init, gone
