@@ -1466,7 +1466,11 @@ def test_the_api_line_has_one_ranking():
     for normalized in ("without backticks, `()`, a module qualifier (`cognee.add` is `add`) or generic parameters "
                        "(`Meta<T = Args>` is `Meta`)", "split a cell that names several on `/`"):
         assert normalized in rank
-    assert "Take each name once, only when metadata.json `exports` lists it" in rank
+    assert "Take each name once, only when metadata.json `exports` lists it or the provenance map at " \
+           "`{forge_provenance_map}` holds an entry of that name (an extracted export the package's entry points do " \
+           "not export, such as a `specific-modules` skill's, included; any name, for a `docs-only` or " \
+           "`reference-app` skill)" in rank, "13.1.0 dogfood: a name the map holds keeps its place"
+    assert "Match a row's name to `exports` and to the provenance map without backticks" in rank
     assert "never one the current SKILL.md marks deprecated or removed: a bullet of a section whose heading names " \
            "deprecations, migration or breaking changes gives it as the deprecated, removed or renamed name (not as " \
            "its replacement), or its `## Key API Summary` row's purpose says deprecated or removed" in rank
@@ -1490,8 +1494,8 @@ def test_the_api_line_has_one_ranking():
            "not the `()` its `|api:` placeholder gives functions: §3b item 2 sets each api name's `()`." in five, \
         "#1093: Update Skill takes no `()` rule from create-skill's first-snippet placeholder"
     exports = _line(five, "- **Headline exports changed**")
-    assert "In gap-driven mode it fires only when a name of the prior line left `exports` or SKILL.md now marks it " \
-           "deprecated or removed: a line that differs by the ranking alone" in exports
+    assert "In gap-driven mode it fires only when a name of the prior line left both `exports` and the provenance " \
+           "map or SKILL.md now marks it deprecated or removed: a line that differs by the ranking alone" in exports
 
 
 def test_an_anchor_skill_md_holds_stays_on_skill_md():
@@ -1951,11 +1955,11 @@ def test_the_prior_api_line_sets_the_mark_of_each_name_it_lists():
                      "first the `prior_api` names", PRIOR_MARK_CLAUSE + ": " + KIND_REASON, NEW_NAME_CLAUSE)
     assert _line(_read(SNIPPET_FORMAT), "|api: ") == TEMPLATE_API
     assert "`{forge_provenance_map}` ← `paths.provenance_map.path` (that folder's `provenance-map.json`, else the " \
-           "flat copy, else null), whose `export_type` gives step 2 the `()` of an api name new to the line." \
-           in _read(LOAD)
+           "flat copy, else null), whose entries let step 2's api ranking keep a name metadata.json `exports` does " \
+           "not list, and whose `export_type` gives step 2 the `()` of an api name new to the line." in _read(LOAD)
     exports = _line(_regeneration(), "- **Headline exports changed**")
-    assert "differ from the prior snippet's `|api:` line (a listed name left `exports` or is now deprecated, or a " \
-           "`NEW_EXPORT` took a free slot)." in exports
+    assert "differ from the prior snippet's `|api:` line (a listed name left both `exports` and the provenance map " \
+           "or is now deprecated, or a `NEW_EXPORT` took a free slot)." in exports
     assert "MODIFIED_EXPORT" not in exports and "changed the kind" not in exports
 
 
