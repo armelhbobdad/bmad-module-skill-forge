@@ -10,12 +10,18 @@ step that runs those tests on ast-grep's minimum.
   minimum, and another version, or none, raises WrongAstGrep, so they fail.
 - The python job's step that sets SKF_AST_GREP_AT_MINIMUM=1 installs
   ast-grep's minimum, runs test:python's command otherwise, and names exactly
-  the test files that load test/ast_grep_pin.py: a new test file that runs a
-  real ast-grep through it is run on the minimum too.
-- A test file that looks ast-grep up on PATH, runs a search with it, or
-  pins ast-grep-cli itself loads test/ast_grep_pin.py, so the run on the
-  minimum covers it, and no test file reads the pin from package.json on its
-  own.
+  the test files that load test/ast_grep_pin.py: a new test file that loads
+  it is run on the minimum too.
+- A test file whose own text names ast-grep as a run (a PATH lookup, an
+  ast-grep scan or run argv, an ast-grep-cli pin) loads test/ast_grep_pin.py,
+  and no test file reads the pin from package.json on its own.
+
+What this file cannot see: most of the files that run a real ast-grep run it
+through an SKF script (the extractor, the verifier), so ast-grep is not in
+their argv, and it does not check that a file gates those tests on
+AST_GREP_PIN.binary(). Review checks those; it only catches a file that names
+ast-grep in its own text without loading the helper, and a helper-loading
+file left off the run on the minimum.
 """
 
 from __future__ import annotations
@@ -36,9 +42,10 @@ THIS_FILE = Path(__file__).resolve().relative_to(REPO).as_posix()
 HELPER = "test/ast_grep_pin.py"
 WORKFLOW = REPO / ".github" / "workflows" / "quality.yaml"
 LOADER = 'spec_from_file_location("ast_grep_pin"'
-# How a test file finds or runs a real ast-grep: it looks it up on PATH, runs
-# a search with it, or pins ast-grep-cli itself. A bare ["ast-grep"] list is
-# data (a missing-tools list, a mocked argv), so it does not count.
+# How a test file's own text shows it runs a real ast-grep: it looks it up on
+# PATH, runs a search with it, or pins ast-grep-cli itself. A bare
+# ["ast-grep"] list is data (a missing-tools list, a mocked argv), so it does
+# not count. A run through an SKF script does not show here (see above).
 REAL_AST_GREP = re.compile(r"""which\(\s*["']ast-grep["']|\[\s*["']ast-grep["']\s*,\s*["'](?:scan|run)["']|ast-grep-cli==""")
 
 _SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / HELPER)
@@ -162,7 +169,7 @@ def _loaders(root: Path = REPO) -> list[str]:
 
 
 def _unpinned_runs(root: Path = REPO) -> list[str]:
-    """The test files that run a real ast-grep without loading the helper."""
+    """The test files whose own text names an ast-grep run, but that do not load the helper."""
     return [rel for rel, text in _test_files(root) if REAL_AST_GREP.search(text) and LOADER not in text]
 
 
@@ -207,13 +214,13 @@ def test_data_that_names_ast_grep_is_no_run(text):
     assert not REAL_AST_GREP.search(text)
 
 
-def test_every_test_file_that_runs_a_real_ast_grep_loads_the_helper():
+def test_every_test_file_that_names_an_ast_grep_run_loads_the_helper():
     assert _unpinned_runs() == [], (
         f"load {HELPER} and gate the real runs on AST_GREP_PIN.binary() (see test-skf-create-skill-recipes.py), "
         "then add the file to the run on ast-grep's minimum in .github/workflows/quality.yaml")
 
 
-def test_a_new_file_that_runs_ast_grep_without_the_helper_is_found(tmp_path):
+def test_a_new_file_that_names_an_ast_grep_run_without_the_helper_is_found(tmp_path):
     for rel, body in (("test/test-new-lookup.py", 'X = shutil.which("ast-grep")\n'),
                       ("tests/x/test_new_search.py", 'subprocess.run(["ast-grep", "scan", "-r", "r.yml"])\n'),
                       ("tests/x/test_new_pin.py", 'PIN = re.compile(r"--with ast-grep-cli==([\\w.]+)")\n'),

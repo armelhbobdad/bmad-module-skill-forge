@@ -11,7 +11,9 @@ job runs every file that loads this module so, after the Python tests, with
 `--with ast-grep-cli==<minimum>`. In that mode an ast-grep of another version,
 or none, raises WrongAstGrep instead of skipping, so the run cannot pass with
 every real run skipped. test/test-ast-grep-pin.py checks that the workflow
-step names exactly the files that load this module, at the minimum.
+step names exactly the files that load this module, at the minimum, and that
+a file whose own text runs ast-grep loads it; a file that runs ast-grep only
+through an SKF script it cannot see, so review checks that.
 
 Not a test file (no test- prefix, so pytest does not collect it): the test
 files under test/ and tests/ load it by path with importlib, as they load the

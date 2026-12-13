@@ -399,10 +399,12 @@ jobs:
 
       # test:python pins a newer ast-grep-cli than ast-grep's minimum in
       # skills/bmod-skf/scripts/shared/tool-requirements.yaml, so this runs
-      # every test file that runs a real ast-grep (each loads
-      # test/ast_grep_pin.py; test/test-ast-grep-pin.py fails a file that
-      # runs one without it) again on the minimum, and the minimum keeps a
-      # run behind it. With SKF_AST_GREP_AT_MINIMUM set they read the minimum
+      # every test file that runs a real ast-grep, directly or through an SKF
+      # script (each loads test/ast_grep_pin.py), again on the minimum, and
+      # the minimum keeps a run behind it. test/test-ast-grep-pin.py fails a
+      # file that names an ast-grep run in its own text without loading the
+      # helper; a run through an SKF script it cannot see, so review checks
+      # that. With SKF_AST_GREP_AT_MINIMUM set they read the minimum
       # from that file, and fail when the ast-grep here is another version, so
       # the pin below must follow the minimum; test/test-ast-grep-pin.py
       # checks the pin and the file list. A step, not a job of its own, so the
