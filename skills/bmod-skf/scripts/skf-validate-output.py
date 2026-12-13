@@ -138,13 +138,18 @@ from urllib.parse import unquote
 def frontmatter_fields(fm_text):
     """The frontmatter block read as YAML: `(fields, None)`, or `(None, problem)`.
 
-    `fields` is the block's top-level mapping (`{}` for an empty block), so a
+    `fields` is the block's top-level mapping (`{}` for an empty block), its
+    keys as strings, so a
     folded or literal description line that holds a colon (the stack
     template's `NOT for: ...`), a `#` line inside a block, the keys of a nested
     map such as `metadata:` and a uniformly indented block all read as YAML
     reads them. `problem` is the message for a block that is not valid YAML
     (a plain description continued on a line holding `: `) or is not a
-    mapping, the messages skf-validate-frontmatter.py gives.
+    mapping, the messages skf-validate-frontmatter.py gives. A value PyYAML
+    cannot build (`2025-02-29`, `!!int abc`, `!!timestamp foo`, flow
+    collections nested past the recursion limit) or a key that has no
+    string form (an int key of more than 4300 digits) reads as invalid YAML
+    too, so the helper still writes its JSON.
     """
     # Imported here: skf-scan-skill-md-structure.py loads this file for its
     # stack heading names in an environment without PyYAML.
@@ -152,13 +157,13 @@ def frontmatter_fields(fm_text):
 
     try:
         data = yaml.safe_load(fm_text)
-    except yaml.YAMLError as exc:
+        if data is None:
+            return {}, None
+        if not isinstance(data, dict):
+            return None, "Frontmatter must be a YAML mapping"
+        return {str(key): value for key, value in data.items()}, None
+    except (yaml.YAMLError, ValueError, TypeError, AttributeError, RecursionError) as exc:
         return None, f"Invalid YAML in frontmatter: {exc}"
-    if data is None:
-        return {}, None
-    if not isinstance(data, dict):
-        return None, "Frontmatter must be a YAML mapping"
-    return data, None
 
 
 def validate_frontmatter(content, skill_name=None):
@@ -210,7 +215,7 @@ def validate_frontmatter(content, skill_name=None):
 
     # Allowed fields
     allowed = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
-    for key in map(str, fm):
+    for key in fm:
         if key not in allowed:
             issues.append({"severity": "low", "field": key, "message": f"Unknown frontmatter field: {key}"})
 

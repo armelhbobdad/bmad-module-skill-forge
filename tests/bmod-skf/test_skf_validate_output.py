@@ -227,6 +227,36 @@ class TestSkfValidateOutput:
             else:
                 assert issues == expected, (case, newline, issues)
 
+    # Review round 2 of #1326: shapes PyYAML parses but cannot build, or a key with no string form. They raised
+    # ValueError, AttributeError or RecursionError past the YAMLError guard, so the CLI printed a traceback and
+    # no JSON. Each reads as invalid YAML now. The nesting stays small: 600 levels pass the recursion limit.
+    CONSTRUCT_ERRORS = [
+        ("impossible date", "name: demo\ndescription: 2025-02-29\n"),
+        ("int tag on text", "name: demo\ndescription: !!int abc\n"),
+        ("timestamp tag on text", "name: demo\ndescription: !!timestamp foo\n"),
+        ("flow nesting past the recursion limit", "name: demo\ndescription: " + "[" * 600 + "]" * 600 + "\n"),
+        ("int key of 4400 digits", "name: demo\ndescription: d\n? " + "1" * 4400 + "\n: x\n"),
+    ]
+
+    @pytest.mark.parametrize("case,fm_text", CONSTRUCT_ERRORS, ids=[c[0] for c in CONSTRUCT_ERRORS])
+    def test_a_value_pyyaml_cannot_build_is_invalid_yaml(self, case, fm_text):
+        fields, problem = mod.frontmatter_fields(fm_text)
+        assert fields is None and problem.startswith("Invalid YAML in frontmatter: "), case
+        issues = mod.validate_frontmatter(f"---\n{fm_text}---\n\n# Demo\n", "demo")
+        assert [(i["severity"], i["field"]) for i in issues] == [("high", "frontmatter")], (case, issues)
+
+    def test_the_cli_writes_its_json_for_a_value_pyyaml_cannot_build(self, tmp_path):
+        """Update Skill's fallback and Create Stack Skill's validate step read the JSON, so the CLI must print it."""
+        pkg = tmp_path / "demo"
+        pkg.mkdir()
+        (pkg / "SKILL.md").write_text("---\nname: demo\ndescription: 2025-02-29\n---\n\n# Demo\n", encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(SCRIPT), str(pkg)], capture_output=True, text=True, check=False)
+        assert "Traceback" not in proc.stderr, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["result"] == "FAIL"
+        assert any(i["field"] == "frontmatter" and i["message"].startswith("Invalid YAML in frontmatter: ")
+                   for i in out["validation"]["skill_md"]["frontmatter"]), out["validation"]["skill_md"]
+
     def test_a_frontmatter_that_is_no_mapping_is_one_issue(self):
         assert mod.validate_frontmatter("---\njust text\n---\n\n# Demo\n", "demo") == [
             {"severity": "high", "field": "frontmatter", "message": "Frontmatter must be a YAML mapping"}]
