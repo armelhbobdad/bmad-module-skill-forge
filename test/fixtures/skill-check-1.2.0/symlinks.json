@@ -1,4 +1,11 @@
 {
+ "cases/fan/skills/d0/x": "../d1",
+ "cases/fan/skills/d0/y": "../d1",
+ "cases/fan/skills/d1/x": "../d2",
+ "cases/fan/skills/d1/y": "../d2",
+ "cases/fan/skills/d2/x": "../d3",
+ "cases/fan/skills/d2/y": "../d3",
+ "cases/fix2/skills/linked/SKILL.md": "../../shared/SKILL.md",
  "cases/sym/skills/alias": "real",
  "cases/sym/skills/broken/SKILL.md": "missing.md",
  "cases/sym/skills/linked/SKILL.md": "../../shared/SKILL.md",

@@ -1481,6 +1481,115 @@
     "cases/diffm/b"
    ],
    "compare": "text"
+  },
+  {
+   "id": "exclude-dir-trailing-slash",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--exclude",
+    "skills/b/"
+   ]
+  },
+  {
+   "id": "exclude-dir-config-trailing-slashes",
+   "args": [
+    "check",
+    "cases/excl",
+    "--format",
+    "json",
+    "--config",
+    "configs/exclude-trailing-slashes.json"
+   ]
+  },
+  {
+   "id": "glob-include-range-reversed",
+   "args": [
+    "check",
+    "cases/brace",
+    "--format",
+    "json",
+    "--include",
+    "**/s{1300..1}/SKILL.md"
+   ]
+  },
+  {
+   "id": "glob-include-range-step",
+   "args": [
+    "check",
+    "cases/brace",
+    "--format",
+    "json",
+    "--include",
+    "**/s{1..1500..1}/SKILL.md"
+   ]
+  },
+  {
+   "id": "glob-include-range-over-limit",
+   "args": [
+    "check",
+    "cases/brace",
+    "--format",
+    "json",
+    "--include",
+    "**/s{1..1001}/SKILL.md"
+   ],
+   "compare": "exit"
+  },
+  {
+   "id": "allowlist-glob-range-large",
+   "args": [
+    "check",
+    "cases/brace",
+    "--format",
+    "json",
+    "--config",
+    "configs/allow-range-large.json"
+   ]
+  },
+  {
+   "id": "alias-redefined",
+   "args": [
+    "check",
+    "cases/alias2",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "symlinks-fan-out",
+   "args": [
+    "check",
+    "cases/fan",
+    "--format",
+    "json"
+   ],
+   "symlinks": true
+  },
+  {
+   "id": "fix-two-paths-one-file",
+   "args": [
+    "check",
+    "cases/fix2",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true,
+   "symlinks": true
+  },
+  {
+   "id": "fix-lone-surrogate",
+   "args": [
+    "check",
+    "cases/fix/lone",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
   }
  ]
 }

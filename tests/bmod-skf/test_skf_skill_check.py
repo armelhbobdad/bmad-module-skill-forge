@@ -25,6 +25,7 @@ Two layers:
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import io
 import json
@@ -169,6 +170,9 @@ def port_args(entry: dict) -> list[str]:
 
 
 KEEPS_FRONTMATTER = {"fix-bad-yaml", "fix-bom", "fix-unclosed"}
+# Two paths in folders named differently lead to one file: each run renames it
+# for the path fixed last, in 1.2.0 as in the port, so no run is the last.
+FLIPS_EACH_RUN = {"fix-two-paths-one-file"}
 
 
 def test_manifest_and_goldens_agree():
@@ -257,11 +261,13 @@ def test_parity_fix_golden(entry, tmp_path):
             assert body.startswith("\n")
             text = text.replace("---\n\n", "---\n", 1)
         assert split_skill(mine) == split_skill(text), rel
-        assert (root / rel).with_name((root / rel).name + ".skf-tmp").exists() is False
-    # A second run finds nothing left to fix and leaves every byte alone.
-    after = {p: p.read_bytes() for p in target.rglob("*") if p.is_file()}
+    assert not list(root.rglob("*.skf-tmp"))  # no temporary file is left, whatever its random name
+    if entry["id"] in FLIPS_EACH_RUN:
+        return
+    # A second run finds nothing left to fix, leaves every byte alone and adds no file.
+    after = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
     again = json.loads(run(port_args(entry), root)[1])
-    assert again["filesUpdated"] == [] and {p: p.read_bytes() for p in after} == after
+    assert again["filesUpdated"] == [] and {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == after
 
 
 # --------------------------------------------------------------------------- JavaScript semantics
@@ -530,8 +536,7 @@ def test_symlinked_skill_folder_is_checked_per_path_in_parity_and_once_in_skf(tm
     report = json.loads(out)
     assert report["summary"]["skillCount"] == 1 and code == 0 and report["diagnostics"] == []
     assert [s["relativePath"] for s in report["scores"]] == ["skills/real/SKILL.md"]
-    assert err == ("skf-skill-check: skills/alias/SKILL.md is the same file as skills/real/SKILL.md; "
-                   "checked once (skf profile)\n")
+    assert err == "skf-skill-check: skills/alias is the same folder as skills/real; checked once (skf profile)\n"
 
 
 def test_symlink_cycle_is_not_followed_forever(tmp_path):
@@ -612,15 +617,31 @@ def test_unreadable_folder_stops_parity_and_is_reported_in_skf(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="needs a file system that takes any bytes as a name")
-def test_name_that_is_not_utf8_is_skipped_with_a_warning(tmp_path):
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_name_that_is_not_utf8_is_skipped(tmp_path, profile):
     skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
     bad = os.path.join(os.fsencode(tmp_path / "skills"), b"bad\xff")
     os.makedirs(bad)
     with open(os.path.join(bad, b"SKILL.md"), "wb") as handle:
         handle.write(b"---\nname: bad\n---\n")
-    code, out, err = run(["check", "skills", "--format", "json"], tmp_path)
+    code, out, err = run(["check", "skills", "--format", "json", "--profile", profile], tmp_path)
     assert code == 0 and json.loads(out)["summary"]["skillCount"] == 1
-    assert err == "skf-skill-check: skipped bad\ufffd: the name is not valid UTF-8\n"
+    # 1.2.0 skips it silently; the skf profile says so.
+    assert err == ("" if profile == "parity" else "skf-skill-check: skipped bad\ufffd: the name is not valid UTF-8\n")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX arguments are bytes")
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_target_that_is_not_utf8_reads_as_node_reads_it(tmp_path, profile):
+    skill(tmp_path / "caf\udce9", "x", f"name: x\ndescription: {GOOD}")  # the folder exists as caf\xe9
+    code, out, err = run(["check", "caf\udce9", "--format", "json", "--profile", profile], tmp_path)
+    if profile == "parity":  # Node turns the byte into U+FFFD: that folder does not exist
+        assert code == 0 and err == ""
+        report = json.loads(out)
+        assert report["summary"]["skillCount"] == 0 and report["metadata"]["roots"] == ["caf\ufffd"]
+        assert out.encode("utf-8")
+    else:
+        assert (code, out, err) == (2, "", "Target not found: caf\ufffd\n")
 
 
 @pytest.mark.parametrize("profile", ["parity", "skf"])
@@ -918,19 +939,22 @@ def test_fix_refuses_invalid_utf8(tmp_path):
     assert all(not f["applied"] and "UTF-8" in f["reason"] for f in report["fixes"])
 
 
-def test_fix_write_is_atomic(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_fix_write_is_atomic(tmp_path, monkeypatch, dir_fd):
     path = skill(tmp_path, "fixme", FM.format("wrong"))
     os.chmod(path, 0o640)
     original = path.read_bytes()
 
-    def boom(src, dst):
-        raise OSError("disk full")
+    def boom(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
 
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
     monkeypatch.setattr(sc.os, "replace", boom)
+    monkeypatch.setattr(sc.os, "rename", boom)
     report = fix(tmp_path)
     assert path.read_bytes() == original
     assert not list(path.parent.glob("*.skf-tmp"))
-    assert report["filesUpdated"] == [] and "write failed" in report["fixes"][0]["reason"]
+    assert report["filesUpdated"] == [] and report["fixes"][0]["reason"] == "write failed: No space left on device"
     monkeypatch.undo()
     fix(tmp_path)
     assert b"name: fixme\n" in path.read_bytes() and not list(path.parent.glob("*.skf-tmp"))
@@ -949,6 +973,7 @@ def test_fix_retries_a_windows_permission_error(tmp_path, monkeypatch):
         real_replace(src, dst)
 
     monkeypatch.setattr(sc, "_IS_WINDOWS", True)
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", False)
     monkeypatch.setattr(sc.os, "replace", flaky)
     fix(tmp_path)
     assert len(calls) == 2 and b"name: fixme" in path.read_bytes()
@@ -1256,3 +1281,315 @@ def test_header_carries_both_licenses():
     assert "The above copyright notice and this permission notice shall be included in all" in head
     assert "Copyright (c) 2025 BMad Code, LLC" in head
     assert 'dependencies = ["pyyaml"]' in head and 'requires-python = ">=3.11"' in head
+
+
+# --------------------------------------------------------------------------- review of #1323, round 2
+
+
+def run_bounded(args: list[str], cwd: Path, timeout: float = 120) -> tuple[int, str, str, float]:
+    """Run the port in a child process, so that a regression to an exponential
+    case fails on the timeout instead of hanging the suite."""
+    started = time.monotonic()
+    proc = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, timeout=timeout)
+    return (proc.returncode, proc.stdout.decode("utf-8"), proc.stderr.decode("utf-8"),
+            time.monotonic() - started)
+
+
+ALIAS_ERROR = "invalid YAML frontmatter: Excessive alias count indicates a resource exhaustion attack"
+
+
+@pytest.mark.parametrize("aliases, error", [(32, None), (33, ALIAS_ERROR)])
+def test_redefined_anchor_keeps_the_weight_of_aliases_made_before(aliases, error):
+    # y was built from the first x (3 by then); redefining x must not make y weigh 0.
+    fm = "metadata:\n  a: &x [1]\n  b: &y [*x, *x]\n  c: &x [2]\n  d: [" + ", ".join(["*y"] * aliases) + "]"
+    assert sc.parse_frontmatter(f"---\n{fm}\n---\n").error == error
+
+
+def test_alias_bomb_built_through_redefined_anchors_is_rejected_quickly(tmp_path):
+    levels = "".join(f"l{i}: &a{i} [" + ", ".join([f"*a{i - 1}"] * 9) + f"]\nr{i}: &a{i - 1} z\n" for i in range(1, 10))
+    skill(tmp_path, "bomb", "name: bomb\nl0: &a0 lol\n" + levels + "description: *a9")
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
+    assert seconds < 15 and (code, err) == (1, "")
+    assert [d["message"] for d in json.loads(out)["diagnostics"]] == [ALIAS_ERROR]
+
+
+def empty_alias_levels(levels: int, width: int = 100) -> str:
+    lines = ["e0: &e0 []"]
+    lines += [f"e{i}: &e{i} [" + ",".join([f"*e{i - 1}"] * width) + "]" for i in range(1, levels + 1)]
+    return "\n".join(lines) + f"\ndescription: *e{levels}"
+
+
+def test_aliases_of_empty_lists_are_joined_once(tmp_path):
+    # 1.2.0 takes about 26 s here: String() of a 10**8-character list.
+    skill(tmp_path, "x", "name: x\n" + empty_alias_levels(4))
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path)
+    assert seconds < 30 and (code, err) == (0, "")
+    assert [d["ruleId"] for d in json.loads(out)["diagnostics"]] == ["frontmatter.unknown_fields"]
+
+
+def test_text_past_the_javascript_string_limit_stops_as_1_2_0_does(tmp_path):
+    # 10**10 characters: V8 throws "Invalid string length" and 1.2.0 exits 2.
+    skill(tmp_path, "x", "name: x\n" + empty_alias_levels(5))
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path)
+    assert seconds < 30 and (code, out, err) == (2, "", "Invalid string length\n")
+
+
+def test_js_string_joins_shared_lists_once_and_keeps_array_join_cycles():
+    level = []
+    for _ in range(5):
+        level = [level] * 100
+    with pytest.raises(sc.CliError, match="^Invalid string length$"):
+        sc.js_string(level)
+    three = [[[[]] * 100] * 100] * 100
+    assert sc.js_string(three) == "," * 999_999
+    loop: list = ["a"]
+    loop.append(loop)
+    shared = [loop, loop, [loop]]
+    assert sc.js_string(shared) == "a,,a,,a,"  # each inner loop joins itself as ""
+    assert sc.js_string(sc.load_yaml("&d [a, [b, *d]]")) == "a,b,"
+
+
+def test_canon_numbers_shared_structure_once():
+    level: list = []
+    for _ in range(6):
+        level = [level] * 100
+    started = time.monotonic()
+    assert sc._canon(level) == sc._canon(sc.load_yaml(empty_alias_levels(6).replace("description", "z"))["z"])
+    assert time.monotonic() - started < 5
+    assert sc._canon({"a": [1, 2]}) == sc._canon({"a": [1, 2]}) != sc._canon({"a": [1, "2"]})
+    assert sc._canon([True]) != sc._canon([1]) and sc._canon(float("nan")) == sc._canon(float("nan"))
+    assert sc._canon(sc.load_yaml("!!set {a: null}")) == sc._canon(sc.load_yaml("!!set {a: null}"))
+
+
+def test_fix_reads_the_file_again_before_each_path(tmp_path):
+    shared = write(tmp_path / "shared" / "SKILL.md", NEEDS_FIX.format("linked"))
+    symlink_or_skip("../../shared/SKILL.md", tmp_path / "skills" / "linked" / "SKILL.md")
+    code, out, _ = run(["check", ".", "--fix", "--format", "json"], tmp_path)
+    report = json.loads(out)
+    # shared/ is fixed first (name and newline); linked/ then starts from that, as in 1.2.0.
+    assert shared.read_bytes().startswith(b"---\nname: shared\n") and shared.read_bytes().endswith(b"# B\n")
+    assert [(f["file"], f["ruleId"], f["applied"]) for f in report["fixes"]] == [
+        ("shared/SKILL.md", "frontmatter.name_matches_directory", True),
+        ("shared/SKILL.md", "file.trailing_newline_single", True),
+        ("skills/linked/SKILL.md", "file.trailing_newline_single", False),
+    ]
+    assert ("skills/linked/SKILL.md", "frontmatter.name_matches_directory") in {
+        (d["file"], d["ruleId"]) for d in report["diagnostics"]}
+    assert ("shared/SKILL.md", "frontmatter.name_matches_directory") not in {
+        (d["file"], d["ruleId"]) for d in report["diagnostics"]}
+    assert code == 1
+
+
+def _swap_folder(work: Path) -> None:
+    os.rename(work / "root" / "skills" / "x", work / "root" / "skills" / "x.old")
+    os.symlink(os.path.join("..", "..", "outside"), work / "root" / "skills" / "x")
+
+
+def _swap_file(work: Path) -> None:
+    path = work / "root" / "skills" / "x" / "SKILL.md"
+    os.rename(path, path.with_name("SKILL.md.orig"))
+    os.symlink(os.path.join("..", "..", "..", "outside", "SKILL.md"), path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks swapped during a write")
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+@pytest.mark.parametrize("when, swap", [
+    ("after-check", "file"), ("after-check", "folder"), ("before-rename", "file"), ("before-rename", "folder"),
+])
+def test_fix_write_cannot_be_moved_outside_the_root_by_a_swap(tmp_path, monkeypatch, dir_fd, when, swap):
+    """A file or folder swapped for a symlink to outside the root, after the
+    root check or while the temporary file is written, never redirects the
+    write: the victim outside keeps its bytes and no temporary file is left."""
+    write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    victim = write(tmp_path / "outside" / "SKILL.md", "VICTIM DATA\n")
+    do_swap = (lambda: _swap_file(tmp_path)) if swap == "file" else (lambda: _swap_folder(tmp_path))
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    fired: list[bool] = []
+    if when == "after-check":
+        checked = sc._write_refusal
+
+        def hooked(skill_, roots):
+            result = checked(skill_, roots)
+            fired.append(True)
+            do_swap()
+            return result
+
+        monkeypatch.setattr(sc, "_write_refusal", hooked)
+    else:
+        write_all = sc._write_all
+
+        def hooked_write(fd, data):
+            write_all(fd, data)
+            fired.append(True)
+            do_swap()
+
+        monkeypatch.setattr(sc, "_write_all", hooked_write)
+    code, out, err = run(["check", "root", "--fix", "--format", "json"], tmp_path)
+    report = json.loads(out)
+    assert fired and code in (0, 1) and err == ""
+    assert victim.read_bytes() == b"VICTIM DATA\n"
+    assert not list(tmp_path.rglob("*.skf-tmp")) or (not dir_fd and swap == "folder" and when == "before-rename")
+    (entry,) = report["fixes"]
+    if not entry["applied"]:
+        assert entry["reason"] in ("the folder changed while it was written; the file is kept as is",
+                                   "the file was replaced while it was written; it is kept as is")
+    if when == "after-check" and dir_fd:  # the check and the write see the same folder, or nothing is written
+        assert entry["applied"] is False
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="POSIX folder modes; root writes anywhere")
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_fix_in_a_read_only_folder_gives_a_fixed_reason(tmp_path, monkeypatch, dir_fd):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", NEEDS_FIX.format("fixme"))
+    original = path.read_bytes()
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    os.chmod(path.parent, 0o555)
+    try:
+        report = fix(tmp_path)
+    finally:
+        os.chmod(path.parent, 0o755)
+    assert path.read_bytes() == original and report["filesUpdated"] == []
+    assert report["fixes"] == [{"ruleId": "file.trailing_newline_single", "file": "skills/fixme/SKILL.md",
+                                "applied": False, "reason": "the folder is read-only; the file is kept as is"}]
+    assert sorted(p.name for p in path.parent.iterdir()) == ["SKILL.md"]
+
+
+def test_fix_writes_a_lone_surrogate_back_as_its_escape(tmp_path):
+    path = skill(tmp_path, "lone", 'name: lone\ndescription: "Short \\ud800 one"')
+    code, out, err = run(["check", "skills", "--fix", "--fix-description", "--format", "json"], tmp_path)
+    assert (code, err) == (0, "") and json.loads(out)["filesUpdated"] == ["skills/lone/SKILL.md"]
+    text = path.read_bytes().decode("utf-8")  # valid UTF-8
+    assert ('description: "Use when short \\ud800 one Include clear triggers, constraints, and expected '
+            'outcomes."\n') in text
+    assert sc.render_scalar("a\ud800") == '"a\\ud800"' and sc.render_scalar("a\U0001F600") == "a\U0001F600"
+    assert sc.load_yaml(f"k: {sc.render_scalar('x' + chr(0xDC00) + 'y')}") == {"k": "x\udc00y"}
+
+
+def test_skill_dir_name_that_is_not_utf8_is_refused(tmp_path):
+    skill(tmp_path, "x", "name: wrong\ndescription: " + GOOD)
+    for args in (["--skill-dir-name", "caf\udce9"], ["--skill-dir-name=caf\udce9"]):
+        assert run(["check", "skills", "--fix", *args], tmp_path) == (
+            2, "", "--skill-dir-name must be valid UTF-8.\n")
+
+
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_report_path_outside_the_folder(tmp_path, profile):
+    project = tmp_path / "project"
+    skill(project, "ok", f"name: ok\ndescription: {GOOD}")
+    write(project / "out.json", json.dumps({"output": {"reportPath": "../report.json"}}))
+    code, out, err = run(["check", "skills", "--config", "out.json", "--format", "json", "--profile", profile], project)
+    if profile == "skf":
+        assert (code, out, err) == (
+            2, "", "output.reportPath resolves outside the current folder: ../report.json (skf profile).\n")
+        assert not (tmp_path / "report.json").exists()
+    else:  # 1.2.0 writes wherever reportPath points
+        assert code == 0 and (tmp_path / "report.json").read_text(encoding="utf-8") == out
+
+
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_report_path_through_a_planted_link(tmp_path, profile):
+    project = tmp_path / "project"
+    skill(project, "ok", f"name: ok\ndescription: {GOOD}")
+    victim = write(tmp_path / "victim.txt", "keep\n")
+    symlink_or_skip("../../victim.txt", project / "out" / "report.json")
+    write(project / "c.json", json.dumps({"output": {"reportPath": "out/report.json"}}))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], project)
+    if profile == "skf":
+        assert (code, out) == (2, "") and "resolves outside the current folder" in err
+        assert victim.read_text(encoding="utf-8") == "keep\n"
+    else:  # 1.2.0's writeFileSync follows the link, and so does parity
+        assert code == 0 and victim.read_text(encoding="utf-8") == out
+        assert (project / "out" / "report.json").is_symlink()
+
+
+@pytest.mark.parametrize("profile, rule_id", [
+    (profile, rule_id) for profile in ("parity", "skf")
+    for rule_id in ("duplicates.name", "duplicates.description", "skf.unreadable_path", "frontmatter.required")
+])
+def test_rules_lookup_agrees_in_text_and_json(tmp_path, profile, rule_id):
+    text = run(["rules", rule_id, "--profile", profile], tmp_path)
+    as_json = run(["rules", rule_id, "--profile", profile, "--format", "json"], tmp_path)
+    assert text[0] == as_json[0] and text[2] == as_json[2]
+    listed_text = run(["rules", "--profile", profile], tmp_path)[1]
+    listed_json = {r["id"] for r in json.loads(run(["rules", "--profile", profile, "--format", "json"], tmp_path)[1])["rules"]}
+    assert (f"  {rule_id} (" in listed_text) == (rule_id in listed_json) == (text[0] == 0)
+    expected_found = rule_id == "frontmatter.required" or profile == "skf"
+    assert (text[0] == 0) == expected_found
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="POSIX folder modes; root reads anything")
+def test_unreadable_folder_that_no_include_reaches_is_never_read(tmp_path):
+    skill(tmp_path, "a", f"name: a\ndescription: {GOOD}")
+    locked = [tmp_path / "other" / "locked", tmp_path / "deep" / "x" / "locked3"]
+    for folder in locked:
+        folder.mkdir(parents=True)
+        os.chmod(folder, 0)
+    try:
+        for include in ("skills/*/SKILL.md", "skills/**/SKILL.md", "*/a/SKILL.md", "deep/*/SKILL.md"):
+            for profile in ("parity", "skf"):
+                code, out, err = run(["check", ".", "--include", include, "--format", "json",
+                                      "--profile", profile], tmp_path)
+                assert (code, err) == (0, ""), (include, profile)
+                assert not [d for d in json.loads(out)["diagnostics"] if d["ruleId"] == "skf.unreadable_path"]
+        # Every folder is reachable: fast-glob reads breadth first, so the shallow one fails first.
+        code, out, err = run(["check", ".", "--format", "json"], tmp_path)
+        assert (code, out) == (2, "") and err == f"EACCES: permission denied, scandir '{locked[0]}'\n"
+        code, out, err = run(["check", ".", "--include", "deep/x/*/SKILL.md", "--format", "json"], tmp_path)
+        assert (code, out) == (2, "") and err == f"EACCES: permission denied, scandir '{locked[1]}'\n"
+    finally:
+        for folder in locked:
+            os.chmod(folder, 0o755)
+
+
+def test_brace_ranges_are_refused_only_where_1_2_0_refuses_them():
+    assert len(sc.expand_braces("s{1001..1}")) == 1001  # reversed: braces never trips
+    assert len(sc.expand_braces("s{1..1500..1}")) == 1500  # an explicit step: never either
+    assert len(sc.expand_braces("s{0..999}")) == 1000 and len(sc.expand_braces("s{a..z}")) == 26
+    for pattern in ("s{1..1001}", "s{0..1000}", "s{-1..999}"):
+        with pytest.raises(sc.CliError, match="^expanded array length exceeds range limit. Use options.rangeLimit"):
+            sc.expand_braces(pattern)
+    for pattern in ("s{200000..1}", "s{1..300}{1..400}"):  # 1.2.0's stack gives out near 130000
+        with pytest.raises(sc.CliError, match="more than 100000 patterns"):
+            sc.expand_braces(pattern)
+    # The allowlist goes through minimatch: no range limit, at most 100000 values.
+    assert sc.glob_match("brace/s1500", "brace/s{1..1500}") and sc.glob_match("b/s9", "b/s{1..1500..2}")
+    assert len(sc._brace_range("1..200000", fast_glob=False)) == 100_000
+
+
+@pytest.mark.skipif(os.name == "nt", reason="many symlinks; Windows needs a privilege for each")
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_link_fan_out_is_walked_without_repeating_work(tmp_path, profile):
+    # d0 -> 2 links -> d1 -> 2 links ... d16: 2**16 paths to d16.
+    skill(tmp_path, "s", f"name: s\ndescription: {GOOD}")
+    for i in range(16):
+        for name in ("x", "y"):
+            symlink_or_skip(f"../d{i + 1}", tmp_path / "skills" / f"d{i}" / name, is_dir=True)
+    write(tmp_path / "skills" / "d16" / "README.md", "d\n")
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json", "--profile", profile], tmp_path)
+    assert (code, err) == (0, "") and json.loads(out)["summary"]["skillCount"] == 1
+    assert seconds < (60 if profile == "parity" else 15)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks")
+def test_skf_walks_a_real_folder_once_and_prefers_its_own_path(tmp_path):
+    skill(tmp_path, "tool", f"name: tool\ndescription: {GOOD}")
+    symlink_or_skip("../skills", tmp_path / ".claude" / "skills", is_dir=True)
+    symlink_or_skip("tool", tmp_path / "skills" / "again", is_dir=True)
+    code, out, err = run(["check", ".", "--profile", "skf", "--format", "json"], tmp_path)
+    report = json.loads(out)
+    assert code == 0 and [s["relativePath"] for s in report["scores"]] == ["skills/tool/SKILL.md"]
+    assert err == (  # in walk order: .claude sorts before skills
+        "skf-skill-check: .claude/skills is the same folder as skills; checked once (skf profile)\n"
+        "skf-skill-check: skills/again is the same folder as skills/tool; checked once (skf profile)\n"
+    )
+
+
+def test_nul_never_ends_the_frontmatter_even_when_old_stand_ins_are_taken():
+    # The first 48 stand-ins all appear in the text: the swap draws further ones.
+    taken = "".join(chr(c) for c in (*range(0xFDD0, 0xFDF0), *range(0xF8F0, 0xF900)))
+    parsed = sc.parse_frontmatter(f'---\nname: x\nnote: "{taken}"\ndescription: a\x00b\nfoo: bar\nn: a\x85b\n---\n')
+    assert parsed.error is None and parsed.frontmatter["foo"] == "bar"
+    assert parsed.frontmatter["description"] == "a\x00b" and parsed.frontmatter["n"] == "a\x85b"
+    assert parsed.frontmatter["note"] == taken

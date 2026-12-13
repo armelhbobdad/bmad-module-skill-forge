@@ -43,7 +43,12 @@ against `_capture.json` and refuses to write anything when one differs; it
 then appends the date and the ids to `recaptured` in `_capture.json`. The
 review of PR #1323 added the goldens from `ctl-chars` on and recaptured
 `body-rules` (its `tokens-5000` case now holds exactly 5000 tokens) and
-`_javascript.json` that way, in the same environment.
+`_javascript.json` that way, in the same environment. Its second round added
+the goldens from `exclude-dir-trailing-slash` on: excludes that end in a
+slash, brace ranges past the limit, reversed or with a step (in include
+patterns and in the allowlist), an anchor defined again after it was aliased,
+a fan of symlinks, a fix through two paths to one file and a fix of a lone
+surrogate escape.
 
 ## Layout
 
@@ -62,7 +67,9 @@ review of PR #1323 added the goldens from `ctl-chars` on and recaptured
   config files, baselines, the exact limits of each rule and `--fix`.
 - `symlinks.json`: a map of link path to relative target, made after the
   files: a symlinked skill folder, a symlinked `SKILL.md`, a broken link, a
-  `.claude/skills` link and a symlinked root. Where links cannot be made
+  `.claude/skills` link, a symlinked root, a fan of links (two links per
+  folder, three folders deep) and a `SKILL.md` reached through two paths that
+  `--fix` rewrites. Where links cannot be made
   (Windows without the privilege), the tests skip the goldens marked
   `symlinks`.
 - `manifest.json`: one entry per golden: its arguments, how to compare it
@@ -86,12 +93,18 @@ review of PR #1323 added the goldens from `ctl-chars` on and recaptured
   compared (skill-check always reports it at 1:1).
 - SARIF: byte for byte after replacing the tool driver's name, version and
   link with its rules.
-- Text (`diff`, `rules`): byte for byte.
+- Text (`diff`, `rules`): byte for byte. The port escapes control characters
+  from skill files in `diff` text as it does in `check` text, where 1.2.0
+  prints them raw; no `diff` golden holds one, and unit tests pin the escapes.
 - `--fix`: the report after the fix is equal; each file's frontmatter is equal
-  as parsed YAML, key order included, and its body is byte for byte equal. A
-  second run must find nothing to fix and change no byte. The port runs these
-  goldens with `--fix-description`, since skill-check's `--fix` also rewrites
-  descriptions; the exact bytes the port writes are pinned by unit tests.
+  as parsed YAML, key order included, and its body is byte for byte equal. No
+  temporary file is left anywhere in the corpus. A second run must find
+  nothing to fix, change no byte and add no file, except for
+  `fix-two-paths-one-file`: two paths in folders named differently lead to
+  one file, so each run renames it for the path fixed last, in 1.2.0 as in
+  the port. The port runs these goldens with `--fix-description`, since
+  skill-check's `--fix` also rewrites descriptions; the exact bytes the port
+  writes are pinned by unit tests.
 - Exit goldens: the exit code, and nothing on stdout.
 
 ## Documented deviations
@@ -113,8 +126,24 @@ Some inputs have no golden because the port refuses them on purpose (exit 2,
 covered by unit tests): extglobs and `(a|b)` groups in any pattern, and POSIX
 classes such as `[[:alpha:]]` in include and exclude patterns, which the
 picomatch 2.3.2 under skill-check's fast-glob misreads (it compiles
-`[[:alpha:]]rder3/SKILL.md` to `[a-zA-Z]rder3\/.md`). A symlink cycle has no
-golden either: fast-glob follows it until the system refuses the path (on
-Linux, a link back to `skills/` gives 41 copies of one skill, each flagged as
-a duplicate), while the port stops at a link back to a folder already on the
-walk and checks the skill once.
+`[[:alpha:]]rder3/SKILL.md` to `[a-zA-Z]rder3\/.md`), and a brace expansion
+that gives more than 100000 include or exclude patterns, where 1.2.0 stops
+near 130000 with "Maximum call stack size exceeded". A symlink cycle has no
+golden either: fast-glob follows it until the system refuses the path. On
+Linux a link back to `skills/` gives 41 copies of one skill, each flagged as
+a duplicate; when the cycle sits beside other links (`skills/alpha/loop`
+pointing at `..` next to `skills/beta` pointing at `alpha`), 1.2.0 stops
+instead with exit 2, `ELOOP: too many symbolic links encountered, scandir
+...`, and prints nothing. The port stops at a link back to a folder already
+on the walk and checks each skill once per path.
+
+Unit tests, not goldens, cover what the corpus cannot hold: folders that
+cannot be read (1.2.0's `EACCES` message, reproduced), names and arguments
+that are not valid UTF-8, files swapped for symlinks during a write, read-only
+folders, and the inputs 1.2.0 takes many seconds on (a 4-level fan of empty
+list aliases, 26 s, and a 5-level one, which stops with "Invalid string
+length", exit 2). The script's docstring lists every other difference: the
+`--fix` writes that differ (a read-only folder it declines, a hard link it splits),
+the YAML cases PyYAML reads otherwise (a lone CR inside the frontmatter, and
+the name of a list or mapping used as a key when it holds an alias), and the
+skf profile's own choices.
