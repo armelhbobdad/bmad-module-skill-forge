@@ -10,13 +10,17 @@
 - The api ranking keeps a name the provenance map holds, so a `specific-modules` skill whose documented
   surface sits outside its package entry point keeps its prior `|api:` names.
 - Export's test-report note leaves a null score's clause out instead of printing `n/a%`.
-- The Key API Summary header the assembly rules give is one Test Skill's floor reads.
+- The Key API Summary header the assembly rules give is one Test Skill's floor reads, with the Kind column the
+  floor needs to check a row's Key parameters form.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -176,14 +180,57 @@ def test_a_null_score_leaves_its_clause_out():
 def test_the_key_api_summary_header_is_one_the_floor_reads():
     """The dogfood's skills headed the table `| Name | Purpose | ...|`, a header the floor reads as no export
     table, so their floor came out empty. The assembly rules now give the literal header, and its first cell
-    (and the mixed table's `Export`) is one `_floor_table_header` accepts; `Name` stays out on purpose."""
+    (and the mixed table's `Export`) is one `_floor_table_header` accepts; `Name` stays out on purpose. The header
+    has a Kind column (13.1.0 review), the one the floor needs to check a Key parameters form (#997)."""
     section_4 = _slice(_read(ASSEMBLY), "**Section 4 \u2014 Key API Summary", "**Section 4b")
     [header] = re.findall(r"`(\| [^`]+ \|)`", section_4)
-    first = header.strip("|").split("|")[0].strip()
-    assert (first, header) == ("Function", "| Function | Purpose | Key parameters |")
+    cells = [cell.strip() for cell in header.strip("|").split("|")]
+    assert (cells, header) == (["Function", "Kind", "Purpose", "Key parameters"],
+                               "| Function | Kind | Purpose | Key parameters |")
     assert "(`Export` in place of `Function` when the table mixes functions with other kinds)" in section_4
+    assert "Each row's Kind cell names its kind as the provenance map's `export_type` gives it" in section_4
     coverage = _load(COVERAGE, "skf_load_coverage_inputs_dogfood")
-    assert coverage._floor_table_header(first) and coverage._floor_table_header("Export")
+    assert coverage._floor_table_header(cells[0]) and coverage._floor_table_header("Export")
     assert not coverage._floor_table_header("Name"), "props and config tables head their first column Name"
     row_4 = _slice(_read(SECTIONS), "| 4  | **Key API Summary**", "\n")
-    assert "(Function, Purpose, Key parameters)" in row_4
+    assert "(Function, Kind, Purpose, Key parameters)" in row_4
+
+
+FLOOR_SKILL_MD = """---
+name: demo
+description: Demo skill.
+---
+
+# demo
+
+## Key API Summary
+
+{header}
+{rule}
+{row}
+"""
+
+
+@pytest.mark.parametrize("kind_column, signature", [
+    pytest.param(True, {"params": "url, timeout=5", "signature_form": "partial"}, id="with-the-kind-column"),
+    pytest.param(False, None, id="without-a-kind-column"),
+])
+def test_the_floor_checks_a_key_parameters_form_only_under_a_kind_column(tmp_path, kind_column, signature):
+    """Test Skill's floor, run on a table headed as the rules say: with the Kind column it pins the row's
+    `connect(url, timeout=5)` as the export's partial signature; the three-column header the rules gave before pins
+    no form."""
+    columns = ["Function", "Kind", "Purpose", "Key parameters"] if kind_column else \
+        ["Function", "Purpose", "Key parameters"]
+    values = {"Function": "`connect`", "Kind": "function", "Purpose": "Opens a client [AST:src/a.py:L3]",
+              "Key parameters": "`connect(url, timeout=5)`"}
+    (tmp_path / "SKILL.md").write_text(FLOOR_SKILL_MD.format(
+        header="| " + " | ".join(columns) + " |", rule="|" + "---|" * len(columns),
+        row="| " + " | ".join(values[column] for column in columns) + " |"), encoding="utf-8")
+    proc = subprocess.run([sys.executable, str(COVERAGE), "floor", "--skill-dir", str(tmp_path)],
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    [entry] = json.loads(proc.stdout)["names"]
+    assert entry["name"] == "connect"
+    [origin] = entry["origins"]
+    got = origin.get("signature")
+    assert (None if got is None else {key: got[key] for key in signature or got}) == signature
