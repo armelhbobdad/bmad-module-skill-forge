@@ -32,20 +32,19 @@ recipe declares (#530). This test:
 With SKF_AST_GREP_AT_MINIMUM=1 the runs use ast-grep's minimum from
 skills/bmod-skf/scripts/shared/tool-requirements.yaml instead of the pin, so
 the minimum keeps a run behind it, and when the ast-grep on PATH is another
-version a test fails, so the run cannot pass with every real run skipped.
-The quality workflow's python job runs this file so after the Python tests.
-To do the same locally, run this file with SKF_AST_GREP_AT_MINIMUM=1 and
-test:python's command, its `--with ast-grep-cli==<version>` set to the
-minimum.
+version the file fails to load, so the run cannot pass with every real run
+skipped. test/ast_grep_pin.py decides which version the runs expect, for this
+file and every other test file that runs a real ast-grep; the quality
+workflow's python job runs them all so after the Python tests. To do the same
+locally, run them with SKF_AST_GREP_AT_MINIMUM=1 and test:python's command,
+its `--with ast-grep-cli==<version>` set to the minimum.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -66,30 +65,11 @@ RUNNER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-extract-public-api.py"
 DETECT_REGISTRY = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-registry.py"
 
 
-def _pinned_version() -> str:
-    """The ast-grep-cli version package.json's test:python installs."""
-    scripts = json.loads((REPO / "package.json").read_text(encoding="utf-8"))["scripts"]
-    match = re.search(r"--with ast-grep-cli==([\w.]+)", scripts["test:python"])
-    assert match, "package.json test:python pins no ast-grep-cli version"
-    return match.group(1)
-
-
-PINNED_VERSION = _pinned_version()
-
-TOOL_REQUIREMENTS = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "tool-requirements.yaml"
-# Set by the quality workflow's run on ast-grep's minimum (see the docstring).
-AT_MINIMUM_ENV = "SKF_AST_GREP_AT_MINIMUM"
-AT_MINIMUM = os.environ.get(AT_MINIMUM_ENV) == "1"
-
-
-def _minimum_version() -> str:
-    """ast-grep's minimum in tool-requirements.yaml."""
-    tools = yaml.safe_load(TOOL_REQUIREMENTS.read_text(encoding="utf-8"))["tools"]
-    return tools["ast_grep"]["minimum"]
-
-
-# The ast-grep version the real runs below use.
-EXPECTED_VERSION = _minimum_version() if AT_MINIMUM else PINNED_VERSION
+# Which ast-grep the real runs below expect: package.json's test:python pin,
+# or ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (see the docstring).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
 
 FENCE_RE = re.compile(r"^```yaml\n(.*?)^```", re.M | re.S)
 # The inline example is a JSON string: `\n` a line break, `\"` a quote, `\\` a backslash.
@@ -1783,30 +1763,8 @@ def test_cli_template_runs_a_recipe_and_prints_its_kind() -> None:
 # --------------------------------------------------------------------------
 
 
-def _ast_grep() -> str | None:
-    exe = shutil.which("ast-grep")
-    if exe is None:
-        return None
-    try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True,
-                             timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return exe if out.returncode == 0 and out.stdout.split()[-1:] == [EXPECTED_VERSION] else None
-
-
-AST_GREP = _ast_grep()
-needs_ast_grep = pytest.mark.skipif(AST_GREP is None, reason=f"no ast-grep {EXPECTED_VERSION} binary on PATH")
-
-
-def test_a_run_on_the_minimum_has_the_minimum_on_path():
-    """With SKF_AST_GREP_AT_MINIMUM=1 the real runs may not skip: the
-    ast-grep on PATH must be the minimum, or the minimum has no run behind it."""
-    if not AT_MINIMUM:
-        pytest.skip(f"{AT_MINIMUM_ENV} is not set: the runs use the pinned ast-grep {PINNED_VERSION}")
-    assert AST_GREP is not None, (
-        f"{AT_MINIMUM_ENV}=1, but the ast-grep on PATH is not the minimum {EXPECTED_VERSION}: "
-        f"run with --with ast-grep-cli=={EXPECTED_VERSION}")
+AST_GREP = AST_GREP_PIN.binary()
+needs_ast_grep = pytest.mark.skipif(AST_GREP is None, reason=AST_GREP_PIN.skip_reason())
 
 # The Vue note's scratch config: maps .vue files to HTML.
 SGCONFIG = 'languageGlobs:\n  html: ["*.vue"]\n'

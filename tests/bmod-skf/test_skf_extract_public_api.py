@@ -13,7 +13,8 @@ selection, glob rules, recipe file checks, merge, entry-point readers and
 CLI are tested without ast-grep; the runs over small source trees, which
 pin the exact exports, the entry-point diff and the counts, need the
 ast-grep version package.json's test:python pins and are skipped without
-it.
+it (with SKF_AST_GREP_AT_MINIMUM=1 they need ast-grep's minimum instead,
+see test/ast_grep_pin.py).
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ import importlib.util
 import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -1400,19 +1400,16 @@ class TestQuickDefinedIn:
 # --------------------------------------------------------------------------
 
 
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
+
 def _pinned_ast_grep() -> bool:
-    """True when the ast-grep on PATH is the version package.json's
-    test:python pins."""
-    scripts = json.loads((REPO / "package.json").read_text(encoding="utf-8"))["scripts"]
-    pin = re.search(r"--with ast-grep-cli==([\w.]+)", scripts["test:python"])
-    exe = shutil.which("ast-grep")
-    if pin is None or exe is None:
-        return False
-    try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return out.returncode == 0 and out.stdout.split()[-1:] == [pin.group(1)]
+    """True when the ast-grep on PATH is the version the real runs use."""
+    return AST_GREP_PIN.binary() is not None
 
 
 needs_ast_grep = pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")

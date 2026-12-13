@@ -2929,18 +2929,16 @@ def test_the_oms_cognee_update_documents_its_public_surface_and_keeps_its_ast_la
     assert derived["stats"]["public_api_coverage"] <= 1 + internals_kept / counts["exports_public_api"]
 
 
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
+
 def _pinned_ast_grep() -> bool:
-    """An ast-grep of the version package.json pins, the gate test-skf-extraction-inventory.py's runner tests use."""
-    scripts = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]
-    pin = re.search(r"--with ast-grep-cli==([\w.]+)", scripts["test:python"])
-    exe = shutil.which("ast-grep")
-    if pin is None or exe is None:
-        return False
-    try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return out.returncode == 0 and out.stdout.split()[-1:] == [pin.group(1)]
+    """True when the ast-grep on PATH is the version the real runs use."""
+    return AST_GREP_PIN.binary() is not None
 
 
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")

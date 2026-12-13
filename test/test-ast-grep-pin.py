@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Tests for test/ast_grep_pin.py, which decides the ast-grep version the
+tests that run a real ast-grep binary expect, and for the quality workflow
+step that runs those tests on ast-grep's minimum.
+
+- The pin is package.json test:python's `--with ast-grep-cli==<version>`,
+  and the minimum is ast-grep's in tool-requirements.yaml.
+- Without SKF_AST_GREP_AT_MINIMUM=1 an ast-grep of another version, or none,
+  gives no binary, so the real runs skip. With it the runs expect the
+  minimum, and another version, or none, raises WrongAstGrep, so they fail.
+- The python job's step that sets SKF_AST_GREP_AT_MINIMUM=1 installs
+  ast-grep's minimum, runs test:python's command otherwise, and names exactly
+  the test files that load test/ast_grep_pin.py: a new test file that runs a
+  real ast-grep through it is run on the minimum too.
+- No other test file reads the pin from package.json on its own.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import platform
+import shlex
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parent.parent
+THIS_FILE = Path(__file__).resolve().relative_to(REPO).as_posix()
+HELPER = "test/ast_grep_pin.py"
+WORKFLOW = REPO / ".github" / "workflows" / "quality.yaml"
+LOADER = 'spec_from_file_location("ast_grep_pin"'
+
+_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / HELPER)
+pin = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(pin)
+
+AT_MINIMUM = {pin.AT_MINIMUM_ENV: "1"}
+NOT_AT_MINIMUM: dict[str, str] = {}
+
+
+def _test_python() -> list[str]:
+    return shlex.split(json.loads((REPO / "package.json").read_text(encoding="utf-8"))["scripts"]["test:python"])
+
+
+def _minimum() -> str:
+    tools = yaml.safe_load((REPO / "skills/bmod-skf/scripts/shared/tool-requirements.yaml").read_text(encoding="utf-8"))
+    return tools["tools"]["ast_grep"]["minimum"]
+
+
+def _found(version):
+    """A which/version_of pair: an ast-grep on PATH printing `version`, or
+    none when version is None."""
+    return (lambda name: f"/bin/{name}" if version else None), (lambda exe: version)
+
+
+# --------------------------------------------------------------------------
+# The helper
+# --------------------------------------------------------------------------
+
+
+def test_the_pin_is_test_pythons_ast_grep_cli():
+    words = [w for w in _test_python() if w.startswith("ast-grep-cli==")]
+    assert words == [f"ast-grep-cli=={pin.pinned_version()}"]
+
+
+def test_the_minimum_is_tool_requirements_ast_grep_minimum():
+    assert pin.minimum_version() == _minimum()
+
+
+def test_only_the_value_1_asks_for_the_minimum():
+    assert pin.expected_version(AT_MINIMUM) == pin.minimum_version()
+    for env in (NOT_AT_MINIMUM, {pin.AT_MINIMUM_ENV: "0"}, {pin.AT_MINIMUM_ENV: "true"}):
+        assert pin.expected_version(env) == pin.pinned_version()
+
+
+def test_the_pinned_ast_grep_is_the_binary():
+    which, version_of = _found(pin.pinned_version())
+    assert pin.binary(NOT_AT_MINIMUM, which, version_of) == "/bin/ast-grep"
+
+
+@pytest.mark.parametrize("version", [None, "0.0.1"])
+def test_another_ast_grep_or_none_skips_the_runs(version):
+    which, version_of = _found(version)
+    assert pin.binary(NOT_AT_MINIMUM, which, version_of) is None
+    assert pin.skip_reason(NOT_AT_MINIMUM) == f"no ast-grep {pin.pinned_version()} binary on PATH"
+
+
+def test_a_run_on_the_minimum_takes_the_minimum():
+    which, version_of = _found(pin.minimum_version())
+    assert pin.binary(AT_MINIMUM, which, version_of) == "/bin/ast-grep"
+
+
+@pytest.mark.parametrize("version, shown", [(None, "missing"), ("0.0.1", "0.0.1")])
+def test_a_run_on_the_minimum_fails_on_another_ast_grep_or_none(version, shown):
+    which, version_of = _found(version)
+    with pytest.raises(pin.WrongAstGrep) as raised:
+        pin.binary(AT_MINIMUM, which, version_of)
+    message = str(raised.value)
+    assert f"is {shown}, not ast-grep's minimum {pin.minimum_version()}" in message
+    assert f"--with ast-grep-cli=={pin.minimum_version()}" in message
+
+
+def test_the_pinned_version_fails_on_the_minimum_run():
+    """The pin is newer than the minimum, so a run on the minimum with the
+    pinned ast-grep installed fails instead of quietly using the pin."""
+    if pin.pinned_version() == pin.minimum_version():
+        pytest.skip("test:python pins the minimum itself")
+    which, version_of = _found(pin.pinned_version())
+    with pytest.raises(pin.WrongAstGrep):
+        pin.binary(AT_MINIMUM, which, version_of)
+
+
+def test_installed_version_is_the_last_word_of_version(tmp_path):
+    # `python --version` prints "Python <version>", as ast-grep prints "ast-grep <version>".
+    assert pin.installed_version(sys.executable) == platform.python_version()
+    assert pin.installed_version(str(tmp_path / "no-such-binary")) is None
+
+
+# --------------------------------------------------------------------------
+# The quality workflow's run on the minimum
+# --------------------------------------------------------------------------
+
+
+def _pytest_at(words: list[str]) -> int:
+    """Where the pytest command starts, after uv run's `--with pytest`."""
+    return next(i for i, w in enumerate(words) if w == "pytest" and words[i - 1] != "--with")
+
+
+def _floor_step() -> list[str]:
+    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["python"]["steps"]
+    runs = [s for s in steps if (s.get("env") or {}).get(pin.AT_MINIMUM_ENV) == "1"]
+    assert len(runs) == 1, f"the python job has {len(runs)} steps setting {pin.AT_MINIMUM_ENV}=1, not 1"
+    return shlex.split(runs[0]["run"])
+
+
+def _loaders() -> list[str]:
+    """The test files that load test/ast_grep_pin.py, but for this one."""
+    found = []
+    for folder in ("test", "tests"):
+        for path in (REPO / folder).rglob("*.py"):
+            rel = path.relative_to(REPO).as_posix()
+            if rel != THIS_FILE and LOADER in path.read_text(encoding="utf-8"):
+                found.append(rel)
+    return sorted(found)
+
+
+def test_the_run_on_the_minimum_installs_the_minimum():
+    assert f"ast-grep-cli=={_minimum()}" in _floor_step()
+
+
+def test_the_run_on_the_minimum_is_test_pythons_command_on_its_files():
+    words = _floor_step()
+    at = _pytest_at(words)
+    files = []
+    for word in words[at + 1:]:
+        if word.startswith("-"):
+            break
+        files.append(word)
+    script = _test_python()
+    script_at = _pytest_at(script)
+    assert script[script_at + 1:script_at + 3] == ["test", "tests"]
+    expected_head = [f"ast-grep-cli=={_minimum()}" if w.startswith("ast-grep-cli==") else w for w in script[:script_at]]
+    assert words[:at] == expected_head
+    assert words[at + 1 + len(files):] == script[script_at + 3:]
+    assert files == _loaders(), (
+        "the run on ast-grep's minimum in .github/workflows/quality.yaml must name, in this order, "
+        f"every test file that loads {HELPER}")
+
+
+def test_the_helper_finds_the_files_that_run_a_real_ast_grep():
+    assert "test/test-skf-create-skill-recipes.py" in _loaders()
+    assert "tests/bmod-skf/test_skf_extract_public_api.py" in _loaders()
+
+
+def test_no_other_test_file_reads_the_pin_itself():
+    readers = []
+    for folder in ("test", "tests"):
+        for path in (REPO / folder).rglob("*.py"):
+            rel = path.relative_to(REPO).as_posix()
+            if rel not in (HELPER, THIS_FILE) and "ast-grep-cli==([" in path.read_text(encoding="utf-8"):
+                readers.append(rel)
+    assert readers == [], f"read the pin through {HELPER} instead: {readers}"

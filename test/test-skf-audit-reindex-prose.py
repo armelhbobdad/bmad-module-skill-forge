@@ -66,7 +66,6 @@ import importlib.util
 import json
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -394,31 +393,14 @@ def test_skill_md_names_both_create_skill_files() -> None:
 # --------------------------------------------------------------------------
 
 
-def _pinned_version() -> str:
-    """The ast-grep-cli version package.json's test:python installs."""
-    scripts = json.loads(_read(REPO_ROOT / "package.json"))["scripts"]
-    match = re.search(r"--with ast-grep-cli==([\w.]+)", scripts["test:python"])
-    assert match, "package.json test:python pins no ast-grep-cli version"
-    return match.group(1)
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
 
-
-PINNED_VERSION = _pinned_version()
-
-
-def _ast_grep() -> str | None:
-    exe = shutil.which("ast-grep")
-    if exe is None:
-        return None
-    try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True,
-                             timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return exe if out.returncode == 0 and out.stdout.split()[-1:] == [PINNED_VERSION] else None
-
-
-AST_GREP = _ast_grep()
-needs_ast_grep = pytest.mark.skipif(AST_GREP is None, reason=f"no ast-grep {PINNED_VERSION} binary on PATH")
+AST_GREP = AST_GREP_PIN.binary()
+needs_ast_grep = pytest.mark.skipif(AST_GREP is None, reason=AST_GREP_PIN.skip_reason())
 
 # Two files of a bounded scan list and one file outside it. A decorated def
 # matches at its def line; a method, a nested def and a private name do not

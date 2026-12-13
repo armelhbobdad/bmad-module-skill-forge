@@ -138,7 +138,7 @@ tools:
     used_for: Forge, Forge+ and Deep tiers
     minimum: "0.45.3"
     tested: ["0.45.3", "0.51.3"]
-    basis: The create-skill recipes are verified by test/test-skf-create-skill-recipes.py on the ast-grep-cli version package.json test:python pins (0.51.3), and the quality workflow's python job runs that test again on the minimum, 0.45.3, so the minimum keeps a run behind it. No older version has run them. The Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 (its harvest is recorded in the pull request that added these versions) installed SKF from the v13.0.0 tag, ran Setup Forge at the Deep tier and built ten skills with Create Skill on ast-grep 0.51.3, nine of them extracting their sources with the recipe runner, skf-extract-public-api.py.
+    basis: The create-skill recipes are verified by test/test-skf-create-skill-recipes.py, and the helpers that run ast-grep, skf-extract-public-api.py and skf-verify-provenance-completeness.py among them, by ten other test files, on the ast-grep-cli version package.json test:python pins (0.51.3). The quality workflow's python job runs those eleven files again on the minimum, 0.45.3, so the minimum keeps a run behind them. No older version has run them. The Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 (its harvest is recorded in the pull request that added these versions) installed SKF from the v13.0.0 tag, ran Setup Forge at the Deep tier and built ten skills with Create Skill on ast-grep 0.51.3, nine of them extracting their sources with the recipe runner, skf-extract-public-api.py.
     version_command: [ast-grep, --version]
     install_url: https://ast-grep.github.io
     upgrade: npm install -g @ast-grep/cli@latest
