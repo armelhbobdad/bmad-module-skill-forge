@@ -212,7 +212,6 @@ import os
 import re
 import stat
 import sys
-import tempfile
 import time
 import unicodedata
 from collections import deque
@@ -2113,10 +2112,25 @@ def _prunes_directories(pattern: str) -> bool:
     return pattern.endswith("/**") or not _is_dynamic(pattern.rstrip("/").rsplit("/", 1)[-1])
 
 
+# libuv's messages, which Node's errors carry, where they differ from the C library's.
+_LIBUV_TEXTS = {
+    "EACCES": "permission denied", "EBUSY": "resource busy or locked", "EEXIST": "file already exists",
+    "EINVAL": "invalid argument", "EIO": "i/o error", "EISDIR": "illegal operation on a directory",
+    "ELOOP": "too many symbolic links encountered", "EMFILE": "too many open files",
+    "ENAMETOOLONG": "name too long", "ENOENT": "no such file or directory", "ENOSPC": "no space left on device",
+    "ENOTDIR": "not a directory", "ENOTEMPTY": "directory not empty", "EPERM": "operation not permitted",
+    "EROFS": "read-only file system", "EXDEV": "cross-device link not permitted",
+}
+
+
+def _node_text(code: str, exc: OSError) -> str:
+    return _LIBUV_TEXTS.get(code) or (exc.strerror or "error").lower()
+
+
 def _node_error(exc: OSError, syscall: str = "scandir") -> str:
     """An OSError as Node words it: "EACCES: permission denied, scandir '<path>'"."""
     code = errno.errorcode.get(exc.errno or 0, "EIO")
-    return f"{code}: {(exc.strerror or 'error').lower()}, {syscall} '{exc.filename}'"
+    return f"{code}: {_node_text(code, exc)}, {syscall} '{exc.filename}'"
 
 
 def _has_bad_utf8(path_text: str) -> bool:
@@ -3174,7 +3188,9 @@ def resolve_config(cwd: str, target: str | None, opts: argparse.Namespace) -> Co
         rules=rules,
         allowlist=allowlist,
         output_format=fmt,
-        report_path=os.path.abspath(os.path.join(cwd, report_path)) if report_path else None,
+        # A lone surrogate (a JSON escape) is U+FFFD in the path, as Node encodes it.
+        report_path=(os.path.abspath(os.path.join(cwd, _SURROGATE_RE.sub("\ufffd", report_path)))
+                     if report_path else None),
         fail_on_warning=bool(getattr(opts, "fail_on_warning", False) or getattr(opts, "strict", False)),
         strict=bool(getattr(opts, "strict", False)),
         lenient=bool(getattr(opts, "lenient", False)),
@@ -3746,6 +3762,12 @@ class _WriteByPath(Exception):
     """The folder cannot be opened without read permission here: write by path."""
 
 
+def _temp_name() -> str:
+    """A temporary file's name: unpredictable, and the same length whatever
+    the target's, so a name near the system's limit can still be written."""
+    return f".skf-{os.urandom(6).hex()}.tmp"
+
+
 def _write_all(fd: int, data: bytes) -> None:
     view = memoryview(data)
     while view:
@@ -3866,7 +3888,7 @@ def _atomic_write_at(folder: str, name: str, data: bytes, expected: bytes | None
                 os.close(fd)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
         for _ in range(100):
-            tmp = f"{name}.{os.urandom(6).hex()}.skf-tmp"
+            tmp = _temp_name()
             try:
                 fd = os.open(tmp, flags, 0o600, dir_fd=dir_fd)
                 break
@@ -3897,26 +3919,36 @@ def _atomic_write_by_path(folder: str, name: str, data: bytes, real_roots: list[
                           expected: bytes | None) -> None:
     target = os.path.join(folder, name)
     try:
-        mode = _target_mode(os.lstat(target))
+        before: os.stat_result | None = os.lstat(target)
     except FileNotFoundError:
         if expected is not None:
             raise WriteRefused(_FILE_CHANGED) from None
-        mode = _target_mode(None)
+        before = None
+    mode = _target_mode(before)
     if expected is not None:
         try:
             fd = os.open(target, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
                          | getattr(os, "O_NONBLOCK", 0))
         except OSError as exc:
             raise WriteRefused(_FILE_CHANGED) from exc
-        try:
-            if not _holds(fd, expected):
+        try:  # the file read back is the one checked (Windows has no O_NOFOLLOW to refuse a link)
+            if not os.path.samestat(before, os.fstat(fd)) or not _holds(fd, expected):
                 raise WriteRefused(_FILE_CHANGED)
         finally:
             os.close(fd)
-    try:
-        fd, tmp = tempfile.mkstemp(prefix=name + ".", suffix=".skf-tmp", dir=folder)
-    except PermissionError as exc:
-        raise WriteRefused(_FOLDER_READ_ONLY) from exc
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+             | getattr(os, "O_NOINHERIT", 0) | getattr(os, "O_CLOEXEC", 0))
+    for _ in range(100):
+        tmp = os.path.join(folder, _temp_name())
+        try:
+            fd = os.open(tmp, flags, 0o600)
+            break
+        except FileExistsError:
+            continue
+        except PermissionError as exc:
+            raise WriteRefused(_FOLDER_READ_ONLY) from exc
+    else:
+        raise WriteRefused("no free temporary file name beside the file; it is kept as is")
     try:
         try:
             _write_all(fd, data)
@@ -4173,8 +4205,8 @@ def write_report(config: Config, text: str) -> None:
     shown = safe_text(report)
     check_report_path(config)
     roots = [os.path.realpath(config.cwd)] if config.profile == "skf" else None
+    _make_report_folders(os.path.dirname(report))
     try:
-        os.makedirs(os.path.dirname(report), exist_ok=True)
         real = os.path.realpath(report)
         if os.path.isdir(real):
             if config.profile == "skf":
@@ -4182,6 +4214,12 @@ def write_report(config: Config, text: str) -> None:
             raise CliError(f"EISDIR: illegal operation on a directory, open '{shown}'")
         if not os.path.isdir(os.path.dirname(real)):  # a link to a folder that does not exist
             raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+        if os.path.exists(real) and not stat.S_ISREG(os.stat(real).st_mode):  # a device, a FIFO
+            raise CliError(f"Cannot write the report {shown}: it is not a regular file.")
+        if os.path.exists(real) and not os.access(real, os.W_OK):  # 1.2.0's open for writing is refused
+            if config.profile == "skf":
+                raise CliError(f"Cannot write the report {shown}: it is read-only.")
+            raise CliError(f"EACCES: permission denied, open '{shown}'")
         atomic_write_text(real, text, roots)
     except WriteRefused as exc:
         if str(exc) == _FOLDER_READ_ONLY and config.profile != "skf":
@@ -4189,7 +4227,21 @@ def write_report(config: Config, text: str) -> None:
         raise CliError(f"Cannot write the report {shown}: {exc}") from exc
     except OSError as exc:
         code = errno.errorcode.get(exc.errno or 0, "EIO")
-        raise CliError(f"{code}: {(exc.strerror or 'error').lower()}, open '{shown}'") from exc
+        raise CliError(f"{code}: {_node_text(code, exc)}, open '{shown}'") from exc
+
+
+def _make_report_folders(folder: str) -> None:
+    """The report's folders, made as Node's mkdirSync(folder, {recursive:
+    true}) makes them, and its failure worded as Node words it: the folder
+    asked for, and ENOENT for a link there to nothing."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as exc:
+        code = errno.errorcode.get(exc.errno or 0, "EIO")
+        failed = exc.filename or folder
+        if exc.errno == errno.EEXIST and os.path.islink(failed) and not os.path.exists(failed):
+            code = "ENOENT"  # Node looks at what the link names
+        raise CliError(f"{code}: {_node_text(code, exc)}, mkdir '{safe_text(folder)}'") from exc
 
 
 def cmd_check(opts: argparse.Namespace) -> int:
