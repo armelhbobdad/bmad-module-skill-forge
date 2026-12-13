@@ -46,6 +46,13 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).parents[2]
+
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
 SCRIPT_PATH = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-build-change-manifest.py"
 
 spec = importlib.util.spec_from_file_location("skf_build_change_manifest", SCRIPT_PATH)
@@ -2870,7 +2877,7 @@ def _run_runner(root: Path, out: Path, *extra: str) -> dict:
     return json.loads(out.read_bytes())
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="no ast-grep on PATH")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_the_oms_cognee_update_documents_its_public_surface_and_keeps_its_ast_labels(tmp_path: Path) -> None:
     """The two acceptance checks on cognee's shape: no added entry is off the public surface, so
     public_api_coverage stays at most 1 plus the map's internals; and each moved trace_context.py export the runner
@@ -2927,13 +2934,6 @@ def test_the_oms_cognee_update_documents_its_public_surface_and_keeps_its_ast_la
     internals_kept = 1  # get_last_trace, an internal name the 1.0.0 map held
     assert derived["stats"]["exports_documented"] <= counts["exports_public_api"] + internals_kept
     assert derived["stats"]["public_api_coverage"] <= 1 + internals_kept / counts["exports_public_api"]
-
-
-# Which ast-grep the real runs expect: package.json's test:python pin, or
-# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
-_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
-AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
-_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
 
 
 def _pinned_ast_grep() -> bool:

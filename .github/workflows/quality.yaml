@@ -400,7 +400,8 @@ jobs:
       # test:python pins a newer ast-grep-cli than ast-grep's minimum in
       # skills/bmod-skf/scripts/shared/tool-requirements.yaml, so this runs
       # every test file that runs a real ast-grep (each loads
-      # test/ast_grep_pin.py) again on the minimum, and the minimum keeps a
+      # test/ast_grep_pin.py; test/test-ast-grep-pin.py fails a file that
+      # runs one without it) again on the minimum, and the minimum keeps a
       # run behind it. With SKF_AST_GREP_AT_MINIMUM set they read the minimum
       # from that file, and fail when the ast-grep here is another version, so
       # the pin below must follow the minimum; test/test-ast-grep-pin.py
@@ -414,17 +415,21 @@ jobs:
         run: >-
           uv run --with pytest --with pyyaml --with jsonschema --with ast-grep-cli==0.45.3
           pytest
+          test/test-skf-analyze-source-contract.py
           test/test-skf-audit-reindex-prose.py
           test/test-skf-brief-headless-inputs.py
           test/test-skf-brief-staged-inputs.py
           test/test-skf-create-skill-extraction.py
           test/test-skf-create-skill-recipes.py
           test/test-skf-legacy-brief.py
+          test/test-skf-update-source-tree-prose.py
           tests/bmod-skf/test_skf_build_change_manifest.py
           tests/bmod-skf/test_skf_extract_public_api.py
           tests/bmod-skf/test_skf_extraction_inventory.py
           tests/bmod-skf/test_skf_extraction_snapshot.py
           tests/bmod-skf/test_skf_verify_provenance_completeness.py
+          tests/skf-test-skill/test_load_coverage_inputs.py
+          tests/skf-test-skill/test_score_signatures.py
           --import-mode=importlib -o "python_files=test-*.py test_*.py *_test.py" -v
 
       # The Toolsmith gate (tools/toolsmith-gate.js) runs BMAD-METHOD's own

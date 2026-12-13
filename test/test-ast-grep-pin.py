@@ -12,7 +12,10 @@ step that runs those tests on ast-grep's minimum.
   ast-grep's minimum, runs test:python's command otherwise, and names exactly
   the test files that load test/ast_grep_pin.py: a new test file that runs a
   real ast-grep through it is run on the minimum too.
-- No other test file reads the pin from package.json on its own.
+- A test file that looks ast-grep up on PATH, runs a search with it, or
+  pins ast-grep-cli itself loads test/ast_grep_pin.py, so the run on the
+  minimum covers it, and no test file reads the pin from package.json on its
+  own.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import platform
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -32,6 +36,10 @@ THIS_FILE = Path(__file__).resolve().relative_to(REPO).as_posix()
 HELPER = "test/ast_grep_pin.py"
 WORKFLOW = REPO / ".github" / "workflows" / "quality.yaml"
 LOADER = 'spec_from_file_location("ast_grep_pin"'
+# How a test file finds or runs a real ast-grep: it looks it up on PATH, runs
+# a search with it, or pins ast-grep-cli itself. A bare ["ast-grep"] list is
+# data (a missing-tools list, a mocked argv), so it does not count.
+REAL_AST_GREP = re.compile(r"""which\(\s*["']ast-grep["']|\[\s*["']ast-grep["']\s*,\s*["'](?:scan|run)["']|ast-grep-cli==""")
 
 _SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / HELPER)
 pin = importlib.util.module_from_spec(_SPEC)
@@ -136,15 +144,26 @@ def _floor_step() -> list[str]:
     return shlex.split(runs[0]["run"])
 
 
-def _loaders() -> list[str]:
-    """The test files that load test/ast_grep_pin.py, but for this one."""
-    found = []
+def _test_files(root: Path = REPO) -> list[tuple[str, str]]:
+    """(path, text) of every Python file under test/ and tests/, but for the
+    helper and this file."""
+    files = []
     for folder in ("test", "tests"):
-        for path in (REPO / folder).rglob("*.py"):
-            rel = path.relative_to(REPO).as_posix()
-            if rel != THIS_FILE and LOADER in path.read_text(encoding="utf-8"):
-                found.append(rel)
-    return sorted(found)
+        for path in (root / folder).rglob("*.py"):
+            rel = path.relative_to(root).as_posix()
+            if rel not in (HELPER, THIS_FILE):
+                files.append((rel, path.read_text(encoding="utf-8")))
+    return sorted(files)
+
+
+def _loaders(root: Path = REPO) -> list[str]:
+    """The test files that load test/ast_grep_pin.py, but for this one."""
+    return [rel for rel, text in _test_files(root) if LOADER in text]
+
+
+def _unpinned_runs(root: Path = REPO) -> list[str]:
+    """The test files that run a real ast-grep without loading the helper."""
+    return [rel for rel, text in _test_files(root) if REAL_AST_GREP.search(text) and LOADER not in text]
 
 
 def test_the_run_on_the_minimum_installs_the_minimum():
@@ -171,15 +190,41 @@ def test_the_run_on_the_minimum_is_test_pythons_command_on_its_files():
 
 
 def test_the_helper_finds_the_files_that_run_a_real_ast_grep():
-    assert "test/test-skf-create-skill-recipes.py" in _loaders()
-    assert "tests/bmod-skf/test_skf_extract_public_api.py" in _loaders()
+    for rel in ("test/test-skf-create-skill-recipes.py", "tests/bmod-skf/test_skf_extract_public_api.py",
+                "tests/skf-test-skill/test_score_signatures.py", "test/test-skf-update-source-tree-prose.py"):
+        assert rel in _loaders(), rel
+
+
+@pytest.mark.parametrize("text", ['shutil.which("ast-grep")', "which( 'ast-grep' )", '["ast-grep", "scan", "-r", rule]',
+                                  "['ast-grep', 'run', '-p', pattern]", "--with ast-grep-cli==0.45.3"])
+def test_a_lookup_a_search_or_a_pin_runs_a_real_ast_grep(text):
+    assert REAL_AST_GREP.search(text)
+
+
+@pytest.mark.parametrize("text", ['"missing_tools": ["ast-grep"]', 'extraction_method=["ast-grep"]',
+                                  'mod._run(["ast-grep", "--version"])', '"ast-grep scan"', "ast-grep 0.45.3"])
+def test_data_that_names_ast_grep_is_no_run(text):
+    assert not REAL_AST_GREP.search(text)
+
+
+def test_every_test_file_that_runs_a_real_ast_grep_loads_the_helper():
+    assert _unpinned_runs() == [], (
+        f"load {HELPER} and gate the real runs on AST_GREP_PIN.binary() (see test-skf-create-skill-recipes.py), "
+        "then add the file to the run on ast-grep's minimum in .github/workflows/quality.yaml")
+
+
+def test_a_new_file_that_runs_ast_grep_without_the_helper_is_found(tmp_path):
+    for rel, body in (("test/test-new-lookup.py", 'X = shutil.which("ast-grep")\n'),
+                      ("tests/x/test_new_search.py", 'subprocess.run(["ast-grep", "scan", "-r", "r.yml"])\n'),
+                      ("tests/x/test_new_pin.py", 'PIN = re.compile(r"--with ast-grep-cli==([\\w.]+)")\n'),
+                      ("test/test-new-loader.py", f'{LOADER}, REPO / "test" / "ast_grep_pin.py")\nshutil.which("ast-grep")\n'),
+                      ("test/test-new-data.py", 'MISSING = ["ast-grep"]\n')):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(body, encoding="utf-8")
+    assert _unpinned_runs(tmp_path) == ["test/test-new-lookup.py", "tests/x/test_new_pin.py", "tests/x/test_new_search.py"]
+    assert _loaders(tmp_path) == ["test/test-new-loader.py"]
 
 
 def test_no_other_test_file_reads_the_pin_itself():
-    readers = []
-    for folder in ("test", "tests"):
-        for path in (REPO / folder).rglob("*.py"):
-            rel = path.relative_to(REPO).as_posix()
-            if rel not in (HELPER, THIS_FILE) and "ast-grep-cli==([" in path.read_text(encoding="utf-8"):
-                readers.append(rel)
+    readers = [rel for rel, text in _test_files() if "ast-grep-cli==([" in text]
     assert readers == [], f"read the pin through {HELPER} instead: {readers}"

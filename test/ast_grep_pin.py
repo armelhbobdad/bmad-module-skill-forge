@@ -20,14 +20,13 @@ helpers they test.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
-
-import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE_JSON = REPO / "package.json"
@@ -50,7 +49,10 @@ def pinned_version() -> str:
 
 
 def minimum_version() -> str:
-    """ast-grep's minimum in tool-requirements.yaml."""
+    """ast-grep's minimum in tool-requirements.yaml. PyYAML is imported here,
+    so a run on the pin needs only the standard library."""
+    import yaml
+
     tools = yaml.safe_load(TOOL_REQUIREMENTS.read_text(encoding="utf-8"))["tools"]
     return tools["ast_grep"]["minimum"]
 
@@ -65,8 +67,10 @@ def expected_version(env=None) -> str:
     return minimum_version() if at_minimum(env) else pinned_version()
 
 
+@functools.lru_cache(maxsize=None)
 def installed_version(exe: str) -> str | None:
-    """The version `<exe> --version` prints (its last word), or None."""
+    """The version `<exe> --version` prints (its last word), or None. Cached,
+    since a test file can gate many tests on it."""
     try:
         out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
