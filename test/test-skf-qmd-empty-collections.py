@@ -647,10 +647,10 @@ PENDING = {**CLASSIFIED, "live_names": ["p-brief", "q-brief", "r-brief", "s-brie
 CLEARED = {"status": "ok", "version": "v1", "qmd_removed": ["gone-brief"], "qmd_pending_cleared": ["p-brief"],
            "ccc_removed": [], "wrote": True}
 
-PENDING_LINE = ("  1 registered collection(s) still marked pending, since neither Brief Skill nor setup could "
-                "confirm them (QMD's listing gives no file count, the `qmd embed -c <name>` setup ran did not "
-                "finish, or setup's embed budget left no time for it): r-brief. Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for "
-                "its skill. The mark clears only once QMD's listing gives a file count and that embed finishes, so a "
+PENDING_LINE = ("  1 registered collection(s) still marked pending, since neither the workflow that marked them "
+                "nor setup could confirm them (QMD's listing gives no file count, the `qmd embed -c <name>` setup "
+                "ran did not finish, or setup's embed budget left no time for it): r-brief. Re-embed each one with "
+                "`qmd embed -c <name>`, or run /skf-brief-skill again for r-brief. The mark clears only once QMD's listing gives a file count and that embed finishes, so a "
                 "qmd that lists bare names keeps it until you upgrade qmd")
 CLEARED_LINE = ("  1 collection(s) no longer marked pending, since QMD now lists files for them and their embed "
                 "finished: p-brief")
@@ -722,7 +722,7 @@ def test_an_all_pending_registry_is_not_empty():
     lines = _report_with(every_pending)
     healthy = lines.index("  0 collection(s) healthy")
     assert lines[healthy + 1] == PENDING_LINE.replace("  1 registered", "  2 registered").replace(
-        ": r-brief.", ": r-brief, u-brief.")
+        ": r-brief.", ": r-brief, u-brief.").replace("again for r-brief.", "again for r-brief, u-brief.")
     assert not [line for line in lines if line.startswith("  QMD Registry: empty.")]
 
 
