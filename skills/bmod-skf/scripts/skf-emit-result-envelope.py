@@ -126,6 +126,11 @@ Subcommands:
              this script's folder, in the source tree and in an
              installed project alike).
 
+  sweep-runs Keep the run root `_bmad-output/.skf-run/` out of git with a
+             `.gitignore` of its own, and remove one workflow's run
+             folders nothing in which changed for a week (see "Run root
+             hygiene" below). Setup's On Activation runs it.
+
 Workflow schemas. A workflow's envelope schema is
 `schemas/skf-<name>-result-envelope.v<N>.json`, found beside this script in
 both the source tree and an installed project. --workflow takes the
@@ -242,7 +247,8 @@ workflow whose `result_file` is null writes none: it ignores --result-dir
 with the warning `result_dir_ignored: <workflow> writes no result file`.
 
 Clock. The timestamp is the system clock's time, read with time.time().
-The helper imports only argparse, json, os, pathlib, sys and time, all in
+The helper imports only argparse, json, os, pathlib, shutil, stat, sys
+and time, all in
 the standard library of every Python the halt contract may run it under,
 so reading the clock needs no folder: a halt emits before any run folder
 exists, and the call creates none.
@@ -427,6 +433,34 @@ the first of `uv run`, `python3`, `python` and `py -3` that works.
   echo '{"skf_setup":{...}}' | uv run skf-emit-result-envelope.py validate
   uv run skf-emit-result-envelope.py record --run-dir "{run_dir}" --warning "customization_resolver_unavailable: <reason>"
   uv run skf-emit-result-envelope.py record --run-dir "{run_dir}" --warnings-file "{run_dir}/translate.json"
+  uv run skf-emit-result-envelope.py sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-
+
+Run root hygiene (`sweep-runs`). Every workflow's run folders sit in one
+run root, `_bmad-output/.skf-run/`, and BMAD keeps planning output that
+belongs in git beside it in `_bmad-output/`, so the root is kept out of
+git by itself, never `_bmad-output/`. Setup's On Activation runs
+`sweep-runs` right after it makes its run folder:
+
+  - --run-root must name a folder called `.skf-run`; it is created when
+    missing.
+  - When the root has no `.gitignore`, one holding `*` is written, which
+    ignores the root's every entry, itself included (`gitignore`:
+    "created"; "kept" when one exists, whatever it holds; "failed" when
+    it cannot be written).
+  - Each folder in the root whose name starts with --prefix (`skf-` plus
+    a workflow name and a `-`) is removed when nothing in it changed for
+    --days days (default 7): its own modification time and each entry's
+    directly in it are all that old. A link, a junction, a file and, off
+    Windows, a folder another user owns are left alone. Setup passes
+    `skf-setup-`, so only Setup Forge's folders go, a halted run's
+    included, which a halt keeps for diagnosis; the other workflows'
+    folders are left to the workflow that made them.
+
+  It prints one JSON object and exits 0 whatever it could not remove:
+  {"status": "ok", "run_root": str, "gitignore": "created"|"kept"|"failed",
+   "removed": [name, ...], "failed": [name, ...]}. A usage error (a root
+  not called `.skf-run`, a prefix of another shape, --days below 1)
+  exits 1 with a JSON error on stderr.
 
 Exit codes:
   0 success
@@ -439,6 +473,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
+import stat
 import sys
 import time
 from pathlib import Path
@@ -2531,6 +2567,91 @@ def halt_payload(args) -> dict | None:
     return payload
 
 
+# ─── run root hygiene (sweep-runs) ──────────────────────────────────────────
+
+
+RUN_ROOT_NAME = ".skf-run"
+# The run root's own .gitignore: it ignores every entry there, itself included.
+RUN_ROOT_GITIGNORE = "*\n"
+STALE_RUN_DAYS = 7
+
+
+def _sweep_prefix_ok(prefix: str) -> bool:
+    """`skf-` plus a workflow name in lower-case letters, digits and hyphens, ending in `-`."""
+    name = prefix[len("skf-"):-1]
+    return (prefix.startswith("skf-") and prefix.endswith("-") and bool(name)
+            and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in name)
+            and not name.startswith("-") and not name.endswith("-"))
+
+
+def _newest_change(path: str) -> float:
+    """The newest modification time of a folder and each entry directly in it, links not followed."""
+    newest = os.lstat(path).st_mtime
+    with os.scandir(path) as entries:
+        for entry in entries:
+            try:
+                newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+            except OSError:
+                continue
+    return newest
+
+
+def _is_junction(path: str) -> bool:
+    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
+    return bool(isjunction and isjunction(path))
+
+
+def sweep_runs(run_root: Path, prefix: str, days: int = STALE_RUN_DAYS, now: float | None = None) -> dict:
+    """Give the run root its self-ignoring .gitignore and remove `prefix` folders unchanged for `days` days."""
+    now = time.time() if now is None else now
+    result = {"status": "ok", "run_root": str(run_root), "gitignore": "kept", "removed": [], "failed": []}
+    run_root.mkdir(parents=True, exist_ok=True)
+    gitignore = run_root / ".gitignore"
+    if not os.path.lexists(gitignore):
+        try:
+            with open(gitignore, "x", encoding="utf-8", newline="\n") as out:
+                out.write(RUN_ROOT_GITIGNORE)
+            result["gitignore"] = "created"
+        except FileExistsError:
+            pass
+        except OSError:
+            result["gitignore"] = "failed"
+    with os.scandir(run_root) as entries:
+        candidates = sorted((entry.name, entry.path) for entry in entries if entry.name.startswith(prefix))
+    for name, path in candidates:
+        try:
+            st = os.lstat(path)
+            if not stat.S_ISDIR(st.st_mode) or _is_junction(path):
+                continue
+            if os.name != "nt" and st.st_uid != os.getuid():
+                continue
+            if now - _newest_change(path) < days * 86400:
+                continue
+        except OSError:
+            continue
+        try:
+            shutil.rmtree(path)
+            result["removed"].append(name)
+        except OSError:
+            result["failed"].append(name)
+    return result
+
+
+def cmd_sweep_runs(args) -> None:
+    run_root = Path(args.run_root)
+    if run_root.name != RUN_ROOT_NAME:
+        _die(1, f"--run-root must name the {RUN_ROOT_NAME} folder, got {args.run_root!r}")
+    if not _sweep_prefix_ok(args.prefix):
+        _die(1, f"--prefix must be skf- plus a workflow name and a hyphen, such as skf-setup-, got {args.prefix!r}")
+    if args.days < 1:
+        _die(1, f"--days must be 1 or more, got {args.days}")
+    try:
+        result = sweep_runs(run_root, args.prefix, args.days)
+    except OSError as error:
+        _die(1, f"the run root {run_root} could not be read: {error.strerror or error}")
+    print(json.dumps(result))
+
+
 def _force_utf8(*streams) -> None:
     """Reconfigure JSON-carrying streams to UTF-8.
 
@@ -2563,6 +2684,11 @@ def main() -> None:
     p_record = sub.add_parser("record",      help="Append an auto-decision or warnings to the run's sink.")
     p_validate = sub.add_parser("validate",  help="Validate an envelope payload against the schema.")
     p_render = sub.add_parser("render-report", help="Print skf-init-forge's FORGE STATUS banner for its payload.")
+    p_sweep = sub.add_parser("sweep-runs", help="Keep the run root out of git and remove a workflow's stale run folders.")
+    p_sweep.add_argument("--run-root", required=True, help="The run root, {project-root}/_bmad-output/.skf-run.")
+    p_sweep.add_argument("--prefix", required=True, help="The run folders to sweep, such as skf-setup-.")
+    p_sweep.add_argument("--days", type=int, default=STALE_RUN_DAYS,
+                         help=f"Remove a folder nothing in which changed for this many days (default {STALE_RUN_DAYS}).")
     for p in (p_emit, p_halt):
         p.add_argument("--workflow", required=p is p_halt, default=None,
                        help="Workflow folder name or schema stem (emit: skf-init-forge when omitted).")
@@ -2655,6 +2781,8 @@ def main() -> None:
         cmd_validate(args.workflow)
     elif cmd == "render-report":
         cmd_render_report(args)
+    elif cmd == "sweep-runs":
+        cmd_sweep_runs(args)
 
 
 if __name__ == "__main__":

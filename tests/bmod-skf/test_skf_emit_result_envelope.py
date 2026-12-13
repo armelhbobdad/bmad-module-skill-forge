@@ -17,6 +17,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -161,7 +162,7 @@ def test_envelope_helper_and_schema_cite_no_issue_or_pr_numbers():
 
 def test_docstring_lists_every_subcommand():
     subs = re.findall(r'sub\.add_parser\("([a-z-]+)"', SCRIPT_PATH.read_text(encoding="utf-8"))
-    assert subs == ["emit", "emit-halt", "emit-blocked", "record", "validate", "render-report"]
+    assert subs == ["emit", "emit-halt", "emit-blocked", "record", "validate", "render-report", "sweep-runs"]
     section = mod.__doc__.split("Subcommands:")[1].split("Context payload shape")[0]
     for name in subs:
         assert re.search(rf"^  {re.escape(name)}\b", section, re.M), name
@@ -3630,3 +3631,95 @@ def test_the_setup_payload_rules_are_documented():
                   "setup's step 4 passes `< /dev/null`, so an open stdin the host left is never read",
                   "step 4 passes no payload at all", '"source": "headless-default"} with --headless'):
         assert token in doc, token
+
+
+# ─── run root hygiene (sweep-runs, #1315) ────────────────────────────────────
+
+
+DAY = 86400
+
+
+def _age(path: Path, days: float) -> None:
+    """Set the modification time of `path` and each entry directly in it `days` days back."""
+    when = time.time() - days * DAY
+    for entry in [*path.iterdir(), path] if path.is_dir() else [path]:
+        os.utime(entry, (when, when), follow_symlinks=False)
+
+
+def _run_folder(root: Path, name: str, days: float) -> Path:
+    folder = root / name
+    folder.mkdir(parents=True)
+    (folder / "detect-tools.json").write_text("{}", encoding="utf-8")
+    _age(folder, days)
+    return folder
+
+
+def test_sweep_runs_gives_the_run_root_a_self_ignoring_gitignore(tmp_path):
+    root = tmp_path / "_bmad-output" / ".skf-run"
+    first = mod.sweep_runs(root, "skf-setup-")
+    assert (first["gitignore"], first["removed"], first["failed"]) == ("created", [], [])
+    assert (root / ".gitignore").read_bytes() == b"*\n"
+    assert mod.sweep_runs(root, "skf-setup-")["gitignore"] == "kept"
+    (root / ".gitignore").write_text("# mine\n", encoding="utf-8")
+    assert mod.sweep_runs(root, "skf-setup-")["gitignore"] == "kept"
+    assert (root / ".gitignore").read_text(encoding="utf-8") == "# mine\n", "a .gitignore there is never edited"
+
+
+def test_sweep_runs_removes_only_setup_folders_unchanged_for_seven_days(tmp_path):
+    root = tmp_path / ".skf-run"
+    stale = _run_folder(root, "skf-setup-old11111", 8)
+    _run_folder(root, "skf-setup-new22222", 6)
+    touched = _run_folder(root, "skf-setup-touched3", 30)
+    (touched / "envelope.line").write_text("x", encoding="utf-8")  # changed now
+    other = _run_folder(root, "skf-create-skill-20260101T000000Z-abcd1234", 30)
+    loose = root / "skf-setup-a-file"
+    loose.write_text("x", encoding="utf-8")
+    _age(loose, 30)
+    result = mod.sweep_runs(root, "skf-setup-")
+    assert (result["removed"], result["failed"]) == (["skf-setup-old11111"], [])
+    assert not stale.exists() and other.is_dir() and loose.is_file()
+    assert sorted(p.name for p in root.iterdir()) == [".gitignore", "skf-create-skill-20260101T000000Z-abcd1234",
+                                                     "skf-setup-a-file", "skf-setup-new22222", "skf-setup-touched3"]
+    assert mod.sweep_runs(root, "skf-setup-", days=5)["removed"] == ["skf-setup-new22222"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
+def test_sweep_runs_never_follows_a_link(tmp_path):
+    root = tmp_path / ".skf-run"
+    root.mkdir()
+    target = _run_folder(tmp_path, "elsewhere", 30)
+    (root / "skf-setup-linked00").symlink_to(target, target_is_directory=True)
+    assert mod.sweep_runs(root, "skf-setup-")["removed"] == []
+    assert (target / "detect-tools.json").is_file() and (root / "skf-setup-linked00").is_symlink()
+
+
+@pytest.mark.parametrize("args,message", [
+    (["--run-root", "{tmp}/_bmad-output", "--prefix", "skf-setup-"], "--run-root must name the .skf-run folder"),
+    (["--run-root", "{tmp}/.skf-run", "--prefix", "skf-"], "--prefix must be skf- plus a workflow name"),
+    (["--run-root", "{tmp}/.skf-run", "--prefix", "setup-"], "--prefix must be skf- plus a workflow name"),
+    (["--run-root", "{tmp}/.skf-run", "--prefix", "skf-setup-", "--days", "0"], "--days must be 1 or more"),
+], ids=["not-the-run-root", "every-workflow", "not-skf", "zero-days"])
+def test_sweep_runs_refuses_what_could_remove_another_folder(tmp_path, args, message):
+    done = _cli(*["sweep-runs", *(arg.replace("{tmp}", str(tmp_path)) for arg in args)])
+    assert (done.returncode, done.stdout) == (1, "")
+    assert message in json.loads(done.stderr)["message"]
+    assert not (tmp_path / ".skf-run").exists() and not (tmp_path / "_bmad-output").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_after_a_sweep_git_lists_nothing_under_the_run_root_and_still_lists_bmad_output(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    output = project / "_bmad-output"
+    (output / "planning").mkdir(parents=True)
+    (output / "planning" / "prd.md").write_text("# PRD\n", encoding="utf-8")
+    _run_folder(output / ".skf-run", "skf-setup-halted00", 1)
+    _run_folder(output / ".skf-run", "skf-create-skill-run", 1)
+    done = _cli("sweep-runs", "--run-root", str(output / ".skf-run"), "--prefix", "skf-setup-")
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {"status": "ok", "run_root": str(output / ".skf-run"), "gitignore": "created",
+                                       "removed": [], "failed": []}
+    status = subprocess.run(["git", "-C", str(project), "status", "--porcelain", "--untracked-files=all"],
+                            capture_output=True, text=True, check=True).stdout.splitlines()
+    assert status == ["?? _bmad-output/planning/prd.md"]

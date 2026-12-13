@@ -27,6 +27,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -1453,6 +1454,37 @@ RUN_DIR_WRITE_RE = re.compile(r'(?:>|--result-to) "\{run_dir\}/([a-z-]+\.(?:json
 # run drops, since its envelope.line stays for the last call (#1183).
 RUN_DIR_DELETE_RE = re.compile(r'^rm -f ((?:"\{run_dir\}/[a-z-]+\.(?:json|err)" )+)\[&& rmdir "\{run_dir\}"\]$',
                                re.M)
+
+
+SWEEP_CALL = 'uv run {emitEnvelopeHelper} sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-'
+
+
+def test_run_folder_item_keeps_the_run_root_out_of_git_and_sweeps_old_setup_folders():
+    """#1315: the run root gets a self-ignoring .gitignore (never _bmad-output/, which holds BMAD's planning
+    output) and old skf-setup-* folders go, a halted run's included; the sweep never stops the run."""
+    item = _run_folder_item()
+    assert item.count("sweep-runs") == 1
+    assert item.index("mktemp -d") < item.index("Bind `{run_dir}`") < item.index(SWEEP_CALL)
+    assert f"Then run `{SWEEP_CALL}`, display nothing about it, and go on however it ends." in item
+    outputs = next(line for line in _section(_read(INVOCATION_CONTRACT), "## Invocation Contract").splitlines()
+                   if line.startswith("| **Outputs**"))
+    assert "a later run removes it once nothing in it changed for 7 days" in outputs
+    assert "`_bmad-output/` itself is never ignored" in outputs
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
+def test_the_sweep_call_runs_as_written(tmp_path):
+    project = tmp_path / "project"
+    old = project / "_bmad-output" / ".skf-run" / "skf-setup-halted00"
+    old.mkdir(parents=True)
+    week_ago = time.time() - 8 * 86400
+    os.utime(old, (week_ago, week_ago))
+    command = (SWEEP_CALL.replace("{emitEnvelopeHelper}", shlex.quote(str(EMIT_HELPER)))
+               .replace("{project-root}", project.as_posix()).replace("uv run ", f"{shlex.quote(sys.executable)} ", 1))
+    done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["removed"] == ["skf-setup-halted00"]
+    assert sorted(p.name for p in (project / "_bmad-output" / ".skf-run").iterdir()) == [".gitignore"]
 
 
 def test_run_folder_is_made_at_activation_and_removed_in_step_4():

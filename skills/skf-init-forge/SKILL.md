@@ -82,6 +82,8 @@ On any halt that names a phase, load `references/halt-contract.md` and follow it
 
    Bind `{run_dir}` ← the path it prints. If the folder cannot be created, halt with phase `on-activation:run-folder`.
 
+   Then run `uv run {emitEnvelopeHelper} sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-`, display nothing about it, and go on however it ends.
+
 6. **Resolve workflow customization.** With `{resolveCustomizationHelper}` bound in item 4, run:
 
    ```bash
