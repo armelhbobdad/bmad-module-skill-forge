@@ -10,11 +10,16 @@
   check (`summary.line_check_skipped`), so a skipped check is never silent.
 - generate-artifacts.md §2 says extraction-rules.yaml lists the find_code
   patterns of the exports step 3 added at T1 (`supplementary_patterns`).
+- enrich.md gives the supplemental `vec` search a 60-second limit, stops it
+  for the rest of the run after the first timeout, and records the
+  degradation in the inventory, whose documented call the helper accepts.
 """
 from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -103,3 +108,28 @@ def test_extraction_rules_name_the_supplementary_patterns():
     section = _slice(_read(REFS / "generate-artifacts.md"), "### 2. Generate extraction-rules.yaml", "### 3.")
     assert ("and `supplementary_patterns`: each `find_code` pattern, with its node kind, that an export step 3 "
             "added at T1 records as its `ast_recipe`") in section
+
+
+def test_the_supplemental_vec_search_has_a_time_limit(tmp_path):
+    section = _slice(_read(REFS / "enrich.md"), "**Supplemental search", "**Tool resolution for qmd_bridge:**")
+    assert "**Time limit for search #4:** give each one 60 seconds." in section
+    assert "`timeout 60 qmd vsearch ...` where the shell has `timeout`, else your shell tool's time limit" in section
+    assert "an MCP `query` call that has not answered in 60 seconds counts as timed out too" in section
+    assert ("After the first timeout, skip search #4 for every function left in this run and keep the BM25 "
+            "results") in section
+    # The documented call records the degradation, and the helper takes it as written.
+    block = re.search(r"```bash\n(uv run \{extractionInventoryHelper\} add .*?)\n```", section, re.S).group(1)
+    head, _, rest = block.partition(" <<'SKF_WARN'\n")
+    payload = rest.split("\nSKF_WARN")[0]
+    assert json.loads(payload) == ["QMD semantic search timed out after 60 seconds: step 4 skipped it for the "
+                                   "remaining functions and kept the BM25 results"]
+    helper = REPO / "skills" / "bmod-skf" / "scripts" / "skf-extraction-inventory.py"
+    inventory = tmp_path / "demo.inventory.json"
+    init = subprocess.run([sys.executable, str(helper), "init", "--inventory", str(inventory), "--skill", "demo",
+                           "--mode", "source", "--tier", "Deep"], capture_output=True, text=True, check=False)
+    assert init.returncode == 0, init.stderr
+    assert head == 'uv run {extractionInventoryHelper} add --inventory "{extraction_inventory}" --field warnings'
+    added = subprocess.run([sys.executable, str(helper), "add", "--inventory", str(inventory), "--field", "warnings"],
+                           input=payload, capture_output=True, text=True, check=False)
+    assert added.returncode == 0, added.stderr
+    assert json.loads(inventory.read_text(encoding="utf-8"))["warnings"] == json.loads(payload)
