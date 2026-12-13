@@ -1260,7 +1260,10 @@ def _is_url_host(source_repo, basename: str) -> bool:
     repository name."""
     if not isinstance(source_repo, str):
         return False
-    parts = urlsplit(source_repo.strip())
+    try:
+        parts = urlsplit(source_repo.strip())
+    except ValueError:  # `https://[oops/repo`: no URL, so no host to leave out
+        return False
     return bool(parts.scheme and parts.netloc) and not parts.path.strip("/") \
         and (parts.hostname or "").casefold() == basename.casefold()
 

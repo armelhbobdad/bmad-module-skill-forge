@@ -2241,6 +2241,15 @@ class TestTerms:
             {"name": "-cli", "aliases": []},
         ]
 
+    @pytest.mark.parametrize("source_repo", ["https://[oops/bad-repo", "http://[::1/x/bad-repo"])
+    def test_a_malformed_source_repo_url_keeps_its_basename(self, source_repo: str) -> None:
+        """Review of #1326: urlsplit raises on an unclosed IPv6 bracket, which stopped `terms` with a traceback.
+        Such a source_repo has no host to leave out, so its basename stays an alias, as before."""
+        assert mod._is_url_host(source_repo, "bad-repo") is False
+        skills = [{"name": "bad", "source_repo": source_repo,
+                   "source_repo_basename": mod.source_repo_basename(source_repo), "source_root_basename": None}]
+        assert mod.compute_terms(skills) == [{"name": "bad", "aliases": ["bad-repo"]}]
+
     def test_only_keeps_the_skills_named_in_inventory_order(self) -> None:
         skills = [{"name": "zod"}, {"name": "gh-cli", "source_repo_basename": "cli"}, {"name": "react"}]
         assert mod.compute_terms(skills, ["react", "gh-cli"]) == [
