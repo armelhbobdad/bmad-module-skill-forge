@@ -2,3 +2,4 @@ type: fixed
 scope: skf-create-skill, skf-update-skill, skf-audit-skill
 summary: |
   The ast-grep recipes' list of forms they do not cover now names a Python function defined inside another function and registered by a decorator, such as an `@mcp.tool()` or `@app.route(...)` function in a server factory. The Python recipe skips every nested function, so the tools such a factory registers were missing from the extraction with no rule telling the agent to read them by eye or to match them with a `find_code` rule.
+prs: [1332]

@@ -2,3 +2,4 @@ type: fixed
 scope: skf-create-skill
 summary: |
   At Deep tier, enrichment's best-effort semantic search now has a 60-second limit per call. After the first call that times out, the run skips that search for the remaining functions, keeps the keyword search results, and the evidence report records the timeout. One `qmd vsearch` call could run for minutes while other runs were embedding, once for each of up to 20 functions.
+prs: [1332]
