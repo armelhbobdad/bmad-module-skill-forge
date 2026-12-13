@@ -1298,14 +1298,21 @@ def _skf_skills(root: Path) -> None:
         (folder / "metadata.json").write_bytes(json.dumps(metadata).encode("utf-8"))
 
 
+# The generic repository and folder names `terms` leaves out (hc source-repo-basename-alias), a sample.
+GENERIC_WORDS = {"cli", "core", "lib", "sdk", "src", "docs", "packages"}
+
+
 def _hand_terms(inventory: dict) -> list[dict]:
     """The array gap analysis staged by hand before #1177: each entry's source basenames that are not null, with
-    the repeats the helper now drops (an alias equal to the name or to an earlier alias, ignoring case)."""
+    the repeats the helper now drops (an alias equal to the name or to an earlier alias, ignoring case) and the
+    generic names it leaves out, then a `-cli` name's stem."""
     terms = []
     for entry in inventory["skills"]:
         aliases: list[str] = []
-        for alias in (entry["source_repo_basename"], entry["source_root_basename"]):
-            if alias is not None and alias.casefold() not in {entry["name"].casefold(), *map(str.casefold, aliases)}:
+        stem = [entry["name"][:-4]] if entry["name"].endswith("-cli") else []
+        for alias in (entry["source_repo_basename"], entry["source_root_basename"], *stem):
+            if alias is not None and alias.casefold() not in {entry["name"].casefold(), *map(str.casefold, aliases),
+                                                               *GENERIC_WORDS}:
                 aliases.append(alias)
         terms.append({"name": entry["name"], "aliases": aliases})
     return terms
@@ -1335,6 +1342,8 @@ def test_the_documented_terms_and_scope_calls_run(tmp_path):
     by_name = {entry["name"]: entry["aliases"] for entry in written}
     assert by_name["oms-cognee"] == ["cognee"] and by_name["react"] == [] and by_name["zod"] == []
     assert by_name["loro"] == ["loro-internal"] and by_name["fastapi"] == []
+    # hc source-repo-basename-alias: a generic source_root such as `lib` names no skill.
+    assert by_name["surrealdb"] == []
 
     scope = _helper_call(_read(GAP), "enumerateStackSkillsHelper", "scope")
 
@@ -1410,3 +1419,116 @@ def test_the_path_settings_are_named_from_the_project_root():
     [copy] = [line for line in docs if line.startswith("- Refine Architecture `refinement_rules_path`:")]
     assert ("Keep it outside the skill folder, which every update overwrites, and name it as "
             "`{project-root}/<path to the copy>`, such as `{project-root}/_bmad/custom/refinement-rules.md`.") in copy
+
+
+COMENTION = SRC / "bmod-skf" / "scripts" / "skf-comention-pairs.py"
+
+
+def test_a_technology_matched_by_judgment_is_covered_after_the_rerun(tmp_path):
+    """hc with-in-scope-skill: the unverified list came from name and alias matches alone, so a technology whose
+    skill the document names another way ("BMAD" for bmad-method-modules) was reported as having no skill.
+    Section 2 judges each uncovered name against the inventory, adds the document's term to the matched skill's
+    aliases and runs the helper again, before section 2b sets `{unverified_technologies}` from it."""
+    gap = _read(GAP)
+    claims = _section(gap, "### 2. Extract Integration Claims from Architecture", "### 2b.")
+    lead = "**Match the technologies left uncovered, then run the helper again.**"
+    assert claims.index("Cache its JSON as `{doc_mentions}`") < claims.index(lead) < claims.index(
+        "**Documented pairs.**")
+    match = _section(claims, lead, "\n\n")
+    for needle in ("judge each name of `{doc_mentions}.unverified_technologies` against the inventory skills",
+                   '"PostgreSQL" for a `postgres` skill',
+                   "add the technology's term, as the document writes it, to that skill's `aliases` in "
+                   "`{run_dir}/skill-terms.json`",
+                   "run the command above once more and cache its JSON as `{doc_mentions}` in place of the first",
+                   "never add a generic word the `terms` call leaves out",
+                   "This judgment reads the inventory, not the scope"):
+        assert needle in match, needle
+    unverified = _section(gap, "**Technologies with no skill.**", "Store `{in_scope_skills}`")
+    assert "`{unverified_technologies}` = `{doc_mentions}.unverified_technologies`, from the last run of §2" \
+        in unverified
+    assert gap.index(lead) < gap.index("**Technologies with no skill.**")
+    # The documented call, before and after the rerun: "PostgreSQL" is covered once it is postgres's alias.
+    run_dir = _run_dir(tmp_path)
+    doc = run_dir / "analysis-doc.md"
+    doc.write_bytes(b"# Shop\n\n## Data\n\nOrders are stored in PostgreSQL by the api service.\n")
+    (run_dir / "technologies.json").write_bytes(b'["PostgreSQL"]')
+    terms = [{"name": "postgres", "aliases": []}, {"name": "api", "aliases": []}]
+    argv = _bind(_helper_call(gap, "comentionHelper", "mentions"),
+                 {"analysis_doc": doc.as_posix(), "run_dir": run_dir.as_posix()})
+
+    def mentions() -> dict:
+        (run_dir / "skill-terms.json").write_bytes(json.dumps(terms).encode("utf-8"))
+        proc = _run([COMENTION, *argv])
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    first = mentions()
+    assert first["unverified_technologies"] == ["PostgreSQL"] and "postgres" in first["unmentioned"]
+    terms[0]["aliases"].append("PostgreSQL")
+    second = mentions()
+    assert second["unverified_technologies"] == [] and "postgres" in second["mentioned"]
+    assert [(c["a"], c["b"]) for c in second["candidates"]] == [("api", "postgres")]
+
+
+def test_a_cli_command_claim_is_staged_only_against_a_command_list(tmp_path):
+    """hc claimed-cli-command: API claims were looked up in `exports[]`, so a claim naming a CLI command of a tool
+    whose exports list only its library API (gh-cli's `NewCmdCreate`) came back `absent` and failed on existence.
+    Section 2 stages such a claim only when the skill's `exports[]` lists commands; section 3 judges the others
+    from the surface, never taking a missing name as proof."""
+    issues = _read(ISSUES)
+    two = _section(issues, "### 2. Extract Integration Claims from Architecture", "### 3.")
+    stage = _section(two, "**Stage the claimed exports.**", "\n\n")
+    assert ("A claim that names a CLI command, subcommand or flag (`gh pr create`, `--json`) is staged only when "
+            "that skill's `exports[]` in `{run_dir}/skill-inventory.json` lists commands") in stage
+    assert "gets no pair for it" in stage and stage.index("lists commands") < stage.index("Write `[]`")
+    three = _section(issues, "### 3. Verify Claims Against Skill API Surfaces", "### 4.")
+    routing = _section(three, "A CLI-command claim §2 did not stage", "\n\n")
+    assert "is judged as a `list-empty` claim is: from the surface's `exports` and `capabilities`, never taking a " \
+        "missing name as proof" in routing
+    assert three.index("`list-empty`: the list is empty") < three.index(routing) < three.index(
+        "A claim the skill evidence contradicts is an issue")
+    # Why: the exports lookup reads a command against a library API as absent, and as present against a list
+    # of commands.
+    run_dir = _run_dir(tmp_path)
+    inventory = {"skills": [
+        {"name": "gh-cli", "exports": ["NewCmdCreate", "NewCmdApi"], "exports_source": "metadata"},
+        {"name": "tessl-cli", "exports": ["tessl review run", "tessl cli update"], "exports_source": "metadata"}]}
+    (run_dir / "skill-inventory.json").write_bytes(json.dumps(inventory).encode("utf-8"))
+    (run_dir / "claimed-names.json").write_bytes(json.dumps([
+        {"skill": "gh-cli", "claimed": "gh pr create"}, {"skill": "tessl-cli", "claimed": "tessl review run"}
+    ]).encode("utf-8"))
+    proc = _run([PRESERVATION, *_bind(_call(issues, "exports"), {"run_dir": run_dir.as_posix()})])
+    assert proc.returncode == 0, proc.stderr
+    assert [r["status"] for r in json.loads(proc.stdout)["results"]] == ["absent", "present"]
+
+
+def test_a_claim_is_staged_under_the_skills_inventory_name(tmp_path):
+    """Review of #1326: `terms` now gives gh-cli the alias `gh`, which the exports lookup, reading the
+    inventory's own basenames, does not know. Section 2 stages a claim under the skill's inventory name only."""
+    issues = _read(ISSUES)
+    stage = _section(_section(issues, "### 2. Extract Integration Claims from Architecture", "### 3."),
+                     "**Stage the claimed exports.**", "\n\n")
+    assert ("`skill` the inventory `name` of the skill the claim's library maps to, never an alias "
+            "`{run_dir}/skill-terms.json` (Step 01 §2) gives it") in stage
+    assert "by its inventory `name` or an alias" not in issues
+    # Why: on the enumerate inventory of a gh-cli skill built from cli/cli, `terms` writes the alias `gh`,
+    # and the documented exports call reads `gh` as unknown-skill and `gh-cli` as the skill.
+    run_dir = _run_dir(tmp_path)
+    folder = tmp_path / "skills" / "gh-cli"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_bytes(b"# gh\n")
+    (folder / "metadata.json").write_bytes(json.dumps({
+        "generated_by": "create-skill", "exports": ["NewCmdCreate"],
+        "source_repo": "https://github.com/cli/cli"}).encode("utf-8"))
+    enumerated = _run([ENUMERATE, "enumerate", tmp_path / "skills"])
+    assert enumerated.returncode == 0, enumerated.stderr
+    (run_dir / "skill-inventory.json").write_bytes(enumerated.stdout.encode("utf-8"))
+    terms = _run([ENUMERATE, "terms", "--inventory", run_dir / "skill-inventory.json", "-o", run_dir / "t.json"])
+    assert terms.returncode == 0, terms.stderr
+    assert json.loads(terms.stdout) == [{"name": "gh-cli", "aliases": ["gh"]}]
+    (run_dir / "claimed-names.json").write_bytes(json.dumps([
+        {"skill": "gh", "claimed": "NewCmdCreate"}, {"skill": "gh-cli", "claimed": "NewCmdCreate"}
+    ]).encode("utf-8"))
+    proc = _run([PRESERVATION, *_bind(_call(issues, "exports"), {"run_dir": run_dir.as_posix()})])
+    assert proc.returncode == 0, proc.stderr
+    assert [r["status"] for r in json.loads(proc.stdout)["results"]] == ["unknown-skill", "present"]

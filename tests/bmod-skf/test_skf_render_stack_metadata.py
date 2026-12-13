@@ -1032,6 +1032,11 @@ def test_the_projection_keeps_the_order_given():
         "confidence_distribution": {"t1": 1, "t1_low": 1, "t2": 1, "t3": 0},
         "confidence_tier": "T2",
         "source_authority": "community",
+        "dependencies": [
+            {"name": "react", "version": None},
+            {"name": "express", "version": None},
+            {"name": "zod", "version": None},
+        ],
         "integrations": [
             {"a": "react", "b": "express", "tier": "T1-low"},
             {"a": "zod", "b": "react", "tier": "T2"},
@@ -1039,6 +1044,48 @@ def test_the_projection_keeps_the_order_given():
         "hubs": [],
         "library_order": ["react", "express", "zod"],
     }
+
+
+def _versioned_bundle(tmp_path, versions) -> Path:
+    """A compose-mode extraction bundle whose constituents carry the (name, version) given."""
+    entries = [{"library": name, "skill_dir": name, "version": version, "confidence": "T1"}
+               for name, version in versions]
+    path = tmp_path / "extraction-bundle.json"
+    path.write_bytes(json.dumps({"mode": "compose", "per_library_extractions": entries,
+                                 "integrations": []}).encode("utf-8"))
+    return path
+
+
+def test_dependencies_name_each_constituent_and_its_version_in_library_order(tmp_path):
+    """hc dependencies: metadata.json `dependencies` holds one {name, version} per library, in the bundle's
+    order, so every compose run writes the one shape the stack metadata contract shows."""
+    bundle = _versioned_bundle(tmp_path, [("zod", "3.0.1"), ("react", "1.2.0")])
+    result = run("metadata", "--bundle", str(bundle))
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["dependencies"] == [{"name": "zod", "version": "3.0.1"}, {"name": "react", "version": "1.2.0"}]
+    assert [d["name"] for d in out["dependencies"]] == out["libraries"]
+
+
+@pytest.mark.parametrize("version", [None, "", "   ", 7, ["1.0"]], ids=["null", "empty", "blank", "number", "list"])
+def test_a_library_with_no_version_string_depends_on_a_null_version(tmp_path, version):
+    bundle = _versioned_bundle(tmp_path, [("zod", version), ("react", " 1.2.0 ")])
+    result = run("metadata", "--bundle", str(bundle))
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["dependencies"] == [
+        {"name": "zod", "version": None}, {"name": "react", "version": "1.2.0"}]
+
+
+def test_the_contract_writes_dependencies_verbatim_in_their_element_shape():
+    """hc dependencies: the stack metadata contract lists `dependencies` among the fields step 7 section 6 writes
+    verbatim from the helper, and shows the element shape."""
+    contract = (SCRIPTS.parents[2] / "skills" / "skf-create-stack-skill" / "assets" / "metadata-contract.md").read_text(
+        encoding="utf-8")
+    shape = json.loads(contract.split("```json\n", 1)[1].split("```", 1)[0])
+    assert shape["dependencies"] == [{"name": "lib1", "version": "{version-or-null}"}]
+    assert ("`confidence_tier`, `source_authority` and `dependencies` verbatim from "
+            "`skf-render-stack-metadata.py`") in contract
+    assert 'one `{"name", "version"}` per library, in `libraries` order' in contract
 
 
 def _code_stack(libraries, pairs) -> dict:
@@ -1218,7 +1265,8 @@ def _stack_bundle(tmp_path, mode: str, *, pairs_in_bundle: bool = True) -> tuple
                                  "per_library_extractions": entries, "failed": [], "integrations": integrations,
                                  "cross_cutting": []}).encode("utf-8"))
     stack_input = {"mode": mode, "libraries": [
-        dict({"name": name, "confidence": tier}, **({"source_authority": authority} if authority else {}),
+        dict({"name": name, "confidence": tier, "version": "1.0.0"},
+             **({"source_authority": authority} if authority else {}),
              **({"file_count": count} if count is not None else {}))
         for name, tier, authority, count in libraries], "integrations": pairs}
     return path, stack_input, pairs

@@ -353,6 +353,8 @@ RECORD_WARNING = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --war
 # Step 1 records a path a headless run gave and that was not found from a file, since a path can hold
 # quotes or `$( )` (#1200).
 INPUT_WARNING_RECORD = RECORD_WARNING + '"$(cat "{run_dir}/input-warning.txt")"'
+# The pre-flight records the few-skills warning the same way (review of #1326).
+SKILL_COUNT_WARNING_RECORD = RECORD_WARNING + '"$(cat "{run_dir}/skill-count-warning.txt")"'
 
 
 def _input_warning_block() -> str:
@@ -361,9 +363,13 @@ def _input_warning_block() -> str:
 
 def _documented_warnings() -> list[str]:
     """The warnings the stages record in the run sink, in stage order."""
+    skill_count = _section(_read(REFERENCES / "init.md"), "**Warn on fewer than 2 skills besides stack skills.**",
+                           "### 1.")
+    assert f"```bash\n{SKILL_COUNT_WARNING_RECORD}\n```" in skill_count
+    found = re.findall(r"write `([a-z_]+: [^`]+)` alone to `\{run_dir\}/skill-count-warning\.txt`", skill_count)
     init = _input_warning_block()
     assert f"```bash\n{INPUT_WARNING_RECORD}\n```" in init
-    found = re.findall(r"`([a-z_]+_not_found: <path>)`", init)
+    found += re.findall(r"`([a-z_]+_not_found: <path>)`", init)
     coverage = _read(REFERENCES / "coverage.md")
     assert RECORD_WARNING + "'<the warning to record>'" in coverage
     found += re.findall(r"Record `([a-z_]+: [^`]+)`", coverage)
@@ -375,7 +381,7 @@ def _documented_warnings() -> list[str]:
 def test_each_documented_warning_is_a_fixed_code():
     warnings = _documented_warnings()
     assert [w.split(":", 1)[0] for w in warnings] == [
-        "prd_not_found", "previous_report_not_found", "no_technology_referenced", "no_live_technology",
+        "few_library_skills", "prd_not_found", "previous_report_not_found", "no_technology_referenced", "no_live_technology",
         "zero_coverage", "skill_summary_unreadable", "skill_modified_mid_run", "all_pairs_blocked",
         "result_file_write_failed"]
     for warning in warnings:
@@ -963,6 +969,150 @@ def test_coverage_names_skills_through_the_mentions_helper(tmp_path):
     assert [(c["a"], c["b"]) for c in mentions["candidates"]] == [("oms-cognee", "react-query")]
 
 
+def test_a_generic_repository_name_names_no_skill(tmp_path):
+    """hc source-repo-basename-alias, F-20: the dogfood's gh-cli skill, built from the repository cli/cli, had the
+    alias `cli`, so the table row "ast-grep CLI" named it and made a false co-mention. The terms call leaves the
+    generic name out and adds the tool's own name, `gh`; a product name such as `cognee` stays an alias."""
+    coverage = _read(REFERENCES / "coverage.md")
+    extract = _section(coverage, "### 2. Extract Technology References", "### 3.")
+    assert "its name without a `-cli` suffix, less the generic repository and folder names a document writes as " \
+        "plain words (`cli` from the repository `cli/cli`, `core`, `docs`) and a website host" in extract
+    assert "with the persistent-fact names added (never one of those generic words)" in extract
+    skills = tmp_path / "skills"
+    _skill(skills, "gh-cli", "# gh\n", "https://github.com/cli/cli")
+    _skill(skills, "ast-grep-cli", "# ast-grep\n", "https://github.com/ast-grep/ast-grep")
+    _skill(skills, "oms-cognee", "# Cognee\n", "https://github.com/topoteretes/cognee.git")
+    enum = _run([ENUMERATE, "enumerate", skills, "--reliability"])
+    assert enum.returncode == 0, enum.stderr
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    inventory_file = run_dir / "skill-inventory.json"
+    inventory_file.write_bytes(enum.stdout.encode("utf-8"))
+    terms = _terms(inventory_file, run_dir)
+    assert terms == [{"name": "ast-grep-cli", "aliases": ["ast-grep"]}, {"name": "gh-cli", "aliases": ["gh"]},
+                     {"name": "oms-cognee", "aliases": ["cognee"]}]
+    doc = tmp_path / "architecture.md"
+    doc.write_bytes(b"# Tools\n\n| Tool | Wraps |\n|------|-------|\n| `ast_bridge` | ast-grep CLI |\n\n"
+                    b"Cognee keeps the graph.\n")
+    mentions = _mentions(MENTIONS_CALL, doc, run_dir, terms)
+    assert mentions["mentioned"] == ["ast-grep-cli", "oms-cognee"]
+    assert mentions["unmentioned"] == ["gh-cli"] and mentions["candidates"] == []
+
+
+def test_a_stack_skill_is_its_own_subdivision_never_an_orphan(tmp_path):
+    """hc stack-skill-orphan, F-20: a stack skill has no source_repo by design, so the Orphan rule listed the
+    dogfood's compose stack and told the user to re-run [CS]. Section 4 keys a Stack skill subdivision on the
+    inventory's skill_type before it splits the rest on source_repo_basename, with no advice, and the report
+    lists it."""
+    coverage = _read(REFERENCES / "coverage.md")
+    extras = _section(coverage, "### 4. Detect Extra Skills", "### 5.")
+    assert "**Subdivide them by the skill's `skill_type`, then its `source_repo_basename`, in `{inventoryFile}`:**" \
+        in extras
+    bullets = [line for line in extras.splitlines() if line.startswith("- **")]
+    assert [b.split("**")[1] for b in bullets] == ["Stack skill", "Extra (unreferenced)",
+                                                   "Orphan (source_repo unresolvable)"]
+    stack, _, orphan = bullets
+    assert "when `skill_type` is `stack`, whatever its `source_repo_basename`" in stack
+    assert ('"Stack skill `{skill_name}` (composed from other skills): not cross-referenced against the '
+            'architecture."') in stack
+    assert "[CS]" not in stack and "[QS]" not in stack and "Re-run" not in stack
+    assert "is null for any other skill" in orphan
+    assert "**Stack Skills (informational):**" in _section(coverage, "### 5. Display Coverage Results", "### 6.")
+    six = _section(coverage, "### 6. Append to Report", "```bash")
+    assert "the Stack skill, Extra (unreferenced) and Orphan (source_repo unresolvable) subdivisions" in six
+    # The inventory carries what the rule keys on: a stack enumerates with skill_type `stack` and no basename.
+    skills = tmp_path / "skills"
+    _skill(skills, "zod", "# Zod\n", "https://github.com/colinhacks/zod")
+    package = skills / "app-stack" / "1.0.0" / "app-stack"
+    package.mkdir(parents=True)
+    (package / "SKILL.md").write_bytes(b"# App stack\n")
+    (package / "metadata.json").write_bytes(json.dumps({
+        "name": "app-stack", "skill_type": "stack", "generated_by": "create-stack-skill", "confidence_tier": "T1",
+        "exports": [], "libraries": ["zod"]}).encode("utf-8"))
+    enum = _run([ENUMERATE, "enumerate", skills, "--reliability"])
+    assert enum.returncode == 0, enum.stderr
+    entries = {e["name"]: e for e in json.loads(enum.stdout)["skills"]}
+    assert entries["app-stack"]["skill_type"] == "stack" and entries["app-stack"]["source_repo_basename"] is None
+    assert entries["zod"]["skill_type"] is None and entries["zod"]["source_repo_basename"] == "zod"
+
+
+def test_a_stack_skill_is_left_out_of_skills_analyzed_and_warned_about(tmp_path):
+    """Review of #1326, item 9, rounds 1 and 2: a stack skill is composed from other skills, so skillsAnalyzed
+    counts the helper's analyzable_count. The two-skill check keeps main's skill_count, so no skills folder that
+    passed before now halts; with fewer than 2 skills besides stacks the run goes on and warns, on the init
+    summary, in the report's Coverage Analysis and in the envelope's warnings."""
+    init = _read(REFERENCES / "init.md")
+    # The check as main writes it, word for word: nothing that passed on main halts now.
+    MAIN_GATE = (
+        '**Check skill count:**\n'
+        '- At least 2 skills SKF generated must exist (`{skill_count}`; a stack requires multiple libraries)\n'
+        '- If fewer than 2 → "**Cannot proceed.** Only {skill_count} skill(s) SKF generated were found in `{skills_output_folder}`. A stack requires at least 2 skills. Generate more skills with [CS] Create Skill or [QS] Quick Skill, then re-run [VS]." When `{not_skf_output}` is non-empty, append: "Skipped (not SKF output): {not_skf_output}."\n'
+        '- HALT (exit code 5, `halt_reason: "insufficient-skills"`) at phase `init:skill-count`.'
+    )
+    gate = _section(init, "**Check skill count:**", "\n\n")
+    assert gate == MAIN_GATE
+    assert "analyzable_count" not in gate
+    assert "`{analyzable_count}` ← `analyzable_count` (the skills whose `skill_type` is not `stack`" in init
+    assert "`skillsAnalyzed` ← `{analyzable_count}`" in init
+    warn = _section(init, "**Warn on fewer than 2 skills besides stack skills.**", "### 1.")
+    text = ("Only {analyzable_count} skill(s) besides stack skills: integration pairs need two skills that are not "
+            "stacks; coverage is still reported.")
+    assert "When the check passes but `{analyzable_count}` is below 2, the run goes on" in warn
+    assert f'Bind `{{few_skills_warning}}` ← "{text}"' in warn
+    assert "write `few_library_skills: {analyzable_count}` alone to `{run_dir}/skill-count-warning.txt`" in warn
+    assert ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
+            '"$(cat "{run_dir}/skill-count-warning.txt")"') in warn
+    summary = _section(init, "### 5. Display Initialization Summary", "### 6.")
+    assert "{IF {few_skills_warning} is bound:} **Warning:** {few_skills_warning}" in summary
+    assert "| **Skills Analyzed** | {analyzable_count}, stack skills left out |" in summary
+    six = _section(_read(REFERENCES / "coverage.md"), "### 6. Append to Report", "```bash")
+    assert f"when `analyzable_count` in `{{inventoryFile}}` is below 2, the line \"**Warning:** {text}\"" in six
+    # The documented call, on one single skill and one stack: the check passes on two skills, one is analyzed,
+    # so the run warns instead of halting.
+    [call] = [line.strip() for line in init.splitlines()
+              if line.strip().startswith("uv run {enumerateStackSkillsHelper} enumerate ")]
+    skills = tmp_path / "skills"
+    _skill(skills, "zod", "# Zod\n", "https://github.com/colinhacks/zod")
+    package = skills / "app-stack" / "1.0.0" / "app-stack"
+    package.mkdir(parents=True)
+    (package / "SKILL.md").write_bytes(b"# App stack\n")
+    (package / "metadata.json").write_bytes(json.dumps({
+        "name": "app-stack", "skill_type": "stack", "generated_by": "create-stack-skill", "confidence_tier": "T1",
+        "exports": ["appStack"], "libraries": ["zod"]}).encode("utf-8"))
+    words = shlex.split(call.split(" > ", 1)[0].replace("{skills_output_folder}", skills.as_posix()))
+    assert words[:3] == ["uv", "run", "{enumerateStackSkillsHelper}"], words
+    proc = _run([ENUMERATE, *words[3:]])
+    assert proc.returncode == 0, proc.stderr
+    inventory = json.loads(proc.stdout)
+    assert inventory["skill_count"] == 2, "the two-skill check passes, as on main"
+    assert inventory["analyzable_count"] == 1, "skillsAnalyzed is 1 and the warning shows"
+    assert inventory["inventory_reliable"] is True
+
+
+def test_other_technologies_count_only_what_the_system_runs(tmp_path):
+    """hc other-technologies-inclusion-rule: every unmatched name reached the Missing row and its [CS]/[QS]
+    advice, while Refine Architecture already left out languages, protocols and data formats. Section 2 counts a
+    name only when the system runs, calls or depends on it, leaves out the same kinds Refine Architecture does and
+    more, and section 6 names what it left out."""
+    coverage = _read(REFERENCES / "coverage.md")
+    extract = _section(coverage, "### 2. Extract Technology References", "### 3.")
+    other = _section(extract, "**Other technologies:**", "\n\n")
+    assert "Count a name only when the document presents it as something the system runs, calls or depends on, " \
+        "required or opt-in." in other
+    for left_out in ("a name given only as one interchangeable example among others", "a programming language",
+                     "a protocol or a data format", "a package ecosystem or manifest format the system only reads",
+                     "the AI assistant the system runs inside"):
+        assert left_out in other, left_out
+    assert "note each name left out, with that reason, for §6" in other
+    six = _section(coverage, "### 6. Append to Report", "```bash")
+    assert "a **Not counted** line naming each name §2 left out of the other technologies with its reason" in six
+    # Parity with Refine Architecture's list of the same document's technologies.
+    gap = _read(SRC / "skf-refine-architecture" / "references" / "gap-analysis.md")
+    assert "Programming languages, protocols and data formats do not count" in gap
+    for kind in ("programming language", "protocol", "data format"):
+        assert kind in other, kind
+
+
 def _with_alias(skills: list[dict], name: str, term: str) -> list[dict]:
     """The --skills array of coverage.md's second run: the model's term added to the skill's aliases."""
     return [{**s, "aliases": [*s["aliases"], term]} if s["name"] == name else s for s in skills]
@@ -1139,8 +1289,8 @@ def test_coverage_states_each_rule_once():
     coverage = _read(REFERENCES / "coverage.md")
     extras = _section(coverage, "### 4. Detect Extra Skills", "### 5.")
     assert extras.count("**Subdivide") == 1 and "**For each extra skill:**" not in extras
-    assert [line for line in extras.splitlines() if line.startswith("Both are informational")] == [
-        "Both are informational: neither affects the coverage verdict."]
+    assert [line for line in extras.splitlines() if line.startswith("All three are informational")] == [
+        "All three are informational: none affects the coverage verdict."]
     for note in ("exists and has a resolvable `source_repo`, but no architecture reference was found.",
                  "has no resolvable `source_repo`, so it cannot be cross-referenced against the architecture."):
         assert coverage.count(note) == 1, note
@@ -1702,7 +1852,7 @@ def test_step_4_fills_only_the_per_run_keys():
             "previousReport", "skillsAnalyzed", "stepsCompleted"]
     at = [fill.index(f"`{key}`" if key != "stepsCompleted" else f"`{key}: ") for key in keys]
     assert at == sorted(at), keys
-    assert "`stepsCompleted: ['init']`" in fill and "`skillsAnalyzed` ← `{skill_count}`" in fill
+    assert "`stepsCompleted: ['init']`" in fill and "`skillsAnalyzed` ← `{analyzable_count}`" in fill
     for gone in ("**Populate frontmatter", "provisional until step 5", "This skill produces the feasibility report "
                  "schema", "**Populate producer-local bookkeeping keys"):
         assert gone not in init, gone

@@ -41,11 +41,11 @@ uv run {enumerateStackSkillsHelper} terms --inventory "{inventoryFile}" -o "{run
 uv run {comentionHelper} mentions --doc "<architectureDoc>" --skills - > "{docMentionsFile}"
 ```
 
-piping `{run_dir}/skill-terms.json` on stdin: a JSON array with one object per `skills[]` entry of `{inventoryFile}`, `{"name": "<name>", "aliases": [...]}`, where `aliases` holds the entry's `source_repo_basename` and `source_root_basename` that are not null, with the persistent-fact names added. If either helper is missing, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `coverage:mentions`, naming its first stderr line; a `terms` call that exits non-zero halts the same way. The integrations stage reads its `candidates[]` from `{docMentionsFile}` too.
+piping `{run_dir}/skill-terms.json` on stdin: a JSON array with one object per `skills[]` entry of `{inventoryFile}`, `{"name": "<name>", "aliases": [...]}`, where `aliases` holds the entry's `source_repo_basename` and `source_root_basename` that are not null and its name without a `-cli` suffix, less the generic repository and folder names a document writes as plain words (`cli` from the repository `cli/cli`, `core`, `docs`) and a website host (`docs.tessl.io`), and less another skill's name or, for a `-cli` stem, another skill's repository or folder alias (no `angular` for `angular-cli` beside an `angular-core` skill built from angular/angular), as the `terms` contract in the helper's module docstring lists them, with the persistent-fact names added (never one of those generic words). If either helper is missing, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `coverage:mentions`, naming its first stderr line; a `terms` call that exits non-zero halts the same way. The integrations stage reads its `candidates[]` from `{docMentionsFile}` too.
 
 **Skills the document names:** each skill in the helper's `mentioned` list is a referenced technology, labelled with the skill's `name`, whose source section is the `header` of its first `skills[].paragraphs[]` entry (none when that `header` is null or the document names the skill only in a heading).
 
-**Other technologies:** write `{run_dir}/technologies.json`, a JSON array of the other technology, library and framework names the document's prose writes (`[]` when there is none): each once, as the document writes it but without a version (`Tailwind CSS` for "Tailwind CSS 3.x"), skipping each term that names a `mentioned` skill. Note the section each was first found under. Coverage reads only prose (headings, paragraphs, lists, tables): the helper skips every fenced block, a Mermaid diagram or an install command alike, so a skill the document names only inside one is in its `fenced_only` list, and no name from fenced code goes in the file.
+**Other technologies:** write `{run_dir}/technologies.json`, a JSON array of the other technology, library and framework names the document's prose writes (`[]` when there is none). Count a name only when the document presents it as something the system runs, calls or depends on, required or opt-in. Leave out a name given only as one interchangeable example among others ("Firecrawl, WebFetch, curl, and so on"), a programming language, a protocol or a data format, a package ecosystem or manifest format the system only reads, and the AI assistant the system runs inside; note each name left out, with that reason, for §6. List each name once, as the document writes it but without a version (`Tailwind CSS` for "Tailwind CSS 3.x"), skipping each term that names a `mentioned` skill. Note the section each was first found under. Coverage reads only prose (headings, paragraphs, lists, tables): the helper skips every fenced block, a Mermaid diagram or an install command alike, so a skill the document names only inside one is in its `fenced_only` list, and no name from fenced code goes in the file.
 
 ### 3. Cross-Reference Against Skills
 
@@ -86,11 +86,12 @@ uv run {coverageTallyScript} --stdin < "{run_dir}/coverage-rows.json" > "{run_di
 
 Check if any skills in the inventory are not referenced in the architecture document: a skill in the `unmentioned` or `fenced_only` list of `{docMentionsFile}`, as §3 left it.
 
-**Subdivide them by the skill's `source_repo_basename` in `{inventoryFile}`:**
+**Subdivide them by the skill's `skill_type`, then its `source_repo_basename`, in `{inventoryFile}`:**
+- **Stack skill** when `skill_type` is `stack`, whatever its `source_repo_basename`: "Stack skill `{skill_name}` (composed from other skills): not cross-referenced against the architecture." A stack names no repository of its own by design, so it is never an Orphan and gets no advice.
 - **Extra (unreferenced)** when `source_repo_basename` is set: "Skill `{skill_name}` exists and has a resolvable `source_repo`, but no architecture reference was found."
-- **Orphan (source_repo unresolvable)** when `source_repo_basename` is null (metadata.json records no `source_repo`, or none a repository name can be read from): "Skill `{skill_name}` has no resolvable `source_repo`, so it cannot be cross-referenced against the architecture. Re-run [CS] or update the skill's metadata."
+- **Orphan (source_repo unresolvable)** when `source_repo_basename` is null for any other skill (metadata.json records no `source_repo`, or none a repository name can be read from): "Skill `{skill_name}` has no resolvable `source_repo`, so it cannot be cross-referenced against the architecture. Re-run [CS] or update the skill's metadata."
 
-Both are informational: neither affects the coverage verdict.
+All three are informational: none affects the coverage verdict.
 
 ### 5. Display Coverage Results
 
@@ -128,6 +129,9 @@ uv run {coverageTallyScript} --render --stdin < "{run_dir}/coverage-rows.json" >
 {For each extra skill:}
 - `{skill_name}`: not referenced in architecture document
 
+{IF any Stack skill:}
+**Stack Skills (informational):** {the §4 Stack skill names}: composed from other skills, not cross-referenced against the architecture.
+
 {IF a skill of the helper's `fenced_only` list is Extra:}
 **Detection limitation:** {those skills} appear only inside fenced code, which coverage does not read, so they count as Extra. {IF a `fenced_blocks[]` entry of `{docMentionsFile}` has the `info` string `mermaid`:}Part of the stack is drawn in a Mermaid diagram: list its technologies in prose (a Tech Stack section, say), then re-run **[VS]**.{ELSE:}Name them in prose, then re-run **[VS]**."
 
@@ -135,7 +139,7 @@ uv run {coverageTallyScript} --render --stdin < "{run_dir}/coverage-rows.json" >
 
 `{feasibilitySchemaRef}` is `{feasibilitySchemaHelper}`, the module root's `shared/references/feasibility-report-schema.md`.
 
-Write the **Coverage Analysis** section of `{outputFile}` (see `{feasibilitySchemaRef}`; its section headings are fixed and ordered: `## Executive Summary`, `## Coverage Analysis`, `## Integration Verdicts`, `## Recommendations`, `## Evidence Sources`). First write `{run_dir}/coverage-section.md`: the §5 header `| Technology | Source Section | Skill Match | Verdict |` and its delimiter row, a blank line, then the coverage percentage, the missing skill recommendations, the Replaced (being removed/replaced) subdivision from section 3 with its cited removal evidence and no [CS]/[QS] recommendation, the Extra (unreferenced) and Orphan (source_repo unresolvable) subdivisions from section 4, and the §5 detection limitation when it shows. The report keeps its `## Coverage Analysis` line, so the file holds no `#` or `##` heading. Then run the calls in order, stopping at the first that exits non-zero:
+Write the **Coverage Analysis** section of `{outputFile}` (see `{feasibilitySchemaRef}`; its section headings are fixed and ordered: `## Executive Summary`, `## Coverage Analysis`, `## Integration Verdicts`, `## Recommendations`, `## Evidence Sources`). First write `{run_dir}/coverage-section.md`: the §5 header `| Technology | Source Section | Skill Match | Verdict |` and its delimiter row, a blank line, then the coverage percentage, the missing skill recommendations, the Replaced (being removed/replaced) subdivision from section 3 with its cited removal evidence and no [CS]/[QS] recommendation, the Stack skill, Extra (unreferenced) and Orphan (source_repo unresolvable) subdivisions from section 4, a **Not counted** line naming each name §2 left out of the other technologies with its reason (none when §2 left none out), the §5 detection limitation when it shows, and, when `analyzable_count` in `{inventoryFile}` is below 2, the line "**Warning:** Only {analyzable_count} skill(s) besides stack skills: integration pairs need two skills that are not stacks; coverage is still reported." The report keeps its `## Coverage Analysis` line, so the file holds no `#` or `##` heading. Then run the calls in order, stopping at the first that exits non-zero:
 
 ```bash
 uv run {reportUpdateScript} replace-section --report "{outputFile}" --heading 'Coverage Analysis' < "{run_dir}/coverage-section.md"

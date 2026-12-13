@@ -304,10 +304,13 @@ def test_scope_gate_shows_only_for_a_derived_scope_to_confirm():
 
 
 def test_a_common_word_alias_makes_a_skill_ambiguous():
-    # A repository or folder basename such as `core` or `ai` is an alias, so
-    # "core services" names a skill built from vuejs/core: the gate lists it.
+    # A repository basename such as `router` is an alias, so "the router" names
+    # a skill built from vuejs/router: the gate lists it. The generic names
+    # (`core`, `ai`, `cli`) the terms call already leaves out (hc
+    # source-repo-basename-alias), and the gate names that rule.
     derive = _bullet(_gap_scope(), "**Otherwise derive:**")
-    assert "names only through a repository or folder alias that is also a common word" in derive
+    assert "names only through another alias that is also a common word" in derive
+    assert "The `terms` call already leaves out the generic repository and folder names" in _gap_scope()
     assert "the confirmation below lists it as ambiguous, not as named" in derive
     [in_scope] = [row for row in _scope_gate().splitlines() if row.startswith("| {skill} | In scope |")]
     assert "named as `{term}` in {paragraph_count} paragraph(s)" in in_scope
@@ -318,9 +321,9 @@ def test_a_common_word_alias_makes_a_skill_ambiguous():
     assert "`{doc_mentions}.skills[].terms[]`" in first and "paragraphs[]` show where" not in first
     assert "its `terms[]` holds only `alias` entries" in derive
     helper = _comention_helper()
-    skills = helper.parse_skills('[{"name": "vue-core", "aliases": ["core"]}]')
-    [skill] = helper.mentions("The core services start first.\n", skills)["skills"]
-    assert skill["terms"] == [{"term": "core", "kind": "alias", "paragraph_count": 1, "heading_count": 0,
+    skills = helper.parse_skills('[{"name": "vue-router", "aliases": ["router"]}]')
+    [skill] = helper.mentions("The router loads each page first.\n", skills)["skills"]
+    assert skill["terms"] == [{"term": "router", "kind": "alias", "paragraph_count": 1, "heading_count": 0,
                                "fenced_count": 0}]
 
 
@@ -413,14 +416,17 @@ def test_the_mentions_helper_decides_what_a_skill_covers():
 
 
 def test_an_alias_inside_a_longer_name_covers_nothing():
-    # Step 5b RA determinism-1: an `alias-contained` or `name-contained` entry leaves the technology
-    # unverified, as the derived scope judges common-word aliases, unless the document shows the term
-    # is that technology (run 2: React Native is not the `react` skill's).
-    rule = _unverified_rule()
-    for needle in ("`covered_by` entry of kind `alias-contained` or `name-contained`", "does not cover the technology",
-                   "stays in `{unverified_technologies}`", "the derived scope above judges common-word aliases",
+    # Step 5b RA determinism-1: an `alias-contained` or `name-contained` entry covers nothing, and section 2
+    # matches the technology only when the document shows the term is that technology (run 2: React Native is
+    # not the `react` skill's), adding the term as an alias before it runs the helper again (hc
+    # with-in-scope-skill).
+    assert "A `covered_by` entry of kind `alias-contained` or `name-contained` still covers nothing." \
+        in _unverified_rule()
+    match = _slice(_gap_claims(), "**Match the technologies left uncovered, then run the helper again.**", "\n\n")
+    for needle in ("`covered_by` entry of kind `alias-contained` or `name-contained`",
+                   "matches only when the document shows that term is that technology",
                    "React Native and React Query are not `react`"):
-        assert needle in rule, needle
+        assert needle in match, needle
     helper = _comention_helper()
     skills = helper.parse_skills(json.dumps([{"name": "oms-ai", "aliases": ["ai"]}]))
     out = helper.mentions("", skills, ["Azure AI Search"])
@@ -1275,8 +1281,8 @@ def test_issue_detection_stages_the_claims_and_branches_on_every_status():
     claims = _slice(_read(ISSUES), "### 2. Extract Integration Claims from Architecture", "### 3.")
     staging = _slice(claims, "**Stage the claimed exports.**", "\n\n")
     for needle in ("Write `{run_dir}/claimed-names.json`", '`{"skill": "<skill>", "claimed": "<export>"}` pair per '
-                   "API claim that names an export", "by its inventory `name` or an alias `{run_dir}/skill-terms.json` "
-                   "(Step 01 §2) gives it", "the export's name, call or signature alone",
+                   "API claim that names an export", "`skill` the inventory `name` of the skill the claim's library maps "
+                   "to, never an alias `{run_dir}/skill-terms.json` (Step 01 §2) gives it", "the export's name, call or signature alone",
                    "Write a method the claim calls on an object of a type it names as `Type.method`",
                    # A variable's method is no top-level export: staged, it would read absent.
                    "one called on a variable whose type the claim does not name (`doc.getText()`) names no export "

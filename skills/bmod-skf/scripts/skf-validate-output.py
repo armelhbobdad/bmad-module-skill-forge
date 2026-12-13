@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml>=6.0.4"]
 # ///
 """SKF Validate Output — Validate skill package artifacts.
 
@@ -135,9 +135,67 @@ from pathlib import Path
 from urllib.parse import unquote
 
 
+def frontmatter_fields(fm_text):
+    """The frontmatter block read as YAML: `(fields, None)`, or `(None, problem)`.
+
+    `fields` is the block's top-level mapping (`{}` for an empty block), so a
+    folded or literal description line that holds a colon (the stack
+    template's `NOT for: ...`), a `#` line inside a block, the keys of a nested
+    map such as `metadata:` and a uniformly indented block all read as YAML
+    reads them. A key YAML does not read as a string (`on`, `yes`, `null`,
+    `~`, `1`, a date) is named as the block spells it, so an issue names
+    what the author wrote rather than `True` or `None`. `problem` is the
+    message for a block that is not valid YAML (a plain description
+    continued on a line holding `: `) or is not a mapping, the messages
+    skf-validate-frontmatter.py gives. Anything PyYAML raises while it
+    builds the block (`2025-02-29`, `!!int abc`, `!!bool foo`, `!!int ''`, a
+    float too large, an int key of more than 4300 digits, flow collections
+    nested past the recursion limit) reads as invalid YAML too, so the
+    helper always writes its JSON.
+    """
+    # Imported here: skf-scan-skill-md-structure.py loads this file for its
+    # stack heading names in an environment without PyYAML.
+    import yaml
+
+    # yaml.safe_load, kept apart so the composed node can spell each key. The
+    # loader checks for unprintable characters as it is made.
+    loader = None
+    try:
+        loader = yaml.SafeLoader(fm_text)
+        node = loader.get_single_node()
+        data = None if node is None else loader.construct_document(node)
+        if data is None:
+            return {}, None
+        if not isinstance(data, dict):
+            return None, "Frontmatter must be a YAML mapping"
+        # Building the mapping merged any `<<` keys into node.value. A scalar
+        # key node holds the key's text without its tag or anchor.
+        spelled = {}
+        for key_node, _ in node.value:
+            key = loader.construct_object(key_node, deep=True)
+            spelled.setdefault(key, key_node.value if isinstance(key_node, yaml.ScalarNode) else str(key))
+        return {key if isinstance(key, str) else spelled[key]: value for key, value in data.items()}, None
+    # Not a fixed list: SafeConstructor raises KeyError, IndexError,
+    # OverflowError, ValueError and more on blocks it parses.
+    except Exception as exc:  # noqa: BLE001
+        return None, f"Invalid YAML in frontmatter: {exc}"
+    finally:
+        if loader is not None:
+            loader.dispose()
+
+
 def validate_frontmatter(content, skill_name=None):
-    """Validate SKILL.md frontmatter. Returns list of issues."""
+    """Validate SKILL.md frontmatter. Returns list of issues.
+
+    The block is read as YAML (see frontmatter_fields): a block that is not
+    valid YAML or not a mapping is one high issue, and the required and
+    allowed-key checks read its top-level keys, so a folded description line
+    or a nested metadata key is never an unknown field. `name` and
+    `description` count only as strings that are not blank. CRLF line ends
+    read as LF.
+    """
     issues = []
+    content = content.replace("\r\n", "\n")
 
     # Check frontmatter delimiters
     if not content.startswith("---\n"):
@@ -154,25 +212,23 @@ def validate_frontmatter(content, skill_name=None):
         issues.append({"severity": "high", "field": "frontmatter", "message": "Missing closing --- delimiter"})
         return issues
 
-    fm_text = content[4:end_idx].strip()
-    fm = {}
-    for line in fm_text.split("\n"):
-        if ":" in line:
-            key, _, val = line.partition(":")
-            fm[key.strip()] = val.strip().strip("'\"")
+    fm, problem = frontmatter_fields(content[4:end_idx])
+    if problem is not None:
+        issues.append({"severity": "high", "field": "frontmatter", "message": problem})
+        return issues
 
     # Required fields
-    name = fm.get("name", "")
-    if not name:
+    name = fm.get("name")
+    if not isinstance(name, str) or not name.strip():
         issues.append({"severity": "high", "field": "name", "message": "name field missing or empty"})
     elif not re.match(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", name) or len(name) > 64:
         issues.append({"severity": "high", "field": "name", "message": f"name must be lowercase alphanumeric + hyphens, 1-64 chars, got: {name}"})
 
-    if skill_name and name and name != skill_name:
+    if skill_name and isinstance(name, str) and name.strip() and name != skill_name:
         issues.append({"severity": "high", "field": "name", "message": f"name '{name}' does not match directory name '{skill_name}'"})
 
-    desc = fm.get("description", "")
-    if not desc:
+    desc = fm.get("description")
+    if not isinstance(desc, str) or not desc.strip():
         issues.append({"severity": "high", "field": "description", "message": "description field missing or empty"})
 
     # Allowed fields

@@ -83,7 +83,7 @@ uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --reliabili
 
 If the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `init:inventory`, naming its first stderr line. Read `{inventoryFile}` now: every later stage reads the inventory from it, not from context.
 
-The helper reads only the skills SKF generated (its `--help` says how it picks each package and resolves its exports). The later stages read these fields of each `skills[]` entry: `name` (the folder name), `path` (the package, relative to `{skills_output_folder}`), `exports`, `exports_source`, `confidence` (from the exports source, not metadata's `confidence_tier`), `evidence_tier` (`T1`, `T1-low`, `T2` or `T3`, one scale for every skill type), `confidence_tier`, `metadata_schema_version`, `language` (a string, or a list for a stack), `exports_documented`, `source_repo_basename` and `source_root_basename`, so no stage opens `metadata.json`. `warnings[]` names per-skill problems, each starting `<name>: `. The file is `skill_inventory` (used by the skill-count check below, §4, §5, the coverage and integrations stages, and synthesize's delta and Evidence Sources table), and bind `{not_skf_output}` ← `not_skf_output`, `{inventory_reliable}` ← `inventory_reliable`, `{warning_count}` ← `warning_count`, `{skill_count}` ← `skill_count` and `{inventory_warnings}` ← `warnings`. When `{not_skf_output}` is non-empty, display it once: "Skipped (not SKF output): {not_skf_output}". Those folders, such as a module's own skills in a shared skills folder, are not in `skills[]` and count toward neither `{skill_count}` nor `{warning_count}`.
+The helper reads only the skills SKF generated (its `--help` says how it picks each package and resolves its exports). The later stages read these fields of each `skills[]` entry: `name` (the folder name), `path` (the package, relative to `{skills_output_folder}`), `exports`, `exports_source`, `confidence` (from the exports source, not metadata's `confidence_tier`), `evidence_tier` (`T1`, `T1-low`, `T2` or `T3`, one scale for every skill type), `confidence_tier`, `metadata_schema_version`, `language` (a string, or a list for a stack), `exports_documented`, `skill_type`, `source_repo_basename` and `source_root_basename`, so no stage opens `metadata.json`. `warnings[]` names per-skill problems, each starting `<name>: `. The file is `skill_inventory` (used by the skill-count check below, §4, §5, the coverage and integrations stages, and synthesize's delta and Evidence Sources table), and bind `{not_skf_output}` ← `not_skf_output`, `{inventory_reliable}` ← `inventory_reliable`, `{warning_count}` ← `warning_count`, `{skill_count}` ← `skill_count`, `{analyzable_count}` ← `analyzable_count` (the skills whose `skill_type` is not `stack`: a stack skill is composed from other skills, so `skillsAnalyzed` leaves it out) and `{inventory_warnings}` ← `warnings`. When `{not_skf_output}` is non-empty, display it once: "Skipped (not SKF output): {not_skf_output}". Those folders, such as a module's own skills in a shared skills folder, are not in `skills[]` and count toward neither `{skill_count}` nor `{warning_count}`.
 
 **Failure-budget guard:** If `{inventory_reliable}` is false, HALT (exit code 7, `halt_reason: "inventory-unreliable"`) at phase `init:inventory` with: "Inventory scan unreliable: {warning_count} warning(s) across {skill_count} skill(s) SKF generated: {inventory_warnings}. Fix the skills named there (re-save an unreadable `metadata.json` as plain UTF-8 JSON or restore it from version control, and regenerate a skill whose exports are missing), then re-run [VS]."
 
@@ -91,6 +91,12 @@ The helper reads only the skills SKF generated (its `--help` says how it picks e
 - At least 2 skills SKF generated must exist (`{skill_count}`; a stack requires multiple libraries)
 - If fewer than 2 → "**Cannot proceed.** Only {skill_count} skill(s) SKF generated were found in `{skills_output_folder}`. A stack requires at least 2 skills. Generate more skills with [CS] Create Skill or [QS] Quick Skill, then re-run [VS]." When `{not_skf_output}` is non-empty, append: "Skipped (not SKF output): {not_skf_output}."
 - HALT (exit code 5, `halt_reason: "insufficient-skills"`) at phase `init:skill-count`.
+
+**Warn on fewer than 2 skills besides stack skills.** When the check passes but `{analyzable_count}` is below 2, the run goes on: the integration pairs need two skills that are not stacks, and coverage is still reported. Bind `{few_skills_warning}` ← "Only {analyzable_count} skill(s) besides stack skills: integration pairs need two skills that are not stacks; coverage is still reported." §5 shows it, coverage §6 writes it into the report, and the run's envelope lists it: write `few_library_skills: {analyzable_count}` alone to `{run_dir}/skill-count-warning.txt` with a file write, then run, in every mode:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/skill-count-warning.txt")"
+```
 
 ### 1. Accept Input Documents
 
@@ -162,7 +168,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_
 
 **Load** `{reportTemplatePath}` (the customize-aware template path resolved in SKILL.md On Activation §4) and stage the initial content. Substitute the template's `Schema contract:` line `{feasibilitySchemaRef}` placeholder with the resolved schema path so every emitted report cites a path that exists on the running machine.
 
-**Fill the per-run frontmatter keys** and keep every other template value: `projectName` ← `{project_name}`, `projectSlug` ← `{project_slug}`, `generatedAt` ← the ISO-8601 UTC time, `prdAvailable` (§1), `architectureDoc` ← `{architecture_doc_path}`, `prdDoc` ← `{prd_path}` (or `none`), `previousReport` (or empty), `skillsAnalyzed` ← `{skill_count}` and `stepsCompleted: ['init']`. The header lines under the title take the same values, with ` (not found)` after `{prdDoc}` when `prdAvailable` is false and `prdDoc` is not `none`.
+**Fill the per-run frontmatter keys** and keep every other template value: `projectName` ← `{project_name}`, `projectSlug` ← `{project_slug}`, `generatedAt` ← the ISO-8601 UTC time, `prdAvailable` (§1), `architectureDoc` ← `{architecture_doc_path}`, `prdDoc` ← `{prd_path}` (or `none`), `previousReport` (or empty), `skillsAnalyzed` ← `{analyzable_count}` and `stepsCompleted: ['init']`. The header lines under the title take the same values, with ` (not found)` after `{prdDoc}` when `prdAvailable` is false and `prdDoc` is not `none`.
 
 **Atomic write:** Pipe the staged content through `uv run {atomicWriteHelper} write --target {outputFile}`: a plain `rm`+rewrite risks a partial write corrupting the report.
 
@@ -185,6 +191,7 @@ With no rows on stdin it leaves the template's empty table as it is. On exit 2, 
 | Field | Value |
 |-------|-------|
 | **Skills Loaded** | {skill_count} |
+| **Skills Analyzed** | {analyzable_count}, stack skills left out |
 | **Architecture Doc** | {architecture_doc_path} |
 | **PRD Document** | {prd_path, with ' (not found: requirements pass will be skipped)' after it when prdAvailable is false, or 'Not provided: requirements pass will be skipped'} |
 | **Previous Report** | {previousReport, or 'Not found: no delta comparison' when the path given was not found, or 'Not provided: no delta comparison'} |
@@ -194,6 +201,8 @@ With no rows on stdin it leaves the template's empty table as it is. On exit 2, 
 | Skill | Exports | Exports source | Confidence |
 |-------|---------|----------------|------------|
 | {name} | {number of exports} | {exports_source} | {confidence} |
+
+{IF {few_skills_warning} is bound:} **Warning:** {few_skills_warning}
 
 **Proceeding to coverage analysis...**"
 

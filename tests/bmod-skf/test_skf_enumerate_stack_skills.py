@@ -30,8 +30,9 @@ Plus:
     names that are no inventory skill, with the names given as --skills or
     read from a saved enumerate result with --inventory (one of the two)
   - terms: each skill's name and source basenames as aliases, deduped in
-    inventory order, written and printed, and the inputs that exit 1
-    writing nothing
+    inventory order, with generic repository and folder names and a URL's
+    host left out and a `-cli` name's stem added, the skills --only names,
+    written and printed, and the inputs that exit 1 writing nothing
   - CLI subprocess invocation produces valid JSON
   - Empty skills root → empty inventory, exit 0
   - Bad skills root → exit 1
@@ -920,6 +921,18 @@ class TestComputeReliability:
         assert payload["skill_count"] == 1
         assert payload["warning_count"] == 0
         assert payload["unreliable_ratio"] == 0.0
+
+    def test_cli_reliability_counts_the_skills_that_are_not_stacks(self, tmp_path: Path) -> None:
+        """Review of #1326: a stack skill is composed from other skills, so Verify Stack's two-skill minimum and
+        skillsAnalyzed count analyzable_count, while skill_count, the failure budget's, still counts it."""
+        _make_skill(tmp_path, "zod", metadata={"name": "zod", "skill_type": "single", "exports": ["z"]})
+        _make_skill(tmp_path, "app-stack", metadata={
+            "name": "app-stack", "skill_type": "stack", "generated_by": "create-stack-skill", "exports": ["s"]})
+        _make_skill(tmp_path, "early", metadata={"name": "early", "exports": ["e"]})
+        payload = json.loads(_run_cli("enumerate", str(tmp_path), "--reliability").stdout)
+        assert payload["skill_count"] == 3 and payload["analyzable_count"] == 2
+        no_flag = json.loads(_run_cli("enumerate", str(tmp_path)).stdout)
+        assert "analyzable_count" not in no_flag
 
     def test_cli_reliability_unreliable_when_many_warnings(self, tmp_path: Path) -> None:
         # 1 skill with exports + 2 SKF skills that resolve to zero exports
@@ -2095,7 +2108,7 @@ class TestScope:
 
     def test_docstring_lists_the_inventory_forms(self) -> None:
         assert "scope --inventory FILE --in-scope a,b" in mod.__doc__
-        assert "terms --inventory FILE -o FILE" in mod.__doc__
+        assert "terms --inventory FILE [--only a,b] -o FILE" in mod.__doc__
 
 
 # --------------------------------------------------------------------------
@@ -2171,15 +2184,224 @@ class TestTerms:
         skills = [
             {"name": "zod", "source_repo_basename": None, "source_root_basename": None},
             {"name": "oms-cognee", "source_repo_basename": "Cognee", "source_root_basename": "cognee"},
-            {"name": "react", "source_repo_basename": "REACT", "source_root_basename": "packages"},
-            {"name": "loro", "source_repo_basename": "loro-crdt", "source_root_basename": "crates"},
+            {"name": "react", "source_repo_basename": "REACT", "source_root_basename": "react-dom"},
+            {"name": "loro", "source_repo_basename": "loro-crdt", "source_root_basename": "loro-wasm"},
         ]
         assert mod.compute_terms(skills) == [
             {"name": "zod", "aliases": []},
             {"name": "oms-cognee", "aliases": ["Cognee"]},
-            {"name": "react", "aliases": ["packages"]},
-            {"name": "loro", "aliases": ["loro-crdt", "crates"]},
+            {"name": "react", "aliases": ["react-dom"]},
+            {"name": "loro", "aliases": ["loro-crdt", "loro-wasm"]},
         ]
+
+    def test_a_generic_repository_or_folder_name_is_no_alias(self) -> None:
+        """hc source-repo-basename-alias, F-20: `cli` from the repository cli/cli made gh-cli a co-mention of
+        every "CLI", so a generic basename is left out, while a product name such as `cognee` stays."""
+        skills = [
+            {"name": "gh-cli", "source_repo": "https://github.com/cli/cli", "source_repo_basename": "cli",
+             "source_root_basename": "cli"},
+            {"name": "oms-cognee", "source_repo": "https://github.com/topoteretes/cognee",
+             "source_repo_basename": "cognee", "source_root_basename": "cognee"},
+            {"name": "acme-sdk", "source_repo_basename": "SDK", "source_root_basename": "packages"},
+            {"name": "nx-core", "source_repo_basename": "nx", "source_root_basename": "core"},
+        ]
+        assert mod.compute_terms(skills) == [
+            {"name": "gh-cli", "aliases": ["gh"]},
+            {"name": "oms-cognee", "aliases": ["cognee"]},
+            {"name": "acme-sdk", "aliases": []},
+            {"name": "nx-core", "aliases": ["nx"]},
+        ]
+        for word in ("cli", "core", "lib", "sdk", "app", "docs", "server", "client", "src", "ai"):
+            assert word in mod.GENERIC_ALIASES, word
+
+    def test_a_skill_whose_name_is_generic_keeps_its_name(self) -> None:
+        """The stop list holds back aliases only: a skill named `core` is still matched by its name."""
+        assert mod.compute_terms([{"name": "core", "source_repo_basename": "core"}]) == [
+            {"name": "core", "aliases": []}]
+
+    @pytest.mark.parametrize("source_repo",
+                             ["https://docs.tessl.io", "https://docs.tessl.io/", "HTTPS://Docs.Tessl.io",
+                              "https://docs.tessl.io:8443/", "https://user:pw@docs.tessl.io:8443"])
+    def test_the_host_of_a_url_with_no_path_is_no_alias(self, source_repo: str) -> None:
+        """F-20: `docs.tessl.io` names a website, not the technology; the `-cli` stem gives `tessl`."""
+        skills = [{"name": "tessl-cli", "source_repo": source_repo,
+                   "source_repo_basename": mod.source_repo_basename(source_repo), "source_root_basename": None}]
+        assert mod.compute_terms(skills) == [{"name": "tessl-cli", "aliases": ["tessl"]}]
+
+    def test_a_dotted_repository_name_with_a_path_stays_an_alias(self) -> None:
+        skills = [{"name": "nextjs", "source_repo": "https://github.com/vercel/next.js",
+                   "source_repo_basename": "next.js", "source_root_basename": None}]
+        assert mod.compute_terms(skills) == [{"name": "nextjs", "aliases": ["next.js"]}]
+
+    def test_a_cli_skill_is_also_named_without_its_suffix(self) -> None:
+        """F-20, S3-5: a document names the tool (`qmd`, `ast-grep`, `cocoindex-code`), not the skill."""
+        skills = [
+            {"name": "qmd-cli", "source_repo_basename": "qmd", "source_root_basename": "qmd"},
+            {"name": "ast-grep-cli", "source_repo_basename": "ast-grep"},
+            {"name": "cocoindex-code-cli", "source_repo_basename": "cocoindex-code"},
+            {"name": "skillspector-cli", "source_repo_basename": "SkillSpector"},
+            {"name": "acme-CLI"},
+            {"name": "core-cli"},
+            {"name": "-cli"},
+            {"name": " -cli"},
+            {"name": "\t-CLI"},
+        ]
+        assert mod.compute_terms(skills) == [
+            {"name": "qmd-cli", "aliases": ["qmd"]},
+            {"name": "ast-grep-cli", "aliases": ["ast-grep"]},
+            {"name": "cocoindex-code-cli", "aliases": ["cocoindex-code"]},
+            {"name": "skillspector-cli", "aliases": ["SkillSpector"]},
+            {"name": "acme-CLI", "aliases": ["acme"]},
+            {"name": "core-cli", "aliases": []},
+            {"name": "-cli", "aliases": []},
+            # Review round 3 of #1326: a blank stem is no alias; the comention helper refuses one.
+            {"name": " -cli", "aliases": []},
+            {"name": "\t-CLI", "aliases": []},
+        ]
+
+    STRIPE_TRIO = [
+        {"name": "stripe", "source_repo": "https://github.com/stripe/stripe-node",
+         "source_repo_basename": "stripe-node", "source_root_basename": None},
+        {"name": "stripe-cli", "source_repo": "https://github.com/stripe/stripe-cli",
+         "source_repo_basename": "stripe-cli", "source_root_basename": None},
+        {"name": "express", "source_repo": "https://github.com/expressjs/express",
+         "source_repo_basename": "express", "source_root_basename": None},
+    ]
+
+    def test_an_alias_that_is_another_skills_name_is_left_out(self) -> None:
+        """Review of #1326: the `-cli` stem gave stripe-cli the alias `stripe`, the name of the stripe skill, so
+        a document naming Stripe named stripe-cli too and paired it with whatever Stripe is paired with. Any
+        alias equal to another skill's name is left out: a repository basename as much as a stem."""
+        assert mod.compute_terms(self.STRIPE_TRIO) == [
+            {"name": "stripe", "aliases": ["stripe-node"]},
+            {"name": "stripe-cli", "aliases": []},
+            {"name": "express", "aliases": []},
+        ]
+        skills = [{"name": "React", "source_repo_basename": "react"},
+                  {"name": "react-dom", "source_repo_basename": "REACT", "source_root_basename": "react-dom"},
+                  {"name": "vue-cli", "source_repo_basename": "vue-cli"}, {"name": "vue"}]
+        assert mod.compute_terms(skills) == [
+            {"name": "React", "aliases": []}, {"name": "react-dom", "aliases": []},
+            {"name": "vue-cli", "aliases": []}, {"name": "vue", "aliases": []}]
+
+    def test_only_still_reads_every_skills_name(self) -> None:
+        """--only narrows the output, not the names that hold an alias back: a step that confirmed stripe-cli
+        and express still must not match stripe-cli where the document means the stripe skill."""
+        assert mod.compute_terms(self.STRIPE_TRIO, ["stripe-cli", "express"]) == [
+            {"name": "stripe-cli", "aliases": []}, {"name": "express", "aliases": []}]
+
+    def test_a_document_naming_the_other_skill_names_no_cli_skill(self, tmp_path: Path) -> None:
+        """The review's case end to end: the terms file fed to skf-comention-pairs.py `mentions` leaves
+        stripe-cli unmentioned and gives the one pair the sentence holds."""
+        inventory = tmp_path / "inventory.json"
+        inventory.write_text(json.dumps({"skills": self.STRIPE_TRIO}), encoding="utf-8")
+        terms = tmp_path / "skill-terms.json"
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "terms", "--inventory", str(inventory),
+                               "-o", str(terms)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        doc = tmp_path / "architecture.md"
+        doc.write_text("# Payments\n\nStripe processes card payments; the Express API forwards webhook events "
+                       "to it.\n", encoding="utf-8")
+        comention = SCRIPT_PATH.with_name("skf-comention-pairs.py")
+        proc = subprocess.run([sys.executable, str(comention), "mentions", "--doc", str(doc), "--skills",
+                               str(terms)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["mentioned"] == ["express", "stripe"] and out["unmentioned"] == ["stripe-cli"]
+        assert [(c["a"], c["b"]) for c in out["candidates"]] == [("express", "stripe")]
+
+    ANGULAR = [
+        {"name": "angular-core", "source_repo": "https://github.com/angular/angular",
+         "source_repo_basename": "angular", "source_root_basename": "core"},
+        {"name": "angular-cli", "source_repo": "https://github.com/angular/angular-cli",
+         "source_repo_basename": "angular-cli", "source_root_basename": None},
+        {"name": "express", "source_repo": "https://github.com/expressjs/express",
+         "source_repo_basename": "express", "source_root_basename": None},
+    ]
+    NEST = [
+        {"name": "nestjs", "source_repo": "https://github.com/nestjs/nest",
+         "source_repo_basename": "nest", "source_root_basename": "core"},
+        {"name": "nest-cli", "source_repo": "https://github.com/nestjs/nest-cli",
+         "source_repo_basename": "nest-cli", "source_root_basename": None},
+        {"name": "prisma", "source_repo": "https://github.com/prisma/prisma",
+         "source_repo_basename": "prisma", "source_root_basename": None},
+    ]
+    # The library skill holds the word only as its folder alias (packages/wrangler of cloudflare/workers-sdk).
+    WRANGLER = [
+        {"name": "workers-sdk", "source_repo": "https://github.com/cloudflare/workers-sdk",
+         "source_repo_basename": "workers-sdk", "source_root_basename": "wrangler"},
+        {"name": "wrangler-cli", "source_repo": "https://github.com/cloudflare/wrangler-cli",
+         "source_repo_basename": "wrangler-cli", "source_root_basename": None},
+        {"name": "hono", "source_repo": "https://github.com/honojs/hono",
+         "source_repo_basename": "hono", "source_root_basename": None},
+    ]
+
+    def test_a_cli_stem_yields_to_another_skills_source_alias(self) -> None:
+        """Review round 2 of #1326: a library skill named otherwise than its repository (angular-core from
+        angular/angular, nestjs from nestjs/nest) holds the word as a source alias, and the `-cli` stem gave the
+        CLI skill the same word. The stem yields, so the library skill keeps the word, as on main."""
+        assert mod.compute_terms(self.ANGULAR) == [
+            {"name": "angular-core", "aliases": ["angular"]}, {"name": "angular-cli", "aliases": []},
+            {"name": "express", "aliases": []}]
+        assert mod.compute_terms(self.NEST) == [
+            {"name": "nestjs", "aliases": ["nest"]}, {"name": "nest-cli", "aliases": []},
+            {"name": "prisma", "aliases": []}]
+        # Review round 3: the folder alias counts as the repository one does.
+        assert mod.compute_terms(self.WRANGLER) == [
+            {"name": "workers-sdk", "aliases": ["wrangler"]}, {"name": "wrangler-cli", "aliases": []},
+            {"name": "hono", "aliases": []}]
+        # --only narrows the output, never the words the other skills hold.
+        assert mod.compute_terms(self.ANGULAR, ["angular-cli"]) == [{"name": "angular-cli", "aliases": []}]
+        assert mod.compute_terms(self.WRANGLER, ["wrangler-cli"]) == [{"name": "wrangler-cli", "aliases": []}]
+
+    @pytest.mark.parametrize("fixture,doc,pair,cli", [
+        ("ANGULAR", "Angular renders the dashboard and calls the Express API for each order.",
+         ("angular-core", "express"), "angular-cli"),
+        ("NEST", "Nest serves the REST API and reads orders through Prisma.", ("nestjs", "prisma"), "nest-cli"),
+        ("WRANGLER", "Wrangler deploys the worker, which serves the Hono app.", ("hono", "workers-sdk"),
+         "wrangler-cli"),
+    ])
+    def test_the_cli_skill_is_not_named_by_the_library_word(self, tmp_path: Path, fixture: str, doc: str,
+                                                            pair: tuple, cli: str) -> None:
+        """The reviewer's documents end to end: the terms file fed to `mentions` leaves the CLI skill
+        unmentioned and gives the one pair the sentence holds, as main does."""
+        inventory = tmp_path / "inventory.json"
+        inventory.write_text(json.dumps({"skills": getattr(self, fixture)}), encoding="utf-8")
+        terms = tmp_path / "skill-terms.json"
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "terms", "--inventory", str(inventory),
+                               "-o", str(terms)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        doc_file = tmp_path / "architecture.md"
+        doc_file.write_text(f"# Architecture\n\n## Part\n\n{doc}\n", encoding="utf-8")
+        comention = SCRIPT_PATH.with_name("skf-comention-pairs.py")
+        proc = subprocess.run([sys.executable, str(comention), "mentions", "--doc", str(doc_file), "--skills",
+                               str(terms)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["unmentioned"] == [cli] and sorted(out["mentioned"]) == sorted(pair)
+        assert [(c["a"], c["b"]) for c in out["candidates"]] == [pair]
+
+    def test_two_skills_of_one_repository_both_keep_its_name(self) -> None:
+        """Only the stem yields: two skills built from one repository keep its basename, as on main, and
+        `mentions` names both where a document writes it."""
+        skills = [{"name": "react-dom", "source_repo_basename": "react"},
+                  {"name": "react-native", "source_repo_basename": "react"}]
+        assert mod.compute_terms(skills) == [{"name": "react-dom", "aliases": ["react"]},
+                                             {"name": "react-native", "aliases": ["react"]}]
+
+    @pytest.mark.parametrize("source_repo", ["https://[oops/bad-repo", "http://[::1/x/bad-repo"])
+    def test_a_malformed_source_repo_url_keeps_its_basename(self, source_repo: str) -> None:
+        """Review of #1326: urlsplit raises on an unclosed IPv6 bracket, which stopped `terms` with a traceback.
+        Such a source_repo has no host to leave out, so its basename stays an alias, as before."""
+        assert mod._is_url_host(source_repo, "bad-repo") is False
+        skills = [{"name": "bad", "source_repo": source_repo,
+                   "source_repo_basename": mod.source_repo_basename(source_repo), "source_root_basename": None}]
+        assert mod.compute_terms(skills) == [{"name": "bad", "aliases": ["bad-repo"]}]
+
+    def test_only_keeps_the_skills_named_in_inventory_order(self) -> None:
+        skills = [{"name": "zod"}, {"name": "gh-cli", "source_repo_basename": "cli"}, {"name": "react"}]
+        assert mod.compute_terms(skills, ["react", "gh-cli"]) == [
+            {"name": "gh-cli", "aliases": ["gh"]}, {"name": "react", "aliases": []}]
 
     def test_a_repeated_name_keeps_its_first_entry_and_odd_aliases_are_skipped(self) -> None:
         skills = [
@@ -2209,6 +2431,31 @@ class TestTerms:
         assert json.loads(out.read_bytes().decode("utf-8")) == expected
         assert json.loads(result.stdout) == expected
         assert result.stderr == ""
+
+    def test_cli_only_narrows_the_terms_to_the_skills_named(self, tmp_path: Path) -> None:
+        inventory = _save_inventory(tmp_path, [
+            {"name": "zod", "exports": []},
+            {"name": "gh-cli", "exports": [], "source_repo": "https://github.com/cli/cli",
+             "source_repo_basename": "cli", "source_root_basename": "cli"},
+            {"name": "oms-cognee", "exports": [], "source_repo_basename": "cognee"}])
+        out = tmp_path / "skill-terms.json"
+        result = _run_cli("terms", "--inventory", str(inventory), "--only", " oms-cognee , gh-cli,,", "-o", str(out))
+        assert result.returncode == 0, result.stderr
+        expected = [{"name": "gh-cli", "aliases": ["gh"]}, {"name": "oms-cognee", "aliases": ["cognee"]}]
+        assert json.loads(out.read_bytes().decode("utf-8")) == expected == json.loads(result.stdout)
+
+    @pytest.mark.parametrize("only, needle", [(" , ", "--only names no skill"),
+                                              ("zod,nope,gone,nope", "nope, gone")], ids=["empty", "unknown"])
+    def test_cli_an_only_list_it_cannot_honor_exits_1_and_writes_nothing(
+        self, tmp_path: Path, only: str, needle: str
+    ) -> None:
+        inventory = _save_inventory(tmp_path, [{"name": "zod", "exports": []}])
+        out = tmp_path / "skill-terms.json"
+        result = _run_cli("terms", "--inventory", str(inventory), "--only", only, "-o", str(out))
+        assert result.returncode == 1 and result.stdout == ""
+        [line] = result.stderr.splitlines()
+        assert line.startswith("error: --only ") and needle in line, line
+        assert not out.exists()
 
     def test_cli_an_empty_inventory_writes_an_empty_list(self, tmp_path: Path) -> None:
         inventory = _save_inventory(tmp_path, [])

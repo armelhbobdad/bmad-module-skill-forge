@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-refine-architecture
+summary: |
+  A technology whose skill the architecture document names in another way, such as BMAD for a `bmad-method-modules` skill or PostgreSQL for a `postgres` skill, is no longer reported as having no skill. Before it lists the technologies with no skill, Refine Architecture now judges each unmatched name against the skills, as Verify Stack's coverage does, adds the document's term to the skill it matches and searches the document again.
+prs: [1326]

@@ -57,7 +57,7 @@ Display the line it prints and stop with the halt's exit code (`references/invoc
   uv run {skillInventoryHelper} version primary --bundle "{bundleFile}"
   ```
 
-- **Compose mode, new stack** (`{prior_stack_version}` unset): `1.0.0`; the constituent versions stay in `dependencies[]`.
+- **Compose mode, new stack** (`{prior_stack_version}` unset): `1.0.0`; the constituent versions stay in `dependencies[]`, which §6 writes from the helper.
 - **Compose mode, re-composition:** bind `{version}` ← `version`, with this run's libraries as `{stack_libraries}` and both lists comma-separated:
 
   ```bash

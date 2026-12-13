@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-stack-skill
+summary: |
+  In compose mode, the architecture layers and integration pairs now find each skill under its aliases as well as its folder name, as Verify Stack and Refine Architecture do. A document that names the product, such as Cognee for an `oms-cognee` skill, used to name no skill at all, so a compose stack could come out with no integration patterns. When the aliases of the confirmed skills cannot be written, the run stops with `resolution-failure` at phase `compose-pairs:terms` instead of going on with bare names.
+prs: [1326]
