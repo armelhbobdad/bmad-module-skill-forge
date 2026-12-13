@@ -70,7 +70,8 @@ nothing on stdout).
 
 --fix edits lines in place: it never re-serializes the frontmatter, never
 discards frontmatter it cannot parse, verifies each edit by parsing the result
-and writes atomically (a fresh temp file beside the real file, its mode kept).
+and writes atomically (a fresh temp file named .skf-<12 hex digits>.tmp beside
+the real file, its mode kept).
 It changes `description` only with --fix-description. A symlinked SKILL.md is
 written through when its real path is inside a scanned root (a SKILL.md given
 as the target is its own root); one whose real path is outside every root, or
@@ -81,9 +82,11 @@ holds the bytes the fix was built from. On POSIX the write goes through the
 folder's descriptor, opened one part at a time without following a link: a
 file or folder swapped for a symlink meanwhile makes the fix not applied,
 never a write outside the root. On Windows, and for a folder the port cannot
-read on a POSIX system without O_PATH, the write goes by path: a folder
-swapped back and forth around the last check can still take it, and a
-temporary file can be left in a folder moved meanwhile.
+read on a POSIX system without O_PATH, the write goes by path: the file read
+back must be the file checked (Windows cannot refuse a link when it opens
+one), but a folder swapped back and forth around the last check can still
+take the write, and a temporary file can be left in a folder moved
+meanwhile.
 
 Differences from skill-check 1.2.0 that hold in both profiles:
   - a `skill-check.config.json` in the current folder is read only when
@@ -114,14 +117,21 @@ Differences from skill-check 1.2.0 that hold in both profiles:
     prints nothing); it keeps a writable SKILL.md in a read-only folder as is
     ("the folder is read-only"), where 1.2.0 writes it in place; and it
     replaces a hard-linked SKILL.md with a new file, so the file's other
-    names keep the old text, where 1.2.0 writes through every name;
+    names keep the old text, where 1.2.0 writes through every name; a
+    bind-mounted SKILL.md (a single-file container volume) cannot be
+    replaced, so its fix is not applied ("write failed: Device or resource
+    busy"), where 1.2.0 writes it in place;
   - output.reportPath is written the same way: in a read-only folder that
     already holds the report, 1.2.0 writes it in place and the port exits 2;
-    a hard-linked report is replaced, not written through; when the report
-    cannot be written, 1.2.0 prints it on stdout and then exits 2, the port
-    prints nothing (exit 2 never prints on stdout); and a report longer than
-    V8's string limit (2**29 - 24 code units), which 1.2.0 cannot build
-    ("Invalid string length", exit 2), is written;
+    a hard-linked report is replaced, not written through; a bind-mounted
+    report (EBUSY) is exit 2, and so is a device such as /dev/null or a FIFO
+    ("it is not a regular file"), where 1.2.0 writes into them; when the
+    report cannot be written, 1.2.0 prints it on stdout and then exits 2,
+    the port prints nothing (exit 2 never prints on stdout); after a report
+    it wrote, 1.2.0 prints "Wrote <path>" on stdout, and the port prints
+    nothing after the report; and a report longer than V8's string limit
+    (2**29 - 24 code units), which 1.2.0 cannot build ("Invalid string
+    length", exit 2), is written;
   - YAML read by PyYAML rather than the yaml package:
     - a lone CR inside the frontmatter is a line break, where 1.2.0 reads it
       as content, so text that holds one can fail in either tool: 1.2.0 gives
@@ -131,43 +141,54 @@ Differences from skill-check 1.2.0 that hold in both profiles:
     - an anchor or alias name takes only ASCII letters, digits, "-" and "_";
       "&a.b" or "&\u00fc" is frontmatter.required, where 1.2.0 takes any
       character but a space, a line break and ",[]{}";
-    - flow collections nested deeper than about 330 levels are
-      frontmatter.required ("maximum recursion depth exceeded"), where 1.2.0
-      reads them up to 600 to 800 levels;
+    - block, compact and flow collections nested deeper than about 320
+      levels, in a value or in a key, are frontmatter.required ("maximum
+      recursion depth exceeded"), where 1.2.0 reads them up to 600 to 1000
+      levels;
+    - a core tag on a node of the wrong kind (!!str, !!int, !!float, !!bool
+      or !!null on a list or mapping, !!seq on a scalar or on nothing, !!map
+      on a list, a scalar or nothing, and !!binary, !!timestamp, !!set,
+      !!omap or !!pairs on the wrong kind) is frontmatter.required, where
+      yaml keeps the plain value with a warning; !!binary with unpadded or
+      invalid base64 is frontmatter.required, where yaml decodes it
+      leniently; and !!timestamp on text that is not a date is read as
+      text, where 1.2.0 gives frontmatter.required;
     - String() of a value tagged !!binary, !!timestamp, !!set or !!omap is
       "[object Object]" (an !!omap joins its pairs), where 1.2.0 decodes the
       binary as UTF-8 and gives a local date, "[object Set]" or "[object
       Map]", so duplicates.name and duplicates.description group such skills
-      differently;
-    - a list or mapping used as a key is named from its value as PyYAML
-      holds it when the key is built, where 1.2.0 names it from its source:
-      an alias inside it shows its value, "[ x ]" when the list was anchored
-      inside a key and "[  ]" when it is the value of an entry (PyYAML fills
-      values after keys), where 1.2.0 shows "*k"; a name past V8's string
-      limit is an error ("Invalid string length", exit 2); and a key that
-      contains itself is frontmatter.required ("found unconstructable
-      recursive node") where 1.2.0 names it "[ a, *k ]";
+      differently; a !!timestamp key is named "[object Object]" too (a list
+      or mapping used as a key is named from its source as yaml prints it,
+      but without the comments inside it, which PyYAML does not keep);
+    - a list or mapping whose lists reach back through aliases to one that
+      holds them, each list held by different lists (a braid), is folded once
+      per path in both tools: the time grows exponentially with the depth,
+      faster in the port (20 levels: 8 s against 1.3 s; 22 levels: 31 s
+      against 3.7 s); repeated aliases within one list are folded once;
     - NUL and the other characters PyYAML refuses are carried by stand-in
-      characters the frontmatter does not use; a frontmatter built to hold
-      all of the about 858000 candidates (3.4 MB) is frontmatter.required
-      ("no stand-in left") where 1.2.0 reads it;
+      characters the frontmatter does not use; a frontmatter that leaves
+      fewer than four of the about 858000 candidates unused (3.4 MB) is
+      frontmatter.required ("no stand-in left") where 1.2.0 reads it;
     - the parser's own wording after "invalid YAML frontmatter: " differs;
-  - discovery reads every pattern from the scanned root, where fast-glob
-    starts each pattern at its base folder (its glob-parent) and only looks
-    up a pattern with no glob characters: an exclude that names that base or
-    a folder above it ("**/b" with the include "skills/b/**/SKILL.md")
-    prunes in the port and never in 1.2.0; a folder above the base that
-    cannot be read stops the port (exit 2; skf.unreadable_path in the skf
-    profile) and not 1.2.0; "?" in the base finds nothing in 1.2.0
-    ("skills/?/SKILL.md") and matches in the port; static "." and ".."
-    segments find nothing in the port; and a static pattern under a folder
-    that cannot be read is named "scandir <folder>" where 1.2.0 says
-    "lstat <file>";
+  - when two folders cannot be read, 1.2.0 stops at whichever of its
+    concurrent reads fails first, the port at the first in walk order, so
+    the folder named in the exit 2 message can differ;
+  - a bracket that holds a backslash ("[\\x]") matches only its class, where
+    picomatch also matches the bracket's own text with JavaScript's escape
+    read ("[x]"); and a "[" that picomatch never closes ("skills/[]/**",
+    since "[]" opens a class) turns the rest of its pattern into raw
+    regular-expression text, which matches nothing or lets "*" repeat the
+    character before it, where the port reads the rest as glob text;
   - brace expansion follows its own grammar: braces inside "[...]" or after
     "$" are expanded, and checked against the range limit, where 1.2.0 keeps
     them as text; "+1", " 1", "0x.." and mixed letter and digit ranges stay
-    text where 1.2.0 expands them; an escaped comma still splits; and in the
-    allowlist minimatch also expands braces inside brackets and stops at
+    text where 1.2.0 expands them; an escaped comma still splits; an escaped
+    "}" in an option that is not the last ("{e\\},a}") ends the braces; a
+    comma inside a bracket inside braces ("{a,[b,c]}") splits, where braces
+    keeps the bracket whole; options whose first starts with ".." ("{..a,b}",
+    "{..,a}") are expanded, where braces keeps them as text; a range with a
+    trailing ".." ("{a..b..}") stays text, where braces expands it; and in
+    the allowlist minimatch also expands braces inside brackets and stops at
     100000 results, which the port does not;
   - a "!" left at the start of an exclude ("!x" in exclude, "!!x" in
     include) is a literal character, where fast-glob drops one "!" and reads
@@ -177,26 +198,30 @@ Differences from skill-check 1.2.0 that hold in both profiles:
   - diagnostics are ordered as localeCompare orders them only for ASCII and
     precomposed Latin letters; other characters (emoji, fullwidth letters,
     "\u00df", "\u00e6", symbols) sort after them by code point;
-  - on POSIX a folder whose name holds a backslash is checked, where 1.2.0
-    exits 2 with ENOENT (fast-glob turns the backslash into "/");
+  - on POSIX a folder whose name holds a backslash is checked under its own
+    name, where fast-glob turns the backslash into "/": 1.2.0 reads
+    "skills/\\a/SKILL.md" as "skills/a/SKILL.md", so it checks that file
+    instead, or exits 2 with ENOENT when there is none;
   - a current folder whose name is not valid UTF-8 is used as it is, where
     Node's process.cwd() holds U+FFFD for the bad bytes, so 1.2.0 finds no
     skills from there.
 Like 1.2.0, the parity profile writes output.reportPath through a symlink
-planted there, creates only the folders of reportPath itself (a link there to
-a folder that does not exist is ENOENT, exit 2), and words a report it cannot
-write as 1.2.0 does (EISDIR for a folder, EACCES for a read-only folder). It
-treats an argument that is not valid UTF-8 as Node does: the bad bytes become
-U+FFFD, one for each maximal invalid sequence (--skill-dir-name is refused
-instead, exit 2).
+planted there, creates only the folders of reportPath itself (a folder it
+cannot make is Node's mkdir error, such as ENOENT for a link there to a
+folder that does not exist, exit 2), and words a report it cannot write as
+1.2.0 does (EISDIR for a folder, EACCES for a read-only folder or report
+file). It treats an argument that is not valid UTF-8 as Node does: the bad
+bytes become U+FFFD, one for each maximal invalid sequence (--skill-dir-name
+is refused instead, exit 2); a lone surrogate escape in reportPath becomes
+U+FFFD too.
 The skf profile also: walks each real folder once, its own path before any
 link to it, keeps one path per real file and names the links it skipped on
 stderr; reports an unreadable folder as skf.unreadable_path and goes on
 (1.2.0 stops with exit 2); names on stderr a folder it skips because its name
 is not valid UTF-8; refuses an output.reportPath that resolves outside the
 current folder before it fixes anything, and says so plainly when the report
-path is a folder or a read-only folder (exit 2); requires every root and both
-diff targets to exist; and reads the config key
+path is a folder, a read-only folder or a read-only file (exit 2); requires
+every root and both diff targets to exist; and reads the config key
 `frontmatter.extraKnownFields`, which 1.2.0 rejects.
 """
 
@@ -3593,8 +3618,10 @@ class _Canon(_Fold):
 def _canon(value: Any) -> int:
     """A number standing for a YAML value's structure: two values get the same
     number when they hold the same data. Shared lists and mappings (aliases)
-    are numbered once, so a small file cannot make the comparison exponential,
-    and a deep chain of aliases needs no recursion."""
+    are numbered once, so repeated aliases cannot make the comparison
+    exponential, and a deep chain of aliases needs no recursion. A cycle that
+    runs through many holders (a braid) is numbered once per path, as _Fold
+    folds it and as String() does in both tools."""
     return _Canon().run(value)
 
 
