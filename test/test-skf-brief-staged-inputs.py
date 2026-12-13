@@ -584,6 +584,26 @@ def test_step_two_finds_the_entry_files_and_follows_their_re_exports(tmp_path):
     assert json.loads(proc.stdout)["signals"] == {"wants_narrow_api": True, "export_count": out["export_count"]}
 
 
+def test_the_parse_takes_the_paths_relative_to_the_source_root(tmp_path):
+    """Dogfood finding manifest-path: the extractor reads --manifest-file and --entry-file relative to
+    --source-root and refuses an absolute path with exit 2, which sent a run that passed the staged files' full
+    paths to the §4.2 fallback with no export. §4.1 step 2 and the Java, Kotlin and Swift paragraph say so."""
+    section = " ".join(_section(_read(ANALYZE_TARGET), "#### 4.1 Procedure").split())
+    assert ("2. **Parse them and follow their re-exports**, each file by the path `{run_dir}/entries.json` gives "
+            "it, which is relative to `<source root>`: pass it as written, never as an absolute path or one under "
+            "`{run_dir}/files` (the extractor refuses an absolute one with exit 2).") in section
+    assert ("`<manifest path>` is the file name of the language's manifest at the top of `<source root>`, relative "
+            "to the `--source-root` the parse passes, as every `--manifest-file` and `--entry-file` value is, never "
+            "an absolute path or one under `{run_dir}`: `pom.xml` for Java,") in section
+    root = _write_tree(tmp_path / "files", {"package.json": '{"name": "demo"}\n',
+                                            "src/index.ts": "export const a = 1;\n"})
+    for manifest, code in (("package.json", 0), ((root / "package.json").as_posix(), 2)):
+        proc = _run("skf-extract-public-api.py", "--mode", "quick", "--language", "typescript", "--source-root",
+                    str(root), "--manifest-file", manifest, "--entry-file", "src/index.ts")
+        assert proc.returncode == code, proc.stderr
+    assert "--manifest-file must be relative to --source-root" in proc.stderr
+
+
 @needs_bash
 @pytest.mark.parametrize("source", ["github", "local"])
 def test_java_kotlin_and_swift_count_every_source_file(tmp_path, source):
