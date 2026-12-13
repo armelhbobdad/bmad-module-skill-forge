@@ -2028,7 +2028,8 @@ def test_the_floor_check_runs_on_every_dispatch_right_after_setup_node():
 def test_no_step_installs_npm_so_the_publish_uses_the_one_node_ships():
     # npm@latest put a major nobody chose on the v2.2.0 publish (11.19.0
     # bundled, 12.0.2 installed). A step that installs npm must pin one
-    # exact version; none is needed while Node 24 ships 11.19.0.
+    # exact version; none is needed while the Node in .nvmrc ships an npm at
+    # or above 11.5.1, the trusted-publishing floor the publish checks.
     assert "npm@latest" not in WORKFLOW.read_text(encoding="utf-8")
     for s in steps():
         run = s.get("run", "")
