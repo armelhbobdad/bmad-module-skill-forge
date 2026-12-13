@@ -618,10 +618,13 @@ def test_a_skipped_embed_registers_the_collection_as_pending(site):
     assert "`Another embed process is already running. Skipping.`" in text, path.name
     flag = f"{{{label}_embed_pending}}"
     assert f"When the freshness check skipped the embed, bind `{flag}` ← false" in text, path.name
-    assert "- `documents` above 0 and `embedded` true: false. Register the collection below with no `status`." in text
+    # Rest F1: a QMD that lists bare names gives `documents` null even after an embed that ran, so the embed's
+    # ending line alone confirms it there; a pending mark would turn the week-long temporal cache off for good.
+    assert "(null from a QMD that lists bare names)" in text, path.name
+    assert "- `embedded` true and `documents` above 0 or null: false. Register the collection below with no `status`." in text
     assert (f"- `embedded` false: true. Record the warning `QMD embed skipped for {name}: another qmd embed was "
             f"running, so the collection has no vectors yet. Run qmd embed -c {name} once it ends`.") in text
-    assert ("Anything else (`documents` 0 or null, `embedded` null, a non-zero exit, no JSON, or no helper path): "
+    assert ("Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): "
             f"true. Record the warning `QMD embed verification failed for {name}: the collection may not be "
             f"searchable yet. Run qmd embed -c {name}`.") in text, path.name
     assert 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"' in text, path.name

@@ -391,6 +391,19 @@ def test_a_skipped_embed_is_no_verified_collection(tmp_path, log, embedded):
     assert qmd.calls() == [["collection", "list"]]
 
 
+def test_a_qmd_that_lists_bare_names_still_confirms_an_embed_that_ran(tmp_path):
+    """Review round 2 of PR #1332, rest F1 (flow.sh with a bare listing): such a qmd gives no `Files:` count even
+    after the embed, so `documents` stays null while `embedded` is true. Create Skill's three embed checks take that
+    pair as confirmed, so the collection is registered with no `status` and the temporal cache keeps working."""
+    qmd = Qmd(tmp_path, "other-brief\nfoo-temporal\n")
+    (tmp_path / "embed.log").write_bytes(EMBED_RAN.encode("utf-8"))
+    out = _json(qmd.run("verify-collection", "foo-temporal", "--embed-log", str(tmp_path / "embed.log")))
+    assert out == {"name": "foo-temporal", "documents": None, "embedded": True}
+    qmd = Qmd(tmp_path / "gone", "other-brief\n")
+    out = _json(qmd.run("verify-collection", "foo-temporal", "--embed-log", str(tmp_path / "embed.log")))
+    assert out == {"name": "foo-temporal", "documents": 0, "embedded": True}  # not listed: still a failed check
+
+
 def test_an_unreadable_embed_log_is_a_usage_error(tmp_path):
     qmd = Qmd(tmp_path, _listing(("demo-brief", 1)))
     proc = qmd.run("verify-collection", "demo-brief", "--embed-log", str(tmp_path / "missing.log"))
