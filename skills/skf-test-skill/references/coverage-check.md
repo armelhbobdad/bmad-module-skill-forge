@@ -253,7 +253,7 @@ uv run {verifyProvenanceCompletenessHelper} verify \
     -o "{run_dir}/provenance-verify.json"
 ```
 
-Rely on the file, not the exit code (exit 1 means findings); on exit 2 the helper writes no file: skip to section 5. §5b records each `stale[]` item from that file.
+Rely on the file, not the exit code (exit 1 means findings); on exit 2 the helper writes no file: skip to section 5. §5b records each `stale[]` item from that file. The helper checks no line of an entry in a file that is not Python, TypeScript or JavaScript, which its line rules do not read, or that it cannot read, nor of an entry whose `export_type` is `module` or `package`, which has no definition line, and counts each in `summary.line_check_skipped`, so a stale count of 0 says nothing about those lines: when that count is above 0, add the note `Provenance line check: source lines not checked for {N} of {M} entries: no definition-line rule for their file or export type` to the Coverage Analysis section, `{N}` that count and `{M}` its `summary.entries_checked`.
 
 This section reports none of the helper's `missing`, `orphaned` or `citations` findings, and no gap it records blocks the gate.
 
@@ -276,7 +276,7 @@ Exit 0: write its output unchanged where the section below places it. Exit 2 is 
 **Workspace Layout:** {source_workspace_kind | single package | unknown (no local source, or the §0b helper failed)}
 {the render output}
 
-{the notes §1a to §4b add to this section}
+{the notes §1a to §4c add to this section}
 ```
 
 ### 5b. Record the Coverage Gaps
