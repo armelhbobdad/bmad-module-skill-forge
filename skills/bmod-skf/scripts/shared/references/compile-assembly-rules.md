@@ -58,7 +58,7 @@ These sections form the essential standalone body. Target: **under 300 lines tot
 
 **Section 4 — Key API Summary (~20 lines):**
 - Table of top 10-15 functions, with the header row `| Function | Kind | Purpose | Key parameters |` (`Export` in place of `Function` when the table mixes functions with other kinds). Test Skill reads the table's first column as the documented exports only when that first header cell names exports, so never head it `Name`
-- Each row's Kind cell names its kind as the provenance map's `export_type` gives it (such as `function`, `class`, `type` or `const`): Test Skill checks a row's Key parameters form, its leading code span when that span is the name's complete call form (such as `connect(url, timeout=5)`), against the source only on a row whose Kind cell names a callable
+- Each row's Kind cell names its kind in Test Skill's words, read from the provenance map's `export_type`: `function` for `function`, `method`, `staticmethod`, `classmethod`, `async_function`, `decorator` and `component`, `class` for `class`, `dataclass`, `namedtuple` and `typeddict`, and the map's own word for any other kind (such as `type`, `interface` or `const`). Test Skill checks a row's Key parameters form, its leading code span when that span is the name's complete call form (such as `connect(url, timeout=5)`), against the source only on a row whose Kind cell names a callable, and it reads neither `async_function` nor `dataclass` as one
 - One row per function — no full signatures, just enough for discovery
 - Provenance citation per function
 

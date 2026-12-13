@@ -211,7 +211,8 @@ def test_the_key_api_summary_header_is_one_the_floor_reads():
     assert (cells, header) == (["Function", "Kind", "Purpose", "Key parameters"],
                                "| Function | Kind | Purpose | Key parameters |")
     assert "(`Export` in place of `Function` when the table mixes functions with other kinds)" in section_4
-    assert "Each row's Kind cell names its kind as the provenance map's `export_type` gives it" in section_4
+    assert "Each row's Kind cell names its kind in Test Skill's words, read from the provenance map's `export_type`" \
+        in section_4
     coverage = _load(COVERAGE, "skf_load_coverage_inputs_dogfood")
     assert coverage._floor_table_header(cells[0]) and coverage._floor_table_header("Export")
     assert not coverage._floor_table_header("Name"), "props and config tables head their first column Name"
@@ -234,17 +235,37 @@ description: Demo skill.
 """
 
 
-@pytest.mark.parametrize("kind_column, signature", [
-    pytest.param(True, {"params": "url, timeout=5", "signature_form": "partial"}, id="with-the-kind-column"),
-    pytest.param(False, None, id="without-a-kind-column"),
+def test_the_kind_cell_uses_the_words_the_floor_reads_as_callable():
+    """Round 2 of the review: a Kind cell that copied `export_type` as `async_function` or `dataclass` would name
+    no callable to the floor, so the row's Key parameters form went unchecked. The rule maps each such kind to the
+    floor's word, as its PROVENANCE_KINDS does, and every word it gives a callable kind is one the floor reads."""
+    section_4 = _slice(_read(ASSEMBLY), "**Section 4 \u2014 Key API Summary", "**Section 4b")
+    bullet = _slice(section_4, "- Each row's Kind cell", "\n")
+    found = re.search(r"`function` for (.+?), `class` for (.+?), and the map's own word for any other kind", bullet)
+    assert found, bullet
+    listed = {word: set(re.findall(r"`([a-z_]+)`", group)) for word, group in zip(("function", "class"),
+                                                                                    found.groups())}
+    coverage = _load(COVERAGE, "skf_load_coverage_inputs_kind_words")
+    for word, kinds in listed.items():
+        assert kinds == {kind for kind, read in coverage.PROVENANCE_KINDS.items() if read == word}, word
+        assert coverage.FLOOR_CALLABLE_KIND_RE.search(word), word
+    for raw in ("async_function", "staticmethod", "classmethod", "decorator", "dataclass", "namedtuple", "typeddict"):
+        assert not coverage.FLOOR_CALLABLE_KIND_RE.search(raw), f"{raw} copied as is names no callable"
+
+
+@pytest.mark.parametrize("kind_column, kind, signature", [
+    pytest.param(True, "function", {"params": "url, timeout=5", "signature_form": "partial"},
+                 id="with-the-kind-column"),
+    pytest.param(True, "async_function", None, id="an-export-type-copied-as-is"),
+    pytest.param(False, "function", None, id="without-a-kind-column"),
 ])
-def test_the_floor_checks_a_key_parameters_form_only_under_a_kind_column(tmp_path, kind_column, signature):
-    """Test Skill's floor, run on a table headed as the rules say: with the Kind column it pins the row's
-    `connect(url, timeout=5)` as the export's partial signature; the three-column header the rules gave before pins
-    no form."""
+def test_the_floor_checks_a_key_parameters_form_only_under_a_kind_column(tmp_path, kind_column, kind, signature):
+    """Test Skill's floor, run on a table headed as the rules say: with the Kind column and the word `function` it
+    pins the row's `connect(url, timeout=5)` as the export's partial signature; a Kind cell that copies
+    `async_function` and the three-column header the rules gave before pin no form."""
     columns = ["Function", "Kind", "Purpose", "Key parameters"] if kind_column else \
         ["Function", "Purpose", "Key parameters"]
-    values = {"Function": "`connect`", "Kind": "function", "Purpose": "Opens a client [AST:src/a.py:L3]",
+    values = {"Function": "`connect`", "Kind": kind, "Purpose": "Opens a client [AST:src/a.py:L3]",
               "Key parameters": "`connect(url, timeout=5)`"}
     (tmp_path / "SKILL.md").write_text(FLOOR_SKILL_MD.format(
         header="| " + " | ".join(columns) + " |", rule="|" + "---|" * len(columns),
