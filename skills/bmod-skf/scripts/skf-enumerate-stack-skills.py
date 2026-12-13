@@ -205,10 +205,11 @@ consumers that read only skills/cycles/warnings are unaffected):
       {skill_count} skill(s)". Beside them:
         analyzable_count  - the skills whose skill_type is not `stack`: a
                             stack skill is composed from other skills, so
-                            a caller that analyzes skills one by one (Verify
-                            Stack's two-skill minimum and skillsAnalyzed)
-                            counts these, while the failure budget above
-                            still counts every skill.
+                            a caller that analyzes skills one by one
+                            (Verify Stack's skillsAnalyzed, and its warning
+                            when fewer than two remain) counts these, while
+                            the failure budget and Verify Stack's two-skill
+                            check still count every skill.
 
   --expect-hashes FILE
       Compare each skill's metadata_hash with the one FILE recorded for it

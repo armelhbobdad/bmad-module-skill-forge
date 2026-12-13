@@ -1030,20 +1030,39 @@ def test_a_stack_skill_is_its_own_subdivision_never_an_orphan(tmp_path):
     assert entries["zod"]["skill_type"] is None and entries["zod"]["source_repo_basename"] == "zod"
 
 
-def test_a_stack_skill_is_not_one_of_the_two_skills_the_run_needs(tmp_path):
-    """Review of #1326, item 9: a stack skill is composed from other skills, so a skills folder holding one
-    single skill and one stack has one skill to analyze. The two-skill check, its message and skillsAnalyzed
-    read the helper's analyzable_count; the failure budget keeps skill_count, every skill SKF generated."""
+def test_a_stack_skill_is_left_out_of_skills_analyzed_and_warned_about(tmp_path):
+    """Review of #1326, item 9, rounds 1 and 2: a stack skill is composed from other skills, so skillsAnalyzed
+    counts the helper's analyzable_count. The two-skill check keeps main's skill_count, so no skills folder that
+    passed before now halts; with fewer than 2 skills besides stacks the run goes on and warns, on the init
+    summary, in the report's Coverage Analysis and in the envelope's warnings."""
     init = _read(REFERENCES / "init.md")
+    # The check as main writes it, word for word: nothing that passed on main halts now.
+    MAIN_GATE = (
+        '**Check skill count:**\n'
+        '- At least 2 skills SKF generated must exist (`{skill_count}`; a stack requires multiple libraries)\n'
+        '- If fewer than 2 → "**Cannot proceed.** Only {skill_count} skill(s) SKF generated were found in `{skills_output_folder}`. A stack requires at least 2 skills. Generate more skills with [CS] Create Skill or [QS] Quick Skill, then re-run [VS]." When `{not_skf_output}` is non-empty, append: "Skipped (not SKF output): {not_skf_output}."\n'
+        '- HALT (exit code 5, `halt_reason: "insufficient-skills"`) at phase `init:skill-count`.'
+    )
+    gate = _section(init, "**Check skill count:**", "\n\n")
+    assert gate == MAIN_GATE
+    assert "analyzable_count" not in gate
     assert "`{analyzable_count}` ← `analyzable_count` (the skills whose `skill_type` is not `stack`" in init
-    gate = _section(init, "- At least 2 skills SKF generated", "\n\n")
-    assert gate.startswith("- At least 2 skills SKF generated, not counting stack skills, must exist "
-                           "(`{analyzable_count}`;")
-    assert "**Cannot proceed.** Only {analyzable_count} skill(s) SKF generated, not counting stack skills" in gate
-    assert "{skill_count}" not in gate
-    budget = _section(init, "**Failure-budget guard:**", "\n")
-    assert "across {skill_count} skill(s)" in budget and "analyzable_count" not in budget
-    # The documented call, on one single skill and one stack: two skills, one to analyze, so the run stops.
+    assert "`skillsAnalyzed` ← `{analyzable_count}`" in init
+    warn = _section(init, "**Warn on fewer than 2 skills besides stack skills.**", "### 1.")
+    text = ("Only {analyzable_count} skill(s) besides stack skills: integration pairs need two skills that are not "
+            "stacks; coverage is still reported.")
+    assert "When the check passes but `{analyzable_count}` is below 2, the run goes on" in warn
+    assert f'Bind `{{few_skills_warning}}` ← "{text}"' in warn
+    assert "write `few_library_skills: {analyzable_count}` alone to `{run_dir}/skill-count-warning.txt`" in warn
+    assert ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
+            '"$(cat "{run_dir}/skill-count-warning.txt")"') in warn
+    summary = _section(init, "### 5. Display Initialization Summary", "### 6.")
+    assert "{IF {few_skills_warning} is bound:} **Warning:** {few_skills_warning}" in summary
+    assert "| **Skills Analyzed** | {analyzable_count}, stack skills left out |" in summary
+    six = _section(_read(REFERENCES / "coverage.md"), "### 6. Append to Report", "```bash")
+    assert f"when `analyzable_count` in `{{inventoryFile}}` is below 2, the line \"**Warning:** {text}\"" in six
+    # The documented call, on one single skill and one stack: the check passes on two skills, one is analyzed,
+    # so the run warns instead of halting.
     [call] = [line.strip() for line in init.splitlines()
               if line.strip().startswith("uv run {enumerateStackSkillsHelper} enumerate ")]
     skills = tmp_path / "skills"
@@ -1059,7 +1078,8 @@ def test_a_stack_skill_is_not_one_of_the_two_skills_the_run_needs(tmp_path):
     proc = _run([ENUMERATE, *words[3:]])
     assert proc.returncode == 0, proc.stderr
     inventory = json.loads(proc.stdout)
-    assert inventory["skill_count"] == 2 and inventory["analyzable_count"] == 1
+    assert inventory["skill_count"] == 2, "the two-skill check passes, as on main"
+    assert inventory["analyzable_count"] == 1, "skillsAnalyzed is 1 and the warning shows"
     assert inventory["inventory_reliable"] is True
 
 
