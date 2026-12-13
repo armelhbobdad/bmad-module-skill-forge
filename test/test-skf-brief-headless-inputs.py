@@ -830,17 +830,23 @@ def test_include_globs_that_span_workspaces_select_none():
     for needle in ("each glob names the workspace whose path and a `/` begin it (`packages/sdk/src/**` names "
                    "`packages/sdk`), the one with the longest such path when workspaces nest "
                    "(`crates/core/macros/src/**` names `crates/core/macros`, not `crates/core`)",
-                   "When the globs that name a workspace all name the same one, auto-select it",
-                   "When they name more than one, select none: leave `monorepo_workspace` unset and analyze at the "
-                   "repo root, which every glob is relative to;",
+                   # Review round 2: globs aimed at an outer workspace and one nested inside it select the outer
+                   # one, as main did; only workspaces that are not nested span.
+                   "When the workspaces the globs name all lie inside one of them, or are that one "
+                   "(`crates/core/src/**` with `crates/core/macros/src/**` names `crates/core` and "
+                   "`crates/core/macros`, which lies inside it), auto-select that outermost one",
+                   "When they name workspaces that do not all lie inside one of them, select none: leave "
+                   "`monorepo_workspace` unset and analyze at the repo root, which every glob is relative to;",
                    f'log `"{warning}"`, with `{{names}}` the names of those workspaces joined by `, `',
                    f"write it to `{{run_dir}}/warning.txt` with a file write, never `echo`, and run {RECORD_FILE}",
                    "Otherwise (no `include` glob begins with a workspace's path) default to repo root"):
         assert needle in gate, needle
-    assert gate.index("When they name more than one") < gate.index("Otherwise")
+    assert gate.index("auto-select that outermost one") < gate.index("When they name workspaces that do not all")
+    assert gate.index("When they name workspaces that do not all") < gate.index("Otherwise")
     rules = _section(_read(ANALYZE_TARGET), "## Rules")
     [ratify] = [line for line in rules.splitlines() if line.startswith("- **Ratify run (`ratify_mode: true`):**")]
-    assert ("§1b selects, without asking, the workspace the hydrated `scope.include` globs name by its GATE's rule, "
-            "each glob the workspace with the longest path that begins it (the repo root when no glob names one, and "
-            "the repo root when they name more than one, with `monorepo_workspace` unset and the warning §1b's GATE "
-            "records for that case).") in ratify
+    assert ("§1b selects, without asking, the workspace its GATE's rule picks from the hydrated `scope.include` "
+            "globs: each glob names the workspace with the longest path that begins it, and the outermost of the "
+            "named workspaces is selected when the others lie inside it (the repo root when no glob names one, and "
+            "the repo root when the named workspaces do not all lie inside one of them, with `monorepo_workspace` "
+            "unset and the warning §1b's GATE records for that case).") in ratify
