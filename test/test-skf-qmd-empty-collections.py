@@ -751,7 +751,7 @@ def test_setup_announces_and_bounds_its_re_embeds():
     assert "up to 5 minutes for each one, and it stops re-embedding after 8 minutes in all" in before
     assert ('display `"Checking the QMD collections Brief Skill left pending: {names}. Setup runs qmd embed -c '
             '<name> for each one QMD lists files for, up to 5 minutes each and 8 minutes in all."`') in before
-    assert "Run the call in the foreground with the shell's longest timeout, never in the background" in before
+    assert "Run the call in the foreground with the shell's longest timeout: those 8 minutes fit inside it." in before
     assert ('`pending_unembedded` list names the pending ones the 8 minutes ran out before: when it is not empty and '
             '`{quiet_mode}` is false, display `"Setup\'s 8 minutes for re-embedding ran out') in after
     # The budget the prose names is the classifier's own: 300 s each, 480 s in all, inside a 600 s shell call.

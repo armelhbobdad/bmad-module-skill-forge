@@ -34,7 +34,7 @@ When `{require_tier_satisfied}` (from step 1) is `false`, go to section 5 with n
 
 ### 2. Classify Live QMD Collections vs Registry
 
-The classifier runs `qmd embed -c <name>` for each collection Brief Skill marked `status: "pending"` that QMD lists files for, which loads the embedding model: up to 5 minutes for each one, and it stops re-embedding after 8 minutes in all. So before the call, unless `{quiet_mode}` is true, when the `qmd_collections` entries of `{sidecar_path}/forge-tier.yaml` include any whose `status` is `"pending"`, display `"Checking the QMD collections Brief Skill left pending: {names}. Setup runs qmd embed -c <name> for each one QMD lists files for, up to 5 minutes each and 8 minutes in all."`, with `{names}` their names joined by `, `. Run the call in the foreground with the shell's longest timeout, never in the background: those 8 minutes fit inside it.
+The classifier runs `qmd embed -c <name>` for each collection Brief Skill marked `status: "pending"` that QMD lists files for, which loads the embedding model: up to 5 minutes for each one, and it stops re-embedding after 8 minutes in all. So before the call, unless `{quiet_mode}` is true, when the `qmd_collections` entries of `{sidecar_path}/forge-tier.yaml` include any whose `status` is `"pending"`, display `"Checking the QMD collections Brief Skill left pending: {names}. Setup runs qmd embed -c <name> for each one QMD lists files for, up to 5 minutes each and 8 minutes in all."`, with `{names}` their names joined by `, `. Run the call in the foreground with the shell's longest timeout: those 8 minutes fit inside it.
 
 ```bash
 uv run {qmdClassifyHelper} classify \
