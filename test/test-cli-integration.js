@@ -50,6 +50,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const fsp = require('node:fs/promises');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
 
@@ -2566,7 +2567,10 @@ async function testCommandsReturn() {
     fs.pathExists = origPathExists;
     process.exitCode = undefined;
     process.chdir(origCwd);
-    await fs.remove(root);
+    // The failed status kills its probes and returns at once. On Windows a
+    // killed cmd.exe can hold the ast-grep.cmd stub open a moment longer, and a
+    // remove then fails with EBUSY, so this one retries.
+    await fsp.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 
   console.log('');
