@@ -49,15 +49,17 @@ Read `ccc_index` from forge-tier.yaml and branch on `ccc_index.status`:
 
 ### 3. Construct Semantic Query
 
-Build the discovery query from the brief data:
+Build the discovery query from the brief data. The brief's `scope` is an object (`type`, `include`, `exclude`, `notes`), so the query names two of its parts, never the object itself:
 
-**Primary query:** `"{brief.name} {brief.scope}"`
+**Primary query:** `"{brief.name} {scope_words}"`
 
 Where:
 - `brief.name` is the skill name from the brief
-- `brief.scope` is the scope field (e.g., "Full library", "Public API", or specific module names)
+- `{scope_words}` is `scope.type` with its hyphens as spaces (`full-library` gives `full library`), then one term for each `scope.include` pattern, in brief order, each term once: the pattern's last path segment that holds no glob character (`*`, `?`, `[`, `{`), without its file extension (`src/tinylib/core/**` gives `core`, `src/tinylib/plugins/*.py` gives `plugins`). A pattern with no such segment (`**/*.py`) adds no term.
 
-**Query length cap:** Truncate to 80 characters if longer — ccc semantic search is sensitive to overly long queries. When truncating, keep the full skill name and trim `brief.scope` from the end. If `brief.scope` is very short (< 10 chars), append terms from `brief.description` to fill the remaining space.
+For example, a brief with `name: tinylib`, `scope.type: specific-modules` and `scope.include: ["src/tinylib/core/**", "src/tinylib/plugins/*.py"]` gives the query `"tinylib specific modules core plugins"`.
+
+**Query length cap:** Truncate to 80 characters if longer, since ccc semantic search is sensitive to overly long queries. When truncating, keep the full skill name and the scope type, and drop include terms from the end until the query fits. If `{scope_words}` is under 10 characters, append terms from `brief.description` to fill the remaining space.
 
 ### 4. Execute CCC Semantic Search
 

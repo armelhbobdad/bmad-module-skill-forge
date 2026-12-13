@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  The ccc discovery search now builds its query from the brief's `scope.type` and the folder names in its `scope.include` patterns. It used to paste the whole `scope` object into the query text.
