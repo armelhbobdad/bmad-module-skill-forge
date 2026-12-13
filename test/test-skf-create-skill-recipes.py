@@ -15,7 +15,7 @@ recipe declares (#530). This test:
     languages the language notes run each recipe in, and the recipe sets
     (component-extraction.md names its recipes by id and holds no copy);
   - with the ast-grep version package.json's `test:python` pins on PATH
-    (`uv run --with ast-grep-cli==0.45.3`), runs each recipe over fixtures
+    (`uv run --with ast-grep-cli==<version>`), runs each recipe over fixtures
     holding the forms it must find and the forms it must skip (taken from
     the pass that designed the recipes and then tried to break them), also
     under each other language extraction-patterns.md's language notes run it
@@ -28,12 +28,22 @@ recipe declares (#530). This test:
     output, and the recipe runner over the fixtures, whose exports must be
     exactly the (file, first line, name, kind) the recipes' matches give.
     With no ast-grep binary, or another version, those runs are skipped.
+
+With SKF_AST_GREP_AT_MINIMUM=1 the runs use ast-grep's minimum from
+skills/bmod-skf/scripts/shared/tool-requirements.yaml instead of the pin, so
+the minimum keeps a run behind it, and when the ast-grep on PATH is another
+version a test fails, so the run cannot pass with every real run skipped.
+The quality workflow's python job runs this file so after the Python tests.
+To do the same locally, run this file with SKF_AST_GREP_AT_MINIMUM=1 and
+test:python's command, its `--with ast-grep-cli==<version>` set to the
+minimum.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -66,6 +76,21 @@ def _pinned_version() -> str:
 
 PINNED_VERSION = _pinned_version()
 
+TOOL_REQUIREMENTS = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "tool-requirements.yaml"
+# Set by the quality workflow's run on ast-grep's minimum (see the docstring).
+AT_MINIMUM_ENV = "SKF_AST_GREP_AT_MINIMUM"
+AT_MINIMUM = os.environ.get(AT_MINIMUM_ENV) == "1"
+
+
+def _minimum_version() -> str:
+    """ast-grep's minimum in tool-requirements.yaml."""
+    tools = yaml.safe_load(TOOL_REQUIREMENTS.read_text(encoding="utf-8"))["tools"]
+    return tools["ast_grep"]["minimum"]
+
+
+# The ast-grep version the real runs below use.
+EXPECTED_VERSION = _minimum_version() if AT_MINIMUM else PINNED_VERSION
+
 FENCE_RE = re.compile(r"^```yaml\n(.*?)^```", re.M | re.S)
 # The inline example is a JSON string: `\n` a line break, `\"` a quote, `\\` a backslash.
 INLINE_RULE_RE = re.compile(r'^\s*yaml="(id: (?:[^"\\]|\\.)*)",?$', re.M)
@@ -74,7 +99,8 @@ CLI_TEMPLATE_RE = re.compile(
     re.M | re.S,
 )
 
-# id -> the kind of the node the recipe matches, verified on ast-grep 0.45.3
+# id -> the kind of the node the recipe matches, verified by the runs below on
+# the pinned ast-grep and on ast-grep's minimum
 KINDS = {
     "python-public-functions": "function_definition",
     "python-public-classes": "class_definition",
@@ -1766,11 +1792,21 @@ def _ast_grep() -> str | None:
                              timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
-    return exe if out.returncode == 0 and out.stdout.split()[-1:] == [PINNED_VERSION] else None
+    return exe if out.returncode == 0 and out.stdout.split()[-1:] == [EXPECTED_VERSION] else None
 
 
 AST_GREP = _ast_grep()
-needs_ast_grep = pytest.mark.skipif(AST_GREP is None, reason=f"no ast-grep {PINNED_VERSION} binary on PATH")
+needs_ast_grep = pytest.mark.skipif(AST_GREP is None, reason=f"no ast-grep {EXPECTED_VERSION} binary on PATH")
+
+
+def test_a_run_on_the_minimum_has_the_minimum_on_path():
+    """With SKF_AST_GREP_AT_MINIMUM=1 the real runs may not skip: the
+    ast-grep on PATH must be the minimum, or the minimum has no run behind it."""
+    if not AT_MINIMUM:
+        pytest.skip(f"{AT_MINIMUM_ENV} is not set: the runs use the pinned ast-grep {PINNED_VERSION}")
+    assert AST_GREP is not None, (
+        f"{AT_MINIMUM_ENV}=1, but the ast-grep on PATH is not the minimum {EXPECTED_VERSION}: "
+        f"run with --with ast-grep-cli=={EXPECTED_VERSION}")
 
 # The Vue note's scratch config: maps .vue files to HTML.
 SGCONFIG = 'languageGlobs:\n  html: ["*.vue"]\n'
