@@ -67,6 +67,7 @@ import runpy
 import shlex
 import sys
 import tempfile
+import types
 from pathlib import Path
 from typing import NamedTuple
 
@@ -264,8 +265,11 @@ def _parser(script: Path) -> argparse.ArgumentParser:
     with tempfile.TemporaryDirectory() as cwd, pytest.MonkeyPatch.context() as mp:
         mp.setitem(sys.modules, name, module)  # dataclasses look their module up
         spec.loader.exec_module(module)
-        if callable(getattr(module, "_build_parser", None)):
-            return _relaxed(module._build_parser())
+        # A helper whose main() turns every exception into exit 2 (skf-skill-check.py) is read from
+        # build_parser(), since main() would swallow the capture below.
+        builder = getattr(module, "_build_parser", None) or getattr(module, "build_parser", None)
+        if callable(builder):
+            return _relaxed(builder())
         # Run main() as the script would run, and stop it at parse_args.
         mp.setattr(argparse.ArgumentParser, "parse_args", _capture)
         mp.setattr(argparse.ArgumentParser, "parse_known_args", _capture)
@@ -294,6 +298,8 @@ class _AnyChoice(list):
 
 def _relaxed(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     parser.allow_abbrev = False  # a step spells every flag in full
+    # A usage error exits as argparse's does, even from a parser whose error() raises its own exception.
+    parser.error = types.MethodType(argparse.ArgumentParser.error, parser)
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             for sub in {id(p): p for p in action.choices.values()}.values():

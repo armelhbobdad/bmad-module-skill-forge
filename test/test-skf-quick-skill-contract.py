@@ -2002,15 +2002,15 @@ def test_step_5_counts_the_validation_issues_in_the_schema_shape():
     assert report.index("Use `{validationSummaryHelper}` (SKF's `skf-summarize-validation.py` helper under the module "
                         "root). If it is missing, HARD HALT") < report.index(SUMMARY_CALL)
     assert "Pass every flag on every path: a file no check wrote counts nothing." in report
-    assert ("Bind `{quality_score}` ← `quality_score` (skill-check's score for this skill, null when skill-check did "
-            "not validate it or reported no score) and `{validation_issues}` ← `validation_issues` from "
+    assert ("Bind `{quality_score}` ← `quality_score` (SKF Skill Check's score for this skill, null when it printed "
+            "no JSON or reported no score) and `{validation_issues}` ← `validation_issues` from "
             "`{run_dir}/validation-summary.json`.") in report
     assert ("list the entries of that file's `issues.skill_md`, `issues.context_snippet`, `issues.metadata` and "
             "`issues.security`") in report
     # Each validator saves its stdout where the summarizer reads it.
-    four = _section(text, "### 4. Validate SKILL.md via skill-check", "### 5. ")
+    three = _section(text, "### 3. Validate SKILL.md via SKF Skill Check", "### 4. ")
     five = _section(text, "### 5. Validate Body, Snippet, and Metadata", "### 6. ")
-    assert _bash_block(four, "{frontmatterValidator}") == (
+    assert _bash_block(three, "{frontmatterValidator}") == (
         'uv run {frontmatterValidator} "{skill_package}/SKILL.md" --skill-dir-name {repo_name} '
         '> "{run_dir}/frontmatter.json"\n')
     assert _bash_block(five, "{outputValidator}") == (
@@ -2625,7 +2625,10 @@ def test_step_5_does_not_retell_its_validators():
     assert "\n#" not in "\n" + text.split("---\n", 2)[1], "the helper paths carry no comments"
     headings = re.findall(r"^### (\d+)\. ", text, flags=re.M)
     assert headings == [str(n) for n in range(1, 8)], headings
-    assert "the security scan at the end of section 4 still runs" in text
+    # SKF Skill Check ships with SKF: no npx call, no probe, no availability branch.
+    for stale in ("npx", "skill-check -h", "Check Tool Availability", "If skill-check is not available",
+                  "--no-security-scan"):
+        assert stale not in text, stale
     assert "brief it with `@Ferris BS` and compile it with `@Ferris CS`" in text
 
 
@@ -2633,21 +2636,25 @@ SCAN_CALL = 'uv run {securityScanHelper} run --package "{skill_package}" > "{run
 
 
 def test_step_5_reads_the_security_scan_from_the_helper():
-    """#892: skill-check 1.2.0 passes none of the scanner's findings on, so skill-check runs with
-    `--no-security-scan` and `skf-security-scan.py` runs the scan, whether or not skill-check ran. Its JSON binds
-    `{security_result}` and the note, each finding is a validation issue, and §6 shows and counts them."""
+    """#892: SKF Skill Check runs no security scan, so `skf-security-scan.py` runs it in §4, whether or not SKF
+    Skill Check printed a result. Its JSON binds `{security_result}` and the note, each finding is a validation
+    issue, and §6 shows and counts them. The scan is SKF's own and keyless: no token, no skip for a missing one."""
     text = _read(WRITE_AND_VALIDATE)
-    four = _section(text, "### 4. Validate SKILL.md via skill-check", "### 5. ")
-    rule = _section(four, "**Read the JSON, not the exit code.**", "\n")
+    three = _section(text, "### 3. Validate SKILL.md via SKF Skill Check", "### 4. ")
+    rule = _section(three, "**Read the JSON, not the exit code.**", "\n")
     assert ("exits 1 when `summary.errorCount` is above 0, or when `--strict` or `--fail-on-warning` is passed and "
             "`summary.warningCount` is above 0 (this call passes neither), so `summary.errorCount` alone is the "
-            "validation verdict.") in rule
-    assert "`--no-security-scan` keeps the security scan out of this call" in rule
-    # The scan closes §4, after the frontmatter validator a run without skill-check takes.
-    assert four.index("**If skill-check is not available**") < four.index("**Security scan.**")
-    scan = four[four.index("**Security scan.**"):]
-    assert scan.startswith("**Security scan.** Run it whether or not skill-check ran.")
+            "validation verdict. It runs no security scan: §4 does.") in rule
+    # The scan is §4, after the frontmatter validator a run without SKF Skill Check's JSON takes.
+    assert "**If SKF Skill Check printed no JSON**" in three and "{securityScanHelper}" not in three
+    scan = _section(text, "### 4. Scan for Security Issues", "### 5. ")
+    assert scan.startswith("### 4. Scan for Security Issues\n\nRun the scan whether or not SKF Skill Check printed "
+                           "a result.")
     assert _bash_block(scan, "{securityScanHelper}") == SCAN_CALL
+    assert ("It runs SKF's built-in security checks, which need no account or token, so every run scans the "
+            "package") in scan
+    for stale in ("Snyk", "SNYK", "token is set", "not configured"):
+        assert stale not in text, stale
     for needle in ("Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and "
                    "`{security_note}` ← its `note` in `{run_dir}/security.json`, whose `findings[]` §6 lists as "
                    "advisory validation issues: security findings do not block output",
@@ -2657,9 +2664,7 @@ def test_step_5_reads_the_security_scan_from_the_helper():
                    "`{security_note}` ← `skf-security-scan.py missing`",
                    "rely on the JSON it prints, never on an exit code"):
         assert needle in scan, needle
-    # §3's skip binds nothing: the scan still runs.
-    three = _section(text, "### 3. ", "### 4. ")
-    assert "the security scan at the end of section 4 still runs" in three and "security_result" not in three
+    assert "security_result" not in three
     report = _section(text, "### 6. Report Validation Results", "### 7. ")
     assert "**Security:** {security_result}\n{`{security_note}`, then each §4 security finding}\n" in report
     assert "`issues.security`" in report and '--security "{run_dir}/security.json"' in report
@@ -2675,48 +2680,52 @@ def test_step_5_reads_the_security_scan_from_the_helper():
 
 def test_step_5_captures_skill_check_and_reads_a_run_with_no_json():
     """#885 reviews 1 and 2: stdout, stderr and the exit code are read apart, the guard restores whatever
-    skill-check exits, even when the shell tool stops the block, and a run whose stdout does not
-    start with JSON did not validate."""
-    four = _section(_read(WRITE_AND_VALIDATE), "### 4. Validate SKILL.md via skill-check", "### 5. ")
+    SKF Skill Check exits, even when the shell tool stops the block, and a run whose stdout does not
+    start with JSON did not validate. The port runs with the parity profile and the skill's folder name."""
+    four = _section(_read(WRITE_AND_VALIDATE), "### 3. Validate SKILL.md via SKF Skill Check", "### 4. ")
     capture = '> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"'
-    call = _bash_block(four, "npx skill-check check").splitlines()[2]
-    assert call == (f'npx skill-check check "{{skill_package}}" --fix --format json --no-security-scan {capture}; '
-                    'echo "skill-check exited $?"')
-    assert "then run the five commands in order. `verify-restore` runs whatever skill-check exits" in four
+    call = _bash_block(four, "{skillCheckHelper} check").splitlines()[2]
+    assert call == ('uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
+                    f'--skill-dir-name {{repo_name}} {capture}; echo "skill-check exited $?"')
+    assert "--fix-description" not in call
+    assert "then run the five commands in order. `verify-restore` runs whatever SKF Skill Check exits" in four
     stopped = _section(four, '**If no "skill-check exited" line came back**', "\n")
-    for needle in ("the shell tool stopped the block before skill-check finished",
+    for needle in ("the shell tool stopped the block before SKF Skill Check finished",
                    "run the `verify-restore` command on its own before reading `{run_dir}/skill-check.json`",
                    "so a description `--fix` rewrote is restored, then run the second `hash` command."):
         assert needle in stopped, needle
     assert four.index("```bash") < four.index(stopped) < four.index("**Guard outputs.**")
     fallback = _section(four, "**If `{descriptionGuardHelper}` is missing**", "\n")
+    assert ('Run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity '
+            '--skill-dir-name {repo_name}` instead, which validates without fixing') in fallback
     assert f"with the same capture (`{capture}`, its exit code noted)" in fallback
-    # stdout can carry a "Wrote <path>" line after the JSON; §6's summarizer reads the object at its start (#1120).
+    # Exit 2 prints nothing on stdout, and the port prints nothing after its JSON (#1120).
     no_json = _section(four, "**If `{run_dir}/skill-check.json` does not start with a JSON object**", "\n")
-    for needle in ("skill-check stopped before it validated (exit 2 on a config, option or plugin error)",
-                   'log "skill-check failed: {the stderr line that names the cause, or its last line}" and run the '
-                   "frontmatter validator below, as when skill-check is not available",
-                   "Otherwise skill-check validated, even when its stdout goes on after the JSON (a `Wrote <path>` "
-                   "line when the project config sets a report path): §6 reads the score and the remaining "
-                   "diagnostics from that JSON."):
+    for needle in ("SKF Skill Check stopped before it validated (exit 2 on a usage or internal error, which prints "
+                   "nothing on stdout)",
+                   'log "SKF Skill Check failed: {the stderr line that names the cause, or its last line}" and run '
+                   "the frontmatter validator below",
+                   "Otherwise it validated: §6 reads the score and the remaining diagnostics from that JSON, and "
+                   "nothing follows the JSON on stdout."):
         assert needle in no_json, needle
     assert "keep `{quality_score}` null" not in four and "**Parse the JSON in" not in four
-    assert four.index(no_json) < four.index("**If skill-check is not available**")
+    assert "Wrote <path>" not in four
+    assert four.index(no_json) < four.index("**If SKF Skill Check printed no JSON**")
 
 
 HASH_HELPER = "{project-root}/_bmad/skf/scripts/skf-hash-content.py"
 
 
 def test_step_5_tells_a_fix_from_the_file_hash():
-    """#901: skill-check 1.2.0's JSON has no `fixed[]`, so two `hash` lines open and close the guarded block,
-    their files in the run folder, and a changed or unhashed SKILL.md is noted for §6 but counted nowhere."""
+    """#901: two `hash` lines open and close the guarded block, their files in the run folder, and a changed or
+    unhashed SKILL.md is noted for §6 but counted nowhere. The hashes, not the port's `fixes[]`, stay the record."""
     text = _read(WRITE_AND_VALIDATE)
     assert "fixed[]" not in text
     frontmatter = text.split("---\n", 2)[1]
     assert f"hashContentHelper: '{HASH_HELPER}'\n" in frontmatter
-    four = _section(text, "### 4. Validate SKILL.md via skill-check", "### 5. ")
+    four = _section(text, "### 3. Validate SKILL.md via SKF Skill Check", "### 4. ")
     assert "`{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root)" in four
-    lines = _bash_block(four, "npx skill-check check").splitlines()
+    lines = _bash_block(four, "{skillCheckHelper} check").splitlines()
     assert len(lines) == 5
     hash_call = 'uv run {hashContentHelper} hash "{skill_package}/SKILL.md" > "{run_dir}/skill-md-hash-%s.json"'
     assert (lines[0], lines[-1]) == (hash_call % "before", hash_call % "after")
@@ -2728,10 +2737,10 @@ def test_step_5_tells_a_fix_from_the_file_hash():
                    # Not hashed: no helper, or a file with no hash, is a change nobody saw, said so, acted on alike.
                    "When `{hashContentHelper}` is missing (leave both `hash` commands out) or either file holds "
                    "no `content_hash`, SKILL.md was not hashed: bind `{skill_md_changed}` ← true as well.",
-                   'record the validation note "skill-check --fix rewrote SKILL.md", or "SKILL.md may have been '
-                   'rewritten (not hashed) by skill-check --fix" when it was not hashed, which §6 lists with the '
+                   'record the validation note "SKF Skill Check --fix rewrote SKILL.md", or "SKILL.md may have been '
+                   'rewritten (not hashed) by SKF Skill Check --fix" when it was not hashed, which §6 lists with the '
                    "auto-fixed issues",
-                   # Guard missing: skill-check runs without `--fix`, so nothing is hashed and nothing noted.
+                   # Guard missing: SKF Skill Check runs without `--fix`, so nothing is hashed and nothing noted.
                    "the guard below is missing), `--fix` did not run: hash nothing and bind `{skill_md_changed}` ← "
                    "false."):
         assert needle in note, needle
@@ -2739,10 +2748,10 @@ def test_step_5_tells_a_fix_from_the_file_hash():
     unguarded = _section(four, "**If `{descriptionGuardHelper}` is missing**", "\n")
     assert "hash" not in unguarded
     report = _section(text, "### 6. Report Validation Results", "### 7. ")
-    assert ("{list the auto-fixed issues: the §4 rewrite note when `{skill_md_changed}` is true, and the §4 "
+    assert ("{list the auto-fixed issues: the §3 rewrite note when `{skill_md_changed}` is true, and the §3 "
             "description-guard note when the guard restored the description}") in report
-    assert ('List beside them the notes §4 recorded, which count nothing: the rewrite note, the guard note, '
-            '"skill-check failed", "description guard unavailable" and the guard\'s high-severity issues.') in report
+    assert ('List beside them the notes §3 recorded, which count nothing: the rewrite note, the guard note, '
+            '"SKF Skill Check failed", "description guard unavailable" and the guard\'s high-severity issues.') in report
 
 
 def test_finalize_relays_the_flip_helpers_message():
