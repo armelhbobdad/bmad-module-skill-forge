@@ -1266,16 +1266,19 @@ def read_inventory_skills(path: str) -> list[dict]:
 
 def _is_url_host(source_repo, basename: str) -> bool:
     """Whether `basename` is the host of a source_repo URL with no path
-    (`docs.tessl.io` from `https://docs.tessl.io/`): a website, not a
-    repository name."""
+    (`docs.tessl.io` from `https://docs.tessl.io/`, or from
+    `https://docs.tessl.io:8443/`, whose basename keeps the port): a
+    website, not a repository name."""
     if not isinstance(source_repo, str):
         return False
     try:
         parts = urlsplit(source_repo.strip())
+        # The basename keeps a port and userinfo the URL's hostname drops.
+        basename_host = urlsplit("//" + basename).hostname
     except ValueError:  # `https://[oops/repo`: no URL, so no host to leave out
         return False
     return bool(parts.scheme and parts.netloc) and not parts.path.strip("/") \
-        and (parts.hostname or "").casefold() == basename.casefold()
+        and bool(parts.hostname) and (basename_host or "").casefold() == parts.hostname.casefold()
 
 
 def _name_aliases(entry: dict) -> list:

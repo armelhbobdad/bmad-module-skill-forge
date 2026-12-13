@@ -2220,7 +2220,8 @@ class TestTerms:
             {"name": "core", "aliases": []}]
 
     @pytest.mark.parametrize("source_repo",
-                             ["https://docs.tessl.io", "https://docs.tessl.io/", "HTTPS://Docs.Tessl.io"])
+                             ["https://docs.tessl.io", "https://docs.tessl.io/", "HTTPS://Docs.Tessl.io",
+                              "https://docs.tessl.io:8443/", "https://user:pw@docs.tessl.io:8443"])
     def test_the_host_of_a_url_with_no_path_is_no_alias(self, source_repo: str) -> None:
         """F-20: `docs.tessl.io` names a website, not the technology; the `-cli` stem gives `tessl`."""
         skills = [{"name": "tessl-cli", "source_repo": source_repo,
