@@ -40,6 +40,9 @@ that owns its rule, or it changes nothing, so:
 - Campaign (#1110) ships its real defaults: `{forge_data_folder}/_campaign`
   for its workspace and the bundled `assets/` files for its three template
   scalars, and its comments say a bare path resolves from the skill root;
+- a template path from before 13.1 (#1315): the text that binds the template
+  paths of Test Skill, Analyze Source and Campaign reads a leading
+  `templates/` as `assets/`, and their comments say so;
 - the project-context default (the maintainer's 2026-11-12 decision, #1107):
   the twelve workflows that read the project context ship it, and Audit,
   Brief and Test Skill say it is kept on purpose; skf-init-forge, skf-drop-skill
@@ -541,20 +544,27 @@ def test_campaign_ships_its_real_path_defaults():
 
 
 # #1315: these templates moved from templates/ to assets/ in 13.1, so an override that still names the old bare
-# path reads the bundled file from assets/, as each binding and each comment says.
+# path reads the bundled file from assets/, as the text that binds each template path and each comment says.
 MOVED_TEMPLATES = [
     ("skf-test-skill", "test_report_template_path"),
     ("skf-analyze-source", "analysis_report_template_path"),
     ("skf-campaign", "report_template_path"),
     ("skf-campaign", "kickoff_template_path"),
 ]
+OLD_FOLDER_RULE = "with `assets/` in place of a leading `templates/`"
 
 
-def _bind_template(skill: str, value: str) -> Path:
-    """A bare template path as On Activation binds it: from the skill root, `assets/` for a leading `templates/`."""
-    if value.startswith("templates/"):
-        value = "assets/" + value.removeprefix("templates/")
-    return SRC / skill / value
+def _template_binding(skill: str, key: str) -> str:
+    """The On Activation text that says how the template path of `key` resolves: Test Skill's and Analyze Source's
+    binding bullet, or Campaign's "Bind each path" paragraph, which follows the bullets of its two templates."""
+    activation = _activation(skill)
+    if skill == "skf-campaign":
+        start = activation.index("Bind each path as the path it names:")
+        end = activation.index("Unless the invocation is", start)
+    else:
+        start = activation.index(f"- `{{{ALLOWED[skill][key][0]}}}` ←")
+        end = activation.index("\n", start)
+    return _flat(activation[start:end])
 
 
 @pytest.mark.parametrize("skill,key", MOVED_TEMPLATES, ids=[f"{s}:{k}" for s, k in MOVED_TEMPLATES])
@@ -562,10 +572,21 @@ def test_a_template_path_from_before_13_1_reads_the_bundled_file_in_assets(skill
     value = _workflow_table(skill)[key]
     assert value.startswith("assets/"), (skill, key, value)
     assert not (SRC / skill / "templates").exists(), f"{skill}: a templates/ folder is back"
-    old = "templates/" + value.removeprefix("assets/")
-    assert _bind_template(skill, old) == _bind_template(skill, value) == SRC / skill / value
-    assert _bind_template(skill, old).is_file(), (skill, old)
-    assert "with `assets/` in place of a leading `templates/`" in _flat(_activation(skill)), skill
+    activation = _flat(_activation(skill))
+    binding = _template_binding(skill, key)
+    if skill == "skf-campaign":
+        # The bullet names the default; the paragraph after both bullets reads the rule for template paths only,
+        # not for {campaignWorkspacePath}, which the same paragraph binds.
+        bullet = f"- `{{{ALLOWED[skill][key][0]}}}` ← `workflow.{key}` if non-empty, else `{value}`"
+        assert bullet in activation, (skill, key)
+        assert activation.index(bullet) < activation.index("Bind each path as the path it names:"), (skill, key)
+        assert f"a bare template path read {OLD_FOLDER_RULE}" in binding, (skill, key)
+    else:
+        assert f"`{value}`" in binding, (skill, key)
+        assert f"a bare path taken from `{{skill-root}}` {OLD_FOLDER_RULE}" in binding, (skill, key)
+    assert "the folder Skill Forge kept" in binding and "before 13.1" in binding, (skill, key)
+    # The rule sits in that binding and nowhere else in On Activation.
+    assert activation.count(OLD_FOLDER_RULE) == 1, skill
     # Campaign's two template keys share the comment above the first.
     comment = _flat_comment(skill, "report_template_path" if skill == "skf-campaign" else key)
     assert "A bare path under templates/, where Skill Forge kept" in comment, (skill, key)
