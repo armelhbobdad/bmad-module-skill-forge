@@ -1,0 +1,18 @@
+{
+ "id": "globs-include-md",
+ "args": [
+  "check",
+  "cases/globs",
+  "--format",
+  "json",
+  "--include",
+  "**/*.md",
+  "--exclude",
+  "**/node_modules/**,**/dist/**",
+  "--exclude",
+  "**/fixtures/**,**/.git/**,**/build/**"
+ ],
+ "exitCode": 1,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 7,\n    \"errorCount\": 2,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"frontmatter.required\",\n      \"severity\": \"error\",\n      \"message\": \"missing or invalid YAML frontmatter (--- ... ---)\",\n      \"file\": \"cases/globs/notes/README.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Add YAML frontmatter at the top: ---\\\\nname: my-skill\\\\ndescription: Use when ...\\\\n---\"\n    },\n    {\n      \"ruleId\": \"frontmatter.name_matches_directory\",\n      \"severity\": \"error\",\n      \"message\": \"name \\\"lower\\\" does not match directory \\\"other\\\"\",\n      \"file\": \"cases/globs/other/skill.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Rename to \\\"name: other\\\" or rename the directory to \\\"lower\\\".\"\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/globs\"\n    ],\n    \"include\": [\n      \"**/*.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/dist/**\",\n      \"**/fixtures/**\",\n      \"**/.git/**\",\n      \"**/build/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \".hidden/three\",\n      \"relativePath\": \"cases/globs/.hidden/skills/three/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"cases/globs\",\n      \"relativePath\": \"cases/globs/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"a/one\",\n      \"relativePath\": \"cases/globs/a/skills/one/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"b/two\",\n      \"relativePath\": \"cases/globs/b/skills/two/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"c/seven\",\n      \"relativePath\": \"cases/globs/deep/a/b/c/skills/seven/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"globs/notes\",\n      \"relativePath\": \"cases/globs/notes/README.md\",\n      \"score\": 70,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"globs/other\",\n      \"relativePath\": \"cases/globs/other/skill.md\",\n      \"score\": 70,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

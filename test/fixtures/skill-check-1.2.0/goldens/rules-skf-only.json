@@ -1,0 +1,10 @@
+{
+ "id": "rules-skf-only",
+ "args": [
+  "rules",
+  "skf.description_angle_brackets"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Unknown rule: skf.description_angle_brackets\n"
+}

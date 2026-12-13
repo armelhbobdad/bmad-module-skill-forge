@@ -1,0 +1,14 @@
+{
+ "id": "glob-dash-class-exclude",
+ "args": [
+  "check",
+  "cases/dashforms",
+  "--format",
+  "json",
+  "--config",
+  "configs/dash-class-exclude.json"
+ ],
+ "exitCode": 1,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 2,\n    \"errorCount\": 2,\n    \"warningCount\": 2\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"frontmatter.name_matches_directory\",\n      \"severity\": \"error\",\n      \"message\": \"name \\\"draft\\\" does not match directory \\\"_draft\\\"\",\n      \"file\": \"cases/dashforms/skills/_draft/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Rename to \\\"name: _draft\\\" or rename the directory to \\\"draft\\\".\"\n    },\n    {\n      \"ruleId\": \"frontmatter.name_matches_directory\",\n      \"severity\": \"error\",\n      \"message\": \"name \\\"wip\\\" does not match directory \\\"-wip\\\"\",\n      \"file\": \"cases/dashforms/skills/-wip/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Rename to \\\"name: -wip\\\" or rename the directory to \\\"wip\\\".\"\n    },\n    {\n      \"ruleId\": \"duplicates.description\",\n      \"severity\": \"warn\",\n      \"message\": \"identical description shared with: cases/dashforms/skills/_draft/SKILL.md\",\n      \"suggestion\": \"Write distinct descriptions so agents can differentiate skills.\",\n      \"file\": \"cases/dashforms/skills/-wip/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    },\n    {\n      \"ruleId\": \"duplicates.description\",\n      \"severity\": \"warn\",\n      \"message\": \"identical description shared with: cases/dashforms/skills/-wip/SKILL.md\",\n      \"suggestion\": \"Write distinct descriptions so agents can differentiate skills.\",\n      \"file\": \"cases/dashforms/skills/_draft/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/dashforms\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"skills/[!_-]*/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"dashforms/-wip\",\n      \"relativePath\": \"cases/dashforms/skills/-wip/SKILL.md\",\n      \"score\": 65,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 5\n      }\n    },\n    {\n      \"skillId\": \"dashforms/_draft\",\n      \"relativePath\": \"cases/dashforms/skills/_draft/SKILL.md\",\n      \"score\": 65,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 5\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

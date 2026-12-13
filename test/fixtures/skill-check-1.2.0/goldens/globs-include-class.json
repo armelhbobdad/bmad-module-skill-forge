@@ -1,0 +1,14 @@
+{
+ "id": "globs-include-class",
+ "args": [
+  "check",
+  "cases/globs",
+  "--format",
+  "json",
+  "--include",
+  "**/[ab]/**/SKILL.md"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 3,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/globs\"\n    ],\n    \"include\": [\n      \"**/[ab]/**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"a/one\",\n      \"relativePath\": \"cases/globs/a/skills/one/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"b/two\",\n      \"relativePath\": \"cases/globs/b/skills/two/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"c/seven\",\n      \"relativePath\": \"cases/globs/deep/a/b/c/skills/seven/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

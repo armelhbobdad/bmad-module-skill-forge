@@ -1,0 +1,14 @@
+{
+ "id": "config-error-bad-json",
+ "args": [
+  "check",
+  "upstream/pass/basic",
+  "--format",
+  "json",
+  "--config",
+  "configs/bad-json.json"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Invalid JSON in /tmp/skf-skill-check-golden-hgrawig8/corpus/configs/bad-json.json: Expected property name or '}' in JSON at position 2 (line 1 column 3)\n"
+}

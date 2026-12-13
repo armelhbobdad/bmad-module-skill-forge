@@ -1,0 +1,14 @@
+{
+ "id": "cli-error-max-body-text",
+ "args": [
+  "check",
+  "upstream/pass/basic",
+  "--format",
+  "json",
+  "--max-body-lines",
+  "abc"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Expected a positive number, got \"abc\".\n"
+}

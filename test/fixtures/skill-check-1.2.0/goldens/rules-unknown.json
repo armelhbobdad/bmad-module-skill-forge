@@ -1,0 +1,10 @@
+{
+ "id": "rules-unknown",
+ "args": [
+  "rules",
+  "no.such_rule"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Unknown rule: no.such_rule\n"
+}

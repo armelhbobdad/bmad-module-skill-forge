@@ -1,0 +1,136 @@
+{
+ "captured": "2026-12-12",
+ "command": "npx -y skill-check@1.2.0 <args> (--no-security-scan added to check)",
+ "env": "NO_COLOR=1 SKILL_CHECK_NO_BANNER=1, CI unset, cwd = a fresh copy of the corpus; LANG=en_US.UTF-8 from the shell (LC_ALL unset) on 2026-12-12, LANG and LC_ALL pinned to en_US.UTF-8 by the script from 2026-12-13",
+ "npx": "11.21.3",
+ "node": "v26.15.0",
+ "icu": "78.3",
+ "locale": "en-US",
+ "yaml": "2.9.1",
+ "goldens": 183,
+ "recaptured": [
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "_javascript"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "alias-limits",
+    "allowlist-glob-invalid-class",
+    "allowlist-glob-posix",
+    "allowlist-glob-range",
+    "allowlist-glob-slashes",
+    "allowlist-glob-step",
+    "big-integers",
+    "body-boundary",
+    "body-rules",
+    "config-error-frontmatter-key",
+    "ctl-chars",
+    "diff-matching",
+    "duplicates-boundary",
+    "exclude-dir-brace-empty",
+    "exclude-dir-braces",
+    "exclude-dir-class",
+    "exclude-dir-dynamic",
+    "exclude-dir-globstar",
+    "exclude-dir-slash-globstar",
+    "exclude-dir-static",
+    "glob-exclude-invalid-class",
+    "glob-include-letters",
+    "glob-include-range",
+    "glob-include-slashes",
+    "links-unc-and-drive",
+    "metadata-falsy",
+    "rules-cross-skill",
+    "rules-skf-only",
+    "surrogates",
+    "symlinks-claude-folder",
+    "symlinks-folder-and-file",
+    "symlinks-root"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "exclude-dir-config-brace-dynamic",
+    "exclude-dir-config-brace-empty",
+    "exclude-dir-config-braces"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "ctl-chars",
+    "metadata-falsy"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "alias-redefined",
+    "allowlist-glob-range-large",
+    "exclude-dir-config-trailing-slashes",
+    "exclude-dir-trailing-slash",
+    "fix-lone-surrogate",
+    "fix-two-paths-one-file",
+    "glob-include-range-over-limit",
+    "glob-include-range-reversed",
+    "glob-include-range-step",
+    "symlinks-fan-out"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "alias-chain-deep",
+    "alias-cycle-wide",
+    "alias-keys-not-duplicates",
+    "alias-weight-whole-node",
+    "fix-file-root",
+    "glob-exclude-brace-globstar",
+    "glob-include-brace-globstar",
+    "glob-include-bracket-literal",
+    "glob-include-escaped-bracket",
+    "join-mutual",
+    "join-mutual-descriptions",
+    "join-three"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "glob-bracket-exclude-matches-both",
+    "glob-bracket-include-matches-both",
+    "glob-include-escaped-braces",
+    "glob-include-static-shapes",
+    "yaml-collection-key-names"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "glob-bang-segment-pruned",
+    "glob-bang-segment-reached",
+    "glob-negated-class-exclude",
+    "glob-negated-class-include",
+    "yaml-flow-question-marks-and-colons",
+    "yaml-recursive-tags-and-nonspecific"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "glob-allowlist-range-out-of-order",
+    "glob-dash-class-allowlist",
+    "glob-dash-class-dot",
+    "glob-dash-class-exclude",
+    "glob-dash-class-include",
+    "glob-dash-class-plus",
+    "glob-dash-class-ranges"
+   ]
+  }
+ ]
+}

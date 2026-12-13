@@ -1,0 +1,14 @@
+{
+ "id": "allowlist-glob-range",
+ "args": [
+  "check",
+  "cases/allow",
+  "--format",
+  "json",
+  "--config",
+  "configs/allow-range.json"
+ ],
+ "exitCode": 1,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 3,\n    \"errorCount\": 1,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"frontmatter.field_order\",\n      \"severity\": \"error\",\n      \"message\": \"frontmatter field order should be: name, description\",\n      \"file\": \"cases/allow/skills/order3/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Reorder so \\\"name:\\\" comes before \\\"description:\\\" in frontmatter.\"\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/allow\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"allow/order1\",\n      \"relativePath\": \"cases/allow/skills/order1/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"allow/order2\",\n      \"relativePath\": \"cases/allow/skills/order2/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"allow/order3\",\n      \"relativePath\": \"cases/allow/skills/order3/SKILL.md\",\n      \"score\": 70,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

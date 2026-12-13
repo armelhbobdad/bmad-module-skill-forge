@@ -1,0 +1,12 @@
+{
+ "id": "cli-error-format",
+ "args": [
+  "check",
+  "upstream/pass/basic",
+  "--format",
+  "yaml"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Invalid format \"yaml\". Use text|json|sarif|html|github.\n"
+}

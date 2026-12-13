@@ -1,0 +1,14 @@
+{
+ "id": "glob-include-brace-globstar",
+ "args": [
+  "check",
+  "cases/bracefound",
+  "--format",
+  "json",
+  "--config",
+  "configs/brace-globstar-include.json"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 3,\n    \"errorCount\": 0,\n    \"warningCount\": 2\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"duplicates.name\",\n      \"severity\": \"warn\",\n      \"message\": \"duplicate skill name \\\"b\\\" shared with: cases/bracefound/skills/b/c/SKILL.md\",\n      \"suggestion\": \"Ensure each skill has a unique name.\",\n      \"file\": \"cases/bracefound/skills/b/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    },\n    {\n      \"ruleId\": \"duplicates.name\",\n      \"severity\": \"warn\",\n      \"message\": \"duplicate skill name \\\"b\\\" shared with: cases/bracefound/skills/b/SKILL.md\",\n      \"suggestion\": \"Ensure each skill has a unique name.\",\n      \"file\": \"cases/bracefound/skills/b/c/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/bracefound\"\n    ],\n    \"include\": [\n      \"skills/{a,b/**}/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"bracefound/a\",\n      \"relativePath\": \"cases/bracefound/skills/a/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    },\n    {\n      \"skillId\": \"bracefound/b\",\n      \"relativePath\": \"cases/bracefound/skills/b/SKILL.md\",\n      \"score\": 95,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 5\n      }\n    },\n    {\n      \"skillId\": \"bracefound/b\",\n      \"relativePath\": \"cases/bracefound/skills/b/c/SKILL.md\",\n      \"score\": 95,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 5\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

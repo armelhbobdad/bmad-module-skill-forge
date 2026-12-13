@@ -1,0 +1,12 @@
+{
+ "id": "upstream-fail-over-body",
+ "args": [
+  "check",
+  "upstream/fail/over-body",
+  "--format",
+  "json"
+ ],
+ "exitCode": 1,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 1,\n    \"warningCount\": 1\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"body.max_lines\",\n      \"severity\": \"error\",\n      \"message\": \"body lines 523 exceeds max 500\",\n      \"file\": \"upstream/fail/over-body/global/skills/my-skill/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Run \\\"npx skill-check split-body <skill-dir-or-file>\\\" to preview section-based extraction into references/*.md, then re-run with \\\"--write\\\". For editorial cleanup, use docs/skills/split-into-references/SKILL.md (https://github.com/thedaviddias/skill-check/blob/main/docs/skills/split-into-references/SKILL.md).\"\n    },\n    {\n      \"ruleId\": \"description.min_recommended_length\",\n      \"severity\": \"warn\",\n      \"message\": \"description is short (34 chars), recommended min is 50\",\n      \"file\": \"upstream/fail/over-body/global/skills/my-skill/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Add more detail about when and why an agent should use this skill.\"\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"upstream/fail/over-body\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"global/my-skill\",\n      \"relativePath\": \"upstream/fail/over-body/global/skills/my-skill/SKILL.md\",\n      \"score\": 65,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 15,\n        \"body\": 0,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

@@ -1,0 +1,16 @@
+{
+ "id": "fix-file-root",
+ "args": [
+  "check",
+  "cases/fixfile/skills/fixme/SKILL.md",
+  "--format",
+  "json",
+  "--fix"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/fixfile/skills/fixme/SKILL.md\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"fixfile/fixme\",\n      \"relativePath\": \"cases/fixfile/skills/fixme/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": "",
+ "files": {
+  "cases/fixfile/skills/fixme/SKILL.md": "---\nname: fixme\ndescription: Use when the frontmatter of a skill must be fixed by the tool.\n---\n\n# B\n"
+ }
+}

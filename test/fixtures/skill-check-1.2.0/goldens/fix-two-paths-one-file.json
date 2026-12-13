@@ -1,0 +1,17 @@
+{
+ "id": "fix-two-paths-one-file",
+ "args": [
+  "check",
+  "cases/fix2",
+  "--format",
+  "json",
+  "--fix"
+ ],
+ "exitCode": 1,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 2,\n    \"errorCount\": 1,\n    \"warningCount\": 4\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"frontmatter.name_matches_directory\",\n      \"severity\": \"error\",\n      \"message\": \"name \\\"shared\\\" does not match directory \\\"linked\\\"\",\n      \"file\": \"cases/fix2/skills/linked/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Rename to \\\"name: linked\\\" or rename the directory to \\\"shared\\\".\"\n    },\n    {\n      \"ruleId\": \"duplicates.name\",\n      \"severity\": \"warn\",\n      \"message\": \"duplicate skill name \\\"shared\\\" shared with: cases/fix2/skills/linked/SKILL.md\",\n      \"suggestion\": \"Ensure each skill has a unique name.\",\n      \"file\": \"cases/fix2/shared/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    },\n    {\n      \"ruleId\": \"duplicates.name\",\n      \"severity\": \"warn\",\n      \"message\": \"duplicate skill name \\\"shared\\\" shared with: cases/fix2/shared/SKILL.md\",\n      \"suggestion\": \"Ensure each skill has a unique name.\",\n      \"file\": \"cases/fix2/skills/linked/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    },\n    {\n      \"ruleId\": \"duplicates.description\",\n      \"severity\": \"warn\",\n      \"message\": \"identical description shared with: cases/fix2/skills/linked/SKILL.md\",\n      \"suggestion\": \"Write distinct descriptions so agents can differentiate skills.\",\n      \"file\": \"cases/fix2/shared/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    },\n    {\n      \"ruleId\": \"duplicates.description\",\n      \"severity\": \"warn\",\n      \"message\": \"identical description shared with: cases/fix2/shared/SKILL.md\",\n      \"suggestion\": \"Write distinct descriptions so agents can differentiate skills.\",\n      \"file\": \"cases/fix2/skills/linked/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/fix2\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"fix2/shared\",\n      \"relativePath\": \"cases/fix2/shared/SKILL.md\",\n      \"score\": 90,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 0\n      }\n    },\n    {\n      \"skillId\": \"fix2/linked\",\n      \"relativePath\": \"cases/fix2/skills/linked/SKILL.md\",\n      \"score\": 60,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 0\n      }\n    }\n  ]\n}\n",
+ "stderr": "",
+ "files": {
+  "cases/fix2/shared/SKILL.md": "---\nname: shared\ndescription: Use when checking two paths to one file so that this description is\n  long enough.\n---\n\n# S\n",
+  "cases/fix2/skills/linked/SKILL.md": "---\nname: shared\ndescription: Use when checking two paths to one file so that this description is\n  long enough.\n---\n\n# S\n"
+ }
+}

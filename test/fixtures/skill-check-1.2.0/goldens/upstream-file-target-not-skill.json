@@ -1,0 +1,12 @@
+{
+ "id": "upstream-file-target-not-skill",
+ "args": [
+  "check",
+  "upstream/pass/basic/global/skills/good-skill/references/guide.md",
+  "--format",
+  "json"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 0,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"upstream/pass/basic/global/skills/good-skill/references/guide.md\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": []\n}\n",
+ "stderr": ""
+}

@@ -1,0 +1,16 @@
+{
+ "id": "upstream-fix-mismatched",
+ "args": [
+  "check",
+  "upstream/fail/mismatched-name",
+  "--format",
+  "json",
+  "--fix"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"upstream/fail/mismatched-name\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"global/my-skill\",\n      \"relativePath\": \"upstream/fail/mismatched-name/global/skills/my-skill/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": "",
+ "files": {
+  "upstream/fail/mismatched-name/global/skills/my-skill/SKILL.md": "---\nname: my-skill\ndescription: Use when testing mismatched name validation. Include clear\n  triggers, constraints, and expected outcomes.\n---\n\n# Mismatch\n"
+ }
+}

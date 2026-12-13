@@ -1,0 +1,14 @@
+{
+ "id": "cli-error-strict-lenient",
+ "args": [
+  "check",
+  "upstream/pass/basic",
+  "--format",
+  "json",
+  "--strict",
+  "--lenient"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "Cannot use --strict and --lenient together.\n"
+}

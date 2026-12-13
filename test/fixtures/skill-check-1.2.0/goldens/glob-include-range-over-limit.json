@@ -1,0 +1,14 @@
+{
+ "id": "glob-include-range-over-limit",
+ "args": [
+  "check",
+  "cases/brace",
+  "--format",
+  "json",
+  "--include",
+  "**/s{1..1001}/SKILL.md"
+ ],
+ "exitCode": 2,
+ "stdout": "",
+ "stderr": "expanded array length exceeds range limit. Use options.rangeLimit to increase or disable the limit.\n"
+}

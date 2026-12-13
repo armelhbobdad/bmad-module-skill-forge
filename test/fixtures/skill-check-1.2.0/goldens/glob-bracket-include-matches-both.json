@@ -1,0 +1,14 @@
+{
+ "id": "glob-bracket-include-matches-both",
+ "args": [
+  "check",
+  "cases/nextapp",
+  "--format",
+  "json",
+  "--config",
+  "configs/next-include.json"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 2,\n    \"errorCount\": 0,\n    \"warningCount\": 2\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"duplicates.description\",\n      \"severity\": \"warn\",\n      \"message\": \"identical description shared with: cases/nextapp/app/l/s3/SKILL.md\",\n      \"suggestion\": \"Write distinct descriptions so agents can differentiate skills.\",\n      \"file\": \"cases/nextapp/app/[locale]/skills/s1/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    },\n    {\n      \"ruleId\": \"duplicates.description\",\n      \"severity\": \"warn\",\n      \"message\": \"identical description shared with: cases/nextapp/app/[locale]/skills/s1/SKILL.md\",\n      \"suggestion\": \"Write distinct descriptions so agents can differentiate skills.\",\n      \"file\": \"cases/nextapp/app/l/s3/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/nextapp\"\n    ],\n    \"include\": [\n      \"app/[locale]/**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"[locale]/s1\",\n      \"relativePath\": \"cases/nextapp/app/[locale]/skills/s1/SKILL.md\",\n      \"score\": 95,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 5\n      }\n    },\n    {\n      \"skillId\": \"l/s3\",\n      \"relativePath\": \"cases/nextapp/app/l/s3/SKILL.md\",\n      \"score\": 95,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 5\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}
