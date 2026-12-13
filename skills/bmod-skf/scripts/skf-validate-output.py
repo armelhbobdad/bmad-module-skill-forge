@@ -138,35 +138,50 @@ from urllib.parse import unquote
 def frontmatter_fields(fm_text):
     """The frontmatter block read as YAML: `(fields, None)`, or `(None, problem)`.
 
-    `fields` is the block's top-level mapping (`{}` for an empty block), its
-    keys as strings, so a
+    `fields` is the block's top-level mapping (`{}` for an empty block), so a
     folded or literal description line that holds a colon (the stack
     template's `NOT for: ...`), a `#` line inside a block, the keys of a nested
     map such as `metadata:` and a uniformly indented block all read as YAML
-    reads them. `problem` is the message for a block that is not valid YAML
-    (a plain description continued on a line holding `: `) or is not a
-    mapping, the messages skf-validate-frontmatter.py gives. Anything PyYAML
-    raises while it builds the block (`2025-02-29`, `!!int abc`, `!!bool
-    foo`, `!!int ''`, a float too large, flow collections nested past the
-    recursion limit), or a key that has no string form (an int key of more
-    than 4300 digits), reads as invalid YAML too, so the helper always
-    writes its JSON.
+    reads them. A key YAML does not read as a string (`on`, `yes`, `null`,
+    `~`, `1`, a date) is named as the block spells it, so an issue names
+    what the author wrote rather than `True` or `None`. `problem` is the
+    message for a block that is not valid YAML (a plain description
+    continued on a line holding `: `) or is not a mapping, the messages
+    skf-validate-frontmatter.py gives. Anything PyYAML raises while it
+    builds the block (`2025-02-29`, `!!int abc`, `!!bool foo`, `!!int ''`, a
+    float too large, an int key of more than 4300 digits, flow collections
+    nested past the recursion limit) reads as invalid YAML too, so the
+    helper always writes its JSON.
     """
     # Imported here: skf-scan-skill-md-structure.py loads this file for its
     # stack heading names in an environment without PyYAML.
     import yaml
 
+    # yaml.safe_load, kept apart so the composed node can spell each key. The
+    # loader checks for unprintable characters as it is made.
+    loader = None
     try:
-        data = yaml.safe_load(fm_text)
+        loader = yaml.SafeLoader(fm_text)
+        node = loader.get_single_node()
+        data = None if node is None else loader.construct_document(node)
         if data is None:
             return {}, None
         if not isinstance(data, dict):
             return None, "Frontmatter must be a YAML mapping"
-        return {str(key): value for key, value in data.items()}, None
+        # Building the mapping merged any `<<` keys into node.value. A scalar
+        # key node holds the key's text without its tag or anchor.
+        spelled = {}
+        for key_node, _ in node.value:
+            key = loader.construct_object(key_node, deep=True)
+            spelled.setdefault(key, key_node.value if isinstance(key_node, yaml.ScalarNode) else str(key))
+        return {key if isinstance(key, str) else spelled[key]: value for key, value in data.items()}, None
     # Not a fixed list: SafeConstructor raises KeyError, IndexError,
     # OverflowError, ValueError and more on blocks it parses.
     except Exception as exc:  # noqa: BLE001
         return None, f"Invalid YAML in frontmatter: {exc}"
+    finally:
+        if loader is not None:
+            loader.dispose()
 
 
 def validate_frontmatter(content, skill_name=None):

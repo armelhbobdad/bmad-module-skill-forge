@@ -252,6 +252,18 @@ class TestSkfValidateOutput:
         issues = mod.validate_frontmatter(f"---\n{fm_text}---\n\n# Demo\n", "demo")
         assert [(i["severity"], i["field"]) for i in issues] == [("high", "frontmatter")], (case, issues)
 
+    @pytest.mark.parametrize("key", ["on", "yes", "off", "true", "null", "~", "1", "2024-01-01"])
+    def test_a_key_yaml_reads_as_no_string_is_named_as_written(self, key):
+        """Review round 3 of #1326: `on:` was reported as the field `True` and `null:` as `None`, names the file
+        does not hold. The issue names the key as the block spells it, as main did."""
+        issues = mod.validate_frontmatter(f"---\nname: demo\ndescription: d\n{key}: x\n---\n\n# Demo\n", "demo")
+        assert issues == [{"severity": "low", "field": key, "message": f"Unknown frontmatter field: {key}"}]
+
+    def test_a_merged_or_aliased_key_is_named_as_written(self):
+        fm = "base: &b {on: 1}\nname: demo\ndescription: d\nk: &a off\n<<: *b\n*a : y\n"
+        fields = [i["field"] for i in mod.validate_frontmatter(f"---\n{fm}---\n\n# Demo\n", "demo")]
+        assert sorted(fields) == ["base", "k", "off", "on"]
+
     def test_the_cli_writes_its_json_for_a_value_pyyaml_cannot_build(self, tmp_path):
         """Update Skill's fallback and Create Stack Skill's validate step read the JSON, so the CLI must print it."""
         pkg = tmp_path / "demo"
