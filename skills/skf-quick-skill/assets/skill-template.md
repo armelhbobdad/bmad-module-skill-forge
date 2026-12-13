@@ -57,7 +57,7 @@ Indexed format targeting ~80-120 tokens per skill:
 |quick-start:{SKILL.md#usage-patterns}
 |api: {top-5 exports with () for functions}
 |key-types:{SKILL.md#key-exports} — {inline summary of most important type values}
-|gotchas: {2-3 most critical pitfalls or breaking changes, inline}
+|gotchas: {at most 3 pitfalls, separated by `; `}
 ```
 
 ## metadata.json Format

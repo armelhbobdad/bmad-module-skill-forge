@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  The update entry Update Skill writes into the evidence report now records a gap-driven run with Mode `gap-driven` and Trigger `test report <run id>`, naming the test report it applied, whether `--from-test-report` or the [G] choice started it. The template offered neither value before.
+prs: [1333]

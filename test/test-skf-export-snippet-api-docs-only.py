@@ -35,10 +35,12 @@ SCOPED = ("A skill whose metadata.json `scope_type` is `docs-only` or `reference
           "and the rows, since its `exports` is not a list of API names: a docs-only skill's `exports` names its "
           "documented items, often by an id such as `page#concept-0`, and a reference app's is empty by design. Such a "
           "skill reads a row's name as the next sentence says, but matches none to `exports`.")
-TAKE = ("Take each name once, only when metadata.json `exports` lists it (any name, for a `docs-only` or "
-        "`reference-app` skill), and never one the current SKILL.md marks deprecated or removed")
-TRIGGER = ("No name of a `docs-only` or `reference-app` skill leaves `exports`, since `snippet-content-rules.md` §3b does not "
-           "check such a skill's names against it.")
+TAKE = ("Take each name once, only when metadata.json `exports` lists it or the provenance map at "
+        "`{forge_provenance_map}` holds an entry of that name (an extracted export the package's entry points do not "
+        "export, such as a `specific-modules` skill's, included; any name, for a `docs-only` or `reference-app` "
+        "skill), and never one the current SKILL.md marks deprecated or removed")
+TRIGGER = ("No name of a `docs-only` or `reference-app` skill leaves them, since `snippet-content-rules.md` §3b does not "
+           "check such a skill's names against either.")
 
 
 def _section(text: str, start: str, end: str | None) -> str:

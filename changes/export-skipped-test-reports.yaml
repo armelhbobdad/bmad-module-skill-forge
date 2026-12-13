@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-export-skill
+summary: |
+  When Export Skill finds no finished test report but skipped one as unfinished (no verdict in its frontmatter), its "No test report found" note now names the skipped file, so you can open it when you expected a finished report.
+prs: [1333]

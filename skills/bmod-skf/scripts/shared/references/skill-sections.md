@@ -17,7 +17,7 @@ SKILL.md uses a two-tier structure to ensure actionable content survives `split-
 | 1  | **Overview**                         | ~10 lines | What the library does, source repo, version, tier, export count |
 | 2  | **Quick Start**                      | ~30 lines | 3-5 core functions with one runnable end-to-end example         |
 | 3  | **Common Workflows**                 | ~30 lines | 4-5 typical function call sequences for common tasks            |
-| 4  | **Key API Summary**                  | ~20 lines | Table of top 10-15 functions (name, purpose, key params)        |
+| 4  | **Key API Summary**                  | ~20 lines | Table of top 10-15 functions (Function, Kind, Purpose, Key parameters) |
 | 4b | **Migration & Deprecation Warnings** | ~10 lines | T2-future warnings inline (Deep tier only, skip if none)        |
 | 5  | **Key Types**                        | ~20 lines | Most important enum/type values inline                          |
 | 6  | **Architecture at a Glance**         | ~10 lines | Bullet list of subsystem categories                             |
@@ -77,7 +77,7 @@ Indexed pipe-delimited format for CLAUDE.md managed section (~80-120 tokens per 
 |quick-start:{SKILL.md#quick-start}
 |api: {top exports with () for functions, comma-separated}
 |key-types:{SKILL.md#key-types} — {inline summary of most important type values}
-|gotchas: {2-3 most critical pitfalls or breaking changes, inline}
+|gotchas: {at most 3 pitfalls, separated by `; `}
 ```
 
 ### Format rules
@@ -86,9 +86,9 @@ Indexed pipe-delimited format for CLAUDE.md managed section (~80-120 tokens per 
 - **Line 2 (IMPORTANT):** Retrieval instruction — always present, tells agent to read SKILL.md before acting
 - **Lines 3+:** Pipe-delimited index mapping topics to SKILL.md sections (with `#anchor` pointers)
 - **Inline content:** Each index line includes a brief inline summary (~10 words) so the agent can decide whether to read the full section
-- **gotchas line:** 2-3 most critical pitfalls inline — prevents mistakes without requiring a file read
+- **gotchas line:** at most 3 of the most critical pitfalls or breaking changes, separated by `; `, inline: it prevents mistakes without requiring a file read
 - **Token budget:** ~80-120 tokens per skill (justified by Vercel's finding that indexed format maintains performance at 80% compression)
-- **T1-now content only** — no T2 annotations in the snippet
+- **No T2 annotations:** the snippet carries no T2 annotation, confidence label or citation. Its gotchas line may still state, in plain words, a breaking change or deprecation that SKILL.md's `## Migration & Deprecation Warnings` section lists (written from the T2-future annotations): `shared/references/snippet-content-rules.md` §3a gives the rule
 - **Section anchors** (`#quick-start`, `#key-types`) must match actual SKILL.md heading slugs
 - **Version** comes from source detection, not brief default
 

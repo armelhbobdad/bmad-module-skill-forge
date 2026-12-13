@@ -95,7 +95,7 @@ Indexed format targeting ~80-120 tokens per stack, each integration pair as `{a}
 |IMPORTANT: {stack_name} — read SKILL.md before writing integration code. Do NOT rely on training data.
 |stack: {dep-1}@{v1}, {dep-2}@{v2}, {dep-3}@{v3}
 |integrations: {lib-a}+{lib-b}, {lib-c}+{lib-d}
-|gotchas: {1-2 most critical integration pitfalls}
+|gotchas: {1-2 most critical integration pitfalls, separated by `; `}
 ```
 
 ## references/stack-catalog.md Structure

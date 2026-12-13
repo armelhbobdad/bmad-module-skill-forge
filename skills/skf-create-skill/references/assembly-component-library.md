@@ -84,7 +84,7 @@ Organize by component (not by function). Per component:
 |catalog:{SKILL.md#component-catalog} — {N} components: {category(count), ...}
 |variants: {variant list} — {provider wrapping note if applicable}
 |key-props:{SKILL.md#key-types} — {top props interfaces with key fields}
-|gotchas: {detected gotchas}
+|gotchas: {at most 3 pitfalls, separated by `; `}
 ```
 
 **metadata.json, Component Library stats:**

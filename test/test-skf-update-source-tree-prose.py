@@ -2645,7 +2645,9 @@ def test_spot_checks_move_and_pin_no_line_under_the_override(tmp_path, capsys):
     three = _slice(text, "2. **Write the gap-driven records** to `{run_dir}/reextract-records.json`", "\n")
     assert "before §5 sends the run on" in three
     summary = _slice(text, '"**Gap-driven re-extraction.**', "\n")
-    assert summary.endswith("or a line the drift override kept from being moved): {unknown_count}.\"")
+    assert "or a line the drift override kept from being moved): {unknown_count}. Reclassified" in summary
+    assert summary.endswith("Forwarded to merge without a spot-check (structural fixes, metadata updates): "
+                            "{forwarded_count}.\"")
     qualifier = _slice(text, "When `{workspace_drift_status}` is `overridden`, add: \"Every check read HEAD", "\n")
     assert "no line was moved or pinned.\"" in qualifier and "reachability" not in qualifier
     assert text.index('"**Gap-driven re-extraction.**') < text.index(qualifier)
@@ -7921,8 +7923,9 @@ def test_stage_text_states_the_step_at_hand():
     five = _from(write, "### 5. Regenerate context-snippet.md")
     assert ("`Regenerated: true` with each trigger that fired in `Triggers fired:` (`headline-exports`, `version`, "
             "`gotchas`, `anchors`), or `Regenerated: false` with `Triggers fired:` left at the template's empty mark (a "
-            "gap-driven repair, or a run that changed only internals), and always a one-sentence `Notes:` reason.\n"
-            ) in five
+            "run whose triggers did not fire, such as one that changed only internals), and always a one-sentence "
+            "`Notes:` reason.\n") in five
+    assert "(a gap-driven repair, or" not in five, "13.1.0 review: a gap-driven repair can fire two triggers"
     assert "field semantics" not in five and "otherwise skip: a skip is the correct outcome" not in five
     assert "Regenerate it only when at least one of these triggers fired.\n" in five
     assert "**If no trigger fired:** skip regeneration" in five

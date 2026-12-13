@@ -148,7 +148,11 @@ Display "**Gap-driven update mode.** Translated {gap_count} test report findings
 
 ### 3. Verify the Workspace Holds the Pinned Commit
 
-The spot-checks read source at recorded `source_line` positions and must see the exact bytes the skill was pinned against. A drifted workspace silently verifies against the wrong tree: moved or renamed symbols appear "verified" because the recorded line now points at different code. Before reading any source, run the guard via `{checkWorkspaceDriftHelper}`:
+The spot-checks read source at recorded `source_line` positions and must see the exact bytes the skill was pinned against. A drifted workspace silently verifies against the wrong tree: moved or renamed symbols appear "verified" because the recorded line now points at different code.
+
+**A docs-only skill** (`source_type: "docs-only"`, the skill §1 passes no `--source-root` for) has no source tree and no pinned commit, so there is nothing to guard: run no guard, bind `{workspace_drift_status}` ← `skipped` and `{head_short_sha}` and `{pinned_short_sha}` to empty strings, write `{run_dir}/run-context.json` with those three keys as the binding paragraph below says, then load, read the full file and execute `{nextStepFile}`.
+
+Otherwise, before reading any source, run the guard via `{checkWorkspaceDriftHelper}`:
 
 ```bash
 uv run {checkWorkspaceDriftHelper} <source-root> \

@@ -33,14 +33,14 @@ commands it documents:
   `gotchas` action splits a prior line and writes a new one (its tests hold
   the read matrix and the round trips), so no step file states the split or
   the escaping.
-- #1092: a prior pitfall stays derived, without `[CARRIED]`, while a T2-future
-  annotation states it or the current SKILL.md still states its main claim
+- #1092: a prior pitfall stays derived, without `[CARRIED]`, while the
+  current SKILL.md still states its main claim
   anywhere, its frontmatter description and whole body included, and no place
   in it contradicts that claim with another version or name. New gotchas
-  still come only from a T2-future annotation and source 2's SKILL.md places,
+  still come only from source 1's SKILL.md places,
   and one left without a slot is named in a warning that says how to free a
-  slot. A prior pitfall that joins several stays stated while one T2-future
-  annotation or one of source 2's bullets, rows or Quick Start calls states it
+  slot. A prior pitfall that joins several stays stated while one of source
+  1's bullets or rows, or its Quick Start async gotcha, states it
   whole, and is written once; one SKILL.md states only apart or only in other
   prose, a pitfall `gotchas prior` reads whole among them, stays unbacked, so it
   is carried at most once, then dropped. These judgments are modelled here and
@@ -61,6 +61,17 @@ commands it documents:
   snippet format holds only its title, the parse-critical note and the two
   templates, so each snippet rule lives in generate-snippet.md alone. The
   documented calls run here on a fixture skill.
+- 13.1.0 dogfood: the current SKILL.md is the one gotchas source, its
+  `## Migration & Deprecation Warnings` section the way T2-future annotations
+  reach the line (the evidence report never listed them, so step 1 binds no
+  evidence report); a gotchas heading also names pitfalls, caveats or
+  warnings, in any case; a Quick Start's awaited calls are one async gotcha,
+  after the bullets and rows; `## CORRECTION` blocks are no gotchas place;
+  the four forms of a pitfall that joins several are a closed list that names
+  an `and` joining two warnings; a first export reads each pitfall of a longer
+  creator line on its own, and `resolve` names the backed ones it has no slot
+  for in `left_off`; the api ranking keeps a name the provenance map holds;
+  §4b leaves a null score's clause out instead of printing `n/a%`.
 - #1166: the headless-only run folder lives in result-envelope.md's Run
   Folder section, behind one On Activation line; a headless run's envelope
   carries each warning a step displayed and the confirmation's
@@ -967,9 +978,9 @@ def test_load_skill_resolves_the_version_through_the_inventory_helper():
                '--forge-data-folder "{forge_data_folder}" [--version {requested_version}]')
     assert [line for block in _fenced_blocks(step) for line in block] == [resolve]
     for binding in ("`{resolved_version}` ← `chosen_version`", "`{resolved_skill_package}` ← `skill_package`",
-                    "`{forge_version}` ← `forge_version`",
-                    "`{forge_evidence_report}` ← `paths.evidence_report.path`"):
+                    "`{forge_version}` ← `forge_version`"):
         assert binding in step, binding
+    assert "{forge_evidence_report}" not in load, "13.1.0: no gotchas source reads the evidence report"
     assert "emit the helper's `detail` as an Info note" in step
     assert "`uv run {skillInventoryHelper} {skills_output_folder} --skill {skill-name}`" in step, (
         "the flat_skf ownership gate keeps its --skill call: resolve does not decide ownership")
@@ -1062,13 +1073,12 @@ def test_the_documented_calls_read_the_report_of_the_version_being_exported(tmp_
         for key in field.split("."):
             value = value[key]
         bound[name] = value
-    assert set(bound) == {"resolved_version", "resolved_skill_package", "forge_version", "forge_evidence_report",
-                          "forge_provenance_map", "replaced_version"}
+    assert set(bound) == {"resolved_version", "resolved_skill_package", "forge_version", "forge_provenance_map",
+                          "replaced_version"}
     assert bound["replaced_version"] == "1.1.0", "the `active` link's version, which a `--version` run replaces"
     assert bound["forge_provenance_map"] is None, "no provenance map on disk: the api line keeps the prior `()`"
     assert bound["resolved_version"] == "1.1.0"
     assert Path(bound["resolved_skill_package"]).parts[-3:] == ("zod", "1.1.0", "zod")
-    assert Path(bound["forge_evidence_report"]).parts[-3:] == ("zod", "1.1.0", "evidence-report.md")
     values["resolved_version"] = resolved["chosen_version"]
     [[find_call]] = _fenced_blocks(_section(load, "### 4b. Check Test Report (Quality Gate)", "### 5. "))
     proc = _run(_argv(find_call, values, keep=("--version",)))
@@ -1235,7 +1245,8 @@ def test_both_skill_types_use_one_gotchas_resolution():
     single = _section(generate, "### 3b. Single Skills", "### 3c. ")
     stack = _section(generate, "### 3c. Stack Skills", None)
     assert "{manifestOpsHelper}" not in text and " get {skill-name}" not in text, "#1164: the helper reads the manifest"
-    assert "the evidence report at `{forge_evidence_report}`" in shared, "the report step 1 §2 bound, never a guess"
+    assert "{forge_evidence_report}" not in shared and "the one current source" in shared, \
+        "13.1.0: SKILL.md is the one gotchas source"
     assert [RESOLVE_CALL] in _fenced_blocks(shared)
     assert "- **If " not in shared and "decision tree" not in text and "first-export branch" not in text
     assert "is_first_export" not in single and "is_first_export" not in stack
@@ -1311,8 +1322,8 @@ def _regeneration() -> str:
 
 
 def _sources(shared: str) -> str:
-    """§3a's three sources and the sentences that close them, before the judgments file."""
-    return _section(shared, "A gotcha is **derived** when a current source states it:", "Write your judgments to ")
+    """§3a's two sources and the sentences that close them, before the judgments file."""
+    return _section(shared, "A gotcha is **derived** when one of these states it:", "Write your judgments to ")
 
 
 def test_the_snippet_format_holds_only_its_templates():
@@ -1340,35 +1351,64 @@ def test_the_snippet_format_holds_only_its_templates():
                      "the rebuild helper's `gotchas` action", "no bare `|` line")
 
 
+# §3a's one current source and the gotchas heading every place and warning of it reads (13.1.0 dogfood).
+ONE_SOURCE_CLAUSE = ("from the current SKILL.md (`{resolved_skill_package}/SKILL.md`, the published, test-verified "
+                     "artifact), the one current source. T2-future annotations reach the line only through it: "
+                     "compile writes each as a bullet of its `## Migration & Deprecation Warnings` section, in plain "
+                     "words, so the line may state a breaking change or deprecation that section lists, and never "
+                     "carries a T2 annotation, confidence label or citation.")
+HEADING_WORDS = "gotchas, pitfalls, caveats, warnings, deprecations, migration, breaking changes or import corrections"
+GOTCHAS_HEADING_CLAUSE = ("A **gotchas heading** is a heading whose text names, in any case, singular or plural, "
+                          + HEADING_WORDS + " (such as `## Migration & Deprecation Warnings`, `## Gotchas` or "
+                          "`## Common Pitfalls`).")
+SOURCE_1_CLAUSE = ("1. **A gotchas place of the current SKILL.md:** a bullet of a section under a gotchas heading, a "
+                   "`## Key API Summary` row whose purpose says deprecated or removed, and the one async requirement "
+                   "its Quick Start shows: the skill's APIs it calls with `await`, taken together as one gotcha that "
+                   "names them (such as \"`add()`, `cognify()` and `search()` are async: await each call\"), never "
+                   "one gotcha per call.")
+CORRECTION_CLAUSE = ("A `## CORRECTION` block is none of these places: it holds no bullet, and its `**Detail:**` line "
+                     "quotes the changelog or other line doc-rot found rather than stating a pitfall, so a change it "
+                     "records reaches the line only when such a bullet or row states it.")
+# The source 1 that read an evidence-report section the evidence-report template never defined.
+GONE_SOURCE_1 = ("a T2-future annotation in the evidence report", "the evidence report's T2-future section",
+                 "{forge_evidence_report}", "T2-future annotation states", "Quick Start `await` call",
+                 "Quick Start call", "evidence report states")
+
+
 def test_a_gotcha_the_current_skill_md_states_is_derived_not_carried():
-    """#810: a deprecation SKILL.md states and the evidence report lacks is kept without `[CARRIED]`."""
+    """#810: a deprecation SKILL.md states is kept without `[CARRIED]`. 13.1.0 dogfood: the current SKILL.md is
+    the one source, its Migration & Deprecation Warnings section the way T2-future annotations reach the line,
+    since the evidence report records only their count (skill-sections.md's evidence-report.md Structure)."""
     text = _snippet_steps()
     shared = _section(_generate(), "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
     sources = _sources(shared)
-    assert "a T2-future annotation in the evidence report at `{forge_evidence_report}`, when step 1 §2 bound" in sources
-    skill_md = _line(sources, "2. **The current SKILL.md**")
-    assert "a bullet of a section whose heading names gotchas, deprecations, migration, breaking changes or " \
-           "import corrections" in skill_md
-    assert "a `## Key API Summary` row whose purpose says deprecated or removed" in skill_md
-    assert "an async requirement its Quick Start shows (an API it calls with `await`)" in skill_md
+    assert _in_order(shared, ONE_SOURCE_CLAUSE, GOTCHAS_HEADING_CLAUSE, SOURCE_1_CLAUSE, CORRECTION_CLAUSE)
+    for gone in GONE_SOURCE_1:
+        assert gone not in text, gone
+    sections = _read("../bmod-skf/scripts/shared/references/skill-sections.md")
+    evidence = _section(sections, "## evidence-report.md Structure", "**Frontmatter")
+    assert "t2_future_count: {N}" in evidence and "T2-future" not in evidence.replace("t2_future_count", ""), \
+        "the evidence report lists no T2-future annotation a gotcha could come from"
     assert "Key API Summary` rows give" not in text, "the summary table has no kind column"
     assert "kept in its prior wording without the `[CARRIED]` marker" in \
-        _line(sources, "3. **A prior pitfall still stated:**")
+        _line(sources, "2. **A prior pitfall still stated:**")
     assert "`[CARRIED]` applies only to a prior pitfall no current source backs." in sources
     assert "cannot be derived from the current evidence report" not in text
     drop = _line(shared, "- **When `dropped` is not empty**")
-    assert "no longer appear in the current SKILL.md or evidence report" in drop
+    assert "no longer appear in the current SKILL.md, or a place in it now contradicts them" in drop
     assert "re-forge the skill with update-skill" not in drop
     assert "update-skill cannot restate it, since" not in drop
-    assert "state it by hand in `{resolved_skill_package}/SKILL.md`" in drop and \
-        "the evidence report's T2-future section" in drop
+    assert "state it by hand in `{resolved_skill_package}/SKILL.md`" in drop
     assert "between `<!-- [MANUAL:name] -->` and `<!-- [/MANUAL:name] -->` markers so a later update keeps it" \
         in drop
     assert "as an async requirement its Quick Start shows" not in drop
+    # Every warning that names a gotchas section gives the heading words the definition gives.
+    for warning in (_line(shared, "- **When `carried` is not empty**"), drop):
+        assert "a section whose heading names " + HEADING_WORDS in warning
     assert "- **gotchas line**" not in _read(SNIPPET_FORMAT), "#1164: the rule lives in §3a alone"
     five = _regeneration()
     assert "new gotchas" not in five and "derive the gotchas as its §3a states" in five
-    assert "this run's evidence report (`{forge_version}/evidence-report.md`) and the provenance map §3 wrote" in five
+    assert "the merged SKILL.md and the provenance map §3 wrote" in five and "this run's evidence report" not in five
 
 
 def test_the_gotchas_line_has_one_selection():
@@ -1426,7 +1466,11 @@ def test_the_api_line_has_one_ranking():
     for normalized in ("without backticks, `()`, a module qualifier (`cognee.add` is `add`) or generic parameters "
                        "(`Meta<T = Args>` is `Meta`)", "split a cell that names several on `/`"):
         assert normalized in rank
-    assert "Take each name once, only when metadata.json `exports` lists it" in rank
+    assert "Take each name once, only when metadata.json `exports` lists it or the provenance map at " \
+           "`{forge_provenance_map}` holds an entry of that name (an extracted export the package's entry points do " \
+           "not export, such as a `specific-modules` skill's, included; any name, for a `docs-only` or " \
+           "`reference-app` skill)" in rank, "13.1.0 dogfood: a name the map holds keeps its place"
+    assert "Match a row's name to `exports` and to the provenance map without backticks" in rank
     assert "never one the current SKILL.md marks deprecated or removed: a bullet of a section whose heading names " \
            "deprecations, migration or breaking changes gives it as the deprecated, removed or renamed name (not as " \
            "its replacement), or its `## Key API Summary` row's purpose says deprecated or removed" in rank
@@ -1450,8 +1494,8 @@ def test_the_api_line_has_one_ranking():
            "not the `()` its `|api:` placeholder gives functions: §3b item 2 sets each api name's `()`." in five, \
         "#1093: Update Skill takes no `()` rule from create-skill's first-snippet placeholder"
     exports = _line(five, "- **Headline exports changed**")
-    assert "In gap-driven mode it fires only when a name of the prior line left `exports` or SKILL.md now marks it " \
-           "deprecated or removed: a line that differs by the ranking alone" in exports
+    assert "In gap-driven mode it fires only when a name of the prior line left both `exports` and the provenance " \
+           "map or SKILL.md now marks it deprecated or removed: a line that differs by the ranking alone" in exports
 
 
 def test_an_anchor_skill_md_holds_stays_on_skill_md():
@@ -1525,45 +1569,55 @@ UITRIPLED_A02403F = (
 # --------------------------------------------------------------------------
 
 # §3a source 3, sentence by sentence.
-PRIOR_STATED_CLAUSE = ("3. **A prior pitfall still stated:** a pitfall of `prior_gotchas` (§2.5), already carried "
-                       "or not, that source 1 states or that the current SKILL.md still says anywhere (its "
-                       "frontmatter `description` and its whole body, not only source 2's places), kept in its "
-                       "prior wording without the `[CARRIED]` marker.")
+PRIOR_STATED_CLAUSE = ("2. **A prior pitfall still stated:** a pitfall of `prior_gotchas` (§2.5), already carried "
+                       "or not, that the current SKILL.md still says anywhere (its frontmatter `description` and its "
+                       "whole body, not only source 1's places), kept in its prior wording without the `[CARRIED]` "
+                       "marker.")
 MAIN_CLAIM_CLAUSE = ("SKILL.md still says a pitfall when it states the pitfall's main claim (what to do or avoid, "
                      "with any version or name the pitfall gives) in SKILL.md's own words: a detail the pitfall "
                      "adds need not appear, and a pitfall whose main claim SKILL.md no longer states, or now "
                      "contradicts with another version or name in any place (even while another place still "
                      "states it), stays unbacked.")
-NEW_GOTCHAS_CLAUSE = ("New gotchas come only from source 1 and source 2's places: a pitfall SKILL.md states only "
-                      "elsewhere is kept when the prior line holds it, never added as a new one.")
-ONE_PITFALL_CLAUSE = ("SKILL.md prose outside source 2's places backs only a prior pitfall that is one pitfall (a "
-                      "parenthesis that adds detail to it does not make it several): one that joins several pitfalls "
-                      "that each warn on their own is still stated only when one T2-future annotation, or one "
-                      "bullet, row or Quick Start call of source 2, states it whole, every pitfall it joins "
-                      "included, so it stays unbacked when SKILL.md states its pitfalls only apart or only in other "
-                      "prose, such as a pitfall `gotchas prior` marks `read_whole`, the one pitfall it reads back "
-                      "as once §3a has written it (its `; ` written as `, `), or an older export's line that "
-                      "joined its pitfalls with `, `.")
-WRITTEN_ONCE_CLAUSE = ("A prior pitfall that source 1 or source 2 states, one that joins several included, is "
-                       "written once, as that prior pitfall in its prior wording, never also as a new gotcha.")
+NEW_GOTCHAS_CLAUSE = ("New gotchas come only from source 1's places: a pitfall SKILL.md states only elsewhere is "
+                      "kept when the prior line holds it, never added as a new one.")
+# 13.1.0 dogfood: one closed list of the forms of a prior pitfall that joins several, an `and` among them.
+JOINS_SEVERAL_CLAUSE = ("A prior pitfall **joins several** pitfalls exactly when it is one of these four: a pitfall "
+                        "`gotchas prior` marks `read_whole`; the one pitfall such a value reads back as once §3a has "
+                        "written it (its `; ` written as `, `); an older export's line that joined its pitfalls with "
+                        "`, `; or one whose `and` joins two warnings that each stand on their own, as \"`start_ui` "
+                        "is sync and requires a `pid_callback` argument\" does.")
+ONE_DETAIL_CLAUSE = ("Any other prior pitfall is one pitfall, one whose parenthesis or `and` only adds detail to its "
+                     "one warning (\"`connect()` is async and returns a client\") included.")
+ONE_PITFALL_CLAUSE = ("SKILL.md prose outside source 1's places backs only a prior pitfall that is one pitfall: one "
+                      "that joins several is still stated only when one bullet or row of source 1, or its Quick "
+                      "Start async gotcha, states it whole, every pitfall it joins included, so it stays unbacked "
+                      "when SKILL.md states its pitfalls only apart or only in other prose.")
+WRITTEN_ONCE_CLAUSE = ("A prior pitfall that source 1 states, one that joins several included, is written once, as "
+                       "that prior pitfall in its prior wording, never also as a new gotcha.")
 # §3a's warnings, each shown when the `resolve` result it names is not empty.
-NO_SLOT_WARNING = ("- **When `left_off` is not empty**, emit warning: \"**New gotchas left off the line:** {each one, "
-                   "with where it is stated: the evidence report's T2-future section, or the SKILL.md section, "
-                   "`## Key API Summary` row or Quick Start call}. The line's 3 slots went first to the prior "
-                   "pitfalls a T2-future annotation or the current SKILL.md still states, in their prior order, "
-                   "then to new gotchas in source order.")
+NO_SLOT_WARNING = ("- **When `left_off` is not empty**, emit warning: \"**Gotchas left off the line:** {each one, "
+                   "with where it is stated: the SKILL.md section, `## Key API Summary` row or Quick Start, or the "
+                   "prior line for a prior pitfall}. The line's 3 slots went first to the prior pitfalls the "
+                   "current SKILL.md still states, in their prior order, then to new gotchas in source order.")
 NO_SLOT_REMEDY = ("to give a left-off gotcha a slot, remove from the `|gotchas:` line of "
                   "`{resolved_skill_package}/context-snippet.md` a prior pitfall that SKILL.md states only in other "
-                  "prose, then re-run export. A pitfall a T2-future annotation or one of those SKILL.md places "
-                  "states comes back as a new gotcha, in source order, so removing it frees a slot only for a "
-                  "left-off gotcha stated before it.\"")
-CARRY_PROMISE = ("They will be DROPPED on the next export unless a T2-future annotation in the evidence report "
-                 "states them, or the current SKILL.md states them and no place in it contradicts them with another "
-                 "version or name, except one that joins several pitfalls, such as a whole older "
-                 "line, which is dropped unless one T2-future annotation, one bullet of a section whose heading "
-                 "names gotchas, deprecations, migration, breaking changes or import corrections, one "
-                 "`## Key API Summary` row whose purpose says deprecated or removed, or one Quick Start `await` "
-                 "call states it whole.")
+                  "prose, then re-run export. A pitfall one of those SKILL.md places states comes back as a new "
+                  "gotcha, in source order, so removing it frees a slot only for a left-off gotcha stated before "
+                  "it.")
+# 13.1.0 review: a prior pitfall past the 3 slots (a first export's longer creator line) is off the line once the
+# export writes it, and SKILL.md prose never makes it a new gotcha, so the remedy above cannot bring it back.
+LEFT_OFF_PRIOR_REMEDY = ("A left-off prior pitfall is different: this export takes it off the line, and no later "
+                         "export brings it back on its own. To keep one, write it back onto the `|gotchas:` line of "
+                         "`{resolved_skill_package}/context-snippet.md` in place of another pitfall before the next "
+                         "export (a prior pitfall the current SKILL.md still states keeps its slot), or state it as a "
+                         "bullet under a gotchas heading in `{resolved_skill_package}/SKILL.md`, from which it comes "
+                         "back as a new gotcha when a slot is free: on a full line, also remove from the `|gotchas:` "
+                         "line a prior pitfall that SKILL.md states only in other prose.\"")
+CARRY_PROMISE = ("They will be DROPPED on the next export unless the current SKILL.md states them and no place in "
+                 "it contradicts them with another version or name, except one that joins several pitfalls, such "
+                 "as a whole older line, which is dropped unless one bullet of a section whose heading names "
+                 + HEADING_WORDS + ", one `## Key API Summary` row whose purpose says deprecated or removed, or the "
+                 "Quick Start's one async requirement states it whole.")
 CARRY_RESTATE = ("For one that joins several pitfalls in a single skill, run update-skill (`@Ferris US {skill-name}`, "
                  "without `--detect-only` or `--dry-run`) before the next export, even when the source has not "
                  "changed: it restates in SKILL.md, as a gotchas bullet, each of its pitfalls that SKILL.md still "
@@ -1574,16 +1628,15 @@ CARRY_RESTATE = ("For one that joins several pitfalls in a single skill, run upd
 DROP_REASONS = ("\"**Stale gotchas dropped:** {each pitfall, with why it was dropped: it was already carried "
                 "forward once, or the line's 3 slots went to current gotchas, and, for one that joins several "
                 "pitfalls, that no single place states it whole}. The pitfalls that do not join several no longer "
-                "appear in the current SKILL.md or evidence report, or a place in SKILL.md now contradicts them "
-                "with another version or name.")
+                "appear in the current SKILL.md, or a place in it now contradicts them with another version or "
+                "name.")
 DROP_COMES_BACK = ("A dropped pitfall comes back only as a new gotcha, and no update-skill run can restate it once "
                    "the `|gotchas:` line update-skill reads no longer holds it: if one is still relevant and "
                    "SKILL.md does not state it yet (for one that joins several pitfalls, each of them) in a bullet "
-                   "of a section whose heading names gotchas, deprecations, migration, breaking changes or import "
-                   "corrections (other SKILL.md prose that says it does not add it back), state it by hand in "
-                   "`{resolved_skill_package}/SKILL.md`, in such a bullet between `<!-- [MANUAL:name] -->` and "
-                   "`<!-- [/MANUAL:name] -->` markers so a later update keeps it, or add it to the evidence "
-                   "report's T2-future section, then re-run export.")
+                   "of a section whose heading names " + HEADING_WORDS + " (other SKILL.md prose that says it does "
+                   "not add it back), state it by hand in `{resolved_skill_package}/SKILL.md`, in such a bullet "
+                   "between `<!-- [MANUAL:name] -->` and `<!-- [/MANUAL:name] -->` markers so a later update keeps "
+                   "it, then re-run export.")
 DROP_JOINED_ADVICE = ("For one that joins several pitfalls, state it whole in one such place, or each of its "
                       "pitfalls in its own.\"")
 # The snippet format's gotchas rule before #1164, which left the rule in §3a alone.
@@ -1601,38 +1654,42 @@ FORMAT_JOINED_CLAUSE = ("A pitfall that joins several pitfalls, such as a value 
                         "states it whole, not when SKILL.md states its pitfalls only apart or only in other prose, "
                         "and a prior pitfall one of those states is written once, never also as a new gotcha.")
 
-# The SKILL.md places source 2 reads. Source 3 reads every place, these included.
-SOURCE_2_PLACES = {"gotchas bullet", "deprecated Key API Summary row", "Quick Start await"}
+# The SKILL.md places source 1 reads, the bullets and rows before the Quick Start's one async gotcha in its new
+# gotchas. Source 2 reads every place, these included.
+SOURCE_1_BULLETS = ("gotchas bullet", "deprecated Key API Summary row")
+QUICK_START_ASYNC = "Quick Start async"
+SOURCE_1_PLACES = {*SOURCE_1_BULLETS, QUICK_START_ASYNC}
 
 
 def _resolve_gotchas(prior_value: str, skill_md: list[tuple[str, str]], is_first_export: bool,
-                     report: tuple[str, ...] = (), several: tuple[str, ...] = ()
-                     ) -> tuple[str, list[str], list[str], list[str]]:
+                     several: tuple[str, ...] = ()) -> tuple[str, list[str], list[str], list[str]]:
     """The `|gotchas:` value §3a writes, then the pitfalls its carry, drop and no-slot warnings name.
 
     This models §3a's judgments, as the judgments file states them, and hands them to the rebuild helper's
     `resolve_gotchas`, which places them as the `resolve` call does. `skill_md` lists (place, pitfall) in
     SKILL.md order, one entry per place, a pitfall standing for the one whose main claim that place states,
     whole, in SKILL.md's own words (source 3 checks meaning, not text, so a test names the pitfall meant); a
-    place that states only part of a joined pitfall names that part. `report` holds source 1's T2-future
-    annotations, one entry per annotation. `several` names the prior pitfalls that join several pitfalls, a
-    judgment of meaning too; a pitfall `gotchas prior` marks `read_whole` is one without being named."""
-    prior = rms.read_gotchas(prior_value) if prior_value else []
-    backed, new = _judgments(prior, skill_md, report, several)
+    place that states only part of a joined pitfall names that part, and a `Quick Start async` place stands for
+    the one gotcha that names the Quick Start's awaited calls. `several` names the prior pitfalls that join
+    several pitfalls, a judgment of meaning too; a pitfall `gotchas prior` marks `read_whole` is one without
+    being named. The prior line is read as `gotchas prior` reads it, a first export's longer line piece by piece."""
+    prior = rms.read_gotchas(prior_value, first_export=is_first_export) if prior_value else []
+    backed, new = _judgments(prior, skill_md, several)
     placed = rms.resolve_gotchas(prior or None, backed, new, is_first_export)
     return (placed["line"] or "", placed["carried"], [dropped["text"] for dropped in placed["dropped"]],
             placed["left_off"])
 
 
-def _judgments(prior: list[dict], skill_md: list[tuple[str, str]], report: tuple[str, ...] = (),
+def _judgments(prior: list[dict], skill_md: list[tuple[str, str]],
                several: tuple[str, ...] = ()) -> tuple[list[bool], list[str]]:
     """§3a's judgments file for `prior` (the `prior_gotchas` entries): `backed` and `new_gotchas`."""
     joined = set(several) | {pitfall["text"] for pitfall in prior if pitfall["read_whole"]}
-    said = set(report) | {pitfall for _, pitfall in skill_md}
-    sourced = list(report) + [pitfall for place, pitfall in skill_md if place in SOURCE_2_PLACES]
+    said = {pitfall for _, pitfall in skill_md}
+    sourced = [pitfall for place, pitfall in skill_md if place in SOURCE_1_BULLETS] + \
+        [pitfall for place, pitfall in skill_md if place == QUICK_START_ASYNC]
     prior_texts = [pitfall["text"] for pitfall in prior]
-    # Prose backs a prior pitfall that is one pitfall; one that joins several needs one annotation or one
-    # source-2 place stating it whole. Either way a prior pitfall a source states is never also new.
+    # Prose backs a prior pitfall that is one pitfall; one that joins several needs one source-1 place stating
+    # it whole. Either way a prior pitfall a source states is never also new.
     backed = [text in (sourced if text in joined else said) for text in prior_texts]
     return backed, [text for text in sourced if text not in prior_texts]
 
@@ -1659,16 +1716,17 @@ START_UI = "`cognee.start_ui` is sync (not async) and requires a `pid_callback` 
 
 
 def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
-    """#1092: source 3 keeps a prior pitfall, carried or not, that source 1 states or whose main claim the
-    current SKILL.md still states anywhere; new gotchas come only from source 1 and source 2's places, and one
-    left without a slot is named with the way to free a slot; a pitfall that joins several needs one
-    annotation or one source-2 place stating it whole, and a prior pitfall a source states is written once.
-    The judgments file and the carry and drop warnings say the same; the snippet format no longer restates it."""
+    """#1092: source 2 keeps a prior pitfall, carried or not, whose main claim the current SKILL.md still states
+    anywhere; new gotchas come only from source 1's places, and one left without a slot is named with the way
+    to free a slot; a pitfall that joins several (13.1.0: one of a closed list of four forms) needs one
+    source-1 place stating it whole, and a prior pitfall a source states is written once. The judgments file
+    and the carry and drop warnings say the same; the snippet format no longer restates it."""
     text, fmt = _snippet_steps(), _read(SNIPPET_FORMAT)
     shared = _section(_generate(), "### 3a. Gotchas (Both Skill Types)", "### 3b. ")
-    three = _line(_sources(shared), "3. **A prior pitfall still stated:**")
-    assert _in_order(three, PRIOR_STATED_CLAUSE, MAIN_CLAIM_CLAUSE, NEW_GOTCHAS_CLAUSE, ONE_PITFALL_CLAUSE,
-                     WRITTEN_ONCE_CLAUSE)
+    three = _line(_sources(shared), "2. **A prior pitfall still stated:**")
+    assert _in_order(three, PRIOR_STATED_CLAUSE, MAIN_CLAIM_CLAUSE, NEW_GOTCHAS_CLAUSE, JOINS_SEVERAL_CLAUSE,
+                     ONE_DETAIL_CLAUSE, ONE_PITFALL_CLAUSE, WRITTEN_ONCE_CLAUSE)
+    assert "such as a pitfall `gotchas prior` marks `read_whole`" not in three, "13.1.0: a closed list, not examples"
     assert "in its own wording" not in three, "SKILL.md's own words: a check of meaning, never of text"
     for clause in (FORMAT_PRIOR_STATED_CLAUSE, FORMAT_MAIN_CLAIM_CLAUSE, FORMAT_NEW_GOTCHAS_CLAUSE,
                    FORMAT_JOINED_CLAUSE):
@@ -1680,9 +1738,9 @@ def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
     judgments = _line(shared, "Write your judgments to ")
     assert _in_order(judgments, "`{export_stage_dir}/gotchas/{skill-name}.json` with your file-write tool",
                      "`backed` holds one `true` or `false` per `prior_gotchas` entry, in its order",
-                     "(`[]` when `prior_gotchas` is null)", "true when source 3 keeps that pitfall and false when no "
-                     "current source backs it", "`new_gotchas` holds the other gotchas source 1 and source 2's places "
-                     "state, in source order")
+                     "(`[]` when `prior_gotchas` is null)", "true when source 2 keeps that pitfall and false when no "
+                     "current source backs it", "`new_gotchas` holds the other gotchas source 1's places state, in "
+                     "source order: the bullets and rows in SKILL.md order, then the Quick Start async gotcha")
     assert _in_order(_line(shared, "- **When `left_off` is not empty**"), NO_SLOT_WARNING, NO_SLOT_REMEDY)
     carry = _line(shared, "- **When `carried` is not empty**")
     assert _in_order(carry, CARRY_PROMISE, CARRY_RESTATE) and \
@@ -1700,45 +1758,64 @@ def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
     assert "export needs to keep the snippet's pitfalls" not in page
 
 
-@pytest.mark.parametrize("prior_value, skill_md, report, is_first_export, several, expected", [
-    pytest.param(UITRIPLED_A02403F, UITRIPLED_A02403F_SKILL_MD, (), False, (),
+# A `Key API Summary` row's pitfall stands for a deprecated or removed row; a gotchas bullet for a bullet of any
+# section under a gotchas heading, `## Migration & Deprecation Warnings` (T2-future annotations) included.
+@pytest.mark.parametrize("prior_value, skill_md, is_first_export, several, expected", [
+    pytest.param(UITRIPLED_A02403F, UITRIPLED_A02403F_SKILL_MD, False, (),
                  (rms.write_gotchas([(BARREL, False), (USE_CLIENT, False), (REACT_19, False)]), [], [], []),
                  id="issue-1092-uitripled"),
-    pytest.param(UITRIPLED_A02403F, UITRIPLED_REACT_20_SKILL_MD, (), False, (),
+    pytest.param(UITRIPLED_A02403F, UITRIPLED_REACT_20_SKILL_MD, False, (),
                  (rms.write_gotchas([(BARREL, False), (USE_CLIENT, False), (REACT_19, True)]), [REACT_19], [], []),
                  id="another-version-is-unbacked"),
-    pytest.param("[CARRIED] a; [CARRIED] b; c", [("Overview", "a")], (), False, (),
+    pytest.param("[CARRIED] a; [CARRIED] b; c", [("Overview", "a")], False, (),
                  ("a; [CARRIED] c", ["c"], ["b"], []), id="carried-still-said"),
-    pytest.param("[CARRIED] a; b", [], ("a",), False, (), ("a; [CARRIED] b", ["b"], [], []),
-                 id="carried-only-the-report-states"),
-    pytest.param("a; b", [("description", "z"), ("Overview", "b"), ("gotchas bullet", "n")], (), False, (),
+    pytest.param("[CARRIED] a; b", [("gotchas bullet", "a")], False, (), ("a; [CARRIED] b", ["b"], [], []),
+                 id="carried-only-a-migration-bullet-states"),
+    pytest.param("a; b", [("description", "z"), ("Overview", "b"), ("gotchas bullet", "n")], False, (),
                  ("b; n; [CARRIED] a", ["a"], [], []), id="prose-never-adds"),
-    pytest.param("a; b", [("gotchas bullet", "a"), ("gotchas bullet", "n")], (), False, (),
-                 ("a; n; [CARRIED] b", ["b"], [], []), id="a-source-2-place-states-a-prior-one"),
-    pytest.param("", UITRIPLED_A02403F_SKILL_MD, (), False, (), ("", [], [], []),
+    pytest.param("a; b", [("gotchas bullet", "a"), ("gotchas bullet", "n")], False, (),
+                 ("a; n; [CARRIED] b", ["b"], [], []), id="a-source-1-place-states-a-prior-one"),
+    pytest.param("", UITRIPLED_A02403F_SKILL_MD, False, (), ("", [], [], []),
                  id="issue-1092-uitripled-no-prior-line"),
-    pytest.param("a; b", [("Overview", "b")], ("r", "a"), False, (), ("a; b; r", [], [], []),
-                 id="report-states-and-adds"),
-    pytest.param("a; [CARRIED] b; c", [("Overview", "a")], (), True, (), ("a; b; c", [], [], []), id="first-export"),
-    pytest.param("a; b; c", [("Overview", "a"), ("Overview", "b"), ("Overview", "c"), ("gotchas bullet", "n")], (),
+    pytest.param("a; b", [("gotchas bullet", "r"), ("gotchas bullet", "a"), ("Overview", "b")], False, (),
+                 ("a; b; r", [], [], []), id="migration-bullets-state-and-add"),
+    pytest.param("a; [CARRIED] b; c", [("Overview", "a")], True, (), ("a; b; c", [], [], []), id="first-export"),
+    pytest.param("a; b; c", [("Overview", "a"), ("Overview", "b"), ("Overview", "c"), ("gotchas bullet", "n")],
                  False, (), ("a; b; c", [], [], ["n"]), id="no-slot-for-a-new-gotcha"),
-    pytest.param("a; b", [("Overview", "a"), ("Overview", "b"), ("gotchas bullet", "n"), ("Quick Start await", "m")],
-                 ("r",), False, (), ("a; b; r", [], [], ["n", "m"]), id="more-than-3-derived"),
-    pytest.param(START_UI, [("gotchas bullet", START_UI)], (), False, (START_UI,),
+    pytest.param("a; b", [("Overview", "a"), ("Overview", "b"), ("Quick Start async", "m"), ("gotchas bullet", "r"),
+                          ("gotchas bullet", "n")],
+                 False, (), ("a; b; r", [], [], ["n", "m"]), id="more-than-3-derived"),
+    pytest.param(START_UI, [("gotchas bullet", START_UI)], False, (START_UI,),
                  (rms.write_gotchas([(START_UI, False)]), [], [], []), id="a-gotchas-bullet-states-a-joined-one-whole"),
-    pytest.param(START_UI, [], (START_UI,), False, (START_UI,), (rms.write_gotchas([(START_UI, False)]), [], [], []),
-                 id="an-annotation-states-a-joined-one-whole"),
-    pytest.param("a, b", [("Overview", "a"), ("description", "b")], (), False, ("a, b",),
+    pytest.param("a, b", [("Overview", "a"), ("description", "b")], False, ("a, b",),
                  ("[CARRIED] a, b", ["a, b"], [], []), id="prose-states-a-joined-ones-parts-apart"),
+    # 13.1.0 dogfood: the Quick Start's awaited calls are one gotcha, after every bullet and row, though the
+    # Quick Start comes first in SKILL.md.
+    pytest.param("", [("Quick Start async", "q"), ("gotchas bullet", "n1"), ("deprecated Key API Summary row", "d"),
+                      ("gotchas bullet", "n2")],
+                 False, (), ("n1; d; n2", [], [], ["q"]), id="the-quick-start-async-gotcha-comes-last"),
+    # An `and` that joins two warnings that each stand on their own joins several: SKILL.md stating each apart
+    # adds them as new gotchas and leaves the joined one unbacked. One that only adds detail is one pitfall.
+    pytest.param("x is sync and y was removed", [("gotchas bullet", "x is sync"), ("gotchas bullet", "y was removed"),
+                                                 ("Overview", "x is sync and y was removed")],
+                 False, ("x is sync and y was removed",),
+                 ("x is sync; y was removed; [CARRIED] x is sync and y was removed", ["x is sync and y was removed"],
+                  [], []), id="an-and-that-joins-two-warnings"),
+    pytest.param("c is async and returns a client", [("Overview", "c is async and returns a client")], False, (),
+                 ("c is async and returns a client", [], [], []), id="an-and-that-adds-detail"),
+    # A first export reads the creator's longer line piece by piece: the backed pieces past the 3 slots are left
+    # off, and an unbacked one finds no free slot.
+    pytest.param("a; b; c; d; e", [("Overview", p) for p in "abde"], True, (),
+                 ("a; b; d", [], ["c"], ["e"]), id="first-export-of-a-longer-creator-line"),
 ])
-def test_a_prior_pitfall_skill_md_still_says_is_kept_unmarked(prior_value, skill_md, report, is_first_export,
-                                                               several, expected):
+def test_a_prior_pitfall_skill_md_still_says_is_kept_unmarked(prior_value, skill_md, is_first_export, several,
+                                                               expected):
     """#1092: re-exports and a first export, through §3a as written."""
     text = _snippet_steps()
-    for clause in (PRIOR_STATED_CLAUSE, MAIN_CLAIM_CLAUSE, NEW_GOTCHAS_CLAUSE, ONE_PITFALL_CLAUSE,
-                   WRITTEN_ONCE_CLAUSE, NO_SLOT_WARNING):
+    for clause in (PRIOR_STATED_CLAUSE, MAIN_CLAIM_CLAUSE, NEW_GOTCHAS_CLAUSE, JOINS_SEVERAL_CLAUSE,
+                   ONE_DETAIL_CLAUSE, ONE_PITFALL_CLAUSE, WRITTEN_ONCE_CLAUSE, NO_SLOT_WARNING, SOURCE_1_CLAUSE):
         assert clause in text
-    assert _resolve_gotchas(prior_value, skill_md, is_first_export, report, several) == expected
+    assert _resolve_gotchas(prior_value, skill_md, is_first_export, several) == expected
 
 
 def test_a_prior_pitfall_skill_md_no_longer_says_is_carried_once_then_dropped():
@@ -1771,17 +1848,19 @@ def test_a_prior_value_that_joins_several_pitfalls_is_carried_once_then_dropped(
     dropped = _resolve_gotchas(carried[0], skill_md, is_first_export=False, several=(joined,))
     assert dropped == ("d", [], [joined], [])
     assert _resolve_gotchas(dropped[0], skill_md, is_first_export=False) == ("d", [], [], [])
-    # Written unmarked by a first export, the value still gets one carry only.
+    # 13.1.0 dogfood: a first export reads the line the creating workflow wrote piece by piece, so the
+    # Overview backs each of a, b, c and d, the first 3 take the slots and d, which a gotchas bullet states, is
+    # named as left off rather than read whole and dropped.
+    assert rms.read_gotchas(whole, first_export=True) == [
+        {"text": part, "already_carried": False, "read_whole": False} for part in "abcd"]
     fresh = _resolve_gotchas(whole, skill_md, is_first_export=True)
-    assert fresh == ("d; " + joined, [], [], [])
-    carried = _resolve_gotchas(fresh[0], skill_md, is_first_export=False, several=(joined,))
-    assert carried == ("d; [CARRIED] " + joined, [joined], [], [])
-    assert _resolve_gotchas(carried[0], skill_md, is_first_export=False, several=(joined,)) == \
-        ("d", [], [joined], [])
-    # One T2-future annotation that states the whole value keeps it unmarked, read whole and read back.
-    stated = _resolve_gotchas(whole, [], is_first_export=False, report=(whole,))
+    assert fresh == ("a; b; c", [], [], ["d"])
+    assert _resolve_gotchas(fresh[0], skill_md, is_first_export=False) == fresh
+    # One gotchas bullet that states the whole value keeps it unmarked, read whole and read back.
+    stated = _resolve_gotchas(whole, [("gotchas bullet", whole)], is_first_export=False)
     assert stated == (joined, [], [], [])
-    assert _resolve_gotchas(stated[0], [], is_first_export=False, report=(joined,), several=(joined,)) == stated
+    assert _resolve_gotchas(stated[0], [("gotchas bullet", joined)], is_first_export=False, several=(joined,)) == \
+        stated
     # An older export's line that joined its pitfalls with `, ` is one pitfall that joins several.
     older = _resolve_gotchas("a, b", [("Overview", "a, b")], is_first_export=False, several=("a, b",))
     assert older == ("[CARRIED] a, b", ["a, b"], [], [])
@@ -1797,26 +1876,24 @@ def test_a_prior_value_that_joins_several_pitfalls_is_carried_once_then_dropped(
     assert _resolve_gotchas(settled[0], apart, is_first_export=False) == ("a; b", [], [], [])
 
 
-@pytest.mark.parametrize("skill_md, report", [
-    pytest.param([("Overview", START_UI), ("gotchas bullet", START_UI)], (), id="oms-cognee-gotchas-bullet"),
-    pytest.param([("Overview", START_UI)], (START_UI,), id="t2-future-annotation"),
-])
 @pytest.mark.parametrize("is_first_export", [False, True])
-def test_a_joined_prior_pitfall_one_place_states_whole_stays_on_the_line(skill_md, report, is_first_export):
-    """#1092: a prior pitfall that joins several, which one gotchas-type bullet or one T2-future annotation
-    states whole, is kept unmarked, written once, on every export, never carried, dropped and added back."""
+def test_a_joined_prior_pitfall_one_place_states_whole_stays_on_the_line(is_first_export):
+    """#1092: a prior pitfall that joins several, which one gotchas-type bullet (oms-cognee's) states whole, is
+    kept unmarked, written once, on every export, never carried, dropped and added back."""
     text = _snippet_steps()
     assert ONE_PITFALL_CLAUSE in text and WRITTEN_ONCE_CLAUSE in text
+    skill_md = [("Overview", START_UI), ("gotchas bullet", START_UI)]
     line = rms.write_gotchas([(START_UI, False)])
     for export in range(3):
-        result = _resolve_gotchas(line, skill_md, is_first_export and export == 0, report, several=(START_UI,))
+        result = _resolve_gotchas(line, skill_md, is_first_export and export == 0, several=(START_UI,))
         assert result == (line, [], [], []), f"export {export + 1}"
         line = result[0]
 
 
 def test_removing_a_prior_pitfall_gives_a_left_off_gotcha_its_slot():
     """#1092: the no-slot warning's way out, through §3a as written."""
-    assert NO_SLOT_WARNING in _read(RULES) and NO_SLOT_REMEDY in _read(RULES)
+    warning = _line(_read(RULES), "- **When `left_off` is not empty**")
+    assert _in_order(warning, NO_SLOT_WARNING, NO_SLOT_REMEDY, LEFT_OFF_PRIOR_REMEDY)
     skill_md = [("Overview", "a"), ("Overview", "b"), ("Overview", "c"), ("gotchas bullet", "n")]
     assert _resolve_gotchas("a; b; c", skill_md, is_first_export=False) == ("a; b; c", [], [], ["n"])
     freed = _resolve_gotchas("a; b", skill_md, is_first_export=False)
@@ -1829,6 +1906,27 @@ def test_removing_a_prior_pitfall_gives_a_left_off_gotcha_its_slot():
     assert _resolve_gotchas("a; b; e", bullets, is_first_export=False) == ("a; b; e", [], [], ["n"])
     assert _resolve_gotchas("b; e", bullets, is_first_export=False) == ("b; e; a", [], [], ["n"])
     assert _resolve_gotchas("a; b", bullets, is_first_export=False) == ("a; b; n", [], [], ["e"])
+
+
+def test_a_left_off_prior_pitfall_comes_back_only_the_way_the_warning_says():
+    """13.1.0 review: a first export of a 4-pitfall creator line SKILL.md states in prose leaves the 4th off. The
+    remedy for new gotchas, removing a prior pitfall, frees a slot nothing refills; writing the 4th back in place
+    of another keeps it. Stating it as a gotchas bullet brings it back only into a free slot: on the full line the
+    first export left, the bullet alone leaves it off, and removing a prose-only prior pitfall as well brings it
+    back (round 2 of the review)."""
+    assert LEFT_OFF_PRIOR_REMEDY in _read(RULES)
+    prose = [("Overview", p) for p in ("p1", "p2", "p3", "p4")]
+    first = _resolve_gotchas("p1; p2; p3; p4", prose, is_first_export=True)
+    assert first == ("p1; p2; p3", [], [], ["p4"]), "the 4th backed prior pitfall is named as left off"
+    assert _resolve_gotchas("p2; p3", prose, is_first_export=False) == ("p2; p3", [], [], []), \
+        "removing p1 frees a slot nothing refills: p4 is on no line"
+    assert _resolve_gotchas("p1; p2; p4", prose, is_first_export=False) == ("p1; p2; p4", [], [], []), \
+        "written back in place of p3, p4 is a prior pitfall SKILL.md still states, and keeps its slot"
+    bulleted = prose[:3] + [("gotchas bullet", "p4")]
+    assert _resolve_gotchas("p1; p2; p3", bulleted, is_first_export=False) == ("p1; p2; p3", [], [], ["p4"]), \
+        "the bullet alone, on the full line: p1 to p3 keep their slots and the new gotcha p4 is left off again"
+    assert _resolve_gotchas("p2; p3", bulleted, is_first_export=False) == ("p2; p3; p4", [], [], []), \
+        "the bullet and p1 removed from the line: p4 comes back as a new gotcha in the slot p1 freed"
 
 
 # --------------------------------------------------------------------------
@@ -1888,11 +1986,11 @@ def test_the_prior_api_line_sets_the_mark_of_each_name_it_lists():
                      "first the `prior_api` names", PRIOR_MARK_CLAUSE + ": " + KIND_REASON, NEW_NAME_CLAUSE)
     assert _line(_read(SNIPPET_FORMAT), "|api: ") == TEMPLATE_API
     assert "`{forge_provenance_map}` ← `paths.provenance_map.path` (that folder's `provenance-map.json`, else the " \
-           "flat copy, else null), whose `export_type` gives step 2 the `()` of an api name new to the line." \
-           in _read(LOAD)
+           "flat copy, else null), whose entries let step 2's api ranking keep a name metadata.json `exports` does " \
+           "not list, and whose `export_type` gives step 2 the `()` of an api name new to the line." in _read(LOAD)
     exports = _line(_regeneration(), "- **Headline exports changed**")
-    assert "differ from the prior snippet's `|api:` line (a listed name left `exports` or is now deprecated, or a " \
-           "`NEW_EXPORT` took a free slot)." in exports
+    assert "differ from the prior snippet's `|api:` line (a listed name left both `exports` and the provenance map " \
+           "or is now deprecated, or a `NEW_EXPORT` took a free slot)." in exports
     assert "MODIFIED_EXPORT" not in exports and "changed the kind" not in exports
 
 

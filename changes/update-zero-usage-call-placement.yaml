@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  A gap-driven repair of a Test Skill zero-usage finding now adds the export's call to the first section of `SKILL.md` whose heading is a usage synonym, such as `## Quick Start`, a section Test Skill counts usage in whether it reads the skill as single-body or split-body. When the same run also found no usage section, the repair adds that section first and places the call there; when there is still none, it adds a `## Usage` section. Before, the call could land in a `references/` file that the next test does not count when it reads the skill as single-body, and the finding came back. The call's form comes from the export's provenance-map entry and the source line it cites, or from the entry alone after `--allow-workspace-drift`.
+prs: [1333]

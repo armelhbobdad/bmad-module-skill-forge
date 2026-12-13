@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-export-skill, skf-update-skill
+summary: |
+  A prior gotcha whose `and` joins two warnings that each stand on their own, such as "`start_ui` is sync and requires a `pid_callback` argument", now counts as one that joins several: Export Skill keeps it on the `|gotchas:` line only while one place in `SKILL.md` states it whole, and Update Skill restates its parts as gotchas bullets. One whose `and` only adds detail stays one gotcha. Both workflows now give the same closed list of the forms a joined gotcha takes.
+prs: [1333]

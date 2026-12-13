@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  A gap-driven repair now rewrites `context-snippet.md` for its gotchas only when a prior pitfall expires (it was carried forward once and nothing in `SKILL.md` backs it), as it already did for its api names. A line that differs only by slot order, by a new gotcha in a free slot or by a pitfall left without a slot waits for the next export. The evidence report's Context Snippet record no longer gives a gap-driven repair as an example of `Regenerated: false`, since one can fire both triggers.
+prs: [1333]

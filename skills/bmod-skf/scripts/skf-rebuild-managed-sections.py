@@ -149,15 +149,17 @@ Action-first actions (the action name comes first):
                 an empty one): it splits on each `; ` outside code spans and
                 parentheses, a leading `[CARRIED]` marks a pitfall already
                 carried, and a value of more than 3 pitfalls is one pitfall,
-                read whole. It reads the first `|api:` line into `prior_api`,
+                read whole, once an export has recorded the skill (until
+                then the line is the one the workflow that built or updated
+                the skill wrote, and each piece is a pitfall). It reads the first `|api:` line into `prior_api`,
                 each name once as {name, parens}, and sets `is_first_export`
                 when the export manifest (read through skf-manifest-ops.py)
                 records no `last_exported` for the skill. resolve reads the
                 same, and a JSON judgments file {"backed": [one boolean per
                 prior pitfall], "new_gotchas": [in source order]}, and returns
                 {line, is_first_export, left_off, carried, dropped}: the backed
-                prior pitfalls, then the new gotchas, at most 3 (the new ones
-                past them in left_off), then each unbacked prior pitfall in a
+                prior pitfalls, then the new gotchas, at most 3 (the ones past
+                them in left_off), then each unbacked prior pitfall in a
                 free slot, marked `[CARRIED]` on a re-export (carried), or
                 dropped when it was already carried on a re-export or no slot
                 is left. Every pitfall it writes has each `; ` outside a code
@@ -1308,16 +1310,19 @@ def _pitfall(piece):
     return (text[len(CARRIED_MARK):].strip() if carried else text), carried
 
 
-def read_gotchas(value):
+def read_gotchas(value, *, first_export=False):
     """The pitfalls of a `|gotchas:` value, in order, each {text, already_carried, read_whole}.
 
-    A piece left empty is no pitfall. A value that splits into more than 3
-    pitfalls comes from a line resolve never writes, such as an older or
-    hand-written one: the whole value is then one pitfall, `read_whole`, and
-    already carried when it starts with `[CARRIED]`.
+    A piece left empty is no pitfall. Once an export has recorded the skill, a
+    value that splits into more than 3 pitfalls comes from a line resolve
+    never writes, such as an older or hand-written one: the whole value is
+    then one pitfall, `read_whole`, and already carried when it starts with
+    `[CARRIED]`. On a first export (`first_export`) the line is the one the
+    workflow that built or updated the skill wrote, with no cap on its
+    pitfalls, so each piece is a pitfall, judged on its own.
     """
     pitfalls = [pitfall for pitfall in map(_pitfall, split_gotchas(value)) if pitfall[0]]
-    if len(pitfalls) > GOTCHA_SLOTS:
+    if len(pitfalls) > GOTCHA_SLOTS and not first_export:
         text, carried = _pitfall(value)
         return [{"text": text, "already_carried": carried, "read_whole": True}]
     return [{"text": text, "already_carried": carried, "read_whole": False} for text, carried in pitfalls]
@@ -1393,7 +1398,7 @@ def read_prior(snippet, skills_folder, skill):
     gotchas = _line_value(content, GOTCHAS_LABEL) if content is not None else None
     api = _line_value(content, API_LABEL) if content is not None else None
     return {
-        "prior_gotchas": (read_gotchas(gotchas) or None) if gotchas else None,
+        "prior_gotchas": (read_gotchas(gotchas, first_export=first) or None) if gotchas else None,
         "prior_api": read_api(api) if api else [],
         "is_first_export": first,
     }, None
@@ -1449,9 +1454,10 @@ def resolve_gotchas(prior_gotchas, backed, new_gotchas, is_first_export):
     per entry, `new_gotchas` the new gotchas in source order. A new gotcha
     written as a prior pitfall is written is that prior pitfall, backed, and
     a repeated one is kept once. The line takes the backed prior pitfalls in
-    prior order, then the new gotchas, the first 3, unmarked (the new ones
-    past them go to `left_off`, as given); then each unbacked prior pitfall in
-    prior order: already carried on a re-export, it is dropped
+    prior order, then the new gotchas, the first 3, unmarked (the ones past
+    them go to `left_off`: a new one as given, a backed prior one, which only
+    a first export's longer line holds, as its text); then each unbacked prior
+    pitfall in prior order: already carried on a re-export, it is dropped
     (`already-carried`); with no free slot, dropped (`no-slot`); else written,
     `[CARRIED]` and in `carried` on a re-export, unmarked on a first export.
     `line` is null when nothing is written.
@@ -1472,7 +1478,7 @@ def resolve_gotchas(prior_gotchas, backed, new_gotchas, is_first_export):
             new.append((text, gotcha))
     ordered = [(pitfall["text"], None) for pitfall, b in zip(prior, backed) if b] + new
     line = [(text, False) for text, _ in ordered[:GOTCHA_SLOTS]]
-    left_off = [given for _, given in ordered[GOTCHA_SLOTS:] if given is not None]
+    left_off = [text if given is None else given for text, given in ordered[GOTCHA_SLOTS:]]
     carried, dropped = [], []
     for pitfall, b in zip(prior, backed):
         if b:
