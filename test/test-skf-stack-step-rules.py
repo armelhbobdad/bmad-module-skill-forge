@@ -4518,7 +4518,8 @@ def test_compose_steps_match_the_skills_by_their_terms(tmp_path):
     assert three.index(PAIRS_TERMS_CALL) < three.index(COMENTION_CALL)
     assert "`<confirmed names>` are the `skill_dir`s of `confirmed_dependencies`, comma-separated" in three
     for text in (_sections(_body(scope))["1"], three):
-        assert "its name without a `-cli` suffix, with generic names such as `cli` or `core` left out" in text
+        assert ("its name without a `-cli` suffix, with generic names such as `cli` or `core`, and another skill's "
+                "name, left out") in text
 
     root = _roster(tmp_path / "skills", {"oms-cognee": "https://github.com/topoteretes/cognee.git",
                                          "ast-grep-cli": "https://github.com/ast-grep/ast-grep",

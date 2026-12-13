@@ -2241,6 +2241,57 @@ class TestTerms:
             {"name": "-cli", "aliases": []},
         ]
 
+    STRIPE_TRIO = [
+        {"name": "stripe", "source_repo": "https://github.com/stripe/stripe-node",
+         "source_repo_basename": "stripe-node", "source_root_basename": None},
+        {"name": "stripe-cli", "source_repo": "https://github.com/stripe/stripe-cli",
+         "source_repo_basename": "stripe-cli", "source_root_basename": None},
+        {"name": "express", "source_repo": "https://github.com/expressjs/express",
+         "source_repo_basename": "express", "source_root_basename": None},
+    ]
+
+    def test_an_alias_that_is_another_skills_name_is_left_out(self) -> None:
+        """Review of #1326: the `-cli` stem gave stripe-cli the alias `stripe`, the name of the stripe skill, so
+        a document naming Stripe named stripe-cli too and paired it with whatever Stripe is paired with. Any
+        alias equal to another skill's name is left out: a repository basename as much as a stem."""
+        assert mod.compute_terms(self.STRIPE_TRIO) == [
+            {"name": "stripe", "aliases": ["stripe-node"]},
+            {"name": "stripe-cli", "aliases": []},
+            {"name": "express", "aliases": []},
+        ]
+        skills = [{"name": "React", "source_repo_basename": "react"},
+                  {"name": "react-dom", "source_repo_basename": "REACT", "source_root_basename": "react-dom"},
+                  {"name": "vue-cli", "source_repo_basename": "vue-cli"}, {"name": "vue"}]
+        assert mod.compute_terms(skills) == [
+            {"name": "React", "aliases": []}, {"name": "react-dom", "aliases": []},
+            {"name": "vue-cli", "aliases": []}, {"name": "vue", "aliases": []}]
+
+    def test_only_still_reads_every_skills_name(self) -> None:
+        """--only narrows the output, not the names that hold an alias back: a step that confirmed stripe-cli
+        and express still must not match stripe-cli where the document means the stripe skill."""
+        assert mod.compute_terms(self.STRIPE_TRIO, ["stripe-cli", "express"]) == [
+            {"name": "stripe-cli", "aliases": []}, {"name": "express", "aliases": []}]
+
+    def test_a_document_naming_the_other_skill_names_no_cli_skill(self, tmp_path: Path) -> None:
+        """The review's case end to end: the terms file fed to skf-comention-pairs.py `mentions` leaves
+        stripe-cli unmentioned and gives the one pair the sentence holds."""
+        inventory = tmp_path / "inventory.json"
+        inventory.write_text(json.dumps({"skills": self.STRIPE_TRIO}), encoding="utf-8")
+        terms = tmp_path / "skill-terms.json"
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "terms", "--inventory", str(inventory),
+                               "-o", str(terms)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        doc = tmp_path / "architecture.md"
+        doc.write_text("# Payments\n\nStripe processes card payments; the Express API forwards webhook events "
+                       "to it.\n", encoding="utf-8")
+        comention = SCRIPT_PATH.with_name("skf-comention-pairs.py")
+        proc = subprocess.run([sys.executable, str(comention), "mentions", "--doc", str(doc), "--skills",
+                               str(terms)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["mentioned"] == ["express", "stripe"] and out["unmentioned"] == ["stripe-cli"]
+        assert [(c["a"], c["b"]) for c in out["candidates"]] == [("express", "stripe")]
+
     @pytest.mark.parametrize("source_repo", ["https://[oops/bad-repo", "http://[::1/x/bad-repo"])
     def test_a_malformed_source_repo_url_keeps_its_basename(self, source_repo: str) -> None:
         """Review of #1326: urlsplit raises on an unclosed IPv6 bracket, which stopped `terms` with a traceback.

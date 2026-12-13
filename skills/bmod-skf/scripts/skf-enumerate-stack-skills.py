@@ -321,8 +321,12 @@ Terms:
       plain word ("the ast-grep CLI") far more often than as the skill;
     - a `source_repo_basename` that is the host of a source_repo URL with
       no path (`docs.tessl.io` from `https://docs.tessl.io`), which names
-      a website, not the technology.
-  The skill's name is never left out: the stop list holds back aliases
+      a website, not the technology;
+    - the name of another skill of the inventory, ignoring case and read
+      before --only narrows it (`stripe` for `stripe-cli` when the
+      inventory holds a `stripe` skill), since a document that writes
+      that word names the other skill.
+  The skill's name is never left out: these rules hold back aliases
   only. An inventory with no skills gives `[]`. The array is the --skills
   input of skf-comention-pairs.py `mentions` and `comention` and of
   skf-check-preservation.py `verdicts`.
@@ -1289,12 +1293,14 @@ def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dic
     `aliases` holds the entry's source_repo_basename (unless it is the host
     of a source_repo URL with no path), then its source_root_basename, then
     its name without a `-cli` suffix, each when it is a string that is not
-    blank, and leaves out one equal to the name or to an earlier alias, or
-    one of GENERIC_ALIASES, ignoring case. A repeated name keeps its first
-    entry. With `only`, the skills of no other name are left out. See
-    "Terms" in the module docstring.
+    blank, and leaves out one equal to the name or to an earlier alias, one
+    of GENERIC_ALIASES, or the name of another skill of `skills`, ignoring
+    case. A repeated name keeps its first entry. With `only`, the skills of
+    no other name are left out, but every skill's name still holds back
+    the aliases. See "Terms" in the module docstring.
     """
     kept = None if only is None else set(only)
+    names = {entry["name"].casefold() for entry in skills}
     terms: list[dict] = []
     seen: set[str] = set()
     for entry in skills:
@@ -1303,12 +1309,13 @@ def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dic
             continue
         seen.add(name)
         taken = {name.casefold()}
+        others = names - taken
         aliases: list[str] = []
         for alias in _name_aliases(entry):
             if not isinstance(alias, str) or not alias.strip():
                 continue
             folded = alias.casefold()
-            if folded in taken or folded in GENERIC_ALIASES:
+            if folded in taken or folded in GENERIC_ALIASES or folded in others:
                 continue
             taken.add(folded)
             aliases.append(alias)
