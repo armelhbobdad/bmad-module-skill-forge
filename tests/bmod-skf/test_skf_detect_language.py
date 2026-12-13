@@ -811,7 +811,87 @@ def test_a_tie_between_families_is_low_whatever_the_listing_order(sources):
 def test_no_source_file_in_the_project_folders_is_low():
     result = _tie(["docs/conf.py", "scripts/build.js", "README.md"])
     assert (result["language"], result["confidence"]) == ("javascript", "low")
-    assert "(no source file outside tests, docs, examples and scripts)" in result["detection_source"]
+    assert ("(no source file of the project's own (outside tests, docs, examples, scripts and vendored or built "
+            "files))") in result["detection_source"]
+
+
+# Review round 2 of PR #1329: the family count leaves out the non-core names only as the first folder below the
+# root, so a package's own tools/ or integration/ subpackage counts; test-like, vendored, built and served folders
+# drop out at any depth, with *.min.js; and it reads .mts, .cts, .vue, .svelte and .astro.
+def test_a_package_s_own_tools_and_integration_subpackages_count():
+    """The reviewer's case Q: on round 1 its 12 tools/ and 5 integration/ modules dropped out, and TypeScript won."""
+    result = _tie([*[f"agentkit/m{i}.py" for i in range(5)], *[f"agentkit/tools/t{i}.py" for i in range(12)],
+                   *[f"agentkit/integration/i{i}.py" for i in range(5)], *[f"sdk-js/src/s{i}.ts" for i in range(8)]],
+                  typescript=True)
+    assert (result["language"], result["confidence"]) == ("python", "high")
+    assert "the language of 22 of the 30 source files" in result["detection_source"]
+
+
+def test_a_src_tools_folder_counts_for_its_own_language():
+    """The reviewer's V4: a TypeScript app's src/tools/ is its own source, so TypeScript keeps the tie."""
+    result = _tie([*[f"src/a{i}.ts" for i in range(5)], *[f"src/tools/t{i}.ts" for i in range(12)],
+                   *[f"api/p{i}.py" for i in range(8)]], typescript=True)
+    assert (result["language"], result["confidence"]) == ("typescript", "high")
+    assert "the language of 17 of the 25 source files" in result["detection_source"]
+
+
+def test_tools_as_the_first_folder_and_tests_at_any_depth_still_drop_out():
+    result = _tie([*[f"tools/t{i}.js" for i in range(9)], *[f"pkg/sub/tests/t{i}.js" for i in range(9)],
+                   *[f"pkg/sub/spec/s{i}.js" for i in range(9)], *[f"pkg/m{i}.py" for i in range(3)]])
+    assert (result["language"], result["confidence"]) == ("python", "high")
+    assert "the language of 3 of the 3 source files" in result["detection_source"]
+
+
+def test_a_django_app_s_vendored_static_bundle_does_not_count():
+    """The reviewer's case P: select2 and its i18n files vendored under static/ outnumber the app's modules."""
+    tree = ["package.json", "pyproject.toml", "setup.py",
+            *[f"dal/{m}.py" for m in ("__init__", "apps", "autocomplete", "forms", "views", "widgets", "fields",
+                                       "urls")],
+            *[f"dal/migrations/000{i}.py" for i in range(1, 4)], *[f"dal/test/t{i}.py" for i in range(12)],
+            "dal/static/dal/autocomplete.js", "dal/static/dal/autocomplete.init.js",
+            *[f"dal/static/vendor/select2/dist/js/i18n/l{i}.js" for i in range(30)],
+            "dal/static/vendor/select2/dist/js/select2.js", "dal/static/vendor/select2/dist/js/select2.full.min.js"]
+    result = mod.detect({"tree": tree})
+    assert (result["language"], result["confidence"]) == ("python", "high")
+    # The app's 11 modules and its setup.py; its own two static scripts drop out with the bundle.
+    assert "the language of 12 of the 12 source files" in result["detection_source"]
+
+
+def test_a_python_package_s_static_admin_scripts_do_not_count():
+    """The reviewer's case L: 30 served admin scripts against 25 modules (and 20 tests) was JavaScript/high."""
+    result = mod.detect({"tree": ["package.json", "setup.py", *[f"pkg/m{i}.py" for i in range(25)],
+                                  *[f"pkg/test/t{i}.py" for i in range(20)],
+                                  *[f"pkg/contrib/admin/static/admin/js/j{i}.js" for i in range(30)]]})
+    assert (result["language"], result["confidence"]) == ("python", "high")
+    assert "the language of 26 of the 26 source files" in result["detection_source"]  # with setup.py
+
+
+@pytest.mark.parametrize("folder", ["vendor", "third_party", "node_modules", "dist", "build"])
+def test_vendored_and_built_files_do_not_count(folder):
+    result = _tie([*[f"pkg/{folder}/b{i}.js" for i in range(9)], "pkg/app.min.js", "pkg/m0.py", "pkg/m1.py"])
+    assert (result["language"], result["confidence"]) == ("python", "high")
+    assert "the language of 2 of the 2 source files" in result["detection_source"]
+
+
+@pytest.mark.parametrize("sources,family", [
+    pytest.param([f"src/m{i}.mts" for i in range(4)] + ["src/c.cts"], "typescript", id="mts-cts"),
+    pytest.param([f"src/C{i}.vue" for i in range(5)], "javascript", id="vue"),
+    pytest.param([f"src/C{i}.svelte" for i in range(5)], "javascript", id="svelte"),
+    pytest.param([f"src/pages/p{i}.astro" for i in range(5)], "javascript", id="astro"),
+])
+def test_module_and_single_file_component_extensions_count_for_the_javascript_family(sources, family):
+    result = _tie([*sources, "api/a.py", "api/b.py"], typescript=family == "typescript")
+    assert (result["language"], result["confidence"]) == (family, "high")
+    assert "the language of 5 of the 7 source files" in result["detection_source"]
+
+
+def test_source_language_stays_rule_11_s_count_beside_a_settled_tie():
+    """Review round 2 of PR #1329, item 10: source_language counts every source file by extension, so it may name
+    another language than the family the settle picked; the docstring says so."""
+    result = _tie([*[f"src/a{i}.ts" for i in range(30)], *[f"src/b{i}.tsx" for i in range(30)],
+                   *[f"pkg/m{i}.py" for i in range(35)]], typescript=True)
+    assert (result["language"], result["source_language"]) == ("typescript", "python")
+    assert "source_language is rule 11's count" in mod.__doc__
 
 
 def test_a_settled_tie_below_the_root_stays_medium():
