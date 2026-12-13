@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill no longer compares a documented form with a same-named function in a file the form does not cite. A form whose own `[SRC:]` or `[AST:]` citations cite lines of one file that holds none of the name's recorded declarations, each inside the body of a function the skill does not document, as for an MCP tool or a route handler defined inside a factory function, which the extraction recipes skip, is now bound to the first line it cites there as an `unrecorded` declaration: the signature judge reads the declaration in that file and compares the form with it alone, and a mismatch is recorded where the judge found it. Before, such a form was compared with a top-level function of the same name elsewhere, a false Critical `signature-mismatch` that blocked the hard gate and that Update Skill could not repair.

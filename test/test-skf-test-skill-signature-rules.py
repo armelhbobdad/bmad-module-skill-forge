@@ -94,7 +94,12 @@ and none of the `difference` tags. These tests keep:
   whatever the names (#916);
 - a method's form compared with the member of its name its owner declares,
   checked as `{owner}.{member}`, in the rules file and §2, its `at` asked
-  for as any compared form's is (#1088).
+  for as any compared form's is (#1088);
+- a form whose own citations cite one file that holds no declaration of its
+  name, inside the body of an undocumented declaration there, such as a
+  function nested in another, bound to an `unrecorded` declaration there, which the judge finds from the cited line on and
+  compares the form with alone, in §2 and the rules file
+  (cited-nested-declaration, 13.0.0 dogfood).
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -1790,3 +1795,22 @@ def test_the_coherence_judge_reads_the_rules_file():
         in flowed
     [row] = [line for line in _read(SCORING).splitlines() if line.startswith("| High     | `inaccurate-reference`")]
     assert "a signature that differs" in row
+
+
+def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
+    """cited-nested-declaration (13.0.0 dogfood): the MCP tool `search`, an `async def` nested in create_mcp_server,
+    is no surface record, so a form citing it was compared with the same-named functions of other files and gave a
+    false Critical. plan now binds such a form to an `unrecorded` declaration at the file it cites; §2's judge and
+    the rules file read it there from its line on, alone, and report its mismatch where they find it."""
+    bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
+    assert ("A form whose own citations name no declaration and cite one file that holds none of the name's, each "
+            "at a line inside the body of a declaration the surface records there of a name the inventory does not "
+            "document (a function nested in another, say, which the extraction does not record), is bound to an "
+            "`unrecorded` declaration in that file, its `line` the first line they cite: find the name's "
+            "declaration in that `file` from that `line` on and compare the form with it alone, never with the "
+            "check's location or candidates, and give its mismatch the line you found it at.") in bound
+    rules = _flow(_read(RULES))
+    assert ("A bound declaration marked `unrecorded` is one the surface does not record (a function nested in "
+            "another): it is the declaration of the name in its `file` from its `line` on, and its mismatch is "
+            "reported at the line where it is declared.") in rules
+    assert '"unrecorded": True' in _read(SCORE_SIGNATURES)
