@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  The doc-rot scan no longer stalls on a long crafted line in a feeder. A heading with a long run of spaces inside it, such as one in a pull request body, took seconds to minutes to read, growing with the cube of its length, and the scan reads every heading of every feeder. Each line is now read in time that grows only with its length.
+prs: [1332]

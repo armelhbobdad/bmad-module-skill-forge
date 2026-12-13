@@ -18,8 +18,10 @@ import importlib.util
 import itertools
 import json
 import random
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -112,6 +114,23 @@ def test_sections_list_every_heading_above_a_line_under_its_release():
                                                     True)}
     assert (found[7]["section"], found[7]["_sections"]) == ("#### Client", ["### Deprecated", "#### Client"])
     assert (found[11]["section"], found[11]["_sections"]) == ("### Added", ["### Added"])
+
+
+@pytest.mark.parametrize("source, text, line_number", [
+    ("changelog.md", "## [1.0.0]\n\n### Deprecated\n\n- `y` warns.\n\n## [0.9.0]\n\n- `x` no longer hangs.\n", 9),
+    ("changelog.md", "## [1.0.0]\n\n### Deprecated\n\n- `y` warns.\n\n## [0.9.0]\n\n#### Notes\n\n- `x` no longer hangs.\n",
+     11),
+    ("releases.md", "## v1.0.0\n\n## Deprecations\n\n- `y` goes.\n\n## v0.9.0\n\n- `x` no longer hangs.\n", 9),
+])
+def test_a_release_heading_ends_the_headings_that_keep_a_line_in_force(source, text, line_number):
+    """R2-F5: 1.0.0's `### Deprecated` (or `## Deprecations`) keeps no line
+    of the older 0.9.0 release below it in force."""
+    found = {m["line_number"]: m for m in scan_text(text, source, frozenset({"x", "y"}), True)}
+    old = found[line_number]
+    assert old["release"] in ("## [0.9.0]", "## v0.9.0")
+    assert not any("eprecat" in heading for heading in old["_sections"])
+    assert mod.ranked_down(old, mod.series_start("1.2.0")) is True
+    assert mod.ranked_down(found[5], mod.series_start("2.0.0")) is False
 
 
 # --------------------------------------------------------------------------
@@ -226,6 +245,11 @@ def test_release_notes_keep_their_release_under_their_own_headings():
     ("`Session` was reworked.", ["Session"]),               # in backticks
     ("[Session](https://example.org/session) pools now.", ["Session"]),  # a link's text
     ("**Session**: pools now.", ["Session"]),               # bold
+    ("**Session:** pools now.", ["Session"]),               # R2-F4: punctuation inside the bold
+    ("**Session.** Pools now.", ["Session"]),
+    ("**[Session](https://example.org/s)**: pools now.", ["Session"]),  # a link inside the bold
+    ("[**Session**](https://example.org/s) pools now.", ["Session"]),   # bold inside the link
+    ("**Session, Client**: pool now.", []),                 # more than the name
     ("[Session handling](https://example.org/s) improved.", []),  # link text that is more than the name
     ("**Session handling** improved.", []),                 # bold text that is more than the name
     ("Session() now takes a timeout.", ["Session"]),        # a call
@@ -246,6 +270,14 @@ def test_a_plain_word_names_its_export_only_where_the_line_marks_it_as_a_name(li
                          "parse2"})
     found = scan_text(f"## [3.1.0]\n\n### Added\n\n- {line}\n", "changelog.md", exports, True)
     assert [m["exports"] for m in found if m["line_number"] == 5] == ([named] if named else [])
+
+
+def test_a_scoped_commit_label_names_its_export():
+    """R2-F4, consola changelog.md:438: conventional-changelog's scoped
+    commit line puts the colon inside the bold."""
+    line = "* **error:** always strip first line from stack ([3afa9aa](https://github.com/o/r/commit/3afa9aa))"
+    found = scan_text(f"## [2.0.2]\n\n### Bug Fixes\n\n{line}\n", "changelog.md", frozenset({"error"}), True)
+    assert [m["exports"] for m in found] == [["error"]]
 
 
 def test_a_keyword_line_still_lists_a_plain_word_export():
@@ -867,10 +899,29 @@ def test_cap_with_version_never_ranks_a_deprecation_down(others):
     ("- `Session` warns on use.", None, "### Deprecated features", ["### Deprecated features"]),
     ("- `Session` warns on use.", None, "### Upcoming removals", ["### Upcoming removals"]),
     ("- `Client.connect` warns on use.", None, "#### Client", ["### Deprecated", "#### Client"]),  # nested
+    # R2-F3: an alias or shim kept, an end of support, a change still to come in a named version
+    ("- `Client.connect` renamed to `Client.open` (alias kept until 4.0).", "Rename", "### Changed",
+     ["### Changed"]),
+    ("- `Client.connect` was renamed to `Client.open`; the old name stays as an alias.", None, "### Fixed",
+     ["### Fixed"]),
+    ("- `Client.connect` is now an alias of `Client.open`.", None, "### Fixed", ["### Fixed"]),
+    ("- `Client.connect` stays as a compatibility shim.", None, "### Fixed", ["### Fixed"]),
+    ("- `Client.connect` is kept for backwards compatibility.", None, "### Fixed", ["### Fixed"]),
+    ("- `Session` is no longer supported; use `Client`.", "End of life", "### Fixed", ["### Fixed"]),
+    ("- `Session` will no longer be supported; use `Client`.", None, "### Fixed", ["### Fixed"]),
+    ("- `Client.connect` will stop working; use `Client.open`.", None, "### Fixed", ["### Fixed"]),
+    ("- `Session` is obsolete; use `Client` instead.", None, "### Fixed", ["### Fixed"]),
+    ("- `Session` reaches end of life.", None, "### Fixed", ["### Fixed"]),
+    ("- Support for `Session` ends in 4.0.", None, "### Fixed", ["### Fixed"]),
+    ("- `Session` is going away in v8.", None, "### Fixed", ["### Fixed"]),
+    ("- `Session` changes its default from version 4.", None, "### Fixed", ["### Fixed"]),
+    ("- `Session` keeps its default until 3.0.", None, "### Fixed", ["### Fixed"]),  # the series' own release
 ])
 def test_ranked_down_spares_a_line_that_may_still_be_in_force(line, category, section, sections):
-    """R1-F1: a deprecation, a supersession or a removal still to come, in
-    any wording or under any heading that names one, keeps its rank."""
+    """R1-F1, R2-F3: a deprecation, a supersession, a removal still to come,
+    an alias or shim kept, an end of support, a change set for a release of
+    the skill's series or a later one, and a line under a heading that
+    names a deprecation or a removal keep their rank."""
     start = mod.series_start("3.2.1")
     match = dict(_candidate("releases.md", 1, None, category), context_line=line, release="## [2.5.0]",
                  section=section, _sections=sections)
@@ -882,6 +933,10 @@ def test_ranked_down_spares_a_line_that_may_still_be_in_force(line, category, se
     ("- `Client.open` now retries.", "### Added"),
     ("- Renamed `load` to `read`.", "### Changed"),
     ("- `Session` no longer pools.", "### Fixed"),
+    ("- `Session` stopped working on Windows; fixed.", "### Fixed"),  # a bug, not an end of support
+    ("- `Session` is faster in 4 places.", "### Fixed"),             # a number, not a version
+    ("- `Session` keeps its default until 2.9.", "### Changed"),     # a version before the series
+    ("- `Session` moved from 1.2 behaviour.", "### Changed"),
 ])
 def test_ranked_down_takes_an_old_line_nothing_keeps_in_force(line, section):
     start = mod.series_start("3.2.1")
@@ -898,10 +953,21 @@ def test_ranked_down_takes_an_old_line_nothing_keeps_in_force(line, section):
     ("### Deprecations and Removals", "- `Session` warns on use."),
     ("### Deprecated features", "- `Session` warns on use."),
     ("### Deprecated\n\n#### Client", "- `Client.connect` warns on use."),
+    # R2-F3, the reviewer's residual.py: none holds the `deprecat` stem
+    ("### Changed", "- `Client.connect` was renamed to `Client.open`; the old name stays as an alias until 4.0."),
+    ("### Fixed", "- `Client.connect` renamed to `Client.open` (alias kept until 4.0)."),
+    ("### ⚠ BREAKING CHANGES", "- `Session` will no longer be supported in 4.0; use `Client`."),
+    ("### Fixed", "- `Client.connect` will stop working in 4.0; use `Client.open`."),
+    ("### Changed", "- `Session` is obsolete; use `Client` instead."),
+    ("### Fixed", "- `Client.connect` is now an alias of `Client.open`."),
+    ("### Fixed", "- Support for `Session` ends in 4.0."),
+    ("### ⚠ BREAKING CHANGES", "- `Session` is going away in 4.0."),
+    ("### Fixed", "- `Session` is no longer supported; use `Client`."),
 ])
-def test_cap_with_version_keeps_an_old_line_still_in_force_in_any_wording(tmp_path, heading, line):
-    """fx1 dep and sup: main kept each of these 2.5.0 lines against 60
-    current-series mentions in another feeder, and so does --version."""
+def test_cap_with_version_keeps_an_old_line_still_in_force(tmp_path, heading, line):
+    """fx1 dep and sup, residual.py: main kept each of these 2.5.0 lines
+    against 60 current-series mentions in another feeder, and so does
+    --version."""
     exports = ["Client", "Client.connect", "Client.open", "Session"]
     provenance = tmp_path / "provenance-map.json"
     provenance.write_text(json.dumps({"entries": [{"export_name": name} for name in exports]}), encoding="utf-8")
@@ -1033,7 +1099,132 @@ def test_older_release_reads_the_heading_version(release, older):
 def test_older_release_reads_a_version_after_a_word_mark_or_package_name(release, older):
     """R1-F4: these heading shapes date a line; a heading that names a
     version after other words still does not."""
-    assert mod.older_release({"release": release}, mod.series_start("4.0.0")) is older
+    packages = mod.package_names(["@scope/lib", "my-lib"])
+    assert mod.older_release({"release": release}, mod.series_start("4.0.0"), packages) is older
+
+
+@pytest.mark.parametrize("release", [
+    "## typescript@5.0 required", "## @types/node@20.1 note", "## node-v18.0 support", "## python-v3.12 support",
+    "## upgrade-from-v2.9", "## v1-to-v2.0 migration", "## release-v2.0", "## cli-v2.0.0", "## @scope/utils@1.4.0",
+    "## [v2.0.0-to-v3.0.0 migration]",
+])
+def test_older_release_dates_nothing_after_another_package_name(release):
+    """R2-F6: a dependency's, a sibling package's or any other name before
+    a version dates no line; only the documented package's does."""
+    packages = mod.package_names(["@scope/lib", "o/lib"])
+    assert mod.release_version(release, packages) is None
+    assert mod.older_release({"release": release}, mod.series_start("25.0.0"), packages) is False
+
+
+def test_older_release_reads_a_package_name_only_when_it_is_given():
+    start = mod.series_start("4.0.0")
+    assert mod.older_release({"release": "## lib@3.2.0"}, start) is False
+    assert mod.older_release({"release": "## lib@3.2.0"}, start, mod.package_names(["lib"])) is True
+    assert mod.older_release({"release": "## LIB-v3.2.0"}, start, mod.package_names(["Lib"])) is True
+    # a release-please compare link names the package after the version: the heading starts with it
+    link = "## [1.4.0](https://github.com/o/r/compare/lib-v1.3.0...lib-v1.4.0) (2024-01-01)"
+    assert mod.release_version(link) == (1, 4, 0)
+
+
+@pytest.mark.parametrize("values, names", [
+    (["consola"], {"consola"}),
+    (["unjs/consola"], {"consola"}),
+    (["https://github.com/unjs/consola.git"], {"consola"}),
+    (["https://github.com/unjs/consola/"], {"consola"}),
+    (["/home/me/src/consola"], {"consola"}),
+    (["C:\\src\\consola"], {"consola"}),
+    (["@Scope/Lib"], {"@scope/lib", "lib"}),
+    (["", "  "], set()),
+    (None, set()),
+])
+def test_package_names(values, names):
+    assert mod.package_names(values) == names
+
+
+def test_cli_package_flag_dates_a_release_under_the_package_name(tmp_path):
+    lines = ["# Changelog", "", "## lib@3.2.0", "", "### Added", "", "- `Client.reconnect` now retries.", ""]
+    for i in range(60):
+        lines += [f"## lib@1.{i}.0", "", f"- helper_{i} was renamed to tool_{i}.", ""]
+    changelog = tmp_path / "changelog.md"
+    changelog.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    provenance = tmp_path / "provenance-map.json"
+    provenance.write_text(json.dumps({"entries": [{"export_name": "Client.reconnect"}]}), encoding="utf-8")
+    base = [sys.executable, str(SCRIPT_PATH), "--provenance", str(provenance), "--version", "3.2.0", str(changelog)]
+    for extra, kept in (([], False), (["--package", "o/lib"], True), (["--package", "other"], False)):
+        out = json.loads(subprocess.run(base + extra, capture_output=True, text=True, check=True).stdout)
+        assert any(m["line_number"] == 7 for m in out["matches"]) is kept
+
+
+# --------------------------------------------------------------------------
+# Every line is read in linear time: no pattern backtracks over a long run
+# --------------------------------------------------------------------------
+
+# The regexes these helpers replaced, kept here to prove the rewrite reads every heading the same.
+OLD_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+OLD_HEADING_MARKS = re.compile(r"^[\W_]+|[\W_]+$")
+
+
+def test_heading_words_and_strip_marks_read_every_heading_as_the_old_patterns():
+    rng = random.Random(1332)
+    alphabet = ["#", " ", "\t", "a", "B", "1", "_", "*", "[", "]", ":", "!", "-", "é", "⚠", "\u00a0", "`"]
+    for _ in range(20000):
+        line = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 14)))
+        old, new = OLD_HEADING.match(line), mod._HEADING.match(line)
+        assert bool(old) == bool(new), line
+        if old:
+            assert mod.heading_words(new) == old.group(2), line
+        assert mod.strip_marks(line) == OLD_HEADING_MARKS.sub("", line), line
+
+
+def _seconds(call) -> float:
+    started = time.perf_counter()
+    call()
+    return time.perf_counter() - started
+
+
+@pytest.mark.parametrize("line", [
+    "See [" + " " * 20000 + "x",       # R2-F1: an unclosed link
+    "See **" + " " * 20000 + "x",
+    "See __" + " " * 20000 + "x",
+    "[" * 20000 + "x",
+    "**a](" * 4000 + "x",
+])
+def test_an_unclosed_name_mark_is_read_in_linear_time(line):
+    """R2-F1: the link and bold patterns backtracked cubically on an
+    unclosed mark (17 s for 3,000 spaces); each line now takes
+    milliseconds, so a second is a wide margin."""
+    assert _seconds(lambda: mod.named_exports(line, frozenset({"x", "Session"}))) < 1
+
+
+@pytest.mark.parametrize("heading", [
+    "## " + "_" * 20000 + "x 1.0",       # R2-F2
+    "## " + "*_`[" * 5000 + "x 1.0",
+    "## " + "a-" * 10000 + "x 1.0",
+    "## @" + "a" * 20000 + "x 1.0",
+    "# a" + " " * 20000 + "b",          # the heading pattern itself
+    "## " + "!" * 20000 + "x",
+])
+def test_a_long_heading_is_read_in_linear_time(heading):
+    """R2-F2: the release pattern backtracked cubically on a long run of
+    marks (21 s for 1,200 underscores); dating, heading and mark reads now
+    take milliseconds."""
+    packages = mod.package_names(["lib"])
+    assert _seconds(lambda: (mod.release_version(heading, packages), mod.strip_marks(heading),
+                             mod.change_section(heading), mod._HEADING.match(heading))) < 1
+
+
+def test_a_long_line_is_scanned_in_linear_time(tmp_path):
+    """R2-F1 and R2-F2 end to end: the reviewer's lines, ten times longer,
+    through scan_files with --provenance, --version and a cap of 1."""
+    provenance = tmp_path / "provenance-map.json"
+    provenance.write_text(json.dumps({"entries": [{"export_name": "Client.open"}]}), encoding="utf-8")
+    prs = tmp_path / "prs.md"
+    prs.write_text("## #1: Fix\n\nSee [" + " " * 30000 + "x\n- `Client.open` is deprecated.\n", encoding="utf-8")
+    releases = tmp_path / "releases.md"
+    releases.write_text("## v3.2.0\n\n## " + "_" * 12000 + "x 1.0\n"
+                        + "".join(f"- `Client.open` gained option {i}.\n" for i in range(4)), encoding="utf-8")
+    assert _seconds(lambda: scan_files([str(prs), str(releases)], None, provenance=str(provenance),
+                                       version="3.2.1", max_candidates=1)) < 1
 
 
 def test_older_release_below_1_0_reads_the_minor_version():
