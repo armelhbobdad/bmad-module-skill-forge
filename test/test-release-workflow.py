@@ -237,6 +237,11 @@ def step(name: str) -> dict:
     return matches[0]
 
 
+def wait_timeout() -> int:
+    """The wait loop's TIMEOUT, in seconds, as the Wait for required status checks step sets it."""
+    return int(re.search(r"^\s*TIMEOUT=(\d+)$", step(WAIT)["run"], re.MULTILINE).group(1))
+
+
 def release_state(name: str, tool: str = "release-state.js") -> object:
     """An export of tools/<tool>, release-state.js by default, read through node (needs_node)."""
     proc = subprocess.run(
@@ -462,8 +467,8 @@ def test_wait_retries_a_failed_read_until_the_timeout(tmp_path):
     answers = [ok(THREE_PAGES), fail("connect: connection refused\n", "[]")]
     result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules(answers))
     assert result.code == 1, result.out
-    assert result.out.count(f"Reading the check-runs on {HEAD_SHA} failed") == 2700 // 20  # TIMEOUT in 20 s ticks
-    assert "did not all succeed within 2700s" in result.out
+    assert result.out.count(f"Reading the check-runs on {HEAD_SHA} failed") == wait_timeout() // 20  # TIMEOUT in 20 s ticks
+    assert f"did not all succeed within {wait_timeout()}s" in result.out
     assert "Pending: unknown, the check-runs could not be read." in result.out
 
 
@@ -486,7 +491,7 @@ def test_wait_timeout_names_the_cleanup_not_an_open_pr(tmp_path):
     )
     result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules([ok(pending)]))
     assert result.code == 1, result.out
-    assert "did not all succeed within 2700s" in result.out
+    assert f"did not all succeed within {wait_timeout()}s" in result.out
     assert "Pending: lint(in_progress)" in result.out
     assert "left open" not in result.out
     assert "closes the bot PR, unless it has merged, and deletes its branch" in result.out
@@ -525,7 +530,7 @@ def test_wait_names_the_resume_path_on_a_timeout_after_the_merge(tmp_path):
     pending = pages([check_run("lint", None, "2026-09-22T19:40:00Z", status="in_progress")])
     result = run_step(tmp_path, WAIT, WAIT_ENV, gh=wait_rules([ok(pending)], state=[ok("MERGED\n")]))
     assert result.code == 1, result.out
-    assert "did not all succeed within 2700s" in result.out
+    assert f"did not all succeed within {wait_timeout()}s" in result.out
     assert "so main now carries v3.0.0, which this run does not tag or publish" in result.out
     assert RESUME_HINT in result.out
     assert "Re-run failed jobs" not in result.out
@@ -551,8 +556,12 @@ def test_wait_reads_the_bot_pr_and_the_version_of_the_cut():
     # The loop counts only its sleeps toward TIMEOUT, so the step's own
     # timeout leaves room for the registration poll and the calls of each
     # tick: the loop's error, which reads the PR's state, must come first.
-    loop = int(re.search(r"^\s*TIMEOUT=(\d+)$", wait["run"], re.MULTILINE).group(1))
+    loop = wait_timeout()
     assert wait["timeout-minutes"] * 60 >= loop + 600
+    # python (windows-latest) runs the Python tests twice (3.11 and 3.15) and
+    # took up to 64.6 minutes (quality run 49086547462): the wait covers it,
+    # with room for the bot PR's run to start late.
+    assert loop >= 90 * 60
 
 
 @needs_shell
