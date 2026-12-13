@@ -42,7 +42,7 @@ The helper prints one JSON object whose keys are always present. Both workflows 
 | `failed` | `failed —` | tessl's own message, for example about the workspace, or a skill file the helper could not read, or a tessl call that did not answer in time. The steps record `failed — stopped before skf-tessl-review.py reported a result` when the shell tool stopped a helper call, and keep the run id when Tessl had accepted the review. |
 | `parse-failure` | `failed — Tessl Review output could not be read` | tessl printed no review SKF can read. |
 
-Only `reviewed` produces a score. For every other status the scores are null, and test-skill then scores External Validation from skill-check alone.
+Only `reviewed` produces a score. For every other status the scores are null, and test-skill then scores External Validation from SKF Skill Check alone.
 
 ## Floors
 

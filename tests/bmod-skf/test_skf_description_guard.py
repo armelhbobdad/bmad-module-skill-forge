@@ -1138,7 +1138,8 @@ class TestQuickSkillGuardProse:
     def test_the_protocol_lists_quick_skill_as_a_caller(self) -> None:
         text = _read(PROTOCOL_MD)
         calling = text[text.index("## Calling Workflows"):]
-        assert "- skills/skf-quick-skill/references/write-and-validate.md: wraps `skill-check check --fix` in §4" in calling
+        assert ("- skills/skf-quick-skill/references/write-and-validate.md: wraps SKF Skill Check's `check --fix` "
+                "in §3") in calling
         centralized = _slice(text, "## Why This Protocol Is Centralized", "## Calling Workflows")
         assert "quick-skill states them beside its one guarded call" in centralized
         # no calling stage loads the protocol any more (#600 leanness-5): §0 holds every rule it acts on

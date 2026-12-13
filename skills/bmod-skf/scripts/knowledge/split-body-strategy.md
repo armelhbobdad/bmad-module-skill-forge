@@ -9,7 +9,7 @@ Selective split is the recommended strategy when `split-body` is needed. Extract
 Vercel research shows inline passive context achieves 100% task accuracy vs 79% for on-demand retrieval. Full split-body moves all Tier 2 content to `references/`, forcing agents to retrieve it on demand. Selective split preserves the most-used content inline while still satisfying the body size constraint.
 
 Without selective split awareness:
-- `skill-check split-body --write` extracts everything, reducing agent effectiveness
+- A split that moves every section (upstream skill-check's `split-body --write` did) extracts everything, reducing agent effectiveness
 - Context snippet anchors (`#quick-start`, `#key-types`) may break if those sections move to references
 
 With selective split awareness:
@@ -28,7 +28,7 @@ When processing a split-body skill, any workflow step that reads SKILL.md conten
 
 ## Anti-Patterns
 
-- Running `skill-check split-body --write` without first attempting selective split
+- Moving every Tier 2 section to `references/` without first attempting selective split
 - Moving Tier 1 sections (Quick Start, Key API Summary) to references/ — these must stay inline
 - Splitting before checking whether context snippet anchors will break
 
