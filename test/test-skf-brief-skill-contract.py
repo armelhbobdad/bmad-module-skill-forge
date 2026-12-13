@@ -699,6 +699,32 @@ def test_write_brief_builds_the_envelope_after_the_qmd_registration():
     assert not stale, stale
 
 
+def test_a_skipped_embed_registers_the_brief_as_pending():
+    """Dogfood finding embed-already-running: a `qmd embed` that finds another embed running prints a skip line and
+    exits 0, while `qmd collection add` has already listed the brief's file, so the file count alone passed the
+    check. The registration embeds its own collection (`-c`), saves what the embed prints, and the check reads it:
+    a skipped embed records a warning and registers the entry with `status: "pending"`."""
+    qmd = _read(QMD_REGISTRATION)
+    creation = _section(qmd, "## Collection Creation")
+    embeds = [line for line in creation.splitlines() if line.startswith("qmd embed")]
+    assert embeds == ['qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"'] * 2, embeds
+    verification = _section(qmd, "## Embed Verification")
+    assert ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
+            '"{run_dir}/qmd-embed.log"') in verification
+    assert "`Another embed process is already running. Skipping.`" in verification
+    bullets = [line for line in verification.splitlines() if line.startswith("- ")]
+    assert bullets[0].startswith("- `documents` above 0 and `embedded` true: proceed to registry update with no "
+                                 "`status` field")
+    warning = ("QMD embed skipped for {skill-name}-brief: another qmd embed was running, so the brief has no vectors "
+               "yet. Run qmd embed -c {skill-name}-brief once it ends")
+    assert bullets[1].startswith("- `embedded` false: log the warning `" + warning + "`")
+    assert f'`{RECORD}--warning "{warning}"`' in bullets[1]
+    for bullet in bullets[1:]:
+        assert bullet.endswith('include `status: "pending"` in the entry'), bullet
+    registry = (REPO / "skills" / "bmod-skf" / "scripts" / "knowledge" / "qmd-registry.md").read_text(encoding="utf-8")
+    assert "or the brief's `qmd embed -c <name>` skipped because another embed was running" in registry
+
+
 def test_qmd_registration_never_halts_after_the_write():
     """A missing skf-forge-tier-rw.py costs the registry update, not the envelope of a brief already written.
     #1135 (architecture-2): the registration file resolves the helper and handles a missing one itself, so either
@@ -1754,7 +1780,8 @@ def test_a_source_that_is_not_a_github_repository_skips_doc_detection():
 
 def test_the_portfolio_and_embed_checks_are_helper_calls():
     """determinism-8: no qmd command is run, capped or merged by hand; the [auto] route resolves the helper from the
-    registration file it loads, and the embed check branches on `documents`."""
+    registration file it loads, and the embed check branches on `documents` and, since dogfood finding
+    embed-already-running, on `embedded`."""
     for path in (PORTFOLIO_CHECK, QMD_REGISTRATION):
         text = _read(path)
         for gone in ("awk", "qmd query", "qmd collection list", "qmd status", "\u2014"):
@@ -1779,8 +1806,9 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
     assert "No `-brief` collection is no failure" in warn and "nothing is recorded" in warn
     verify = _section(_read(QMD_REGISTRATION), "## Embed Verification")
     [call] = [line for line in verify.splitlines() if line.startswith("uv run {qmdPortfolioSimilarityHelper}")]
-    assert call == 'uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief"'
-    [above] = [line for line in verify.splitlines() if line.startswith("- `documents` above 0:")]
+    assert call == ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
+                    '"{run_dir}/qmd-embed.log"')
+    [above] = [line for line in verify.splitlines() if line.startswith("- `documents` above 0 and `embedded` true:")]
     assert "proceed to registry update with no `status` field" in above
     [pending] = [line for line in verify.splitlines() if line.startswith("- `documents` 0 or null")]
     for needle in ("a non-zero exit, no JSON, or no helper path", 'include `status: "pending"` in the entry', RECORD):

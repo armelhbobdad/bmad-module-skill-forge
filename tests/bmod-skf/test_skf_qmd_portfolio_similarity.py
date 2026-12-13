@@ -358,8 +358,37 @@ def test_queries_run_at_most_concurrency_at_a_time(monkeypatch):
 ])
 def test_verify_collection_prints_the_listed_count(tmp_path, listing, name, documents):
     qmd = Qmd(tmp_path, listing)
-    assert _json(qmd.run("verify-collection", name)) == {"name": name, "documents": documents}
+    assert _json(qmd.run("verify-collection", name)) == {"name": name, "documents": documents, "embedded": None}
     assert qmd.calls() == [["collection", "list"]]
+
+
+# What qmd 2.9.0 prints when the embed ran, and when another embed held the lock (it exits 0 on both).
+EMBED_RAN = ("Model: embeddinggemma-300M-Q8_0\n\n\u2713 Done! Embedded 2 chunks from 1 documents in 3s\n")
+EMBED_SKIPPED = "Another embed process is already running. Skipping.\n"
+
+
+@pytest.mark.parametrize("log,embedded", [
+    pytest.param(EMBED_RAN, True, id="ran"),
+    pytest.param("\u2713 All content hashes already have embeddings.\n", True, id="nothing-to-embed"),
+    pytest.param(EMBED_SKIPPED, False, id="skipped"),
+    pytest.param("Model: x\r\n" + EMBED_SKIPPED.replace("\n", "\r\n"), False, id="skipped-crlf"),
+])
+def test_a_skipped_embed_is_no_verified_collection(tmp_path, log, embedded):
+    """Dogfood finding embed-already-running: `qmd collection add` lists the brief's file before any vector is
+    built, so a `qmd embed` that skipped because another embed was running still left `documents` at 1. The embed
+    log the registration saves tells the two apart."""
+    qmd = Qmd(tmp_path, _listing(("demo-brief", 1)))
+    (tmp_path / "embed.log").write_bytes(log.encode("utf-8"))
+    out = _json(qmd.run("verify-collection", "demo-brief", "--embed-log", str(tmp_path / "embed.log")))
+    assert out == {"name": "demo-brief", "documents": 1, "embedded": embedded}
+    assert qmd.calls() == [["collection", "list"]]
+
+
+def test_an_unreadable_embed_log_is_a_usage_error(tmp_path):
+    qmd = Qmd(tmp_path, _listing(("demo-brief", 1)))
+    proc = qmd.run("verify-collection", "demo-brief", "--embed-log", str(tmp_path / "missing.log"))
+    assert proc.returncode == 2 and proc.stdout == b""
+    assert proc.stderr.decode("utf-8").startswith("skf-qmd-portfolio-similarity: cannot read --embed-log ")
 
 
 def test_a_count_belongs_to_its_own_block():
