@@ -12,7 +12,8 @@ saves ~150-250 tokens per workflow invocation and removes a quiet drift
 seam — the JS-vs-TS disambiguation in particular benefits from being
 co-located with a deterministic rule rather than restated in prose.
 
-Detection rules (apply in order, first match wins):
+Detection rules (apply in order, first match wins, but see "Which manifests
+decide" below for manifests side by side):
 
   0. workspace_signal (optional, from skf-detect-workspaces.manifest_kind):
        "cargo-workspace"       → rust (high)
@@ -48,8 +49,14 @@ benchmarks, scripts, tools, ...) below that root is not the project's own
 package, so it decides only when no other manifest exists. The rules then
 run over the shallowest of the remaining manifests first: the manifests of
 the least deep folder that holds one decide, in rule order, so a root
-pyproject.toml beats docs/package.json and pydantic-core/Cargo.toml. A
-manifest at the root decides at its rule's confidence. When none sits at
+pyproject.toml beats docs/package.json and pydantic-core/Cargo.toml. When
+those manifests name more than one language (a root package.json beside a
+pyproject.toml), rule order alone does not decide: the first of them in
+source_language (below), the language most of the tree's source files are
+written in, decides (a package.json without tsconfig.json counts for
+TypeScript files too), and when none is in it, the first in rule order
+decides at low confidence, so the caller asks. A manifest at the root
+decides at its rule's confidence. When none sits at
 the root (CPython's listing holds only Platforms/ and PCbuild/ ones), the
 shallowest manifest below it decides at medium confidence, and
 detected_languages ends with source_language, the language most of the
@@ -108,8 +115,9 @@ Output (JSON on stdout):
                        (rule 11's language, or unknown), whatever decided
                        `language`: the language most source files are in
   detected_languages — ordered, deduplicated list of EVERY manifest-level
-                       match, ranked as the winner walk ranks them (folder
-                       depth, then rule order), then the languages of the
+                       match: `language` first, then the others ranked as
+                       the winner walk ranks them (folder depth, then rule
+                       order), then the languages of the
                        manifests that never decide (non-core folders), then
                        source_language when no manifest sits at the root.
                        language == detected_languages[0] whenever the manifest
@@ -445,7 +453,9 @@ def _detected_languages(payload: dict[str, Any], winner: dict[str, Any]) -> list
         return [winner["language"]]
 
     ranked = _ranked_manifests(tree)
-    langs: list[str] = []
+    # The winner first: the source files may have settled a tie between
+    # manifests side by side in favour of one later in rule order.
+    langs: list[str] = [winner["language"]] if ranked["deciding"] else []
     for _depth, _rank, _path, result in ranked["deciding"] + ranked["other"]:
         if result["language"] not in langs:
             langs.append(result["language"])
@@ -461,6 +471,35 @@ def _detected_languages(payload: dict[str, Any], winner: dict[str, Any]) -> list
     # fallback (rule 11). Carry its best guess, or [] when it was "unknown".
     fallback_language = winner["language"]
     return [] if fallback_language == "unknown" else [fallback_language]
+
+
+# A manifest and the source files agree when they name one family: a
+# package.json without tsconfig.json says javascript over .ts files too.
+_FAMILY = {"typescript": "javascript"}
+
+
+def _settle(deciding: list[tuple[int, int, str, dict[str, Any]]],
+            tree: list[str]) -> tuple[int, str, dict[str, Any]]:
+    """(depth, path, result) of the manifest that decides (see the module
+    docstring): the first ranked one, unless the manifests of the shallowest
+    folder depth name several languages. Then the first of them whose
+    language most of the tree's source files are written in decides, and
+    when none is, the first ranked one decides at low confidence."""
+    depth, _rank, path, result = deciding[0]
+    shallowest = [m for m in deciding if m[0] == depth]
+    languages = list(dict.fromkeys(m[3]["language"] for m in shallowest))
+    if len(languages) < 2:
+        return depth, path, result
+    source = _frequency_fallback(tree)["language"]
+    named = " and ".join(f"{m[2]} ({m[3]['language']})" for m in shallowest)
+    for _depth, _rank, m_path, m_result in shallowest:
+        if _FAMILY.get(m_result["language"], m_result["language"]) == _FAMILY.get(source, source):
+            return depth, m_path, {**m_result, "detection_source": (
+                f"{m_result['detection_source']}, the language most source files are in, "
+                f"of the manifests side by side: {named}")}
+    return depth, path, {**result, "confidence": "low", "detection_source": (
+        f"{result['detection_source']}, first in rule order of the manifests side by side, none of them in "
+        f"the language most source files are in ({source}): {named}")}
 
 
 def detect(payload: dict[str, Any]) -> dict[str, Any]:
@@ -503,13 +542,13 @@ def _winner(payload: dict[str, Any]) -> dict[str, Any]:
     # a manifest): the first ranked manifest decides.
     deciding = _ranked_manifests(tree)["deciding"]
     if deciding:
-        depth, _rank, path, result = deciding[0]
+        depth, path, result = _settle(deciding, tree)
         if depth > 0:
             # No manifest at the root: one below it is a guess about the
             # whole tree, never a high-confidence answer.
             result = {
                 "language": result["language"],
-                "confidence": "medium",
+                "confidence": "low" if result["confidence"] == "low" else "medium",
                 "detection_source": f"{result['detection_source']} at {path} (no manifest at the tree's root)",
             }
         return {**result, "fallback_to_extension_frequency": False}

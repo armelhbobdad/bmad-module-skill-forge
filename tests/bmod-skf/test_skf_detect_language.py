@@ -402,11 +402,12 @@ def test_single_manifest_reports_one_language_and_preserves_envelope():
 
 
 def test_multi_manifest_three_ecosystems_in_priority_order():
-    """package.json (no tsconfig) + Cargo.toml + go.mod — javascript, then rust, then go."""
-    tree = ["package.json", "Cargo.toml", "go.mod", "src/lib.rs"]
+    """package.json (no tsconfig) + Cargo.toml + go.mod at the root over Go sources: the source files settle the
+    tie (dogfood finding conflicting-root-manifests), and the rest follow in rule order."""
+    tree = ["package.json", "Cargo.toml", "go.mod", "main.go", "cmd/run.go"]
     result = mod.detect({"tree": tree})
-    assert result["language"] == "javascript"  # winner unchanged (rule 1 first)
-    assert result["detected_languages"] == ["javascript", "rust", "go"]
+    assert (result["language"], result["confidence"]) == ("go", "high")
+    assert result["detected_languages"] == ["go", "javascript", "rust"]
 
 
 def test_dedup_of_same_language_manifests():
@@ -455,7 +456,7 @@ def test_workspace_signal_override_reports_single_decisive_language():
 
 def test_cli_stdin_emits_detected_languages():
     """detected_languages round-trips through the CLI/JSON boundary."""
-    payload = {"tree": ["package.json", "tsconfig.json", "Cargo.toml", "src/lib.rs"]}
+    payload = {"tree": ["package.json", "tsconfig.json", "Cargo.toml", "src/index.ts"]}
     proc = subprocess.run(
         [sys.executable, str(SCRIPT_PATH)],
         input=json.dumps(payload),
@@ -714,6 +715,56 @@ def test_a_root_pyproject_beats_a_nested_rust_core():
     assert result["detected_languages"] == ["python", "rust"]
 
 
+# Dogfood finding conflicting-root-manifests: a root package.json beside a
+# root pyproject.toml decided javascript at high confidence over a Python
+# library, by rule order alone. The source files settle the tie.
+PY_SOURCES = ["src/foo/__init__.py", "src/foo/core.py", "src/foo/cli.py", "tests/test_core.py"]
+
+
+def test_a_root_package_json_beside_a_pyproject_over_python_sources_is_python():
+    result = mod.detect({"tree": ["package.json", "pyproject.toml", *PY_SOURCES, "scripts/build.js"]})
+    assert_result_shape(result)
+    assert (result["language"], result["confidence"], result["source_language"]) == ("python", "high", "python")
+    assert result["detected_languages"] == ["python", "javascript"]
+    assert result["detection_source"].startswith("pyproject.toml present, the language most source files are in")
+    assert "package.json (javascript) and pyproject.toml (python)" in result["detection_source"]
+
+
+def test_the_same_manifests_over_javascript_sources_stay_javascript():
+    tree = ["package.json", "pyproject.toml", "index.js", "lib/a.js", "lib/b.js", "tools/gen.py"]
+    result = mod.detect({"tree": tree})
+    assert (result["language"], result["confidence"]) == ("javascript", "high")
+    assert result["detected_languages"] == ["javascript", "python"]
+
+
+def test_a_package_json_without_tsconfig_counts_for_typescript_sources():
+    result = mod.detect({"tree": ["package.json", "setup.py", "src/a.ts", "src/b.ts", "src/c.ts", "x.py"]})
+    assert (result["language"], result["confidence"]) == ("javascript", "high")
+
+
+def test_manifests_side_by_side_that_the_sources_match_neither_give_low_confidence():
+    result = mod.detect({"tree": ["package.json", "pyproject.toml", "main.go", "pkg/a.go", "pkg/b.go"]})
+    assert_result_shape(result)
+    assert (result["language"], result["confidence"], result["source_language"]) == ("javascript", "low", "go")
+    assert result["detected_languages"] == ["javascript", "python"]
+    assert "none of them in the language most source files are in (go)" in result["detection_source"]
+
+
+def test_manifests_of_one_language_side_by_side_keep_their_confidence():
+    """pyproject.toml + setup.cfg, or pom.xml + build.gradle, name one language: no tie, the source files unread."""
+    result = mod.detect({"tree": ["pyproject.toml", "setup.cfg", "a.js", "b.js", "c.js"]})
+    assert (result["language"], result["confidence"]) == ("python", "high")
+    assert result["detection_source"] == "pyproject.toml present"
+
+
+def test_a_shallower_manifest_still_beats_a_deeper_one_in_the_source_language():
+    """Only the manifests of the shallowest depth tie: a root package.json over Python sources with the
+    pyproject.toml one folder down stays javascript, as before."""
+    result = mod.detect({"tree": ["package.json", "py/pyproject.toml", *PY_SOURCES]})
+    assert (result["language"], result["confidence"]) == ("javascript", "high")
+    assert result["detected_languages"] == ["javascript", "python"]
+
+
 # python/cpython at the root: no manifest, so the shallowest one below
 # decides, at medium confidence, and the language of its source files ends
 # detected_languages.
@@ -777,9 +828,15 @@ def test_the_shallowest_core_folder_decides_before_rule_order():
 
 
 def test_rule_order_decides_within_one_depth():
+    """With no source file to settle the tie, rule order picks the first guess, at low confidence."""
     result = mod.detect({"tree": ["x/Cargo.toml", "y/package.json", "y/tsconfig.json", "README.md"]})
-    assert (result["language"], result["confidence"]) == ("typescript", "medium")
+    assert (result["language"], result["confidence"]) == ("typescript", "low")
     assert result["detected_languages"] == ["typescript", "rust"]
+    # Sources below the root settle it, at the medium confidence of a manifest below the root.
+    result = mod.detect({"tree": ["x/Cargo.toml", "x/src/lib.rs", "y/package.json", "y/tsconfig.json"]})
+    assert (result["language"], result["confidence"]) == ("rust", "medium")
+    assert result["detected_languages"] == ["rust", "typescript"]
+    assert "x/Cargo.toml" in result["detection_source"]
 
 
 def test_a_docs_tsconfig_does_not_turn_a_root_package_into_typescript():
