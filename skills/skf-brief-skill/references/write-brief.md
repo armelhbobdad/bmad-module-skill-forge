@@ -118,15 +118,19 @@ uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amen
 
 Pass every key, `null` when unset: the writer decides what reaches the YAML.
 
-**Ratify run (`ratify_mode: true`):** write from the brief step 1 ratified, `{ratify_source_path}`, so nothing it holds is retyped. The writer keeps every field of that brief that it renders and the patch below does not name, such as its version, which step 2 never re-derives on a ratify run (an [R] pass analyzes the brief's ref but keeps the hydrated version), its git refs and its `scope.amendments` log. The patch holds the fields step 4 or a step 3 `[R]` pass can change: write each `<field>` as its current value in JSON, `null` when it is unset, which removes the key (an `[R]` pass that moved `scope.type` off `component-library` unsets the three component-library fields). Add any other field the user changed at step 4 under its brief key; a changed `version` sets `target_version` too when the brief holds one, because the writer keeps the two equal:
+**Ratify run (`ratify_mode: true`):** write from the brief step 1 ratified, `{ratify_source_path}`, so nothing it holds is retyped. The writer keeps every field of that brief that it renders and the patch below does not name, such as its version, which step 2 never re-derives on a ratify run (an [R] pass analyzes the brief's ref but keeps the hydrated version), its git refs and its `scope.amendments` log. Step 4 or a step 3 `[R]` pass can change `name`, `description`, `language`, `scripts_intent`, `assets_intent`, `doc_urls` and the `scope` fields `type`, `include`, `exclude`, `notes`, `rationale`, `tier_a_include`, `registry_path`, `ui_variants` and `demo_patterns`. The patch names only the ones that changed: compare each with the value step 1 hydrated, and leave out every field that still holds it, free text such as `description` and `scope.notes` included, so the writer keeps the brief's own text. Write a changed field as its new value in JSON, a scope field inside one `scope` object, and a field the pass unset as `null`, which removes the key (an `[R]` pass that moved `scope.type` off `component-library` unsets the three component-library fields: `{"scope": {"type": "public-api", "registry_path": null, "ui_variants": null, "demo_patterns": null}}`). Add any other field the user changed at step 4 under its brief key; a changed `version` sets `target_version` too when the brief holds one, because the writer keeps the two equal:
 
 ```bash
 cat > "{run_dir}/ratify-patch.json" <<'SKF_JSON'
-{"name": <name>, "description": <description>, "language": <language>,
- "scope": {"type": <scope.type>, "include": <scope.include>, "exclude": <scope.exclude>, "notes": <scope.notes>, "rationale": <scope.rationale>, "tier_a_include": <scope.tier_a_include>, "registry_path": <scope.registry_path>, "ui_variants": <scope.ui_variants>, "demo_patterns": <scope.demo_patterns>},
- "scripts_intent": <scripts_intent>, "assets_intent": <assets_intent>, "doc_urls": <doc_urls>}
+<one JSON object: each changed field under its brief key, the scope fields inside "scope">
 SKF_JSON
 uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" > "{run_dir}/brief-write.json"
+```
+
+When no field changed, as on a headless ratify run, whose step 4 takes `[C]`, write no patch and leave `--patch-file` out, so the brief is written from its own file alone:
+
+```bash
+uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --base-brief "{ratify_source_path}" > "{run_dir}/brief-write.json"
 ```
 
 `--held-amendments-only` drops a `scope.amendments` entry whose change the patched scope no longer holds, as on the derive route.

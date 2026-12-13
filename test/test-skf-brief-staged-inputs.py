@@ -33,7 +33,9 @@ Step 5b gate run 3 (determinism-3): step 5 writes a ratified brief from the
 brief file with a staged patch of the fields steps 3 and 4 can change
 (--base-brief, --patch-file), so the fields no step changes, the
 amendments log among them, are never retyped; only a derive run stages the
-flat payload.
+flat payload. Dogfood finding ratify-patch: the patch names only the fields
+that changed, so a description or scope notes nobody edited are never
+retyped either, and a run that changed nothing writes no patch at all.
 
 v4.0.0 quality gate run 2 (determinism-1): the [auto] path keeps the doc
 detector's JSON in the run folder and hands it, with the upstream brief, to
@@ -981,7 +983,7 @@ def test_a_refused_doc_url_drops_the_enrichment_and_keeps_the_upstream_brief(tmp
     assert result["valid"] is True and result["brief"] == upstream
 
 
-# The fields step 4 or a step 3 [R] pass can change: the ratify patch names each, and no other.
+# The fields step 4 or a step 3 [R] pass can change: the ratify paragraph names each, and no other.
 RATIFY_PATCH_FIELDS = {
     "name", "description", "language", "scripts_intent", "assets_intent", "doc_urls", "scope.type", "scope.include",
     "scope.exclude", "scope.notes", "scope.rationale", "scope.tier_a_include", "scope.registry_path",
@@ -998,9 +1000,9 @@ def _value(context: dict, dotted: str):
 
 def _ratify_change(name: str, context: dict) -> dict:
     """The run's context after `name`: what step 4 or a step 3 [R] pass changed; returns any step 4 change to a
-    field the patch template does not name, which the prose adds to the patch under its brief key."""
+    field the list of changeable fields does not name, which the prose adds to the patch under its brief key."""
     if name == "step-four-description":
-        context["description"] = "Demo's buttons and dialogs. Use when it's a UI task in Demo."
+        context["description"] = "Demo's buttons and dialogs. Use when it's a \"UI\" task in Demo."
     elif name == "revise-off-component-library":
         # scope-definition.md Rules: the pass drops the three fields when the type leaves component-library.
         context["scope"].update(type="public-api", include=["packages/ui/src/index.ts"])
@@ -1013,6 +1015,27 @@ def _ratify_change(name: str, context: dict) -> dict:
     return {}
 
 
+def _ratify_patch(hydrated: dict, context: dict, extra: dict) -> dict:
+    """The patch the ratify paragraph asks for: each changeable field whose value differs from the hydrated one,
+    its new value or null when the pass unset it, the scope fields inside one `scope` object."""
+    patch: dict = {}
+    for dotted in sorted(RATIFY_PATCH_FIELDS):
+        before, after = _value(hydrated, dotted), _value(context, dotted)
+        if before == after:
+            continue
+        *parents, key = dotted.split(".")
+        (patch.setdefault("scope", {}) if parents else patch)[key] = after
+    return {**patch, **extra}
+
+
+def _changeable_fields(paragraph: str) -> set[str]:
+    """The fields the ratify paragraph says step 4 or an [R] pass can change, scope ones as `scope.<field>`."""
+    listed = paragraph[paragraph.index("pass can change "):paragraph.index(". The patch names only")]
+    top, _, scope = listed.partition("the `scope` fields")
+    return ({name for name in re.findall(r"`([a-z_]+)`", top)}
+            | {f"scope.{name}" for name in re.findall(r"`([a-z_]+)`", scope)})
+
+
 @needs_bash
 @pytest.mark.parametrize("change", [
     pytest.param("none", id="as-ratified"),
@@ -1022,37 +1045,47 @@ def _ratify_change(name: str, context: dict) -> dict:
 ])
 def test_a_ratify_run_writes_from_the_brief_it_ratified(tmp_path, change):
     """Step 5b gate run 3 (determinism-3): step 5 writes a ratified brief from the file step 1 read, with a patch
-    of the fields steps 3 and 4 can change, so the amendments log, the tier-A list, the git refs and the version
-    survive though no step retypes them, and the component-library fields go only when an [R] pass drops them."""
+    of the fields steps 3 and 4 changed, so the amendments log, the tier-A list, the git refs and the version
+    survive though no step retypes them, and the component-library fields go only when an [R] pass drops them.
+    Dogfood finding ratify-patch: the patch leaves out every field that still holds its hydrated value, the free
+    text included, and a run that changed nothing runs the writer with no patch."""
     section = _section(_read(WRITE_BRIEF), "### 3. Write the Brief")
-    [block] = _blocks(section, "--base-brief")
-    template = HEREDOC_RE.search(block).group("body")
-    assert set(re.findall(r"<([a-z_.]+)>", template)) == RATIFY_PATCH_FIELDS
-    for kept in ('"amendments"', '"version"', '"target_ref"', '"source_ref"', '"created"'):
-        assert kept not in template, kept
+    [paragraph] = [line for line in section.splitlines() if line.startswith("**Ratify run (`ratify_mode: true`):**")]
+    assert _changeable_fields(paragraph) == RATIFY_PATCH_FIELDS
+    patched, unpatched = _blocks(section, "--base-brief")
+    template = HEREDOC_RE.search(patched).group("body")
+    assert "--patch-file" not in unpatched and "<<" not in unpatched
+    assert unpatched.strip() == patched.splitlines()[-1].replace(' --patch-file "{run_dir}/ratify-patch.json"', "")
     upstream = _upstream_brief(tmp_path)
     source = tmp_path / "upstream" / "skill-brief.yaml"
     # gather-intent-ratify.md §3 hydrates the run's context from the parsed brief, field for field.
     context = json.loads(json.dumps(upstream))
     extra = _ratify_change(change, context)
-    patch = template
-    for dotted in RATIFY_PATCH_FIELDS:
-        patch = patch.replace(f"<{dotted}>", json.dumps(_value(context, dotted)))
-    patch = json.dumps({**json.loads(patch), **extra})
+    patch = _ratify_patch(upstream, context, extra)
+    if change != "revise-off-component-library":
+        assert "scope" not in patch  # no scope field changed, so none is retyped
+    else:
+        assert set(patch["scope"]) == {"type", "include", "rationale", *COMPONENT_FIELDS}
+        assert all(patch["scope"][field] is None for field in COMPONENT_FIELDS)
+    if change != "step-four-description":
+        assert "description" not in patch
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     target = tmp_path / "forge" / "demo" / "skill-brief.yaml"
-    script = (block.replace(template, patch).replace("{run_dir}", run_dir.as_posix())
+    block = patched.replace(template, json.dumps(patch)) if patch else unpatched
+    script = (block.replace("{run_dir}", run_dir.as_posix())
               .replace("{resolved-target-path}", target.as_posix())
               .replace("{ratify_source_path}", source.as_posix())
               .replace("uv run {writeSkillBriefHelper}", _script("skf-write-skill-brief.py")))
     proc = _bash(script)
     assert proc.returncode == 0, proc.stderr
+    assert (run_dir / "ratify-patch.json").exists() is bool(patch)
     # #1134: the writer's result is saved for --warnings-file, and step 5 reads the path and version there.
     assert json.loads((run_dir / "brief-write.json").read_text(encoding="utf-8"))["version"] == context["version"]
     assert "version_resolved" not in target.read_text(encoding="utf-8")
     written = json.loads(_run("skf-validate-brief-schema.py", str(target)).stdout)["brief"]
     assert written == context
+    assert written["scope"]["notes"] == upstream["scope"]["notes"]
     assert written["scope"]["amendments"] == upstream["scope"]["amendments"]
     assert written["scope"]["tier_a_include"] == upstream["scope"]["tier_a_include"]
     assert (written["target_ref"], written["source_ref"]) == (upstream["target_ref"], upstream["source_ref"])

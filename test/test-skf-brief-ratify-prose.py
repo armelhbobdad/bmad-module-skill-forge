@@ -15,8 +15,10 @@ is retyped or dropped. #1136 (enhancement-3): a target, a brief path
 included, given when invoking the skill answers the first prompt. #1137
 (enhancement-4): step 1 offers `[U] Revise` of a finished brief for the
 target through the ratify route, and a derive run that overwrites a brief
-keeps the brief's `scope.amendments`. No test runs the step prose, so these
-checks pin it.
+keeps the brief's `scope.amendments`. Dogfood finding ratify-patch: the
+ratify patch names only the fields step 4 or an [R] pass changed, so the
+brief's free text is never retyped, and a run that changed nothing writes
+the brief with no patch. No test runs the step prose, so these checks pin it.
 """
 
 from __future__ import annotations
@@ -106,15 +108,17 @@ def test_ratify_hydration_keeps_the_component_library_fields():
     for field in ("registry_path", "ui_variants", "demo_patterns"):
         assert f'"scope_{field}"' in flat_keys, field
     # A derive run's payload names the three flat keys. Step 5b gate run 3 (determinism-3): a ratify run writes
-    # from the brief it ratified, which keeps them, and its patch names them, so an [R] pass that sets or drops
-    # them reaches the brief.
+    # from the brief it ratified, which keeps them, and its patch names them when an [R] pass sets or drops them,
+    # so that change reaches the brief.
     write = _section(_read(REFERENCES / "write-brief.md"), "### 3. Write the Brief")
-    [call] = [line for line in write.splitlines() if line.startswith("uv run {writeSkillBriefHelper}")
-              and "--base-brief" in line]
-    assert '--base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json"' in call
+    patched, unpatched = [line for line in write.splitlines() if line.startswith("uv run {writeSkillBriefHelper}")
+                          and "--base-brief" in line]
+    assert '--base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json"' in patched
+    assert '--base-brief "{ratify_source_path}" >' in unpatched
+    [ratify] = [line for line in write.splitlines() if line.startswith("**Ratify run (`ratify_mode: true`):**")]
     for field in ("registry_path", "ui_variants", "demo_patterns"):
         assert f'"scope_{field}":' in write, field
-        assert f'"{field}": <scope.{field}>' in write, field
+        assert f"`{field}`" in ratify and f'"{field}": null' in ratify, field
 
 
 def test_revise_scope_keeps_the_hydrated_component_library_fields_and_amendments():
@@ -214,3 +218,29 @@ def test_a_derive_run_that_overwrites_a_brief_keeps_its_amendments():
     payload = section[section.index("```json\n"):section.index("```\n", section.index("```json\n") + 8)]
     assert '"scope_amendments":     null | [{"...": "each entry of the existing_amendments §2b bound, verbatim"}],' \
         in payload
+
+
+def test_the_ratify_patch_names_only_the_fields_that_changed():
+    """Dogfood finding ratify-patch: the writer keeps every field a patch leaves out, so the patch names only the
+    fields step 4 or an [R] pass changed (an unset one as null), never the description or scope notes nobody
+    edited, and a ratify run that changed nothing, a headless one among them, leaves --patch-file out."""
+    write = _section(_read(REFERENCES / "write-brief.md"), "### 3. Write the Brief")
+    ratify = write[write.index("**Ratify run (`ratify_mode: true`):**"):write.index("`--held-amendments-only` drops")]
+    flowing = " ".join(ratify.split())
+    for needle in ("The patch names only the ones that changed: compare each with the value step 1 hydrated, and "
+                   "leave out every field that still holds it, free text such as `description` and `scope.notes` "
+                   "included, so the writer keeps the brief's own text.",
+                   "a field the pass unset as `null`, which removes the key",
+                   "When no field changed, as on a headless ratify run, whose step 4 takes `[C]`, write no patch "
+                   "and leave `--patch-file` out"):
+        assert needle in flowing, needle
+    assert "write each `<field>` as its current value" not in flowing
+    calls = [line for line in ratify.splitlines() if line.startswith("uv run {writeSkillBriefHelper}")]
+    assert calls == [
+        'uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --base-brief '
+        '"{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" > "{run_dir}/brief-write.json"',
+        'uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --base-brief '
+        '"{ratify_source_path}" > "{run_dir}/brief-write.json"']
+    # The heredoc stages a patch the run builds, never a template that restates every field.
+    body = ratify[ratify.index("<<'SKF_JSON'\n") + 13:ratify.index("\nSKF_JSON\n")]
+    assert "<description>" not in body and "<scope.notes>" not in body, body

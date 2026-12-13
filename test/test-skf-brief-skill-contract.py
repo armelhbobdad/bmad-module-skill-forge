@@ -601,7 +601,7 @@ SAVED_HELPER_OUTPUTS = (
     (RATIFY, "{validateBriefSchemaHelper}", "ratify-validation.json", 1),
     (AUTO_BRIEF, "{validateBriefSchemaHelper}", "upstream-validation.json", 1),
     (AUTO_VALIDATE, "{validateBriefSchemaHelper}", "auto-validation.json", 1),
-    (WRITE_BRIEF, "{writeSkillBriefHelper}", "brief-write.json", 2),
+    (WRITE_BRIEF, "{writeSkillBriefHelper}", "brief-write.json", 3),  # derive, ratify with and without a patch
     (AUTO_BRIEF, "{writeSkillBriefHelper}", "brief-write.json", 1),
     (ANALYZE_TARGET, "{detectWorkspacesHelper} --tree-file \"{run_dir}/tree.json\" --manifest-dir", "workspaces.json",
      1),
@@ -825,10 +825,13 @@ def test_ratify_version_line_names_the_r_pass():
     assert ("such as its version, which step 2 never re-derives on a ratify run (an [R] pass analyzes the "
             "brief's ref but keeps the hydrated version)") in line
     assert "this path never ran step 2" not in line
-    [call] = [line for line in section.splitlines() if "--base-brief" in line]
-    assert call == ('uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
-                    '--base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" '
-                    '> "{run_dir}/brief-write.json"')
+    # With a patch of the fields that changed, and without one when none did (dogfood finding ratify-patch).
+    calls = [line for line in section.splitlines() if "--base-brief" in line]
+    assert calls == ['uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
+                     '--base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" '
+                     '> "{run_dir}/brief-write.json"',
+                     'uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
+                     '--base-brief "{ratify_source_path}" > "{run_dir}/brief-write.json"']
     confirm = _read(REFERENCES / "confirm-brief.md")
     assert "rely on the hydrated `version` (step 5 writes from the ratified file, which keeps it)" in confirm
     for path in sorted(SKILL_DIR.rglob("*.md")):

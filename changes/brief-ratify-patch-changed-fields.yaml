@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-brief-skill
+summary: |
+  A ratify run (a brief given to Brief Skill to review and write back, or a headless run with `from_brief`) no longer copies the brief's description and scope notes by hand into the patch it writes with. The patch now names only the fields changed at the review or in a scope revision, and a run that changed nothing, such as a headless ratify, writes the brief from its own file with no patch, so the text in the brief is kept exactly as written.
