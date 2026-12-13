@@ -31,7 +31,7 @@ import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "skills" / "skf-campaign" / "scripts" / "campaign-render-kickoff.py"
-TEMPLATE = REPO_ROOT / "skills" / "skf-campaign" / "templates" / "kickoff-template.md"
+TEMPLATE = REPO_ROOT / "skills" / "skf-campaign" / "assets" / "kickoff-template.md"
 STEP_05 = REPO_ROOT / "skills" / "skf-campaign" / "references" / "step-05-skill-loop.md"
 GATE_SCRIPT = REPO_ROOT / "skills" / "skf-campaign" / "scripts" / "campaign-quality-gate.py"
 

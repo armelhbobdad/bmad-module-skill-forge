@@ -90,14 +90,15 @@ quality_gate_soft_fallback = 80
 
 # Lift the canonical template paths so orgs can substitute house-style copies
 # without forking the skill. Each defaults to its bundled file under
-# templates/, a path from the skill root. Keep a house-style copy outside the
+# assets/, a path from the skill root. Keep a house-style copy outside the
 # skill folder, which every update overwrites, and name it as
 # {project-root}/<path to the copy>. On Activation step 3 halts the campaign
 # (exit 2, `invalid-input`) on one that names no readable file, before Setup
-# or a resume (`campaign status` skips it).
+# or a resume (`campaign status` skips it). A bare path under templates/,
+# where Skill Forge kept these templates before 13.1, is read from assets/.
 
-report_template_path = "templates/campaign-report-template.md"
-kickoff_template_path = "templates/kickoff-template.md"
+report_template_path = "assets/campaign-report-template.md"
+kickoff_template_path = "assets/kickoff-template.md"
 
 # Optional post-completion hook: a shell command, not an instruction. When
 # non-empty, step-11 runs it from {project-root} once the campaign is

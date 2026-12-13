@@ -83,7 +83,7 @@ SCORE_FILE = REFS / "score.md"
 REPORT_FILE = REFS / "report.md"
 SCORING_FILE = REFS / "scoring-rules.md"
 SKILL_MD = TS_DIR / "SKILL.md"
-TEMPLATE_FILE = TS_DIR / "templates" / "test-report-template.md"
+TEMPLATE_FILE = TS_DIR / "assets" / "test-report-template.md"
 FORMATS_FILE = TS_DIR / "assets" / "output-section-formats.md"
 HEADINGS_FILE = TS_DIR / "assets" / "report-headings.txt"
 GAP_LEDGER = TS_DIR / "scripts" / "gap-ledger.py"
@@ -1858,7 +1858,7 @@ class TestReportTerminalSequence:
         assert "`test_report_template_path` names `{templateFile}`, which is not a readable file" in flow
         assert "`test_report_template_path` names `{templateFile}`, which lacks:" in flow
         assert ("Point it at your copy in `{project-root}/_bmad/custom/skf-test-skill.toml` or `.user.toml`, or "
-                "re-install SKF when it is the bundled `templates/test-report-template.md`.") in flow
+                "re-install SKF when it is the bundled `assets/test-report-template.md`.") in flow
         assert "releases the lock and stages `{run_dir}/halt.json` as the **Halt envelope** paragraph says" in flow
         assert flow.index(halt) < flow.index("Then create it under the in-progress name")
         # One list: both stage files bind it, and it holds the template's headings, each line ended.
@@ -1869,7 +1869,7 @@ class TestReportTerminalSequence:
         assert listed.splitlines() == TEMPLATE_HEADINGS
         assert [line for line in _read(TEMPLATE_FILE).splitlines() if line.startswith("## ")] == TEMPLATE_HEADINGS
         binding = _flow(_slice(_read(SKILL_MD), "- `{testReportTemplatePath}` ←", "\n"))
-        assert "`workflow.test_report_template_path` if non-empty, else `templates/test-report-template.md`" in binding
+        assert "`workflow.test_report_template_path` if non-empty, else `assets/test-report-template.md`" in binding
         assert "each heading `assets/report-headings.txt` lists" in binding and "init.md §6c checks" in binding
         assert _fence(_read(INIT_FILE), HEADINGS_LOOP) == script
 

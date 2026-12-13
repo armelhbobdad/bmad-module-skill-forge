@@ -124,9 +124,12 @@ class TestDirectoryStructure:
         refs = CAMPAIGN_DIR / "references"
         assert refs.is_dir(), f"references/ not found at {refs.as_posix()}"
 
-    def test_templates_dir_exists(self) -> None:
-        templates = CAMPAIGN_DIR / "templates"
-        assert templates.is_dir(), f"templates/ not found at {templates.as_posix()}"
+    def test_templates_live_in_assets(self) -> None:
+        # Since 13.1 the templates sit in assets/, as BMAD's skill layout asks.
+        assert not (CAMPAIGN_DIR / "templates").exists()
+        for name in ("campaign-brief-template.yaml", "campaign-report-template.md", "kickoff-template.md"):
+            template = CAMPAIGN_DIR / "assets" / name
+            assert template.is_file(), f"{name} not found at {template.as_posix()}"
 
     def test_scripts_dir_exists(self) -> None:
         scripts = CAMPAIGN_DIR / "scripts"

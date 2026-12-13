@@ -44,7 +44,7 @@ def _write_template(tmp_path: Path, content: str | None = None) -> Path:
             Path(__file__).resolve().parents[2]
             / "skills"
             / "skf-campaign"
-            / "templates"
+            / "assets"
             / "campaign-report-template.md"
         ).read_text(encoding="utf-8")
     p.write_text(content, encoding="utf-8")
@@ -771,7 +771,7 @@ class TestHaltReasonsAndOperatorDecisions:
         assert "operator_decisions" not in json.loads(context.read_text(encoding="utf-8"))
 
     def test_the_template_ends_with_the_section(self):
-        text = (SCRIPT.parent.parent / "templates" / "campaign-report-template.md").read_text(encoding="utf-8")
+        text = (SCRIPT.parent.parent / "assets" / "campaign-report-template.md").read_text(encoding="utf-8")
         assert text.endswith("## Failed / Skipped Skills\n\n{{failed_skipped_section}}\n\n"
                              "## Operator Decisions\n\n{{operator_decisions}}\n")
 

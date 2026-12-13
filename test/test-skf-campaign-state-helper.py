@@ -330,7 +330,7 @@ class TestInit:
             ("core", "A", "1.0.0", []), ("web", "A", None, ["core"]), ("util", "B", None, [])]
 
 
-BRIEF_TEMPLATE = REPO_ROOT / "skills" / "skf-campaign" / "templates" / "campaign-brief-template.yaml"
+BRIEF_TEMPLATE = REPO_ROOT / "skills" / "skf-campaign" / "assets" / "campaign-brief-template.yaml"
 
 
 class TestInitBrief:
@@ -1823,7 +1823,7 @@ def test_a_reason_and_a_log_the_helper_wrote_reach_the_report(tmp_path, capsys):
                 "--halt-reason", "unmet dependency: core is failed")[0] == 0
     assert _run(capsys, "set-skill", "--state-file", str(path), "--skill", "util", "--status", "failed",
                 "--halt-reason", "exit 4")[0] == 0
-    template = REPO_ROOT / "skills" / "skf-campaign" / "templates" / "campaign-report-template.md"
+    template = REPO_ROOT / "skills" / "skf-campaign" / "assets" / "campaign-report-template.md"
     output = tmp_path / "campaign-report.md"
     assert report.run(str(path), str(template), str(output), decision_log=str(log)) == 0
     capsys.readouterr()

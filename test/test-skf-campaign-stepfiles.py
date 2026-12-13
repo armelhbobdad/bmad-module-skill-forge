@@ -304,7 +304,7 @@ class TestHealthCheckChain:
         assert "Load `{nextStepFile}`, read it fully, then execute it." in text
 
     def test_brief_template_has_no_queue_key(self) -> None:
-        brief = yaml.safe_load((CAMPAIGN_DIR / "templates" / "campaign-brief-template.yaml").read_text(encoding="utf-8"))
+        brief = yaml.safe_load((CAMPAIGN_DIR / "assets" / "campaign-brief-template.yaml").read_text(encoding="utf-8"))
         assert "health_findings_queue" not in brief
 
 
@@ -849,7 +849,7 @@ def test_activation_checks_the_templates_before_mode_routing() -> None:
     assert emitter < check < halt < facts
     assert skill.index("4. **Parse CLI overrides**") < skill.index("## Mode Routing")
     for variable, key in TEMPLATE_KEYS.items():
-        binding = f"- `{{{variable}}}` ← `workflow.{key}` if non-empty, else `templates/"
+        binding = f"- `{{{variable}}}` ← `workflow.{key}` if non-empty, else `assets/"
         assert binding in flat and flat.index(binding) < check, key
         assert f"`{{{variable}}}`" in flat[check:halt], variable
     assert ("Bind each path as the path it names: `{forge_data_folder}` and `{project-root}` replaced by their "
@@ -1404,7 +1404,7 @@ def test_the_campaign_page_says_which_log_lines_and_architecture_paths_count() -
     # A copy of the report template shows the section only with its placeholder.
     [templates] = [line for line in lines if line.startswith("- **Template overrides**")]
     assert "only once it holds the `{{operator_decisions}}` placeholder the bundled template ends with" in templates
-    template = (CAMPAIGN_DIR / "templates" / "campaign-report-template.md").read_text(encoding="utf-8")
+    template = (CAMPAIGN_DIR / "assets" / "campaign-report-template.md").read_text(encoding="utf-8")
     assert template.rstrip().endswith("{{operator_decisions}}")
     # Step 1 of step-08/09 §3 takes the state's path only when its file exists.
     assert any("When the state holds none, or the file it names is gone, they look in those two places again"

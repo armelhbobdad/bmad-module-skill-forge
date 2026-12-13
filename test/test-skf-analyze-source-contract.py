@@ -135,7 +135,7 @@ GENERATE = REFS / "generate-briefs.md"
 RECOMMEND = REFS / "recommend.md"
 DISCOVER = REFS / "discover-additional-source.md"
 BRIEF_SCHEMA_DOC = AN / "assets" / "skill-brief-schema.md"
-TEMPLATE = AN / "templates" / "analysis-report-template.md"
+TEMPLATE = AN / "assets" / "analysis-report-template.md"
 STEP_FILES = sorted(p for p in REFS.glob("*.md") if p.name != "headless-contract.md")
 
 # A HALT site: "HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `x`)".

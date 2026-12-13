@@ -89,7 +89,7 @@ Headless callers: the full argument set (`Inputs`), the outputs, the exit codes 
 
    Apply the scalar fallbacks now:
 
-   - `{testReportTemplatePath}` ← `workflow.test_report_template_path` if non-empty, else `templates/test-report-template.md`, bound as the file it names (`{project-root}` replaced, a bare path taken from `{skill-root}`); a copy keeps the title line, each heading `assets/report-headings.txt` lists and the `<!-- Populated by` comment under it, which init.md §6c checks before it creates the report
+   - `{testReportTemplatePath}` ← `workflow.test_report_template_path` if non-empty, else `assets/test-report-template.md`, bound as the file it names (`{project-root}` replaced, a bare path taken from `{skill-root}` with `assets/` in place of a leading `templates/`, the folder Skill Forge kept this template in before 13.1); a copy keeps the title line, each heading `assets/report-headings.txt` lists and the `<!-- Populated by` comment under it, which init.md §6c checks before it creates the report
    - `{defaultThreshold}` ← `workflow.default_threshold` when it is non-empty, which only a team or personal override makes it (the bundled value is empty); otherwise leave `{defaultThreshold}` unbound.
    - `{onCompleteCommand}` ← `workflow.on_complete` if non-empty, else empty string (the post-finalization hook in `references/report.md` is then a no-op).
 

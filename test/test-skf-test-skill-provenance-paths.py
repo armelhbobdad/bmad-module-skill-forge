@@ -4585,7 +4585,7 @@ def test_the_shared_health_check_states_its_findings_rule_once():
 # --------------------------------------------------------------------------
 
 
-TEMPLATE = TEST_SKILL / "templates" / "test-report-template.md"
+TEMPLATE = TEST_SKILL / "assets" / "test-report-template.md"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 ENVELOPE_SCHEMA = SCRIPTS / "schemas" / "skf-test-result-envelope.v1.json"
 # A warning text that breaks any command it is typed into: quotes, a backtick, `$( )`, `$VAR` and a backslash.

@@ -23,7 +23,7 @@ Manifest format (one target per line):
 - blank lines and lines starting with `#` are skipped
 - `tier` must be `A` or `B`
 
-Brief format: a campaign-brief.yaml (templates/campaign-brief-template.yaml).
+Brief format: a campaign-brief.yaml (assets/campaign-brief-template.yaml).
 Each `targets[]` entry is checked the same way; `tier` defaults to `A`, `pin`
 to null and `depends_on` to [], and every other field a target carries (a
 language or scope hint) is kept. `pin` must be a string or null (quote a pin

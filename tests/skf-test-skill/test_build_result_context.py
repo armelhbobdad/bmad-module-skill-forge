@@ -505,7 +505,7 @@ def test_the_cap_reaches_the_summary_only_when_one_fired(tmp_path, case):
 # ---------------------------------------------------------------------------
 
 SCORE_STEP = TS / "references" / "score.md"
-TEMPLATE = TS / "templates" / "test-report-template.md"
+TEMPLATE = TS / "assets" / "test-report-template.md"
 COMPUTE_SCORE = TS / "scripts" / "compute-score.py"
 compute = _load("skf_compute_score_for_settle_test", COMPUTE_SCORE)
 CATEGORIES = ("exportCoverage", "signatureAccuracy", "typeCoverage", "coherence", "externalValidation")
