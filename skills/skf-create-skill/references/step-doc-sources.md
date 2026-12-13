@@ -47,14 +47,16 @@ Invoke the detect-docs script, saving what it prints:
 ```bash
 uv run {detectDocsHelper} \
   --repo-url {source_repo} \
+  --ref "{source_ref}" \
   [--skip-pages-api] > "{run_dir}/doc-detection.json"
 ```
 
-Pass no `--local-path`: step 3 read a remote source from a private tree that step 7 removes, and a `file://` URL into it could never be fetched again at audit time. Without it the helper lists the `docs/` folder through the GitHub API, whose raw file URLs `skf-audit-skill` can fetch again.
+`--ref` is the ref step 3 resolved, as §3 passes it to `record-sources`: the helper reads the README and the `docs/` folder at that ref, so a `docs/` page's raw URL, and the hash recorded for it, are the version the skill documents, not the default branch's. `HEAD` and `local` read the default branch. Pass no `--local-path`: step 3 read a remote source from a private tree that step 7 removes, and a `file://` URL into it could never be fetched again at audit time. Without it the helper lists the `docs/` folder through the GitHub API, whose raw file URLs `skf-audit-skill` can fetch again.
 
 **Handle exit codes:**
 - **Exit 0** (found ≥1 doc) or **Exit 1** (none found): `{run_dir}/doc-detection.json` holds the detected entries for §3.
 - **Exit 2** (error): §3 gets no detected entries; add evidence note: `"Doc sources: detection partial, skf-detect-docs.py error (exit 2)"`
+- **A `REF_FALLBACK` line on stderr** (with exit 0 or 1): the GitHub API could not resolve `{source_ref}`, so the helper read the README and `docs/` on the default branch; keep the entries and add evidence note: `"Doc sources: README and docs/ read on the default branch, the GitHub API could not resolve ref {source_ref}"`
 
 ### 2a. Docs-Only: Hash the Brief's Documentation URLs
 

@@ -33,10 +33,11 @@ Classification rules (per step 3 §2):
               qmd cannot show has no Path and is in neither list.
   Pending:  name in {forge-suffix-matched live} AND in registry, whose
               registry entry holds `status: "pending"` (exactly that
-              string): the mark Brief Skill writes when its embed check
-              fails (verify-collection finds no file QMD lists for its
-              collection, gets no count, or cannot run, or its `qmd
-              embed` skipped or did not confirm it finished). The counts
+              string): the mark Brief Skill or Create Skill writes
+              when its embed check fails (verify-collection finds no
+              file QMD lists for its collection or cannot run, its `qmd
+              embed` skipped or did not confirm it finished, or, for
+              Brief Skill, QMD lists the collection with no count). The counts
               of the same one `qmd collection list` split the marked
               names. A count above 0 shows the files, not the vectors
               (`qmd collection add` sets it before any is built), so for
@@ -270,8 +271,8 @@ def load_registry_names(path: Path, status: str | None = None) -> list[str]:
     a hand-edited file might violate it; classify what we can.
 
     With `status`, only the names whose entry's `status` is exactly that
-    string: status="pending" gives the collections Brief Skill marked
-    when its embed check failed. Without it every name, whatever its
+    string: status="pending" gives the collections Brief Skill or
+    Create Skill marked when its embed check failed. Without it every name, whatever its
     entry's `status`.
     """
     if not path.exists():
@@ -363,7 +364,7 @@ def classify(live: list[str], registry: list[str], project_root=None,
     # QMD lists no file for an empty collection, so it answers no search;
     # it is still live, so it stays in live_names and no cleanup prunes it.
     empty = [n for n in registered if files.get(n) == 0]
-    # Brief Skill's mark clears once QMD lists files for the collection and,
+    # The pending mark clears once QMD lists files for the collection and,
     # when the CLI re-embedded it, that embed confirmed it finished; a count
     # of 0, or none, cannot show that its files are indexed.
     pending_cleared = [n for n in registered
@@ -566,7 +567,8 @@ def reembed_all(names: list[str], budget: float | None = None, clock=time.monoto
 
 
 def _portfolio():
-    """skf-qmd-portfolio-similarity.py, the reader of `qmd embed` output Brief Skill's check uses."""
+    """skf-qmd-portfolio-similarity.py, the reader of `qmd embed` output that the
+    embed checks of Brief Skill and Create Skill use."""
     path = Path(__file__).resolve().parent / "skf-qmd-portfolio-similarity.py"
     spec = importlib.util.spec_from_file_location("skf_qmd_portfolio_similarity", path)
     if spec is None or spec.loader is None:
@@ -688,7 +690,7 @@ def main() -> None:
         live = names
     else:
         # --live-names carries no counts: no registered name is empty, and
-        # every one Brief Skill marked stays pending.
+        # every one Brief Skill or Create Skill marked stays pending.
         live, files = parse_live_names(args.live_names), {}
     registry = load_registry_names(args.registry_from_yaml)
     pending = load_registry_names(args.registry_from_yaml, status="pending")

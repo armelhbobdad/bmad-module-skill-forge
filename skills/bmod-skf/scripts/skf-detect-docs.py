@@ -17,12 +17,29 @@ Detection chain (all four methods attempted, results aggregated):
 
 CLI:
   uv run skills/bmod-skf/scripts/skf-detect-docs.py \\
-      --repo-url <url> [--local-path <path>] [--skip-pages-api]
+      --repo-url <url> [--local-path <path>] [--skip-pages-api] [--ref <ref>]
 
 Input:
   --repo-url        GitHub repository URL (required)
   --local-path      local clone path for docs/ folder scan (optional)
   --skip-pages-api  skip GitHub Pages API detection (optional flag)
+  --ref             the tag, branch or commit the skill is built from
+                    (optional): the README and the docs/ folder are read
+                    through the GitHub API at that ref, so a docs/ file's
+                    raw URL, and the hash recorded for it, are that ref's.
+                    Without it, or with HEAD, local or an empty value, they
+                    are read on the default branch. A ref the GitHub API
+                    answers is no commit (`repos/<o>/<r>/commits/<ref>`
+                    fails with HTTP 404 or 422 while `repos/<o>/<r>`
+                    answers) is read on the default branch too, with a
+                    stderr JSON line
+                    `{"warning": ..., "code": "REF_FALLBACK", "ref": ...}`;
+                    the exit code still follows what was found. When that
+                    check fails any other way (no auth, a network error, a
+                    rate limit), or the repository does not answer either
+                    (GitHub answers 404 for a private repository the token
+                    cannot see), the ref is read as given. A ref that
+                    resolves but has no docs/ folder finds none there.
 
 Output (JSON array on stdout):
   [
@@ -473,6 +490,50 @@ def _is_doc_url(url: str, link_text: str = "") -> bool:
 # gh CLI helper
 # ---------------------------------------------------------------------------
 
+def _ref_query(ref: Optional[str]) -> str:
+    """`?ref=<ref>` for a GitHub contents or readme call at `ref`; "" (the
+    default branch) for None, an empty value, null, none, HEAD or local."""
+    ref = (ref or "").strip()
+    if ref.lower() in ("", "null", "none", "head", "local"):
+        return ""
+    return "?ref=" + urllib.parse.quote(ref, safe="")
+
+
+# What gh prints when the API answers that a ref is no commit of the
+# repository: `gh: Not Found (HTTP 404)`, `gh: No commit found for SHA: x (HTTP 422)`.
+_REF_NOT_FOUND = re.compile(r"\(HTTP (?:404|422)\)")
+
+
+def _gh_api_error(path: str) -> Optional[str]:
+    """None when `gh api <path>` succeeds, else what gh printed on stderr
+    ("" when gh is not installed)."""
+    try:
+        result = subprocess.run(["gh", "api", path, "--silent"], capture_output=True, text=True)
+    except FileNotFoundError:
+        return ""
+    return None if result.returncode == 0 else (result.stderr or "")
+
+
+def _ref_resolves(owner: str, repo: str, ref: Optional[str]) -> bool:
+    """False only when the GitHub API answers that `ref` is no commit of
+    the repository (HTTP 404 or 422) while it answers for the repository
+    itself: a garbled or unfilled ref, which detect() then reads on the
+    default branch. True when `ref` reads the default branch (_ref_query
+    gives ""), when it resolves, when the check itself fails some other
+    way (no gh, no auth, a network error, a rate limit), and when the
+    repository does not answer either (GitHub answers 404 for a private
+    repository the token cannot see, whatever the ref), so the README and
+    docs/ are read at the ref and fail there as they would without this
+    check."""
+    if not _ref_query(ref):
+        return True
+    path = f"repos/{owner}/{repo}/commits/{urllib.parse.quote((ref or '').strip(), safe='')}"
+    error = _gh_api_error(path)
+    if error is None or not _REF_NOT_FOUND.search(error):
+        return True
+    return _gh_api_error(f"repos/{owner}/{repo}") is not None
+
+
 def _run_gh(args: List[str]) -> Optional[str]:
     try:
         result = subprocess.run(
@@ -601,8 +662,8 @@ def _detect_homepage_url(owner: str, repo: str) -> List[Dict[str, Any]]:
 # Detection method 2 — README link scanning
 # ---------------------------------------------------------------------------
 
-def _detect_readme_links(owner: str, repo: str) -> List[Dict[str, Any]]:
-    raw = _run_gh(["api", f"repos/{owner}/{repo}/readme"])
+def _detect_readme_links(owner: str, repo: str, ref: Optional[str] = None) -> List[Dict[str, Any]]:
+    raw = _run_gh(["api", f"repos/{owner}/{repo}/readme{_ref_query(ref)}"])
     if not raw:
         return []
     try:
@@ -660,7 +721,9 @@ def _detect_pages_api(owner: str, repo: str) -> List[Dict[str, Any]]:
 # Detection method 4 — docs/ folder
 # ---------------------------------------------------------------------------
 
-def _detect_docs_folder(owner: str, repo: str, local_path: Optional[str] = None) -> List[Dict[str, Any]]:
+def _detect_docs_folder(
+    owner: str, repo: str, local_path: Optional[str] = None, ref: Optional[str] = None
+) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
     if local_path:
         docs_dir = Path(local_path) / "docs"
@@ -673,7 +736,7 @@ def _detect_docs_folder(owner: str, repo: str, local_path: Optional[str] = None)
                     "content_type": _classify_content_type(md_file.as_posix()),
                 })
     else:
-        raw = _run_gh(["api", f"repos/{owner}/{repo}/contents/docs"])
+        raw = _run_gh(["api", f"repos/{owner}/{repo}/contents/docs{_ref_query(ref)}"])
         if not raw:
             return []
         try:
@@ -704,19 +767,33 @@ def detect(
     repo_url: str,
     local_path: Optional[str] = None,
     skip_pages_api: bool = False,
+    ref: Optional[str] = None,
+    warnings: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
+    """Every doc source of the repository. A `ref` the GitHub API answers
+    is no commit of a repository it can read (_ref_resolves) reads the
+    README and docs/ on the default branch instead, and appends a
+    REF_FALLBACK warning to `warnings` when given."""
     m = _GITHUB_URL_RE.match(repo_url.strip())
     if not m:
         return []
 
     owner, repo = m.group(1), m.group(2)
+    if not _ref_resolves(owner, repo, ref):
+        if warnings is not None:
+            warnings.append({
+                "warning": f"the GitHub API could not resolve ref {ref} in {owner}/{repo}: "
+                           "the README and docs/ were read on the default branch",
+                "code": "REF_FALLBACK", "ref": ref,
+            })
+        ref = None
 
     all_results: List[Dict[str, Any]] = []
     all_results.extend(_detect_homepage_url(owner, repo))
-    all_results.extend(_detect_readme_links(owner, repo))
+    all_results.extend(_detect_readme_links(owner, repo, ref))
     if not skip_pages_api:
         all_results.extend(_detect_pages_api(owner, repo))
-    all_results.extend(_detect_docs_folder(owner, repo, local_path))
+    all_results.extend(_detect_docs_folder(owner, repo, local_path, ref))
 
     filtered = [r for r in all_results if not _is_excluded(r["url"])]
 
@@ -1784,6 +1861,11 @@ def main() -> int:
     parser.add_argument("--repo-url", required=True, help="GitHub repository URL")
     parser.add_argument("--local-path", default=None, help="Local clone path for docs/ folder scan")
     parser.add_argument("--skip-pages-api", action="store_true", help="Skip GitHub Pages API detection")
+    parser.add_argument(
+        "--ref", default=None,
+        help="the tag, branch or commit the skill is built from: the README and docs/ folder are read at it "
+             "(default: the default branch; HEAD, local or an empty value mean the same)",
+    )
     args = parser.parse_args()
 
     if not _check_gh_available():
@@ -1797,12 +1879,16 @@ def main() -> int:
         sys.stderr.write("\n")
         return 2
 
+    warnings: List[Dict[str, Any]] = []
     try:
-        results = detect(args.repo_url, args.local_path, args.skip_pages_api)
+        results = detect(args.repo_url, args.local_path, args.skip_pages_api, args.ref, warnings)
     except Exception as exc:
         json.dump({"error": str(exc), "code": "DETECTION_ERROR"}, sys.stderr)
         sys.stderr.write("\n")
         return 2
+    for warning in warnings:
+        json.dump(warning, sys.stderr)
+        sys.stderr.write("\n")
 
     json.dump(results, sys.stdout, separators=(",", ":"))
     sys.stdout.write("\n")

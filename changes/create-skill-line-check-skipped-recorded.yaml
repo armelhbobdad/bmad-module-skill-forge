@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  The evidence report's Provenance lines record, and the template it is written from, now say how many entries had no source line check: entries in a file that is not Python, TypeScript or JavaScript, and entries whose `export_type` is `module` or `package`. The verifier counted them in `summary.line_check_skipped`, but the record left them out, so a check that read none of a skill's lines could read as a pass.
+prs: [1332]

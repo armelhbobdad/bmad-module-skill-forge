@@ -68,34 +68,16 @@ When `{ccc_discovery}` is present and non-empty, rank the files extraction reads
 
 1. Files appearing in `{ccc_discovery}` results come first, sorted by relevance score descending
 2. Files not in CCC results follow them: they are not excluded, only deprioritized
-3. If the CCC intersection with scoped files produces <10 files: include all scoped files (CCC results too narrow)
 
-### ast-grep Patterns
+### Recipes and Confidence
 
-Same recipes as Forge tier. CCC pre-ranking changes no recipe.
-
-### Confidence
-
-Labeled by tool, exactly as at Forge tier: an export an ast-grep rule matched is T1 (AST-verified), an export read by eye is T1-low. CCC is upstream discovery only and is invisible in the output artifact.
-
-### Important
-
-CCC pre-discovery failures (ccc unavailable, command error, empty results) always result in standard Forge extraction behavior. This is not reported to the user as a problem — it is normal behavior when ccc has no relevant results for the skill's scope.
+The recipes and labels are Forge tier's: CCC only ranks files upstream and never shows in the output. A CCC failure (ccc unavailable, a command error, no results) leaves standard Forge extraction, which is normal, not a problem to report.
 
 ---
 
 ## Deep Tier (AST + QMD)
 
-Same extraction as Forge tier. Deep tier adds enrichment in step 4, not extraction.
-
-### Strategy
-- Identical to Forge tier extraction
-- QMD enrichment happens in the next step (enrich)
-- Extraction results carry forward unchanged
-
-### Confidence
-- Extraction: labeled by tool, same as Forge (T1 for an ast-grep match, T1-low for an export read by eye)
-- Enrichment annotations added in step 4: T2
+The extraction, and its labels, are Forge tier's. Step 4 (enrich) adds QMD enrichment, labeled T2, and leaves the extraction results unchanged.
 
 ---
 
@@ -141,7 +123,7 @@ Read the forms #11 lists by eye whether or not the runner ran:
     - **`js-reexports`, `js-namespace-reexports`, `js-local-exports`:** a bare `export * from '...'`, which exposes no name of its own; an `export { a } from '...' with { type: 'json' }` statement, or the legacy `export { a } from '...' assert { type: 'json' }`, which parse as ERROR nodes; `export default x;` and `export = x`; a list inside a `namespace`, `declare module` or `declare global` block, a member rather than a module export; in a `.js` file, `default` as a list item's name or alias (`export { default } from '...'`, `export { x as default }`), a keyword token there that no `$NAME` captures (TypeScript parses it as a name). Follow these with the Re-Export Tracing protocol.
     - **`rust-public-functions`:** a `pub fn` in an `impl` block (#8); trait methods, which carry no `pub`; `pub fn` imports in an `extern "C" { }` block; functions a macro generates (`macro_rules!` and `cfg_if!` bodies are token trees, which ast-grep does not parse). One file cannot show reachability across files: a `pub fn` at the top of `foo.rs` matches whether or not `mod foo;` is `pub`, so check `pub use` re-exports with the Re-Export Tracing protocol. `#[cfg]`-gated and `#[doc(hidden)]` functions still match, and a raw identifier keeps its prefix (`r#match`).
     - **`go-exported-functions`:** methods; an exported function-typed variable (`var F = func() {}`). `Test*`, `Benchmark*` and `Example*` functions in `_test.go` files, and the exported functions of `package main` or an `internal/` package, match but are not importable API: exclude them through `scope.exclude`.
-    - **`python-public-functions`, `python-public-classes`:** a definition under `elif __name__ == "__main__":` or a compound condition (`__name__ == "__main__" or DEBUG`), which still matches; a function made by `lambda`, `partial(...)` or `exec`, or declared `global` inside another function; a class made by `type(...)`, `NamedTuple(...)`, `TypedDict(...)` or `Enum(...)`, and an alias (`X = Other`); names created at runtime (`globals()`, `setattr`); names imported into the module (`from .x import name`: Re-Export Tracing). The recipes do not read `__all__`: a public-looking name it leaves out still matches, and a name it lists but imports from elsewhere is found by Re-Export Tracing.
+    - **`python-public-functions`, `python-public-classes`:** a definition under `elif __name__ == "__main__":` or a compound condition (`__name__ == "__main__" or DEBUG`), which still matches; a function made by `lambda`, `partial(...)` or `exec`, or declared `global` inside another function; a def a decorator registers inside another function (an `@mcp.tool()` tool in a server factory); a class made by `type(...)`, `NamedTuple(...)`, `TypedDict(...)` or `Enum(...)`, and an alias (`X = Other`); names created at runtime (`globals()`, `setattr`); names imported into the module (`from .x import name`: Re-Export Tracing). The recipes do not read `__all__`: a public-looking name it leaves out still matches, and a name it lists but imports from elsewhere is found by Re-Export Tracing.
     - **`vue-define-props`, `vue-define-props-tsx`:** a call with two type arguments (`defineProps<A, B>()`); runtime `defineProps({ ... })` and `defineProps([...])`, which carry no type; the Options API `props:` option; `defineProps?.<X>()` and `(defineProps)<X>()`; `defineProps` inside a function, an arrow function, a class, a block, or an `if`, `for`, `while` or `switch` statement; a `<script setup>` with no `lang` (plain JavaScript, no type argument). `find_code_by_rule` never reaches a `.vue` file, and the CLI does only with a scratch `sgconfig.yml` (see the Vue note in `extraction-patterns-by-hand.md`).
 
 ### Re-Export Tracing and Script/Asset Extraction

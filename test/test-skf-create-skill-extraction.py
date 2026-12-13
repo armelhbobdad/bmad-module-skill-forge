@@ -441,7 +441,7 @@ def test_ccc_ranking_orders_the_files_read_one_at_a_time() -> None:
             "`{extractionPatternsData}` says") in integration
     assert ("Display: \"**CCC discovery: {N} files ranked by semantic relevance.** Files read one at a time "
             "follow this order.\"") in integration
-    ranking = _slice(_read(PATTERNS), "### CCC Pre-Ranking Strategy", "### ast-grep Patterns")
+    ranking = _slice(_read(PATTERNS), "### CCC Pre-Ranking Strategy", "### Recipes and Confidence")
     assert ("rank the files extraction reads one at a time: those the recipe runner leaves to source reading (its "
             "`file_issues`, its extraction gaps and the files of a language no recipe reads), or the filtered file "
             "list when extraction runs without the runner") in ranking
@@ -1032,12 +1032,16 @@ BY_HAND = SHARED_REFS / "extraction-patterns-by-hand.md"
 CUT = "## Running the Recipes Without the Runner"
 # The whole file stays under the 9,000-token budget of a single-purpose
 # reference (tiktoken cl100k_base) and what every run reads under the 4,500 of
-# a multi-branch one: about 4 characters a token, so 36,000 and 18,650
-# characters stand in for them here (#1146's two co-import lines, which name
-# the helper that counts, added 100, and naming create-skill's steps as the
-# relabel rule's readers, once the file moved to shared/references/, 50).
+# a multi-branch one: about 4 characters a token, so 36,000 characters stand in
+# for the first here. For the second, the measured ratio sets the stand-in:
+# at #1332, after the Forge+ and Deep tiers were folded into Forge's, the part
+# every run reads was 18,030 characters and 4,479 tokens, 4.025 characters a
+# token, so 4,500 tokens are about 18,115 characters, rounded down to 18,100.
+# (The 18,650 it replaced, 4 characters a token plus allowances for #1146 and
+# the shared/references/ move, let the part reach 4,613 tokens.) A part that
+# grows past it is measured again.
 PATTERNS_CHAR_BUDGET = 36_000
-EVERY_RUN_CHAR_BUDGET = 18_650
+EVERY_RUN_CHAR_BUDGET = 18_100
 
 
 def test_the_patterns_file_keeps_only_what_every_run_reads() -> None:

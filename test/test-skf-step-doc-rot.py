@@ -142,6 +142,10 @@ class TestCandidateScan:
         assert args.skill_md == f"{stage}/SKILL.md"
         # the staged map names the exports a changelog, release or PR line may name
         assert args.provenance == f"{stage}/provenance-map.json"
+        # the version the skill documents, which the cap ranks old releases against
+        assert args.version == "{version}"
+        # R2-F6: the names a release heading may give the package before its version
+        assert args.packages == ["{skill-name}", "{source_repo}"]
         assert args.positional_feeders == [
             f"{stage}/evidence-report.md",
             f"{stage}/provenance-map.json",

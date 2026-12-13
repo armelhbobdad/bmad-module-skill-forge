@@ -17,13 +17,25 @@ bullet that names `Client.close_all`, or "Renamed `load` to `read`", holds
 none. So with --provenance (the staged provenance map), a line of the
 project's own announcements (the temporal feeder's changelog.md,
 releases.md and prs.md) that names an export the map lists is a candidate
-too. Every candidate carries the nearest headings above it: `release`, the
-nearest one naming a version (`## [2.3.0] - 2024-05-01`, `## v2.3.0`), and
-`section`, the nearest one under that (`### Removed`). The step's judgment
-pass decides which candidates are live corrections, then caps the blocks at
-10. Running the scan here (instead of in-prompt) keeps the candidate list
-identical for identical feeders: the model never hand-greps multi-KB
-artifacts.
+too. An export whose name reads as a plain word (`Session`) counts only
+where the line marks it as a name (backticks, a link's or bold text that is
+the name alone, as in `**Session:**` or `**[Session](url)**`, a call such
+as `Session(` but not `Session (#12)`),
+announces a change (a keyword, a change verb as in
+"Deprecate Session", or a change section above it), is code, or is a
+heading that is the name: "Session handling changed" uses the word. Every
+candidate carries the nearest headings above it: `release`, the nearest one
+naming a version (`## [2.3.0] - 2024-05-01`, `## v2.3.0`), and `section`,
+the nearest one under that (`### Removed`). A release ends at the next
+heading above its level (fewer `#`s) that names no version, and at a pull
+request's heading in prs.md (`## #11: Rename Client`, never a release
+itself, even when its title names versions): the lines under either have
+no release. A
+heading of the release's own level does not end it, since GitHub's release
+notes open with `## What's Changed`. The step's judgment pass decides
+which candidates are live corrections, then caps the blocks at 10. Running the scan here (instead of in-prompt) keeps
+the candidate list identical for identical feeders: the model never
+hand-greps multi-KB artifacts.
 
 Before it returns, the script drops matches that land inside the compiled
 SKILL.md's own YAML frontmatter or its own `## Migration & Deprecation
@@ -48,7 +60,27 @@ GitHub's generated `## What's Changed` and a pull request template's
 ranks the feeders share the cap in turns, so a years-deep changelog cannot
 crowd out the release notes, and the compiled SKILL.md's own lines of a rank
 come after every other feeder's lines of that rank, so the skill's own text
-never outranks an upstream line of the same rank.
+never outranks an upstream line of the same rank. With --version (the version
+the skill documents), the upstream candidates whose `release` starts with a
+version older than that version's release series (below 2.0.0 for 2.3.1,
+below 0.17.0 for 0.17.2) take only the places every other candidate leaves,
+keyword lines first: an old release's line is mostly history the extracted
+API already reflects, while a line of the skill's own series may be the live
+change. A line that may still be in force keeps its rank: a deprecation or
+a supersession, a line with the `deprecat` stem, a removal still to come ("will be removed in 4.0"), an alias or shim kept, an end of
+support ("no longer supported", "will stop working", "obsolete"), a line
+that names a release of the series or a later one as when a change lands
+("alias kept until 4.0", "in v8"), and a line under a heading that names a
+deprecation or a removal (`### Deprecated`, `### Deprecations and Removals`,
+or one nested under them). Only a heading that starts with its version
+(after a `Version` word, marks, or the documented package's name that
+--package gives, as in `## lib@2.3.0`) dates a line for this:
+`### Upgrading from 2.9`, `## Python 3.12` and `## typescript@5.0 required`
+do not. Every pattern here reads a line in linear time: a heading's closing
+`#`s, its marks and its version are read with string code or anchored
+patterns, and the link and bold patterns stop at the next mark, so a long
+crafted line in a pull request body cannot stall the scan. Nor can a crafted
+number stop it: a version part longer than 9 digits is no version.
 Nothing is silently destroyed: a collapsed record carries `occurrences` and
 `duplicate_of`, and the counts of what was collapsed and capped are reported
 so the step can log them.
@@ -72,6 +104,25 @@ CLI usage:
                      unreadable: no export is known, as without the flag.
   --max-candidates   cap on emitted candidates (default 50). 0 or negative
                      means unlimited.
+  --version          the version the skill documents (`2.3.1`, `v0.17.2`):
+                     when the pool is capped, an upstream candidate under a
+                     release heading that starts with a version older than
+                     its release series (the same major version, or the
+                     same minor version below 1.0.0) takes only the places
+                     the others leave, unless it may still be in force (a
+                     deprecation, supersession, removal still to come, alias
+                     kept or end of support, a line naming a release of the
+                     series or a later one, or a line under a heading
+                     naming a deprecation or a removal). Unreleased, a
+                     later release and no release are not older. A value
+                     with no `major.minor` changes nothing, as without the
+                     flag.
+  --package          the documented package's name or its repository
+                     (`owner/repo`, a URL, a folder), repeatable: a release
+                     heading that starts with that name before its version
+                     (`lib@2.3.0`, `@scope/lib@2.3.0`, `lib-v2.3.0`) is
+                     dated for --version. Without it, or under another name
+                     (`typescript@5.0`), such a heading dates nothing.
 
   Missing or empty files are skipped silently (not an error), matching §1's
   "attempt to load; if it does not exist or is empty, skip it."
@@ -113,6 +164,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import bisect
 import itertools
 import json
 import re
@@ -155,19 +207,81 @@ EXPORT_FEEDERS = frozenset({"changelog.md", "releases.md", "prs.md"})
 SKIPPED_FEEDERS = frozenset({"issues.md", "targeted-issues.md"})
 # An export name too common to mean the export when a line says it.
 IGNORED_EXPORT_NAMES = frozenset({"default"})
-_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+# A heading line: its `#`s and its text. heading_words strips the closing
+# `#`s and the whitespace around them with string code, so no heading backtracks.
+_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 # A heading that names a release: a version (`[2.3.0]`, `v2.3.0`, `2.3`) or Unreleased.
 _RELEASE_HEADING = re.compile(r"\bv?\d+\.\d+|\bunreleased\b", re.IGNORECASE)
+# A pull request's heading, as skf-fetch-temporal.py writes each one in prs.md:
+# `## #11: Rename Client`. In prs.md it ends a release and never starts one: a
+# version in its title (`Bump libfoo from 5.1.0 to 5.2.0`) is no release of the
+# project. Elsewhere `## #12` is an ordinary heading.
+_PR_HEADING = re.compile(r"#\d+\b")
+PR_FEEDER = "prs.md"
 # A change section: a heading whose whole text, its marks stripped, is one of
 # these names. Its export mentions rank with the keyword hits.
 _CHANGE_SECTION = re.compile(
     r"deprecated|deprecations?|removed|removals?|changed|breaking(?: changes?)?|migrations?(?: guide)?",
     re.IGNORECASE,
 )
-# The marks around a heading's words: `[Removed]`, `Removed:`, `⚠ BREAKING CHANGES`.
-_HEADING_MARKS = re.compile(r"^[\W_]+|[\W_]+$")
+# A heading above a line, within its release, that keeps the line's rank for
+# an old release (ranked_down): a deprecation from any release can still be in
+# force, and so can a removal announced for a later one. `### Deprecated`,
+# `### Deprecations and Removals`, `## Upcoming removals`, and a `#### Client`
+# nested under `### Deprecated` all keep it.
+_KEPT_HEADING = re.compile(r"deprecat|remov(?:al|ed)", re.IGNORECASE)
+# A line that keeps its rank whatever heading it is under: one that holds the
+# `deprecat` stem ("Deprecate Session in favour of Client"), announces a
+# removal still to come ("will be removed in 4.0", "scheduled for removal"),
+# keeps an old name working ("stays as an alias", "a compatibility shim",
+# "for backwards compatibility") or ends one's support ("no longer
+# supported", "will stop working", "obsolete", "end of life").
+_IN_FORCE_LINE = re.compile(
+    r"deprecat|\b(?:will|shall) (?:be )?(?:remov|drop|delet)|\bto be (?:remov|drop|delet)"
+    r"|\b(?:scheduled|slated|planned|marked) for (?:removal|deletion)|\bpending removal"
+    r"|\balias(?:e[sd])?\b|\bshims?\b|\bbackwards?[- ]compat|\bfor compat(?:ibility)?\b"
+    r"|\bno longer (?:be )?supported|\bstops? working|\bobsolete|\bend[- ]of[- ]life\b",
+    re.IGNORECASE,
+)
+# A version a line names after a word that says when a change lands: "until
+# 4.0", "in v8", "from version 4", "as of 4.1.0". A bare number with no `v`,
+# `version` or minor version ("in 4 places") names none. An old line that
+# names one of the skill's release series or later keeps its rank: it
+# announces a change still to come when its release was made. Each part of
+# the version is 9 digits at most, as _VERSION_PART explains.
+_NAMED_VERSION = re.compile(
+    r"\b(?:until|till|in|from|before|after|as of)\s+(version\s+|v)?(\d{1,9})(?!\d)"
+    r"(?:\.(\d{1,9})(?!\d))?(?:\.(\d{1,9})(?!\d))?",
+    re.IGNORECASE,
+)
+# Candidate categories that keep their rank for an old release: what they
+# announce stays in force after the release that announced it.
+IN_FORCE_CATEGORIES = frozenset({"Deprecation", "Supersession", "End of life"})
 _IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*")
+# An export name that reads as a plain word (letters only, no inner capital:
+# `Session`, `parse`), which prose uses as the word as often as for the export.
+_PLAIN_WORD = re.compile(r"[A-Za-z][a-z]*")
+# Where a line marks a name as a name: an inline code span (`Session`, or a
+# name inside `Session.close()`), and a link's or bold text that is the name
+# and nothing else ([Session](url), **Session**).
+_CODE_SPAN = re.compile(r"`[^`]+`")
+# A link's or bold text. Each class stops at the mark that opens the next
+# span, so a line with an unclosed `[` or `**` is read once, never
+# backtracked over; _bare_span then trims the text to the name it holds.
+_NAME_SPAN = re.compile(r"\[([^\[\]]+)\]\(|\*\*([^*]+)\*\*|__([^_]+)__")
+# What _bare_span trims from a link's or bold text: whitespace, the marks of
+# an emphasis, code span or link nested in it, and trailing punctuation.
+_NAME_LEAD = " \t*_`["
+_NAME_TRAIL = " \t*_`]:.,;"
+# A call, with or without a space before its parenthesis (`Session(`,
+# `Session (`), unless the parenthesis opens a reference: `Session (#12)`,
+# `Session ([#12](url))`, `Session (https://...)`.
+_CALL = re.compile(r"\s*\((?![#\[]|https?:)", re.IGNORECASE)
+# The stems of the verbs a change is announced with, each at a word's start: a
+# line that holds one ("Deprecate Session in favour of Client") names a
+# plain-word export wherever it says it. "Undo" and "unremovable" hold none.
+_CHANGE_VERB = re.compile(r"\b(?:deprecat|remov|renam|replac|drop)", re.IGNORECASE)
 
 # Cap on the candidate pool one run hands the judgment pass (step-doc-rot.md §2).
 # The pass keeps at most 10 corrections (step 5b budgets the compiled body at 400
@@ -176,12 +290,68 @@ _IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*")
 DEFAULT_MAX_CANDIDATES = 50
 
 
-def named_exports(line: str, exports: frozenset[str]) -> list[str]:
+def heading_words(heading: re.Match) -> str:
+    """The text of a _HEADING match without its closing `#`s and the
+    whitespace around them: `## Removed ##` gives `Removed`."""
+    return heading.group(2).rstrip().rstrip("#").rstrip()
+
+
+def strip_marks(text: str) -> str:
+    """`text` without the marks around its words, every character but a
+    letter or a digit at either end: `[Removed]`, `Removed:` and
+    `⚠ BREAKING CHANGES` give `Removed`, `Removed` and `BREAKING CHANGES`."""
+    start, end = 0, len(text)
+    while start < end and not text[start].isalnum():
+        start += 1
+    while end > start and not text[end - 1].isalnum():
+        end -= 1
+    return text[start:end]
+
+
+def _bare_span(line: str, start: int, end: int) -> tuple[int, int]:
+    """The span of the name a link's or bold text from `start` to `end`
+    holds: without whitespace, trailing `:.,;`, and the marks of an
+    emphasis, code span or link nested in it, so `**Session:**`,
+    `**[Session](url)**` and `[**Session**](url)` each mark `Session`."""
+    while start < end and line[start] in _NAME_LEAD:
+        start += 1
+    while end > start and line[end - 1] in _NAME_TRAIL:
+        end -= 1
+    if end > start and line[end - 1] == ")":
+        link = line.rfind("](", start, end)
+        if link != -1:
+            end = link
+            while end > start and line[end - 1] in _NAME_TRAIL:
+                end -= 1
+    return start, end
+
+
+def named_exports(line: str, exports: frozenset[str], plain_words: bool = False) -> list[str]:
     """The known export names `line` names: each dotted identifier on it
     (`Client.close_all`) and each of its parts (`close_all`), checked
-    against the set. Sorted, each once."""
+    against the set. A one-word identifier that reads as a plain word
+    (`Session`: letters only, no `_`, digit or inner capital) names its
+    export only when the line marks it as a name, in backticks, as a link's
+    or bold text that is the name alone (`**Session:**` and
+    `**[Session](url)**` are), or as a call (`Session(`,
+    `Session (`, not `Session (#12)`): "Session handling changed" uses the
+    word. With `plain_words` (scan_text's lines that
+    announce a change or sit in code, see there) such a word counts wherever
+    the line says it. Sorted, each once."""
+    code = [m.span() for m in _CODE_SPAN.finditer(line)]
+    # The spans are sorted and disjoint, so only the last one that opens
+    # before an identifier can hold it: bisect finds it in log time.
+    code_starts = [start for start, _ in code]
+    names = {_bare_span(line, *m.span(group)) for m in _NAME_SPAN.finditer(line) for group in (1, 2, 3)
+             if m.group(group)}
     found: set[str] = set()
-    for token in _IDENTIFIER.findall(line):
+    for match in _IDENTIFIER.finditer(line):
+        token = match.group()
+        if not plain_words and "." not in token and _PLAIN_WORD.fullmatch(token):
+            enclosing = bisect.bisect_left(code_starts, match.start()) - 1
+            marked = match.span() in names or (enclosing >= 0 and match.end() < code[enclosing][1])
+            if not marked and not _CALL.match(line, match.end()):
+                continue
         for name in (token, *token.split(".")):
             if name in exports:
                 found.add(name)
@@ -198,33 +368,59 @@ def scan_text(
     names an export of `exports` (pattern and candidate_category null).
     Every record carries the line's `exports` and the nearest `release` and
     `section` headings above it (headings inside a code fence do not count).
+    A release heading holds the lines up to the next release heading, a
+    heading above its level (fewer `#`s) or, in prs.md, a pull request's
+    heading (`## #11: Rename Client`): the lines under either of the last two
+    have no release, and the heading is their section. Each record also
+    carries `_sections`, every heading above the line under its release (or
+    since the last heading that ended one), outermost first, which
+    ranked_down reads and scan_files drops before it returns. A heading of the release's own
+    level does not end it: GitHub's generated release notes open with
+    `## What's Changed` under the `## v2.3.0` releases.md writes.
+    A plain-word export counts wherever the line says it (named_exports'
+    `plain_words`) on a line that holds a keyword or a change verb
+    (`Deprecate Session`), sits under a change section or inside a code
+    fence, or is a heading whose whole text is the name (`### Session`).
     line_number is 1-indexed. Pure: no I/O.
     """
     matches: list[dict] = []
     release: str | None = None
+    release_level = 0
     section: str | None = None
+    sections: list[tuple[int, str]] = []
+    pr_feed = Path(source).name == PR_FEEDER
     fenced = False
     for idx, line in enumerate(text.splitlines(), start=1):
         if _FENCE.match(line):
             fenced = not fenced
         heading = None if fenced else _HEADING.match(line)
+        words = heading_words(heading) if heading else ""
         if heading:
             title = line.strip()
-            if _RELEASE_HEADING.search(heading.group(2)):
-                release, section = title, None
+            level = len(heading.group(1))
+            if pr_feed and _PR_HEADING.match(words):
+                release, release_level, section, sections = None, 0, title, [(level, title)]
+            elif _RELEASE_HEADING.search(words):
+                release, release_level, section, sections = title, level, None, []
             else:
+                if release is not None and level < release_level:
+                    release, release_level, sections = None, 0, []
                 section = title
-        named = named_exports(line, exports) if exports else []
+                sections = [(lvl, text_) for lvl, text_ in sections if lvl < level] + [(level, title)]
         lowered = line.lower()
+        hits = [(pattern, category) for pattern, category in PATTERN_TABLE if pattern.lower() in lowered]
+        plain_words = bool(
+            hits or fenced or change_section(section) or _CHANGE_VERB.search(line)
+            or (heading and _IDENTIFIER.fullmatch(strip_marks(words)))
+        )
+        named = named_exports(line, exports, plain_words) if exports else []
         context = {"context_line": line.strip(), "line_number": idx, "exports": named,
-                   "release": release, "section": None if heading else section}
-        hit = False
-        for pattern, candidate_category in PATTERN_TABLE:
-            if pattern.lower() in lowered:
-                hit = True
-                matches.append({"source": source, "pattern": pattern,
-                                "candidate_category": candidate_category, **context})
-        if not hit and export_feeder and named:
+                   "release": release, "section": None if heading else section,
+                   "_sections": [text_ for _, text_ in (sections[:-1] if heading else sections)]}
+        for pattern, candidate_category in hits:
+            matches.append({"source": source, "pattern": pattern,
+                            "candidate_category": candidate_category, **context})
+        if not hits and export_feeder and named:
             matches.append({"source": source, "pattern": None, "candidate_category": None, **context})
     return matches
 
@@ -371,8 +567,7 @@ def change_section(section: str | None) -> bool:
     without its `#`s and the marks around its words, is a change name as a
     whole. `### Removed` and `## Breaking Changes` are; `## What's Changed`
     and `## Type of change` are not."""
-    title = _HEADING_MARKS.sub("", (section or "").strip().lstrip("#"))
-    return bool(_CHANGE_SECTION.fullmatch(title))
+    return bool(_CHANGE_SECTION.fullmatch(strip_marks((section or "").strip().lstrip("#"))))
 
 
 def rank(match: dict) -> int:
@@ -383,8 +578,126 @@ def rank(match: dict) -> int:
     return 0 if change_section(match.get("section")) else 1
 
 
+# One part of a version: at most 9 digits, and not followed by another. A
+# longer run is no version part, so int() never reads past its 4,300-digit
+# limit, which a crafted line or heading in a pull request body could reach.
+_VERSION_PART = r"(\d{1,9})(?!\d)"
+# The first `major.minor[.patch]` of a version.
+_VERSION = re.compile(rf"(?<![\d.])v?{_VERSION_PART}\.{_VERSION_PART}(?:\.{_VERSION_PART})?")
+# What release_version reads a release heading with, each piece anchored
+# where the last one ended, so no heading backtracks: the marks before its
+# words, a `Version` or `Release` word, a package's name before the version
+# (`lib@`, `@scope/lib@`, `lib-v`) and the version itself.
+_RELEASE_MARKS = " \t[*_`"
+_RELEASE_WORD = re.compile(r"(?:version|release)\s+", re.IGNORECASE)
+_PACKAGE_PREFIX = re.compile(r"(@[\w.-]+/[\w.-]+|[A-Za-z][\w.-]*?)(?:@|-v)(?=v?\d)")
+_VERSION_START = re.compile(rf"[vV]?{_VERSION_PART}\.{_VERSION_PART}(?:\.{_VERSION_PART})?")
+
+
+def package_names(values: list[str] | tuple[str, ...] | None) -> frozenset[str]:
+    """The names a release heading may give the documented package before
+    its version, lowercased: each value as given, the last path part of a
+    repository (`owner/repo`, a URL, a folder), and `lib` for a scoped
+    `@scope/lib`."""
+    names: set[str] = set()
+    for value in values or ():
+        value = value.strip().rstrip("/\\")
+        value = value[:-4] if value.endswith(".git") else value
+        if value.startswith("@") and value.count("/") == 1:
+            names.update({value, value.split("/")[1]})
+        elif value:
+            names.add(re.split(r"[/\\]", value)[-1])
+    return frozenset(name.lower() for name in names if name)
+
+
+def release_version(release: str | None, packages: frozenset[str] = frozenset()) -> tuple[int, int, int] | None:
+    """The version a release heading starts with, after its `#`s, a `[`,
+    emphasis or code marks, a `Version` or `Release` word, and a `v`:
+    `## [2.3.0] - 2024-05-01`, `## v2.3.0: Spring release`,
+    `## Version 3.2.0 (2026-11-01)`, `## **2.3.0**`, `### 0.17.2`. A name
+    before the version (`lib@2.3.0`, `@scope/lib@2.3.0`, `lib-v2.3.0`)
+    counts only when it is one of `packages`, the documented package's: a
+    dependency's or another component's version (`## typescript@5.0
+    required`, `## node-v18.0 support`, `## upgrade-from-v2.9`) dates
+    nothing. None when the heading names a version only after other words
+    (`### Upgrading from 2.9`, `## Python 3.12`) or names none."""
+    text = (release or "").lstrip("#").lstrip(_RELEASE_MARKS)
+    word = _RELEASE_WORD.match(text)
+    if word:
+        text = text[word.end():].lstrip(_RELEASE_MARKS)
+    prefix = _PACKAGE_PREFIX.match(text)
+    if prefix:
+        if prefix.group(1).lower() not in packages:
+            return None
+        text = text[prefix.end():]
+    found = _VERSION_START.match(text)
+    if not found:
+        return None
+    return int(found.group(1)), int(found.group(2)), int(found.group(3) or 0)
+
+
+def series_start(version: str | None) -> tuple[int, int, int] | None:
+    """The first release of `version`'s release series: (major, 0, 0), or
+    (0, minor, 0) below 1.0.0, as step-doc-rot.md reads a series (2.0.0 to
+    2.3.1 for 2.3.1, 0.17.0 to 0.17.2 for 0.17.2). None when `version` holds
+    no `major.minor`."""
+    found = _VERSION.search(version or "")
+    if not found:
+        return None
+    major, minor = int(found.group(1)), int(found.group(2))
+    return (major, 0, 0) if major else (0, minor, 0)
+
+
+def older_release(match: dict, start: tuple[int, int, int] | None,
+                  packages: frozenset[str] = frozenset()) -> bool:
+    """True when the candidate's `release` starts with a version below
+    `start` (release_version). Unreleased, a heading that names a version
+    after other words (`### Upgrading from 2.9`) or after another package's
+    name, and no release are never older."""
+    found = release_version(match.get("release"), packages) if start is not None else None
+    return found is not None and found < start
+
+
+def names_a_series_version(line: str, start: tuple[int, int, int]) -> bool:
+    """True when `line` names a version of `start`'s series or a later one
+    after a word that says when a change lands (_NAMED_VERSION): "kept
+    until 4.0", "removed in v8"."""
+    for found in _NAMED_VERSION.finditer(line):
+        if found.group(1) or found.group(3) is not None:
+            if (int(found.group(2)), int(found.group(3) or 0), int(found.group(4) or 0)) >= start:
+                return True
+    return False
+
+
+def ranked_down(match: dict, start: tuple[int, int, int] | None,
+                packages: frozenset[str] = frozenset()) -> bool:
+    """True when apply_cap ranks the candidate lower: its release is older
+    than `start`'s series, and nothing marks it as still in force
+    (step-doc-rot.md's liveness rule). These keep their rank:
+    - a deprecation, a supersession or an end of support
+      (IN_FORCE_CATEGORIES)
+    - a line that holds the `deprecat` stem, a removal still to come, an
+      alias, shim or compatibility layer, or an end of support
+      (_IN_FORCE_LINE)
+    - a line that names a version of the series or a later one as when a
+      change lands ("alias kept until 4.0", names_a_series_version)
+    - a line under a heading that names a deprecation or a removal
+      (_KEPT_HEADING: its `section`, or any heading above it in
+      `_sections`)."""
+    if not older_release(match, start, packages):
+        return False
+    if match.get("candidate_category") in IN_FORCE_CATEGORIES:
+        return False
+    line = match.get("context_line") or ""
+    if _IN_FORCE_LINE.search(line) or names_a_series_version(line, start):
+        return False
+    headings = [*(match.get("_sections") or []), match.get("section") or ""]
+    return not any(_KEPT_HEADING.search(heading) for heading in headings)
+
+
 def apply_cap(
-    matches: list[dict], cap: int, skill_md_source: str | None
+    matches: list[dict], cap: int, skill_md_source: str | None, version: str | None = None,
+    packages: frozenset[str] = frozenset(),
 ) -> tuple[list[dict], int]:
     """Keep at most `cap` candidates. Returns (kept, dropped).
 
@@ -395,20 +708,36 @@ def apply_cap(
     feeder (a years-deep changelog) cannot crowd out the rest. The compiled
     SKILL.md's own candidates take only the places of their rank left after
     every other feeder's, because its body restates what compile wrote: the
-    skill's own text never outranks an upstream line of its rank. The kept records are
+    skill's own text never outranks an upstream line of its rank.
+
+    With `version`, the upstream candidates ranked_down (under a release
+    older than its series, read with `packages`, and nothing marking them as
+    still in force) take
+    only the places every other candidate leaves, keyword lines first, so an
+    old release's history never crowds out a line of the skill's own series
+    from any feeder. The feeders share those places in turns too. The
+    compiled SKILL.md's lines of a rank still come right after the upstream
+    lines of that rank, which are never the old ones. The kept records are
     returned in scan order, so a run that does not hit the cap is ordered
     exactly as the scan.
     """
     if cap <= 0 or len(matches) <= cap:
         return matches, 0
+    start = series_start(version)
+    feeders: dict[tuple[bool, int], dict[str, list[int]]] = {}
+    own: dict[int, list[int]] = {}
+    for i, m in enumerate(matches):
+        if m["source"] == skill_md_source:
+            own.setdefault(rank(m), []).append(i)
+        else:
+            feeders.setdefault((ranked_down(m, start, packages), rank(m)), {}).setdefault(m["source"], []).append(i)
     order: list[int] = []
-    for level in (0, 1):
-        by_feeder: dict[str, list[int]] = {}
-        for i, m in enumerate(matches):
-            if m["source"] != skill_md_source and rank(m) == level:
-                by_feeder.setdefault(m["source"], []).append(i)
-        order += [i for turn in itertools.zip_longest(*by_feeder.values()) for i in turn if i is not None]
-        order += [i for i, m in enumerate(matches) if m["source"] == skill_md_source and rank(m) == level]
+    for down in (False, True):
+        for level in (0, 1):
+            turns = feeders.get((down, level), {}).values()
+            order += [i for turn in itertools.zip_longest(*turns) for i in turn if i is not None]
+            if not down:
+                order += own.get(level, [])
     keep = sorted(order[:cap])
     return [matches[i] for i in keep], len(matches) - cap
 
@@ -446,6 +775,8 @@ def scan_files(
     *,
     max_candidates: int = DEFAULT_MAX_CANDIDATES,
     provenance: str | None = None,
+    version: str | None = None,
+    packages: list[str] | tuple[str, ...] | None = None,
 ) -> dict:
     """Scan every feeder + the skill-md feeder, apply the self-authorship
     exclusions, collapse duplicates, cap the candidate pool, and return the
@@ -479,7 +810,9 @@ def scan_files(
     matches, front_excluded = apply_frontmatter_exclusion(matches, skill_md, skill_md_text)
     matches, section_excluded = apply_migration_exclusion(matches, skill_md, skill_md_text)
     matches, deduped = collapse_duplicates(matches)
-    matches, capped = apply_cap(matches, max_candidates, skill_md)
+    matches, capped = apply_cap(matches, max_candidates, skill_md, version, package_names(packages))
+    for match in matches:
+        match.pop("_sections", None)
     return {
         "scanned": scanned,
         "scanned_skipped": scanned_skipped,
@@ -535,6 +868,24 @@ def _build_parser() -> argparse.ArgumentParser:
         "that names one of its entries[].export_name values is a candidate too.",
     )
     parser.add_argument(
+        "--version",
+        dest="version",
+        default=None,
+        help="The version the skill documents: when the pool is capped, an upstream candidate under a release "
+        "older than its release series takes only the places the others leave, unless it may still be in force "
+        "(a deprecation, supersession, removal still to come, alias kept or end of support, a line naming a "
+        "release of the series or a later one, or a line under a heading naming a deprecation or a removal).",
+    )
+    parser.add_argument(
+        "--package",
+        action="append",
+        default=[],
+        dest="packages",
+        help="The documented package's name, or its repository (`owner/repo`, a URL or a folder), repeatable: "
+        "a release heading that starts with that name before its version (`lib@2.3.0`, `lib-v2.3.0`) is dated "
+        "for --version. Another name before a version dates nothing.",
+    )
+    parser.add_argument(
         "--max-candidates",
         dest="max_candidates",
         type=int,
@@ -555,7 +906,8 @@ def main(argv=None) -> int:
         parser.print_usage(file=sys.stderr)
         print("error: supply at least one feeder path or --skill-md", file=sys.stderr)
         return 1
-    result = scan_files(feeders, args.skill_md, max_candidates=args.max_candidates, provenance=args.provenance)
+    result = scan_files(feeders, args.skill_md, max_candidates=args.max_candidates, provenance=args.provenance,
+                        version=args.version, packages=args.packages)
     print(json.dumps(result, indent=2))
     return 0
 

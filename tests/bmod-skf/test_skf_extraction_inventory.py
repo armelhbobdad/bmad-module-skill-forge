@@ -1282,8 +1282,157 @@ def test_rules_writes_extraction_rules_from_the_inventory(tmp_path):
     assert yaml.safe_load(target.read_text(encoding="utf-8")) == {
         "skill_name": "demo", "language": "python", "tier": "Deep", "extraction_mode": "source",
         "recipe_set": "standard", "recipes": ["py-function-defs", "py-class-defs"],
-        "scope": RUNNER_JSON["scope"], "ast_grep_version": "0.45.3"}
+        "scope": RUNNER_JSON["scope"], "ast_grep_version": "0.45.3", "supplementary_patterns": []}
     assert path.read_bytes() == before
+
+
+def test_rules_records_the_find_code_patterns_added_exports_carry(tmp_path):
+    """An export `add`ed at T1 from a find_code match records its pattern as its ast_recipe (extract.md §5):
+    extraction-rules.yaml lists each such pattern, with its node kind, under supplementary_patterns, so the file
+    holds every rule the extraction used. The runner's recipes and the exports read by eye stay out of it."""
+    runner = _write(tmp_path, RUNNER_JSON, "demo.extraction.json")
+    path = tmp_path / "demo.inventory.json"
+    _ok(_run("init", "--inventory", str(path), "--skill", "demo", "--mode", "source", "--tier", "Deep",
+             "--extraction", str(runner)))
+    pattern = "@mcp.tool()\ndef $NAME($$$ARGS): $$$BODY"
+    found = {"export_type": "function", "signature": "def search(q)", "params": None, "return_type": None,
+             "source_file": "pkg/server.py", "confidence": "T1", "extraction_method": "ast-grep",
+             "ast_node_type": "function_definition", "ast_recipe": pattern}
+    added = [
+        {**found, "export_name": "search", "source_line": 12, "citation": "[AST:pkg/server.py:L12]"},
+        {**found, "export_name": "fetch", "source_line": 20, "citation": "[AST:pkg/server.py:L20]"},
+        {"export_name": "by_eye", "export_type": "function", "signature": "def by_eye()", "params": None,
+         "return_type": None, "source_file": "pkg/other.py", "source_line": 3, "citation": "[SRC:pkg/other.py:L3]"},
+    ]
+    _ok(_run("add", "--inventory", str(path), "--field", "exports", stdin=json.dumps(added)))
+    target = tmp_path / "extraction-rules.yaml"
+    _ok(_run("rules", "--inventory", str(path), "--language", "python", "--target", str(target)))
+    rules = yaml.safe_load(target.read_text(encoding="utf-8"))
+    assert rules["recipes"] == ["py-function-defs", "py-class-defs"]
+    assert rules["supplementary_patterns"] == [{"ast_recipe": pattern, "ast_node_type": "function_definition"}]
+
+
+def _stub_ast_grep(tmp_path, refused):
+    """An ast-grep stand-in for supplementary_patterns: it exits 8, as ast-grep does on a pattern it cannot parse,
+    for the patterns in `refused`, and 1 (no match) for any other."""
+    stub = tmp_path / "ast-grep-stub.py"
+    stub.write_text(textwrap.dedent(f"""\
+        import sys
+        sys.exit(8 if sys.argv[sys.argv.index("-p") + 1] in {sorted(refused)!r} else 1)
+    """), encoding="utf-8")
+    return stub
+
+
+# A stand-in for ast-grep's sgconfig.yml lookup: the first one in its folder or any folder above is read, and a
+# broken one makes it exit 8 for every pattern, as ast-grep 0.51.3 does; a valid one, or none, lets it run (exit 1:
+# no match on empty stdin).
+SGCONFIG_STUB = """import os, sys
+folder = os.getcwd()
+while True:
+    path = os.path.join(folder, "sgconfig.yml")
+    if os.path.exists(path):
+        sys.exit(1 if open(path, encoding="utf-8").read() == "ruleDirs: []\\n" else 8)
+    parent = os.path.dirname(folder)
+    if parent == folder:
+        sys.exit(1)
+    folder = parent
+"""
+
+
+@pytest.mark.parametrize("broken_at", ["project", "temp-root-parent"])
+def test_supplementary_patterns_check_a_pattern_beside_a_config_of_their_own(tmp_path, monkeypatch, broken_at):
+    """item1-rest F4 and review round 2 of PR #1332, rest F3: ast-grep reads the first sgconfig.yml in the folder
+    it runs in or any folder above, and exits 8 for every pattern when that file is broken. The check runs in a new
+    folder holding a minimal sgconfig.yml, so neither the project's broken config nor one above the temp root (a
+    project-local TMPDIR) can make a pattern look refused."""
+    project = tmp_path / "project"
+    temp_root = project / ".tmp"
+    temp_root.mkdir(parents=True)
+    broken = project if broken_at == "project" else tmp_path
+    (broken / "sgconfig.yml").write_text("ruleDirs: [\n  - x\n", encoding="utf-8")
+    stub = tmp_path / "ast-grep-stub.py"
+    stub.write_text(SGCONFIG_STUB, encoding="utf-8")
+    folders = []
+    real_run = subprocess.run
+
+    def run(argv, **kwargs):
+        folder = Path(kwargs.get("cwd") or ".")
+        folders.append((folder, (folder / "sgconfig.yml").read_text(encoding="utf-8")))
+        return real_run([sys.executable, str(stub), *argv[1:]], **kwargs)
+
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(mod.tempfile, "tempdir", str(temp_root))
+    monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: "ag"}))
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    pattern = "def $F($$$): $$$"
+    data = {"exports": [{"extraction_method": "ast-grep", "ast_node_type": "function_definition",
+                         "ast_recipe": pattern}]}
+    assert mod.supplementary_patterns(data, [], "python") == [
+        {"ast_recipe": pattern, "ast_node_type": "function_definition"}]
+    [(folder, config)] = folders
+    assert folder.resolve() != project.resolve() and folder.resolve().parent == temp_root.resolve()
+    assert config == mod.MINIMAL_SGCONFIG == "ruleDirs: []\n"
+    assert not folder.exists()  # removed after the check
+
+
+def test_the_sgconfig_stand_in_reads_a_broken_config_above_its_folder(tmp_path):
+    """The stand-in above models the upward lookup: without the check's own config, the broken one above wins."""
+    (tmp_path / "sgconfig.yml").write_text("ruleDirs: [\n", encoding="utf-8")
+    below = tmp_path / "a" / "b"
+    below.mkdir(parents=True)
+    stub = tmp_path / "stub.py"
+    stub.write_text(SGCONFIG_STUB, encoding="utf-8")
+    assert subprocess.run([sys.executable, str(stub)], cwd=below).returncode == 8
+    (below / "sgconfig.yml").write_text("ruleDirs: []\n", encoding="utf-8")
+    assert subprocess.run([sys.executable, str(stub)], cwd=below).returncode == 1
+
+
+def test_supplementary_patterns_keep_only_find_code_patterns(tmp_path, monkeypatch):
+    """A prose sentence ast-grep refuses and an id of the shared recipe set, which a recipe run by hand records,
+    are no find_code pattern: only the pattern stays."""
+    label = "function_definition inside decorated_definition with decorator @mcp.tool()"
+    pattern = "@mcp.tool()\ndef $NAME($$$ARGS): $$$BODY"
+    stub = _stub_ast_grep(tmp_path, {label})
+    calls = []
+    real_run = subprocess.run
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return real_run([sys.executable, str(stub), *argv[1:]], **kwargs)
+
+    monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: "ag"}))
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    exports = [{"extraction_method": "ast-grep", "ast_node_type": "function_definition", "ast_recipe": recipe}
+               for recipe in (label, "python-public-functions", pattern, pattern)]
+    assert "python-public-functions" in mod._recipe_ids()
+    assert mod.supplementary_patterns({"exports": exports}, [], "python") == [
+        {"ast_recipe": pattern, "ast_node_type": "function_definition"}]
+    # Each value is checked once, with the brief's language, and a recipe id is not checked at all.
+    assert [(argv[2:5], argv[5]) for argv in calls] == [(["-p", label, "-l"], "python"),
+                                                       (["-p", pattern, "-l"], "python")]
+
+
+def test_supplementary_patterns_list_a_value_unchecked_without_an_ast_grep(monkeypatch):
+    monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: None}))
+    pattern = "pub struct $NAME { $$$ }"
+    exports = [{"extraction_method": "ast-grep", "ast_node_type": "struct_item", "ast_recipe": pattern}]
+    assert mod.supplementary_patterns({"exports": exports}, [], "rust") == [
+        {"ast_recipe": pattern, "ast_node_type": "struct_item"}]
+
+
+@pytest.mark.parametrize("value, label", [
+    ("rust-pub-items (inline rule: visibility_modifier + struct_item|enum_item)", True),
+    ("mcp-tool-functions: function_definition inside decorated_definition", True),
+    ("py-function-defs", True),
+    ("@mcp.tool()\ndef $NAME($$$ARGS): $$$BODY", False),
+    ("pub struct $NAME { $$$ }", False),
+    ("export function $NAME($$$) { $$$ }", False),
+    ("a - b", False),
+])
+def test_a_value_that_starts_with_a_hyphenated_name_is_a_rule_label(value, label, monkeypatch):
+    monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: None}))
+    exports = [{"extraction_method": "ast-grep", "ast_node_type": "x", "ast_recipe": value}]
+    assert (mod.supplementary_patterns({"exports": exports}, [], "rust") == []) is label
 
 
 def test_rules_writes_a_source_read_extraction_too(tmp_path):
@@ -1292,7 +1441,8 @@ def test_rules_writes_a_source_read_extraction_too(tmp_path):
     target = tmp_path / "extraction-rules.yaml"
     _ok(_run("rules", "--inventory", str(path), "--language", "typescript", "--target", str(target)))
     assert yaml.safe_load(target.read_text(encoding="utf-8")) == {
-        "skill_name": "demo", "language": "typescript", "tier": "Quick", "extraction_mode": "docs-only"}
+        "skill_name": "demo", "language": "typescript", "tier": "Quick", "extraction_mode": "docs-only",
+        "supplementary_patterns": []}
 
 
 def test_the_yaml_writer_round_trips_nested_values():
@@ -1531,6 +1681,30 @@ def test_metadata_stats_extra_follows_the_shape(tmp_path, scope_type, extra, sta
     assert _load(paths["target"])["stats"] == {**STATS_JSON["stats"], **stats}
 
 
+def test_the_reference_app_payload_compile_documents_is_accepted(tmp_path):
+    """compile.md §4 and assembly-reference-app.md send a reference app's note as `stats_extra.notes`: the
+    object §4 shows is one the helper takes for a reference-app brief, and it writes the note in `stats.notes`.
+    A top-level `notes`, which §4 used to describe, is refused."""
+    four = COMPILE.read_text(encoding="utf-8")
+    four = four[four.index("### 4. Build metadata.json Content"):four.index("### 5. ")]
+    (shown,) = re.findall(r"for a reference app, `stats_extra` holding only `notes`, when you write one, so the "
+                          r"object you send reads `(\{.*?\}\})`", four)
+    payload = json.loads(shown.replace("<language>", "python").replace("<the note>", "reference-app: proxies"))
+    assert payload == {"language": "python", "qmd_version": None, "stats_extra": {"notes": "reference-app: proxies"}}
+    # the fixture inventory records no run, so DECIDED gives the source fields a real run's inventory holds
+    paths = _metadata_files(tmp_path, scope_type="reference-app")
+    _ok(_metadata(paths, {**DECIDED, **payload}))
+    assert _load(paths["target"])["stats"]["notes"] == "reference-app: proxies"
+    (tmp_path / "top").mkdir()
+    refused = _metadata(_metadata_files(tmp_path / "top", scope_type="reference-app"),
+                        {**DECIDED, "notes": "reference-app: proxies"})
+    assert refused.returncode == 1 and "not notes" in json.loads(refused.stderr)["message"]
+    assembly = (COMPILE.parent / "assembly-reference-app.md").read_text(encoding="utf-8")
+    assert ("compile.md §4's `metadata` call sends it as `stats_extra.notes`, `{\"stats_extra\": {\"notes\": "
+            "\"...\"}}`, never as a top-level `notes`") in assembly
+    assert "(the `notes` compile.md §4's `metadata` call sends)" not in assembly
+
+
 @pytest.mark.parametrize("broken,needle", [
     ("brief", "not valid YAML"),
     ("stats", "stats helper's JSON"),
@@ -1584,9 +1758,8 @@ def test_compile_writes_metadata_through_the_helper(tmp_path):
     assert ("When step 3 ran the recipes without the runner (extraction-patterns.md's **When the Runner Cannot "
             "Run**), add `ast_grep_version`") in four
     assert ("For a component library, add `stats_extra`, the inventory's `component_stats` (the fields "
-            "`{assemblyComponentLibraryData}`'s Component Library stats block adds); for a reference app, only its "
-            "`notes`") \
-        in four
+            "`{assemblyComponentLibraryData}`'s Component Library stats block adds); for a reference app, "
+            "`stats_extra` holding only `notes`, when you write one") in four
     # metadata.json does not exist when §1c writes the map, and the helper owns which exports metadata.json lists
     assert "the source fields §4 set in metadata.json" not in text
     # the source fields and the version come from the inventory's run, which §1c's map reads too (#1144)

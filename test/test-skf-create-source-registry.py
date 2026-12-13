@@ -595,6 +595,65 @@ def test_a_failed_add_rolls_the_registry_back_and_registers_nothing():
     assert "**Registry update:** only when `qmd collection add` succeeded" in extraction
 
 
+# Each Create Skill embed: (file, section bounds, collection name, the label its log and flag carry).
+EMBED_SITES = (
+    (FETCH_TEMPORAL, ("### 4. Index Into QMD", "**Keep `{temporal_feeder}`.**"), "{skill-name}-temporal", "temporal"),
+    (FETCH_DOCS, ("### 5b.", "### 5c."), "{skill-name}-docs", "docs"),
+    (GENERATE, ("### 6. ", "### 6b."), "{name}-extraction", "extraction"),
+)
+
+
+@pytest.mark.parametrize("site", EMBED_SITES, ids=lambda site: site[3])
+def test_a_skipped_embed_registers_the_collection_as_pending(site):
+    """A second concurrent `qmd embed` prints qmd's skip line and exits 0 with no vector built: each Create Skill
+    embed saves what it prints and reads it through Brief Skill's verify-collection --embed-log, and a collection
+    whose check fails is registered `pending` with a warning naming the command that builds its vectors."""
+    path, bounds, name, label = site
+    text = _slice(_read(path), *bounds)
+    log = f'"{{run_dir}}/qmd-embed-{label}.log"'
+    assert f"qmd embed --collection {name} > {log}" in text, path.name
+    assert (f'uv run {{qmdPortfolioSimilarityHelper}} verify-collection "{name}" --embed-log {log}') in text, path.name
+    assert ("qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py'"
+            in _read(path)), path.name
+    assert "`Another embed process is already running. Skipping.`" in text, path.name
+    flag = f"{{{label}_embed_pending}}"
+    assert f"When the freshness check skipped the embed, bind `{flag}` ← false" in text, path.name
+    # Rest F1: a QMD that lists bare names gives `documents` null even after an embed that ran, so the embed's
+    # ending line alone confirms it there; a pending mark would turn the week-long temporal cache off for good.
+    assert "(null from a QMD that lists bare names)" in text, path.name
+    assert "- `embedded` true and `documents` above 0 or null: false. Register the collection below with no `status`." in text
+    assert (f"- `embedded` false: true. Record the warning `QMD embed skipped for {name}: another qmd embed was "
+            f"running, so the collection has no vectors yet. Run qmd embed -c {name} once it ends`.") in text
+    assert ("Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): "
+            f"true. Record the warning `QMD embed verification failed for {name}: the collection may not be "
+            f"searchable yet. Run qmd embed -c {name}`.") in text, path.name
+    assert 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"' in text, path.name
+    assert f'"status": "pending"` to the object when `{flag}` is true' in text, path.name
+    # The check comes after the embed and before the registration it decides.
+    assert text.index("qmd embed --collection") < text.index("verify-collection") < text.index(
+        "register-qmd-collection"), path.name
+
+
+def test_step_6_carries_the_skipped_embed_warnings_into_the_evidence_report():
+    validate = _read(REFS / "validate.md")
+    assert ("the QMD embed warnings steps 3b and 3c recorded (a collection registered as `pending`)"
+            in validate)
+    for path in (FETCH_TEMPORAL, FETCH_DOCS):
+        assert "keep it for the evidence report's Remaining Warnings (step 6 adds it there)" in _read(path)
+    assert ("emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'"
+            in _read(FETCH_TEMPORAL))
+
+
+def test_the_report_lists_the_warnings_step_7_records():
+    """item1-rest F5: step 7's -extraction embed warning is recorded after the
+    evidence report is written, so step 8 reads it from the run's warnings."""
+    assert "step 8 lists it with the run's other warnings" in _read(REFS / "generate-artifacts.md")
+    report = _read(REFS / "report.md")
+    section = report[report.index("### 3. Display Warnings"):report.index("If no warnings, omit")]
+    assert "each one `{run_dir}/warnings.jsonl` holds (one JSON string per line)" in section
+    assert "including those of step 7 and later, such as the `-extraction` QMD collection's embed warning" in section
+
+
 def test_generate_6b_takes_no_lock_of_its_own():
     """The W1 helper holds forge-tier.yaml.lock itself; a second, outside lock is stale to it."""
     section = _slice(_read(GENERATE), "### 6b.", "### 7.")

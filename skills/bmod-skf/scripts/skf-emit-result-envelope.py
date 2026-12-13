@@ -386,8 +386,9 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   unknown"),
   "hygiene_pending" and "hygiene_pending_cleared" (int),
   "hygiene_pending_collections" (the classifier's `pending` names
-  without its `empty` ones: registered collections Brief Skill marked
-  `status: "pending"` still unconfirmed (no file count, or setup's embed
+  without its `empty` ones: registered collections Brief Skill or
+  Create Skill marked `status: "pending"` still unconfirmed (no file
+  count, or setup's embed
   did not finish), each also the
   warning `qmd_collection_pending: <name>`; a marked empty name is only
   on the empty lines), "hygiene_pending_cleared_collections" (the
@@ -745,8 +746,8 @@ def _assemble_warnings(payload: dict) -> list[str]:
     causes = _dict(payload.get("hygiene_empty_causes"))
     for name in _strings(payload.get("hygiene_empty_collections")):
         warnings.append(f"qmd_collection_empty: {name} ({_empty_cause(causes, name)})")
-    # A collection Brief Skill marked pending that neither its listing nor setup's
-    # embed confirmed may answer no search until re-embedded; a cleared mark is no anomaly.
+    # A collection Brief Skill or Create Skill marked pending that neither its listing nor
+    # setup's embed confirmed may answer no search until re-embedded; a cleared mark is no anomaly.
     for name in _strings(payload.get("hygiene_pending_collections")):
         warnings.append(f"qmd_collection_pending: {name}")
     for tool in _objects(payload.get("tools_below_minimum")):
@@ -1321,6 +1322,23 @@ def _upgrade_line(tool: dict) -> str:
     return line + (f" to use the {tool['tier']} tier" if tool.get("tier") else "")
 
 
+# The workflow that registers, and marks pending, each kind of forge collection.
+_PENDING_WRITERS = (("-brief", "/skf-brief-skill"), (("-temporal", "-docs", "-extraction"), "/skf-create-skill"))
+
+
+def _rerun_advice(names: list[str]) -> str:
+    """"run /skf-brief-skill again for a-brief, or /skf-create-skill again for
+    b-temporal": the workflow to run again for each pending collection, by its
+    suffix, in the order they first appear. A name with no forge suffix gets
+    "the workflow that registered it"."""
+    groups: dict[str, list[str]] = {}
+    for name in names:
+        writer = next((w for suffix, w in _PENDING_WRITERS if name.endswith(suffix)),
+                      "the workflow that registered it")
+        groups.setdefault(writer, []).append(name)
+    return "run " + ", or ".join(f"{writer} again for {', '.join(group)}" for writer, group in groups.items())
+
+
 def _empty_lines(payload: dict) -> list[str]:
     """The QMD Registry lines for the registered collections that hold no indexed files.
 
@@ -1445,14 +1463,14 @@ def render_report(payload: dict, copy: dict) -> list[str]:
         if _count(payload.get("hygiene_empty")) > 0:
             qmd += _empty_lines(payload)
         if _count(payload.get("hygiene_pending")) > 0:
+            pending = _strings(payload.get("hygiene_pending_collections"))
             qmd.append(f"  {_count(payload.get('hygiene_pending'))} registered collection(s) still marked "
-                       "pending, since neither Brief Skill nor setup could confirm them (QMD's listing gives no "
-                       "file count, the `qmd embed -c <name>` setup ran did not finish, or setup's embed budget "
-                       "left no time for it): "
-                       f"{', '.join(_strings(payload.get('hygiene_pending_collections')))}. "
-                       "Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for its "
-                       "skill. The mark clears only once QMD's listing gives a file count and that embed "
-                       "finishes, so a qmd that lists bare names keeps it until you upgrade qmd")
+                       "pending, since neither the workflow that marked them nor setup could confirm them (QMD's "
+                       "listing gives no file count, the `qmd embed -c <name>` setup ran did not finish, or "
+                       f"setup's embed budget left no time for it): {', '.join(pending)}. "
+                       f"Re-embed each one with `qmd embed -c <name>`, or {_rerun_advice(pending)}. The mark "
+                       "clears only once QMD's listing gives a file count and that embed finishes, so a qmd that "
+                       "lists bare names keeps it until you upgrade qmd")
         for key, what in (("hygiene_orphaned_removed", "orphaned collection(s) removed"),
                           ("hygiene_orphaned_kept", "orphaned collection(s) kept"),
                           ("hygiene_stale_cleaned", "stale QMD registry entry/entries cleaned")):

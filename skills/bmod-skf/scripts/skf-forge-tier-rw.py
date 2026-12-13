@@ -25,8 +25,10 @@ Subcommands:
                 the hours since its `created_at`, to one decimal
                 (negative for a time in the future), null with no file,
                 no such entry or no time it can read; `fresh` is true
-                when that age is 0 to N hours. `created_at` may be a
-                string or the datetime or date YAML loads: a date is
+                when that age is 0 to N hours and the entry has no
+                `status: "pending"` (its embed did not finish, so a run
+                must index it again however recent it is). `created_at`
+                may be a string or the datetime or date YAML loads: a date is
                 midnight UTC, a time with no offset is UTC.
 
   effective     The tier a run works at, read-only: the `tier` and
@@ -249,8 +251,9 @@ TOOL_KEYS = ("ast_grep", "gh_cli", "qmd", "ccc")
 # The tiers forge-tier.yaml and a `tier_override` may name, case-sensitive,
 # as in skf-detect-tools.py.
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
-# The `status` Brief Skill gives a qmd_collections entry whose embed check
-# failed; clean-stale --clear-pending-from drops it, and no other value.
+# The `status` Brief Skill or Create Skill gives a qmd_collections entry
+# whose embed check failed; clean-stale --clear-pending-from drops it, and no
+# other value.
 PENDING_STATUS = "pending"
 
 
@@ -522,7 +525,12 @@ def _as_utc(value) -> datetime | None:
 
 
 def collection_freshness(data: dict | None, name: str, hours: float, now: datetime | None = None) -> dict:
-    """{fresh, age_hours} of the first qmd_collections entry named `name` (see the read docstring)."""
+    """{fresh, age_hours} of the first qmd_collections entry named `name` (see the read docstring).
+
+    An entry marked `status: "pending"` is never fresh: the embed that
+    registered it skipped or did not finish, and the run that sees it is the
+    "later run of that workflow" qmd-registry.md says replaces the entry
+    without the mark, which a fresh entry's cache hit would skip."""
     collections = (data or {}).get("qmd_collections")
     entry = next((e for e in collections if isinstance(e, dict) and e.get("name") == name), None) \
         if isinstance(collections, list) else None
@@ -530,7 +538,7 @@ def collection_freshness(data: dict | None, name: str, hours: float, now: dateti
     if when is None:
         return {"fresh": False, "age_hours": None}
     age = ((now or datetime.now(timezone.utc)) - when).total_seconds() / 3600
-    return {"fresh": 0 <= age <= hours, "age_hours": round(age, 1)}
+    return {"fresh": 0 <= age <= hours and entry.get("status") != "pending", "age_hours": round(age, 1)}
 
 
 def cmd_read(target: Path, fresh_within_hours: float | None = None, name: str | None = None) -> None:
@@ -1000,7 +1008,7 @@ def main() -> None:
     p_read.add_argument("--target", type=Path, required=True)
     p_read.add_argument("--fresh-within-hours", type=float, default=None, metavar="N",
                         help="with --name: also print `fresh` (the collection's created_at is 0 to N "
-                             "hours old) and `age_hours`")
+                             "hours old, and it is not marked pending) and `age_hours`")
     p_read.add_argument("--name", default=None,
                         help="with --fresh-within-hours: the qmd_collections entry to judge")
 

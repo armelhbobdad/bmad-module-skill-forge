@@ -2191,10 +2191,10 @@ BANNER_CASES = [
      "  When the folder does hold such files, run `qmd update` (it re-indexes every collection on this "
      "machine and empties any whose folder is gone), then `qmd embed -c <name>`"),
     ("hygiene_pending > 0", _hygiene(hygiene_pending=1, hygiene_pending_collections=["c-brief"]), _hygiene(),
-     "  1 registered collection(s) still marked pending, since neither Brief Skill nor setup could confirm them "
-     "(QMD's listing gives no file count, the `qmd embed -c <name>` setup ran did not finish, or setup's embed "
-     "budget left no time for it): c-brief. "
-     "Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for its skill. The mark clears "
+     "  1 registered collection(s) still marked pending, since neither the workflow that marked them nor setup "
+     "could confirm them (QMD's listing gives no file count, the `qmd embed -c <name>` setup ran did not finish, "
+     "or setup's embed budget left no time for it): c-brief. "
+     "Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for c-brief. The mark clears "
      "only once QMD's listing gives a file count and that embed finishes, so a qmd that lists bare names keeps it "
      "until you upgrade qmd"),
     ("hygiene_orphaned_removed > 0", _hygiene(hygiene_orphaned_removed=2), _hygiene(),
@@ -2304,6 +2304,17 @@ BANNER_CASES = [
      "  No longer detected: gh. Re-install to restore those capabilities."),
     ("require_tier_satisfied is false", TIER_MISS, {}, "  REQUIRED TIER NOT MET"),
 ]
+
+
+def test_the_pending_line_names_the_workflow_that_marked_each_collection():
+    """item1-rest F2: Create Skill marks its -temporal, -docs and -extraction
+    collections pending too, so the advice names each one's own workflow."""
+    text = "\n".join(_banner(**_hygiene(hygiene_pending=4, hygiene_pending_collections=[
+        "a-brief", "lib-temporal", "lib-extraction", "b-brief"])))
+    assert ("or run /skf-brief-skill again for a-brief, b-brief, or /skf-create-skill again for lib-temporal, "
+            "lib-extraction. The mark clears") in text
+    assert "or run /skf-create-skill again for lib-docs. The mark" in "\n".join(_banner(
+        **_hygiene(hygiene_pending=1, hygiene_pending_collections=["lib-docs"])))
 
 
 def _case_id(n: int, condition: str) -> str:

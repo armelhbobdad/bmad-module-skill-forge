@@ -647,10 +647,10 @@ PENDING = {**CLASSIFIED, "live_names": ["p-brief", "q-brief", "r-brief", "s-brie
 CLEARED = {"status": "ok", "version": "v1", "qmd_removed": ["gone-brief"], "qmd_pending_cleared": ["p-brief"],
            "ccc_removed": [], "wrote": True}
 
-PENDING_LINE = ("  1 registered collection(s) still marked pending, since neither Brief Skill nor setup could "
-                "confirm them (QMD's listing gives no file count, the `qmd embed -c <name>` setup ran did not "
-                "finish, or setup's embed budget left no time for it): r-brief. Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for "
-                "its skill. The mark clears only once QMD's listing gives a file count and that embed finishes, so a "
+PENDING_LINE = ("  1 registered collection(s) still marked pending, since neither the workflow that marked them "
+                "nor setup could confirm them (QMD's listing gives no file count, the `qmd embed -c <name>` setup "
+                "ran did not finish, or setup's embed budget left no time for it): r-brief. Re-embed each one with "
+                "`qmd embed -c <name>`, or run /skf-brief-skill again for r-brief. The mark clears only once QMD's listing gives a file count and that embed finishes, so a "
                 "qmd that lists bare names keeps it until you upgrade qmd")
 CLEARED_LINE = ("  1 collection(s) no longer marked pending, since QMD now lists files for them and their embed "
                 "finished: p-brief")
@@ -722,7 +722,7 @@ def test_an_all_pending_registry_is_not_empty():
     lines = _report_with(every_pending)
     healthy = lines.index("  0 collection(s) healthy")
     assert lines[healthy + 1] == PENDING_LINE.replace("  1 registered", "  2 registered").replace(
-        ": r-brief.", ": r-brief, u-brief.")
+        ": r-brief.", ": r-brief, u-brief.").replace("again for r-brief.", "again for r-brief, u-brief.")
     assert not [line for line in lines if line.startswith("  QMD Registry: empty.")]
 
 
@@ -751,8 +751,11 @@ def test_setup_announces_and_bounds_its_re_embeds():
     classify_section = _section(hygiene, "### 2.")
     before, after = classify_section.split("```bash", 1)
     assert "up to 5 minutes for each one, and it stops re-embedding after 8 minutes in all" in before
-    assert ('display `"Checking the QMD collections Brief Skill left pending: {names}. Setup runs qmd embed -c '
-            '<name> for each one QMD lists files for, up to 5 minutes each and 8 minutes in all."`') in before
+    # Review round 2 of PR #1332, rest F2: Create Skill marks its collections pending too.
+    assert ('display `"Checking the QMD collections Brief Skill or Create Skill left pending: {names}. Setup runs '
+            'qmd embed -c <name> for each one QMD lists files for, up to 5 minutes each and 8 minutes in all."`'
+            ) in before
+    assert "Brief Skill marked" not in hygiene and "Brief Skill left" not in hygiene
     assert "Run the call in the foreground with the shell's longest timeout: those 8 minutes fit inside it." in before
     assert ('`pending_unembedded` list names the pending ones the 8 minutes ran out before: when it is not empty and '
             '`{quiet_mode}` is false, display `"Setup\'s 8 minutes for re-embedding ran out') in after
@@ -761,7 +764,9 @@ def test_setup_announces_and_bounds_its_re_embeds():
     tier = (ROOT / "skills" / "skf-init-forge" / "references" / "detect-and-tier.md").read_text(encoding="utf-8")
     notice = _section(tier, "### 3.")
     first_run, rerun = notice.split("**Re-run notice:**", 1)
-    assert "run `qmd embed -c <name>` for each one Brief Skill left pending that QMD lists files for" in first_run
+    assert ("run `qmd embed -c <name>` for each one Brief Skill or Create Skill left pending that QMD lists files for"
+            in first_run)
+    assert "for each QMD collection Brief Skill or Create Skill left pending that QMD lists files for" in rerun
     assert ("When `{calculated_tier}` is Deep and `{require_tier_satisfied}` is not `false`, close the notice with: "
             "\"At Deep tier, setup also runs `qmd embed -c <name>` for each QMD collection") in rerun
     docs = (ROOT / "docs" / "workflows.md").read_text(encoding="utf-8")
