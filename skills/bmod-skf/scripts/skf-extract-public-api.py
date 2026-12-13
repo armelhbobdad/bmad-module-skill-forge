@@ -616,7 +616,8 @@ update-skill store `effective_denominator` as stats.effective_denominator,
 the brief's scope.notes aside (documenting the stratification is the one
 judgment left to them): `store` is true only when none of these holds, and
 `reason` names the first that does, else `curated-subset`: `reference-app`
-(scope type reference-app: pattern_surfaces_documented is its basis),
+(scope type reference-app: pattern_surfaces_documented is its proxy, which
+test-skill names on its Denominator line but does not count yet),
 `incomplete-run` (an `errors` item: a file a failed call left unread can
 hide a public name, so the count can be 0 or partial), `no-arm` (no arm is
 true), `full-library` (scope type full-library), `all-files` (the basis),

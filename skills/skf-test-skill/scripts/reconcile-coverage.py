@@ -1033,7 +1033,8 @@ def _render_main(argv):
     parser.add_argument("--surface", metavar="PATH", help="load-coverage-inputs.py surface output (surface.json)")
     parser.add_argument("--signatures", metavar="PATH", help="score-signatures.py score output (signatures.json)")
     parser.add_argument("--coverage-inputs", metavar="PATH",
-                        help="load-coverage-inputs.py metadata output (coverage-inputs.json): a stack's basis")
+                        help="load-coverage-inputs.py metadata output (coverage-inputs.json): a stack's basis, "
+                             "and a reference app's scope type and pattern-surface count for its Denominator line")
     args = parser.parse_args(argv)
     try:
         text = render(_read_json_file(args.coverage, "--coverage"),

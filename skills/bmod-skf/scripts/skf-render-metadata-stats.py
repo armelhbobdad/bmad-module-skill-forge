@@ -375,7 +375,8 @@ def derive_stats(prov: dict, judgment: dict, shape: str = "library") -> dict:
         stats["pattern_surfaces_documented"] = exports_documented
 
     # effective_denominator: optional, and never for a reference app (its
-    # coverage basis is pattern surfaces, not an export barrel).
+    # pattern-surface count is the proxy test-skill names on its Denominator
+    # line but does not count yet, not an export barrel).
     eff = judgment.get("effective_denominator")
     if eff is not None and shape != "reference-app":
         stats["effective_denominator"] = _int(eff, 0)
