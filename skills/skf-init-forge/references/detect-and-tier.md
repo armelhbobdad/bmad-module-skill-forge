@@ -73,6 +73,7 @@ Now that section 2 has bound `{previous_tier}` and `{previous_detection_date}`, 
 - Write `{sidecar_path}/forge-tier.yaml` (capability tier + tool state)
 - Create `{forge_data_folder}/` if missing
 - When ccc is available: prepare `{project-root}/.cocoindex_code/settings.yml` (run `ccc init` if it is missing, which in a git checkout also adds `/.cocoindex_code/` to `.gitignore`; merge the SKF exclusion patterns and remove ones a previous folder config left behind), then create or refresh the project ccc index, which a run with `--ccc-skip-index` skips
+- At Deep tier: check this project's QMD collections against its registry, and run `qmd embed -c <name>` for each one Brief Skill left pending that QMD lists files for (loading the embedding model: up to 5 minutes each, 8 minutes in all)
 
 **About the ccc index:** ccc builds it with the embedding provider its own `global_settings.yml` names, which may be a remote API that receives the project's files SKF does not exclude, and a first index of a large project can take many minutes. To set up without building it, run it with `--ccc-skip-index`; to leave folders out of the first index, run it with `--ccc-skip-index`, which reports the size of a first index of 1000 files or more, add them to `exclude_patterns` in `.cocoindex_code/settings.yml`, then run it again.
 
@@ -89,6 +90,8 @@ When `{ccc}` is true and `{require_tier_satisfied}` is not `false`, follow it wi
 - `{ccc_skip_index}` is false and `{ccc_index_fresh}` is false: "The ccc index is not current, so setup also builds or refreshes it. Next time, to refresh only the tier without paying the ccc re-index cost, run it with `--ccc-skip-index`."
 
 When `{require_tier_satisfied}` is `false`, end the one you display with: "`--require-tier {require_tier}` is not met: this run writes the detected tier but builds no ccc index and runs no registry hygiene."
+
+When `{calculated_tier}` is Deep and `{require_tier_satisfied}` is not `false`, close the notice with: "At Deep tier, setup also runs `qmd embed -c <name>` for each QMD collection Brief Skill left pending that QMD lists files for, which loads the embedding model: up to 5 minutes each, 8 minutes in all."
 
 ### 4. Auto-Proceed
 

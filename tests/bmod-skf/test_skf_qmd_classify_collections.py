@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -381,6 +382,7 @@ def test_classify_first_run_no_collections():
         "empty_outside_project": [],
         "pending": [],
         "pending_cleared": [],
+        "pending_unembedded": [],
         "orphaned": [],
         "orphaned_paths": {},
         "stale": [],
@@ -420,6 +422,81 @@ def test_classify_clears_a_mark_with_files_only_on_a_confirmed_embed():
     assert out["pending_cleared"] == ["p-brief"]
     assert out["pending"] == ["t-brief", "u-brief"]
     assert out["healthy"] == ["p-brief"]
+
+
+def test_classify_lists_a_pending_name_the_budget_left_unembedded():
+    """Review round 2 of PR #1329: a marked name the re-embed budget reached too late maps to None, stays pending,
+    and is also in pending_unembedded so the step can say so."""
+    live = ["p-brief", "t-brief", "u-brief"]
+    files = {"p-brief": 1, "t-brief": 1, "u-brief": 1}
+    out = mod.classify(live, live, files=files, pending=live,
+                       embedded={"p-brief": True, "t-brief": False, "u-brief": None})
+    assert (out["pending"], out["pending_unembedded"]) == (["t-brief", "u-brief"], ["u-brief"])
+    assert mod.classify(live, live, files=files, pending=live)["pending_unembedded"] == []
+
+
+def test_reembed_all_stops_when_the_budget_is_spent(monkeypatch):
+    """Each embed gets what is left of the budget, at most EMBED_TIMEOUT_SEC; once less than a second is left,
+    the rest get no embed (None) and qmd is not called for them."""
+    now = [0.0]
+    calls = []
+
+    def fake_run_qmd(*args, timeout, kill_tree):
+        calls.append((args[2], timeout, kill_tree))
+        now[0] += 200  # each embed takes 200 s of the clock
+        return 0, "\u2713 Done! Embedded 1 chunks from 1 documents in 200s\n", ""
+
+    monkeypatch.setattr(mod, "_run_qmd", fake_run_qmd)
+    monkeypatch.setattr(mod, "_portfolio", lambda: _PORTFOLIO)
+    out = mod.reembed_all(["a-brief", "b-brief", "c-brief", "d-brief"], budget=450, clock=lambda: now[0])
+    assert out == {"a-brief": True, "b-brief": True, "c-brief": True, "d-brief": None}
+    # 450 s: a gets EMBED_TIMEOUT_SEC (300) and b the 250 left; c gets the 50 left and its 200 s pass the
+    # deadline, so d gets no embed.
+    assert [(n, t) for n, t, _k in calls] == [("a-brief", 300), ("b-brief", 250), ("c-brief", 50)]
+    assert all(k for _n, _t, k in calls)
+
+
+_PORTFOLIO_PATH = SCRIPT_PATH.parent / "skf-qmd-portfolio-similarity.py"
+_portfolio_spec = importlib.util.spec_from_file_location("skf_qmd_portfolio_for_classify", _PORTFOLIO_PATH)
+_PORTFOLIO = importlib.util.module_from_spec(_portfolio_spec)
+_portfolio_spec.loader.exec_module(_PORTFOLIO)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stub launcher is a POSIX shell script")
+def test_a_timed_out_reembed_kills_the_launcher_s_child_too(tmp_path, monkeypatch):
+    """Review round 2 of PR #1329: subprocess.run's time limit killed only qmd's launcher; the CLI child it starts
+    (bun running qmd.js, which loads the model) survived, held the output pipe so run() waited on it, and kept
+    qmd's embed lock past setup. The stub stands for that launcher: its child sleeps holding stdout."""
+    child_pid = tmp_path / "child.pid"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "qmd"
+    stub.write_text("#!/bin/sh\nsleep 20 &\necho $! > \"$SKF_TEST_CHILD_PID\"\nwait\n", encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("SKF_TEST_CHILD_PID", str(child_pid))
+    monkeypatch.chdir(tmp_path)
+    start = time.monotonic()
+    assert mod.reembed("x-brief", timeout=1) is False
+    assert time.monotonic() - start < 10, "the wait outlived the time limit: a child held the output open"
+    pid = int(child_pid.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and _alive(pid):
+        time.sleep(0.05)
+    assert not _alive(pid), "the launcher's child survived the time limit"
+
+
+def _alive(pid: int) -> bool:
+    """Whether `pid` still runs (a zombie waiting to be reaped counts as gone)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return True
 
 
 def test_classify_returns_live_names_sorted_unique():

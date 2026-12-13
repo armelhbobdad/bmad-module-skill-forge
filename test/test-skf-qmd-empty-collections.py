@@ -564,7 +564,8 @@ def _marked_qmd(tmp_path, calls: list, embed: tuple):
         if args == ("collection", "show", "q-brief"):
             return 0, _show("q-brief", tmp_path / "forge-data" / "q"), ""
         if args[:2] == ("embed", "-c"):
-            assert kwargs["timeout"] == classify.EMBED_TIMEOUT_SEC
+            # Each embed gets at most EMBED_TIMEOUT_SEC, in its own process group (review round 2).
+            assert kwargs["timeout"] <= classify.EMBED_TIMEOUT_SEC and kwargs["kill_tree"] is True
             return embed
         raise AssertionError(f"unexpected qmd call {args}")
     return fake_qmd
@@ -588,6 +589,8 @@ def test_the_classifier_splits_the_marks_by_the_counts_it_already_has(tmp_path, 
     pytest.param((0, EMBED_SKIPPED, ""), id="skipped"),
     pytest.param((1, "", "SqliteError: database is locked"), id="failed"),
     pytest.param((0, "Model: embeddinggemma-300M-Q8_0\n", ""), id="unconfirmed"),
+    # Review round 2 of PR #1329: the success line does not outweigh a failing exit code.
+    pytest.param((1, EMBED_DONE, ""), id="done-then-failed"),
     pytest.param((None, "", "qmd embed -c failed: timed out"), id="timed-out"),
 ])
 def test_a_marked_collection_with_files_whose_embed_is_not_confirmed_stays_pending(tmp_path, monkeypatch, capsys,
@@ -601,6 +604,18 @@ def test_a_marked_collection_with_files_whose_embed_is_not_confirmed_stays_pendi
     assert out["pending_cleared"] == []
     assert out["healthy"] == ["s-brief"]
     assert ("embed", "-c", "p-brief") in calls
+    assert out["pending_unembedded"] == []
+
+
+def test_a_spent_embed_budget_leaves_the_mark_and_says_so(tmp_path, monkeypatch, capsys, marked_registry):
+    """Review round 2 of PR #1329: setup's re-embeds share EMBED_BUDGET_SEC. With none left, p-brief gets no embed
+    at all, stays pending, and pending_unembedded names it for the step's line."""
+    calls = []
+    monkeypatch.setattr(classify, "_run_qmd", _marked_qmd(tmp_path, calls, (0, EMBED_DONE, "")))
+    monkeypatch.setattr(classify, "EMBED_BUDGET_SEC", 0)
+    out = _classify_cli(monkeypatch, capsys, marked_registry, tmp_path)
+    assert (out["pending"], out["pending_unembedded"]) == (["p-brief", "q-brief", "r-brief"], ["p-brief"])
+    assert not [call for call in calls if call[0] == "embed"]
 
 
 def test_with_live_names_every_mark_stays_pending(tmp_path, monkeypatch, capsys, marked_registry):
@@ -724,3 +739,31 @@ def test_the_docs_say_what_setup_does_with_the_mark():
     [call] = [block for block in _section(hygiene, "### 4.").split("```")
               if block.startswith("bash") and "clean-stale" in block]
     assert '--clear-pending-from "{run_dir}/qmd-classify.json"' in call
+
+
+def test_setup_announces_and_bounds_its_re_embeds():
+    """Review round 2 of PR #1329: the classifier's `qmd embed -c` loads the embedding model, so Setup says so before
+    the call (and in the preamble, the re-run notice and the docs), runs it in the foreground within the shell's
+    longest timeout, and says which marks the 8-minute budget left with no embed."""
+    hygiene = (ROOT / "skills" / "skf-init-forge" / "references" / "auto-index.md").read_text(encoding="utf-8")
+    classify_section = _section(hygiene, "### 2.")
+    before, after = classify_section.split("```bash", 1)
+    assert "up to 5 minutes for each one, and it stops re-embedding after 8 minutes in all" in before
+    assert ('display `"Checking the QMD collections Brief Skill left pending: {names}. Setup runs qmd embed -c '
+            '<name> for each one QMD lists files for, up to 5 minutes each and 8 minutes in all."`') in before
+    assert "Run the call in the foreground with the shell's longest timeout, never in the background" in before
+    assert ('`pending_unembedded` list names the pending ones the 8 minutes ran out before: when it is not empty and '
+            '`{quiet_mode}` is false, display `"Setup\'s 8 minutes for re-embedding ran out') in after
+    # The budget the prose names is the classifier's own: 300 s each, 480 s in all, inside a 600 s shell call.
+    assert (classify.EMBED_TIMEOUT_SEC, classify.EMBED_BUDGET_SEC) == (300, 480)
+    tier = (ROOT / "skills" / "skf-init-forge" / "references" / "detect-and-tier.md").read_text(encoding="utf-8")
+    notice = _section(tier, "### 3.")
+    first_run, rerun = notice.split("**Re-run notice:**", 1)
+    assert "run `qmd embed -c <name>` for each one Brief Skill left pending that QMD lists files for" in first_run
+    assert ("When `{calculated_tier}` is Deep and `{require_tier_satisfied}` is not `false`, close the notice with: "
+            "\"At Deep tier, setup also runs `qmd embed -c <name>` for each QMD collection") in rerun
+    docs = (ROOT / "docs" / "workflows.md").read_text(encoding="utf-8")
+    assert "Setup clears the mark of a marked collection QMD now lists with files" not in docs
+    assert ("For a marked collection QMD lists files for, Setup runs `qmd embed -c <name>`, which loads the embedding "
+            "model") in docs
+    assert "clears the mark only when that embed finishes; otherwise the collection stays pending" in docs
