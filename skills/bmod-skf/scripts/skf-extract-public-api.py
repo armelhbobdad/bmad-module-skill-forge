@@ -5745,7 +5745,9 @@ def _read_quick_file(root: Path | None, value: str, flag: str) -> dict:
     try:
         data = path.read_bytes()
     except OSError as exc:
-        raise QuickInputError(f"cannot read {flag} {value}: {exc.strerror or exc}") from exc
+        # Name the file it looked for: a value that repeats the --source-root folder doubles it.
+        where = "" if root is None else f" at {path.as_posix()} (relative to --source-root {root.as_posix()})"
+        raise QuickInputError(f"cannot read {flag} {value}{where}: {exc.strerror or exc}") from exc
     return {"path": given.as_posix(), "content": data.decode("utf-8-sig", errors="replace")}
 
 

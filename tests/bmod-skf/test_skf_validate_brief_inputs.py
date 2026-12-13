@@ -641,3 +641,120 @@ class TestCLI:
         normalized = json.loads(proc.stdout)["normalized"]
         assert normalized["intent"] == payload["intent"]
         assert normalized["target_repo"] == payload["target_repo"]
+
+
+# --------------------------------------------------------------------------
+# doc_urls as a string (dogfood finding doc-urls-list): the argument table said
+# "List of `url` or `url,label`", so a string had no entry separator and
+# passed unsplit. A string is now split on commas, a label after `|`.
+# --------------------------------------------------------------------------
+
+DOCS_ONLY = {"target_repo": "https://docs.example.com", "skill_name": "foo", "source_type": "docs-only"}
+
+
+class TestDocUrlsString:
+    def test_a_string_becomes_a_list_of_url_and_label_objects(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a,https://b|Docs"})
+        assert out["valid"] is True, out["errors"]
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a"}, {"url": "https://b", "label": "Docs"}]
+
+    def test_spaces_and_blank_entries_are_dropped(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": " https://a.dev/docs , ,https://a.dev/api | API reference ,"})
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a.dev/docs"},
+                                                 {"url": "https://a.dev/api", "label": "API reference"}]
+
+    def test_a_label_keeps_a_later_bar(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a|Docs | v2"})
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a", "label": "Docs | v2"}]
+
+    def test_a_url_writes_its_own_bar_as_percent_7c(self):
+        """The behavior headless-args.md's note describes (review round 1 of PR #1329): the first `|` starts the
+        label, so a URL writes its own bar as %7C. The validator already split so; this pins it, it guards no fix."""
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a.dev/q?x=1%7C2|Query docs"})
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a.dev/q?x=1%7C2", "label": "Query docs"}]
+
+    @pytest.mark.parametrize("value", [
+        ["https://a", "https://b"],
+        [{"url": "https://a", "label": "Docs, v2"}],
+    ])
+    def test_a_list_passes_unchanged(self, value):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value})
+        assert out["valid"] is True and out["normalized"]["doc_urls"] == value
+
+    def test_a_label_holding_a_comma_is_refused_naming_the_list_form(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a|Docs, v2"})
+        assert out["valid"] is False and out["halt_reason"] == "input-invalid"
+        [error] = out["errors"]
+        assert error["field"] == "doc_urls"
+        assert error["message"].startswith("doc_urls entry 'v2' is not an http(s) URL: separate the entries with "
+                                           "commas and put a label after '|'")
+        assert '[{"url": "https://a.dev/docs", "label": "Docs, v2"}]' in error["message"]
+
+    @pytest.mark.parametrize("value", ["docs.example.com", "https://a b", "ftp://a"])
+    def test_an_entry_that_is_no_http_url_is_refused(self, value):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value})
+        assert [e["field"] for e in out["errors"]] == ["doc_urls"]
+        assert out["halt_reason"] == "input-invalid"
+
+    @pytest.mark.parametrize("value", ["", " , ,"])
+    def test_a_string_with_no_entry_is_missing_on_docs_only(self, value):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value})
+        assert [e["message"] for e in out["errors"]] == ["doc_urls is required when source_type is docs-only"]
+        assert out["halt_reason"] == "input-missing"
+
+    def test_a_supplemental_string_on_a_source_target_is_split_too(self):
+        out = mod.validate({"target_repo": "https://github.com/foo/bar", "skill_name": "foo",
+                            "doc_urls": "https://foo.dev|Guide"})
+        assert out["normalized"]["doc_urls"] == [{"url": "https://foo.dev", "label": "Guide"}]
+
+    def test_only_doc_urls_reports_the_split(self):
+        out = mod.validate_fields({"doc_urls": "https://a|A"}, ["doc_urls"])
+        assert out == {"valid": True, "errors": [], "warnings": [], "normalized": {"doc_urls": [
+            {"url": "https://a", "label": "A"}]}, "halt_reason": None}
+
+
+# --------------------------------------------------------------------------
+# --tree-file (dogfood findings include-glob-matching-nothing): the include
+# globs that match no listed file the excludes leave, by the fetch helper's
+# glob rules.
+# --------------------------------------------------------------------------
+
+TREE = ["cmd/gh/main.go", "pkg/cmd/label/list/list.go", "pkg/cmd/label/list/list_test.go", "README.md"]
+
+
+class TestIncludeMatch:
+    @pytest.mark.parametrize("args,unmatched", [
+        pytest.param({"include": "pkg/cmd/label/list/**,pkg/cmd/label/create/**"}, ["pkg/cmd/label/create/**"],
+                     id="string"),
+        pytest.param({"include": ["pkg/cmd/label/create/**", "cmd/**"]}, ["pkg/cmd/label/create/**"], id="list"),
+        pytest.param({"include": " cmd/** , ,**/*.go "}, [], id="spaces-and-blanks"),
+        pytest.param({"include": "pkg/cmd/label/**/*_test.go", "exclude": "**/*_test.go"},
+                     ["pkg/cmd/label/**/*_test.go"], id="excluded-away"),
+        pytest.param({"include": "pkg/cmd/label/create/"}, ["pkg/cmd/label/create/"], id="folder-with-slash"),
+        pytest.param({"include": "./README.md"}, [], id="dot-slash"),
+        pytest.param({}, [], id="no-include"),
+    ])
+    def test_the_globs_that_match_no_file_are_named_as_given(self, args, unmatched):
+        assert mod.match_include(args, TREE) == {"unmatched": unmatched, "truncated": False}
+
+    def test_the_cli_adds_include_match_without_changing_the_verdict(self, tmp_path):
+        tree = tmp_path / "tree.json"
+        tree.write_text(json.dumps({"tree": TREE, "truncated": True}), encoding="utf-8")
+        args = {"include": "pkg/cmd/label/create/**", "exclude": "**/*_test.go"}
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--only", "include", "--only", "exclude",
+                               "--tree-file", str(tree)], input=json.dumps(args), capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["valid"] is True and out["normalized"] == args
+        assert out["include_match"] == {"unmatched": ["pkg/cmd/label/create/**"], "truncated": True}
+
+    def test_without_tree_file_there_is_no_include_match(self):
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--only", "include"],
+                              input='{"include": "x/**"}', capture_output=True, text=True)
+        assert proc.returncode == 0 and "include_match" not in json.loads(proc.stdout)
+
+    def test_an_unreadable_tree_file_exits_2(self, tmp_path):
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--tree-file", str(tmp_path / "missing.json")],
+                              input='{"include": "x/**"}', capture_output=True, text=True)
+        assert proc.returncode == 2 and proc.stdout == ""
+        assert proc.stderr.startswith("skf-validate-brief-inputs: cannot read --tree-file ")

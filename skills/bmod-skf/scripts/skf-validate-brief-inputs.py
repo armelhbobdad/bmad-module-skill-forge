@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Validate Brief Inputs — pre-pass validation for brief-skill headless invocation.
 
@@ -13,6 +13,8 @@ CLI:
   uv run skf-validate-brief-inputs.py --json '{...}'
   echo '{...}' | uv run skf-validate-brief-inputs.py
   echo '{"target_version": "18"}' | uv run skf-validate-brief-inputs.py --only target_version
+  uv run skf-validate-brief-inputs.py --only include --only exclude \\
+      --tree-file tree.json < args.json
 
 Field-only mode (--only FIELD, repeatable): checks only the named fields, each
 as the full check would, and skips every other field's check; the required
@@ -20,6 +22,18 @@ target_repo and skill_name checks apply only when one of them is named.
 `normalized` holds only the named fields that were given. The interactive
 step 1 checks a typed or pre-filled `target_version` this way, with the same
 SEMVER_RE as a headless argument.
+
+Include match (--tree-file FILE): the output gains `include_match`,
+{"unmatched": [...], "truncated": bool}: the `include` globs that match no
+file of the listing FILE names once the `exclude` globs have taken theirs,
+each as given, and whether the listing was cut short (a GitHub listing
+that may lack a file the repository has). FILE is any listing
+skf-detect-language.py's --tree-file reads, and the globs are matched by
+skf-github-fetch.py's rules (skf-resolve-authoritative-files.py's: `**`
+spans any number of folders, none included, `*` and `?` stay inside one),
+the rules every later workflow reads the brief's scope with. `include` and
+`exclude` are each a string of comma-separated globs or a list of them. An
+unmatched glob is no error: Brief Skill's step 3 warns about each one.
 
 Input (JSON object on stdin or via --json):
   Required (derive route — deriving a new brief from a repo/docs target):
@@ -48,7 +62,16 @@ Input (JSON object on stdin or via --json):
     target_version — loose semver string (matches 1.2.3, 1.2.3-rc.1, 1.2.3+build.5)
 
   Conditional (derive route only):
-    doc_urls: required when source_type == "docs-only"
+    doc_urls: required when source_type == "docs-only". A JSON list (of
+              URLs or {url, label} objects) passes unchanged. A string is
+              split on commas into entries, each a URL with an optional
+              label after `|` (`https://a.dev/docs,https://a.dev/api|API`),
+              and `normalized` holds it as a list of {url, label} objects
+              (no `label` key without one). An entry that is no http(s) URL
+              is an error, which a label or URL holding a comma causes: it
+              needs the list form. The first `|` of an entry starts its
+              label, so a URL holding one writes it as %7C (or uses the
+              list form).
     include:  required when scope_type == "reference-app": no headless
               boundary default covers a reference app's pattern surface, so
               the run stops here instead of after step 2 reads the target
@@ -64,22 +87,30 @@ Output (JSON on stdout):
     "errors":   [{"field": "...", "message": "..."}, ...],
     "warnings": [{"field": "...", "message": "..."}, ...],
     "normalized": { ...input dict with defaults applied... },
-    "halt_reason": "input-missing" | "input-invalid" | null
+    "halt_reason": "input-missing" | "input-invalid" | null,
+    "include_match": {"unmatched": [...], "truncated": bool}  (--tree-file only)
   }
 
 Exit codes:
   0 — valid (errors empty)
   1 — invalid (errors present); halt_reason is set
   2 — internal error (bad JSON input, IO failure)
+  A --tree-file that cannot be read is an IO failure: exit 2.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
+from pathlib import Path
 from typing import Any
+
+# The glob checks load sibling scripts by their path: leave no __pycache__ in
+# the user's _bmad/skf/scripts/.
+sys.dont_write_bytecode = True
 
 KNOWN_FIELDS = {
     "target_repo",
@@ -129,6 +160,9 @@ SEMVER_RE = re.compile(
 PARTIAL_PIN_RE = re.compile(r"^v?\d+(\.\d+)?$")
 FULL_FORM = "write the full X.Y.Z (for example 1.2.3, v1.2.3, 1.2.3-rc.1 or 1.2.3+build.5)"
 URL_RE = re.compile(r"^https?://", re.IGNORECASE)
+# A doc_urls string: entries split on commas, a label after this separator (a URL holds no `|` unescaped).
+DOC_URL_LABEL_SEP = "|"
+DOC_URLS_LIST_FORM = '[{"url": "https://a.dev/docs", "label": "Docs, v2"}]'
 
 
 def _err(field: str, message: str) -> dict[str, str]:
@@ -141,6 +175,51 @@ def _version_error(value: str) -> str:
         kind = "a major and minor version" if partial.group(1) else "a major version"
         return f"target_version {value!r} is {kind} only: {FULL_FORM}"
     return f"target_version {value!r} does not look like semver: {FULL_FORM}"
+
+
+def split_doc_urls(value: str) -> tuple[list[dict[str, str]], list[str]]:
+    """(the {url, label} entries, the entries that are no http(s) URL) of a
+    doc_urls string: split on commas, each entry a URL with an optional label
+    after `|`, blank entries skipped."""
+    entries: list[dict[str, str]] = []
+    bad: list[str] = []
+    for piece in value.split(","):
+        piece = piece.strip()
+        if not piece:
+            continue
+        url, _sep, label = piece.partition(DOC_URL_LABEL_SEP)
+        url, label = url.strip(), label.strip()
+        if not URL_RE.match(url) or len(url.split()) != 1:
+            bad.append(piece)
+            continue
+        entries.append({"url": url, "label": label} if label else {"url": url})
+    return entries, bad
+
+
+def _globs(value: Any) -> list[str]:
+    """The globs of an `include` or `exclude` value: a comma-separated string or a list."""
+    items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else []
+    return [item.strip() for item in items if isinstance(item, str) and item.strip()]
+
+
+def _sibling(filename: str):
+    path = Path(__file__).resolve().parent / filename
+    spec = importlib.util.spec_from_file_location(filename[:-3].replace("-", "_"), path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def match_include(inp: dict[str, Any], listing: list[str], truncated: bool = False) -> dict[str, Any]:
+    """{unmatched, truncated}: the `include` globs of `inp` that match no path
+    of `listing` the `exclude` globs leave, each as given, by
+    skf-github-fetch.py's rules."""
+    select = _sibling("skf-github-fetch.py").select
+    excludes = _globs(inp.get("exclude"))
+    unmatched = [glob for glob in _globs(inp.get("include")) if select(listing, [glob], excludes=excludes)[1]]
+    return {"unmatched": unmatched, "truncated": truncated}
 
 
 def _halt_reason(errors: list[dict[str, str]]) -> str | None:
@@ -273,6 +352,19 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     # redundant `source_type: docs-only` arg must not HALT a run whose doc_urls
     # live in the brief rather than the args.
     doc_urls = inp.get("doc_urls")
+    doc_url_entries = None
+    if isinstance(doc_urls, str):
+        doc_url_entries, bad = split_doc_urls(doc_urls)
+        for piece in bad:
+            errors.append(
+                _err(
+                    "doc_urls",
+                    f"doc_urls entry {piece!r} is not an http(s) URL: separate the entries with commas and put "
+                    f"a label after {DOC_URL_LABEL_SEP!r} (https://a.dev/api|API reference); a URL or label that "
+                    f"holds a comma needs the list form, {DOC_URLS_LIST_FORM}",
+                )
+            )
+        doc_urls = doc_url_entries or bad
     if not ratify_route and source_type == "docs-only" and not doc_urls:
         errors.append(
             _err("doc_urls", "doc_urls is required when source_type is docs-only")
@@ -324,6 +416,8 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     # The docs-only branch below still forces `community` since detection cannot apply.
     normalized.setdefault("scripts_intent", "detect")
     normalized.setdefault("assets_intent", "detect")
+    if doc_url_entries is not None:
+        normalized["doc_urls"] = doc_url_entries  # a string becomes the list every step reads
 
     # Force community when docs-only
     if normalized.get("source_type") == "docs-only":
@@ -375,6 +469,12 @@ def main() -> int:
         help=("Check only this field (repeatable); the required target_repo and skill_name "
               "checks apply only to a named one."),
     )
+    p.add_argument(
+        "--tree-file",
+        metavar="FILE",
+        help=("The source's file listing (skf-detect-language.py --tree-file's forms): the output gains "
+              "include_match, the include globs that match no listed file the exclude globs leave."),
+    )
     args = p.parse_args()
 
     raw = args.json
@@ -396,6 +496,13 @@ def main() -> int:
         return 2
 
     result = validate_fields(inp, args.only) if args.only else validate(inp)
+    if args.tree_file is not None:
+        try:
+            listing, truncated = _sibling("skf-detect-language.py").read_tree_file(args.tree_file)
+        except ValueError as e:
+            sys.stderr.write(f"skf-validate-brief-inputs: {e}\n")
+            return 2
+        result["include_match"] = match_include(inp, listing, truncated)
     json.dump(result, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
     return 0 if result["valid"] else 1

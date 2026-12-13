@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-brief-skill, skf-quick-skill
+summary: |
+  When the export extractor cannot read a `--manifest-file`, `--entry-file`, `--all-sources` or `--follow-file` value under `--source-root`, its error now names the path it looked for and says the value is relative to `--source-root`, so a value that repeats the staging folder (and doubles it) is plain from the message.
+prs: [1329]

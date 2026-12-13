@@ -141,7 +141,8 @@ Subcommands:
                   --clear-pending-from <qmd-classify.json>: after that
                     cleanup, drop `status` from each kept qmd_collections
                     entry whose `name` the staged classification lists
-                    under `pending_cleared` (QMD now lists files for it)
+                    under `pending_cleared` (QMD lists files for it and
+                    the classifier's `qmd embed -c` for it finished)
                     and whose `status`, read again under the lock, is
                     still exactly "pending"; every other field and entry
                     stays as it was. A file that is not there, or holds

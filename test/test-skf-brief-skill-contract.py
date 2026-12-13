@@ -601,7 +601,7 @@ SAVED_HELPER_OUTPUTS = (
     (RATIFY, "{validateBriefSchemaHelper}", "ratify-validation.json", 1),
     (AUTO_BRIEF, "{validateBriefSchemaHelper}", "upstream-validation.json", 1),
     (AUTO_VALIDATE, "{validateBriefSchemaHelper}", "auto-validation.json", 1),
-    (WRITE_BRIEF, "{writeSkillBriefHelper}", "brief-write.json", 2),
+    (WRITE_BRIEF, "{writeSkillBriefHelper}", "brief-write.json", 3),  # derive, ratify with and without a patch
     (AUTO_BRIEF, "{writeSkillBriefHelper}", "brief-write.json", 1),
     (ANALYZE_TARGET, "{detectWorkspacesHelper} --tree-file \"{run_dir}/tree.json\" --manifest-dir", "workspaces.json",
      1),
@@ -697,6 +697,37 @@ def test_write_brief_builds_the_envelope_after_the_qmd_registration():
     assert "Used by skf-brief-skill step 5 §3b" in FORGE_TIER_RW.read_text(encoding="utf-8")
     stale = [path.name for path in sorted(SKILL_DIR.rglob("*.md")) if "step 5 §5" in _read(path)]
     assert not stale, stale
+
+
+def test_a_skipped_embed_registers_the_brief_as_pending():
+    """Dogfood finding embed-already-running: a `qmd embed` that finds another embed running prints a skip line and
+    exits 0, while `qmd collection add` has already listed the brief's file, so the file count alone passed the
+    check. The registration embeds its own collection (`-c`), saves what the embed prints, and the check reads it:
+    a skipped embed records a warning and registers the entry with `status: "pending"`."""
+    qmd = _read(QMD_REGISTRATION)
+    creation = _section(qmd, "## Collection Creation")
+    embeds = [line for line in creation.splitlines() if line.startswith("qmd embed")]
+    assert embeds == ['qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"'] * 2, embeds
+    verification = _section(qmd, "## Embed Verification")
+    assert ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
+            '"{run_dir}/qmd-embed.log"') in verification
+    assert "`Another embed process is already running. Skipping.`" in verification
+    bullets = [line for line in verification.splitlines() if line.startswith("- ")]
+    assert bullets[0].startswith("- `documents` above 0 and `embedded` true: proceed to registry update with no "
+                                 "`status` field")
+    warning = ("QMD embed skipped for {skill-name}-brief: another qmd embed was running, so the brief has no vectors "
+               "yet. Run qmd embed -c {skill-name}-brief once it ends")
+    assert bullets[1].startswith("- `embedded` false: log the warning `" + warning + "`")
+    assert f'`{RECORD}--warning "{warning}"`' in bullets[1]
+    for bullet in bullets[1:]:
+        assert bullet.endswith('include `status: "pending"` in the entry'), bullet
+    # Review round 1 of PR #1329: a log that confirms nothing (`embedded` null) is no verified embed either.
+    assert bullets[2].startswith("- `documents` 0 or null, `embedded` null, a non-zero exit, no JSON, or no "
+                                 "helper path:")
+    assert "`embedded` is true only when the log holds a line qmd ends a finished embed on, and null when it" in \
+        verification
+    registry = (REPO / "skills" / "bmod-skf" / "scripts" / "knowledge" / "qmd-registry.md").read_text(encoding="utf-8")
+    assert "or the brief's `qmd embed -c <name>` skipped because another embed was running" in registry
 
 
 def test_qmd_registration_never_halts_after_the_write():
@@ -825,10 +856,13 @@ def test_ratify_version_line_names_the_r_pass():
     assert ("such as its version, which step 2 never re-derives on a ratify run (an [R] pass analyzes the "
             "brief's ref but keeps the hydrated version)") in line
     assert "this path never ran step 2" not in line
-    [call] = [line for line in section.splitlines() if "--base-brief" in line]
-    assert call == ('uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
-                    '--base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" '
-                    '> "{run_dir}/brief-write.json"')
+    # With a patch of the fields that changed, and without one when none did (dogfood finding ratify-patch).
+    calls = [line for line in section.splitlines() if "--base-brief" in line]
+    assert calls == ['uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
+                     '--base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" '
+                     '> "{run_dir}/brief-write.json"',
+                     'uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
+                     '--base-brief "{ratify_source_path}" > "{run_dir}/brief-write.json"']
     confirm = _read(REFERENCES / "confirm-brief.md")
     assert "rely on the hydrated `version` (step 5 writes from the ratified file, which keeps it)" in confirm
     for path in sorted(SKILL_DIR.rglob("*.md")):
@@ -1751,7 +1785,8 @@ def test_a_source_that_is_not_a_github_repository_skips_doc_detection():
 
 def test_the_portfolio_and_embed_checks_are_helper_calls():
     """determinism-8: no qmd command is run, capped or merged by hand; the [auto] route resolves the helper from the
-    registration file it loads, and the embed check branches on `documents`."""
+    registration file it loads, and the embed check branches on `documents` and, since dogfood finding
+    embed-already-running, on `embedded`."""
     for path in (PORTFOLIO_CHECK, QMD_REGISTRATION):
         text = _read(path)
         for gone in ("awk", "qmd query", "qmd collection list", "qmd status", "\u2014"):
@@ -1776,10 +1811,115 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
     assert "No `-brief` collection is no failure" in warn and "nothing is recorded" in warn
     verify = _section(_read(QMD_REGISTRATION), "## Embed Verification")
     [call] = [line for line in verify.splitlines() if line.startswith("uv run {qmdPortfolioSimilarityHelper}")]
-    assert call == 'uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief"'
-    [above] = [line for line in verify.splitlines() if line.startswith("- `documents` above 0:")]
+    assert call == ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
+                    '"{run_dir}/qmd-embed.log"')
+    [above] = [line for line in verify.splitlines() if line.startswith("- `documents` above 0 and `embedded` true:")]
     assert "proceed to registry update with no `status` field" in above
     [pending] = [line for line in verify.splitlines() if line.startswith("- `documents` 0 or null")]
     for needle in ("a non-zero exit, no JSON, or no helper path", 'include `status: "pending"` in the entry', RECORD):
         assert needle in pending, needle
     assert "HALT" not in verify
+
+
+# --------------------------------------------------------------------------
+# Dogfood findings include-glob-matching-nothing: step 3 §3's headless GATE took the include globs as given and
+# never matched them to the file list, so a glob that names no file reached the brief unremarked.
+# --------------------------------------------------------------------------
+
+INPUTS_VALIDATOR = REPO / "skills" / "bmod-skf" / "scripts" / "skf-validate-brief-inputs.py"
+INCLUDE_CHECK = "**Include globs that match no file**"
+
+
+def _include_check() -> str:
+    boundaries = _section(_read(SCOPE_DEFINITION), "### 3. Define Boundaries Based on Selection")
+    return boundaries[boundaries.index(INCLUDE_CHECK):boundaries.index("- **Component library detection**")]
+
+
+def test_the_headless_gate_checks_each_include_glob_against_the_file_list():
+    boundaries = _section(_read(SCOPE_DEFINITION), "### 3. Define Boundaries Based on Selection")
+    [gate] = [line for line in boundaries.splitlines() if line.startswith("**GATE [default: the scope type's bound")]
+    assert (f"split on commas (`exclude` empty when absent), and check each `include` glob against the file list as "
+            f"{INCLUDE_CHECK} below says. Otherwise") in gate
+    check = _include_check()
+    assert "when `{run_dir}/tree.json` exists: a docs-only run has none" in check
+    assert ("```bash\nuv run {validateBriefInputsHelper} --only include --only exclude --tree-file "
+            '"{run_dir}/tree.json" < "{run_dir}/headless-args.json" > "{run_dir}/include-match.json"\n```') in check
+    # Review round 1 of PR #1329: a local path binds no {analysis_ref}, so its line names the folder.
+    for needle in ("For each one, in turn, log `warn: include glob <glob> matches no file at {analysis_ref}` for a "
+                   "GitHub source (listed through the API or cloned), or `warn: include glob <glob> matches no file "
+                   "in {source_path}` for a local path, which has no `{analysis_ref}`",
+                   "ending it with ` (GitHub cut the file list short)` when `include_match.truncated` is true",
+                   f"write it to `{{run_dir}}/warning.txt` with a file write, never `echo`, then run {RECORD_FILE}",
+                   "nothing here halts",
+                   "log `warn: include globs not checked against the file list ({its stderr, or "
+                   "skf-validate-brief-inputs.py is missing})`, record it the same way, and go on"):
+        assert needle in check, needle
+    assert "HALT" not in check
+    front = _frontmatter(SCOPE_DEFINITION)
+    assert front["validateBriefInputsHelper"] == "{project-root}/_bmad/skf/scripts/skf-validate-brief-inputs.py"
+
+
+@pytest.mark.skipif(not POSIX_BASH, reason="runs the documented commands in a POSIX bash")
+def test_an_include_glob_that_matches_no_file_reaches_the_envelope(tmp_path):
+    """Item F-18's case: gh's tree has no pkg/cmd/label/create/, so that glob gives the warn line, which the
+    documented record command carries to the envelope's warnings; the glob that matches stays silent."""
+    run_dir = _run_folder(tmp_path, {"interactive": False, "mode": None, "skill_name": "gh-label"})
+    tree = ["cmd/gh/main.go", "pkg/cmd/label/list/list.go", "pkg/cmd/label/list/list_test.go", "go.mod"]
+    (run_dir / "tree.json").write_bytes(json.dumps({"tree": tree, "truncated": False}).encode("utf-8"))
+    args = {"target_repo": "https://github.com/cli/cli", "skill_name": "gh-label",
+            "include": "pkg/cmd/label/list/**,pkg/cmd/label/create/**", "exclude": "**/*_test.go"}
+    (run_dir / "headless-args.json").write_bytes(json.dumps(args).encode("utf-8"))
+    check = _include_check()
+    [block] = re.findall(r"```bash\n(.*?)\n```", check, re.DOTALL)
+    runner = f'"{sys.executable}" "{INPUTS_VALIDATOR}"'
+    command = block.replace("uv run {validateBriefInputsHelper}", runner).replace("{run_dir}", run_dir.as_posix())
+    proc = subprocess.run([BASH, "-c", command], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          check=False)
+    assert proc.returncode == 0, proc.stderr
+    match = json.loads((run_dir / "include-match.json").read_text(encoding="utf-8"))["include_match"]
+    assert match == {"unmatched": ["pkg/cmd/label/create/**"], "truncated": False}
+    [template] = re.findall(r"log `(warn: include glob <glob> matches no file at \{analysis_ref\})`", check)
+    record = RECORD_FILE.strip("`").replace("uv run {emitEnvelopeHelper}", f'"{sys.executable}" "{EMITTER}"')
+    for glob in match["unmatched"]:
+        line = template.replace("<glob>", glob).replace("{analysis_ref}", "v2.40.0")
+        (run_dir / "warning.txt").write_bytes(line.encode("utf-8"))
+        proc = subprocess.run([BASH, "-c", record.replace("{run_dir}", run_dir.as_posix())], capture_output=True,
+                              text=True, encoding="utf-8", timeout=30, check=False)
+        assert proc.returncode == 0, proc.stderr
+    envelope = _halt("target-inaccessible", run_dir)
+    assert envelope["warnings"] == ["warn: include glob pkg/cmd/label/create/** matches no file at v2.40.0"]
+
+
+def test_a_doc_urls_string_is_split_as_the_argument_table_says():
+    """Dogfood finding doc-urls-list: the table's "List of `url` or `url,label`" gave a string no entry separator.
+    The note under the table names the form, and its examples are what the validator reads."""
+    table = _section(_read(HEADLESS_ARGS), "## Arguments")
+    [row] = [line for line in table.splitlines() if line.startswith("| `doc_urls` |")]
+    assert row.endswith("A JSON list of URLs or `{url, label}` objects, or one string of comma-separated entries, as "
+                        "**A `doc_urls` string** below the table says |")
+    [note] = [line for line in table.splitlines() if line.startswith("**A `doc_urls` string**")]
+    spec = importlib.util.spec_from_file_location("skf_validate_brief_inputs_contract", INPUTS_VALIDATOR)
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    [string] = re.findall(r"such as `([^`]+)`\. The validator", note)
+    assert validator.split_doc_urls(string) == ([{"url": "https://a.dev/docs"},
+                                                 {"url": "https://a.dev/api", "label": "API reference"}], [])
+    [listed] = re.findall(r"needs the list form, such as `([^`]+)`", note)
+    docs_only = {"target_repo": "https://a.dev", "skill_name": "a", "source_type": "docs-only"}
+    assert validator.validate({**docs_only, "doc_urls": json.loads(listed)})["valid"] is True
+    out = validator.validate({**docs_only, "doc_urls": "https://a.dev/docs|Docs, v2"})
+    assert out["halt_reason"] == "input-invalid" and "`input-invalid` (exit 2)" in note
+    step = _section(_read(HEADLESS_ARGS), "### 2. Validate the Arguments")
+    assert "or a `doc_urls` entry that is not an http(s) URL)" in step
+    # Review round 1 of PR #1329: the first bar starts the label, so a URL's own bar is %7C or the list form.
+    assert ("A URL that holds a vertical bar is written with `%7C` in its place, or passed in the list form: the "
+            "first bar of an entry starts its label.") in note
+
+
+def test_step_2_names_every_low_cause_of_a_tie_and_points_at_detection_source():
+    """Review round 2 of PR #1329: a majority family that none of the manifests names also gives `low`, and every
+    `low` result's cause is in `detection_source`."""
+    detect = _section(_read(ANALYZE_TARGET), "### 3. Detect Primary Language")
+    assert ("Otherwise (a tie, no family with half of them, a family that holds half but none of those manifests "
+            "names, or no source file of the project's own) `confidence` is `low`. Whatever makes a result `low`, "
+            "`detection_source` gives the cause.") in detect

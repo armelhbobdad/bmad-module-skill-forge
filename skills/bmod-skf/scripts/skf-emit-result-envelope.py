@@ -387,11 +387,12 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   "hygiene_pending" and "hygiene_pending_cleared" (int),
   "hygiene_pending_collections" (the classifier's `pending` names
   without its `empty` ones: registered collections Brief Skill marked
-  `status: "pending"` whose listing gives no file count, each also the
+  `status: "pending"` still unconfirmed (no file count, or setup's embed
+  did not finish), each also the
   warning `qmd_collection_pending: <name>`; a marked empty name is only
   on the empty lines), "hygiene_pending_cleared_collections" (the
-  marks clean-stale removed, its `qmd_pending_cleared`: QMD now lists
-  files for them, so they get no warning),
+  marks clean-stale removed, its `qmd_pending_cleared`: QMD lists files
+  for them and their embed finished, so they get no warning),
   "ccc_index_deferred" (bool: --defer-index skipped a due index build),
   "ccc_index_held" (bool: an interactive run held the first index at its
   question and the user left it for later ([S]), so it stays skipped;
@@ -744,8 +745,8 @@ def _assemble_warnings(payload: dict) -> list[str]:
     causes = _dict(payload.get("hygiene_empty_causes"))
     for name in _strings(payload.get("hygiene_empty_collections")):
         warnings.append(f"qmd_collection_empty: {name} ({_empty_cause(causes, name)})")
-    # A collection Brief Skill marked pending whose listing gives no count may
-    # answer no search until re-embedded; a cleared mark is no anomaly.
+    # A collection Brief Skill marked pending that neither its listing nor setup's
+    # embed confirmed may answer no search until re-embedded; a cleared mark is no anomaly.
     for name in _strings(payload.get("hygiene_pending_collections")):
         warnings.append(f"qmd_collection_pending: {name}")
     for tool in _objects(payload.get("tools_below_minimum")):
@@ -1445,11 +1446,13 @@ def render_report(payload: dict, copy: dict) -> list[str]:
             qmd += _empty_lines(payload)
         if _count(payload.get("hygiene_pending")) > 0:
             qmd.append(f"  {_count(payload.get('hygiene_pending'))} registered collection(s) still marked "
-                       "pending, since Brief Skill could not confirm their files and QMD's listing gives no "
-                       f"file count: {', '.join(_strings(payload.get('hygiene_pending_collections')))}. "
+                       "pending, since neither Brief Skill nor setup could confirm them (QMD's listing gives no "
+                       "file count, the `qmd embed -c <name>` setup ran did not finish, or setup's embed budget "
+                       "left no time for it): "
+                       f"{', '.join(_strings(payload.get('hygiene_pending_collections')))}. "
                        "Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for its "
-                       "skill. The mark clears only once QMD's listing gives a file count, so a qmd that "
-                       "lists bare names keeps it until you upgrade qmd")
+                       "skill. The mark clears only once QMD's listing gives a file count and that embed "
+                       "finishes, so a qmd that lists bare names keeps it until you upgrade qmd")
         for key, what in (("hygiene_orphaned_removed", "orphaned collection(s) removed"),
                           ("hygiene_orphaned_kept", "orphaned collection(s) kept"),
                           ("hygiene_stale_cleaned", "stale QMD registry entry/entries cleaned")):
@@ -1457,7 +1460,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
                 qmd.append(f"  {_count(payload.get(key))} {what}")
         if _count(payload.get("hygiene_pending_cleared")) > 0:
             qmd.append(f"  {_count(payload.get('hygiene_pending_cleared'))} collection(s) no longer marked "
-                       "pending, since QMD now lists files for them: "
+                       "pending, since QMD now lists files for them and their embed finished: "
                        f"{', '.join(_strings(payload.get('hygiene_pending_cleared_collections')))}")
         blocks.append(qmd)
     if _count(payload.get("ccc_registry_stale_cleaned")) > 0:

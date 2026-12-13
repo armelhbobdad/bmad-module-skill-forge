@@ -2191,10 +2191,12 @@ BANNER_CASES = [
      "  When the folder does hold such files, run `qmd update` (it re-indexes every collection on this "
      "machine and empties any whose folder is gone), then `qmd embed -c <name>`"),
     ("hygiene_pending > 0", _hygiene(hygiene_pending=1, hygiene_pending_collections=["c-brief"]), _hygiene(),
-     "  1 registered collection(s) still marked pending, since Brief Skill could not confirm their files and "
-     "QMD's listing gives no file count: c-brief. Re-embed each one with `qmd embed -c <name>`, or run "
-     "/skf-brief-skill again for its skill. The mark clears only once QMD's listing gives a file count, so a "
-     "qmd that lists bare names keeps it until you upgrade qmd"),
+     "  1 registered collection(s) still marked pending, since neither Brief Skill nor setup could confirm them "
+     "(QMD's listing gives no file count, the `qmd embed -c <name>` setup ran did not finish, or setup's embed "
+     "budget left no time for it): c-brief. "
+     "Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for its skill. The mark clears "
+     "only once QMD's listing gives a file count and that embed finishes, so a qmd that lists bare names keeps it "
+     "until you upgrade qmd"),
     ("hygiene_orphaned_removed > 0", _hygiene(hygiene_orphaned_removed=2), _hygiene(),
      "  2 orphaned collection(s) removed"),
     ("hygiene_orphaned_kept > 0", _hygiene(hygiene_orphaned_kept=3), _hygiene(),
@@ -2203,7 +2205,8 @@ BANNER_CASES = [
      "  1 stale QMD registry entry/entries cleaned"),
     ("hygiene_pending_cleared > 0",
      _hygiene(hygiene_pending_cleared=1, hygiene_pending_cleared_collections=["d-brief"]), _hygiene(),
-     "  1 collection(s) no longer marked pending, since QMD now lists files for them: d-brief"),
+     "  1 collection(s) no longer marked pending, since QMD now lists files for them and their embed finished: "
+     "d-brief"),
     ("ccc_registry_stale_cleaned > 0", {"ccc_registry_stale_cleaned": 2}, {"ccc_registry_stale_cleaned": 0},
      "  CCC Registry: 2 stale entry/entries cleaned"),
     ('hygiene_result is "qmd_unavailable"', {"hygiene_result": "qmd_unavailable"}, {},

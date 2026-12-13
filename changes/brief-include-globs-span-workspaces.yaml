@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-brief-skill
+summary: |
+  A headless Brief Skill run on a monorepo whose `include` globs are aimed at workspaces in different branches no longer picks one of them: it selects no workspace, analyzes at the repository root, and records the warning `warn: include globs span workspaces <names>; analyzing at repo root`. When the globs aimed at workspaces all lie inside one workspace, the deepest such workspace is selected. So globs aimed at `crates/core/macros` alone select it even though `crates/core` is a workspace too, and globs aimed at `crates/core` and `crates/core/macros`, or at the sibling workspaces `crates/core/macros` and `crates/core/derive`, select `crates/core`. A scope revision of a ratified brief reads its `scope.include` the same way.
+prs: [1329]

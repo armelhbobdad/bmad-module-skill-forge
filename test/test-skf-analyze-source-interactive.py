@@ -1139,3 +1139,66 @@ def test_the_customization_surface_is_what_the_stages_read():
     assert "workflow_warnings" not in comments and "never fails the run" in comments
     assert "right after the customization resolve" in comments
     assert "before the standard activation (uv probe, config load)" not in comments
+
+
+def test_a_low_unit_language_names_both_causes_the_detector_gives_it():
+    """Review round 1 of PR #1329: the detector now also gives `low` when a unit's top folder holds manifests of
+    several languages that its source files do not settle, so "the extension-frequency fallback fired" no longer
+    covers every low result. The sentence names both causes and points at `detection_source`."""
+    import importlib.util
+    text = _read(IDENTIFY)
+    start = text.index("When `language_detection.confidence` is low")
+    low = text[start:text.index("\n", start)]
+    assert "extension-frequency fallback fired" not in low
+    for needle in ("with the cause `language_detection.detection_source` gives",
+                   # Review round 2: rule 11 counts extensions, not languages, and finds none in some trees.
+                   "no manifest matched and no single file extension holds half of the source files (or there is "
+                   "none)",
+                   # A tie may sit below the unit's root, and the unit may hold no source file of its own.
+                   "the shallowest folder that holds a manifest, the unit's own or one below it, holds manifests of "
+                   "several languages that the unit's own source files do not settle",
+                   "two language families tie", "no family holds half of them",
+                   "the family that does is none of those manifests' languages",
+                   "no source file is the project's own"):
+        assert needle in low, needle
+    spec = importlib.util.spec_from_file_location("skf_detect_language_identify_units",
+                                                  SCRIPTS / "skf-detect-language.py")
+    detector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(detector)
+    no_manifest = detector.detect({"tree": ["a.py", "b.js", "c.go"]})
+    assert (no_manifest["confidence"], no_manifest["fallback_to_extension_frequency"]) == ("low", True)
+    tie = detector.detect({"tree": ["package.json", "pyproject.toml", "a.py", "b.js"]})
+    assert (tie["confidence"], tie["fallback_to_extension_frequency"]) == ("low", False)
+    assert "manifests side by side" in tie["detection_source"]
+    no_extension = detector.detect({"tree": ["README.md", "Makefile"]})
+    assert (no_extension["confidence"], no_extension["fallback_to_extension_frequency"]) == ("low", True)
+    below = detector.detect({"tree": ["core/package.json", "core/pyproject.toml", "core/a.py", "core/b.js",
+                                      "README.md"]})
+    assert below["confidence"] == "low" and "manifests side by side" in below["detection_source"]
+    none_own = detector.detect({"tree": ["package.json", "pyproject.toml", "tests/t.py", "docs/conf.py"]})
+    assert none_own["confidence"] == "low" and "no source file of the project's own" in none_own["detection_source"]
+
+
+def test_source_language_is_described_as_the_most_common_extension_and_a_settle_wins_over_it():
+    """Review round 3 of PR #1329: `.source_language` is rule 11's count by single extension, not "the language most of
+    the files are written in". When the source files settled manifests side by side, `.language` counts the project's
+    own files by family, so every place that would fall back to `.source_language` takes `.language` instead."""
+    import importlib.util
+    settled = "`.language` when `.detection_source` says the source files settled manifests side by side"
+    described = "`.source_language`, the language of the single most common source extension"
+    for path in (REFS / "step-auto-scope.md", IDENTIFY, DISCOVER):
+        text = _read(path)
+        assert "language most of" not in text, path.name
+        assert settled in text, path.name
+        assert described in text or "`.source_language` (the language of the single most common source extension)" \
+            in text, path.name
+    spec = importlib.util.spec_from_file_location("skf_detect_language_source_language",
+                                                  SCRIPTS / "skf-detect-language.py")
+    detector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(detector)
+    tree = ["README.md", "backend/pyproject.toml", "frontend/package.json", "frontend/tsconfig.json",
+            *[f"frontend/src/a{i}.ts" for i in range(30)], *[f"frontend/src/b{i}.tsx" for i in range(30)],
+            *[f"backend/app/m{i}.py" for i in range(35)]]
+    result = detector.detect({"tree": tree})
+    assert "the language of 60 of the 95 source files" in result["detection_source"]
+    assert (result["language"], result["source_language"]) == ("typescript", "python")

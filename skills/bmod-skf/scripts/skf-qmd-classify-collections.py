@@ -35,17 +35,28 @@ Classification rules (per step 3 §2):
               registry entry holds `status: "pending"` (exactly that
               string): the mark Brief Skill writes when its embed check
               fails (verify-collection finds no file QMD lists for its
-              collection, gets no count, or cannot run). The counts of
-              the same one `qmd collection list` split the marked names:
-              one whose count is above 0 goes to `pending_cleared` (QMD
-              now lists files for it, so it is healthy, and clean-stale
-              --clear-pending-from drops its mark), one whose count is 0
-              or not given goes to `pending` (not healthy; a marked name
-              with `Files: 0` is also empty, and step 4 reports it as
-              empty alone). Both lists keep the sorted order of the
-              registered names. With --live-names (no counts) every
-              marked name is pending. A marked stale entry is stale, in
-              neither list.
+              collection, gets no count, or cannot run, or its `qmd
+              embed` skipped or did not confirm it finished). The counts
+              of the same one `qmd collection list` split the marked
+              names. A count above 0 shows the files, not the vectors
+              (`qmd collection add` sets it before any is built), so for
+              each such name classify runs `qmd embed -c <name>` itself:
+              when that embed confirms it finished (skf-qmd-portfolio-
+              similarity.py's embed_state reads its stdout), the name
+              goes to `pending_cleared` (healthy, and clean-stale
+              --clear-pending-from drops its mark); when it skips, fails
+              or confirms nothing, the name stays in `pending`. The
+              embeds run one after another within EMBED_BUDGET_SEC in
+              all: a name the budget leaves no time for gets no embed,
+              stays in `pending`, and is also listed in
+              `pending_unembedded`, so the step can say so. A count
+              of 0 or none also leaves it in `pending` (not healthy; a
+              marked name with `Files: 0` is also empty, and step 4
+              reports it as empty alone), with no embed run. Both lists
+              keep the sorted order of the registered names, as does
+              `pending_unembedded`. With
+              --live-names (no counts, and no qmd call) every marked name
+              is pending. A marked stale entry is stale, in neither list.
   Orphaned: name in {forge-suffix-matched live}, NOT in registry, and
               `qmd collection show <name>` reports a Path inside
               --project-root. Offered for removal in step 3 §3.
@@ -124,6 +135,7 @@ Output of classify (single JSON document on stdout):
     "empty_outside_project": ["qux-brief"],
     "pending":          ["qux-brief"],
     "pending_cleared":  ["foo-brief"],
+    "pending_unembedded": [],
     "orphaned":         ["bar-extraction"],
     "orphaned_paths":   {"bar-extraction": "/abs/project/skills/bar"},
     "stale":            ["baz-docs"],
@@ -163,23 +175,43 @@ Exit codes:
   0 success
   1 user error (bad args, malformed registry or classification file)
   2 internal error (qmd collection list failed)
+
+A `qmd embed -c <name>` that classify runs for a marked name may take up to
+EMBED_TIMEOUT_SEC, and all of them together up to EMBED_BUDGET_SEC; one
+that cannot run, fails or times out leaves the mark. Each runs in its own
+process group (a POSIX session; a process group on Windows), so a time
+limit stops qmd and the CLI its launcher started, which would otherwise
+keep loading the model and hold qmd's embed lock past setup. Ctrl-C or a
+SIGTERM (which classify turns into SystemExit) stops that tree as well.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
 import shutil
+import signal
 import sys
+import time
 from pathlib import Path
 
 import yaml
 
+# The embed check loads skf-qmd-portfolio-similarity.py beside this script:
+# leave no __pycache__ in the user's _bmad/skf/scripts/.
+sys.dont_write_bytecode = True
+
 
 FORGE_SUFFIXES = ("-brief", "-temporal", "-docs", "-extraction")
 FOREIGN_SAMPLE_CAP = 5
+# A brief collection holds one file; the wait covers loading the embedding model.
+EMBED_TIMEOUT_SEC = 300
+# Every re-embed of one classify together: it stays inside the 10-minute
+# foreground call auto-index.md makes, with the listing and the shows.
+EMBED_BUDGET_SEC = 480
 
 # Header line emitted by newer qmd builds, e.g. "Collections (56):".
 _QMD_HEADER_RE = re.compile(r"^Collections \(\d+\):\s*$")
@@ -283,7 +315,7 @@ def is_inside(path: str | None, root) -> bool:
 
 def classify(live: list[str], registry: list[str], project_root=None,
              paths: dict | None = None, files: dict | None = None,
-             pending: list[str] | None = None) -> dict:
+             pending: list[str] | None = None, embedded: dict | None = None) -> dict:
     """Pure function: classify live vs registry into healthy/empty/pending/orphaned/stale/foreign.
 
     With `project_root`, a forge-suffixed live name missing from the
@@ -306,11 +338,14 @@ def classify(live: list[str], registry: list[str], project_root=None,
 
     `pending` names the registry entries whose `status` is "pending"
     (load_registry_names(path, status="pending")). Each registered one
-    goes to `pending_cleared` when `files` maps it to a count above 0,
-    and is healthy; else (a count of 0, or none) to `pending`, and is not
-    healthy (one with a count of 0 is empty too). Both lists keep the
+    goes to `pending_cleared` when `files` maps it to a count above 0 and
+    `embedded` maps it to True (the CLI's re-embed confirmed it), and is
+    healthy; else to `pending`, and is not healthy (one with a count of 0
+    is empty too). Without `embedded` (None) a count above 0 alone clears
+    it. A pending name `embedded` maps to None (the budget left no time
+    for its embed) is also in `pending_unembedded`. The lists keep the
     order of the registered names; a marked name that is not registered
-    is in neither.
+    is in none.
 
     Returns the classification payload (without status/version envelope).
     """
@@ -328,11 +363,14 @@ def classify(live: list[str], registry: list[str], project_root=None,
     # QMD lists no file for an empty collection, so it answers no search;
     # it is still live, so it stays in live_names and no cleanup prunes it.
     empty = [n for n in registered if files.get(n) == 0]
-    # Brief Skill's mark clears once QMD lists files for the collection; a
-    # count of 0, or none, cannot show that its files are indexed.
+    # Brief Skill's mark clears once QMD lists files for the collection and,
+    # when the CLI re-embedded it, that embed confirmed it finished; a count
+    # of 0, or none, cannot show that its files are indexed.
     pending_cleared = [n for n in registered
-                       if n in marked and isinstance(files.get(n), int) and files[n] > 0]
+                       if n in marked and isinstance(files.get(n), int) and files[n] > 0
+                       and (embedded is None or embedded.get(n) is True)]
     still_pending = [n for n in registered if n in marked and n not in pending_cleared]
+    unembedded = [n for n in still_pending if embedded is not None and n in embedded and embedded[n] is None]
     healthy = [n for n in registered if files.get(n) != 0 and n not in still_pending]
     # Its folder says why: re-indexing cannot refill a folder that is gone,
     # and a folder outside this project belongs to another project.
@@ -363,6 +401,7 @@ def classify(live: list[str], registry: list[str], project_root=None,
         "empty_outside_project": outside_project,
         "pending": still_pending,
         "pending_cleared": pending_cleared,
+        "pending_unembedded": unembedded,
         "orphaned": orphaned,
         "orphaned_paths": {n: paths[n] for n in orphaned if paths.get(n)},
         "stale": stale,
@@ -454,14 +493,25 @@ def _resolve_outside_cwd(command: str) -> str | None:
     return resolved
 
 
-def _run_qmd(*args: str) -> tuple[int | None, str, str]:
-    """Run `qmd <args>`; return (exit code, stdout, stderr), exit code None when it could not run."""
+def _run_qmd(*args: str, timeout: float = 30, kill_tree: bool = False) -> tuple[int | None, str, str]:
+    """Run `qmd <args>`; return (exit code, stdout, stderr), exit code None when it could not run or timed out.
+
+    With kill_tree the call runs through skf-qmd-portfolio-similarity.py's
+    _run: its own process group, output to temporary files, and a time
+    limit that kills the whole tree, so a launcher's CLI child (the one
+    that loads the model) neither survives it nor holds a pipe open."""
     import subprocess
     # Resolve before spawning: on Windows qmd ships from npm as a .CMD
     # shim, which a bare-name subprocess.run cannot launch (WinError 2).
     qmd = _resolve_outside_cwd("qmd")
     if qmd is None:
         return None, "", "qmd not found on PATH"
+    if kill_tree:
+        try:
+            code, out, err = _portfolio()._run([qmd, *args], timeout)
+        except OSError as e:
+            return None, "", f"qmd {' '.join(args[:2])} failed: {e}"
+        return code, out, err if code is not None else f"qmd {' '.join(args[:2])} timed out after {timeout:g}s"
     try:
         # qmd emits UTF-8; a locale-default decode (cp1252 on Windows)
         # mojibakes names or raises UnicodeDecodeError on unmapped bytes.
@@ -470,7 +520,7 @@ def _run_qmd(*args: str) -> tuple[int | None, str, str]:
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            timeout=30,
+            timeout=timeout,
             check=False,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
@@ -492,6 +542,38 @@ def fetch_live_collections_from_qmd() -> tuple[list[str], dict[str, int | None],
     if code != 0:
         return [], {}, f"qmd collection list exited {code}: {err.strip() or '<no stderr>'}"
     return parse_collection_list_output(out), parse_collection_file_counts(out), None
+
+
+def reembed(name: str, timeout: float | None = None) -> bool:
+    """Run `qmd embed -c <name>`: True only when it exits 0 and its stdout confirms it finished
+    (skf-qmd-portfolio-similarity.py's embed_state), so a skipped, failed or timed-out embed leaves the mark.
+    A time limit (EMBED_TIMEOUT_SEC without one) kills qmd's whole process tree."""
+    code, out, _err = _run_qmd("embed", "-c", name, timeout=EMBED_TIMEOUT_SEC if timeout is None else timeout,
+                               kill_tree=True)
+    return code == 0 and _portfolio().embed_state(out) is True
+
+
+def reembed_all(names: list[str], budget: float | None = None, clock=time.monotonic) -> dict[str, bool | None]:
+    """reembed() each name in turn, each within EMBED_TIMEOUT_SEC and what is left of `budget`
+    (EMBED_BUDGET_SEC without one): a name reached once less than a second of it is left gets no embed and
+    maps to None."""
+    deadline = clock() + (EMBED_BUDGET_SEC if budget is None else budget)
+    embedded: dict[str, bool | None] = {}
+    for name in names:
+        left = deadline - clock()
+        embedded[name] = reembed(name, min(EMBED_TIMEOUT_SEC, left)) if left >= 1 else None
+    return embedded
+
+
+def _portfolio():
+    """skf-qmd-portfolio-similarity.py, the reader of `qmd embed` output Brief Skill's check uses."""
+    path = Path(__file__).resolve().parent / "skf-qmd-portfolio-similarity.py"
+    spec = importlib.util.spec_from_file_location("skf_qmd_portfolio_similarity", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def fetch_live_names_from_qmd() -> tuple[list[str], str | None]:
@@ -609,15 +691,26 @@ def main() -> None:
         # every one Brief Skill marked stays pending.
         live, files = parse_live_names(args.live_names), {}
     registry = load_registry_names(args.registry_from_yaml)
-    # The split of the marked names reads the counts above: no qmd call.
     pending = load_registry_names(args.registry_from_yaml, status="pending")
+    # A marked name QMD lists files for may still lack its vectors (a skipped
+    # embed): re-embed it, and let only a confirmed embed clear the mark.
+    embedded = reembed_all([name for name in sorted(set(live) & set(registry) & set(pending))
+                            if is_forge_owned(name) and isinstance(files.get(name), int) and files[name] > 0])
     forge_live = {n for n in live if is_forge_owned(n)}
     candidates = sorted(forge_live - set(registry))
     # Only an empty registered name needs its folder; the sets are disjoint
     # (unregistered against registered), so one dict serves both.
     empties = sorted(n for n in forge_live & set(registry) if files.get(n) == 0)
     paths = {name: fetch_collection_path(name)[0] for name in [*candidates, *empties]}
-    _ok(classify(live, registry, args.project_root, paths, files, pending=pending))
+    _ok(classify(live, registry, args.project_root, paths, files, pending=pending, embedded=embedded))
+
+
+def _exit_on_sigterm() -> None:
+    """Turn SIGTERM into SystemExit, as Ctrl-C turns SIGINT into
+    KeyboardInterrupt, so a running embed's wait unwinds and kills the qmd
+    process group it started (_run) instead of leaving it to run on."""
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
 
 
 def _force_utf8(*streams) -> None:
@@ -637,4 +730,5 @@ def _force_utf8(*streams) -> None:
 
 if __name__ == "__main__":
     _force_utf8(sys.stdout, sys.stderr)
+    _exit_on_sigterm()
     main()

@@ -1068,6 +1068,25 @@ class TestQuickFiles:
         assert (code, captured.out) == (2, "")
         assert message in captured.err
 
+    @pytest.mark.parametrize("flag", ["--manifest-file", "--entry-file", "--follow-file"])
+    def test_a_read_error_names_the_file_it_looked_for(self, tmp_path, capsys, monkeypatch, flag):
+        """Dogfood finding read-quick-file: a value that repeats the --source-root folder is joined to it, so the
+        error names the doubled path it tried and says the value is relative to --source-root."""
+        _stage(tmp_path / "staged", {"pyproject.toml": '[project]\nname = "foo"\n', "foo/__init__.py": "x = 1\n"})
+        monkeypatch.chdir(tmp_path)
+        code = mod.main(["--mode", "quick", "--language", "python", "--source-root", "staged",
+                         flag, "staged/pyproject.toml"])
+        captured = capsys.readouterr()
+        assert (code, captured.out) == (2, "")
+        assert (f"cannot read {flag} staged/pyproject.toml at staged/staged/pyproject.toml "
+                "(relative to --source-root staged): ") in captured.err
+
+    def test_without_source_root_the_read_error_names_the_value(self, tmp_path, capsys, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        code = mod.main(["--mode", "quick", "--language", "python", "--manifest-file", "missing.toml"])
+        err = capsys.readouterr().err
+        assert code == 2 and "cannot read --manifest-file missing.toml: " in err and "--source-root" not in err
+
     def test_a_source_root_that_is_no_folder_exits_2(self, tmp_path, capsys):
         code = mod.main(["--mode", "quick", "--language", "rust", "--source-root", str(tmp_path / "absent"),
                          "--entry-file", "src/lib.rs"])

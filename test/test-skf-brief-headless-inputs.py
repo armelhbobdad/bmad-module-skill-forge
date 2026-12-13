@@ -815,3 +815,37 @@ def test_step_one_files_resolve_each_helper_they_call(path):
     for stem in set(re.findall(r"\{([a-z][A-Za-z]+)Helper\}", body)) - {"emitEnvelope"}:
         assert re.search(rf"^{stem}Helper: '\{{project-root\}}/_bmad/skf/scripts/skf-[a-z-]+\.py'$", front, re.M), \
             (path.name, stem)
+
+
+def test_include_globs_that_span_workspaces_select_none():
+    """Dogfood finding include-glob-several-workspaces: step 2 §1b's headless GATE auto-selected the workspace an
+    `include` glob begins with, and said nothing when the globs begin with the paths of several. Then it selects
+    none: `monorepo_workspace` stays unset, the analysis runs at the repo root, and a warn line names the
+    workspaces. The ratify rule, which selects from the hydrated `scope.include`, takes the same case."""
+    workspaces = _section(_read(ANALYZE_TARGET), "### 1b. Detect Monorepo / Workspace Layout")
+    [gate] = [line for line in workspaces.splitlines() if line.startswith("**GATE [default: the workspace an")]
+    warning = "warn: include globs span workspaces {names}; analyzing at repo root"
+    # Review round 3 of PR #1329: one rule for every nesting. The deepest workspace that begins every glob aimed at a
+    # workspace is selected, so a glob aimed at crates/core/macros selects it, the pair core + core/macros selects
+    # core, and the siblings core/macros + core/derive select core too; only globs no workspace begins all span.
+    for needle in ("take those that begin with a workspace's path and a `/` (`packages/sdk/src/**` begins with "
+                   "`packages/sdk`), and auto-select the deepest workspace whose path and a `/` begin every one of them",
+                   "`crates/core/macros/src/**` alone selects `crates/core/macros`, even though `crates/core` is a "
+                   "workspace too",
+                   "with `crates/core/src/**` beside it, `crates/core`",
+                   "`crates/core/macros/src/**` with `crates/core/derive/src/**`, two workspaces inside `crates/core`, "
+                   "selects `crates/core`, which begins both",
+                   "When no workspace begins them all, select none: leave `monorepo_workspace` unset and analyze at "
+                   "the repo root, which every glob is relative to;",
+                   f'log `"{warning}"`, with `{{names}}` the names of those workspaces joined by `, `',
+                   f"write it to `{{run_dir}}/warning.txt` with a file write, never `echo`, and run {RECORD_FILE}",
+                   "Otherwise (no `include` glob begins with a workspace's path) default to repo root"):
+        assert needle in gate, needle
+    assert gate.index("auto-select the deepest workspace") < gate.index("When no workspace begins them all")
+    assert gate.index("When no workspace begins them all") < gate.index("Otherwise")
+    rules = _section(_read(ANALYZE_TARGET), "## Rules")
+    [ratify] = [line for line in rules.splitlines() if line.startswith("- **Ratify run (`ratify_mode: true`):**")]
+    assert ("§1b selects, without asking, the workspace its GATE's rule picks from the hydrated `scope.include` "
+            "globs: the deepest workspace whose path and a `/` begin every glob that begins with a workspace's path "
+            "(the repo root when no glob does, and the repo root when no workspace begins them all, with "
+            "`monorepo_workspace` unset and the warning §1b's GATE records for that case).") in ratify

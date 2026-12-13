@@ -16,7 +16,8 @@ CLI:
   uv run skf-qmd-portfolio-similarity.py similar --name <name> \\
       --text-file <path or -> [--suffix -brief] [--cap 12] \\
       [--concurrency 4] [--timeout 20] [--min-score 0.6] [--top 3]
-  uv run skf-qmd-portfolio-similarity.py verify-collection <collection>
+  uv run skf-qmd-portfolio-similarity.py verify-collection <collection> \\
+      [--embed-log <file>]
 
 similar
 -------
@@ -55,10 +56,20 @@ No collection with the suffix is no failure: {"hits": [], "skipped": []}.
 
 verify-collection
 -----------------
-Prints {"name": "<collection>", "documents": <int> | null}: the `Files:`
-count `qmd collection list` gives the collection, 0 when the collection is
-not listed, null when it is listed with no count (an older qmd that prints
-bare names).
+Prints {"name": "<collection>", "documents": <int> | null,
+"embedded": <bool> | null}. `documents` is the `Files:` count `qmd
+collection list` gives the collection, 0 when the collection is not
+listed, null when it is listed with no count (an older qmd that prints
+bare names). `qmd collection add` sets that count before any vector is
+built, so it cannot tell that `qmd embed` ran: --embed-log names a file
+holding what the `qmd embed` run printed on stdout. `embedded` is false
+when it holds qmd's skip line, `Another embed process is already running.
+Skipping.` (an embed that finds another one running builds no vector and
+exits 0); true when it holds one of qmd's ending lines (`Done!`, `All
+content hashes already have embeddings.`, `No non-empty documents to
+embed.`) and no line saying chunks still failed; and null otherwise (an
+empty log, an embed that stopped on an error, which qmd prints on stderr)
+and without --embed-log. Only true confirms the embed.
 
 qmd is found on PATH with skf-qmd-classify-collections.py's
 _resolve_outside_cwd (a qmd shim in the current folder is never run), and
@@ -71,7 +82,8 @@ Exit codes:
   0  the command ran (the listing was read)
   1  qmd is not on PATH, or `qmd collection list` failed (one line on
      stderr)
-  2  usage: a bad argument, or a --text-file that cannot be read
+  2  usage: a bad argument, or a --text-file or --embed-log that cannot
+     be read
 """
 
 from __future__ import annotations
@@ -163,9 +175,11 @@ def _run(argv: list[str], timeout: float) -> tuple[int | None, str, str]:
     """Run qmd: (returncode, stdout, stderr), returncode None when it ran past timeout. OSError when it cannot start.
 
     The call gets its own process group (a POSIX session), so a time limit
-    stops the whole tree and a timed-out query loads no model past it.
-    Output goes to temporary files, not pipes, so a process left holding
-    one cannot block the wait.
+    stops the whole tree and a timed-out query loads no model past it. The
+    tree is killed too when the wait ends any other way (Ctrl-C, or the
+    SystemExit a caller's SIGTERM handler raises), since a process group of
+    its own gets no signal sent to the caller's. Output goes to temporary
+    files, not pipes, so a process left holding one cannot block the wait.
     """
     kwargs = {}
     if os.name == "nt":
@@ -183,6 +197,9 @@ def _run(argv: list[str], timeout: float) -> tuple[int | None, str, str]:
             except subprocess.TimeoutExpired:
                 pass
             returncode = None
+        except BaseException:
+            _kill_tree(proc)
+            raise
         texts = []
         for handle in (out_f, err_f):
             handle.seek(0)
@@ -289,8 +306,27 @@ def similar(name: str, text: str, suffix: str, cap: int, concurrency: int, timeo
     return {"hits": hits[:top], "skipped": [skip for _, skip in results if skip is not None]}
 
 
-def verify_collection(name: str) -> dict:
-    return {"name": name, "documents": file_counts(list_collections(find_qmd())).get(name, 0)}
+# What `qmd embed` prints, and exits 0 on, when another embed holds the index's lock (qmd's embed-lock).
+EMBED_SKIPPED = "Another embed process is already running. Skipping."
+# The lines a finished `qmd embed` ends on (qmd 2.9.0's cli/qmd.js), and the one it adds when chunks failed.
+EMBED_FINISHED = ("Done!", "All content hashes already have embeddings.", "No non-empty documents to embed.")
+EMBED_CHUNKS_FAILED = "chunks still failed after retries"
+
+
+def embed_state(log: str) -> bool | None:
+    """What a `qmd embed` run's stdout says of it: False when it skipped (another embed held the lock),
+    True when it finished with no failed chunk, None when it says neither (empty, or it stopped on an error)."""
+    lines = log.splitlines()
+    if any(EMBED_SKIPPED in line for line in lines):
+        return False
+    if any(EMBED_CHUNKS_FAILED in line for line in lines):
+        return None
+    return True if any(marker in line for line in lines for marker in EMBED_FINISHED) else None
+
+
+def verify_collection(name: str, embed_log: str | None = None) -> dict:
+    return {"name": name, "documents": file_counts(list_collections(find_qmd())).get(name, 0),
+            "embedded": None if embed_log is None else embed_state(embed_log)}
 
 
 def _read_text(name: str) -> str:
@@ -322,7 +358,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="skf-qmd-portfolio-similarity",
         description="Compare a proposed brief with the briefs QMD has indexed (similar), or print the "
-                    "document count of one collection (verify-collection).",
+                    "document count of one collection and whether its embed ran (verify-collection).",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
     near = sub.add_parser("similar", help="print {hits, skipped}: the briefs that look close to a proposed one")
@@ -339,8 +375,12 @@ def _build_parser() -> argparse.ArgumentParser:
     near.add_argument("--min-score", type=float, default=0.6,
                       help="the lowest score a hit may have (default 0.6)")
     near.add_argument("--top", type=_positive_int, default=3, help="print at most this many hits (default 3)")
-    verify = sub.add_parser("verify-collection", help="print {name, documents} for one collection")
+    verify = sub.add_parser("verify-collection", help="print {name, documents, embedded} for one collection")
     verify.add_argument("name", help="the collection name, such as <skill>-brief")
+    verify.add_argument("--embed-log", metavar="FILE",
+                        help="a file holding the stdout of the `qmd embed` run: embedded is false when it holds "
+                             "qmd's skip line (another embed was running), true when it holds a line qmd ends a "
+                             "finished embed on, null otherwise and without it")
     return parser
 
 
@@ -358,7 +398,15 @@ def main(argv: list[str] | None = None) -> int:
             result = similar(args.name, text, args.suffix, args.cap, args.concurrency, args.timeout,
                              args.min_score, args.top)
         else:
-            result = verify_collection(args.name)
+            embed_log = None
+            if args.embed_log is not None:
+                try:
+                    embed_log = _read_text(args.embed_log)
+                except OSError as exc:
+                    sys.stderr.write(f"skf-qmd-portfolio-similarity: cannot read --embed-log {args.embed_log}: "
+                                     f"{_one_line(str(exc))}\n")
+                    return 2
+            result = verify_collection(args.name, embed_log)
     except QmdUnavailable as exc:
         sys.stderr.write(f"skf-qmd-portfolio-similarity: {_one_line(str(exc))}\n")
         return 1

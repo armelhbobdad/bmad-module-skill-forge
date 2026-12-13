@@ -1525,6 +1525,25 @@ class TestBaseBrief:
         assert target.read_bytes() == base.read_bytes()
         assert json.loads(proc.stdout)["version"] == "1.2.3"
 
+    def test_a_ratify_write_with_no_patch_keeps_the_free_text_as_written(self, tmp_path):
+        """Dogfood finding ratify-patch: Brief Skill writes a ratified brief that no step changed with
+        --base-brief and no --patch-file, so its description and scope notes, quotes and line breaks included,
+        are never retyped into a patch."""
+        ctx = _full_brief_ctx()
+        ctx["description"] = 'It\'s the "marked" parser: a \\ backslash, a # hash. Use when Markdown needs HTML.'
+        ctx["scope"]["notes"] = "Line one: it's \"quoted\".\n  Line two, indented: {braces} and 'single' quotes."
+        base = tmp_path / "upstream" / "skill-brief.yaml"
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "write", "--target", str(base)],
+                              input=json.dumps(ctx), capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        target = tmp_path / "forge" / "marked" / "skill-brief.yaml"
+        proc = _base_write(target, base, "--held-amendments-only")
+        assert proc.returncode == 0, proc.stderr
+        written, before = _loaded(target), _loaded(base)
+        assert (written["description"], written["scope"]["notes"]) == (ctx["description"], ctx["scope"]["notes"])
+        assert written == before
+        assert target.read_bytes() == base.read_bytes()
+
     def test_the_merged_doc_urls_replace_the_briefs(self, tmp_path):
         base = self._base(tmp_path)
         merged = tmp_path / "doc-urls-merged.json"
@@ -1735,9 +1754,10 @@ def test_a_revised_scope_drops_the_promotion_it_no_longer_includes(tmp_path):
 
 
 def test_brief_skill_writes_only_the_held_amendments_on_both_routes():
-    """Step 5 passes the flag on its derive and its ratify write, and the overwrite question says so."""
+    """Step 5 passes the flag on its derive and its ratify writes (with a patch and without one), and the
+    overwrite question says so."""
     text = BRIEF_SKILL_WRITE_STEP.read_text(encoding="utf-8")
     section = text[text.index("### 3. Write the Brief"):text.index("**On script failure")]
     calls = [line for line in section.splitlines() if line.startswith("uv run {writeSkillBriefHelper} write")]
-    assert len(calls) == 2 and all("--held-amendments-only" in call for call in calls), calls
+    assert len(calls) == 3 and all("--held-amendments-only" in call for call in calls), calls
     assert "the new brief keeps each one whose change its scope still holds" in text

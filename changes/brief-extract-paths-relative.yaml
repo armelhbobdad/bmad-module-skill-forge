@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-brief-skill
+summary: |
+  Brief Skill's analysis now passes the manifest and entry files to the export extractor by the paths its entry-file search lists, relative to the folder the repository was staged in, as the extractor requires. A run that passed their full paths instead had the extractor refuse them, and fell back to a brief with no listed export for a language SKF can read.
+prs: [1329]
