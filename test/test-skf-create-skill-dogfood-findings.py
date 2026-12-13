@@ -6,6 +6,8 @@
   and its worked example renders as the rule says.
 - step-doc-sources.md §2 detects the docs at the ref step 3 resolved, as §3
   records the README at it.
+- validate.md §7a records the entries whose source line the verifier did not
+  check (`summary.line_check_skipped`), so a skipped check is never silent.
 """
 from __future__ import annotations
 
@@ -83,3 +85,13 @@ def test_doc_detection_reads_the_docs_folder_at_the_resolved_ref():
     assert ("`--ref` is the ref step 3 resolved, as §3 passes it to `record-sources`: the helper reads the README "
             "and the `docs/` folder at that ref") in detect
     assert "`HEAD` and `local` read the default branch." in detect
+
+
+def test_the_provenance_record_names_the_entries_whose_line_was_not_checked():
+    section = _slice(_read(REFS / "validate.md"), "### 7a.", "### 8.")
+    record = _slice(section, "Record the result on the evidence report's `Provenance lines` line", "\n")
+    assert ("`source lines not checked for {N} entries: no definition-line rule for their file or export type` "
+            "when `summary.line_check_skipped` ({N}) is above 0") in record
+    # The verifier reports the count the record reads.
+    verifier = _read(REPO / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py")
+    assert '"line_check_skipped": line_check_skipped,' in verifier
