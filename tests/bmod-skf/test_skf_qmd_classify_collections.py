@@ -523,9 +523,14 @@ def test_an_interrupted_reembed_kills_the_qmd_tree_it_started(tmp_path, monkeypa
         assert not [name for name, pid in recorded.items() if _alive(pid)], "the qmd tree outlived the interrupt"
     finally:
         monkeypatch.undo()
+        # The launcher is reaped whenever its Popen object is collected, so a PID may go between the check and
+        # the kill.
         for path in pids.values():
-            if path.exists() and _alive(int(path.read_text(encoding="utf-8"))):
-                os.kill(int(path.read_text(encoding="utf-8")), 9)
+            if path.exists() and _alive(pid := int(path.read_text(encoding="utf-8"))):
+                try:
+                    os.kill(pid, 9)
+                except ProcessLookupError:
+                    pass
 
 
 def test_classify_turns_sigterm_into_system_exit():
@@ -545,7 +550,8 @@ def test_classify_turns_sigterm_into_system_exit():
 
 
 def _alive(pid: int) -> bool:
-    """Whether `pid` still runs (a zombie waiting to be reaped counts as gone)."""
+    """Whether `pid` still runs (a zombie waiting to be reaped counts as gone, and so does one reaped between the
+    two checks)."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -553,6 +559,8 @@ def _alive(pid: int) -> bool:
     stat = Path(f"/proc/{pid}/stat")
     try:
         return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
+    except (FileNotFoundError, ProcessLookupError):
+        return False
     except OSError:
         return True
 
