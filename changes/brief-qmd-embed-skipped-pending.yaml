@@ -2,3 +2,4 @@ type: fixed
 scope: skf-brief-skill
 summary: |
   At Deep tier, Brief Skill now embeds only the new brief's QMD collection (`qmd embed -c <name>-brief`) instead of every collection on the machine, and a `qmd embed` that skips because another embed is running no longer passes the check: the run records a warning naming the `qmd embed -c` command to run once the other embed ends, and registers the collection with `status: "pending"`. Before, the brief's file count alone passed, so a brief with no vectors was registered as searchable.
+prs: [1329]

@@ -2,3 +2,4 @@ type: fixed
 scope: skf-brief-skill
 summary: |
   A headless Brief Skill `doc_urls` argument given as one string is now split into entries: separate them with commas and put a label after a vertical bar, as in `https://a.dev/docs,https://a.dev/api|API reference`, and the validator hands the later steps the list of `{url, label}` objects. Before, the argument table said only "List of `url` or `url,label`", so a string had no entry separator and reached the brief unsplit. An entry that is not an http(s) URL now stops the run with `input-invalid`; a URL or label that holds a comma needs the JSON list form, which passes unchanged as before.
+prs: [1329]

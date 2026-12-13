@@ -2,3 +2,4 @@ type: fixed
 scope: skf-brief-skill, skf-quick-skill, skf-analyze-source
 summary: |
   Language detection no longer calls a Python library JavaScript at high confidence because a `package.json` sits beside its `pyproject.toml` at the repository root. When the manifests of the top folder name more than one language, the language most of the source files are written in now decides among them; when it matches none of them, the first in the usual order is kept with `low` confidence, so Brief Skill asks you to confirm the language at scope definition.
+prs: [1329]
