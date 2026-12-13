@@ -488,7 +488,7 @@ def test_the_run_folder_lists_every_code_the_steps_name_at_its_site():
     assert named == listed
     assert set(listed) == {
         "unknown_ide", "test_report_fail", "test_report_pass_with_drift", "test_report_inconclusive",
-        "test_report_no_verdict", "test_report_not_found", "test_report_unchecked", "test_report_warning", "export_gate_warnings",
+        "test_report_no_verdict", "test_report_halted", "test_report_not_found", "test_report_unchecked", "test_report_warning", "export_gate_warnings",
         "gotchas_left_off", "gotchas_carried", "gotchas_dropped_stale", "snippet_trimmed", "orphan_context_malformed",
         "managed_section_skipped_integrity", "managed_section_skipped_deprecated",
         "managed_section_skipped_missing_snippet", "managed_section_skipped_malformed_snippet",
