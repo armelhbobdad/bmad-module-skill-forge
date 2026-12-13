@@ -98,8 +98,8 @@ and none of the `difference` tags. These tests keep:
 - a form whose own citations cite one file that holds no declaration of its
   name, inside the body of an undocumented declaration there, such as a
   function nested in another, bound to an `unrecorded` declaration there, which the judge finds in the enclosing
-  declaration's body and compares the form with alone, else compares it as a form bound to nothing, in §2 and the
-  rules file
+  declaration's span and compares the form with alone, listing it in `unrecorded`, else compares it as a form bound
+  to nothing, or, with no file to compare at, reports it `undecided`, in §2 and the rules file
   (cited-nested-declaration, 13.0.0 dogfood);
 - no signature plan, judge or score for a stack or a reference app, in §2,
   §2b and the fallback per-file scan, the cases score.md says have no
@@ -746,7 +746,8 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "line names every declaration in its file.") in bound
     assert bound.endswith("Compare a bound form with its bound declaration alone, read in full at its `file` and "
                           "`line` as above, whatever the check's `candidates`, and report its mismatch there, `file` "
-                          "and `line` on the mismatch object."), bound
+                          "and `line` on the mismatch object, except an unrecorded one whose span declares no such "
+                          "name, as above."), bound
     section2b = _flow(_slice(coverage, "### 2b.", "### 2c."))
     assert ("A bound form's mismatch is recorded at its bound declaration, a judge that names another file listed "
             "in `warnings`; a bound declaration joins no name, set or count.") in section2b
@@ -1809,22 +1810,36 @@ def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
     mismatch where they find it. A body that declares no such name (a call of it, review of #1334) leaves the form
     compared as one bound to nothing, never silently matched."""
     bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
-    assert ("For a name declared other than once, a form whose own citations name no declaration and cite one file "
-            "that holds none of the name's, each at a line inside the body of one declaration the surface records "
-            "there of a name the inventory does not document (a function nested in another, say, which the "
-            "extraction does not record), is bound to an `unrecorded` declaration in that file, its `line` that "
-            "enclosing declaration's: find the name's declaration in the body of the declaration at that `file` and "
-            "`line` and compare the form with it alone, never with the check's location or candidates, and give its "
-            "mismatch the line you found it at. When that body declares no such name (it calls or re-exports it), "
-            "compare the form as one bound to nothing, with the check's location and candidates, and report its "
-            "mismatch there; with neither (no surface record of the name names a file), report none for it and list "
-            "it in `undecided`, its `at` null.") in bound
+    assert ("For a name with other than one surface record that names a file, a form whose own citations name no "
+            "declaration and cite one file that holds none of the name's, inside the span of one declaration the "
+            "surface records there of a name its own place does not document (a function nested in another, say, "
+            "which the extraction does not record), is bound to an `unrecorded` declaration in that file, its "
+            "`line` that enclosing declaration's: find the name's declaration in that span (from its `line` to the "
+            "next declaration the surface records in that file, or the file's end) and compare the form with it "
+            "alone, never with the check's location or candidates; give its mismatch the line you found it at, and "
+            "list each one you find, matching or not, in the result's `unrecorded` as `{\"name\", \"file\", "
+            "\"line\"}`. When that span declares no such name (it calls or re-exports it), compare the form as one "
+            "bound to nothing, with the check's location and candidates, and report its mismatch there; with "
+            "neither (no surface record of the name names a file), report none for it, leave it out of "
+            "`unrecorded` and list it in `undecided`, its `at` null.") in bound
+    # Review round 2, SIG-R1-D: the paragraph's last sentence no longer overrides the fallback before it.
+    assert bound.endswith("`file` and `line` on the mismatch object, except an unrecorded one whose span declares "
+                          "no such name, as above.")
     rules = _flow(_read(RULES))
     assert ("A bound declaration marked `unrecorded` is one the surface does not record (a function nested in "
-            "another): it is the declaration of the name in the body of the declaration at its `file` and `line`, "
-            "and its mismatch is reported at the line where it is declared. When that body declares no such name "
-            "(it calls or re-exports it), the form is compared as one bound to nothing.") in rules
-    assert '"unrecorded": True' in _read(SCORE_SIGNATURES)
+            "another): it is the declaration of the name in the span of the declaration at its `file` and `line` "
+            "(from that line to the next declaration the surface records in that file, or the file's end), its "
+            "mismatch is reported at the line where it is declared, and the result lists each one found, matching "
+            "or not, in `unrecorded` as `{\"name\", \"file\", \"line\"}`") in rules
+    # The judge reads the rules file itself, so the case of a name with no file is spelled out there too.
+    assert ("When that span declares no such name (it calls or re-exports it), the form is compared as one bound to "
+            "nothing, with the check's location and candidates. When no surface record of the name names a file, "
+            "there are none: no mismatch is reported for it, it is left out of `unrecorded`, and the result gives "
+            "the `undecided` item `{\"export\", \"at\", \"rule\", \"reading\", \"other_gap\"}` with the name, "
+            "`at` null") in rules
+    score = _read(SCORE_SIGNATURES)
+    assert '"unrecorded": True' in score
+    assert "def _found_unrecorded(" in score and "whose judge found no declaration of it" in score
 
 
 def test_no_signature_is_compared_or_scored_for_a_stack_or_a_reference_app():
