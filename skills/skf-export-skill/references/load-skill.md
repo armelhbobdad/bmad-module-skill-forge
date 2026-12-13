@@ -166,7 +166,7 @@ Pass `--version` with the `{resolved_version}` §2 chose, never the manifest's `
   - `pass-with-drift`: warn (code `test_report_pass_with_drift`) "**Warning:** This skill passed its last test only with `--allow-workspace-drift` (score: {score}%), against source that differs from its pinned commit. Re-test it against the pinned commit before export."
   - `inconclusive`: warn (code `test_report_inconclusive`) "**Warning:** This skill's last test was inconclusive (score: {score}%). Review the report before export."
   - no `testResult` (a result file that records no verdict): warn (code `test_report_no_verdict`) "**Note:** This skill's last test report records no verdict. Review the report, or run `@Ferris TS` again, before export."
-- `status: "not-found"`: warn (code `test_report_not_found`) "**Note:** No test report found for this skill. Consider running `@Ferris TS` before export to verify completeness."
+- `status: "not-found"`: warn (code `test_report_not_found`) "**Note:** No test report found for this skill. Consider running `@Ferris TS` before export to verify completeness." When its `skipped[]` is not empty, add to that note "Skipped as unfinished: {the file name of each `skipped[]` entry's `path`}. Open one to check it when you expected a finished report."
 
 If the helper is missing, or it exits non-zero, warn (code `test_report_unchecked`) "**Note:** SKF could not check this skill's test report: {reason}." instead.
 

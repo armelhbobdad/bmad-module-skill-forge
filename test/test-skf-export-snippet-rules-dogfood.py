@@ -9,7 +9,8 @@
   snippet format and the rebuild helper's slot count say.
 - The api ranking keeps a name the provenance map holds, so a `specific-modules` skill whose documented
   surface sits outside its package entry point keeps its prior `|api:` names.
-- Export's test-report note leaves a null score's clause out instead of printing `n/a%`.
+- Export's test-report note leaves a null score's clause out instead of printing `n/a%`, and its not-found note
+  names a report the helper skipped as unfinished.
 - The Key API Summary header the assembly rules give is one Test Skill's floor reads, with the Kind column the
   floor needs to check a row's Key parameters form.
 """
@@ -171,6 +172,25 @@ def test_a_null_score_leaves_its_clause_out():
         assert "({score}%)" in line or "(score: {score}%)" in line, line
     test_cell = _slice(_read(LOAD), "- **Test:** §4b's verdict", "\n")
     assert "`{testResult}` alone when its score is null" in test_cell
+
+
+def test_a_not_found_note_names_the_reports_the_helper_skipped(tmp_path):
+    """13.1.0 review: a report with no verdict in its frontmatter is skipped as unfinished, and the helper says
+    `not-found`; the note now names the skipped file, so an operator who expected a finished report can open it."""
+    four_b = _slice(_read(LOAD), "### 4b. Check Test Report (Quality Gate)", "### 5.")
+    not_found = _slice(four_b, '- `status: "not-found"`', "\n")
+    assert ("When its `skipped[]` is not empty, add to that note \"Skipped as unfinished: {the file name of each "
+            "`skipped[]` entry's `path`}. Open one to check it when you expected a finished report.\"") in not_found
+    version = tmp_path / "forge-data" / "demo" / "1.0.0"
+    version.mkdir(parents=True)
+    (version / "test-report-demo-20261213T010101Z-1-aaaa.md").write_text("# no frontmatter\n", encoding="utf-8")
+    helper = SKILLS / "bmod-skf" / "scripts" / "skf-find-test-report.py"
+    proc = subprocess.run([sys.executable, str(helper), "find", "--forge-data-folder", str(tmp_path / "forge-data"),
+                           "--skill-name", "demo", "--version", "1.0.0"],
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    found = json.loads(proc.stdout)
+    assert found["status"] == "not-found"
+    assert [Path(entry["path"]).name for entry in found["skipped"]] == ["test-report-demo-20261213T010101Z-1-aaaa.md"]
 
 
 # --------------------------------------------------------------------------
