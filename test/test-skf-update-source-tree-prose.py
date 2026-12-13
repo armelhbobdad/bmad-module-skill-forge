@@ -6069,8 +6069,8 @@ def test_manual_decisions_amend_the_inventory_before_the_staged_check(tmp_path):
     assert json.loads(proc.stdout)["ok"] is False
     assert "amended" in _slice(_read(WRITE), "### 1. Verify SKILL.md Write", "```")
     # write §7 re-checks the blocks after skill-check's edits, against the same amended inventory
-    recheck = _fence(_slice(_read(VERIFY), "**Re-check the [MANUAL] blocks**", "**If skill-check is unavailable:**"),
-                     "manual-verify")
+    recheck = _fence(_slice(_read(VERIFY), "**Re-check the [MANUAL] blocks**",
+                            "**If `{run_dir}/skill-check.json` does not start with a JSON object**"), "manual-verify")
     assert '--inventory "{manual_inventory}"' in recheck
 
 
@@ -6136,44 +6136,59 @@ def test_the_stage_chain_has_no_validate_stage():
 
 
 def test_skill_check_runs_in_write_once_and_again_after_a_split():
-    """Two skill-check check calls per update, both in verify-publish.md §7: the guarded --fix run, followed by the
-    [MANUAL] re-check (#599), and a read-only re-run after a body split for the score the split left (#797), in the
-    body-split.md §7 loads (#1196)."""
+    """Two SKF Skill Check `check` calls per update, both in verify-publish.md §7: the guarded --fix run, followed by
+    the [MANUAL] re-check (#599), and a read-only re-run after a body split for the score the split left (#797), in
+    the body-split.md §7 loads (#1196). SKF Skill Check ships with SKF: no probe, no npx, the parity profile and the
+    skill's folder name on every call."""
     calls = dict((rel, line) for rel, text in _update_markdown().items() for line in text.splitlines()
-                 if "skill-check check " in line and "npx" in line)
+                 if "{skillCheckHelper} check " in line)
     assert sorted(calls) == ["references/body-split.md", "references/verify-publish.md"], calls
     assert calls["references/verify-publish.md"].startswith(
-        '- Run `npx skill-check check "{skill_package}" --fix --format json --no-security-scan`')
+        '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
+        '--skill-dir-name {skill_name}`')
     assert calls["references/body-split.md"].startswith("  After a split (the helper's `sections_extracted` is not "
                                                         "empty")
-    assert re.findall(r"`npx skill-check check [^`]*`", calls["references/body-split.md"]) == [
-        '`npx skill-check check "{skill_package}" --format json --no-security-scan`']
+    assert re.findall(r"`uv run \{skillCheckHelper\} check [^`]*`", calls["references/body-split.md"]) == [
+        '`uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity --skill-dir-name '
+        '{skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`']
+    for rel, text in _update_markdown().items():
+        assert "npx skill-check" not in text and "--fix-description" not in text.replace(
+            "since this call never passes `--fix-description`", ""), rel
+        if "{skillCheckHelper}" in text:
+            assert yaml.safe_load(_frontmatter(text))["skillCheckHelper"] == _module_path("skf-skill-check.py"), rel
     seven = _slice(_read(VERIFY), "### 7. Run Post-Write Validation", "### 8.")
     assert ("- If `body.max_lines` or `body.max_tokens` is reported, load, read the full file and follow "
             "`references/body-split.md`, **inside the §0 guard**.") in seven
-    assert "skill-check runs once per update, here, against the written package, and once more after a body " \
+    assert "SKF Skill Check runs once per update, here, against the written package, and once more after a body " \
            "split (below)" in seven
-    assert ('`npx skill-check check "{skill_package}" --fix --format json --no-security-scan` **inside the §0 '
-            'guard**') in seven
+    assert ('`uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
+            '--skill-dir-name {skill_name}` **inside the §0 guard**') in seven
     # the scan runs on its own, through skf-security-scan.py (#892)
-    assert "`--no-security-scan` leaves the security scan to **Security scan** below" in seven
-    assert "`npx skill-check -h`" in seven
-    assert 'npx skill-check diff "{skill_group}/{baseline_version}/{skill_name}" "{skill_package}"' in seven
+    assert "it runs no security scan (**Security scan** below does)" in seven
+    assert "a Python port of skill-check 1.2.0 that ships with SKF, so no probe comes first" in seven
+    # the diff reads the port's JSON: onlyB is new in this version, onlyA fixed since the previous one
+    assert ('run `uv run {skillCheckHelper} diff "{skill_group}/{baseline_version}/{skill_name}" "{skill_package}" '
+            '--format json > "{run_dir}/skill-check-diff.json"` and record as informational, from its JSON, the '
+            '`onlyB` diagnostics (new in this version) and the `onlyA` ones (fixed since the previous version), with '
+            'their `counts`') in seven
     marks = [seven.index("**Description Guard Protocol:**"), seven.index("--fix --format json"),
-             seven.index("**Re-check the [MANUAL] blocks**"), seven.index("**If skill-check is unavailable:**")]
+             seven.index("**Re-check the [MANUAL] blocks**"),
+             seven.index("**If `{run_dir}/skill-check.json` does not start with a JSON object**")]
     assert marks == sorted(marks)
     # every path §7 hands a tool is quoted, so a project path with a space reaches it whole
-    for call in re.findall(r"(?:npx skill-check|uv run \{\w+\}) [^`\n]*", seven):
+    for call in re.findall(r"uv run \{\w+\} [^`\n]*", seven):
         assert "{skill_package}" not in call.replace('"{skill_package}', ""), call
-    # the structural check skill-check would have run goes to the output validator, never by eye (determinism-10)
-    unavailable = _slice(seven, "**If skill-check is unavailable:**", "\n")
+    # the structural check a failed SKF Skill Check leaves goes to the output validator, never by eye (determinism-10)
+    unavailable = _slice(seven, "**If `{run_dir}/skill-check.json` does not start with a JSON object**", "\n")
     assert 'uv run {validateOutputHelper} "{skill_package}"' in unavailable
     # the row says what ran: PASS or WARN from the validator, SKIP only when it is missing
     for token in ("`Spec compliance: PASS (skf-validate-output.py)` when it reports no issue",
                   "`Spec compliance: WARN (skf-validate-output.py)` with each issue it reports otherwise",
-                  "when the helper is missing, record `Spec compliance: SKIP (skill-check unavailable, no validator)`"):
+                  "when the helper is missing, record `Spec compliance: SKIP (SKF Skill Check failed, no validator)`"):
         assert token in unavailable, token
-    assert "record `Spec compliance: SKIP (skill-check unavailable)`" not in unavailable
+    for stale in ("skill-check is available", "skill-check is unavailable", "skill-check unavailable", "-h`",
+                  "qualityScore", "Wrote <path>", "--no-security-scan"):
+        assert stale not in seven, stale
     assert yaml.safe_load(_frontmatter(_read(VERIFY)))["validateOutputHelper"] == _module_path("skf-validate-output.py")
     assert "structural checks from step 5 are sufficient" not in seven
     assert "Deferred from" not in _read(WRITE) + _read(VERIFY)
@@ -6185,19 +6200,20 @@ def test_write_rechecks_the_manual_blocks_after_skill_check():
     write = _read(VERIFY)
     seven = _slice(write, "### 7. Run Post-Write Validation", "### 8.")
     one = _slice(_read(WRITE), "### 1. Verify SKILL.md Write", "### 2.")
-    recheck = _slice(seven, "**Re-check the [MANUAL] blocks**", "**If skill-check is unavailable:**")
+    recheck = _slice(seven, "**Re-check the [MANUAL] blocks**",
+                     "**If `{run_dir}/skill-check.json` does not start with a JSON object**")
     assert _fence(recheck, "manual-verify").split() == _fence(one, "manual-verify").split()
     for token in ("HALT with status `halted-for-manual-mismatch`, as write.md §1 does",
                   '`phase: "write:verify-manual-integrity"`', '`path: "{skill_package}/SKILL.md"`',
-                  "[MANUAL] blocks changed after skill-check"):
+                  "[MANUAL] blocks changed after SKF Skill Check"):
         assert token in recheck, token
     split = _read(BODY_SPLIT)
     assert "**Never move a section that holds a `[MANUAL]` block:**" in split
     assert "`--skip-manual` keeps the helper off every section a block reaches into" in split
-    assert "when `body.max_lines` is reported and SKILL.md holds no `[MANUAL]` block (write.md §1's verdict lists " \
-           "none), fall back to `npx skill-check split-body" in split
+    # no fallback moves every section any more: a missing splitter splits nothing
+    assert "npx skill-check split-body" not in split and "fall back to" not in split
     rules = _slice(write, "## Rules", "## Steps")
-    assert "§7's `skill-check check --fix` edits and body split, which moves no section that holds a `[MANUAL]` " \
+    assert "§7's SKF Skill Check `check --fix` edits and body split, which moves no section that holds a `[MANUAL]` " \
            "block; §7 re-checks the [MANUAL] blocks after them" in rules
     # the rollback window closes after the last check that can halt, so a §7 halt still undoes a repair
     assert "uv run {runStateHelper} finish" not in _slice(write, "### 6. Provenance Completeness", "### 10.")
@@ -6225,10 +6241,10 @@ def _run_split_call(call: str, package: Path, budget: str | None = None) -> dict
 
 
 def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
-    """skill-check's body.max_tokens warning gets the selective split body.max_lines gets, with the shard helper's
+    """SKF Skill Check's body.max_tokens warning gets the selective split body.max_lines gets, with the shard helper's
     word budget (4,500, the headroom under 5,000 that 400 lines leave under 500) and its [MANUAL] guard; a body with
-    no Tier 2 section left to move stops at a WARN rather than a trimmed Tier 1, split-body runs only when the
-    helper is missing, and a helper failure halts naming what it wrote (#797). The split is body-split.md's, which
+    no Tier 2 section left to move stops at a WARN rather than a trimmed Tier 1, a missing helper splits nothing,
+    and a helper failure halts naming what it wrote (#797). The split is body-split.md's, which
     verify-publish.md §7 loads (#1196)."""
     assert yaml.safe_load(_frontmatter(_read(BODY_SPLIT)))["shardBodyHelper"] == _module_path("skf-shard-body.py")
     assert "shardBodyHelper" not in _frontmatter(_read(VERIFY))  # body-split.md resolves it, not its loader
@@ -6239,9 +6255,9 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
     for token in ("with `{shardBodyHelper}` (SKF's `skf-shard-body.py` helper under the module root), **inside the "
                   "verify-publish.md §0 guard**",
                   "with `--budget 500` in place of `--budget 400` when only `body.max_tokens` is reported",
-                  "within that many lines and 4,500 words, the same headroom under skill-check's 5,000 that 400 "
+                  "within that many lines and 4,500 words, the same headroom under SKF Skill Check's 5,000 that 400 "
                   "lines leave under its 500",
-                  "No Tier 1 content is trimmed, and `split-body` never runs after the helper.",
+                  "No Tier 1 content is trimmed. Add each WARN",
                   "Add each WARN below to `warnings[]` as well.",
                   # a helper failure halts and names what it already wrote
                   "- **Exit 1 or 2, or no JSON:** HALT with status `blocked` (halt procedure: "
@@ -6256,21 +6272,20 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
                   "without a [MANUAL] block left to move)`.",
                   "- **`under_word_budget` false:** record `Spec compliance: WARN (body.max_tokens: no Tier 2 section "
                   "without a [MANUAL] block left to move)`.",
-                  "- **`{shardBodyHelper}` is missing:** when `body.max_lines` is reported and "
-                  "SKILL.md holds no `[MANUAL]` block (write.md §1's verdict lists none), fall back to "
-                  '`npx skill-check split-body "{skill_package}" --write`, **inside the verify-publish.md §0 guard**',
-                  "record `Spec compliance: WARN (body.max_lines: skf-shard-body.py missing)`",
-                  "when only `body.max_tokens` is reported, split nothing and record `Spec compliance: WARN "
-                  "(body.max_tokens: skf-shard-body.py missing)`",
+                  "- **`{shardBodyHelper}` is missing:** split nothing, and record `Spec compliance: WARN "
+                  "(body.max_lines: skf-shard-body.py missing)` when `body.max_lines` is reported, or `Spec "
+                  "compliance: WARN (body.max_tokens: skf-shard-body.py missing)` when only `body.max_tokens` is.",
                   # after a split: re-read, re-score, report
                   "re-read SKILL.md and each new `references/*.md` file into the in-context copy, as after `--fix`",
-                  're-run `npx skill-check check "{skill_package}" --format json --no-security-scan` and take the '
-                  "quality score and the remaining `diagnostics[]` from it",
+                  're-run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity '
+                  '--skill-dir-name {skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"` '
+                  "and take the quality score and the remaining `diagnostics[]` from it (keep the score "
+                  "verify-publish.md §7 read when the file holds no JSON object)",
                   "list in the Validation Summary's `Body split` row each section moved and the `references/` file "
                   "it added"):
         assert token in split, token
-    # the fallback call and the never-after rule; the frontmatter's comment names it too
-    assert split.split("\n---\n", 1)[1].count("split-body") == 2
+    # SKF Skill Check has no split-body: no fallback, no never-after rule
+    assert "split-body" not in split
     # every halt there validates: the phase is a blocked one the schema names
     status = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["status"]["description"]
     assert "error.phase 'write:body-split'" in status
@@ -6286,8 +6301,8 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
     assert "and `Body split` (`none` when no split ran)" in _slice(write, "**Validation Summary population:**", "\n")
     slot = _slice(_read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "skill-sections.md"), "**Description Guard slot:**",
                   "\n")
-    assert "the `skf-shard-body.py` body split, which create-skill and update-skill both run; update-skill runs " \
-           "`split-body` only as its fallback when that helper is missing" in slot
+    assert "the `skf-shard-body.py` body split, which create-skill and update-skill both run) rewrote" in slot
+    assert "`split-body`" not in slot
     # the documented call, run as a tokens-only warning runs it: about 280 lines and 6,000 words, whose largest
     # Tier 2 section holds a [MANUAL] block, so only the other one moves
     package = tmp_path / "skills" / "lib" / "1.0.1" / "lib"
@@ -6464,27 +6479,32 @@ QUICK_WRITE = SRC / "skf-quick-skill" / "references" / "write-and-validate.md"
 
 
 def test_the_security_scan_reads_the_helpers_result():
-    """#892: skill-check 1.2.0 passes none of the scanner's findings on, so the guarded `--fix` call runs with
-    `--no-security-scan` and §7 runs skf-security-scan.py whether or not skill-check is available, recording the
-    `Security` row from the helper's JSON: PASS, WARN or SKIP with its note, each finding an advisory warning."""
+    """#892: SKF Skill Check runs no security scan, so §7 runs skf-security-scan.py whether or not SKF Skill Check
+    printed a result, recording the `Security` row from the helper's JSON: PASS, WARN or SKIP with its note, each
+    finding an advisory warning. The checks are SKF's own and keyless."""
     seven = _slice(_read(VERIFY), "### 7. Run Post-Write Validation", "### 8.")
-    run = _slice(seven, '- Run `npx skill-check check "{skill_package}" --fix --format json --no-security-scan` '
-                 '**inside the §0 guard**', "\n")
+    run = _slice(seven, '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
+                 '--skill-dir-name {skill_name}` **inside the §0 guard**', "\n")
     # the call keeps its arguments, the capture in its own code span after it
     capture = '`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"`'
-    assert run.startswith('- Run `npx skill-check check "{skill_package}" --fix --format json --no-security-scan` '
-                          f'**inside the §0 guard**, with its output captured apart ({capture} after it). ')
-    assert ('When no "skill-check exited" line came back, the shell tool stopped the call before skill-check '
+    assert run.startswith('- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile '
+                          'parity --skill-dir-name {skill_name}` **inside the §0 guard**, with its output captured '
+                          f'apart ({capture} after it). ')
+    assert ('When no "skill-check exited" line came back, the shell tool stopped the call before SKF Skill Check '
             "finished: still run the guard's `verify-restore` and the second `hash` call below before reading "
             "`{run_dir}/skill-check.json`.") in run
-    # the scan: its own paragraph after the unavailable case, so it runs either way
-    scan = _slice(seven, "**Security scan**, whether or not skill-check is available: ", "\n")
-    assert seven.index("**If skill-check is unavailable:**") < seven.index(scan)
-    assert "npx" not in scan, "skill-check runs only in the two calls the run-once test counts"
+    # the scan: its own paragraph after the no-JSON case, so it runs either way
+    scan = _slice(seven, "**Security scan**, whether or not SKF Skill Check printed a result: ", "\n")
+    assert seven.index("**If `{run_dir}/skill-check.json` does not start with a JSON object**") < seven.index(scan)
+    assert "{skillCheckHelper}" not in scan, "SKF Skill Check runs only in the calls the run-once test counts"
     assert ("use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and, from "
             '`{project-root}`, run `uv run {securityScanHelper} run --package "{skill_package}"`') in scan
+    assert ("It runs SKF's built-in security checks, which need no account or token, so every update scans the "
+            "package") in scan
+    for stale in ("Snyk", "SNYK", "token is set"):
+        assert stale not in seven, stale
     quick = _read(QUICK_WRITE)
-    reading = "reads the scanner's own JSON report, so rely on the JSON it prints, never on an exit code."
+    reading = "rely on the JSON it prints, never on an exit code."
     assert reading in scan and reading in quick, "read as Quick Skill reads it"
     for row in ("`Security: PASS ({note})` for `pass`",
                 "`Security: WARN ({note}: {each findings[] entry's text})` for `warn`, each finding an advisory "
@@ -6493,7 +6513,7 @@ def test_the_security_scan_reads_the_helpers_result():
                 "When `{securityScanHelper}` is missing, record `Security: SKIP (skf-security-scan.py "
                 "missing)`"):
         assert row in scan, row
-    # No skill-check no longer skips the scan.
+    # A failed SKF Skill Check never skips the scan.
     assert "Security: SKIP (skill-check unavailable)" not in seven
     # The row the Validation Summary takes: the first word the report maps, the note after it.
     assert ("`Diff`, and `Security` as the security scan rule above reads it (its first word `PASS`, `WARN` or `SKIP`, "
@@ -6507,8 +6527,8 @@ def test_the_security_scan_reads_the_helpers_result():
 
 
 def test_write_rereads_skill_md_when_fix_changed_it():
-    """#901: skill-check 1.2.0's JSON has no `fixed[]`, so §7 hashes SKILL.md before the guard's capture and again
-    after its verify-restore, and syncs the in-context copy when the hashes differ or one is missing."""
+    """#901: §7 hashes SKILL.md before the guard's capture and again after its verify-restore, and syncs the
+    in-context copy when the hashes differ or one is missing; the hashes, not the port's `fixes[]`, stay the record."""
     text = _read(VERIFY)
     assert "fixed[]" not in text
     assert yaml.safe_load(_frontmatter(text))["hashContentHelper"] == _module_path("skf-hash-content.py")
@@ -6517,17 +6537,18 @@ def test_write_rereads_skill_md_when_fix_changed_it():
     call = '`uv run {hashContentHelper} hash "{skill_package}/SKILL.md"`'
     assert seven.count(call) == 2
     before = _slice(seven, "- **Hash before --fix:**", "\n")
-    run = _slice(seven, '- Run `npx skill-check check "{skill_package}" --fix --format json --no-security-scan`', "\n")
+    run = _slice(seven, '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
+                 '--skill-dir-name {skill_name}`', "\n")
     sync = _slice(seven, "- **Context sync after --fix:**", "\n")
     assert seven.index(before) < seven.index(run) < seven.index(sync)
     assert f"before the §0 guard's `capture` for the `--fix` call below, run {call}" in before
     assert "keep the `content_hash` it prints" in before
-    assert "and the remaining `diagnostics[]`, from the JSON object" in run
+    assert "and the remaining `diagnostics[]`, from `{run_dir}/skill-check.json`" in run
     for needle in (f"after that call's `verify-restore`, run {call} again",
                    "When the `content_hash` it prints differs from the one kept before the call, or either `hash` call "
                    "printed no `content_hash`, re-read SKILL.md into the in-context copy"):
         assert needle in sync, needle
-    assert "npx" not in before + sync, "skill-check runs only in the two calls the run-once test counts"
+    assert "{skillCheckHelper}" not in before + sync, "SKF Skill Check runs only in the calls the run-once test counts"
 
 
 def test_write_guard_reads_the_snapshot_from_the_run_folder():
@@ -7912,7 +7933,7 @@ def test_stage_text_states_the_step_at_hand():
     # verify-publish.md: §0 is the guard's one statement, §7's fence runs it; write.md §5 states the snippet fields
     # once
     write = _read(WRITE)
-    seven = _slice(_read(VERIFY), "### 7. Run Post-Write Validation", "**If skill-check is available:**")
+    seven = _slice(_read(VERIFY), "### 7. Run Post-Write Validation", "**Run SKF Skill Check:**")
     assert "# Phase" not in seven and "ad-hoc" not in seven
     assert "**Context Snippet population**" not in write
     # a clean run's three Description Guard fields name the dash the template offers, `Original description
