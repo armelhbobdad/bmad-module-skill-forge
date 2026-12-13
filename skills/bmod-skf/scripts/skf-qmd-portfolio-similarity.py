@@ -62,10 +62,14 @@ collection list` gives the collection, 0 when the collection is not
 listed, null when it is listed with no count (an older qmd that prints
 bare names). `qmd collection add` sets that count before any vector is
 built, so it cannot tell that `qmd embed` ran: --embed-log names a file
-holding what the `qmd embed` run printed, and `embedded` is false when it
-holds qmd's skip line, `Another embed process is already running.
+holding what the `qmd embed` run printed on stdout. `embedded` is false
+when it holds qmd's skip line, `Another embed process is already running.
 Skipping.` (an embed that finds another one running builds no vector and
-exits 0), true when it does not, and null without --embed-log.
+exits 0); true when it holds one of qmd's ending lines (`Done!`, `All
+content hashes already have embeddings.`, `No non-empty documents to
+embed.`) and no line saying chunks still failed; and null otherwise (an
+empty log, an embed that stopped on an error, which qmd prints on stderr)
+and without --embed-log. Only true confirms the embed.
 
 qmd is found on PATH with skf-qmd-classify-collections.py's
 _resolve_outside_cwd (a qmd shim in the current folder is never run), and
@@ -299,16 +303,25 @@ def similar(name: str, text: str, suffix: str, cap: int, concurrency: int, timeo
 
 # What `qmd embed` prints, and exits 0 on, when another embed holds the index's lock (qmd's embed-lock).
 EMBED_SKIPPED = "Another embed process is already running. Skipping."
+# The lines a finished `qmd embed` ends on (qmd 2.9.0's cli/qmd.js), and the one it adds when chunks failed.
+EMBED_FINISHED = ("Done!", "All content hashes already have embeddings.", "No non-empty documents to embed.")
+EMBED_CHUNKS_FAILED = "chunks still failed after retries"
 
 
-def embed_skipped(log: str) -> bool:
-    """Whether a `qmd embed` run's output holds qmd's skip line (any line, whatever surrounds it)."""
-    return any(EMBED_SKIPPED in line for line in log.splitlines())
+def embed_state(log: str) -> bool | None:
+    """What a `qmd embed` run's stdout says of it: False when it skipped (another embed held the lock),
+    True when it finished with no failed chunk, None when it says neither (empty, or it stopped on an error)."""
+    lines = log.splitlines()
+    if any(EMBED_SKIPPED in line for line in lines):
+        return False
+    if any(EMBED_CHUNKS_FAILED in line for line in lines):
+        return None
+    return True if any(marker in line for line in lines for marker in EMBED_FINISHED) else None
 
 
 def verify_collection(name: str, embed_log: str | None = None) -> dict:
     return {"name": name, "documents": file_counts(list_collections(find_qmd())).get(name, 0),
-            "embedded": None if embed_log is None else not embed_skipped(embed_log)}
+            "embedded": None if embed_log is None else embed_state(embed_log)}
 
 
 def _read_text(name: str) -> str:
@@ -360,8 +373,9 @@ def _build_parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify-collection", help="print {name, documents, embedded} for one collection")
     verify.add_argument("name", help="the collection name, such as <skill>-brief")
     verify.add_argument("--embed-log", metavar="FILE",
-                        help="a file holding the output of the `qmd embed` run: embedded is false when it holds "
-                             "qmd's skip line (another embed was running), else true; null without it")
+                        help="a file holding the stdout of the `qmd embed` run: embedded is false when it holds "
+                             "qmd's skip line (another embed was running), true when it holds a line qmd ends a "
+                             "finished embed on, null otherwise and without it")
     return parser
 
 

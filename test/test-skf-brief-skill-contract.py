@@ -721,6 +721,11 @@ def test_a_skipped_embed_registers_the_brief_as_pending():
     assert f'`{RECORD}--warning "{warning}"`' in bullets[1]
     for bullet in bullets[1:]:
         assert bullet.endswith('include `status: "pending"` in the entry'), bullet
+    # Review round 1 of PR #1329: a log that confirms nothing (`embedded` null) is no verified embed either.
+    assert bullets[2].startswith("- `documents` 0 or null, `embedded` null, a non-zero exit, no JSON, or no "
+                                 "helper path:")
+    assert "`embedded` is true only when the log holds a line qmd ends a finished embed on, and null when it" in \
+        verification
     registry = (REPO / "skills" / "bmod-skf" / "scripts" / "knowledge" / "qmd-registry.md").read_text(encoding="utf-8")
     assert "or the brief's `qmd embed -c <name>` skipped because another embed was running" in registry
 

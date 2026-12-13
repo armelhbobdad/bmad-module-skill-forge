@@ -370,8 +370,15 @@ EMBED_SKIPPED = "Another embed process is already running. Skipping.\n"
 @pytest.mark.parametrize("log,embedded", [
     pytest.param(EMBED_RAN, True, id="ran"),
     pytest.param("\u2713 All content hashes already have embeddings.\n", True, id="nothing-to-embed"),
+    pytest.param("\u2713 No non-empty documents to embed.\n", True, id="no-non-empty-document"),
+    pytest.param("\x1b[32m\u2713 Done!\x1b[0m Embedded \x1b[1m1\x1b[0m chunks\n", True, id="ran-with-colours"),
     pytest.param(EMBED_SKIPPED, False, id="skipped"),
     pytest.param("Model: x\r\n" + EMBED_SKIPPED.replace("\n", "\r\n"), False, id="skipped-crlf"),
+    # Review round 1 of PR #1329: a log that confirms nothing is no embed. qmd prints its errors on stderr,
+    # which the step does not save, so an embed that stopped leaves a log with no ending line.
+    pytest.param("", None, id="empty"),
+    pytest.param("Model: embeddinggemma-300M-Q8_0\n\n", None, id="stopped-before-the-end"),
+    pytest.param(EMBED_RAN + "\u26a0 2 chunks still failed after retries\n", None, id="chunks-failed"),
 ])
 def test_a_skipped_embed_is_no_verified_collection(tmp_path, log, embedded):
     """Dogfood finding embed-already-running: `qmd collection add` lists the brief's file before any vector is

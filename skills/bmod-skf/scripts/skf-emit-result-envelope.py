@@ -1445,11 +1445,12 @@ def render_report(payload: dict, copy: dict) -> list[str]:
             qmd += _empty_lines(payload)
         if _count(payload.get("hygiene_pending")) > 0:
             qmd.append(f"  {_count(payload.get('hygiene_pending'))} registered collection(s) still marked "
-                       "pending, since Brief Skill could not confirm their files and QMD's listing gives no "
-                       f"file count: {', '.join(_strings(payload.get('hygiene_pending_collections')))}. "
+                       "pending, since neither Brief Skill nor setup could confirm them (QMD's listing gives no "
+                       "file count, or the `qmd embed -c <name>` setup ran did not finish): "
+                       f"{', '.join(_strings(payload.get('hygiene_pending_collections')))}. "
                        "Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for its "
-                       "skill. The mark clears only once QMD's listing gives a file count, so a qmd that "
-                       "lists bare names keeps it until you upgrade qmd")
+                       "skill. The mark clears only once QMD's listing gives a file count and that embed "
+                       "finishes, so a qmd that lists bare names keeps it until you upgrade qmd")
         for key, what in (("hygiene_orphaned_removed", "orphaned collection(s) removed"),
                           ("hygiene_orphaned_kept", "orphaned collection(s) kept"),
                           ("hygiene_stale_cleaned", "stale QMD registry entry/entries cleaned")):
@@ -1457,7 +1458,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
                 qmd.append(f"  {_count(payload.get(key))} {what}")
         if _count(payload.get("hygiene_pending_cleared")) > 0:
             qmd.append(f"  {_count(payload.get('hygiene_pending_cleared'))} collection(s) no longer marked "
-                       "pending, since QMD now lists files for them: "
+                       "pending, since QMD now lists files for them and their embed finished: "
                        f"{', '.join(_strings(payload.get('hygiene_pending_cleared_collections')))}")
         blocks.append(qmd)
     if _count(payload.get("ccc_registry_stale_cleaned")) > 0:

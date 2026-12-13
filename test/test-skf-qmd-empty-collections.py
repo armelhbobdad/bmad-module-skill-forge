@@ -551,26 +551,56 @@ def marked_registry(tmp_path) -> Path:
     return path
 
 
-def test_the_classifier_splits_the_marks_by_the_counts_it_already_has(tmp_path, monkeypatch, capsys,
-                                                                      marked_registry):
-    calls = []
+EMBED_DONE = "Model: embeddinggemma-300M-Q8_0\n\n\u2713 Done! Embedded 1 chunks from 1 documents in 3s\n"
+EMBED_SKIPPED = "Model: embeddinggemma-300M-Q8_0\n\nAnother embed process is already running. Skipping.\n"
 
-    def fake_qmd(*args):
+
+def _marked_qmd(tmp_path, calls: list, embed: tuple):
+    """A stand-in for _run_qmd over PENDING_LISTING that answers `qmd embed -c` with `embed`."""
+    def fake_qmd(*args, **kwargs):
         calls.append(args)
         if args == ("collection", "list"):
             return 0, PENDING_LISTING, ""
         if args == ("collection", "show", "q-brief"):
             return 0, _show("q-brief", tmp_path / "forge-data" / "q"), ""
-        # The split reads the counts of the one listing: any other call fails the run.
+        if args[:2] == ("embed", "-c"):
+            assert kwargs["timeout"] == classify.EMBED_TIMEOUT_SEC
+            return embed
         raise AssertionError(f"unexpected qmd call {args}")
+    return fake_qmd
 
-    monkeypatch.setattr(classify, "_run_qmd", fake_qmd)
+
+def test_the_classifier_splits_the_marks_by_the_counts_it_already_has(tmp_path, monkeypatch, capsys,
+                                                                      marked_registry):
+    """The listing's counts split the marks, and only p-brief, marked with files, is re-embedded: its confirmed
+    embed clears the mark. q-brief (no file) and r-brief (no count) get no embed."""
+    calls = []
+    monkeypatch.setattr(classify, "_run_qmd", _marked_qmd(tmp_path, calls, (0, EMBED_DONE, "")))
     out = _classify_cli(monkeypatch, capsys, marked_registry, tmp_path)
     assert out["pending"] == ["q-brief", "r-brief"]
     assert out["pending_cleared"] == ["p-brief"]
     assert out["healthy"] == ["p-brief", "s-brief"]
     assert out["empty"] == ["q-brief"]
-    assert calls == [("collection", "list"), ("collection", "show", "q-brief")]
+    assert calls == [("collection", "list"), ("embed", "-c", "p-brief"), ("collection", "show", "q-brief")]
+
+
+@pytest.mark.parametrize("embed", [
+    pytest.param((0, EMBED_SKIPPED, ""), id="skipped"),
+    pytest.param((1, "", "SqliteError: database is locked"), id="failed"),
+    pytest.param((0, "Model: embeddinggemma-300M-Q8_0\n", ""), id="unconfirmed"),
+    pytest.param((None, "", "qmd embed -c failed: timed out"), id="timed-out"),
+])
+def test_a_marked_collection_with_files_whose_embed_is_not_confirmed_stays_pending(tmp_path, monkeypatch, capsys,
+                                                                                  marked_registry, embed):
+    """Review round 1 of PR #1329: `qmd collection add` sets `Files: 1` before any vector exists, so a brief whose
+    embed skipped was cleared at the next Deep setup with no vectors. Its mark now stays until an embed confirms."""
+    calls = []
+    monkeypatch.setattr(classify, "_run_qmd", _marked_qmd(tmp_path, calls, embed))
+    out = _classify_cli(monkeypatch, capsys, marked_registry, tmp_path)
+    assert out["pending"] == ["p-brief", "q-brief", "r-brief"]
+    assert out["pending_cleared"] == []
+    assert out["healthy"] == ["s-brief"]
+    assert ("embed", "-c", "p-brief") in calls
 
 
 def test_with_live_names_every_mark_stays_pending(tmp_path, monkeypatch, capsys, marked_registry):
@@ -602,11 +632,13 @@ PENDING = {**CLASSIFIED, "live_names": ["p-brief", "q-brief", "r-brief", "s-brie
 CLEARED = {"status": "ok", "version": "v1", "qmd_removed": ["gone-brief"], "qmd_pending_cleared": ["p-brief"],
            "ccc_removed": [], "wrote": True}
 
-PENDING_LINE = ("  1 registered collection(s) still marked pending, since Brief Skill could not confirm their files "
-                "and QMD's listing gives no file count: r-brief. Re-embed each one with `qmd embed -c <name>`, or "
-                "run /skf-brief-skill again for its skill. The mark clears only once QMD's listing gives a file "
-                "count, so a qmd that lists bare names keeps it until you upgrade qmd")
-CLEARED_LINE = "  1 collection(s) no longer marked pending, since QMD now lists files for them: p-brief"
+PENDING_LINE = ("  1 registered collection(s) still marked pending, since neither Brief Skill nor setup could "
+                "confirm them (QMD's listing gives no file count, or the `qmd embed -c <name>` setup ran did not "
+                "finish): r-brief. Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for "
+                "its skill. The mark clears only once QMD's listing gives a file count and that embed finishes, so a "
+                "qmd that lists bare names keeps it until you upgrade qmd")
+CLEARED_LINE = ("  1 collection(s) no longer marked pending, since QMD now lists files for them and their embed "
+                "finished: p-brief")
 
 
 def test_fold_staged_reads_the_pending_marks():

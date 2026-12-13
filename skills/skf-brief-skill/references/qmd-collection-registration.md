@@ -35,11 +35,11 @@ After `qmd embed` completes, check that the collection holds the brief and that 
 uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log "{run_dir}/qmd-embed.log"
 ```
 
-It prints `{name, documents, embedded}`: `documents` is the number of files QMD lists for the collection (0 when it is not listed, null when QMD gives no count), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 without building the brief's vectors.
+It prints `{name, documents, embedded}`: `documents` is the number of files QMD lists for the collection (0 when it is not listed, null when QMD gives no count), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 without building the brief's vectors. `embedded` is true only when the log holds a line qmd ends a finished embed on, and null when it holds neither, as when the embed stopped on an error, which qmd prints on stderr, outside the log.
 
 - `documents` above 0 and `embedded` true: proceed to registry update with no `status` field
 - `embedded` false: log the warning `QMD embed skipped for {skill-name}-brief: another qmd embed was running, so the brief has no vectors yet. Run qmd embed -c {skill-name}-brief once it ends`, record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD embed skipped for {skill-name}-brief: another qmd embed was running, so the brief has no vectors yet. Run qmd embed -c {skill-name}-brief once it ends"`, then proceed to registry update but include `status: "pending"` in the entry
-- `documents` 0 or null, a non-zero exit, no JSON, or no helper path: log the warning `QMD embed verification failed for {skill-name}-brief: collection may not be searchable yet`, record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD embed verification failed for {skill-name}-brief: collection may not be searchable yet"`, then proceed to registry update but include `status: "pending"` in the entry
+- `documents` 0 or null, `embedded` null, a non-zero exit, no JSON, or no helper path: log the warning `QMD embed verification failed for {skill-name}-brief: collection may not be searchable yet`, record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD embed verification failed for {skill-name}-brief: collection may not be searchable yet"`, then proceed to registry update but include `status: "pending"` in the entry
 
 ## Registry Update (Delegated to Script)
 

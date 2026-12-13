@@ -411,6 +411,17 @@ def test_classify_splits_pending_marks_by_file_count():
     assert plain["healthy"] == ["p-brief", "r-brief", "s-brief"]
 
 
+def test_classify_clears_a_mark_with_files_only_on_a_confirmed_embed():
+    """Review round 1 of PR #1329: a file count shows the files, not the vectors, so with the CLI's re-embed
+    results (`embedded`) a marked name with files clears only when its embed confirmed it finished."""
+    live = ["p-brief", "t-brief", "u-brief"]
+    files = {"p-brief": 1, "t-brief": 1, "u-brief": 1}
+    out = mod.classify(live, live, files=files, pending=live, embedded={"p-brief": True, "t-brief": False})
+    assert out["pending_cleared"] == ["p-brief"]
+    assert out["pending"] == ["t-brief", "u-brief"]
+    assert out["healthy"] == ["p-brief"]
+
+
 def test_classify_returns_live_names_sorted_unique():
     """live_names mirrors the input (sorted, deduplicated) so downstream callers don't re-fetch."""
     out = mod.classify(["foo-brief", "memory-root-1", "foo-brief"], [])

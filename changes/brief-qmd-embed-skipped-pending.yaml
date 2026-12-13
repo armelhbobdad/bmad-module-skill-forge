@@ -1,5 +1,5 @@
 type: fixed
-scope: skf-brief-skill
+scope: skf-brief-skill, skf-init-forge
 summary: |
-  At Deep tier, Brief Skill now embeds only the new brief's QMD collection (`qmd embed -c <name>-brief`) instead of every collection on the machine, and a `qmd embed` that skips because another embed is running no longer passes the check: the run records a warning naming the `qmd embed -c` command to run once the other embed ends, and registers the collection with `status: "pending"`. Before, the brief's file count alone passed, so a brief with no vectors was registered as searchable.
+  At Deep tier, Brief Skill now embeds only the new brief's QMD collection (`qmd embed -c <name>-brief`) instead of every collection on the machine. A `qmd embed` that skips because another embed is running, or whose output does not show that it finished, no longer passes the check: the run records a warning naming the `qmd embed -c` command to run once the other embed ends, and registers the collection with `status: "pending"`. Setup Forge no longer clears that mark just because QMD lists the brief's file, a count `qmd collection add` sets before any vector exists: for each marked collection QMD lists files for, it runs `qmd embed -c <name>` and clears the mark only when that embed finishes, and otherwise reports the collection as still pending. Before, the brief's file count alone passed both checks, so a brief with no vectors was reported searchable.
 prs: [1329]
