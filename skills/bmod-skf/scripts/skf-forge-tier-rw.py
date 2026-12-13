@@ -223,6 +223,9 @@ from pathlib import Path
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 DEFAULT_STALENESS_HOURS = 24
 RUN_LOCK_HELPER = Path(__file__).resolve().parent / "skf-run-lock.py"

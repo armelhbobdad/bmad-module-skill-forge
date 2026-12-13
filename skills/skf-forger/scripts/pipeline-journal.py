@@ -251,6 +251,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 PARSER = Path(__file__).resolve().parent / "parse-pipeline.py"
 GATE = Path(__file__).resolve().parent / "pipeline-gate.py"
 

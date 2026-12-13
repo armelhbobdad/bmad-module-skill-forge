@@ -181,6 +181,9 @@ import sys
 import time
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 WORKFLOW = "skf-quick-skill"
 CREATE_WORKFLOW = "skf-create-skill"
 BATCH_FILE = "batch.jsonl"

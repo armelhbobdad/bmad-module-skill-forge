@@ -134,6 +134,9 @@ from pathlib import Path
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 MANIFESTS = frozenset({"package.json", "pyproject.toml", "setup.py", "setup.cfg", "Cargo.toml", "go.mod",
                        "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile"})
 # A BMAD v6 module root holds one of these; a BMAD v7 module root holds a

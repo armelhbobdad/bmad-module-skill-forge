@@ -64,6 +64,9 @@ import json
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 HALT_REASON = "hard-gate-blocked"
 BLOCKED_EXIT_CODE = 2
 NEXT_WORKFLOW = "update-skill"

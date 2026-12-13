@@ -925,6 +925,9 @@ import tokenize
 from pathlib import Path
 from typing import Callable
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 STALE_FILE_MISSING = "file-missing"
 STALE_LINE_OOB = "line-out-of-bounds"

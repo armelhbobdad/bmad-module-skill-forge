@@ -206,6 +206,9 @@ import re
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 # Canonical signature_source tiers → distribution bin keys. Compared
 # case-insensitively so "T1-low" / "t1-low" both land in t1_low.

@@ -113,6 +113,9 @@ import sys
 from pathlib import Path
 from typing import Callable, Iterable
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 # --------------------------------------------------------------------------
 # Constants: the walk's script and asset rules are the detector's

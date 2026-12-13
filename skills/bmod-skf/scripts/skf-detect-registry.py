@@ -293,6 +293,9 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 DEMO_FOLDERS = ("demo", "demos", "stories", "__stories__", "storybook", "examples", "example")
 DEMO_FILE_PATTERNS = ("*.stories.*", "*.story.*", "*.example.*", "*.demo.*")
 DEMO_SAMPLE = 3

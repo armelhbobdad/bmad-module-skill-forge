@@ -71,6 +71,9 @@ import os
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # Folders that hold no workspace member of the repository itself.
 SKIPPED_DIRS = frozenset({
     "node_modules", "bower_components", "jspm_packages", "vendor", "Pods",

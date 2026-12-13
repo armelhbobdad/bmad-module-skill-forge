@@ -262,6 +262,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 def read_json_file(path):
     """Read a JSON file, returning (data, None) or (None, error)."""

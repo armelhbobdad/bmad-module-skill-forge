@@ -145,6 +145,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 CAUSES = ("repo-not-found", "no-access", "gh-missing", "gh-unauthenticated", "ref-not-found", "unreachable",
           "invalid-repo")
 GH_STATES = ("ok", "missing", "unauthenticated", "failed", "not-run")

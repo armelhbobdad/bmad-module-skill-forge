@@ -87,6 +87,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 HERE = Path(__file__).resolve().parent
 CLASSIFY = HERE / "skf-qmd-classify-collections.py"
 LIST_TIMEOUT = 30

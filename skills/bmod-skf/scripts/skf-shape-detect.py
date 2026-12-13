@@ -149,6 +149,9 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # ---------------------------------------------------------------------------
 # Parser/grammar tools: a package named after one is a language-reference
 # producer; one among the runtime deps raises the language_or_user:parser_dep

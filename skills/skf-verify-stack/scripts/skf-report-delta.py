@@ -123,6 +123,9 @@ import re
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 COVERAGE_RANK = {"Missing": 0, "Covered": 1}
 COVERAGE_VERDICTS = ("Covered", "Missing", "Replaced")
 INTEGRATION_RANK = {"Blocked": 0, "Risky": 1, "Plausible": 2, "Verified": 3}

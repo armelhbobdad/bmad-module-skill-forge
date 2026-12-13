@@ -134,6 +134,9 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 def validate_frontmatter(content, skill_name=None):
     """Validate SKILL.md frontmatter. Returns list of issues."""

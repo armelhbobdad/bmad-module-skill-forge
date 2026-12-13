@@ -621,6 +621,9 @@ import re
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 DEFLATION_PCT = 25
 INFLATION_PCT = 25
 UMBRELLA_RATIO = 0.5

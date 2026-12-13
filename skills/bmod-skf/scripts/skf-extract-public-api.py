@@ -844,6 +844,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable, Iterator
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # --------------------------------------------------------------------------
 # Manifest parsers
 # --------------------------------------------------------------------------

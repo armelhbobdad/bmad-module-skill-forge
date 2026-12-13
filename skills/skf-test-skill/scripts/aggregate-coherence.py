@@ -166,6 +166,9 @@ import math
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # Weights for the combined-coherence mean. Kept as
 # named constants so the 0.6 / 0.4 split lives in exactly one place.
 REFERENCE_VALIDITY_WEIGHT = 0.6

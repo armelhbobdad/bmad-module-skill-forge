@@ -89,6 +89,9 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 NO_DIRECTIVE = "No directive configured"
 NO_FACTS = "None"
 # The key the customization resolver prints for --key workflow.persistent_facts

@@ -82,6 +82,9 @@ from typing import Any, Dict, List
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 MANIFEST_SCRIPT = Path(__file__).resolve().with_name("campaign-parse-manifest.py")
 
 

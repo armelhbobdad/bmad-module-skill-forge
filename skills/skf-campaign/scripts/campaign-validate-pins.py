@@ -52,6 +52,9 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 SHARED_SCRIPTS = Path(__file__).parent.parent.parent / "bmod-skf" / "scripts"
 VALIDATE_PINS_PATH = SHARED_SCRIPTS / "skf-validate-pins.py"
 

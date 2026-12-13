@@ -168,6 +168,9 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 # --------------------------------------------------------------------------
 # Provenance map I/O

@@ -88,6 +88,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 BRIEF_KEYS = ("campaign_name", "quality_gate", "architecture_doc_path", "notes")
 TARGET_KEYS = ("name", "repo_url", "tier", "pin", "depends_on")
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"

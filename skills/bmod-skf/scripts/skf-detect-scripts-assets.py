@@ -109,6 +109,9 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 # --------------------------------------------------------------------------
 # Constants — detection rules (single source of truth)

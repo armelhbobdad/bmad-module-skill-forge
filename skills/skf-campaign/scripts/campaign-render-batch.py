@@ -90,6 +90,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 GATE_SCRIPT = Path(__file__).resolve().with_name("campaign-quality-gate.py")
 RESOLVE_PACKAGE_SCRIPT = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts" / "skf-resolve-package.py"
 SHARED_SCRIPTS = RESOLVE_PACKAGE_SCRIPT.parent

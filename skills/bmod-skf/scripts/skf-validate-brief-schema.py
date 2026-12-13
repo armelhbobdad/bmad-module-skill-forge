@@ -94,6 +94,9 @@ from typing import Any
 import yaml
 from jsonschema import Draft202012Validator
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "skill-brief.v1.json"
 RESOLVER_PATH = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
