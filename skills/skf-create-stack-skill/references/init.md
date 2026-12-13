@@ -115,7 +115,7 @@ That is a HALT (exit 3, `halt_reason: "forge-tier-missing"`, phase `init:forge-t
 
 Extract:
 - `forge_tier` — Quick, Forge, Forge+, or Deep
-- `available_tools` — list of detected tools (gh_bridge, ast_bridge, qmd_bridge, skill-check)
+- `available_tools`: list of detected tools (gh_bridge, ast_bridge, qmd_bridge)
 - `project_root` — project root path
 
 **Apply tier override:** Read `{sidecar_path}/preferences.yaml`. If `tier_override` is set and is a valid tier value (Quick, Forge, Forge+, or Deep), use it instead of the detected tier.

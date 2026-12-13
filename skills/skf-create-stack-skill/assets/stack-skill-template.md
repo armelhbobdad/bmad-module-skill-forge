@@ -55,7 +55,7 @@ description: >
 ## Sizing Guidance for Large Stacks
 
 A stack capstone grows monotonically as patterns and libraries are added, so a
-mature stack eventually pushes SKILL.md past skill-check's `body.max_lines`
+mature stack eventually pushes SKILL.md past SKF Skill Check's `body.max_lines`
 budget (default **500**) and/or the `description` past 1024 chars. Pre-empt both
 ceilings at compile time:
 

@@ -489,8 +489,9 @@ def test_every_catalog_move_gives_the_file_relative_link(where):
 def test_validate_rules_name_the_section_3_writes():
     rules = _rules(_read(VALIDATE))
     assert not BLANKET_NO_WRITE_RE.search(rules), "validate.md's Rules still call the step read-only"
-    for needle in ("§3", "--fix", "split-body"):
+    for needle in ("§3", "--fix", "moves sections into `references/`"):
         assert needle in rules, needle
+    assert "split-body" not in rules, "SKF Skill Check has no split-body to fall back to"
 
 
 def test_only_validate_section_3_writes_the_package():
@@ -505,11 +506,14 @@ def test_only_validate_section_3_writes_the_package():
 def test_security_scan_notes_a_scan_that_could_not_run():
     sections = _sections(_body(_read(VALIDATE)))
     nine = sections["9"]
-    assert nine.startswith("### 9. Security Scan\n\nRun the scan whether or not skill-check is available.")
-    # skill-check 1.2.0 passes none of the scanner's findings on, so the helper runs the scan (#892).
+    assert nine.startswith("### 9. Security Scan\n\nRun the scan whether or not SKF Skill Check printed a result.")
+    # SKF Skill Check runs no security scan, so the helper runs it (#892), with SKF's own keyless checks.
     assert 'uv run {securityScanHelper} run --package "<skill-dir>"' in _first_fence(nine)
-    assert "npx skill-check" not in nine
-    assert "reads the scanner's own JSON report, so rely on the JSON it prints, never on an exit code." in nine
+    assert "{skillCheckHelper}" not in nine
+    assert ("It runs SKF's built-in security checks, which need no account or token, so every run scans the "
+            "package; rely on the JSON it prints, never on an exit code.") in nine
+    for stale in ("Snyk", "SNYK", "token is set"):
+        assert stale not in nine, stale
     assert ("Record each `findings[]` entry's `text` as an advisory **WARNING** finding: security findings do not "
             "block the report.") in nine
     assert ('Record its `note` in the §10 validation results, as "security scan: {note}" for `pass` and `warn` and '
@@ -519,10 +523,13 @@ def test_security_scan_notes_a_scan_that_could_not_run():
     for stale in ("finding code", "skill-check.stderr", "(#892)", "**Could not run:**", "**If unavailable:**",
                   "security[]", "mcp-scan"):
         assert stale not in nine, stale
-    # skill-check's own sections no longer name the scan.
+    # SKF Skill Check's own sections no longer name the scan, and no probe comes first.
     two = sections["2"]
-    assert "- If exits 0: Use skill-check for automated validation in section 3." in two
-    assert '`message: "skill-check unavailable: manual fallback checks used"`' in two
+    assert two.startswith("### 2. SKF Skill Check\n\nSKF Skill Check validates the committed SKILL.md on every run")
+    assert "a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first" in two
+    assert '`message: "SKF Skill Check printed no result: manual fallback checks used"`' in two
+    for stale in ("npx", "-h", "timeout", "If exits"):
+        assert stale not in two, stale
     # §10 lists the §9 note whether or not the run had findings.
     ten = sections["10"]
     assert ten.index("If all checks passed") < ten.index("If there were findings") < ten.index(
@@ -1653,28 +1660,37 @@ def test_a_changed_package_is_validated_again():
 
 
 def test_section_3_tells_a_fix_from_the_file_hash():
-    """#901: skill-check 1.2.0's JSON has no `fixed[]`, so §3 hashes SKILL.md around the `--fix` call; a change, or
-    a SKILL.md left unhashed, raises one S15 WARNING with fixed text and runs the §1 validator again."""
+    """#901: §3 hashes SKILL.md around SKF Skill Check's `--fix` call; a change, or a SKILL.md left unhashed, raises
+    one S15 WARNING with fixed text and runs the §1 validator again. The hashes, not the port's `fixes[]`, decide."""
     text = _read(VALIDATE)
     assert "fixed[]" not in text
     assert _helper_script(text, "hashContent") == HASH_CONTENT
     three = _sections(_body(text))["3"]
     hash_call = "`uv run {hashContentHelper} hash <skill-dir>/SKILL.md`"
-    fix_call = "`npx skill-check check <skill-dir> --fix --format json --no-security-scan`"
+    fix_call = ('`uv run {skillCheckHelper} check <skill-dir> --fix --format json --profile parity --skill-dir-name '
+                '{stack_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`')
     assert three.count(hash_call) == 2 and three.count(fix_call) == 1
     assert three.index(hash_call) < three.index(fix_call) < three.rindex(hash_call), "hash, call, hash"
-    assert "use `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run in " \
+    assert "Use `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run in " \
         "order" in three
+    assert _helper_script(text, "skillCheck").name == "skf-skill-check.py"
     for needle in ("SKILL.md changed across the `--fix` call when the two `content_hash` values differ",
-                   "taken as changed, not hashed, when `{hashContentHelper}` is missing (run the skill-check "
-                   "call alone) or a `hash` call prints no `content_hash`"):
+                   "taken as changed, not hashed, when `{hashContentHelper}` is missing (run the SKF Skill Check "
+                   "call alone) or a `hash` call prints no `content_hash`",
+                   "`--fix` leaves `description` alone, since this call never passes `--fix-description`",
+                   "Read the JSON in `{run_dir}/skill-check.json`, not the exit code"):
         assert needle in three, needle
     s15 = _slice(three, "**Post-fix provenance drift guard:**", "\n")
     assert "When SKILL.md changed across the `--fix` call" in s15 and "Emit one **WARNING** finding" in s15
     tail = "after step 7 wrote it: metadata.json hashes and provenance may be out of date"
-    assert f'`"skill-check --fix modified SKILL.md {tail}"`' in s15
-    assert f'`"SKILL.md may have been rewritten (not hashed) by skill-check --fix {tail}"` when SKILL.md was not ' \
-           "hashed" in s15
+    assert f'`"SKF Skill Check --fix modified SKILL.md {tail}"`' in s15
+    assert f'`"SKILL.md may have been rewritten (not hashed) by SKF Skill Check --fix {tail}"` when SKILL.md was ' \
+           "not hashed" in s15
+    # a catalog that cannot move is a WARNING, never upstream skill-check's move-everything split-body
+    assert ('When no Tier 2 section can move, move nothing and record a **WARNING** finding, '
+            '`"body.max_lines: no Tier 2 section left to move"`.') in three
+    for stale in ("npx skill-check", "split-body", "qualityScore", "If available", "If unavailable"):
+        assert stale not in three, stale
     assert "{fix_description}" not in s15 and "\u2014" not in s15
     rerun = _slice(three, "**Re-validate a changed package.**", "\n")
     assert "When SKILL.md changed across the `--fix` call (not hashed included) or a split ran" in rerun
@@ -2706,7 +2722,7 @@ def test_blanket_rule_pattern_matches_a_no_write_rule(rule):
 @pytest.mark.parametrize("line", [
     "<json-content> | python3 {atomicWriteHelper} write \\",
     "python3 {atomicWriteHelper} commit-dir --target {skill_package}",
-    "npx skill-check check <skill-dir> --fix --format json --no-security-scan",
+    "uv run {skillCheckHelper} check <skill-dir> --fix --format json --profile parity --skill-dir-name {stack_name}",
     "npx skill-check split-body <skill-dir> --write",
     "mkdir -p {forge_version}",
     'uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run-dir "{run_dir}" '
@@ -2720,8 +2736,8 @@ def test_write_pattern_matches_a_write(line):
 
 @pytest.mark.parametrize("line", [
     "uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check",
-    "npx skill-check check <skill-dir> --format json",
-    "timeout 10s npx --no-install skill-check -h",
+    "uv run {skillCheckHelper} check <skill-dir> --format json --profile parity --skill-dir-name {stack_name}",
+    'uv run {skillCheckHelper} diff "{a}" "{b}" --format json',
     'uv run {renderStackMetadataHelper} references --mode compose --bundle "{bundleFile}"',
 ])
 def test_write_pattern_skips_a_read(line):

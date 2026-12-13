@@ -175,7 +175,7 @@ Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `
 
 ### 8. Pre-Commit Gate
 
-Catch in staging what step 8's `skill-check --fix` cannot correct, a `description` over 1024 characters or a body over 500 lines: resolve `{frontmatterValidator}` from `{frontmatterValidatorHelper}` and run it on the staged `SKILL.md` under the real skill name:
+Catch in staging what step 8's SKF Skill Check `--fix` cannot correct, a `description` over 1024 characters or a body over 500 lines: resolve `{frontmatterValidator}` from `{frontmatterValidatorHelper}` and run it on the staged `SKILL.md` under the real skill name:
 
 ```bash
 uv run {frontmatterValidator} {skill_staging}/SKILL.md --skill-dir-name {stack_name} --max-body-lines 500 --max-body-tokens 5000
