@@ -1249,7 +1249,11 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     name that is not valid UTF-8 is skipped, as Node cannot open it either
     (the skf profile names it on stderr).
     """
-    found: dict[str, None] = {}
+    # Each path keeps the text 1.2.0 sorts it by, in UTF-16 code units:
+    # fast-glob returns its finds with forward slashes on every platform, while
+    # a root that is a file stays as path.resolve gives it (backslashes on
+    # Windows). Sorting native paths put skills/s1200 before skills/s1 there.
+    found: dict[str, str] = {}
     problems: list[dict] = []
     skf = config.profile == "skf"
     include = [p for p in config.include if not p.startswith("!")]
@@ -1303,7 +1307,7 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     for root in config.roots_abs:
         if os.path.isfile(root):
             if os.path.basename(root) == "SKILL.md":
-                found[os.path.abspath(root)] = None
+                found.setdefault(os.path.abspath(root), os.path.abspath(root))
             continue
         if not os.path.isdir(root):
             continue
@@ -1355,8 +1359,9 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
                     (later if skf and child[4] else queue).append(child)
                 elif is_file:
                     if any(rx.match(rel) for rx in include_res) and not any(rx.match(rel) for rx in exclude_res):
-                        found[os.path.join(dirpath, name)] = None
-    files = sorted(found, key=js_sort_key)
+                        path = os.path.join(dirpath, name)
+                        found.setdefault(path, to_posix(path))
+    files = sorted(found, key=lambda path: js_sort_key(found[path]))
     if skf:
         files = _one_path_per_real_file(files, config)
         reals = [os.path.realpath(path) for path in files]
