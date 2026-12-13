@@ -2645,7 +2645,9 @@ def test_spot_checks_move_and_pin_no_line_under_the_override(tmp_path, capsys):
     three = _slice(text, "2. **Write the gap-driven records** to `{run_dir}/reextract-records.json`", "\n")
     assert "before §5 sends the run on" in three
     summary = _slice(text, '"**Gap-driven re-extraction.**', "\n")
-    assert summary.endswith("or a line the drift override kept from being moved): {unknown_count}.\"")
+    assert "or a line the drift override kept from being moved): {unknown_count}. Reclassified" in summary
+    assert summary.endswith("Forwarded to merge without a spot-check (structural fixes, metadata updates): "
+                            "{forwarded_count}.\"")
     qualifier = _slice(text, "When `{workspace_drift_status}` is `overridden`, add: \"Every check read HEAD", "\n")
     assert "no line was moved or pinned.\"" in qualifier and "reachability" not in qualifier
     assert text.index('"**Gap-driven re-extraction.**') < text.index(qualifier)
