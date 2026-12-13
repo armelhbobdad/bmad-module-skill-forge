@@ -907,9 +907,11 @@ def test_quick_skill_headless_block_names_the_success_envelope():
                   "security_result"):
         assert field in schema["properties"]["summary"]["properties"], field
         assert f"`{field}`" in fourth, field
-    # #902: the scan's outcome, and what `pass` shows: a scan the scanner finished with no risk (#892)
-    assert "`pass` when Snyk Agent Scan analysed the package and reported no risk" in fourth
-    assert "`skipped` when it did not run or could not finish its analysis, such as without `SNYK_TOKEN`" in fourth
+    # #902: the outcome of SKF's built-in security checks, which need no account or token, and what each value shows
+    assert ("`security_result` (the outcome of SKF's built-in security checks, which need no account or token: `pass` "
+            "when SKF's built-in security checks found nothing to report in the package, `warn` when they found "
+            "something to review, `skipped` when they could not scan it)") in fourth
+    assert "TOKEN" not in fourth
     for field in ("headless_decisions", "warnings"):
         assert field in schema["properties"], field
         assert f"`{field}`" in fourth, field
@@ -1391,7 +1393,7 @@ def test_campaign_doc_follows_the_export_gate():
     for token in ("completes only on a Test Skill PASS, with `--threshold` set to its effective soft target",
                   "at or above the soft target is `pass`", "at or above the soft fallback is `fallback`",
                   "anything else is not exported",
-                  "classified by its skill-check score, and one without a score is not exported"):
+                  "classified by its SKF Skill Check score, and one without a score is not exported"):
         assert token in gates, token
     rows = {line.split("|")[2].strip(): line for line in doc.splitlines() if re.match(r"\| \d+ \| ", line)}
     for token in ("names the ones the gate leaves out", "each `pass` and `fallback` skill"):
@@ -2563,9 +2565,9 @@ def test_drop_skill_says_a_failed_per_run_record_leaves_result_path_null():
     ("US", "SKF_UPDATE_RESULT_JSON", "`skf_update.security_result`"),
 ])
 def test_the_result_table_says_what_a_security_pass_shows(code, prefix, field):
-    """As the QS paragraph and the three schemas do, each row says a `pass` is a finished scan with no risk (#892)."""
+    """As the QS paragraph does, each row says a `pass` is SKF's built-in checks finding nothing (#892)."""
     [row] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith(f"| {code} | `{prefix}`")]
-    meaning = "`pass` when Snyk Agent Scan analysed the package and reported no risk"
+    meaning = "`pass` when SKF's built-in security checks found nothing to report in the package"
     assert row.count(meaning) == 1, code
     assert row.index(field) < row.index(meaning), code
 

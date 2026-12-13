@@ -152,7 +152,7 @@ One quality bar applies to every skill in the campaign. It has three parts:
 - **Soft target** (default 90%): the score a skill should reach.
 - **Soft fallback** (default 80%): the floor. A skill that scores at or above the fallback but below the target still clears the gate, as `fallback`. A skill below the fallback is not exported.
 
-You can change the soft target and the soft fallback through [customization](#customization); the hard gate is fixed. The campaign brief and a directive's `## Quality Overrides` section take precedence when the campaign runs. A Tier A skill completes only on a Test Skill PASS, with `--threshold` set to its effective soft target. Export then enforces the gate: a skill that scores at or above the soft target is `pass`, one at or above the soft fallback is `fallback`, and anything else is not exported. A Tier B skill is classified by its skill-check score, and one without a score is not exported.
+You can change the soft target and the soft fallback through [customization](#customization); the hard gate is fixed. The campaign brief and a directive's `## Quality Overrides` section take precedence when the campaign runs. A Tier A skill completes only on a Test Skill PASS, with `--threshold` set to its effective soft target. Export then enforces the gate: a skill that scores at or above the soft target is `pass`, one at or above the soft fallback is `fallback`, and anything else is not exported. A Tier B skill is classified by its SKF Skill Check score, and one without a score is not exported.
 
 ---
 
