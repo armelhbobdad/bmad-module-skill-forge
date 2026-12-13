@@ -223,8 +223,9 @@ function v6PinNotes(v6Install) {
       : 'Put in --tools the IDEs the project uses, comma-separated, such as claude-code: _bmad/_config/manifest.yaml records none.',
     '-y makes BMAD v6 apply the source: without it, BMAD v6 defaults to Quick Update, which skips --custom-source.',
     'BMAD v6 keeps the pin in its cache on this machine (~/.bmad/cache/custom-modules/): run the command once on each machine.',
-    // BMAD v6 removes an installed module a run does not select, a custom module included (#1310).
-    `Every later BMAD v6 run in this project must keep Skill Forge selected (pass its @${LAST_V12_TAG} source again, as this command does, or include it): a run that leaves it out, such as -y with another module's --custom-source and no --modules, deletes _bmad/skf/, and Skill Forge 12 is as affected as 13.`,
+    // BMAD v6 removes an installed module a run does not select, a custom module included (#1310): the docs' words
+    // (test/test-skf-user-docs.py's V6_KEEP_SKF), without their backticks.
+    `Keep Skill Forge selected in every later BMAD v6 run in that project: pass its @${LAST_V12_TAG} source again, or put ${MODULE_CODE} in --modules. A run that leaves it out, such as -y with another module's --custom-source and no --modules, deletes _bmad/skf/, pinned to Skill Forge 12 or not.`,
   ];
 }
 

@@ -516,6 +516,22 @@ const PACKAGE_VERSION = require('../package.json').version;
 const MIGRATE_CLI = `npx bmad-module-skill-forge@${PACKAGE_VERSION.split('.')[0]} migrate`;
 const MIGRATE_BY_HAND = `${MIGRATE_CLI} --dry-run, then the same with --yes, from the project folder`;
 
+/**
+ * A string constant of test/test-skf-user-docs.py, which pins the user docs
+ * to it: `NAME = "..."`, or adjacent literals in parentheses, joined. Null
+ * unless it is defined once. The CLI's messages are checked against it, so
+ * they cannot drift from the docs.
+ */
+function docsConstant(name) {
+  const text = fs.readFileSync(path.join(__dirname, 'test-skf-user-docs.py'), 'utf8');
+  const literal = String.raw`"(?:[^"\\\n]|\\.)*"`;
+  const found = [...text.matchAll(new RegExp(String.raw`^${name} = (\(${literal}(?:\s*${literal})*\)|${literal})$`, 'gm'))];
+  if (found.length !== 1) return null;
+  return [...found[0][1].matchAll(new RegExp(literal, 'g'))].map((match) => match[0].slice(1, -1)).join('');
+}
+// The docs' warning that a later BMAD v6 run must keep Skill Forge selected (#1310), as a terminal prints it.
+const V6_KEEP_SKF = docsConstant('V6_KEEP_SKF')?.replaceAll('`', '') ?? null;
+
 /** Every file under `dir`, as paths relative to it with the platform's separator, sorted. */
 async function filesUnder(dir) {
   const out = [];
@@ -1110,12 +1126,18 @@ async function testInstallAndUpdateSteps() {
           output.includes('stay on it by pinning that source to v12.0.1') &&
           output.includes('BMAD v6 removes an installed module it leaves out') &&
           output.includes('Quick Update, which skips --custom-source') &&
-          output.includes(
-            "Every later BMAD v6 run in this project must keep Skill Forge selected (pass its @v12.0.1 source again, as this command does, or include it): a run that leaves it out, such as -y with another module's --custom-source and no --modules, deletes _bmad/skf/, and Skill Forge 12 is as affected as 13.",
-          ) &&
           !output.includes('npx bmad-module-skill-forge@12'),
         `BMAD v6 custom module: ${command} pins the source to v12.0.1 with -y, every other module and the IDEs, not the Skill Forge 12 package`,
         output,
+      );
+      // The warning that a later BMAD v6 run must keep Skill Forge selected is the docs' own (V6_KEEP_SKF), so the two
+      // cannot drift (#1310).
+      assert(
+        V6_KEEP_SKF?.startsWith('Keep Skill Forge selected in every later BMAD v6 run') &&
+          V6_KEEP_SKF.includes('or put skf in --modules') &&
+          output.includes(V6_KEEP_SKF),
+        `BMAD v6 custom module: ${command} gives the docs' warning that a later BMAD v6 run must keep Skill Forge selected`,
+        `${V6_KEEP_SKF}\n${output}`,
       );
     }
     // A manifest that names no module but core and skf (or skill-forge): --modules core, which keeps the project as
