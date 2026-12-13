@@ -1,7 +1,8 @@
 # The external tools SKF uses, with the oldest version SKF supports
 # (minimum) and the versions SKF has run on (tested). This is the one list:
-# the prerequisites table in docs/getting-started.md is generated from it,
-# and the installer copies it to _bmad/skf/scripts/shared/ with the rest of
+# the prerequisites table in docs/getting-started.md and the Tested on column
+# of the README Acknowledgements table are generated from it, and the
+# installer copies it to _bmad/skf/scripts/shared/ with the rest of
 # skills/bmod-skf/scripts/shared/, so the CLI and the Python helpers can read it too.
 #
 # How the numbers are set:
@@ -28,7 +29,8 @@
 #
 # To change a version, edit this file and run
 # `node tools/tool-requirements.js --write`, which regenerates the
-# prerequisites table. `node tools/tool-requirements.js --check` (run in CI)
+# prerequisites table and the README Tested on column.
+# `node tools/tool-requirements.js --check` (run in CI)
 # also compares the copies elsewhere in the repository: the minimums in the
 # README, docs/ and CONTRIBUTING.md, `engines.node` in package.json, the
 # workflows' node-version and python-version, .nvmrc, the ast-grep-cli pin in

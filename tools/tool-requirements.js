@@ -8,7 +8,8 @@
  * layout (tools/layout.js; a checkout's own layout picks the file),
  * with each one's minimum and tested versions. Its header says how those
  * numbers are set. This tool generates the prerequisites table in
- * docs/getting-started.md from it and checks every other copy of those
+ * docs/getting-started.md and the Tested on column of the README
+ * Acknowledgements table from it, and checks every other copy of those
  * versions in the repository against it.
  *
  * What --check reports, each finding with its file and line:
@@ -17,6 +18,11 @@
  *   compare with it), and no minimum above every tested version.
  * - The table between the tool-requirements markers in
  *   docs/getting-started.md differs from what --write generates.
+ * - The Acknowledgements table between the tool-requirements:acknowledgements
+ *   markers in README.md differs from what --write generates: its Tested on
+ *   column lists each row's tested versions (the row whose link text is a
+ *   tool's acknowledged_as; blank for a row no tool names). The Tool and
+ *   Role in SKF cells are written by hand, and --write keeps them.
  * - A prose minimum ("Node.js >= 22", "Python ≥ 3.11") in README.md,
  *   CONTRIBUTING.md or docs/, or the README Python badge, differs from the
  *   tool's minimum. The install lines of README.md, docs/index.md,
@@ -41,19 +47,20 @@
  *   (uv runs each script on an interpreter its header allows). A docstring
  *   that quotes a header is not read.
  *
- * --write regenerates the table, then checks. The other copies are only
- * reported: each finding says which value the list expects there.
+ * --write regenerates the table and the Tested on column, then checks. The
+ * other copies are only reported: each finding says which value the list
+ * expects there.
  *
  * No network and no other checkout, so it runs on every pull request.
  *
  * Usage:
  *   node tools/tool-requirements.js --check          # Exit 1 on any mismatch
- *   node tools/tool-requirements.js --write          # Regenerate the table, then check
+ *   node tools/tool-requirements.js --write          # Regenerate the tables, then check
  *   node tools/tool-requirements.js --root <dir>     # Check another checkout (its tests use this)
  *
  * Exit codes:
  *   0  every copy agrees with the list
- *   1  a mismatch (or, with --write, one the table rewrite could not fix)
+ *   1  a mismatch (or, with --write, one the table rewrites could not fix)
  *   2  cannot run: no --check or --write, or the list is missing or not YAML
  */
 
@@ -70,6 +77,11 @@ const REQUIREMENTS = LAYOUTS.v12.toolRequirements;
 const PREREQUISITES_DOC = 'docs/getting-started.md';
 const START = '<!-- tool-requirements:start -->';
 const END = '<!-- tool-requirements:end -->';
+// The README Acknowledgements table, whose Tested on column is generated.
+const README = 'README.md';
+const ACKNOWLEDGEMENTS_START = '<!-- tool-requirements:acknowledgements:start -->';
+const ACKNOWLEDGEMENTS_END = '<!-- tool-requirements:acknowledgements:end -->';
+const ACKNOWLEDGEMENTS_HEADER = ['Tool', 'Role in SKF', 'Tested on'];
 
 const VERSION = /^\d+(?:\.\d+)*$/;
 const TIERS = ['Quick', 'Forge', 'Forge+', 'Deep'];
@@ -161,6 +173,11 @@ function requirementsFile(root) {
 /** The note above the generated table, naming the list it comes from. */
 function generatedNote(file) {
   return `<!-- Generated from ${file} by \`node tools/tool-requirements.js --write\`: edit that file, not this table. -->`;
+}
+
+/** The note above the README Acknowledgements table, naming the list its Tested on column comes from. */
+function acknowledgementsNote(file) {
+  return `<!-- The Tested on column is generated from ${file} by \`node tools/tool-requirements.js --write\`: edit the Tool and Role in SKF cells here, and the tested versions in that file. -->`;
 }
 
 function argValue(argv, flag) {
@@ -354,30 +371,86 @@ function escapeCell(text) {
   return String(text).replaceAll('|', String.raw`\|`);
 }
 
+/** A Markdown table of rows of cells written as they are, each column padded to its widest cell. */
+function formatTable(table) {
+  const widths = table[0].map((_, column) => Math.max(3, ...table.map((row) => row[column].length)));
+  const line = (row) => `| ${row.map((cell, column) => cell.padEnd(widths[column])).join(' | ')} |`;
+  return [line(table[0]), `| ${widths.map((width) => '-'.repeat(width)).join(' | ')} |`, ...table.slice(1).map((row) => line(row))];
+}
+
+/** A tool's tested versions as a table cell. */
+function testedCell(tool) {
+  return tool.tested.length > 0 ? tool.tested.join(', ') : 'not recorded';
+}
+
 /** The prerequisites table, one row per tool in list order, then FIXED_ROWS. */
 function renderTable(tools) {
   const rows = Object.values(tools).map((tool) => [
     tool.summary ? `\`${tool.name}\` (${tool.summary})` : `\`${tool.name}\``,
     tool.used_for,
     tool.minimum ?? 'none',
-    tool.tested.length > 0 ? tool.tested.join(', ') : 'not recorded',
+    testedCell(tool),
     `<${tool.install_url}>`,
   ]);
-  const table = [TABLE_HEADER, ...rows, ...FIXED_ROWS].map((row) => row.map((cell) => escapeCell(cell)));
-  const widths = TABLE_HEADER.map((_, column) => Math.max(3, ...table.map((row) => row[column].length)));
-  const line = (row) => `| ${row.map((cell, column) => cell.padEnd(widths[column])).join(' | ')} |`;
-  return [line(table[0]), `| ${widths.map((width) => '-'.repeat(width)).join(' | ')} |`, ...table.slice(1).map((row) => line(row))];
+  return formatTable([TABLE_HEADER, ...rows, ...FIXED_ROWS].map((row) => row.map((cell) => escapeCell(cell))));
 }
 
 function renderBlock(tools, file = REQUIREMENTS) {
   return [START, generatedNote(file), '', ...renderTable(tools), '', END];
 }
 
-/** The [start, end] line indexes (0-based) of the generated block, or null. */
-function findBlock(lines) {
-  const start = lines.findIndex((line) => line.trim() === START);
-  const end = lines.findIndex((line, index) => index > start && line.trim() === END);
-  return start === -1 || end === -1 ? null : [start, end];
+/** The cells of a Markdown table row, split at each pipe not escaped as \|, kept as written. */
+function splitRow(line) {
+  const inner = line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/(?<!\\)\|$/, '');
+  return inner.split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+/**
+ * The README Acknowledgements table: each row's Tool and Role in SKF cells
+ * as written, then its Tested on cell, the tested versions of the tool whose
+ * acknowledged_as is the row's link text (blank for a row no tool names).
+ * `rows` are the [tool, role] cells of the rows, in their order.
+ */
+function renderAcknowledgements(tools, rows) {
+  const byName = new Map(
+    Object.values(tools)
+      .filter((tool) => tool.acknowledged_as !== undefined)
+      .map((tool) => [tool.acknowledged_as, tool]),
+  );
+  const body = rows.map(([name, role]) => {
+    const link = /^\[([^\]]+)\]\(/.exec(name);
+    const tool = link ? byName.get(link[1].trim()) : undefined;
+    return [name, role, tool ? testedCell(tool) : ''];
+  });
+  return formatTable([ACKNOWLEDGEMENTS_HEADER, ...body]);
+}
+
+/**
+ * The [tool, role] cells of the table between the README markers `block`, or
+ * null when the block holds no table. A row's first two cells are kept; a
+ * third, the Tested on cell, is regenerated, so a table without one gains it.
+ */
+function acknowledgementsRows(lines, block) {
+  const table = lines.slice(block[0] + 1, block[1]).filter((line) => line.trim().startsWith('|'));
+  if (table.length < 2) return null;
+  return table.slice(2).map((line) => {
+    const cells = splitRow(line);
+    return [cells[0] ?? '', cells[1] ?? ''];
+  });
+}
+
+function renderAcknowledgementsBlock(tools, rows, file = REQUIREMENTS) {
+  return [ACKNOWLEDGEMENTS_START, acknowledgementsNote(file), '', ...renderAcknowledgements(tools, rows), '', ACKNOWLEDGEMENTS_END];
+}
+
+/** The [start, end] line indexes (0-based) of the generated block between `start` and `end`, or null. */
+function findBlock(lines, start = START, end = END) {
+  const first = lines.findIndex((line) => line.trim() === start);
+  const last = lines.findIndex((line, index) => index > first && line.trim() === end);
+  return first === -1 || last === -1 ? null : [first, last];
 }
 
 function checkTable(root, tools) {
@@ -398,25 +471,75 @@ function checkTable(root, tools) {
   ];
 }
 
-/** Rewrite the generated block. Returns 'written', 'unchanged' or a finding. */
-function writeTable(root, tools) {
-  const file = path.join(root, PREREQUISITES_DOC);
-  let text;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return { file: PREREQUISITES_DOC, line: 1, message: `${PREREQUISITES_DOC} not found` };
+/**
+ * The generated README Acknowledgements block: { block, lines, rows,
+ * expected }, or a finding when README.md, its markers or its table are
+ * missing.
+ */
+function readAcknowledgements(root, tools) {
+  const lines = readLines(root, README);
+  if (!lines) return { finding: { file: README, line: 1, message: `${README} not found` } };
+  const block = findBlock(lines, ACKNOWLEDGEMENTS_START, ACKNOWLEDGEMENTS_END);
+  if (!block) {
+    return {
+      finding: {
+        file: README,
+        line: 1,
+        message: `no ${ACKNOWLEDGEMENTS_START} ... ${ACKNOWLEDGEMENTS_END} block around the Acknowledgements table, whose Tested on column is generated: add the two markers`,
+      },
+    };
   }
+  const rows = acknowledgementsRows(lines, block);
+  if (!rows) {
+    return {
+      finding: { file: README, line: block[0] + 1, message: `no Acknowledgements table between the ${ACKNOWLEDGEMENTS_START} markers` },
+    };
+  }
+  return { block, lines, rows, expected: renderAcknowledgementsBlock(tools, rows, requirementsFile(root)) };
+}
+
+function checkAcknowledgementsTable(root, tools) {
+  const read = readAcknowledgements(root, tools);
+  if (read.finding) return [read.finding];
+  const { block, lines, expected } = read;
+  if (lines.slice(block[0], block[1] + 1).join('\n') === expected.join('\n')) return [];
+  return [
+    {
+      file: README,
+      line: block[0] + 1,
+      message: `the Tested on column of the Acknowledgements table differs from ${requirementsFile(root)}: run node tools/tool-requirements.js --write (edit the Tool and Role in SKF cells by hand, not the Tested on column)`,
+    },
+  ];
+}
+
+/** Replace the lines of `block` in `file` with `next`. Returns 'written' or 'unchanged'. */
+function replaceBlock(root, file, block, next) {
+  const target = path.join(root, file);
+  const text = fs.readFileSync(target, 'utf8');
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
+  const written = [...lines.slice(0, block[0]), ...next, ...lines.slice(block[1] + 1)].join(eol);
+  if (written === text) return 'unchanged';
+  fs.writeFileSync(target, written);
+  return 'written';
+}
+
+/** Rewrite the generated block. Returns 'written', 'unchanged' or a finding. */
+function writeTable(root, tools) {
+  const lines = readLines(root, PREREQUISITES_DOC);
+  if (!lines) return { file: PREREQUISITES_DOC, line: 1, message: `${PREREQUISITES_DOC} not found` };
   const block = findBlock(lines);
   if (!block) {
     return { file: PREREQUISITES_DOC, line: 1, message: `no ${START} ... ${END} block to write the table into: add the two markers` };
   }
-  const next = [...lines.slice(0, block[0]), ...renderBlock(tools, requirementsFile(root)), ...lines.slice(block[1] + 1)].join(eol);
-  if (next === text) return 'unchanged';
-  fs.writeFileSync(file, next);
-  return 'written';
+  return replaceBlock(root, PREREQUISITES_DOC, block, renderBlock(tools, requirementsFile(root)));
+}
+
+/** Rewrite the README Acknowledgements block. Returns 'written', 'unchanged' or a finding. */
+function writeAcknowledgements(root, tools) {
+  const read = readAcknowledgements(root, tools);
+  if (read.finding) return read.finding;
+  return replaceBlock(root, README, read.block, read.expected);
 }
 
 function listMarkdown(root, dir) {
@@ -775,6 +898,7 @@ function checkAll(root, requirements) {
   const tools = requirements.data.tools;
   return [
     ...checkTable(root, tools),
+    ...checkAcknowledgementsTable(root, tools),
     ...checkProse(root, tools),
     ...checkPackageJson(root, tools),
     ...checkNvmrc(root, tools),
@@ -803,12 +927,16 @@ function main(argv = process.argv.slice(2), env = process.env) {
   }
 
   const findings = [];
-  if (write) {
-    const invalid = validateRequirements(root, requirements);
-    const result = invalid.length > 0 ? null : writeTable(root, requirements.data.tools);
-    if (result === 'written') console.log(`Wrote the prerequisites table in ${PREREQUISITES_DOC}.`);
-    else if (result === 'unchanged') console.log(`The prerequisites table in ${PREREQUISITES_DOC} is up to date.`);
-    else if (result) findings.push(result);
+  if (write && validateRequirements(root, requirements).length === 0) {
+    const { tools } = requirements.data;
+    for (const [result, what] of [
+      [writeTable(root, tools), `the prerequisites table in ${PREREQUISITES_DOC}`],
+      [writeAcknowledgements(root, tools), `the Tested on column of the Acknowledgements table in ${README}`],
+    ]) {
+      if (result === 'written') console.log(`Wrote ${what}.`);
+      else if (result === 'unchanged') console.log(`${what[0].toUpperCase()}${what.slice(1)} is up to date.`);
+      else findings.push(result);
+    }
   }
   findings.push(...checkAll(root, requirements));
 
@@ -835,6 +963,9 @@ module.exports = {
   PREREQUISITES_DOC,
   START,
   END,
+  README,
+  ACKNOWLEDGEMENTS_START,
+  ACKNOWLEDGEMENTS_END,
   compareVersions,
   lowerBound,
   readRequiresPython,
@@ -842,6 +973,7 @@ module.exports = {
   validateRequirements,
   renderTable,
   renderBlock,
+  renderAcknowledgements,
   checkAll,
   main,
 };

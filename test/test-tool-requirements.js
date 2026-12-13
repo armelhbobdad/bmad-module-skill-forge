@@ -3,6 +3,7 @@
  *
  * `npm run validate:tool-requirements` runs this tool with --check in CI.
  * These tests pin each kind of mismatch it reports (the generated table, the
+ * generated Tested on column of the README Acknowledgements table, the
  * prose minimums and the README badge, engines.node, .nvmrc, the workflows'
  * node-version and python-version, written out or in a matrix, the
  * ast-grep-cli pin, the README Acknowledgements rows, the list's own schema),
@@ -35,10 +36,13 @@ const {
   readRequiresPython,
   loadRequirements,
   renderTable,
+  renderAcknowledgements,
   checkAll,
   REQUIREMENTS,
   PREREQUISITES_DOC,
   START,
+  ACKNOWLEDGEMENTS_START,
+  ACKNOWLEDGEMENTS_END,
   requirementsFile,
 } = require(TOOL);
 
@@ -183,7 +187,8 @@ test('renderTable: one row per tool with its minimum and tested versions, then t
   assert.match(table[1], /^\| -+ \| -+ \| -+ \| -+ \| -+ \|$/);
   assert.strictEqual(table.length, 2 + Object.keys(tools).length + 2);
   const astGrep = table.find((row) => row.startsWith('| `ast-grep` (CLI'));
-  assert.match(astGrep, /\| 0\.45\.3 +\| 0\.45\.3 +\|/);
+  const cells = astGrep.split(' | ').map((cell) => cell.trim());
+  assert.deepStrictEqual(cells.slice(2, 4), [tools.ast_grep.minimum, tools.ast_grep.tested.join(', ')]);
   // No minimum reads `none`, and no tested version `not recorded`.
   const unrecorded = renderTable({ ...tools, qmd: { ...tools.qmd, minimum: null, tested: [] } });
   assert.match(
@@ -433,7 +438,8 @@ test('a workflow that is not YAML: its versions cannot be read', () => {
 
 test('the ast-grep-cli pin in test:python', () => {
   const root = makeRoot();
-  edit(root, 'package.json', 'ast-grep-cli==0.45.3', 'ast-grep-cli==0.45.2');
+  const pin = /--with ast-grep-cli==([^\s"]+)/.exec(JSON.parse(read(root, 'package.json')).scripts['test:python'])[1];
+  edit(root, 'package.json', `ast-grep-cli==${pin}`, 'ast-grep-cli==0.45.2');
   expectFinding(
     root,
     'package.json',
@@ -449,6 +455,131 @@ test('a README Acknowledgements row for every tier and optional tool', () => {
     .find((line) => line.startsWith('| [QMD]('));
   edit(root, 'README.md', `${row}\n`, '');
   expectFinding(root, 'README.md', lineOf(root, 'README.md', '## Acknowledgements'), /no row for qmd \(a row whose link text is "QMD"/);
+});
+
+// --- The README Acknowledgements table's Tested on column ---
+
+/** The README lines between the Acknowledgements markers, markers included. */
+function acknowledgementsBlock(root) {
+  const lines = read(root, 'README.md').split('\n');
+  return lines.slice(lines.indexOf(ACKNOWLEDGEMENTS_START), lines.indexOf(ACKNOWLEDGEMENTS_END) + 1);
+}
+
+test("renderAcknowledgements: each row keeps its Tool and Role cells and gains its tool's tested versions", () => {
+  const tools = loadRequirements(REPO).data.tools;
+  const table = renderAcknowledgements(tools, [
+    ['[QMD](https://github.com/tobi/qmd)', 'Search (Deep tier)'],
+    ['[BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD)', 'Framework'],
+    ['[Snyk Agent Scan](https://github.com/snyk/agent-scan)', String.raw`Scanner \| optional`],
+  ]);
+  assert.match(table[0], /^\| Tool +\| Role in SKF +\| Tested on +\|$/);
+  assert.match(table[1], /^\| -+ \| -+ \| -+ \|$/);
+  const cells = (row) =>
+    row
+      .split(/(?<!\\)\|/)
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+  assert.deepStrictEqual(cells(table[2]), ['[QMD](https://github.com/tobi/qmd)', 'Search (Deep tier)', tools.qmd.tested.join(', ')]);
+  // A row no tool names (no acknowledged_as) has a blank Tested on cell.
+  assert.deepStrictEqual(cells(table[3]).at(-1), '');
+  // A tool with no tested version reads `not recorded`; an escaped pipe stays in its cell.
+  assert.deepStrictEqual(cells(table[4]), [
+    '[Snyk Agent Scan](https://github.com/snyk/agent-scan)',
+    String.raw`Scanner \| optional`,
+    'not recorded',
+  ]);
+  assert.ok(new Set(table.map((row) => row.length)).size === 1, 'rows are not padded to the same width');
+});
+
+test("the README Acknowledgements table shows every acknowledged tool's tested versions", () => {
+  const tools = loadRequirements(REPO).data.tools;
+  const rows = acknowledgementsBlock(REPO).filter((line) => line.startsWith('| ['));
+  for (const tool of Object.values(tools)) {
+    if (tool.acknowledged_as === undefined) continue;
+    const row = rows.find((line) => line.startsWith(`| [${tool.acknowledged_as}](`));
+    assert.ok(row, `no row for ${tool.acknowledged_as}`);
+    const tested = tool.tested.length > 0 ? tool.tested.join(', ') : 'not recorded';
+    assert.strictEqual(
+      row
+        .split(/(?<!\\)\|/)
+        .at(-2)
+        .trim(),
+      tested,
+      row,
+    );
+  }
+});
+
+test('a hand edit to the Tested on column is reported, and --write puts it back', () => {
+  const root = makeRoot();
+  const row = read(root, 'README.md')
+    .split('\n')
+    .find((line) => line.startsWith('| [QMD]('));
+  const tested = loadRequirements(root).data.tools.qmd.tested.join(', ');
+  edit(root, 'README.md', row, row.replace(`| ${tested}`, `| ${'9.9.9'.padEnd(tested.length)}`));
+  expectFinding(
+    root,
+    'README.md',
+    lineOf(root, 'README.md', ACKNOWLEDGEMENTS_START),
+    /the Tested on column of the Acknowledgements table differs from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml: run node tools\/tool-requirements\.js --write/,
+  );
+  const wrote = run(root, ['--write']);
+  assert.strictEqual(wrote.status, 0, wrote.out);
+  assert.match(wrote.out, /Wrote the Tested on column of the Acknowledgements table in README\.md\./);
+  assert.match(wrote.out, /The prerequisites table in docs\/getting-started\.md is up to date\./);
+  assert.strictEqual(read(root, 'README.md'), read(REPO, 'README.md'));
+});
+
+test('--write keeps hand-written Tool and Role cells, adds the column to a table without one, and fills a new row', () => {
+  const root = makeRoot();
+  const block = acknowledgementsBlock(root);
+  // The table as written before the column existed: two cells a row, no note.
+  const twoColumns = block
+    .filter((line) => line.startsWith('|'))
+    .map((line) => {
+      const cells = line.split(/(?<!\\)\|/).slice(1, -2);
+      return `|${cells.join('|')}|`;
+    });
+  twoColumns.splice(3, 0, '| [git](https://git-scm.com) | Version control |');
+  edit(root, 'README.md', block.join('\n'), [ACKNOWLEDGEMENTS_START, '', ...twoColumns, '', ACKNOWLEDGEMENTS_END].join('\n'));
+  edit(
+    root,
+    V13_REQUIREMENTS,
+    '    upgrade: Install the latest release from https://git-scm.com/downloads\n',
+    '    upgrade: Install the latest release from https://git-scm.com/downloads\n    acknowledged_as: git\n',
+  );
+  edit(root, 'README.md', 'Skill specification and ecosystem standard', 'The skill specification');
+  const wrote = run(root, ['--write']);
+  assert.strictEqual(wrote.status, 0, wrote.out);
+  const after = acknowledgementsBlock(root);
+  assert.match(after[1], /^<!-- The Tested on column is generated from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml/);
+  assert.ok(
+    after.some((line) => /^\| \[agentskills\.io\]\(.+\) +\| The skill specification +\| +\|$/.test(line)),
+    after.join('\n'),
+  );
+  const git = loadRequirements(root).data.tools.git.tested.join(', ');
+  assert.ok(
+    after.some((line) => line.startsWith('| [git](https://git-scm.com)') && line.includes(`| ${git} `)),
+    after.join('\n'),
+  );
+  assert.strictEqual(run(root).status, 0);
+});
+
+test('README Acknowledgements markers: missing, or around no table, both reported by --check and --write', () => {
+  const root = makeRoot();
+  edit(root, 'README.md', `${ACKNOWLEDGEMENTS_END}\n`, '');
+  expectFinding(
+    root,
+    'README.md',
+    1,
+    /no <!-- tool-requirements:acknowledgements:start --> \.\.\. <!-- tool-requirements:acknowledgements:end --> block/,
+  );
+  const wrote = run(root, ['--write']);
+  assert.strictEqual(wrote.status, 1, wrote.out);
+  assert.match(wrote.out, /add the two markers/);
+  const empty = makeRoot();
+  edit(empty, 'README.md', acknowledgementsBlock(empty).join('\n'), `${ACKNOWLEDGEMENTS_START}\n\n${ACKNOWLEDGEMENTS_END}`);
+  expectFinding(empty, 'README.md', lineOf(empty, 'README.md', ACKNOWLEDGEMENTS_START), /no Acknowledgements table between/);
 });
 
 // --- The generated table and --write ---
@@ -529,13 +660,14 @@ test('schema: a kind, a tier list and a workflow that do not exist', () => {
 
 test('schema: a minimum above every tested version', () => {
   const root = makeRoot();
-  edit(root, V13_REQUIREMENTS, 'minimum: "0.45.3"', 'minimum: "0.46.0"');
-  expectFinding(
-    root,
-    V13_REQUIREMENTS,
-    lineOf(root, V13_REQUIREMENTS, 'minimum: "0.46.0"'),
-    /minimum 0\.46\.0 is above every tested version \(0\.45\.3\)/,
-  );
+  const tested = loadRequirements(root).data.tools.ast_grep.tested.join(', ');
+  edit(root, V13_REQUIREMENTS, 'minimum: "0.45.3"', 'minimum: "99.0.0"');
+  const { out } = run(root);
+  const finding = out
+    .split('\n')
+    .find((text) => text.startsWith(`${V13_REQUIREMENTS}:${lineOf(root, V13_REQUIREMENTS, 'minimum: "99.0.0"')}: `));
+  assert.ok(finding, out);
+  assert.ok(finding.endsWith(`tools.ast_grep.minimum 99.0.0 is above every tested version (${tested})`), finding);
 });
 
 test('schema: Node and Python need a minimum, since the copy checks compare with it', () => {
