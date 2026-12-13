@@ -246,10 +246,12 @@ link there to a folder that does not exist, ELOOP for a link loop, EEXIST
 for a file, exit 2), and words a report it cannot write as 1.2.0 does
 (EISDIR for a folder, EACCES for a read-only folder or report file, EROFS on
 a read-only mount, ELOOP for a link loop; a NUL in reportPath gets Node's
-"must be a string ... without null bytes"). It treats an argument or a
-config file that is not valid UTF-8 as Node does: the bad bytes become
-U+FFFD, one for each maximal invalid sequence (--skill-dir-name is refused
-instead, exit 2); a lone surrogate escape in reportPath becomes U+FFFD too.
+"must be a string ... without null bytes" and the path as Node shows it: the
+folder alone when the NUL is in it, else the whole path once the folders are
+made). It treats an argument or a config file that is not valid UTF-8 as
+Node does: the bad bytes become U+FFFD, one for each maximal invalid
+sequence (--skill-dir-name is refused instead, exit 2); a lone surrogate
+escape in reportPath becomes U+FFFD too.
 The skf profile also: walks each real folder once, its own path before any
 link to it, keeps one path per real file and names the links it skipped on
 stderr; reports an unreadable folder as skf.unreadable_path and goes on
@@ -2369,7 +2371,7 @@ _LIBUV_TEXTS = {
     "ELOOP": "too many symbolic links encountered", "EMFILE": "too many open files",
     "ENAMETOOLONG": "name too long", "ENOENT": "no such file or directory", "ENOSPC": "no space left on device",
     "ENOTDIR": "not a directory", "ENOTEMPTY": "directory not empty", "EPERM": "operation not permitted",
-    "EROFS": "read-only file system", "EXDEV": "cross-device link not permitted",
+    "EROFS": "read-only file system", "ETXTBSY": "text file is busy", "EXDEV": "cross-device link not permitted",
 }
 
 
@@ -4475,10 +4477,10 @@ def require_roots(config: Config) -> None:
             raise CliError(f"Target not found: {root}")
 
 
-def _js_inspect_string(text: str) -> str:
-    """A string as Node's util.inspect quotes it in an error: in single
-    quotes, or double quotes or backticks when that spares escaping a "'",
-    with control characters, the quote and the backslash escaped."""
+def _js_str_escape(text: str) -> str:
+    """Node's strEscape: the text in single quotes, or double quotes or
+    backticks when that spares escaping a "'", with control characters (C1
+    included), the quote, the backslash and a lone surrogate escaped."""
     quote = "'"
     if "'" in text:
         if '"' not in text:
@@ -4486,16 +4488,44 @@ def _js_inspect_string(text: str) -> str:
         elif "`" not in text and "${" not in text:
             quote = "`"
     named = {"\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r", "\\": "\\\\", quote: "\\" + quote}
-    return quote + "".join(
-        named.get(ch) or (f"\\x{ord(ch):02X}" if ord(ch) < 0x20 or ord(ch) == 0x7F else ch) for ch in text
-    ) + quote
+    out = []
+    for ch in text:
+        code = ord(ch)
+        if ch in named:
+            out.append(named[ch])
+        elif code < 0x20 or 0x7F <= code <= 0x9F:
+            out.append(f"\\x{code:02X}")
+        elif 0xD800 <= code <= 0xDFFF:
+            out.append(f"\\u{code:x}")
+        else:
+            out.append(ch)
+    return quote + "".join(out) + quote
 
 
-def _refuse_nul(report: str) -> None:
-    """A NUL in output.reportPath: Node refuses the path before any call."""
-    if "\0" in report:
+def _js_invalid_arg_text(value: str) -> str:
+    """The "Received ..." text of Node's ERR_INVALID_ARG_VALUE for a string:
+    util.inspect splits one longer than 76 UTF-16 units after each line
+    break into quoted pieces joined by " +" and a new line, and the error
+    keeps its first 128 units followed by "..." (half a surrogate pair cut
+    there is written as U+FFFD). Each piece is then made safe to print."""
+    pieces = [value]
+    if js_len(value) > 76:
+        pieces = [piece for piece in re.split("(?<=\n)", value) if piece]
+    inspected = " +\n  ".join(_js_str_escape(piece) for piece in pieces)
+    units = _utf16_units(inspected)
+    if len(units) > 128:
+        cut = join_surrogate_pairs(units[:128])
+        if 0xD800 <= ord(cut[-1]) <= 0xDBFF:
+            cut = cut[:-1] + "\ufffd"
+        inspected = cut + "..."
+    return "\n".join(safe_text(line) for line in inspected.split("\n"))
+
+
+def _refuse_nul(path: str) -> None:
+    """A NUL in a path given to Node's fs: it refuses the path before any call."""
+    if "\0" in path:
         raise CliError("The argument 'path' must be a string, Uint8Array, or URL without null bytes. "
-                       f"Received {safe_text(_js_inspect_string(report))}")
+                       f"Received {_js_invalid_arg_text(path)}")
 
 
 def check_report_path(config: Config) -> None:
@@ -4504,6 +4534,7 @@ def check_report_path(config: Config) -> None:
     on the config, so cmd_check runs it before any fix is written."""
     if config.profile != "skf" or not config.report_path:
         return
+    _refuse_nul(os.path.dirname(config.report_path))
     _refuse_nul(config.report_path)
     if not _is_within(os.path.realpath(config.report_path), os.path.realpath(config.cwd)):
         raise CliError(
@@ -4519,10 +4550,11 @@ def write_report(config: Config, text: str) -> None:
     there. The skf profile writes the report only inside the current folder."""
     report = config.report_path
     shown = safe_text(report)
-    _refuse_nul(report)
+    _refuse_nul(os.path.dirname(report))  # 1.2.0's mkdirSync(dirname) is given the folder first
     check_report_path(config)
     roots = [os.path.realpath(config.cwd)] if config.profile == "skf" else None
     _make_report_folders(os.path.dirname(report))
+    _refuse_nul(report)  # then writeFileSync the whole path, once the folders are made
     try:
         real = os.path.realpath(report)
         try:  # what the path names, through its links as open() follows them (ELOOP for a loop)
