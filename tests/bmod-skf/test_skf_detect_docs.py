@@ -283,22 +283,54 @@ class TestDetectDocsFolder:
 
         def gh_side(args):
             calls.append(args[1])
-            return None
+            return "0123abc" if "/commits/" in args[1] else None  # the ref resolves; no README, no docs/
 
+        warnings = []
         with patch.object(mod, "_run_gh", side_effect=gh_side):
             with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
-                mod.detect(REPO_URL, skip_pages_api=True, ref=ref)
+                assert mod.detect(REPO_URL, skip_pages_api=True, ref=ref, warnings=warnings) == []
 
         assert f"repos/example/repo/contents/docs{query}" in calls
         assert f"repos/example/repo/readme{query}" in calls
         # The homepage is repository metadata: it has no ref.
         assert "repos/example/repo" in calls
+        # A ref that resolves with no docs/ there finds none: no default-branch read, no warning.
+        assert warnings == [] and ("repos/example/repo/contents/docs" in calls) == (query == "")
+        assert any("/commits/" in c for c in calls) == bool(query)
+
+    @pytest.mark.parametrize("ref", ["v9.9.9", "{source_ref}"])
+    def test_a_ref_the_api_cannot_resolve_reads_the_default_branch_and_warns(self, ref):
+        """Not "none found": an unresolvable ref (a garbled or unfilled one, or one the API refuses) reads the
+        README and docs/ on the default branch, as before --ref, and says so."""
+        listing = json.dumps([{"name": "api.md",
+                               "download_url": "https://raw.githubusercontent.com/example/repo/main/docs/api.md"}])
+        calls = []
+
+        def gh_side(args):
+            calls.append(args[1])
+            return listing if args[1] == "repos/example/repo/contents/docs" else None
+
+        warnings = []
+        with patch.object(mod, "_run_gh", side_effect=gh_side):
+            with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
+                results = mod.detect(REPO_URL, skip_pages_api=True, ref=ref, warnings=warnings)
+
+        quoted = mod.urllib.parse.quote(ref, safe="")
+        assert f"repos/example/repo/commits/{quoted}" in calls
+        assert not any("?ref=" in c for c in calls)
+        assert "repos/example/repo/readme" in calls
+        assert [r["url"] for r in results] == ["https://raw.githubusercontent.com/example/repo/main/docs/api.md"]
+        assert warnings == [{"warning": f"the GitHub API could not resolve ref {ref} in example/repo: the README "
+                                        "and docs/ were read on the default branch",
+                             "code": "REF_FALLBACK", "ref": ref}]
 
     def test_docs_folder_entries_take_the_listing_urls_at_the_ref(self):
         listing = json.dumps([{"name": "api.md",
                                "download_url": "https://raw.githubusercontent.com/example/repo/v1.2.0/docs/api.md"}])
 
         def gh_side(args):
+            if args[1] == "repos/example/repo/commits/v1.2.0":
+                return "0123abc"
             return listing if args[1] == "repos/example/repo/contents/docs?ref=v1.2.0" else None
 
         with patch.object(mod, "_run_gh", side_effect=gh_side):
@@ -311,7 +343,7 @@ class TestDetectDocsFolder:
     def test_cli_passes_ref_to_detect(self):
         seen = {}
 
-        def fake_detect(repo_url, local_path=None, skip_pages_api=False, ref=None):
+        def fake_detect(repo_url, local_path=None, skip_pages_api=False, ref=None, warnings=None):
             seen.update(repo_url=repo_url, ref=ref)
             return []
 
@@ -320,6 +352,23 @@ class TestDetectDocsFolder:
                 patch.object(mod, "_check_gh_available", return_value=True):
             assert mod.main() == 1
         assert seen == {"repo_url": REPO_URL, "ref": "v1.2.0"}
+
+    def test_cli_prints_a_ref_fallback_on_stderr_and_exits_by_what_it_found(self, capsys):
+        entry = {"url": "https://example.org/docs", "detected_via": "homepageUrl", "content_hash": None,
+                 "content_type": "api-docs"}
+
+        def fake_detect(repo_url, local_path=None, skip_pages_api=False, ref=None, warnings=None):
+            warnings.append({"warning": "w", "code": "REF_FALLBACK", "ref": ref})
+            return [entry]
+
+        argv = ["skf-detect-docs.py", "--repo-url", REPO_URL, "--ref", "v9.9.9"]
+        with patch.object(mod, "detect", side_effect=fake_detect), patch.object(sys, "argv", argv), \
+                patch.object(mod, "_check_gh_available", return_value=True):
+            assert mod.main() == 0
+        out = capsys.readouterr()
+        assert json.loads(out.out) == [entry]
+        assert [json.loads(line) for line in out.err.splitlines()] == [
+            {"warning": "w", "code": "REF_FALLBACK", "ref": "v9.9.9"}]
 
     def test_docs_folder_local_path(self, tmp_path):
         docs_dir = tmp_path / "docs"

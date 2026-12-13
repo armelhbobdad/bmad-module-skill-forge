@@ -110,6 +110,13 @@ def test_doc_detection_reads_the_docs_folder_at_the_resolved_ref():
     assert ("`--ref` is the ref step 3 resolved, as §3 passes it to `record-sources`: the helper reads the README "
             "and the `docs/` folder at that ref") in detect
     assert "`HEAD` and `local` read the default branch." in detect
+    # A ref the API cannot resolve reads the default branch, and the step says so.
+    assert ("- **A `REF_FALLBACK` line on stderr** (with exit 0 or 1): the GitHub API could not resolve "
+            "`{source_ref}`") in detect
+    assert ('add evidence note: `"Doc sources: README and docs/ read on the default branch, the GitHub API '
+            'could not resolve ref {source_ref}"`') in detect
+    helper = _read(REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-docs.py")
+    assert '"code": "REF_FALLBACK"' in helper
 
 
 def test_the_provenance_record_names_the_entries_whose_line_was_not_checked():

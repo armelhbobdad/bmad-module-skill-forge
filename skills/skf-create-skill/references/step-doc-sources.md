@@ -56,6 +56,7 @@ uv run {detectDocsHelper} \
 **Handle exit codes:**
 - **Exit 0** (found ≥1 doc) or **Exit 1** (none found): `{run_dir}/doc-detection.json` holds the detected entries for §3.
 - **Exit 2** (error): §3 gets no detected entries; add evidence note: `"Doc sources: detection partial, skf-detect-docs.py error (exit 2)"`
+- **A `REF_FALLBACK` line on stderr** (with exit 0 or 1): the GitHub API could not resolve `{source_ref}`, so the helper read the README and `docs/` on the default branch; keep the entries and add evidence note: `"Doc sources: README and docs/ read on the default branch, the GitHub API could not resolve ref {source_ref}"`
 
 ### 2a. Docs-Only: Hash the Brief's Documentation URLs
 

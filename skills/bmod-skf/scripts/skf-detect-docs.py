@@ -28,7 +28,12 @@ Input:
                     through the GitHub API at that ref, so a docs/ file's
                     raw URL, and the hash recorded for it, are that ref's.
                     Without it, or with HEAD, local or an empty value, they
-                    are read on the default branch.
+                    are read on the default branch. A ref the GitHub API
+                    cannot resolve (`repos/<o>/<r>/commits/<ref>` fails) is
+                    read on the default branch too, with a stderr JSON line
+                    `{"warning": ..., "code": "REF_FALLBACK", "ref": ...}`;
+                    the exit code still follows what was found. A ref that
+                    resolves but has no docs/ folder finds none there.
 
 Output (JSON array on stdout):
   [
@@ -488,6 +493,16 @@ def _ref_query(ref: Optional[str]) -> str:
     return "?ref=" + urllib.parse.quote(ref, safe="")
 
 
+def _ref_resolves(owner: str, repo: str, ref: Optional[str]) -> bool:
+    """True when `ref` reads the default branch (_ref_query gives "") or the
+    GitHub API resolves it to a commit, so a failed README or docs/ call at
+    it means the file is absent there, not that the ref is unreadable."""
+    if not _ref_query(ref):
+        return True
+    path = f"repos/{owner}/{repo}/commits/{urllib.parse.quote((ref or '').strip(), safe='')}"
+    return bool(_run_gh(["api", path, "--jq", ".sha"]))
+
+
 def _run_gh(args: List[str]) -> Optional[str]:
     try:
         result = subprocess.run(
@@ -722,12 +737,24 @@ def detect(
     local_path: Optional[str] = None,
     skip_pages_api: bool = False,
     ref: Optional[str] = None,
+    warnings: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
+    """Every doc source of the repository. A `ref` the GitHub API cannot
+    resolve reads the README and docs/ on the default branch instead, and
+    appends a REF_FALLBACK warning to `warnings` when given."""
     m = _GITHUB_URL_RE.match(repo_url.strip())
     if not m:
         return []
 
     owner, repo = m.group(1), m.group(2)
+    if not _ref_resolves(owner, repo, ref):
+        if warnings is not None:
+            warnings.append({
+                "warning": f"the GitHub API could not resolve ref {ref} in {owner}/{repo}: "
+                           "the README and docs/ were read on the default branch",
+                "code": "REF_FALLBACK", "ref": ref,
+            })
+        ref = None
 
     all_results: List[Dict[str, Any]] = []
     all_results.extend(_detect_homepage_url(owner, repo))
@@ -1820,12 +1847,16 @@ def main() -> int:
         sys.stderr.write("\n")
         return 2
 
+    warnings: List[Dict[str, Any]] = []
     try:
-        results = detect(args.repo_url, args.local_path, args.skip_pages_api, args.ref)
+        results = detect(args.repo_url, args.local_path, args.skip_pages_api, args.ref, warnings)
     except Exception as exc:
         json.dump({"error": str(exc), "code": "DETECTION_ERROR"}, sys.stderr)
         sys.stderr.write("\n")
         return 2
+    for warning in warnings:
+        json.dump(warning, sys.stderr)
+        sys.stderr.write("\n")
 
     json.dump(results, sys.stdout, separators=(",", ":"))
     sys.stdout.write("\n")
