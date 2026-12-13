@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-stack-skill, skf-export-skill, skf-quick-skill, skf-update-skill
+summary: |
+  SKILL.md validation now reads a folded or multi-line frontmatter value as one value. A `description: >` whose second line held a colon, as the stack skill template's "NOT for: individual library usage" does, was reported as an unknown frontmatter field named after the text before the colon, and the keys under `metadata:` could be reported the same way. A `description: >` with nothing under it now counts as a missing description instead of passing.

@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-refine-architecture
+summary: |
+  A claim that names a CLI command, subcommand or flag, such as `gh pr create`, is no longer raised as an issue because the skill's export list does not hold that name. A CLI skill's exports can list the code behind its commands rather than the commands, so such a claim is now checked by name only when the skill lists commands; otherwise it is judged from the skill's exports and capabilities, and it is an issue only when they contradict it.

@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-verify-stack, skf-refine-architecture, skf-create-stack-skill
+summary: |
+  A skill's aliases, the other names under which these workflows find it in an architecture document, no longer include a generic repository or folder name or a website host. A skill built from the repository `cli/cli` used to answer to "cli", so a table row such as "ast-grep CLI" named it and produced a false integration pair, and a skill whose source was `https://docs.tessl.io` answered only to "docs.tessl.io". Names such as `cli`, `core`, `lib`, `sdk`, `docs`, `packages` and `src` are now left out, and a skill whose name ends in `-cli` also answers to the name without it (`gh` for `gh-cli`, `tessl` for `tessl-cli`). A skill's own name always counts.
