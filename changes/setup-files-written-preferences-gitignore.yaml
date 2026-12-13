@@ -1,6 +1,6 @@
 type: added
 scope: skf-init-forge
 summary: |
-  Setup now reports every file it writes. The `SKF_SETUP_RESULT_JSON` envelope's `files_written` gains the values `preferences.yaml`, when setup created the sidecar's `preferences.yaml` from Skill Forge's defaults, and `.gitignore`, when the run added a `_bmad/_memory/` line (or `ccc init` added `/.cocoindex_code/`) to the project's `.gitignore`. FORGE STATUS lists the same two files under "Files written this run", in place of the separate line setup printed before the banner.
+  Setup now reports every project file it writes. The `SKF_SETUP_RESULT_JSON` envelope's `files_written` gains the values `preferences.yaml`, when setup created the sidecar's `preferences.yaml` from Skill Forge's defaults, and `.gitignore`, when the run added a `_bmad/_memory/` line (or `ccc init` added `/.cocoindex_code/`) to the project's `.gitignore`. FORGE STATUS lists the same two files under "Files written this run", in place of the separate line setup printed before the banner.
 issues: [1315]
 prs: [1328]
