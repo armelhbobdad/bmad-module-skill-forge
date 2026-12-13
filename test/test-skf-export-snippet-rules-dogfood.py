@@ -37,6 +37,8 @@ GENERATE = SKILLS / "skf-export-skill" / "references" / "generate-snippet.md"
 LOAD = SKILLS / "skf-export-skill" / "references" / "load-skill.md"
 SNIPPET_FORMAT = SKILLS / "skf-export-skill" / "assets" / "snippet-format.md"
 QUICK_TEMPLATE = SKILLS / "skf-quick-skill" / "assets" / "skill-template.md"
+COMPONENT_LIBRARY = SKILLS / "skf-create-skill" / "references" / "assembly-component-library.md"
+STACK_TEMPLATE = SKILLS / "skf-create-stack-skill" / "assets" / "stack-skill-template.md"
 REBUILD = SKILLS / "bmod-skf" / "scripts" / "skf-rebuild-managed-sections.py"
 COVERAGE = SKILLS / "skf-test-skill" / "scripts" / "load-coverage-inputs.py"
 GOTCHAS_PLACEHOLDER = "|gotchas: {at most 3 pitfalls, separated by `; `}"
@@ -107,7 +109,8 @@ def test_no_gotcha_source_reads_the_evidence_report():
 # One gotchas format
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("path", [SECTIONS, QUICK_TEMPLATE, SNIPPET_FORMAT], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", [SECTIONS, QUICK_TEMPLATE, SNIPPET_FORMAT, COMPONENT_LIBRARY, STACK_TEMPLATE],
+                         ids=lambda p: p.name)
 def test_every_snippet_template_caps_the_gotchas_line(path):
     """A creator line of more than 3 pitfalls is what a first export had to read whole and drop."""
     lines = [line for line in _read(path).splitlines() if line.startswith("|gotchas:")]
