@@ -97,8 +97,9 @@ and none of the `difference` tags. These tests keep:
   for as any compared form's is (#1088);
 - a form whose own citations cite one file that holds no declaration of its
   name, inside the body of an undocumented declaration there, such as a
-  function nested in another, bound to an `unrecorded` declaration there, which the judge finds from the cited line on and
-  compares the form with alone, in §2 and the rules file
+  function nested in another, bound to an `unrecorded` declaration there, which the judge finds in the enclosing
+  declaration's body and compares the form with alone, else compares it as a form bound to nothing, in §2 and the
+  rules file
   (cited-nested-declaration, 13.0.0 dogfood);
 - no signature plan, judge or score for a stack or a reference app, in §2,
   §2b and the fallback per-file scan, the cases score.md says have no
@@ -1803,19 +1804,26 @@ def test_the_coherence_judge_reads_the_rules_file():
 def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
     """cited-nested-declaration (13.0.0 dogfood): the MCP tool `search`, an `async def` nested in create_mcp_server,
     is no surface record, so a form citing it was compared with the same-named functions of other files and gave a
-    false Critical. plan now binds such a form to an `unrecorded` declaration at the file it cites; §2's judge and
-    the rules file read it there from its line on, alone, and report its mismatch where they find it."""
+    false Critical. plan now binds such a form, of a name declared other than once, to an `unrecorded` declaration
+    at the enclosing declaration it cites; §2's judge and the rules file read it in that body, alone, and report its
+    mismatch where they find it. A body that declares no such name (a call of it, review of #1334) leaves the form
+    compared as one bound to nothing, never silently matched."""
     bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
-    assert ("A form whose own citations name no declaration and cite one file that holds none of the name's, each "
-            "at a line inside the body of a declaration the surface records there of a name the inventory does not "
-            "document (a function nested in another, say, which the extraction does not record), is bound to an "
-            "`unrecorded` declaration in that file, its `line` the first line they cite: find the name's "
-            "declaration in that `file` from that `line` on and compare the form with it alone, never with the "
-            "check's location or candidates, and give its mismatch the line you found it at.") in bound
+    assert ("For a name declared other than once, a form whose own citations name no declaration and cite one file "
+            "that holds none of the name's, each at a line inside the body of one declaration the surface records "
+            "there of a name the inventory does not document (a function nested in another, say, which the "
+            "extraction does not record), is bound to an `unrecorded` declaration in that file, its `line` that "
+            "enclosing declaration's: find the name's declaration in the body of the declaration at that `file` and "
+            "`line` and compare the form with it alone, never with the check's location or candidates, and give its "
+            "mismatch the line you found it at. When that body declares no such name (it calls or re-exports it), "
+            "compare the form as one bound to nothing, with the check's location and candidates, and report its "
+            "mismatch there; with neither (no surface record of the name names a file), report none for it and list "
+            "it in `undecided`, its `at` null.") in bound
     rules = _flow(_read(RULES))
     assert ("A bound declaration marked `unrecorded` is one the surface does not record (a function nested in "
-            "another): it is the declaration of the name in its `file` from its `line` on, and its mismatch is "
-            "reported at the line where it is declared.") in rules
+            "another): it is the declaration of the name in the body of the declaration at its `file` and `line`, "
+            "and its mismatch is reported at the line where it is declared. When that body declares no such name "
+            "(it calls or re-exports it), the form is compared as one bound to nothing.") in rules
     assert '"unrecorded": True' in _read(SCORE_SIGNATURES)
 
 

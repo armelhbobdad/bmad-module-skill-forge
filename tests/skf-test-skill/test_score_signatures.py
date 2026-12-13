@@ -5551,6 +5551,8 @@ MCP_EXPORTS = [
     {"name": "create_mcp_server", "kind": "function", "file": MCP_SERVER, "line": 60,
      "signatureLine": "def create_mcp_server("},
 ]
+MCP_LATER = {"name": "serve_forever", "kind": "function", "file": MCP_SERVER, "line": 200,
+             "signatureLine": "def serve_forever("}
 MCP_FORM = {"name": "search", "kind": "function", "params": "query: str, limit: int = 5",
             "return_type": "SearchResultModel", "description": "the MCP search tool",
             "at": "references/pattern-mcp-server.md:3"}
@@ -5559,7 +5561,7 @@ MCP_REFERENCE = ("# MCP server\n\n"
                  "| Parameter | Type | Default |\n|---|---|---|\n| `query` | str | required |\n")
 MCP_TREE = {"SKILL.md": "# Demo\n\nThe MCP server registers `search` as a tool.\n",
             "references/pattern-mcp-server.md": MCP_REFERENCE}
-MCP_UNRECORDED = {"form": 0, "file": MCP_SERVER, "line": 74, "signatureLine": None, "unrecorded": True}
+MCP_UNRECORDED = {"form": 0, "file": MCP_SERVER, "line": 60, "signatureLine": None, "unrecorded": True}
 
 
 def _mcp_plan(tmp_path: Path) -> tuple[str, str, Path]:
@@ -5578,12 +5580,13 @@ def _mcp_plan(tmp_path: Path) -> tuple[str, str, Path]:
     return inventory, surface, plan
 
 
-def test_a_form_citing_a_nested_declaration_is_bound_to_the_line_it_cites(tmp_path):
+def test_a_form_citing_a_nested_declaration_is_bound_to_the_declaration_it_cites(tmp_path):
     """cited-nested-declaration (13.0.0 dogfood, cocoindex-code-cli): the form's own citations cite server.py, where
     the surface records no `search`, since the recipes skip a function nested in another. It was bound to
     nothing and compared with the same-named functions of cli.py and client.py, a false Critical. It is now bound to
-    the file it cites as an unrecorded declaration, at the first line its citations cite there, so the judge
-    compares it there alone; the check keeps its record and candidates for any form bound to nothing."""
+    the file it cites as an unrecorded declaration, at the line of the declaration whose body it cites
+    (create_mcp_server, review of #1334: a citation of the nested function's body alone is still in reach), so
+    the judge compares it there alone; the check keeps its record and candidates for any form bound to nothing."""
     _, _, plan = _mcp_plan(tmp_path)
     [group] = json.loads(plan.read_bytes())["files"]
     [check] = group["checks"]
@@ -5597,14 +5600,20 @@ def test_a_form_citing_a_nested_declaration_is_bound_to_the_line_it_cites(tmp_pa
     ([{"name": "search", "file": MCP_SERVER, "line": 90, "source_sig": "(query: str, limit: int = 10)",
        "documented_sig": "(query: str, limit: int = 5)", "issue": "default of limit"}], [(MCP_SERVER, 90)], False),
     ([{"name": "search", "file": MCP_CLIENT, "line": 407, "source_sig": "(self, query: str)",
-       "documented_sig": "(query: str, limit: int = 5)", "issue": "another function"}], [(MCP_SERVER, 74)], True),
-], ids=["matches", "differs-where-the-judge-found-it", "judged-at-a-file-the-form-does-not-cite"])
+       "documented_sig": "(query: str, limit: int = 5)", "issue": "no search in that body"}],
+     [(MCP_CLIENT, 407)], False),
+    ([{"name": "search", "file": "src/cocoindex_code/daemon.py", "line": 12, "source_sig": "(self, query: str)",
+       "documented_sig": "(query: str, limit: int = 5)", "issue": "another function"}], [(MCP_SERVER, 60)], True),
+], ids=["matches", "differs-where-the-judge-found-it", "no-such-name-in-the-body-judged-at-a-candidate",
+        "judged-at-a-file-nothing-offers"])
 def test_an_unrecorded_declaration_s_mismatch_is_taken_where_the_judge_found_it(tmp_path, mismatches, recorded,
                                                                                warned):
     """cited-nested-declaration: with no mismatch the name matches, with no gap. A mismatch the judge found in the
-    cited file is recorded at the line it found the declaration at (an unrecorded declaration's line is the first
-    line the form cites, not the declaration's). One the judge names at a file the form does not cite is taken at
-    the cited file and line, with a warning, never at client.py."""
+    cited file is recorded at the line it found the declaration at (an unrecorded declaration's line is the
+    enclosing declaration's, not its own). One the judge names at a file the plan offered the check at (its location
+    or a candidate) is the judge's comparison of a body that declares no such name, made as for a form bound to
+    nothing (review of #1334), so it is taken there, with no warning. One it names at a file nothing offers is taken
+    at the bound file and line, with a warning."""
     inventory, surface, plan = _mcp_plan(tmp_path)
     results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": MCP_CLI,
                                                                   "signature_mismatches": mismatches}]))
@@ -5616,7 +5625,7 @@ def test_an_unrecorded_declaration_s_mismatch_is_taken_where_the_judge_found_it(
     assert [(m["file"], m["line"]) for m in out["mismatches"]] == recorded
     assert [g["source"] for g in json.loads(gaps.read_text(encoding="utf-8"))] == [f"{f}:{n}" for f, n in recorded]
     assert (out["totalDocumented"], out["matchingSignatures"]) == (1, 0 if recorded else 1)
-    assert any(f"bound to the declaration at {MCP_SERVER}:74" in w for w in out["warnings"]) is warned
+    assert any(f"bound to the declaration at {MCP_SERVER}:60" in w for w in out["warnings"]) is warned
 
 
 @pytest.mark.parametrize("cited, exports, bound", [
@@ -5626,11 +5635,14 @@ def test_an_unrecorded_declaration_s_mismatch_is_taken_where_the_judge_found_it(
     (f"[SRC:{MCP_SERVER}:L50]", MCP_EXPORTS, []),
     (f"[SRC:{MCP_SERVER}:L60]", MCP_EXPORTS, []),
     (f"[SRC:{MCP_SERVER}:L90]", MCP_EXPORTS[:2], []),
-    (f"[SRC:{MCP_SERVER}:L120-L95] [SRC:{MCP_SERVER}:L130]", MCP_EXPORTS, [(0, MCP_SERVER, 95)]),
+    (f"[SRC:{MCP_SERVER}:L120-L95] [SRC:{MCP_SERVER}:L130]", MCP_EXPORTS, [(0, MCP_SERVER, 60)]),
+    (f"[SRC:{MCP_SERVER}:L88-L120]", MCP_EXPORTS, [(0, MCP_SERVER, 60)]),
+    (f"[SRC:{MCP_SERVER}:L70] [SRC:{MCP_SERVER}:L210]", MCP_EXPORTS + [MCP_LATER], []),
     ("", MCP_EXPORTS, []),
 ], ids=["a-stale-line-of-a-file-that-declares-it", "two-files-neither-declares", "a-file-with-no-line",
         "above-every-declaration-of-the-file", "at-another-declaration-s-first-line", "no-enclosing-declaration",
-        "the-first-line-cited", "no-citation"])
+        "the-enclosing-declaration-s-line", "a-body-range-below-the-nested-def", "the-bodies-of-two-declarations",
+        "no-citation"])
 def test_only_a_form_citing_one_file_that_declares_none_of_its_name_is_bound_unrecorded(tmp_path, cited, exports,
                                                                                        bound):
     """cited-nested-declaration: a citation of a file that holds a declaration of the name, at a line no span of
@@ -5638,8 +5650,9 @@ def test_only_a_form_citing_one_file_that_declares_none_of_its_name_is_bound_unr
     as two named declarations do. Only a line inside the body of another declaration the surface records there
     is the place of a nested one: a citation with no line, one above every declaration of the file, one at another
     declaration's first line (it cites that declaration) and one in a file the surface records nothing of bind
-    nothing. The line bound is the first one the citations cite. A form with no citation
-    binds nothing."""
+    nothing, nor do citations in the bodies of two declarations. The line bound is the enclosing declaration's, so a
+    range that cites only the nested function's body, below its own `def` (review of #1334), still has it in reach.
+    A form with no citation binds nothing."""
     tree = {"SKILL.md": f"# Demo\n\n`search(query: str, limit: int = 5)` runs the query {cited}\n"}
     form = {**MCP_FORM, "at": "SKILL.md:3"}
     plan = _plan_in(tmp_path, tree, [form], exports)
@@ -5655,6 +5668,85 @@ def test_a_name_with_no_located_declaration_still_gets_no_check(tmp_path):
     assert (plan["files"], plan["notCompared"]) == ([], ["search"])
 
 
+# Review of #1334 (round 0, signatures F1 and F3): reviewer scenarios s1, s2, s3, s6 and s7.
+ONE_SEARCH = {"name": "search", "kind": "function", "file": MCP_CLIENT, "line": 407,
+              "signatureLine": "def search(query: str) -> list[Result]:"}
+CLI_MAIN = {"name": "main", "kind": "function", "file": MCP_CLI, "line": 100, "signatureLine": "def main():"}
+
+
+@pytest.mark.parametrize("cited, exports, internal, bound", [
+    ("[SRC:src/index.ts:L30]",
+     [{"name": "search", "kind": "function", "file": "src/search.ts", "line": 10,
+       "signatureLine": "export function search(query: string): Result[] {"},
+      {"name": "createClient", "kind": "function", "file": "src/index.ts", "line": 5,
+       "signatureLine": "export function createClient() {"}], [], []),
+    (f"[SRC:{MCP_CLI}:L120]", [ONE_SEARCH], [CLI_MAIN], []),
+    (f"[SRC:{MCP_CLI}:L300]", [ONE_SEARCH], [CLI_MAIN], []),
+    (f"[SRC:{MCP_SERVER}:L88-L120]", [ONE_SEARCH, MCP_EXPORTS[2]], [], []),
+    (f"[SRC:{MCP_SERVER}:L60]",
+     MCP_EXPORTS + [{"name": "_helper", "kind": "function", "file": MCP_SERVER, "line": 20,
+                     "signatureLine": "def _helper():"}], [], []),
+], ids=["s1-a-re-export-in-a-barrel", "s2-a-call-site", "s6-module-level-code-after-the-last-def",
+        "s7-a-name-declared-once", "s3-a-declaration-s-first-line-after-another"])
+def test_a_name_declared_once_or_a_declaration_s_first_line_binds_nothing_unrecorded(tmp_path, cited, exports,
+                                                                                   internal, bound):
+    """Review of #1334, signatures F1: a form citing a call site (s2), a barrel's re-export (s1) or module-level code
+    after a file's last declaration (s6) was bound to the citing file, though the name's one recorded declaration
+    elsewhere is the one it documents, and the judge, told to compare it there alone, lost a real mismatch. A name
+    declared once keeps its declaration (s7 too): only a name declared other than once, the dogfood's ambiguity, is
+    bound unrecorded. F3: a citation at a declaration's own first line (s3, create_mcp_server at L60 after an
+    undocumented `_helper`) is that declaration's, never read as the inside of the one before it."""
+    tree = {"SKILL.md": f"# Demo\n\n`search(query: str, limit: int = 5) -> list[Result]` runs the query {cited}\n"}
+    form = {**MCP_FORM, "at": "SKILL.md:3"}
+    for rel, text in tree.items():
+        _write(tmp_path / "skill" / rel, text)
+    plan = mod.plan([form], ["search"], exports, str(tmp_path / "skill"), [], internal)
+    assert _bound(plan, "search") == bound
+    [group] = [g for g in plan["files"] if any(c["name"] == "search" for c in g["checks"])]
+    assert group["file"] == next(e["file"] for e in exports if e["name"] == "search")
+
+
+def test_a_mismatch_of_a_name_declared_once_is_taken_at_its_declaration(tmp_path):
+    """Review of #1334, signatures F1, scenario s2: the form cites the CLI's call of `search` (cli.py:120, inside the
+    undocumented `main`); `search` is declared once, at client.py:407, which lacks the documented `limit`. The plan
+    binds nothing, so the judge's mismatch at client.py gives a Critical there and Signature Accuracy 0, as on
+    main; the branch before this fix bound the form to cli.py:120 and lost it."""
+    _write(tmp_path / "skill" / "SKILL.md",
+           f"# Demo\n\n`search(query: str, limit: int = 5) -> list[Result]` the CLI calls it [SRC:{MCP_CLI}:L120]\n")
+    inventory = _write(tmp_path / "inventory.json", {"exports": [{**MCP_FORM, "at": "SKILL.md:3"}],
+                                                     "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {"exports": [ONE_SEARCH], "sets": {"all": ["search"]},
+                                                  "otherDeclarations": [], "internalDeclarations": [CLI_MAIN]})
+    plan = tmp_path / "signature-plan.json"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
+                "--output", str(plan))
+    assert proc.returncode == 0, proc.stderr
+    mismatch = {"name": "search", "file": MCP_CLIENT, "line": 407, "source_sig": "def search(query: str)",
+                "documented_sig": "search(query: str, limit: int = 5)", "issue": "documents a parameter limit"}
+    results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": MCP_CLIENT,
+                                                                  "signature_mismatches": [mismatch]}]))
+    gaps = tmp_path / "signature-gaps.json"
+    proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", str(plan), "--results", results,
+                "--gaps-output", str(gaps))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert (out["signatureAccuracy"], out["matchingSignatures"]) == (0.0, 0)
+    assert [(g["severity"], g["source"]) for g in json.loads(gaps.read_text(encoding="utf-8"))] == [
+        ("Critical", f"{MCP_CLIENT}:407")]
+    assert not any("bound to" in w for w in out["warnings"])
+
+
+def test_a_name_with_no_declaration_cited_in_an_undocumented_body_is_bound_there(tmp_path):
+    """Review of #1334: a name with no declaration that names a file is declared other than once too, so a form that
+    cites inside the body of an undocumented declaration (a nested function the recipes skip) is bound there and
+    compared, where it was left out (`notCompared`) with no file for a judge to read."""
+    tree = {"SKILL.md": f"# Demo\n\n`search(query: str)` runs the query [SRC:{MCP_SERVER}:L90]\n"}
+    form = {**MCP_FORM, "at": "SKILL.md:3"}
+    plan = _plan_in(tmp_path, tree, [form], [{"name": "search", "kind": None, "file": None, "line": None},
+                                             MCP_EXPORTS[2]], names=["search"])
+    assert (_bound(plan, "search"), plan["notCompared"]) == ([(0, MCP_SERVER, 60)], [])
+
+
 def test_a_method_form_citing_another_file_is_not_bound_unrecorded(tmp_path):
     """cited-nested-declaration: a method is bound among its owner's declarations, and a member declared in a file
     no declaration of its owner is in (a base class, a Go method) is the judge's to find, so a method's form that
@@ -5668,7 +5760,7 @@ def test_a_method_form_citing_another_file_is_not_bound_unrecorded(tmp_path):
 
 
 @pytest.mark.parametrize("documented, bound", [
-    ([], [(0, MCP_SERVER, 74)]),
+    ([], [(0, MCP_SERVER, 60)]),
     ([{"name": "create_mcp_server", "kind": "function", "params": "", "description": "the factory"}], []),
 ], ids=["an-undocumented-factory", "a-documented-factory"])
 def test_a_citation_in_a_documented_declaration_s_body_is_that_name_s(tmp_path, documented, bound):

@@ -102,21 +102,26 @@ documentation errors a Deep-tier judge returns.
          location and candidates; a form whose citations name none or two,
          and a form that writes only a `return_type` (it gives no `at`), is
          compared as before, except a form (of a name that is no method's
-         `{owner}.{name}`) whose citations name none and cite exactly one
-         file, which holds no declaration of the name while the name has
-         one with a file, each at a line inside the body of another
-         declaration the surface records there (after its first line,
-         before the next one), of a name no inventory entry gives: the
-         declaration it cites is one the extraction does not record, such
-         as a function nested in another, since the recipes record
-         top-level declarations alone. It is bound to that file as an
+         `{owner}.{name}`) of a name declared other than once (with no
+         declaration, or with two or more, which the check's candidates
+         leave to the judge) whose citations name none and cite exactly one
+         file, which holds no declaration of the name, each at a line inside
+         the body of one declaration the surface records there (after its
+         first line, before the next one), of a name no inventory entry
+         gives: the declaration it cites is one the extraction does not
+         record, such as a function nested in another, since the recipes
+         record top-level declarations alone. It is bound to that file as an
          unrecorded declaration ({"form", "file", "line", "signatureLine":
-         null, "unrecorded": true}, its `line` the first line the citations
-         cite there), where the judge finds the name's declaration from that
-         line on, so it is never compared with a same-named declaration in a
-         file it does not cite. A citation at a documented name's
-         declaration or in its body is that name's (a line that documents
-         two names), and one with no line binds nothing. An other declaration is never the planned
+         null, "unrecorded": true}, its `line` that enclosing declaration's),
+         where the judge finds the name's declaration in that declaration's
+         body, so it is never compared with a same-named declaration in a
+         file it does not cite while that body declares the name. A name
+         declared once keeps its one declaration: a form citing a call or a
+         re-export of it elsewhere is compared with that one. A citation at
+         a declaration's first line is that declaration's, one at a
+         documented name's declaration or in its body is that name's (a
+         line that documents two names), and one with no line binds
+         nothing. An other declaration is never the planned
          record and never a candidate: it reaches the judge only as a bound
          form's declaration. With no form bound the plan is the one a
          surface without `otherDeclarations` gives. A `method` entry that
@@ -1332,15 +1337,19 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     range that holds a line of its span, from its line to the line before
     the next declaration `located` records in that file (_span_end). A form
     whose citations name none, or two, is bound to nothing, except, with
-    `unrecorded` (a name that is no method's `{owner}.{name}`), a form whose
-    citations name none and cite, inside the body of a declaration of a
-    name the inventory does not document (`documented`, every name its
-    entries give), one file that holds none of the name's declarations,
-    while the name has one with a file: a declaration the extraction does
-    not record, such as a function nested in another (the recipes record
-    top-level declarations alone). That form is bound to the place it cites
-    as an unrecorded declaration (_unrecorded_place), so it is never
-    compared with a same-named declaration in a file it does not cite."""
+    `unrecorded` (a name that is no method's `{owner}.{name}`) for a name
+    declared other than once (none of its declarations, or two or more, so
+    the form could mean none of them), a form whose citations name none and
+    cite, inside the body of one declaration of a name the inventory does
+    not document (`documented`, every name its entries give), one file that
+    holds none of the name's declarations: a declaration the extraction
+    does not record, such as a function nested in another (the recipes
+    record top-level declarations alone). That form is bound to the
+    declaration whose body it cites as an unrecorded declaration
+    (_unrecorded_place), so it is never compared with a same-named
+    declaration in a file it does not cite while that body declares the
+    name. A name declared once keeps it: a form that cites a call or a
+    re-export of it in another file means that declaration."""
     inventory = _inventory()
     declarations, seen = [], set()
     for declaration in [r for r in _lined_records(records) if _record_file(r)] + others:
@@ -1368,7 +1377,7 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
                  if inventory.cites_declaration(citations, _record_file(d), d.get("line"), end)]
         if len(named) == 1:
             bound.append({"form": index, **_candidate(named[0])})
-        elif unrecorded and not named and declarations:
+        elif unrecorded and not named and len(declarations) != 1:
             place = _unrecorded_place(citations, declared, located, documented)
             if place is not None:
                 bound.append({"form": index, **place})
@@ -1377,10 +1386,12 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
 
 def _enclosing(located: list[dict], file: str, line: int) -> dict | None:
     """The declaration `located` records in `file` whose body holds `line`: the last one before it, whose span
-    runs to the next one there (_span_end); None when none comes before it."""
-    before = [r for r in located if _record_file(r) and _path(_record_file(r)) == _path(file)
-              and _is_line(r.get("line")) and r["line"] < line]
-    return max(before, key=lambda r: r["line"]) if before else None
+    runs to the next one there (_span_end); None when none comes before it, or when one starts at `line` (a
+    citation of a declaration's first line is that declaration's, not the place of one nested in another)."""
+    upto = [r for r in located if _record_file(r) and _path(_record_file(r)) == _path(file)
+            and _is_line(r.get("line")) and r["line"] <= line]
+    outer = max(upto, key=lambda r: r["line"]) if upto else None
+    return None if outer is None or outer["line"] == line else outer
 
 
 def _unrecorded_place(citations: set[tuple[str, int | None, int | None]], declared: set[str],
@@ -1389,19 +1400,21 @@ def _unrecorded_place(citations: set[tuple[str, int | None, int | None]], declar
     declaration of its name is bound to: {"file", "line", "signatureLine":
     None, "unrecorded": True} when they cite exactly one file, which
     `declared` (the files of the name's declarations, as _path reads them)
-    does not hold, each at a line inside the body of another declaration
+    does not hold, each at a line inside the body of one declaration
     `located` records there (after its first line, before the next one:
-    _enclosing), of a name the inventory does not document (`documented`):
-    the place of a declaration nested in that one, such as an MCP tool or a
-    route handler a factory function defines, which the recipes do not
-    record. Its `file` is the cited one and its `line` the first line the
-    citations cite there; the judge finds the declaration of the name in
-    that file from that line on. None otherwise: citations of no file or of
-    two, of a file a declaration of the name is in (a stale line in that
-    file stays the record's to compare), with no line, or at a line no
-    undocumented declaration's body holds (a citation on a line that
-    documents another name, at that name's declaration or in its body, is
-    that name's)."""
+    _enclosing), the same for each, of a name the inventory does not
+    document (`documented`): the place of a declaration nested in that one,
+    such as an MCP tool or a route handler a factory function defines,
+    which the recipes do not record. Its `file` is the cited one and its
+    `line` that enclosing declaration's, so a citation of the nested
+    function's body alone, below its own first line, still has it in
+    reach; the judge finds the declaration of the name in that
+    declaration's body. None otherwise: citations of no file or of two, of
+    a file a declaration of the name is in (a stale line in that file stays
+    the record's to compare), with no line, at a declaration's first line,
+    in the bodies of two declarations, or at a line no undocumented
+    declaration's body holds (a citation on a line that documents another
+    name, at that name's declaration or in its body, is that name's)."""
     files = {path for path, _, _ in citations}
     if len(files) != 1 or files & declared:
         return None
@@ -1409,11 +1422,15 @@ def _unrecorded_place(citations: set[tuple[str, int | None, int | None]], declar
     lines = [first for _, first, _ in citations]
     if None in lines:
         return None
+    enclosing = set()
     for line in lines:
         outer = _enclosing(located, file, line)
         if outer is None or outer.get("name") in documented:
             return None
-    return {"file": file, "line": min(lines), "signatureLine": None, "unrecorded": True}
+        enclosing.add(outer["line"])
+    if len(enclosing) != 1:
+        return None
+    return {"file": file, "line": enclosing.pop(), "signatureLine": None, "unrecorded": True}
 
 
 def batches(files: list[dict]) -> list[dict]:
@@ -2609,8 +2626,10 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     holds, with a warning where the two differ. `bound` (read from --plan,
     #918) gives the declaration each bound form of a name is compared with:
     that form's mismatch is taken at its file and line (an unrecorded
-    declaration's at the judge's line when the judge names its file), with a
-    warning when the judge names another file, and its line, an unrecorded
+    declaration's at the judge's line when the judge names its file, and,
+    when the judge names a file the plan offered the check at instead, as
+    for a form bound to nothing: the body the form cites declared no such
+    name), with a warning when the judge names another file, and its line, an unrecorded
     one's aside, bounds the next declaration in that file as a surface
     record's does. A bound declaration joins no
     name, set or count. A method's `{owner}.{name}` (method_keys, #1088) is
@@ -2642,7 +2661,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     offer_by = {**records, **{key: records.get(owner) or [] for key, (owner, _) in methods.items()}}
     # The declarations a line is located among: the surface's records, its internal declarations, and each one a form
     # is bound to (an other declaration only through a binding).
-    # An unrecorded one (_unrecorded_place) is not: its line is the first the form cites, not the declaration's.
+    # An unrecorded one (_unrecorded_place) is not: its line is the enclosing declaration's, not its own.
     located = exports + (internal or []) + [{"name": name, "file": at["file"], "line": at["line"]}
                                             for name, forms in bound.items() for at in forms.values()
                                             if not at.get("unrecorded")]
@@ -2715,6 +2734,12 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             # method's is its owner's, so the mismatch keeps the judge's file and line, the member's (#1088): the
             # bound file with the judge's line would cite a line of another file.
             at = bound.get(name, {}).get(index)
+            if (at is not None and at.get("unrecorded") and not elsewhere
+                    and _path(named if named is not None else result["file"]) != _path(at["file"])
+                    and _is_offered_file(files, named if named is not None else result["file"])):
+                # The body the form cites declares no such name (a call of it there, say): the judge compared the
+                # form with the check's location or a candidate, as for a form bound to nothing, so it is taken there.
+                at = None
             if at is not None and not elsewhere:
                 judged = _path(named if named is not None else result["file"])
                 if name in methods:
