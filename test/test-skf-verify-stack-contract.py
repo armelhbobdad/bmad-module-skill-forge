@@ -993,6 +993,43 @@ def test_a_generic_repository_name_names_no_skill(tmp_path):
     assert mentions["unmentioned"] == ["gh-cli"] and mentions["candidates"] == []
 
 
+def test_a_stack_skill_is_its_own_subdivision_never_an_orphan(tmp_path):
+    """hc stack-skill-orphan, F-20: a stack skill has no source_repo by design, so the Orphan rule listed the
+    dogfood's compose stack and told the user to re-run [CS]. Section 4 keys a Stack skill subdivision on the
+    inventory's skill_type before it splits the rest on source_repo_basename, with no advice, and the report
+    lists it."""
+    coverage = _read(REFERENCES / "coverage.md")
+    extras = _section(coverage, "### 4. Detect Extra Skills", "### 5.")
+    assert "**Subdivide them by the skill's `skill_type`, then its `source_repo_basename`, in `{inventoryFile}`:**" \
+        in extras
+    bullets = [line for line in extras.splitlines() if line.startswith("- **")]
+    assert [b.split("**")[1] for b in bullets] == ["Stack skill", "Extra (unreferenced)",
+                                                   "Orphan (source_repo unresolvable)"]
+    stack, _, orphan = bullets
+    assert "when `skill_type` is `stack`, whatever its `source_repo_basename`" in stack
+    assert ('"Stack skill `{skill_name}` (composed from other skills): not cross-referenced against the '
+            'architecture."') in stack
+    assert "[CS]" not in stack and "[QS]" not in stack and "Re-run" not in stack
+    assert "is null for any other skill" in orphan
+    assert "**Stack Skills (informational):**" in _section(coverage, "### 5. Display Coverage Results", "### 6.")
+    six = _section(coverage, "### 6. Append to Report", "```bash")
+    assert "the Stack skill, Extra (unreferenced) and Orphan (source_repo unresolvable) subdivisions" in six
+    # The inventory carries what the rule keys on: a stack enumerates with skill_type `stack` and no basename.
+    skills = tmp_path / "skills"
+    _skill(skills, "zod", "# Zod\n", "https://github.com/colinhacks/zod")
+    package = skills / "app-stack" / "1.0.0" / "app-stack"
+    package.mkdir(parents=True)
+    (package / "SKILL.md").write_bytes(b"# App stack\n")
+    (package / "metadata.json").write_bytes(json.dumps({
+        "name": "app-stack", "skill_type": "stack", "generated_by": "create-stack-skill", "confidence_tier": "T1",
+        "exports": [], "libraries": ["zod"]}).encode("utf-8"))
+    enum = _run([ENUMERATE, "enumerate", skills, "--reliability"])
+    assert enum.returncode == 0, enum.stderr
+    entries = {e["name"]: e for e in json.loads(enum.stdout)["skills"]}
+    assert entries["app-stack"]["skill_type"] == "stack" and entries["app-stack"]["source_repo_basename"] is None
+    assert entries["zod"]["skill_type"] is None and entries["zod"]["source_repo_basename"] == "zod"
+
+
 def _with_alias(skills: list[dict], name: str, term: str) -> list[dict]:
     """The --skills array of coverage.md's second run: the model's term added to the skill's aliases."""
     return [{**s, "aliases": [*s["aliases"], term]} if s["name"] == name else s for s in skills]
@@ -1169,8 +1206,8 @@ def test_coverage_states_each_rule_once():
     coverage = _read(REFERENCES / "coverage.md")
     extras = _section(coverage, "### 4. Detect Extra Skills", "### 5.")
     assert extras.count("**Subdivide") == 1 and "**For each extra skill:**" not in extras
-    assert [line for line in extras.splitlines() if line.startswith("Both are informational")] == [
-        "Both are informational: neither affects the coverage verdict."]
+    assert [line for line in extras.splitlines() if line.startswith("All three are informational")] == [
+        "All three are informational: none affects the coverage verdict."]
     for note in ("exists and has a resolvable `source_repo`, but no architecture reference was found.",
                  "has no resolvable `source_repo`, so it cannot be cross-referenced against the architecture."):
         assert coverage.count(note) == 1, note

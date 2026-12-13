@@ -86,11 +86,12 @@ uv run {coverageTallyScript} --stdin < "{run_dir}/coverage-rows.json" > "{run_di
 
 Check if any skills in the inventory are not referenced in the architecture document: a skill in the `unmentioned` or `fenced_only` list of `{docMentionsFile}`, as §3 left it.
 
-**Subdivide them by the skill's `source_repo_basename` in `{inventoryFile}`:**
+**Subdivide them by the skill's `skill_type`, then its `source_repo_basename`, in `{inventoryFile}`:**
+- **Stack skill** when `skill_type` is `stack`, whatever its `source_repo_basename`: "Stack skill `{skill_name}` (composed from other skills): not cross-referenced against the architecture." A stack names no repository of its own by design, so it is never an Orphan and gets no advice.
 - **Extra (unreferenced)** when `source_repo_basename` is set: "Skill `{skill_name}` exists and has a resolvable `source_repo`, but no architecture reference was found."
-- **Orphan (source_repo unresolvable)** when `source_repo_basename` is null (metadata.json records no `source_repo`, or none a repository name can be read from): "Skill `{skill_name}` has no resolvable `source_repo`, so it cannot be cross-referenced against the architecture. Re-run [CS] or update the skill's metadata."
+- **Orphan (source_repo unresolvable)** when `source_repo_basename` is null for any other skill (metadata.json records no `source_repo`, or none a repository name can be read from): "Skill `{skill_name}` has no resolvable `source_repo`, so it cannot be cross-referenced against the architecture. Re-run [CS] or update the skill's metadata."
 
-Both are informational: neither affects the coverage verdict.
+All three are informational: none affects the coverage verdict.
 
 ### 5. Display Coverage Results
 
@@ -128,6 +129,9 @@ uv run {coverageTallyScript} --render --stdin < "{run_dir}/coverage-rows.json" >
 {For each extra skill:}
 - `{skill_name}`: not referenced in architecture document
 
+{IF any Stack skill:}
+**Stack Skills (informational):** {the §4 Stack skill names}: composed from other skills, not cross-referenced against the architecture.
+
 {IF a skill of the helper's `fenced_only` list is Extra:}
 **Detection limitation:** {those skills} appear only inside fenced code, which coverage does not read, so they count as Extra. {IF a `fenced_blocks[]` entry of `{docMentionsFile}` has the `info` string `mermaid`:}Part of the stack is drawn in a Mermaid diagram: list its technologies in prose (a Tech Stack section, say), then re-run **[VS]**.{ELSE:}Name them in prose, then re-run **[VS]**."
 
@@ -135,7 +139,7 @@ uv run {coverageTallyScript} --render --stdin < "{run_dir}/coverage-rows.json" >
 
 `{feasibilitySchemaRef}` is `{feasibilitySchemaHelper}`, the module root's `shared/references/feasibility-report-schema.md`.
 
-Write the **Coverage Analysis** section of `{outputFile}` (see `{feasibilitySchemaRef}`; its section headings are fixed and ordered: `## Executive Summary`, `## Coverage Analysis`, `## Integration Verdicts`, `## Recommendations`, `## Evidence Sources`). First write `{run_dir}/coverage-section.md`: the §5 header `| Technology | Source Section | Skill Match | Verdict |` and its delimiter row, a blank line, then the coverage percentage, the missing skill recommendations, the Replaced (being removed/replaced) subdivision from section 3 with its cited removal evidence and no [CS]/[QS] recommendation, the Extra (unreferenced) and Orphan (source_repo unresolvable) subdivisions from section 4, and the §5 detection limitation when it shows. The report keeps its `## Coverage Analysis` line, so the file holds no `#` or `##` heading. Then run the calls in order, stopping at the first that exits non-zero:
+Write the **Coverage Analysis** section of `{outputFile}` (see `{feasibilitySchemaRef}`; its section headings are fixed and ordered: `## Executive Summary`, `## Coverage Analysis`, `## Integration Verdicts`, `## Recommendations`, `## Evidence Sources`). First write `{run_dir}/coverage-section.md`: the §5 header `| Technology | Source Section | Skill Match | Verdict |` and its delimiter row, a blank line, then the coverage percentage, the missing skill recommendations, the Replaced (being removed/replaced) subdivision from section 3 with its cited removal evidence and no [CS]/[QS] recommendation, the Stack skill, Extra (unreferenced) and Orphan (source_repo unresolvable) subdivisions from section 4, and the §5 detection limitation when it shows. The report keeps its `## Coverage Analysis` line, so the file holds no `#` or `##` heading. Then run the calls in order, stopping at the first that exits non-zero:
 
 ```bash
 uv run {reportUpdateScript} replace-section --report "{outputFile}" --heading 'Coverage Analysis' < "{run_dir}/coverage-section.md"
