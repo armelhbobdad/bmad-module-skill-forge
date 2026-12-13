@@ -88,7 +88,7 @@ Indexed pipe-delimited format for CLAUDE.md managed section (~80-120 tokens per 
 - **Inline content:** Each index line includes a brief inline summary (~10 words) so the agent can decide whether to read the full section
 - **gotchas line:** at most 3 of the most critical pitfalls or breaking changes, separated by `; `, inline: it prevents mistakes without requiring a file read
 - **Token budget:** ~80-120 tokens per skill (justified by Vercel's finding that indexed format maintains performance at 80% compression)
-- **T1-now content only** — no T2 annotations in the snippet
+- **No T2 annotations:** the snippet carries no T2 annotation, confidence label or citation. Its gotchas line may still state, in plain words, a breaking change or deprecation that SKILL.md's `## Migration & Deprecation Warnings` section lists (written from the T2-future annotations): `shared/references/snippet-content-rules.md` §3a gives the rule
 - **Section anchors** (`#quick-start`, `#key-types`) must match actual SKILL.md heading slugs
 - **Version** comes from source detection, not brief default
 

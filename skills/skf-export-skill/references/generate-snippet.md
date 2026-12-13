@@ -8,11 +8,11 @@ snippetContentRulesData: 'shared/references/snippet-content-rules.md'
 
 ## STEP GOAL:
 
-To generate or update context-snippet.md for the skill in the Vercel-aligned indexed format, with T1-now content only.
+To generate or update context-snippet.md for the skill in the Vercel-aligned indexed format, with no T2 annotation in it.
 
 ## Rules
 
-- Focus only on generating the context-snippet.md content: T1-now only, no T2 annotations
+- Focus only on generating the context-snippet.md content: it carries no T2 annotation, confidence label or citation, and T2-future content reaches its gotchas line only as SKILL.md's `## Migration & Deprecation Warnings` section states it (`{snippetContentRulesData}` §3a)
 - If `passive_context: false` was detected in step 1, skip this step entirely
 - **Multi-skill mode:** when step 1 loaded more than one skill (`len(skill_batch) > 1`), iterate sections 2 to 5 per skill. Each skill has its own prior snippet state (§2.5: its `prior_gotchas` carry-forward and its `prior_api`): do not share state across skills. §2.7 resolves `{skill_root}`, the snippet's root only, and §2.8 creates the stage folder once for the run (neither depends on the skill).
 - Every HALT names its exit code, `halt_reason` and phase; in headless mode it first emits its envelope as `references/result-envelope.md` states
