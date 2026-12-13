@@ -74,7 +74,11 @@ and writes atomically (a fresh temp file beside the real file, its mode kept).
 It changes `description` only with --fix-description. A symlinked SKILL.md is
 written through when its real path is inside a scanned root; one whose real
 path is outside every root, or a read-only file, is kept as is and listed in
-`fixes` as not applied, with the reason.
+`fixes` as not applied, with the reason. Each file is read again just before
+it is fixed, as 1.2.0 does, so two paths to one file see each other's fix.
+The write goes to the folder the root check saw (on POSIX through that
+folder's open descriptor): a file or folder swapped for a symlink meanwhile
+makes the fix not applied, never a write outside the root.
 
 Differences from skill-check 1.2.0 that hold in both profiles:
   - a `skill-check.config.json` in the current folder is read only when
@@ -87,14 +91,39 @@ Differences from skill-check 1.2.0 that hold in both profiles:
     and exclude patterns, are refused with exit 2 (1.2.0's picomatch misreads
     POSIX classes; the allowlist, read by minimatch, accepts them);
   - a symlink back to a folder already on the walk is not followed again
-    (fast-glob follows it until the system refuses the path);
+    (fast-glob follows it until the system refuses the path: on Linux 41
+    copies of each skill below it, or exit 2 with "ELOOP: too many symbolic
+    links encountered" and nothing on stdout);
+  - a brace expansion that gives more than 100000 patterns in an include or
+    exclude is refused with exit 2 (1.2.0 stops near 130000 with "Maximum
+    call stack size exceeded");
   - UNC and drive-letter link targets are reported as broken without a
     lookup, so Windows never opens a network path;
   - text output (`check --format text`) is the port's own layout, one header
-    per file, with control characters from skill files escaped.
-The skf profile also: keeps one path per real file when symlinks lead to the
-same SKILL.md, reports an unreadable folder as skf.unreadable_path and goes on
-(1.2.0 stops with exit 2), requires every root and both diff targets to exist,
+    per file; it and `diff --format text` escape control characters from
+    skill files, which 1.2.0 prints raw (U+FFFD for a lone surrogate);
+  - --fix keeps a writable SKILL.md in a read-only folder as is ("the folder
+    is read-only"), where 1.2.0 writes it in place; and it replaces a
+    hard-linked SKILL.md with a new file, so the file's other names keep the
+    old text, where 1.2.0 writes through every name;
+  - YAML read by PyYAML rather than the yaml package: a lone CR inside the
+    frontmatter is a line break (1.2.0: frontmatter.required, "Nested
+    mappings are not allowed in compact mappings"); a list or mapping used
+    as a key is named from its parsed value, so an alias inside it shows its
+    value ("[ x ]", or "[  ]" while the aliased list is still being read)
+    where 1.2.0 shows the source ("*k"), and a key that contains itself is
+    frontmatter.required ("found unconstructable recursive node") where
+    1.2.0 names it "[ a, *k ]"; and the parser's own wording after "invalid
+    YAML frontmatter: " differs.
+Like 1.2.0, the parity profile writes output.reportPath through a symlink
+planted there, and treats an argument that is not valid UTF-8 as Node does
+(each bad byte becomes U+FFFD; --skill-dir-name is refused instead, exit 2).
+The skf profile also: walks each real folder once, its own path before any
+link to it, keeps one path per real file and names the links it skipped on
+stderr; reports an unreadable folder as skf.unreadable_path and goes on
+(1.2.0 stops with exit 2); names on stderr a folder it skips because its name
+is not valid UTF-8; refuses an output.reportPath that resolves outside the
+current folder (exit 2); requires every root and both diff targets to exist;
 and reads the config key `frontmatter.extraKnownFields`, which 1.2.0 rejects.
 """
 
