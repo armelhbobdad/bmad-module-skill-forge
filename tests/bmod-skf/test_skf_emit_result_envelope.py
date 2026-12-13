@@ -3652,10 +3652,18 @@ DAY = 86400
 
 
 def _age(path: Path, days: float) -> None:
-    """Set the modification time of `path` and each entry directly in it `days` days back."""
+    """Set the modification time of `path` and each entry directly in it `days` days back.
+
+    A link's own time is set where the platform can (not on Windows, whose
+    os.utime cannot leave a link unfollowed); elsewhere a link is left as it is.
+    """
     when = time.time() - days * DAY
+    own_link_time = os.utime in os.supports_follow_symlinks
     for entry in [*path.iterdir(), path] if path.is_dir() else [path]:
-        os.utime(entry, (when, when), follow_symlinks=False)
+        if own_link_time:
+            os.utime(entry, (when, when), follow_symlinks=False)
+        elif not entry.is_symlink():
+            os.utime(entry, (when, when))
 
 
 def _run_folder(root: Path, name: str, days: float) -> Path:
