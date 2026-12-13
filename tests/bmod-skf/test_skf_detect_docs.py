@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -62,6 +62,16 @@ def assert_result_shape(entry: Dict[str, Any]) -> None:
 # --------------------------------------------------------------------------
 # Mock helpers
 # --------------------------------------------------------------------------
+
+def _ref_check(calls: List[str], error: Optional[str] = None):
+    """A stand-in for _gh_api_error: it records the commits path it is asked
+    about and answers `error` (None: the ref resolves). No test reaches the
+    live GitHub API."""
+    def check(path):
+        calls.append(path)
+        return error
+    return check
+
 
 def _make_gh_mock(responses: Dict[str, str]):
     """Return a side_effect for subprocess.run that mocks gh api calls."""
@@ -283,10 +293,11 @@ class TestDetectDocsFolder:
 
         def gh_side(args):
             calls.append(args[1])
-            return "0123abc" if "/commits/" in args[1] else None  # the ref resolves; no README, no docs/
+            return None  # no README, no docs/
 
         warnings = []
-        with patch.object(mod, "_run_gh", side_effect=gh_side):
+        with patch.object(mod, "_run_gh", side_effect=gh_side), \
+                patch.object(mod, "_gh_api_error", side_effect=_ref_check(calls)):  # the ref resolves
             with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
                 assert mod.detect(REPO_URL, skip_pages_api=True, ref=ref, warnings=warnings) == []
 
@@ -298,10 +309,13 @@ class TestDetectDocsFolder:
         assert warnings == [] and ("repos/example/repo/contents/docs" in calls) == (query == "")
         assert any("/commits/" in c for c in calls) == bool(query)
 
-    @pytest.mark.parametrize("ref", ["v9.9.9", "{source_ref}"])
-    def test_a_ref_the_api_cannot_resolve_reads_the_default_branch_and_warns(self, ref):
-        """Not "none found": an unresolvable ref (a garbled or unfilled one, or one the API refuses) reads the
-        README and docs/ on the default branch, as before --ref, and says so."""
+    @pytest.mark.parametrize("ref, error", [
+        ("v9.9.9", "gh: No commit found for SHA: v9.9.9 (HTTP 422)\n"),
+        ("{source_ref}", "gh: Not Found (HTTP 404)\n"),
+    ])
+    def test_a_ref_the_api_cannot_resolve_reads_the_default_branch_and_warns(self, ref, error):
+        """Not "none found": a ref the API answers is no commit (a garbled or unfilled one: HTTP 404 or 422)
+        reads the README and docs/ on the default branch, as before --ref, and says so."""
         listing = json.dumps([{"name": "api.md",
                                "download_url": "https://raw.githubusercontent.com/example/repo/main/docs/api.md"}])
         calls = []
@@ -311,7 +325,8 @@ class TestDetectDocsFolder:
             return listing if args[1] == "repos/example/repo/contents/docs" else None
 
         warnings = []
-        with patch.object(mod, "_run_gh", side_effect=gh_side):
+        with patch.object(mod, "_run_gh", side_effect=gh_side), \
+                patch.object(mod, "_gh_api_error", side_effect=_ref_check(calls, error)):
             with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
                 results = mod.detect(REPO_URL, skip_pages_api=True, ref=ref, warnings=warnings)
 
@@ -324,16 +339,53 @@ class TestDetectDocsFolder:
                                         "and docs/ were read on the default branch",
                              "code": "REF_FALLBACK", "ref": ref}]
 
+    @pytest.mark.parametrize("error", [
+        "",                                                     # no gh
+        "gh: Bad credentials (HTTP 401)\n",
+        "gh: API rate limit exceeded for user ID 1. (HTTP 403)\n",
+        "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n",
+        "gh: Server Error (HTTP 502)\n",
+    ])
+    def test_a_ref_check_that_fails_another_way_keeps_the_ref(self, error):
+        """item1-rest F3: only an answer that the ref is no commit falls back. When the check itself fails,
+        the README and docs/ are read at the ref, as before the check, and no fallback is claimed."""
+        calls = []
+
+        def gh_side(args):
+            calls.append(args[1])
+            return None
+
+        warnings = []
+        with patch.object(mod, "_run_gh", side_effect=gh_side), \
+                patch.object(mod, "_gh_api_error", side_effect=_ref_check(calls, error)):
+            with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
+                assert mod.detect(REPO_URL, skip_pages_api=True, ref="v1.2.0", warnings=warnings) == []
+        assert "repos/example/repo/contents/docs?ref=v1.2.0" in calls
+        assert "repos/example/repo/readme?ref=v1.2.0" in calls
+        assert "repos/example/repo/contents/docs" not in calls and warnings == []
+
+    @pytest.mark.parametrize("returncode, stderr, expected", [
+        (0, "", None),
+        (1, "gh: Not Found (HTTP 404)\n", "gh: Not Found (HTTP 404)\n"),
+        (1, None, ""),
+    ])
+    def test_gh_api_error_returns_what_gh_printed_on_a_failure(self, returncode, stderr, expected):
+        completed = subprocess.CompletedProcess(["gh"], returncode, stdout="0123abc\n", stderr=stderr)
+        with patch.object(mod.subprocess, "run", return_value=completed) as run:
+            assert mod._gh_api_error("repos/o/r/commits/v1") == expected
+        assert run.call_args.args[0] == ["gh", "api", "repos/o/r/commits/v1", "--jq", ".sha"]
+        with patch.object(mod.subprocess, "run", side_effect=FileNotFoundError):
+            assert mod._gh_api_error("repos/o/r/commits/v1") == ""
+
     def test_docs_folder_entries_take_the_listing_urls_at_the_ref(self):
         listing = json.dumps([{"name": "api.md",
                                "download_url": "https://raw.githubusercontent.com/example/repo/v1.2.0/docs/api.md"}])
 
         def gh_side(args):
-            if args[1] == "repos/example/repo/commits/v1.2.0":
-                return "0123abc"
             return listing if args[1] == "repos/example/repo/contents/docs?ref=v1.2.0" else None
 
-        with patch.object(mod, "_run_gh", side_effect=gh_side):
+        with patch.object(mod, "_run_gh", side_effect=gh_side), \
+                patch.object(mod, "_gh_api_error", return_value=None):
             with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
                 results = mod.detect(REPO_URL, skip_pages_api=True, ref="v1.2.0")
 
