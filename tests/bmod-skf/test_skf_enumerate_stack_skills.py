@@ -2326,6 +2326,15 @@ class TestTerms:
         {"name": "prisma", "source_repo": "https://github.com/prisma/prisma",
          "source_repo_basename": "prisma", "source_root_basename": None},
     ]
+    # The library skill holds the word only as its folder alias (packages/wrangler of cloudflare/workers-sdk).
+    WRANGLER = [
+        {"name": "workers-sdk", "source_repo": "https://github.com/cloudflare/workers-sdk",
+         "source_repo_basename": "workers-sdk", "source_root_basename": "wrangler"},
+        {"name": "wrangler-cli", "source_repo": "https://github.com/cloudflare/wrangler-cli",
+         "source_repo_basename": "wrangler-cli", "source_root_basename": None},
+        {"name": "hono", "source_repo": "https://github.com/honojs/hono",
+         "source_repo_basename": "hono", "source_root_basename": None},
+    ]
 
     def test_a_cli_stem_yields_to_another_skills_source_alias(self) -> None:
         """Review round 2 of #1326: a library skill named otherwise than its repository (angular-core from
@@ -2337,13 +2346,20 @@ class TestTerms:
         assert mod.compute_terms(self.NEST) == [
             {"name": "nestjs", "aliases": ["nest"]}, {"name": "nest-cli", "aliases": []},
             {"name": "prisma", "aliases": []}]
+        # Review round 3: the folder alias counts as the repository one does.
+        assert mod.compute_terms(self.WRANGLER) == [
+            {"name": "workers-sdk", "aliases": ["wrangler"]}, {"name": "wrangler-cli", "aliases": []},
+            {"name": "hono", "aliases": []}]
         # --only narrows the output, never the words the other skills hold.
         assert mod.compute_terms(self.ANGULAR, ["angular-cli"]) == [{"name": "angular-cli", "aliases": []}]
+        assert mod.compute_terms(self.WRANGLER, ["wrangler-cli"]) == [{"name": "wrangler-cli", "aliases": []}]
 
     @pytest.mark.parametrize("fixture,doc,pair,cli", [
         ("ANGULAR", "Angular renders the dashboard and calls the Express API for each order.",
          ("angular-core", "express"), "angular-cli"),
         ("NEST", "Nest serves the REST API and reads orders through Prisma.", ("nestjs", "prisma"), "nest-cli"),
+        ("WRANGLER", "Wrangler deploys the worker, which serves the Hono app.", ("hono", "workers-sdk"),
+         "wrangler-cli"),
     ])
     def test_the_cli_skill_is_not_named_by_the_library_word(self, tmp_path: Path, fixture: str, doc: str,
                                                             pair: tuple, cli: str) -> None:
