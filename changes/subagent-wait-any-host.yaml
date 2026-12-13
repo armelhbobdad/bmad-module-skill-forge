@@ -2,3 +2,4 @@ type: fixed
 scope: all workflows, skf-forger
 summary: |
   Every workflow, and Ferris, now waits for each subagent to finish on any host, not only in Claude Code with `run_in_background: false`. The agent passes that flag where the Agent tool offers it, and on a host whose Agent tool answers at once with a launch acknowledgement it reads the subagent's output only after its completion result or notification arrives, waits at most an hour, and never ends its turn while a subagent still runs. Test Skill no longer reads its inventory or signature files before the subagent has written them (it halts `helper-failed` when one does not finish) and renews its run lock when a subagent finishes rather than when it launches; Verify Stack merges its skill summaries, and Stack Skill's compose mode writes its bundle, only once every subagent of the batch has reported.
+prs: [1336]
