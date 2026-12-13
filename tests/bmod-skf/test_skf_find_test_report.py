@@ -499,7 +499,9 @@ def test_the_indeterminate_surface_halt_records_itself_and_export_says_so():
     assert ("so a test did run: warn (code `test_report_halted`) \"**Note:** This skill's last test halted before a "
             "verdict: {last_halt.halt_reason} (at {last_halt.phase}). It said: {last_halt.reason} Fix what it names "
             "and run `@Ferris TS` again before export.\"") in load
-    assert "With `status: \"not-found\"` this note replaces the not-found note" in load
+    # #1333's skipped[] addendum to the not-found note survives the halt note that replaces it (review of #1334)
+    assert ("With `status: \"not-found\"` this note replaces the not-found note's own two sentences and keeps its "
+            "`skipped[]` addendum after it;") in load
     assert "`halted ({last_halt.halt_reason})` when no report was found but a test halted" in load
     assert "`not-found` or `not-checked`, but `halted` in place of `not-found` when `last_halt` is set" in load
     schema = (root / "bmod-skf" / "scripts" / "schemas" / "skf-export-result-envelope.v1.json").read_text(
