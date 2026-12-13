@@ -571,6 +571,8 @@ test('--write refuses an Acknowledgements block it would lose text from, and wri
       .split('\n')
       .find((line) => line.startsWith(`| [${name}](`));
   const header = (root) => acknowledgementsBlock(root).find((line) => line.startsWith('| Tool '));
+  const separator = (root) => acknowledgementsBlock(root).find((line) => line.startsWith('| ---'));
+  const note = (root) => acknowledgementsBlock(root).find((line) => line.startsWith('<!-- The Tested on column'));
   const cases = [
     // A row with no leading pipe (valid GFM), on a tool no tested list names.
     [(root) => [rowOf(root, 'BMAD Method'), rowOf(root, 'BMAD Method').slice(2)], null, /not a table row: start it with \|/],
@@ -588,6 +590,26 @@ test('--write refuses an Acknowledgements block it would lose text from, and wri
     [(root) => [rowOf(root, 'QMD'), `${rowOf(root, 'QMD')}\n`], '| [skill-check](', /blank line inside the Acknowledgements table/],
     // Prose inside the block.
     [(root) => [rowOf(root, 'QMD'), `${rowOf(root, 'QMD')}\nSee also the docs.`], 'See also the docs.', /not a table row/],
+    // A renamed column, which --write would put back.
+    [
+      (root) => [header(root), header(root).replace('Role in SKF', 'Role in Skf')],
+      null,
+      /header that is not Tool \| Role in SKF \| Tested on/,
+    ],
+    // An HTML comment of one's own where the generated note stands.
+    [
+      (root) => [note(root), '<!-- Kept in sync by hand. -->'],
+      null,
+      /HTML comment in the Acknowledgements block that is not the generated note/,
+    ],
+    // Alignment colons, which --write would drop.
+    [(root) => [separator(root), separator(root).replace('| -', '| :')], null, /alignment colons/],
+    // A row that leaves out its Tested on cell and has an unescaped | in its Role cell.
+    [
+      (root) => [rowOf(root, 'QMD'), '| [QMD](https://github.com/tobi/qmd) | Local hybrid | search engine |'],
+      null,
+      /Tested on cell, "search engine", that --write would not write/,
+    ],
   ];
   // Each finding is on the edited line (null), or on the line named.
   for (const [change, at, pattern] of cases) {
@@ -596,9 +618,12 @@ test('--write refuses an Acknowledgements block it would lose text from, and wri
     edit(root, 'README.md', from, to);
     const before = read(root, 'README.md');
     expectFinding(root, 'README.md', lineOf(root, 'README.md', at ?? to), pattern);
+    assert.match(run(root).out, /^1 finding\(s\)/m, String(pattern));
     const wrote = run(root, ['--write']);
     assert.strictEqual(wrote.status, 1, wrote.out);
     assert.match(wrote.out, /--write changes nothing in README\.md until this is fixed/);
+    // Reported once, though both the writer and the check find it.
+    assert.match(wrote.out, /^1 finding\(s\)/m, wrote.out);
     assert.strictEqual(read(root, 'README.md'), before, String(pattern));
   }
 });

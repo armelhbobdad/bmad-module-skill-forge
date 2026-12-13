@@ -176,8 +176,10 @@ function generatedNote(file) {
 }
 
 /** The note above the README Acknowledgements table, naming the list its Tested on column comes from. */
+const ACKNOWLEDGEMENTS_NOTE_START = '<!-- The Tested on column is generated from ';
+
 function acknowledgementsNote(file) {
-  return `<!-- The Tested on column is generated from ${file} by \`node tools/tool-requirements.js --write\`: edit the Tool and Role in SKF cells here, and the tested versions in that file. -->`;
+  return `${ACKNOWLEDGEMENTS_NOTE_START}${file} by \`node tools/tool-requirements.js --write\`: edit the Tool and Role in SKF cells here, and the tested versions in that file. -->`;
 }
 
 function argValue(argv, flag) {
@@ -429,6 +431,8 @@ function renderAcknowledgements(tools, rows) {
 }
 
 const SEPARATOR_ROW = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
+// A Tested on cell --write could have written: blank, "not recorded", or versions.
+const TESTED_CELL = /^(?:|not recorded|\d[\w.+-]*(?:, \d[\w.+-]*)*)$/;
 
 /**
  * The table between the README markers `block`: { rows }, the [tool, role]
@@ -438,12 +442,27 @@ const SEPARATOR_ROW = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
  * a table without one gains it. The block may hold the generated note (an
  * HTML comment before the table), blank lines around the table and the
  * table, nothing else: a line that is not a row, a second table, or a row
- * with more cells than the header would be dropped, so it is a problem.
+ * with more cells than the header would be dropped, so it is a problem. So
+ * are the text --write would silently rewrite: another HTML comment, a
+ * header that is not Tool | Role in SKF (| Tested on), alignment colons, and
+ * a third cell that is not one --write writes (the rest of a Role cell
+ * whose | was left unescaped).
  */
 function acknowledgementsRows(lines, block) {
   const inner = lines.slice(block[0] + 1, block[1]).map((text, index) => ({ text: text.trim(), line: block[0] + 2 + index }));
   const filled = inner.filter(({ text }) => text !== '');
-  if (filled.length > 0 && /^<!--.*-->$/.test(filled[0].text)) filled.shift();
+  if (filled.length > 0 && /^<!--.*-->$/.test(filled[0].text)) {
+    if (!filled[0].text.startsWith(ACKNOWLEDGEMENTS_NOTE_START)) {
+      return {
+        problem: {
+          line: filled[0].line,
+          message:
+            'an HTML comment in the Acknowledgements block that is not the generated note, which --write rewrites: move it out of the block',
+        },
+      };
+    }
+    filled.shift();
+  }
   const stray = filled.find(({ text }) => !text.startsWith('|'));
   if (stray) {
     return {
@@ -472,8 +491,25 @@ function acknowledgementsRows(lines, block) {
       },
     };
   }
-  if (filled.length < 2 || !SEPARATOR_ROW.test(filled[1].text)) {
-    return { problem: { line: filled[0].line, message: 'an Acknowledgements table header with no | --- | row under it' } };
+  const names = splitRow(filled[0].text);
+  if (names.some((name, index) => name !== ACKNOWLEDGEMENTS_HEADER[index])) {
+    return {
+      problem: {
+        line: filled[0].line,
+        message: `an Acknowledgements table header that is not ${ACKNOWLEDGEMENTS_HEADER.join(' | ')}: --write writes that header, so rename a column in tools/tool-requirements.js`,
+      },
+    };
+  }
+  if (filled.length < 2 || !SEPARATOR_ROW.test(filled[1].text) || splitRow(filled[1].text).length !== header) {
+    return { problem: { line: filled[0].line, message: 'an Acknowledgements table header with no | --- | row of its width under it' } };
+  }
+  if (filled[1].text.includes(':')) {
+    return {
+      problem: {
+        line: filled[1].line,
+        message: 'alignment colons in the Acknowledgements | --- | row: --write writes plain dashes, so remove them',
+      },
+    };
   }
   const rows = filled.slice(2).map(({ text, line }) => ({ cells: splitRow(text), line }));
   const wide = rows.find(({ cells }) => cells.length > header);
@@ -482,6 +518,15 @@ function acknowledgementsRows(lines, block) {
       problem: {
         line: wide.line,
         message: `an Acknowledgements row of ${wide.cells.length} cells, more than the header's ${header}: write a | inside a cell as \\|`,
+      },
+    };
+  }
+  const foreign = rows.find(({ cells }) => cells.length === 3 && !TESTED_CELL.test(cells[2]));
+  if (foreign) {
+    return {
+      problem: {
+        line: foreign.line,
+        message: `an Acknowledgements Tested on cell, "${foreign.cells[2]}", that --write would not write (blank, not recorded, or versions): if it is the end of the Role cell, write its | as \\|`,
       },
     };
   }
@@ -993,7 +1038,13 @@ function main(argv = process.argv.slice(2), env = process.env) {
       else findings.push(result);
     }
   }
-  findings.push(...checkAll(root, requirements));
+  // A README the writer refused is reported again by the check: once is enough.
+  const seen = new Set(findings.map((finding) => `${finding.file}:${finding.line}:${finding.message}`));
+  for (const finding of checkAll(root, requirements)) {
+    const key = `${finding.file}:${finding.line}:${finding.message}`;
+    if (!seen.has(key)) findings.push(finding);
+    seen.add(key);
+  }
 
   for (const finding of findings) {
     const file = toPosix(finding.file);
