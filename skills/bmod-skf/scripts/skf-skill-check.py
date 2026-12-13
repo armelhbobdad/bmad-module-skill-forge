@@ -113,6 +113,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+from collections import deque
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -876,10 +877,24 @@ def build_skill(file_path: str, config: "Config") -> Skill:
 
 _BRACE_RANGE_RE = re.compile(r"^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(?:\.\.(-?\d+))?$")
 _BRACE_RANGE_LIMIT = 1000  # braces' rangeLimit, as fast-glob expands patterns
+_BRACE_RANGE_MESSAGE = (
+    "expanded array length exceeds range limit. Use options.rangeLimit to increase or disable the limit."
+)
+# brace-expansion's EXPANSION_MAX: minimatch (the allowlist) keeps this many
+# results and drops the rest. fast-glob has no such cap, but its stack gives
+# out near 130000 patterns ("Maximum call stack size exceeded", exit 2), so
+# the port refuses more than this many patterns from one include or exclude.
+_BRACE_EXPANSION_MAX = 100_000
 
 
-def _brace_range(body: str) -> list[str] | None:
-    """{1..3}, {a..c}, {01..10}, {1..9..2}: brace-expansion's sequences."""
+def _brace_range(body: str, fast_glob: bool) -> list[str] | None:
+    """{1..3}, {a..c}, {01..10}, {1..9..2}: brace sequences.
+
+    For include and exclude patterns (fast_glob) the braces package refuses a
+    numeric range without a step whose end minus its start is 1000 or more;
+    a reversed range or one with an explicit step is never refused. For the
+    allowlist (minimatch) no range is refused and at most 100000 values are
+    kept."""
     match = _BRACE_RANGE_RE.match(body)
     if not match:
         return None
@@ -890,18 +905,29 @@ def _brace_range(body: str) -> list[str] | None:
         return None
     numeric = first.lstrip("-").isdigit()
     lo, hi = (int(first), int(last)) if numeric else (ord(first), ord(last))
-    if abs(hi - lo) / step >= _BRACE_RANGE_LIMIT:
-        raise CliError(f"Brace range {{{body}}}: expanded array length exceeds range limit ({_BRACE_RANGE_LIMIT}).")
+    if fast_glob and numeric and step_text is None and hi - lo >= _BRACE_RANGE_LIMIT:
+        raise CliError(_BRACE_RANGE_MESSAGE)
+    count = abs(hi - lo) // step + 1
+    if count > _BRACE_EXPANSION_MAX:
+        if fast_glob:
+            raise CliError(_too_many_patterns(f"{{{body}}}"))
+        hi = lo + (_BRACE_EXPANSION_MAX - 1) * step if lo <= hi else lo - (_BRACE_EXPANSION_MAX - 1) * step
+    values = range(lo, hi + 1, step) if lo <= hi else range(lo, hi - 1, -step)
     if numeric:
         padded = re.match(r"^-?0\d", first) or re.match(r"^-?0\d", last)
         width = max(len(first), len(last)) if padded else 0
-        values = range(lo, hi + 1, step) if lo <= hi else range(lo, hi - 1, -step)
         return [f"{v:0{width}d}" if width else str(v) for v in values]
-    values = range(lo, hi + 1, step) if lo <= hi else range(lo, hi - 1, -step)
     return [chr(v) for v in values]
 
 
-def _split_braces(body: str) -> list[str] | None:
+def _too_many_patterns(what: str) -> str:
+    return (
+        f"Brace expansion {what} gives more than {_BRACE_EXPANSION_MAX} patterns; skf-skill-check refuses it "
+        "(skill-check 1.2.0 stops near 130000 with \"Maximum call stack size exceeded\"). Use smaller ranges."
+    )
+
+
+def _split_braces(body: str, fast_glob: bool = False) -> list[str] | None:
     parts, depth, start = [], 0, 0
     for idx, ch in enumerate(body):
         if ch == "{":
@@ -914,7 +940,7 @@ def _split_braces(body: str) -> list[str] | None:
     parts.append(body[start:])
     if len(parts) > 1:
         return parts
-    return _brace_range(body)
+    return _brace_range(body, fast_glob)
 
 
 # POSIX bracket classes as picomatch and minimatch read them (ASCII).
@@ -1074,6 +1100,15 @@ def _is_dynamic(pattern: str) -> bool:
 def expand_braces(pattern: str) -> list[str]:
     """The patterns a brace expression stands for, as fast-glob expands every
     pattern before it reads one ("skills/{a,b}" is "skills/a" and "skills/b")."""
+    out: dict[str, None] = {}
+    for expanded in _expand_braces(pattern):
+        out[expanded] = None
+        if len(out) > _BRACE_EXPANSION_MAX:
+            raise CliError(_too_many_patterns(f'in "{pattern}"'))
+    return list(out)
+
+
+def _expand_braces(pattern: str):
     i, n = 0, len(pattern)
     while i < n:
         ch = pattern[i]
@@ -1093,17 +1128,14 @@ def expand_braces(pattern: str) -> list[str]:
                     if depth == 0:
                         break
                 j += 1
-            options = _split_braces(pattern[i + 1:j]) if j < n else None
+            options = _split_braces(pattern[i + 1:j], fast_glob=True) if j < n else None
             if options is not None:
                 head, tail = pattern[:i], pattern[j + 1:]
-                out: list[str] = []
                 for option in options:
-                    for expanded in expand_braces(head + option + tail):
-                        if expanded not in out:
-                            out.append(expanded)
-                return out
+                    yield from _expand_braces(head + option + tail)
+                return
         i += 1
-    return [pattern]
+    yield pattern
 
 
 def _prunes_directories(pattern: str) -> bool:
@@ -1123,35 +1155,114 @@ def _has_bad_utf8(path_text: str) -> bool:
     return bool(_SURROGATE_RE.search(path_text))
 
 
+def _pattern_parts(pattern: str) -> list[str]:
+    """A pattern's path segments, as picomatch's scan splits it (not inside [])."""
+    if pattern.startswith("./"):
+        pattern = pattern[2:]
+    parts, depth, start = [], 0, 0
+    for idx, ch in enumerate(pattern):
+        if ch == "[":
+            depth += 1
+        elif ch == "]" and depth:
+            depth -= 1
+        elif ch == "/" and depth == 0:
+            parts.append(pattern[start:idx])
+            start = idx + 1
+    parts.append(pattern[start:])
+    return parts
+
+
+class _PartialMatcher:
+    """fast-glob's PartialMatcher: whether any include pattern can still match
+    something under a folder. fast-glob reads only such folders, so a folder
+    no pattern can reach is never read (nor reported when it cannot be)."""
+
+    def __init__(self, patterns: list[str]) -> None:
+        self.patterns = []
+        for pattern in patterns:
+            segments = []
+            for part in _pattern_parts(re.sub(r"/{2,}", "/", pattern)):
+                dynamic = _is_dynamic(part)
+                segments.append((dynamic, part, glob_regex(part) if dynamic else None))
+            first = next((i for i, seg in enumerate(segments) if seg[0] and "**" in seg[1]), None)
+            # (complete, segments, length of the part before the first globstar)
+            self.patterns.append((first is None, segments, len(segments) if first is None else first))
+
+    def match(self, rel_dir: str) -> bool:
+        parts = rel_dir.split("/")
+        levels = len(parts)
+        for complete, segments, section in self.patterns:
+            if complete and len(segments) <= levels:
+                continue
+            if not complete and levels > section:
+                return True
+            if all(
+                (seg[2].match(part) is not None) if seg[0] else seg[1] == part
+                for part, seg in zip(parts, segments)
+            ):
+                return True
+        return False
+
+
 def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     """SKILL.md files under the roots, as fast-glob finds them (dot: true, links
     followed), and the diagnostics discovery itself raises (skf profile).
 
-    Each path is checked as found: a skill folder reached through a symlink is
-    checked once per path, as 1.2.0 does, except that a link back to a folder
-    already on the walk (a cycle) is not followed again. The skf profile then
-    keeps one path per real file and says so on stderr. A folder that cannot
-    be read ends the run with exit 2, as in 1.2.0; the skf profile reports it
-    as skf.unreadable_path instead and goes on. A name that is not valid UTF-8
-    is skipped, as Node cannot open it either.
+    Folders are read breadth first, as fast-glob reads them, and only those an
+    include pattern can still reach. Each path is checked as found: a skill
+    folder reached through a symlink is checked once per path, as 1.2.0 does,
+    except that a link back to a folder already on the walk (a cycle) is not
+    followed again; a folder's listing is read once whatever the number of
+    paths to it. The skf profile walks each real folder once instead, its own
+    path before any link to it, keeps one path per real file and says so on
+    stderr. A folder that cannot be read ends the run with exit 2, as in
+    1.2.0; the skf profile reports it as skf.unreadable_path and goes on. A
+    name that is not valid UTF-8 is skipped, as Node cannot open it either
+    (the skf profile names it on stderr).
     """
     found: dict[str, None] = {}
     problems: list[dict] = []
+    skf = config.profile == "skf"
     include = [p for p in config.include if not p.startswith("!")]
     exclude = list(config.exclude) + [p[1:] for p in config.include if p.startswith("!")]
     include_res = [glob_regex(p) for p in include]
     exclude_res = [glob_regex(p) for p in exclude]
-    prune_res = [
-        glob_regex(p[:-3] if p.endswith("/**") else p.rstrip("/"))
-        for p in (e for pattern in exclude for e in expand_braces(pattern)) if _prunes_directories(p)
-    ]
+    folder_notes: list[tuple[str, str, str]] = []  # (skipped folder, its real path, folder checked)
+    listings: dict[str, list[tuple[str, bool, bool, bool]] | OSError] = {}
+    link_targets: dict[tuple[str, str], str] = {}
+    reported: set[str] = set()
 
-    def unreadable(exc: OSError) -> None:
+    def listing(real_dir: str) -> list[tuple[str, bool, bool, bool]] | OSError:
+        """(name, is folder, is file, is symlink) for each entry, links followed."""
+        cached = listings.get(real_dir)
+        if cached is None:
+            try:
+                entries = []
+                with os.scandir(real_dir) as scan:
+                    for entry in scan:
+                        try:
+                            is_link = entry.is_symlink()
+                            is_dir, is_file = entry.is_dir(), entry.is_file()
+                        except OSError:
+                            is_link, is_dir, is_file = False, False, False
+                        entries.append((entry.name, is_dir, is_file, is_link))
+                entries.sort()
+                cached = entries
+            except OSError as exc:
+                cached = exc
+            listings[real_dir] = cached
+        return cached
+
+    def unreadable(exc: OSError, dirpath: str, real: str) -> None:
         if isinstance(exc, FileNotFoundError):  # gone since it was listed; fast-glob skips it too
             return
-        if config.profile != "skf":
+        exc = OSError(exc.errno, exc.strerror, dirpath)
+        if not skf:
             raise CliError(_node_error(exc))
-        rel = to_posix(os.path.relpath(str(exc.filename), config.cwd))
+        if real in reported:
+            return
+        reported.add(real)
+        rel = relative_path(config.cwd, dirpath)
         sys.stderr.write(f"skf-skill-check: cannot read {safe_text(rel)}: {exc.strerror}\n")
         problems.append(make_diagnostic(
             "skf.unreadable_path", "error",
@@ -1167,33 +1278,65 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
             continue
         if not os.path.isdir(root):
             continue
-        chains: dict[str, frozenset[str]] = {}
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=True, onerror=unreadable):
-            real = os.path.realpath(dirpath)
-            chain = chains.get(os.path.dirname(dirpath), frozenset())
-            if real in chain:  # a link back to a folder on this walk: do not loop
-                dirnames[:] = []
-                continue
-            chains[dirpath] = chain | {real}
-            rel_dir = to_posix(os.path.relpath(dirpath, root))
-            rel_dir = "" if rel_dir == "." else rel_dir + "/"
-            for name in [n for n in dirnames + filenames if _has_bad_utf8(n)]:
-                shown = name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
-                sys.stderr.write(f"skf-skill-check: skipped {safe_text(rel_dir + shown)}: the name is not valid UTF-8\n")
-            dirnames[:] = sorted(
-                d for d in dirnames
-                if not _has_bad_utf8(d) and not any(rx.match(rel_dir + d) for rx in prune_res)
-            )
-            for name in filenames:
-                rel = rel_dir + name
-                full = os.path.join(dirpath, name)
-                if _has_bad_utf8(name) or not os.path.isfile(full):
+        # fast-glob expands every pattern's braces first (and may refuse a range).
+        matcher = _PartialMatcher([e for pattern in include for e in expand_braces(pattern)])
+        prune_res = [
+            glob_regex(p[:-3] if p.endswith("/**") else p)
+            for p in (e for pattern in exclude for e in expand_braces(pattern)) if _prunes_directories(p)
+        ]
+        root_real = os.path.realpath(root)
+        # (path, path from the root, real path, real paths on the way, reached through a link)
+        queue = deque([(root, "", root_real, frozenset([root_real]), False)])
+        later: deque = deque()  # skf: folders reached through a link wait for the real tree
+        walked: dict[str, str] = {}  # skf: real folder -> the path it was walked as
+        while queue or later:
+            dirpath, rel_dir, real, chain, via_link = queue.popleft() if queue else later.popleft()
+            if skf:
+                if real in walked:
+                    folder_notes.append((dirpath, real, walked[real]))
                     continue
-                if any(rx.match(rel) for rx in include_res) and not any(rx.match(rel) for rx in exclude_res):
-                    found[os.path.abspath(full)] = None
+                walked[real] = dirpath
+            entries = listing(real)
+            if isinstance(entries, OSError):
+                unreadable(entries, dirpath, real)
+                continue
+            prefix = rel_dir + "/" if rel_dir else ""
+            for name, is_dir, is_file, is_link in entries:
+                if _has_bad_utf8(name):
+                    if skf:
+                        shown = name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+                        sys.stderr.write(
+                            f"skf-skill-check: skipped {safe_text(prefix + shown)}: the name is not valid UTF-8\n"
+                        )
+                    continue
+                rel = prefix + name
+                if is_dir:
+                    if not matcher.match(rel) or any(rx.match(rel) for rx in prune_res):
+                        continue
+                    path = os.path.join(dirpath, name)
+                    if is_link or _IS_WINDOWS:  # resolved once per real folder, however many paths lead to it
+                        child_real = link_targets.get((real, name))
+                        if child_real is None:
+                            child_real = link_targets[(real, name)] = os.path.realpath(os.path.join(real, name))
+                    else:
+                        child_real = os.path.join(real, name)
+                    if child_real in chain:  # a link back to a folder on this walk: do not loop
+                        continue
+                    child = (path, rel, child_real, chain | {child_real}, via_link or is_link)
+                    (later if skf and child[4] else queue).append(child)
+                elif is_file:
+                    if any(rx.match(rel) for rx in include_res) and not any(rx.match(rel) for rx in exclude_res):
+                        found[os.path.join(dirpath, name)] = None
     files = sorted(found, key=js_sort_key)
-    if config.profile == "skf":
+    if skf:
         files = _one_path_per_real_file(files, config)
+        reals = [os.path.realpath(path) for path in files]
+        for dirpath, real, first in folder_notes:
+            if any(_is_within(file_real, real) for file_real in reals):
+                sys.stderr.write(
+                    f"skf-skill-check: {safe_text(relative_path(config.cwd, dirpath))} is the same folder as "
+                    f"{safe_text(relative_path(config.cwd, first))}; checked once (skf profile)\n"
+                )
     return files, problems
 
 
@@ -2967,9 +3110,11 @@ def _rule_json(rule: Rule) -> dict:
 
 def cmd_rules(opts: argparse.Namespace) -> int:
     profile = opts.profile or "parity"
-    listed = [r for r in RULES if profile in r.profiles and (opts.format == "json" or not r.cross_skill)]
+    # One rule set per profile, the same in text and JSON: parity lists and
+    # finds the 20 core rules 1.2.0's `rules` knows (not the two duplicates
+    # checks); skf lists and finds all of its rules, cross-skill ones included.
+    listed = [r for r in RULES if profile in r.profiles and (profile == "skf" or not r.cross_skill)]
     if opts.rule_id:
-        # 1.2.0 finds only its 20 core rules; a rule outside the profile is unknown too.
         rule = {r.id: r for r in listed}.get(opts.rule_id)
         if rule is None:
             sys.stderr.write(f"Unknown rule: {opts.rule_id}\n")
@@ -3099,9 +3244,36 @@ def normalize_argv(argv: list[str]) -> list[str]:
     return ["check", *argv]
 
 
+def _node_argv(arg: str) -> str:
+    """An argument as Node's process.argv holds it: bytes that are not UTF-8
+    (which Python keeps as surrogate escapes) become U+FFFD."""
+    def replace(match: re.Match) -> str:
+        run = match.group()
+        if all("\udc80" <= ch <= "\udcff" for ch in run):
+            return run.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+        return "\ufffd" * len(run)
+
+    return _SURROGATE_RE.sub(replace, arg) if _SURROGATE_RE.search(arg) else arg
+
+
+def _check_skill_dir_name(args: list[str]) -> None:
+    """--skill-dir-name becomes the name --fix writes: refuse one that is not
+    valid UTF-8 rather than write U+FFFD into the file."""
+    for index, arg in enumerate(args):
+        value = None
+        if arg == "--skill-dir-name" and index + 1 < len(args):
+            value = args[index + 1]
+        elif arg.startswith("--skill-dir-name="):
+            value = arg.split("=", 1)[1]
+        if value is not None and _SURROGATE_RE.search(value):
+            raise CliError("--skill-dir-name must be valid UTF-8.")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     try:
+        _check_skill_dir_name(args)
+        args = [_node_argv(arg) for arg in args]
         opts = build_parser().parse_args(normalize_argv(args))
         if getattr(opts, "command", None) == "check":
             opts.include = _comma_list(opts.include)
