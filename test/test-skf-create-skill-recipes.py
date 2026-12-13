@@ -1838,8 +1838,7 @@ def test_python_recipe_skips_a_nested_decorator_registered_function(tmp_path: Pa
     assert _matches(AST_GREP, block, root, rules) == [("server.py", 1, "make_server")]
     entry = next(line for line in PATTERNS.read_text(encoding="utf-8").splitlines()
                  if line.lstrip().startswith("- **`python-public-functions`, `python-public-classes`:**"))
-    assert ("a def a decorator registers inside another function (an `@mcp.tool()` tool in a server factory): "
-            "read it by eye, or match it with `find_code` and record the pattern as its `ast_recipe`") in entry
+    assert "a def a decorator registers inside another function (an `@mcp.tool()` tool in a server factory);" in entry
 
 
 @needs_ast_grep

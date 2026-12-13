@@ -441,7 +441,7 @@ def test_ccc_ranking_orders_the_files_read_one_at_a_time() -> None:
             "`{extractionPatternsData}` says") in integration
     assert ("Display: \"**CCC discovery: {N} files ranked by semantic relevance.** Files read one at a time "
             "follow this order.\"") in integration
-    ranking = _slice(_read(PATTERNS), "### CCC Pre-Ranking Strategy", "### ast-grep Patterns")
+    ranking = _slice(_read(PATTERNS), "### CCC Pre-Ranking Strategy", "### Recipes and Confidence")
     assert ("rank the files extraction reads one at a time: those the recipe runner leaves to source reading (its "
             "`file_issues`, its extraction gaps and the files of a language no recipe reads), or the filtered file "
             "list when extraction runs without the runner") in ranking
@@ -1032,14 +1032,14 @@ BY_HAND = SHARED_REFS / "extraction-patterns-by-hand.md"
 CUT = "## Running the Recipes Without the Runner"
 # The whole file stays under the 9,000-token budget of a single-purpose
 # reference (tiktoken cl100k_base) and what every run reads under the 4,500 of
-# a multi-branch one: about 4 characters a token, so 36,000 and 18,800
+# a multi-branch one: about 4 characters a token, so 36,000 and 18,650
 # characters stand in for them here (#1146's two co-import lines, which name
-# the helper that counts, added 100, naming create-skill's steps as the
-# relabel rule's readers, once the file moved to shared/references/, 50, and
-# Known Limitation #11's def a decorator registers inside another function,
-# such as an MCP server factory's tools, 150).
+# the helper that counts, added 100, and naming create-skill's steps as the
+# relabel rule's readers, once the file moved to shared/references/, 50).
+# Measured at #1332, after the Forge+ and Deep tiers were folded into Forge's:
+# 18,030 characters, 4,479 tokens.
 PATTERNS_CHAR_BUDGET = 36_000
-EVERY_RUN_CHAR_BUDGET = 18_800
+EVERY_RUN_CHAR_BUDGET = 18_650
 
 
 def test_the_patterns_file_keeps_only_what_every_run_reads() -> None:
