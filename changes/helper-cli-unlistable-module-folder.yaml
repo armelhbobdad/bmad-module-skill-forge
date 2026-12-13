@@ -1,6 +1,6 @@
 type: fixed
 scope: helper-cli
 summary: |
-  `npx bmad-module-skill-forge status` and `migrate` now go on when `_bmad/skf/` cannot be listed, for example for lack of permission. `status` stopped with "Failed to read status" and `migrate` printed a stack trace. Both now leave that folder's entries where they are and warn "`_bmad/skf/` could not be listed (`EACCES`): its entries are left where they are.", and a `migrate` that applies its plan reports the check `module_folder_holds_only_scripts` as false, where it read the folder as empty and said true.
+  When `_bmad/skf/` is there but cannot be read, for example for lack of permission after a `sudo` run left it owned by root, `npx bmad-module-skill-forge@13 status` now goes on: it lists the other Skill Forge 12 files, leaves out the entries of `_bmad/skf/`, says the folder could not be read and why (`EACCES`, for one), and gives fixing its permissions, then running `status` again, as the next step. It stopped with "Failed to read status". `npx bmad-module-skill-forge@13 migrate` refuses and changes nothing, with `reason` `module-unreadable` and a message that names the folder, the error and the fix, where it printed a stack trace, or said Skill Forge 13 was not set up when the folder holding its scripts could not be read. Neither gives `bmad setup skf` or a migrate command as the next step then.
 issues: [1315]
 prs: [1320]

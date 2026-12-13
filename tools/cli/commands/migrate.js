@@ -15,7 +15,8 @@
  *
  * Exit codes: 0 when the plan is applied with every check passing, printed
  * (--dry-run), declined or empty; 1 when migrate refuses (a BMAD v6 project,
- * SKF 13 not set up, no Python 3.11, a config layer that does not parse),
+ * SKF 13 not set up, a _bmad/skf/ it cannot read, no Python 3.11, a config
+ * layer that does not parse),
  * finds only leftovers or a config SKF 13 cannot start with, cannot apply
  * without --yes, fails, or applies the plan and a check fails (the JSON
  * still says migrated, with its `checks`).
@@ -45,6 +46,7 @@ function planLines(plan, { preview = false } = {}) {
   const lines = [];
   if (plan.nothingToDo) {
     lines.push(chalk.green('Nothing to do: no Skill Forge 12 files or settings are left in this project.'));
+    for (const warning of plan.warnings) lines.push(chalk.yellow(`Warning: ${warning}`));
     return lines;
   }
   if (plan.preflight && !plan.preflight.ok) {

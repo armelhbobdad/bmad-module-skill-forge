@@ -57,6 +57,7 @@ const {
   posix,
   readProjectState,
   skillsFolders,
+  unreadableModuleText,
 } = require('./project-state');
 const { findPython, preflightConfig, readTomlFiles, resolveConfig } = require('./python');
 const { v6UpgradeText } = require('./steps');
@@ -85,6 +86,8 @@ const NO_RESOLVER = `Skill Forge 13 is not set up in this project: BMAD v7's con
 const SETUP_KEYS = Object.keys(CONFIG_QUESTIONS);
 const NO_SETUP_KEYS = `Skill Forge 13 is not set up in this project: [modules.skf] holds none of the answers bmad setup skf writes (${SETUP_KEYS.join(', ')}). ${SETUP_REMEDY}`;
 const NO_SCRIPTS = `Skill Forge 13 is not set up in this project: ${posix(V13_PREFLIGHT)}, which bmad setup skf installs, is missing (a [modules.skf] table that BMAD v6 wrote for Skill Forge 12 is no setup). ${SETUP_REMEDY}`;
+/** The refusal for a _bmad/skf/ that is there but cannot be read, by the error's code. */
+const unreadableRefusal = (code) => new MigrateRefusal('module-unreadable', `${unreadableModuleText(code)}, then run migrate again.`);
 // SKF 12's health check turned autosubmit on only for this key's plain, lowercase `true`.
 const AUTOSUBMIT_KEY = 'health_check_autosubmit';
 
@@ -259,12 +262,15 @@ function platformsByCode() {
 /**
  * The entries of _bmad/skf/ that move, the manifest and the learning folder,
  * and every IDE skills folder's SKF 12 entries, each as a move, plus the
- * entries kept in the shared/ folders SKF files move out of.
+ * entries kept in the shared/ folders SKF files move out of. `unlisted` is
+ * the code of the error that kept _bmad/skf/ from being listed (EACCES, for
+ * one), else null: then none of its entries is planned.
  */
 async function planMoves(projectDir, manifest) {
   const moves = [];
   const kept = [];
   const warnings = [];
+  let unlisted = null;
   const moduleDir = path.join(projectDir, V12_MODULE_DIR);
   const moduleStat = await fs.lstat(moduleDir).catch(() => null);
 
@@ -319,8 +325,8 @@ async function planMoves(projectDir, manifest) {
   if (moduleStat && moduleStat.isSymbolicLink()) {
     warnings.push(`${posix(V12_MODULE_DIR)}/ is a link: its entries are left where they are.`);
   } else if (moduleStat && moduleStat.isDirectory()) {
-    // A folder that cannot be listed, or an entry that cannot be read, plans none of its entries: status and the
-    // plan still say what they can, and the warning names the cause.
+    // A folder that cannot be listed, or an entry that cannot be read, plans none of its entries: status says what
+    // it can and names the cause, and migrate refuses.
     try {
       const entries = [];
       for (const name of (await fs.readdir(moduleDir)).sort()) {
@@ -330,12 +336,12 @@ async function planMoves(projectDir, manifest) {
       }
       moves.push(...entries);
     } catch (error) {
-      warnings.push(`${posix(V12_MODULE_DIR)}/ could not be listed (${error.code ?? error.message}): its entries are left where they are.`);
+      unlisted = error.code ?? error.message;
     }
   }
   if (await fs.lstat(path.join(projectDir, V12_MANIFEST)).catch(() => null))
     moves.push({ path: posix(V12_MANIFEST), kind: 'manifest', type: 'file' });
-  return { moves, kept, warnings };
+  return { moves, kept, warnings, unlisted };
 }
 
 /**
@@ -555,8 +561,9 @@ async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
 
 /**
  * Read the project and plan the migration. Throws MigrateRefusal when SKF 13
- * is not set up, Python 3.11 or later is missing, a config layer does not
- * parse or the resolver fails: then nothing may change.
+ * is not set up, _bmad/skf/ cannot be read, Python 3.11 or later is missing,
+ * a config layer does not parse or the resolver fails: then nothing may
+ * change.
  *
  * @param {string} projectDir
  * @param {{ now?: Date, env?: object }} options
@@ -573,6 +580,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   // Before the setup checks: a BMAD v6 project cannot set Skill Forge 13 up at all.
   const state = await readProjectState(root);
   if (state.v6Only) throw new MigrateRefusal('bmad-v6', v6UpgradeText(undefined, state.v6Install));
+  // A _bmad/skf/ that cannot be read hides the setup and the Skill Forge 12 entries to move: a plan without them would
+  // leave them, and a later run would find nothing to do.
+  if (state.moduleUnreadable) throw unreadableRefusal(state.moduleUnreadable);
   if (!(await isFile(path.join(root, RESOLVER)))) throw new MigrateRefusal('not-set-up', NO_RESOLVER);
   if (!state.v13Preflight) throw new MigrateRefusal('not-set-up', NO_SCRIPTS);
 
@@ -626,6 +636,7 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   const { restores, notes } = planRestores(root, v12, effective, core, { inUserLayer, inCustom });
   const manifest = await readManifest(root);
   const planned = await planMoves(root, manifest);
+  if (planned.unlisted) throw unreadableRefusal(planned.unlisted);
   warnings.push(...planned.warnings);
 
   const ideCodes = [

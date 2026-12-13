@@ -4683,72 +4683,156 @@ async function testMigrateFailures() {
       'the config file cannot be put back: the backup folder holds its original',
     );
 
-    // _bmad/skf/ cannot be listed (EACCES): status and the plan say what they can, and a warning says why the
-    // entries of _bmad/skf/ stay, where status failed and migrate printed a stack before (#1315).
-    const unlisted = path.join(root, 'module-unlisted');
-    await makeV13Project(unlisted);
-    const unlistedWarning = '_bmad/skf/ could not be listed (EACCES): its entries are left where they are.';
+    // _bmad/skf/ there but out of reach: migrate refuses, changing nothing, since a plan without its entries would
+    // leave them and a later run would find nothing to do. status exits 0, names the folder and the error, leaves
+    // its entries out of the move list, and gives the folder's permissions as the next step, not setup or migrate,
+    // which cannot go on until then (#1315).
+    const unreadableFix = (code) =>
+      `_bmad/skf/ could not be read (${code}), so what it holds is not known. Fix its permissions, for example give it and what it holds back to your user if a sudo run left them owned by root`;
+    const statusFix = `${unreadableFix('EACCES')}, then run npx bmad-module-skill-forge@${PACKAGE_VERSION} status again.`;
+    const migrateFix = `${unreadableFix('EACCES')}, then run migrate again.`;
     const noTools = path.join(root, 'no-tools');
     await fs.ensureDir(noTools);
+    // What status must not say for such a folder: the setup step, any migrate command, an entry of _bmad/skf/ to move.
+    const wrongAdvice = (output) =>
+      ['bmad setup skf', MIGRATE_CLI, 'Move them into a backup', 'could not be listed'].filter((text) => output.includes(text));
+    const listsModule = (output) => output.split('\n').some((line) => /^\s+_bmad\/skf\/\S/.test(line.replaceAll(ANSI, '')));
+    const refusedUnreadable = (run) => {
+      const json = migrateJson(run);
+      return run.status === 1 && json?.status === 'refused' && json.reason === 'module-unreadable' && json.message === migrateFix;
+    };
+
+    // Cannot be listed (fault injected, as a mode 0311 folder gives): the preflight is there, the entries are not seen.
+    const unlisted = path.join(root, 'module-unlisted');
+    await makeV13Project(unlisted);
+    const unlistedEnv = { ...process.env, SKF_TEST_FAIL_READDIR: '_bmad/skf' };
     const unlistedStatus = runCli(preload, ['status'], unlisted, { ...envWithPath(noTools), SKF_TEST_FAIL_READDIR: '_bmad/skf' });
     assert(
       unlistedStatus.status === 0 &&
         !unlistedStatus.output.includes('Failed to read status') &&
-        unlistedStatus.stdout.includes(`Warning: ${unlistedWarning}`) &&
-        unlistedStatus.stdout.includes('_bmad/_config/skf-manifest.yaml'),
-      '_bmad/skf/ cannot be listed: status exits 0, lists what it can and warns about the folder',
+        unlistedStatus.stdout.includes(statusFix) &&
+        unlistedStatus.stdout.includes('_bmad/_config/skf-manifest.yaml') &&
+        wrongAdvice(unlistedStatus.stdout).length === 0 &&
+        !listsModule(unlistedStatus.stdout),
+      '_bmad/skf/ cannot be listed: status exits 0, lists the rest, names the folder and the permission fix, and gives no setup or migrate step',
       unlistedStatus.output,
     );
-    const unlistedEnv = { ...process.env, SKF_TEST_FAIL_READDIR: '_bmad/skf' };
-    const unlistedPlanRun = runCli(preload, ['migrate', '--dry-run', '--json'], unlisted, unlistedEnv);
-    const unlistedPlan = migrateJson(unlistedPlanRun);
+    const unlistedBefore = await projectSnapshot(unlisted);
+    for (const args of [
+      ['migrate', '--dry-run', '--json'],
+      ['migrate', '--yes', '--json'],
+    ]) {
+      const run = runCli(preload, args, unlisted, unlistedEnv);
+      assert(refusedUnreadable(run), `_bmad/skf/ cannot be listed: ${args.join(' ')} is refused, reason module-unreadable`, run.output);
+    }
+    const unlistedText = runCli(preload, ['migrate', '--yes'], unlisted, unlistedEnv);
     assert(
-      unlistedPlanRun.status === 0 &&
-        unlistedPlan?.status === 'planned' &&
-        unlistedPlan.warnings.includes(unlistedWarning) &&
-        !unlistedPlan.moves.some((move) => move.kind === 'module') &&
-        unlistedPlan.moves.some((move) => move.path === '_bmad/_config/skf-manifest.yaml'),
-      '_bmad/skf/ cannot be listed: the plan moves none of its entries, moves the rest, and warns',
-      unlistedPlanRun.output,
-    );
-    const unlistedText = runCli(preload, ['migrate', '--dry-run'], unlisted, unlistedEnv);
-    assert(
-      unlistedText.status === 0 && unlistedText.stdout.includes(`Warning: ${unlistedWarning}`) && !/\n\s+at /.test(unlistedText.output),
-      '_bmad/skf/ cannot be listed: the text plan warns, with no stack trace',
+      unlistedText.status === 1 &&
+        unlistedText.stderr.includes(`migrate: ${migrateFix}`) &&
+        unlistedText.stderr.includes('Nothing was changed.') &&
+        !/\n\s+at /.test(unlistedText.output),
+      '_bmad/skf/ cannot be listed, as text: migrate names the folder and the fix, changes nothing, and prints no stack trace',
       unlistedText.output,
     );
-    const unlistedRun = runCli(preload, ['migrate', '--yes', '--json'], unlisted, unlistedEnv);
-    const unlistedResult = migrateJson(unlistedRun);
     assert(
-      unlistedRun.status === 1 &&
-        unlistedResult?.status === 'migrated' &&
-        unlistedResult.checks.module_folder_holds_only_scripts === false &&
-        (await fs.pathExists(path.join(unlisted, '_bmad', 'skf', 'config.yaml'))),
-      '_bmad/skf/ cannot be listed, applied: its entries stay, and the check that it holds only scripts/ is false, not true',
-      unlistedRun.output,
+      JSON.stringify(await projectSnapshot(unlisted)) === JSON.stringify(unlistedBefore),
+      '_bmad/skf/ cannot be listed: migrate changes nothing',
     );
-    // The same with the folder's permissions taken away, on POSIX as a user other than root.
-    if (IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0)) {
-      console.log(`${colors.dim}  _bmad/skf/ with mode 000: skipped on Windows and as root${colors.reset}`);
-    } else {
-      const locked = path.join(root, 'module-locked');
-      await makeV13Project(locked);
-      const lockedDir = path.join(locked, '_bmad', 'skf');
-      await fs.chmod(lockedDir, 0o000);
-      let lockedStatus;
+
+    // The folder lists at first and then does not (planMoves's own guard): still refused, never a plan without it.
+    {
+      const fsExtra = require('fs-extra');
+      const { planMigration } = require('../tools/cli/lib/migrate');
+      const readdir = fsExtra.readdir;
+      let calls = 0;
+      fsExtra.readdir = async (dir, ...rest) => {
+        if (String(dir).replaceAll('\\', '/').endsWith('_bmad/skf') && ++calls > 1)
+          throw Object.assign(new Error('EACCES: injected by the test'), { code: 'EACCES' });
+        return readdir.call(fsExtra, dir, ...rest);
+      };
+      let refusal = null;
       try {
-        lockedStatus = runCli(preload, ['status'], locked, envWithPath(noTools));
+        await planMigration(unlisted);
+      } catch (error) {
+        refusal = error;
       } finally {
-        await fs.chmod(lockedDir, 0o755);
+        fsExtra.readdir = readdir;
       }
       assert(
-        lockedStatus.status === 0 &&
-          !lockedStatus.output.includes('Failed to read status') &&
-          lockedStatus.stdout.includes(`Warning: ${unlistedWarning}`),
-        '_bmad/skf/ with mode 000: status exits 0 and warns about the folder',
-        lockedStatus.output,
+        calls > 1 && refusal?.name === 'MigrateRefusal' && refusal.code === 'module-unreadable' && refusal.message === migrateFix,
+        '_bmad/skf/ cannot be listed when the moves are planned: planMigration refuses',
+        `${calls} ${refusal?.stack}`,
       );
     }
+
+    // The same with real permissions, on POSIX as a user other than root: mode 000 (as a root-owned 700 folder left by a
+    // sudo run is to its user), where the preflight cannot be found either, and mode 0311, searchable but not listable.
+    if (IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+      console.log(`${colors.dim}  _bmad/skf/ with modes 000 and 0311: skipped on Windows and as root${colors.reset}`);
+    } else {
+      for (const mode of [0o000, 0o311]) {
+        const shown = mode.toString(8).padStart(3, '0');
+        const locked = path.join(root, `module-mode-${shown}`);
+        await makeV13Project(locked);
+        const lockedDir = path.join(locked, '_bmad', 'skf');
+        const before = await projectSnapshot(locked);
+        await fs.chmod(lockedDir, mode);
+        const runs = {};
+        try {
+          runs.status = runCli(preload, ['status'], locked, envWithPath(noTools));
+          runs.plan = runCli(preload, ['migrate', '--dry-run', '--json'], locked);
+          runs.apply = runCli(preload, ['migrate', '--yes', '--json'], locked);
+          runs.again = runCli(preload, ['migrate', '--yes'], locked);
+        } finally {
+          await fs.chmod(lockedDir, 0o755);
+        }
+        assert(
+          runs.status.status === 0 &&
+            !runs.status.output.includes('Failed to read status') &&
+            runs.status.stdout.includes(statusFix) &&
+            runs.status.stdout.includes('.cursor/skills/skf-setup/') &&
+            wrongAdvice(runs.status.stdout).length === 0 &&
+            !listsModule(runs.status.stdout) &&
+            // Mode 000 hides the preflight too: whether Skill Forge 13 is set up is not known, rather than "not set up".
+            (mode === 0o000
+              ? runs.status.stdout.includes(
+                  'not known: _bmad/skf/scripts/skf-preflight.py could not be checked, as _bmad/skf/ could not be read (EACCES)',
+                )
+              : !runs.status.stdout.includes('not known: ')) &&
+            !runs.status.stdout.includes('not set up'),
+          `_bmad/skf/ with mode ${shown}: status exits 0, names the folder and the permission fix, and gives no setup or migrate step`,
+          wrongAdvice(runs.status.stdout).join(', ') + runs.status.output,
+        );
+        assert(
+          refusedUnreadable(runs.plan) && refusedUnreadable(runs.apply),
+          `_bmad/skf/ with mode ${shown}: migrate --dry-run and --yes are refused, reason module-unreadable`,
+          runs.plan.output + runs.apply.output,
+        );
+        assert(
+          runs.again.status === 1 && runs.again.stderr.includes(`migrate: ${migrateFix}`) && !runs.again.stdout.includes('Nothing to do'),
+          `_bmad/skf/ with mode ${shown}: a later migrate run is refused again, never "Nothing to do"`,
+          runs.again.output,
+        );
+        const after = await projectSnapshot(locked);
+        assert(
+          JSON.stringify(after) === JSON.stringify(before),
+          `_bmad/skf/ with mode ${shown}: migrate changes nothing, and nothing moves out of _bmad/skf/`,
+          snapshotChanges(before, after),
+        );
+      }
+    }
+
+    // A plan with nothing to do still prints its warnings, such as a _bmad/skf/ that is a link.
+    const { planLines } = require('../tools/cli/commands/migrate');
+    const quiet = planLines({ nothingToDo: true, warnings: ['_bmad/skf/ is a link: its entries are left where they are.'] })
+      .join('\n')
+      .replaceAll(ANSI, '');
+    assert(
+      quiet.includes('Nothing to do: no Skill Forge 12 files or settings are left in this project.') &&
+        quiet.includes('Warning: _bmad/skf/ is a link: its entries are left where they are.'),
+      'nothing to do, with a warning: the text plan prints the warning',
+      quiet,
+    );
 
     // Every move done, then .gitignore cannot be written: failed, with what moved and a report.
     const ignore = path.join(root, 'gitignore-fails');
