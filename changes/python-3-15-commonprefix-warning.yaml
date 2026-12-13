@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-analyze-source, skf-test-skill
+summary: |
+  On Python 3.15, two helpers printed a `DeprecationWarning` about `os.path.commonprefix` to stderr: the naming helper Analyze Source runs (`skf-skill-inventory.py derive-name`), whenever it named a merged unit from its members, and the provenance verifier Test Skill runs (`skf-verify-provenance-completeness.py`), whenever it looked for where a stale name is declared. Both now find the shared prefix without that function, so they print nothing extra; the names and results are the same.
+prs: [1330]
