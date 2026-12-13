@@ -267,9 +267,12 @@ def test_activation_checks_uv_before_a_helper_parses_the_config():
                 "Load config and preferences.", "Reconcile `{headless_mode}`", "Resolve workflow customization."]
     assert [t for t in order if t in expected] == expected
     assert [int(n) for n, _ in items] == list(range(1, len(items) + 1))
-    # The preference no longer changes {quiet_mode}, so the halts need no clause on when it is known.
+    # The preference no longer changes {quiet_mode}, so the halts need no clause on when it is known. The
+    # contract names preferences.yaml once, as a file step 2's seeder may have written before a later halt.
     halt_contract = _halt_contract()
-    assert "preferences.yaml" not in halt_contract and "known at every halt" not in halt_contract
+    assert "known at every halt" not in halt_contract and "headless_mode" not in halt_contract
+    assert halt_contract.count("preferences.yaml") == 1
+    assert "`Created {sidecar_path}/preferences.yaml from Skill Forge's defaults." in halt_contract
 
 
 def test_halts_display_only_the_blocked_envelope():
@@ -2298,3 +2301,19 @@ def test_customize_toml_hook_comments_match_the_activation_order():
     assert "cannot install uv or set SKF up" in prepend and "config.yaml" not in prepend
     on_complete = text[text.index("persistent_facts = []"):text.index('on_complete = ""')]
     assert "An instruction the agent carries out (not a shell command" in on_complete
+
+
+def test_an_interactive_halt_after_the_seeder_names_what_it_wrote():
+    """FORGE STATUS lists preferences.yaml and the .gitignore line, so step 2 no longer shows its own line; a halt
+    after the seeder ran never reaches FORGE STATUS, so the halt itself names them (interactive runs only)."""
+    contract = _read(REFS / "halt-contract.md")
+    sentence = next(s for s in contract.split(". An ") if s.startswith("interactive halt after step 2 seeded"))
+    phases = set(re.findall(r"`(step [0-9b]+:[a-z-]+)`", sentence))
+    every = set()
+    for ref in sorted(REFS.glob("*.md")):
+        every |= set(re.findall(r"phase `(step [0-9b]+:[a-z-]+)`", _read(ref)))
+    after_seeder = {phase for phase in every if phase.startswith(("step 3:", "step 4:", "step 5:"))}
+    assert phases == after_seeder | {"step 2:forge-data-dir"}, "every named halt that can follow the seeder"
+    assert "`{run_dir}/seed-sidecar.json` holds `\"preferences\": \"created\"` or `\"gitignore\": \"added\"`" in contract
+    assert ("`Created {sidecar_path}/preferences.yaml from Skill Forge's defaults. Added _bmad/_memory/ to "
+            ".gitignore.`") in contract
