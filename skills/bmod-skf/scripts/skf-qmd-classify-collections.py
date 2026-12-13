@@ -567,7 +567,8 @@ def reembed_all(names: list[str], budget: float | None = None, clock=time.monoto
 
 
 def _portfolio():
-    """skf-qmd-portfolio-similarity.py, the reader of `qmd embed` output Brief Skill's check uses."""
+    """skf-qmd-portfolio-similarity.py, the reader of `qmd embed` output that the
+    embed checks of Brief Skill and Create Skill use."""
     path = Path(__file__).resolve().parent / "skf-qmd-portfolio-similarity.py"
     spec = importlib.util.spec_from_file_location("skf_qmd_portfolio_similarity", path)
     if spec is None or spec.loader is None:

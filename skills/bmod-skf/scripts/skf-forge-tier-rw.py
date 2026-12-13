@@ -251,8 +251,9 @@ TOOL_KEYS = ("ast_grep", "gh_cli", "qmd", "ccc")
 # The tiers forge-tier.yaml and a `tier_override` may name, case-sensitive,
 # as in skf-detect-tools.py.
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
-# The `status` Brief Skill gives a qmd_collections entry whose embed check
-# failed; clean-stale --clear-pending-from drops it, and no other value.
+# The `status` Brief Skill or Create Skill gives a qmd_collections entry
+# whose embed check failed; clean-stale --clear-pending-from drops it, and no
+# other value.
 PENDING_STATUS = "pending"
 
 
