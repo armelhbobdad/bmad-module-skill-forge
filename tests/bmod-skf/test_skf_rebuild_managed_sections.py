@@ -2181,6 +2181,12 @@ class TestGotchasRead:
                      id="first-export-reads-each-piece"),
         pytest.param(RE_EXPORTED, [{"text": "a; b; c; d; e", "already_carried": False, "read_whole": True}],
                      id="re-export-reads-it-whole"),
+        # 13.1.0 review: first export is per skill, as snippet-content-rules.md §2.5 says: a new version of an
+        # exported skill takes its line from update-skill or a creator capped at 3, so a longer one reads whole.
+        pytest.param({"active_version": "1.4.0",
+                      "versions": {"1.3.0": {"last_exported": "2026-01-01"}, "1.4.0": {"status": "active"}}},
+                     [{"text": "a; b; c; d; e", "already_carried": False, "read_whole": True}],
+                     id="a-new-version-of-an-exported-skill-reads-it-whole"),
     ])
     def test_a_longer_creator_line_is_read_piece_by_piece_until_an_export(self, tmp_path, entry, expected):
         """13.1.0 dogfood: until an export records the skill, the line is the one the creating workflow wrote,
@@ -2193,6 +2199,12 @@ class TestGotchasRead:
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert out["is_first_export"] is (entry is None) and out["prior_gotchas"] == expected
         assert mod.read_gotchas("a; b; c; d; e", first_export=entry is None) == expected
+        rules = (REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references" /
+                 "snippet-content-rules.md").read_text(encoding="utf-8")
+        assert ("`is_first_export` is per skill, not per version: a later version's line comes from update-skill, "
+                "which places it by these rules from the line an export left, or from a creator, which writes at "
+                "most 3 pitfalls, so a line of more than 3 pitfalls in a new version of an exported skill is an "
+                "older or hand-written one, and the helper reads it whole.") in rules
 
     @pytest.mark.parametrize("entry, schema, first", [
         pytest.param(None, None, True, id="no-manifest"),
