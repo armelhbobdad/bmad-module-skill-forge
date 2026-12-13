@@ -1042,6 +1042,25 @@ def test_read_no_entry_or_no_time_is_not_fresh(tmp_target, collections):
     assert payload["fresh"] is False and payload["age_hours"] is None
 
 
+def test_read_a_pending_collection_is_never_fresh_until_a_run_registers_it_again(tmp_target):
+    """item1-rest F1: a -temporal collection whose embed skipped is
+    registered pending, and fetch-temporal.md's 168-hour cache (and the 24-hour
+    embed gates) must not take it as fresh, or no run would index it again
+    for a week. Once a run registers it without the mark, it is fresh."""
+    _write_tools(tmp_target, _baseline_payload())
+    rc, _, err = _register_qmd(tmp_target, {"name": "lib-temporal", "type": "temporal",
+                                            "source_workflow": "create-skill", "skill_name": "lib", "status": "pending"})
+    assert rc == 0, err
+    for hours in ("168", "24"):
+        payload = json.loads(_read_fresh(tmp_target, "--fresh-within-hours", hours, "--name", "lib-temporal").stdout)
+        assert payload["fresh"] is False and payload["age_hours"] == pytest.approx(0.0, abs=0.1)
+    rc, _, err = _register_qmd(tmp_target, {"name": "lib-temporal", "type": "temporal",
+                                            "source_workflow": "create-skill", "skill_name": "lib"})
+    assert rc == 0, err
+    payload = json.loads(_read_fresh(tmp_target, "--fresh-within-hours", "168", "--name", "lib-temporal").stdout)
+    assert payload["fresh"] is True
+
+
 def test_read_a_future_time_is_not_fresh(tmp_target):
     _sidecar_with(tmp_target, [{"name": "lib-extraction", "created_at": _iso(-timedelta(hours=5))}])
     payload = json.loads(_read_fresh(tmp_target, "--fresh-within-hours", "24", "--name", "lib-extraction").stdout)

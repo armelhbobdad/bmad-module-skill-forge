@@ -45,7 +45,7 @@ Use `{forgeTierRwHelper}` (SKF's `skf-forge-tier-rw.py` helper under the module 
 uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 168 --name "{skill-name}-temporal"
 ```
 
-The helper reads the entry's `created_at` against the clock. 168 hours is a week: temporal context (issues, PRs, changelogs) rarely changes meaningfully on shorter horizons, and a week balances freshness against re-fetch cost and GitHub rate limits. Bind `{temporal_fresh}` ← its `fresh` and `{temporal_age_hours}` ← its `age_hours`: false and null when the command fails or the helper is missing.
+The helper reads the entry's `created_at` against the clock, and never calls an entry marked `status: "pending"` fresh, so a run indexes it again. 168 hours is a week: temporal context (issues, PRs, changelogs) rarely changes meaningfully on shorter horizons, and a week balances freshness against re-fetch cost and GitHub rate limits. Bind `{temporal_fresh}` ← its `fresh` and `{temporal_age_hours}` ← its `age_hours`: false and null when the command fails or the helper is missing.
 
 - If `{temporal_feeder}` holds no `.md` file, continue to section 3 even when that entry is fresh: a cache hit must leave step 5c files to read, and an earlier SKF release deleted the folder once it was indexed.
 - If `{temporal_fresh}` is true: the temporal collection is fresh. Display:
