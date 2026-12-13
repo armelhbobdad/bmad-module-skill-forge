@@ -1698,16 +1698,22 @@ def _surface(picked, candidates=CANDIDATES, extraction="run/extraction.json", ap
      ["**Denominator:** stack composition (6 cited contracts)"]),
     ({"branch": "stack", "denominator": 5}, None, {"stack": {"basis": "composition", "denominator": 5}},
      ["**Denominator:** stack composition (5 libraries + integration pairs)"]),
-    # a reference app in a curated monorepo, whose clause load-coverage-inputs.py picks as stratified-scope: the
-    # pattern-surface line, then that clause's audit trail
+    # a reference app (reference-app-denominator, 13.0.0 dogfood): the line wrote `pattern-surface (8)` while the
+    # coverage counted the clause's set. It now names that set, as for any skill, and says the documented pattern
+    # surfaces are not it; a curated monorepo's clause keeps its audit trail.
     ({"branch": "enumerated"}, _surface(_picked("stratified-scope", surface_set="tier_a_include")),
      {"stack": None, "scopeType": "reference-app", "patternSurfacesDocumented": 8},
-     ["**Denominator:** pattern-surface (8)", "**Denominator Candidates** (stratified-scope audit trail):",
+     ["**Denominator:** Stratified scope, denominator: tier_a_include union (4 files define its names, 10 exports "
+      "union); reference app: this set is counted, not its 8 documented pattern surfaces",
+      "**Denominator Candidates** (stratified-scope audit trail):",
       "- `stats.effective_denominator`: 12", "- `scope.tier_a_include` union: 10 ← chosen",
       "- `scope.include` union: 40", "- exports-map subpath union: 31",
       "- root barrel: 18 (secondary candidate: root-barrel-vs-subpath-union audit)"]),
-    ({"branch": "enumerated"}, None, {"stack": None, "scopeType": "reference-app", "patternSurfacesDocumented": None},
-     ["**Denominator:** pattern-surface (absent)"]),
+    ({"branch": "enumerated"}, _surface(_picked("standard-barrel")),
+     {"stack": None, "scopeType": "reference-app", "patternSurfacesDocumented": None},
+     ["**Denominator:** barrel; reference app: this set is counted, not its documented pattern surfaces"]),
+    ({"branch": "enumerated"}, None, {"stack": None, "scopeType": "reference-app", "patternSurfacesDocumented": 8},
+     []),
     ({"branch": "docsOnly"}, None, None, ["**Denominator:** docs-only completeness"]),
     # no denominator on the surface (an older surface.json), or no surface: no line
     ({"branch": "enumerated"}, {"exports": []}, None, []),
@@ -1715,7 +1721,7 @@ def _surface(picked, candidates=CANDIDATES, extraction="run/extraction.json", ap
 ], ids=["standard-barrel", "empty-barrel", "stratified-scalar", "specific-modules-unverified", "multi-entry-absent",
         "multi-entry-subpaths", "pattern-reference-tier-a", "pattern-reference-fold", "stratified-quick-tier",
         "stratified-all", "stack-provenance", "stack-composition", "reference-app", "reference-app-no-count",
-        "docs-only", "no-denominator", "no-surface"])
+        "reference-app-no-surface", "docs-only", "no-denominator", "no-surface"])
 def test_the_render_writes_the_denominator_record(coverage, surface, inputs, expected):
     lines = mod.denominator_record(coverage, surface, inputs)
     assert lines == (expected + [""] if expected else []), lines

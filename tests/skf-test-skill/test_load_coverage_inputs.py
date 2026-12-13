@@ -1311,8 +1311,9 @@ def test_the_map_arm_of_the_signature_runs_the_numerator_check_and_records_its_g
                                               ({"pattern_surfaces_documented": "8"}, None)],
                          ids=["set", "zero", "absent", "not-a-count"])
 def test_metadata_keeps_a_reference_apps_pattern_surface_count(stats, expected):
-    """#1186: reconcile-coverage.py render names a reference app's denominator `pattern-surface (N)` from this
-    count, which no other run file holds."""
+    """#1186: the count of the pattern surfaces a reference app documents, which no other run file holds.
+    reconcile-coverage.py render names it on the Denominator line as what the clause's set, the one the coverage
+    counts, is not (reference-app-denominator, 13.0.0 dogfood)."""
     out = mod.metadata_inputs({"scope_type": "reference-app", "stats": stats}, None)
     assert out["patternSurfacesDocumented"] == expected and out["scopeType"] == "reference-app"
 
