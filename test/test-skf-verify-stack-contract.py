@@ -353,6 +353,8 @@ RECORD_WARNING = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --war
 # Step 1 records a path a headless run gave and that was not found from a file, since a path can hold
 # quotes or `$( )` (#1200).
 INPUT_WARNING_RECORD = RECORD_WARNING + '"$(cat "{run_dir}/input-warning.txt")"'
+# The pre-flight records the few-skills warning the same way (review of #1326).
+SKILL_COUNT_WARNING_RECORD = RECORD_WARNING + '"$(cat "{run_dir}/skill-count-warning.txt")"'
 
 
 def _input_warning_block() -> str:
@@ -361,9 +363,13 @@ def _input_warning_block() -> str:
 
 def _documented_warnings() -> list[str]:
     """The warnings the stages record in the run sink, in stage order."""
+    skill_count = _section(_read(REFERENCES / "init.md"), "**Warn on fewer than 2 skills besides stack skills.**",
+                           "### 1.")
+    assert f"```bash\n{SKILL_COUNT_WARNING_RECORD}\n```" in skill_count
+    found = re.findall(r"write `([a-z_]+: [^`]+)` alone to `\{run_dir\}/skill-count-warning\.txt`", skill_count)
     init = _input_warning_block()
     assert f"```bash\n{INPUT_WARNING_RECORD}\n```" in init
-    found = re.findall(r"`([a-z_]+_not_found: <path>)`", init)
+    found += re.findall(r"`([a-z_]+_not_found: <path>)`", init)
     coverage = _read(REFERENCES / "coverage.md")
     assert RECORD_WARNING + "'<the warning to record>'" in coverage
     found += re.findall(r"Record `([a-z_]+: [^`]+)`", coverage)
@@ -375,7 +381,7 @@ def _documented_warnings() -> list[str]:
 def test_each_documented_warning_is_a_fixed_code():
     warnings = _documented_warnings()
     assert [w.split(":", 1)[0] for w in warnings] == [
-        "prd_not_found", "previous_report_not_found", "no_technology_referenced", "no_live_technology",
+        "few_library_skills", "prd_not_found", "previous_report_not_found", "no_technology_referenced", "no_live_technology",
         "zero_coverage", "skill_summary_unreadable", "skill_modified_mid_run", "all_pairs_blocked",
         "result_file_write_failed"]
     for warning in warnings:
