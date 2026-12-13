@@ -31,8 +31,8 @@ def test_the_security_bullet_makes_the_local_claim_conditional_on_the_embedders(
     bullet = _bullet(ARCHITECTURE, "- **Source code stays on the machine unless an embedder you configured sends it out.**")
     for needle in ("`global_settings.yml`", "`$COCOINDEX_CODE_DIR`", "`~/.cocoindex_code/`",
                    "`sentence-transformers`", "LiteLLM", "hosted API",
-                   "the searches of Create Skill and Create Stack Skill, which refresh that index first",
-                   "every source Create Skill compiles from, a workspace clone or a local folder",
+                   "any local source an SKF workflow searches or compiles from, a workspace clone or a local folder",
+                   "any ccc search can refresh the index it reads (all of it after a `--ccc-skip-index` setup)",
                    "`ccc_embedder_remote`", "`models.embed`"):
         assert needle in bullet, needle
     # The project's settings.yml chooses files, not the embedder.
