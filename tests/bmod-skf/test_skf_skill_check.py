@@ -36,6 +36,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -261,7 +262,7 @@ def test_parity_fix_golden(entry, tmp_path):
             assert body.startswith("\n")
             text = text.replace("---\n\n", "---\n", 1)
         assert split_skill(mine) == split_skill(text), rel
-    assert not list(root.rglob("*.skf-tmp"))  # no temporary file is left, whatever its random name
+    assert not list(root.rglob(".skf-*.tmp"))  # no temporary file is left, whatever its random name
     if entry["id"] in FLIPS_EACH_RUN:
         return
     # A second run finds nothing left to fix, leaves every byte alone and adds no file.
@@ -953,11 +954,11 @@ def test_fix_write_is_atomic(tmp_path, monkeypatch, dir_fd):
     monkeypatch.setattr(sc.os, "rename", boom)
     report = fix(tmp_path)
     assert path.read_bytes() == original
-    assert not list(path.parent.glob("*.skf-tmp"))
+    assert not list(path.parent.glob(".skf-*.tmp"))
     assert report["filesUpdated"] == [] and report["fixes"][0]["reason"] == "write failed: No space left on device"
     monkeypatch.undo()
     fix(tmp_path)
-    assert b"name: fixme\n" in path.read_bytes() and not list(path.parent.glob("*.skf-tmp"))
+    assert b"name: fixme\n" in path.read_bytes() and not list(path.parent.glob(".skf-*.tmp"))
     if os.name != "nt":
         assert stat.S_IMODE(path.stat().st_mode) == 0o640
 
@@ -1017,13 +1018,14 @@ NEEDS_FIX = "---\nname: {}\ndescription: Use when the frontmatter of a skill mus
 def test_fix_ignores_a_planted_temp_file_symlink(tmp_path):
     victim = write(tmp_path / "home" / "victim.txt", "precious user data\n")
     path = write(tmp_path / "repo" / "skills" / "evil" / "SKILL.md", NEEDS_FIX.format("evil"))
-    for name in ("SKILL.md.skf-tmp", "SKILL.md.tmp", ".SKILL.md.skf-tmp"):
+    planted = ("SKILL.md.skf-tmp", "SKILL.md.tmp", ".SKILL.md.skf-tmp", ".skf-000000000000.tmp", ".skf-.tmp")
+    for name in planted:
         symlink_or_skip("../../../home/victim.txt", path.parent / name)
     report = fix(tmp_path / "repo")
     assert victim.read_bytes() == b"precious user data\n"
     assert not path.is_symlink() and path.read_bytes().endswith(b"# B\n")
     assert report["filesUpdated"] == ["skills/evil/SKILL.md"]
-    assert sorted(p.name for p in path.parent.iterdir()) == [".SKILL.md.skf-tmp", "SKILL.md", "SKILL.md.skf-tmp", "SKILL.md.tmp"]
+    assert sorted(p.name for p in path.parent.iterdir()) == sorted((*planted, "SKILL.md"))
 
 
 def test_fix_writes_through_a_symlinked_skill_file(tmp_path):
@@ -1086,6 +1088,7 @@ def test_report_path_write_ignores_a_planted_temp_file(tmp_path):
     skill(tmp_path, "ok")
     victim = write(tmp_path / "victim.txt", "keep\n")
     symlink_or_skip("../victim.txt", tmp_path / "out" / "report.json.skf-tmp")
+    symlink_or_skip("../victim.txt", tmp_path / "out" / ".skf-000000000000.tmp")
     cfg = write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "out/report.json"}}))
     code, out, _ = run(["check", "skills", "--config", str(cfg), "--format", "json"], tmp_path)
     assert code == 0 and victim.read_text(encoding="utf-8") == "keep\n"
@@ -1428,20 +1431,24 @@ def _swap_file(work: Path) -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks swapped during a write")
+@pytest.mark.parametrize("proc", [True, False])
 @pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
 @pytest.mark.parametrize("when, swap", [
     ("after-check", "file"), ("after-check", "folder"), ("before-rename", "file"), ("before-rename", "folder"),
 ])
-def test_fix_write_cannot_be_moved_outside_the_root_by_a_swap(tmp_path, monkeypatch, dir_fd, when, swap):
+def test_fix_write_cannot_be_moved_outside_the_root_by_a_swap(tmp_path, monkeypatch, dir_fd, when, swap, proc):
     """A file or folder swapped for a symlink to outside the root, after the
     root check or while the temporary file is written, never redirects the
     write: the victim outside keeps its bytes. No temporary file is left,
     except by the by-path write (Windows) when the folder moved after the
-    temporary file was made: it stays in the moved folder."""
+    temporary file was made: it stays in the moved folder. Without /proc
+    (macOS, the BSDs) the folder opened one part at a time decides."""
     write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
     victim = write(tmp_path / "outside" / "SKILL.md", "VICTIM DATA\n")
     do_swap = (lambda: _swap_file(tmp_path)) if swap == "file" else (lambda: _swap_folder(tmp_path))
     monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    if not proc:
+        monkeypatch.setattr(sc, "_PROC_FDS", str(tmp_path / "no-proc"))
     fired: list[bool] = []
     if when == "after-check":
         checked = sc._write_refusal
@@ -1466,7 +1473,7 @@ def test_fix_write_cannot_be_moved_outside_the_root_by_a_swap(tmp_path, monkeypa
     report = json.loads(out)
     assert fired and code in (0, 1) and err == ""
     assert victim.read_bytes() == b"VICTIM DATA\n"
-    assert not list(tmp_path.rglob("*.skf-tmp")) or (not dir_fd and swap == "folder" and when == "before-rename")
+    assert not list(tmp_path.rglob(".skf-*.tmp")) or (not dir_fd and swap == "folder" and when == "before-rename")
     (entry,) = report["fixes"]
     if not entry["applied"]:
         assert entry["reason"] in ("the folder changed while it was written; the file is kept as is",
@@ -1741,17 +1748,75 @@ def key_dag(levels: int, width: int) -> str:
     return f"name: x\n{DESC_OK}\n? [" + ", ".join(parts) + "]\n: v"
 
 
-def test_key_named_from_shared_lists_is_built_once_and_capped(tmp_path):
-    skill(tmp_path, "x", key_dag(3, 10))
+def wide_key_name(levels: int, width: int) -> str:
+    """yaml 2.9.1's name for key_dag(levels, width) once its lists pass 80 columns."""
+    rows = ["&e0 []"] + [f"&e{k} [\n" + ",\n".join([f"      *e{k - 1}"] * width) + "\n    ]" for k in range(1, levels + 1)]
+    return "[\n" + ",\n".join(f"  {row}" for row in rows) + "\n]"
+
+
+@pytest.mark.parametrize("width", [85, 100])
+def test_a_key_of_shared_lists_is_named_from_its_source(tmp_path, width):
+    # its value runs past V8's string limit (2 GB and more to name it from the value); yaml names it in 4 KB
+    skill(tmp_path, "x", key_dag(4, width))
     code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
     (message,) = [d["message"] for d in json.loads(out)["diagnostics"]]
-    e1 = "[ " + ", ".join(["[  ]"] * 10) + " ]"
-    e2 = "[ " + ", ".join([e1] * 10) + " ]"
-    assert message.startswith(f"unknown frontmatter field: [ [  ], {e1}, {e2}, ")
-    skill(tmp_path, "x", key_dag(4, 100))  # killed by a 2 GB cap before; 1.2.0 names it from its source
-    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
-    assert (code, out, err) == (2, "", "Invalid string length\n") and seconds < 20
-    assert sc._js_property_name(sc.load_yaml("&k [a, *k]")) == "[ a, [Circular] ]"
+    assert (code, err) == (0, "") and seconds < 20 and len(out) < 20000
+    assert message == "unknown frontmatter field: " + wide_key_name(4, width)
+
+
+# (frontmatter, the name yaml 2.9.1 gives its key that is a list or a mapping)
+KEY_NAMES = [
+    ("? &k [a, *k]\n: v", "[ a, *k ]"),
+    ("? [a, &b [*b]]\n: v", "[ a, &b [ *b ] ]"),
+    ("? {x: &m {y: *m}}\n: v", "{ x: &m { y: *m } }"),
+    ("l: &l [x]\n? [*l]\n: v", "[ *l ]"),
+    ("a: [&l [x]]\n? [*l]\n: v", "[ *l ]"),
+    ("? !!omap [a: 1]\n: v", "[ a: 1 ]"),
+    ("? !!pairs [a: 1]\n: v", "[ a: 1 ]"),
+    ("? !!binary aGVsbG8=\n: v", "hello"),
+    ("? !!set {a}\n: v", "{ a }"),
+    ("? {a, b: }\n: v", "{ a, b: }"),
+    ("? [{k: v}, &x {}, *x]\n: v", "[ { k: v }, &x {}, *x ]"),
+    ("? [? a : b]\n: v", "[ { a: b } ]"),
+    ("? {[a]: 1}\n: v", "{\n  ? [ a ]\n  : 1\n}"),
+    ('? [!!str 12, +12, "|", Null, 007, NULL]\n: v', '[ !!str "12", 12, "|", Null, 7, NULL ]'),
+    ('? [-.Inf, "\\0nul", 0xff, &an a, +12]\n: v', '[ -.inf, "\\0nul", 0xff, &an a, 12 ]'),
+    ("? ['---x', 1.5E-4, \" lead\", .5, 'a #b']\n: v", "[ '---x', 1.5e-4, \" lead\", 0.5, 'a #b' ]"),
+    ("? [NULL, \">\", 1e3, 0x1fffffffffffffff, 'q', true]\n: v", "[ NULL, \">\", 1e+3, 0x2000000000000000, 'q', true ]"),
+    ("? [a b, \"" + "x" * 120 + "\", null]\n: v",
+     "[\n  a b,\n  \"" + "x" * 74 + "\\\n    " + "x" * 46 + "\",\n  null\n]"),
+    ("? [" + ", ".join(f"word{k}" for k in range(30)) + "]\n: v", "[\n" + ",\n".join(f"  word{k}" for k in range(30)) + "\n]"),
+]
+
+
+@pytest.mark.parametrize("frontmatter, name", KEY_NAMES)
+def test_a_collection_key_is_named_as_yaml_prints_it(frontmatter, name):
+    assert [k for k in sc.load_yaml(frontmatter) if k not in ("l", "a")] == [name]
+
+
+def test_key_of_shared_lists_keeps_its_aliases(tmp_path):
+    rows = ["&e0 []"] + [f"&e{k} [ " + ", ".join([f"*e{k - 1}"] * 10) + " ]" for k in range(1, 4)]
+    assert list(sc.load_yaml(key_dag(3, 10)))[2] == "[\n" + ",\n".join(f"  {row}" for row in rows) + "\n]"
+
+
+def pbraid(levels: int) -> str:
+    """Lists that each hold a private cycle back to themselves, braided: every
+    list has two holders and nothing reaches the outermost list."""
+    def a(k: int) -> str:
+        return f"&A{k} [&C{k} [*A{k}]]" if k == levels else f"&A{k} [&C{k} [*A{k}], {a(k + 1)}, {b(k + 1)}]"
+
+    def b(k: int) -> str:
+        return f"&B{k} [&D{k} [*B{k}]]" if k == levels else f"&B{k} [&D{k} [*B{k}], *A{k + 1}, *B{k + 1}]"
+
+    return f"name: wrong\n{DESC_OK}\nz: [{a(1)}, {b(1)}]"
+
+
+def test_fix_checks_a_braid_of_self_cycles_in_linear_time(tmp_path):
+    # the --fix parse-back guard folds every list; round 3 took 146 s here, 1.2.0 about 1 s
+    path = skill(tmp_path, "x", pbraid(22))
+    code, out, err, seconds = run_bounded(["check", "skills", "--fix", "--format", "json"], tmp_path, timeout=60)
+    assert (code, err) == (0, "") and seconds < 20
+    assert json.loads(out)["filesUpdated"] == ["skills/x/SKILL.md"] and "\nname: x\n" in path.read_text()
 
 
 # ---------------------------------------------------------------------------
@@ -1835,9 +1900,10 @@ def test_fix_refuses_a_folder_moved_out_after_it_was_opened(tmp_path, monkeypatc
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks swapped during a write")
+@pytest.mark.parametrize("proc", [True, False])
 @pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
 @pytest.mark.parametrize("when", ["after-check", "before-rename"])
-def test_fix_write_cannot_follow_a_parent_folder_swapped_for_a_link(tmp_path, monkeypatch, dir_fd, when):
+def test_fix_write_cannot_follow_a_parent_folder_swapped_for_a_link(tmp_path, monkeypatch, dir_fd, when, proc):
     write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
     # The same bytes outside, so the check that the file is unchanged cannot catch the swap.
     victim = write(tmp_path / "outside" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
@@ -1847,6 +1913,8 @@ def test_fix_write_cannot_follow_a_parent_folder_swapped_for_a_link(tmp_path, mo
         os.symlink(os.path.join("..", "outside", "skills"), tmp_path / "root" / "skills")
 
     monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    if not proc:  # no /proc (macOS, the BSDs): the folder opened one part at a time decides
+        monkeypatch.setattr(sc, "_PROC_FDS", str(tmp_path / "no-proc"))
     if when == "after-check":
         checked = sc._write_refusal
 
@@ -1867,7 +1935,7 @@ def test_fix_write_cannot_follow_a_parent_folder_swapped_for_a_link(tmp_path, mo
     code, out, err = run(["check", "root", "--fix", "--format", "json"], tmp_path)
     (entry,) = json.loads(out)["fixes"]
     assert victim.read_text(encoding="utf-8") == NEEDS_FIX.format("x")
-    assert not list((tmp_path / "outside").rglob("*.skf-tmp"))
+    assert not list((tmp_path / "outside").rglob(".skf-*.tmp"))
     if when == "before-rename" and dir_fd:  # the folder opened is the one inside the tree, wherever it moved
         assert entry["applied"] is True
         assert (tmp_path / "root" / "skills.old" / "x" / "SKILL.md").read_bytes().startswith(b"---\nname: x\n")
@@ -2012,3 +2080,369 @@ def test_argument_bytes_become_one_replacement_per_maximal_invalid_sequence():
     arg = b"skills/\xe2\x82x/\xff\xfe/\xf0\x9f\x98".decode("utf-8", "surrogateescape")
     assert sc._node_argv(arg) == "skills/\ufffdx/\ufffd\ufffd/\ufffd"  # as Node's decoder gives it
     assert sc._node_argv("a\ud800b") == "a\ufffdb"
+
+
+# ---------------------------------------------------------------------------
+# review of #1323, round 4: discovery
+# ---------------------------------------------------------------------------
+
+
+def skill_tree(root: Path, *folders: str) -> Path:
+    for folder in folders:
+        write(root / folder / "SKILL.md", f"---\nname: {Path(folder).name}\ndescription: {GOOD}\n---\n\n# T\n")
+    return root
+
+
+def found_paths(cwd: Path, include: list[str] | None = None, exclude: list[str] | None = None,
+                *args: str) -> tuple[int, list[str] | None, str]:
+    config: dict = {}
+    if include is not None:
+        config["include"] = include
+    if exclude is not None:
+        config["exclude"] = exclude
+    cfg = write(cwd.parent / f"{cwd.name}-config.json", json.dumps(config))
+    code, out, err = run(["check", ".", "--format", "json", "--config", str(cfg), *args], cwd)
+    return code, ([s["relativePath"] for s in json.loads(out)["scores"]] if out else None), err
+
+
+ESCAPED_BRACES = {  # include -> what 1.2.0 finds
+    "skills/\\{draft\\}/SKILL.md": ["skills/{draft}/SKILL.md"],
+    "skills/\\{a,b\\}/SKILL.md": ["skills/{a,b}/SKILL.md"],
+    "skills/\\{e/SKILL.md": ["skills/{e/SKILL.md"],
+    "skills/x/\\{a\\}/SKILL.md": ["skills/x/{a}/SKILL.md"],
+    "skills/\\{a\\}b/SKILL.md": ["skills/{a}b/SKILL.md"],
+    "skills/{a}/SKILL.md": ["skills/{a}/SKILL.md"],
+    "skills/{e/SKILL.md": [],  # picomatch leaves the brace open: its regex matches nothing
+}
+
+
+@pytest.mark.parametrize("include", ESCAPED_BRACES)
+def test_an_include_with_escaped_braces_walks_from_its_base(tmp_path, include):
+    root = skill_tree(tmp_path / "p", "skills/{draft}", "skills/{a}", "skills/{a}b", "skills/x/{a}", "skills/{a,b}",
+                      "skills/{e", "skills/a", "skills/b")
+    code, paths, err = found_paths(root, [include])
+    assert err == "" and paths == ESCAPED_BRACES[include]
+
+
+STATIC_INCLUDES = {  # an include with no glob characters is looked up, as fast-glob does
+    "skills/[x/SKILL.md": ["skills/[x/SKILL.md"],
+    "skills/[/SKILL.md": ["skills/[/SKILL.md"],
+    "skills/./a/SKILL.md": ["skills/a/SKILL.md"],
+    "skills/../skills/a/SKILL.md": ["skills/a/SKILL.md"],
+    "skills/a/./SKILL.md": ["skills/a/SKILL.md"],
+    "skills/a/SKILL.md/": ["skills/a/SKILL.md"],
+    "skills/a": [],
+    "skills/missing/SKILL.md": [],
+}
+
+
+@pytest.mark.parametrize("include", STATIC_INCLUDES)
+def test_an_include_without_glob_characters_is_looked_up(tmp_path, include):
+    root = skill_tree(tmp_path / "p", "skills/[x", "skills/[", "skills/a", "skills/x")
+    code, paths, err = found_paths(root, [include])
+    assert err == "" and paths == STATIC_INCLUDES[include]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="names with a backslash or a ?")
+@pytest.mark.parametrize("include, expected", [
+    ("skills/\\a/SKILL.md", []),  # glob-parent keeps the backslash in the base folder
+    ("skills/a\\ b/SKILL.md", []),
+    ("skills/?/SKILL.md", ["skills/?/SKILL.md"]),  # "?" is no glob for glob-parent: the base is skills/?
+])
+def test_an_include_walks_from_the_base_glob_parent_gives(tmp_path, include, expected):
+    root = skill_tree(tmp_path / "p", "skills/a", "skills/a b", "skills/?", "skills/b")
+    code, paths, err = found_paths(root, [include])
+    assert err == "" and paths == expected
+
+
+@pytest.mark.parametrize("exclude", [["**/b"], ["skills"]])
+def test_an_exclude_that_names_the_base_does_not_prune_it(tmp_path, exclude):
+    root = skill_tree(tmp_path / "p", "skills/b", "skills/b/c", "skills/a")
+    code, paths, err = found_paths(root, ["skills/b/**/SKILL.md"], exclude)
+    assert err == "" and paths == ["skills/b/SKILL.md", "skills/b/c/SKILL.md"]
+
+
+def test_includes_outside_the_root_or_absolute_are_walked(tmp_path):
+    root = skill_tree(tmp_path / "p", "skills/a", "skills/b")
+    skill_tree(tmp_path, "outside/o1")
+    code, paths, err = found_paths(root, ["../outside/*/SKILL.md", "skills/a/SKILL.md"])
+    assert err == "" and paths == ["../outside/o1/SKILL.md", "skills/a/SKILL.md"]
+    absolute = str(root / "skills").replace(os.sep, "/")
+    code, paths, err = found_paths(root, [absolute + "/*/SKILL.md"])
+    assert err == "" and paths == ["skills/a/SKILL.md", "skills/b/SKILL.md"]
+
+
+@POSIX_MODES
+def test_a_folder_above_the_base_is_not_read(tmp_path):
+    root = skill_tree(tmp_path / "p", "locked/skills/s")
+    os.chmod(root / "locked", 0o111)
+    try:
+        code, paths, err = found_paths(root, ["locked/skills/*/SKILL.md"])
+    finally:
+        os.chmod(root / "locked", 0o755)
+    assert (code, err) == (0, "") and paths == ["locked/skills/s/SKILL.md"]
+
+
+@POSIX_MODES
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_a_static_include_under_an_unreadable_folder(tmp_path, profile):
+    root = skill_tree(tmp_path / "p", "noperm/a", "skills/a")
+    os.chmod(root / "noperm", 0)
+    try:
+        code, paths, err = found_paths(root, ["skills/*/SKILL.md", "noperm/a/SKILL.md"], None, "--profile", profile)
+    finally:
+        os.chmod(root / "noperm", 0o755)
+    where = root / "noperm" / "a" / "SKILL.md"
+    if profile == "parity":
+        assert (code, paths, err) == (2, None, f"EACCES: permission denied, lstat '{where}'\n")
+    else:
+        assert code == 1 and paths == ["skills/a/SKILL.md"]
+        assert err == "skf-skill-check: cannot read noperm/a/SKILL.md: Permission denied\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX ENOTDIR")
+def test_a_static_include_through_a_file_stops_as_in_1_2_0(tmp_path):
+    root = skill_tree(tmp_path / "p", "skills/a")
+    code, paths, err = found_paths(root, ["skills/a/SKILL.md/x"])
+    assert (code, err) == (2, f"ENOTDIR: not a directory, lstat '{root / 'skills' / 'a' / 'SKILL.md' / 'x'}'\n")
+
+
+NEXT_APP = ("app/[locale]/skills/s1", "app/[slug]/s2", "app/l/s3", "skills/a")
+
+
+@pytest.mark.parametrize("include, exclude, expected", [
+    # picomatch reads [locale] as the class or as the text "[locale]"
+    (["app/[locale]/**/SKILL.md"], None, ["app/[locale]/skills/s1/SKILL.md", "app/l/s3/SKILL.md"]),
+    (None, ["app/[locale]/**"], ["app/[slug]/s2/SKILL.md", "skills/a/SKILL.md"]),
+    (["app/[!x]/**/SKILL.md"], None, ["app/l/s3/SKILL.md"]),  # a negated class is only a class
+])
+def test_a_bracket_matches_its_class_or_its_own_text(tmp_path, include, exclude, expected):
+    root = skill_tree(tmp_path / "p", *NEXT_APP)
+    code, paths, err = found_paths(root, include, exclude)
+    assert err == "" and paths == expected
+
+
+def test_the_allowlist_reads_a_bracket_as_a_class_only():
+    assert sc.glob_regex("skills/[x]/SKILL.md").match("skills/[x]/SKILL.md")
+    assert sc.glob_match("a/x", "a/[x]") and not sc.glob_match("a/[x]", "a/[x]")  # minimatch
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a line break in a folder name")
+def test_a_folder_name_with_a_line_break_is_not_matched(tmp_path):
+    root = skill_tree(tmp_path / "p", "skills/a\nb", "skills/c")
+    code, paths, err = found_paths(root, ["**/SKILL.md"])
+    assert err == "" and paths == ["skills/c/SKILL.md"]
+    assert not sc.glob_regex("**/SKILL.md").match("skills/c/SKILL.md\n")
+
+
+GLOB_PARENTS = {  # pattern -> fast-glob's getBaseDirectory (glob-parent 5.1.2), as Node gave them
+    "skills/\\{draft\\}/SKILL.md": "skills/{draft}",
+    "**/SKILL.md": ".",
+    "skills/*/SKILL.md": "skills",
+    "skills/[x/SKILL.md": "skills",
+    "skills/\\a/SKILL.md": "skills/\\a",
+    "skills/?/SKILL.md": "skills/?",
+    "./skills/*/SKILL.md": "./skills",
+    "../x/*/SKILL.md": "../x",
+    "skills/{a}/SKILL.md": "skills",
+    "app/[locale]/**/SKILL.md": "app",
+    "a/{b,c}": "a",
+    "a/b{c": "a",
+    "a/(b|c)/d": "a",
+    "a/\\(b|c\\)/d": "a/(b|c)",
+    "/abs/x/*": "/abs/x",
+    "a/b/": "a/b",
+    "a\\*b/c": "a*b",
+    "{a,b}/c": ".",
+}
+
+
+@pytest.mark.parametrize("pattern", GLOB_PARENTS)
+def test_glob_parent_matches_node(pattern):
+    assert sc.glob_parent(pattern) == GLOB_PARENTS[pattern]
+
+
+def test_glob_tasks_group_patterns_as_fast_glob_does():
+    assert sc.glob_tasks(["**/SKILL.md", "skills/a/SKILL.md"]) == [
+        ("skills/a", ["skills/a/SKILL.md"], False), (".", ["**/SKILL.md"], True)]
+    assert sc.glob_tasks(["skills/*/SKILL.md", "x/*/SKILL.md", "../o/*/SKILL.md", "skills/b/*/SKILL.md"]) == [
+        ("../o", ["../o/*/SKILL.md"], True), ("skills", ["skills/*/SKILL.md"], True),
+        ("x", ["x/*/SKILL.md"], True), ("skills/b", ["skills/b/*/SKILL.md"], True)]
+    assert sc.glob_tasks(["*/SKILL.md", "x/*/SKILL.md"]) == [(".", ["*/SKILL.md", "x/*/SKILL.md"], True)]
+
+
+# ---------------------------------------------------------------------------
+# review of #1323, round 4: writes
+# ---------------------------------------------------------------------------
+
+
+def _open_spy(monkeypatch, victim: Path) -> list[str]:
+    """Record every open of the victim file, whatever path led to it."""
+    real_open, victim_stat = os.open, os.stat(victim)
+    opened: list[str] = []
+
+    def spy(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if os.path.samestat(os.fstat(fd), victim_stat):
+            opened.append(str(path))
+        return fd
+
+    monkeypatch.setattr(sc.os, "open", spy)
+    return opened
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks swapped during a write")
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_fix_read_back_never_follows_a_file_swapped_for_a_link(tmp_path, monkeypatch, dir_fd):
+    path = write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    # the same bytes outside, so the check that the file is unchanged cannot catch the swap
+    victim = write(tmp_path / "outside" / "SKILL.md", NEEDS_FIX.format("x"))
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    target_mode = sc._target_mode
+
+    def swapped(stat_result):  # between the stat and the read-back
+        mode = target_mode(stat_result)
+        os.rename(path, path.with_name("SKILL.md.orig"))
+        os.symlink(os.path.join("..", "..", "..", "outside", "SKILL.md"), path)
+        return mode
+
+    monkeypatch.setattr(sc, "_target_mode", swapped)
+    opened = _open_spy(monkeypatch, victim)
+    code, out, err = run(["check", "root", "--fix", "--format", "json"], tmp_path)
+    (entry,) = json.loads(out)["fixes"]
+    assert (entry["applied"], entry["reason"]) == (False, FIXED_REASONS[1])
+    assert path.is_symlink() and victim.read_text(encoding="utf-8") == NEEDS_FIX.format("x")
+    assert opened == []  # the file outside the tree is never opened
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs")
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_fix_read_back_does_not_block_on_a_fifo_swapped_in(tmp_path, monkeypatch, dir_fd):
+    path = write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    target_mode = sc._target_mode
+    done = threading.Event()
+
+    def unblock() -> None:  # a read that blocked is released after 5 s, so a regression fails, not hangs
+        deadline = time.monotonic() + 5
+        while not done.wait(0.05):
+            if time.monotonic() > deadline:
+                try:
+                    os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+                except OSError:
+                    continue
+                return
+
+    def swapped(stat_result):
+        mode = target_mode(stat_result)
+        os.rename(path, path.with_name("SKILL.md.orig"))
+        os.mkfifo(path)
+        return mode
+
+    monkeypatch.setattr(sc, "_target_mode", swapped)
+    helper = threading.Thread(target=unblock, daemon=True)
+    helper.start()
+    started = time.monotonic()
+    try:
+        code, out, err = run(["check", "root", "--fix", "--format", "json"], tmp_path)
+    finally:
+        done.set()
+        helper.join(10)
+    (entry,) = json.loads(out)["fixes"]
+    assert (entry["applied"], entry["reason"]) == (False, FIXED_REASONS[1]) and time.monotonic() - started < 3
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks; Windows itself runs this write without O_NOFOLLOW")
+def test_fix_by_path_without_o_nofollow_refuses_a_file_swapped_for_a_link(tmp_path, monkeypatch):
+    # Windows has no O_NOFOLLOW: the file read back must still be the file checked.
+    path = write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    victim = write(tmp_path / "outside" / "SKILL.md", NEEDS_FIX.format("x"))
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", False)
+    monkeypatch.delattr(os, "O_NOFOLLOW")
+    target_mode = sc._target_mode
+
+    def swapped(stat_result):
+        mode = target_mode(stat_result)
+        os.rename(path, path.with_name("SKILL.md.orig"))
+        os.symlink(os.path.join("..", "..", "..", "outside", "SKILL.md"), path)
+        return mode
+
+    monkeypatch.setattr(sc, "_target_mode", swapped)
+    code, out, err = run(["check", "root", "--fix", "--format", "json"], tmp_path)
+    (entry,) = json.loads(out)["fixes"]
+    assert (entry["applied"], entry["reason"]) == (False, FIXED_REASONS[1])
+    assert path.is_symlink() and victim.read_text(encoding="utf-8") == NEEDS_FIX.format("x")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="names near NAME_MAX past Windows' MAX_PATH")
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_fix_and_report_write_names_near_the_system_limit(tmp_path, monkeypatch, dir_fd):
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    path = write(tmp_path / "skills" / "x" / ("s" * 245 + ".md"), NEEDS_FIX.format("x"))
+    code, out, err = run(["check", "skills", "--include", "**/*.md", "--fix", "--format", "json"], tmp_path)
+    assert (code, err) == (0, "") and json.loads(out)["filesUpdated"] == [f"skills/x/{path.name}"]
+    assert path.read_bytes().endswith(b"# B\n")
+    report = "r" * 245 + ".json"
+    cfg = write(tmp_path / "c.json", json.dumps({"output": {"reportPath": report}}))
+    code, out, err = run(["check", "skills", "--config", str(cfg), "--format", "json"], tmp_path)
+    assert (code, err) == (0, "") and (tmp_path / report).read_text(encoding="utf-8") == out
+
+
+@POSIX_MODES
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_a_read_only_report_file_is_refused(tmp_path, profile):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    report = write(tmp_path / "r.json", "old\n")
+    os.chmod(report, 0o444)
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "r.json"}}))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
+    assert (code, out) == (2, "") and report.read_text(encoding="utf-8") == "old\n"
+    assert err == (f"Cannot write the report {report}: it is read-only.\n" if profile == "skf"
+                   else f"EACCES: permission denied, open '{report}'\n")
+
+
+@pytest.mark.parametrize("escape", ["\\ud800", "\\udce9"])
+def test_a_lone_surrogate_in_the_report_path_is_a_replacement_character(tmp_path, escape):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    (tmp_path / "c.json").write_text('{"output": {"reportPath": "r' + escape + '.json"}}', encoding="utf-8")
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json"], tmp_path)
+    assert (code, err) == (0, "") and (tmp_path / "r�.json").read_text(encoding="utf-8") == out
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX links and folder modes")
+@pytest.mark.parametrize("case", ["dangling", "file", "under-dangling", "under-file", "read-only", "read-only-deep"])
+def test_a_report_folder_that_cannot_be_made_is_worded_as_node_does(tmp_path, case):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    report, folder, expected = {
+        "dangling": ("out/r.json", "out", "ENOENT: no such file or directory"),
+        "file": ("out/r.json", "out", "EEXIST: file already exists"),
+        "under-dangling": ("out/sub/r.json", "out/sub", "ENOENT: no such file or directory"),
+        "under-file": ("out/sub/r.json", "out/sub", "ENOTDIR: not a directory"),
+        "read-only": ("ro/new/r.json", "ro/new", "EACCES: permission denied"),
+        "read-only-deep": ("ro/new/sub/r.json", "ro/new/sub", "EACCES: permission denied"),
+    }[case]
+    if "dangling" in case:
+        os.symlink("missing", tmp_path / "out")
+    elif "file" in case:
+        write(tmp_path / "out", "x\n")
+    else:
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            pytest.skip("root writes anywhere")
+        (tmp_path / "ro").mkdir(mode=0o555)
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": report}}))
+    try:
+        code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json"], tmp_path)
+    finally:
+        if (tmp_path / "ro").exists():
+            os.chmod(tmp_path / "ro", 0o755)
+    assert (code, out, err) == (2, "", f"{expected}, mkdir '{tmp_path / folder}'\n")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs")
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_a_report_path_that_is_not_a_regular_file_gets_a_plain_reason(tmp_path, profile):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    os.mkfifo(tmp_path / "r.json")  # never opened, so nothing blocks
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "r.json"}}))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
+    assert (code, out, err) == (2, "", f"Cannot write the report {tmp_path / 'r.json'}: it is not a regular file.\n")

@@ -7,7 +7,7 @@
  "icu": "78.3",
  "locale": "en-US",
  "yaml": "2.9.1",
- "goldens": 165,
+ "goldens": 170,
  "recaptured": [
   {
    "date": "2026-12-13",
@@ -97,6 +97,16 @@
     "join-mutual",
     "join-mutual-descriptions",
     "join-three"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "glob-bracket-exclude-matches-both",
+    "glob-bracket-include-matches-both",
+    "glob-include-escaped-braces",
+    "glob-include-static-shapes",
+    "yaml-collection-key-names"
    ]
   }
  ]

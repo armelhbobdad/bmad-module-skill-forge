@@ -1708,6 +1708,59 @@
     "--config",
     "configs/brace-globstar-exclude.json"
    ]
+  },
+  {
+   "id": "glob-bracket-include-matches-both",
+   "args": [
+    "check",
+    "cases/nextapp",
+    "--format",
+    "json",
+    "--config",
+    "configs/next-include.json"
+   ]
+  },
+  {
+   "id": "glob-bracket-exclude-matches-both",
+   "args": [
+    "check",
+    "cases/nextapp",
+    "--format",
+    "json",
+    "--config",
+    "configs/next-exclude.json"
+   ]
+  },
+  {
+   "id": "glob-include-escaped-braces",
+   "args": [
+    "check",
+    "cases/bracenames",
+    "--format",
+    "json",
+    "--config",
+    "configs/escaped-braces.json"
+   ]
+  },
+  {
+   "id": "glob-include-static-shapes",
+   "args": [
+    "check",
+    "cases/bracenames",
+    "--format",
+    "json",
+    "--config",
+    "configs/static-shapes.json"
+   ]
+  },
+  {
+   "id": "yaml-collection-key-names",
+   "args": [
+    "check",
+    "cases/keynames",
+    "--format",
+    "json"
+   ]
   }
  ]
 }

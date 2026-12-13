@@ -55,7 +55,11 @@ written as aliases, mutually recursive lists turned into text, a chain of
 outermost one, a fix of a `SKILL.md` given as the target, a bracket and an
 escaped bracket in a folder segment, and braces around a globstar in a config
 include and exclude (1.2.0 splits `--include` and `--exclude` values at
-commas, so those two goldens use config files).
+commas, so those two goldens use config files). Its fourth round added the
+goldens from `glob-bracket-include-matches-both` on: a bracket that matches
+its class or its own text (a Next.js `app/[locale]/` tree, as an include and
+as an exclude), includes with escaped braces, includes with no glob
+characters, and list and mapping keys named from their source.
 
 ## Layout
 
