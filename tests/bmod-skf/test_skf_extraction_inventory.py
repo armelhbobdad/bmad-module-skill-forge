@@ -1312,6 +1312,65 @@ def test_rules_records_the_find_code_patterns_added_exports_carry(tmp_path):
     assert rules["supplementary_patterns"] == [{"ast_recipe": pattern, "ast_node_type": "function_definition"}]
 
 
+def _stub_ast_grep(tmp_path, refused):
+    """An ast-grep stand-in for supplementary_patterns: it exits 8, as ast-grep does on a pattern it cannot parse,
+    for the patterns in `refused`, and 1 (no match) for any other."""
+    stub = tmp_path / "ast-grep-stub.py"
+    stub.write_text(textwrap.dedent(f"""\
+        import sys
+        sys.exit(8 if sys.argv[sys.argv.index("-p") + 1] in {sorted(refused)!r} else 1)
+    """), encoding="utf-8")
+    return stub
+
+
+def test_supplementary_patterns_keep_only_find_code_patterns(tmp_path, monkeypatch):
+    """A prose sentence ast-grep refuses and an id of the shared recipe set, which a recipe run by hand records,
+    are no find_code pattern: only the pattern stays."""
+    label = "function_definition inside decorated_definition with decorator @mcp.tool()"
+    pattern = "@mcp.tool()\ndef $NAME($$$ARGS): $$$BODY"
+    stub = _stub_ast_grep(tmp_path, {label})
+    calls = []
+    real_run = subprocess.run
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return real_run([sys.executable, str(stub), *argv[1:]], **kwargs)
+
+    monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: "ag"}))
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    exports = [{"extraction_method": "ast-grep", "ast_node_type": "function_definition", "ast_recipe": recipe}
+               for recipe in (label, "python-public-functions", pattern, pattern)]
+    assert "python-public-functions" in mod._recipe_ids()
+    assert mod.supplementary_patterns({"exports": exports}, [], "python") == [
+        {"ast_recipe": pattern, "ast_node_type": "function_definition"}]
+    # Each value is checked once, with the brief's language, and a recipe id is not checked at all.
+    assert [(argv[2:5], argv[5]) for argv in calls] == [(["-p", label, "-l"], "python"),
+                                                       (["-p", pattern, "-l"], "python")]
+
+
+def test_supplementary_patterns_list_a_value_unchecked_without_an_ast_grep(monkeypatch):
+    monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: None}))
+    pattern = "pub struct $NAME { $$$ }"
+    exports = [{"extraction_method": "ast-grep", "ast_node_type": "struct_item", "ast_recipe": pattern}]
+    assert mod.supplementary_patterns({"exports": exports}, [], "rust") == [
+        {"ast_recipe": pattern, "ast_node_type": "struct_item"}]
+
+
+@pytest.mark.parametrize("value, label", [
+    ("rust-pub-items (inline rule: visibility_modifier + struct_item|enum_item)", True),
+    ("mcp-tool-functions: function_definition inside decorated_definition", True),
+    ("py-function-defs", True),
+    ("@mcp.tool()\ndef $NAME($$$ARGS): $$$BODY", False),
+    ("pub struct $NAME { $$$ }", False),
+    ("export function $NAME($$$) { $$$ }", False),
+    ("a - b", False),
+])
+def test_a_value_that_starts_with_a_hyphenated_name_is_a_rule_label(value, label, monkeypatch):
+    monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: None}))
+    exports = [{"extraction_method": "ast-grep", "ast_node_type": "x", "ast_recipe": value}]
+    assert (mod.supplementary_patterns({"exports": exports}, [], "rust") == []) is label
+
+
 def test_rules_writes_a_source_read_extraction_too(tmp_path):
     path = tmp_path / "demo.inventory.json"
     _ok(_run("init", "--inventory", str(path), "--skill", "demo", "--mode", "docs-only", "--tier", "Quick"))

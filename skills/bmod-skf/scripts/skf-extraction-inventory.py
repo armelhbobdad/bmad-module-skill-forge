@@ -208,9 +208,16 @@ Subcommands:
            extraction mode, the inventory's extraction_rules, and
            supplementary_patterns) to --target. supplementary_patterns
            lists, as {ast_recipe, ast_node_type}, each distinct pair of an
-           `ast-grep` export whose ast_recipe is no recipe the runner ran
-           (a find_code pattern an `add`ed export records), in inventory
-           order; [] when there is none. The inventory is not changed.
+           `ast-grep` export whose ast_recipe is a find_code pattern (an
+           `add`ed export records it), in inventory order: an id of the
+           shared recipe set (shared/data/ast-grep-recipes.yaml, the
+           runner's or one run by hand) is no pattern, and neither is a
+           value that starts with a hyphenated name, as a rule label does
+           (`rust-pub-items (inline rule: ...)`), or one the ast-grep on
+           PATH refuses as a pattern of --language (exit 8, such as a
+           prose sentence). Without an ast-grep on PATH,
+           or for a language it does not know, a value is listed
+           unchecked. [] when there is none. The inventory is not changed.
 
   summary  --inventory <file>
            Print the inventory's counts without changing it, in
@@ -303,6 +310,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -989,8 +997,8 @@ _SIBLINGS: dict = {}
 
 def _sibling(filename: str):
     """A helper installed beside this script, loaded once as a module: skf-resolve-authoritative-files.py (the
-    brief's YAML), skf-render-quick-metadata.py (the installed SKF's version) and skf-description-guard.py (the
-    staged SKILL.md's description)."""
+    brief's YAML), skf-render-quick-metadata.py (the installed SKF's version), skf-description-guard.py (the
+    staged SKILL.md's description) and skf-source-tree.py (the ast-grep on PATH, outside the current folder)."""
     if filename not in _SIBLINGS:
         path = Path(__file__).resolve().parent / filename
         spec = importlib.util.spec_from_file_location("skf_" + filename[4:-3].replace("-", "_"), path)
@@ -1176,20 +1184,61 @@ def build_metadata(data: dict, brief: dict, stats: object, given, skf_version: s
     return metadata, warnings
 
 
-def supplementary_patterns(data: dict, recipes: list) -> list[dict]:
-    """The ast-grep patterns the inventory's exports record beyond the runner's recipes: each distinct
-    {ast_recipe, ast_node_type} of an `ast-grep` export whose ast_recipe is a string that names none of
-    `recipes` (a find_code match `add`ed at T1 records its pattern there), in inventory order."""
-    ran = {r for r in recipes if isinstance(r, str)}
+RECIPES_FILE = Path(__file__).resolve().parent / "shared" / "data" / "ast-grep-recipes.yaml"
+_RECIPE_ID = re.compile(r"""^\s*-\s+id:\s*["']?([^\s"'#]+)""", re.MULTILINE)
+# ast-grep's exit code for a pattern it cannot parse ("Cannot parse query as a valid pattern"), on 0.45.3 and 0.51.3.
+AST_GREP_PATTERN_ERROR = 8
+# A value that starts with a hyphenated name, as a recipe id does: a label naming a rule
+# (`rust-pub-items (inline rule: ...)`), which ast-grep may still parse as `a - b - c (...)`.
+_RULE_LABEL = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?![\w$.(])")
+
+
+def _recipe_ids() -> set[str]:
+    """The ids of the shared recipe set, which an export matched by a recipe records as its ast_recipe."""
+    try:
+        return set(_RECIPE_ID.findall(RECIPES_FILE.read_text(encoding="utf-8")))
+    except OSError:
+        return set()
+
+
+def _pattern_parses(pattern: str, language: str) -> bool:
+    """False only when the ast-grep on PATH refuses `pattern` as a pattern of `language` (exit 8). True when it
+    parses, and when no ast-grep is found, the language is not one it knows or the run fails otherwise, since
+    none of those says anything of the pattern."""
+    try:
+        exe = _sibling("skf-source-tree.py")._resolve_outside_cwd("ast-grep")
+    except (InventoryError, AttributeError):
+        exe = None
+    if not exe:
+        return True
+    try:
+        proc = subprocess.run([exe, "run", "-p", pattern, "-l", language, "--stdin"], input="",
+                              capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return proc.returncode != AST_GREP_PATTERN_ERROR
+
+
+def supplementary_patterns(data: dict, recipes: list, language: str) -> list[dict]:
+    """The find_code patterns the inventory's exports record beyond the recipes: each distinct
+    {ast_recipe, ast_node_type} of an `ast-grep` export whose ast_recipe is a string that is neither one of
+    `recipes` nor an id of the shared recipe set (a recipe run by hand records its id), does not start with a
+    hyphenated name as a rule label does (`rust-pub-items (inline rule: ...)`), and that ast-grep does not
+    refuse as a pattern of `language`, in inventory order. A find_code match `add`ed at T1 records its
+    pattern there."""
+    skip = {r for r in recipes if isinstance(r, str)} | _recipe_ids()
+    checked: dict[str, bool] = {}
     found: list[dict] = []
     for export in data.get("exports") or []:
         if not isinstance(export, dict) or export.get("extraction_method") != "ast-grep":
             continue
         recipe = export.get("ast_recipe")
-        if not isinstance(recipe, str) or not recipe.strip() or recipe in ran:
+        if not isinstance(recipe, str) or not recipe.strip() or recipe in skip or _RULE_LABEL.match(recipe):
             continue
+        if recipe not in checked:
+            checked[recipe] = _pattern_parses(recipe, language)
         pair = {"ast_recipe": recipe, "ast_node_type": export.get("ast_node_type")}
-        if pair not in found:
+        if checked[recipe] and pair not in found:
             found.append(pair)
     return found
 
@@ -1201,7 +1250,7 @@ def rules_yaml(data: dict, language: str) -> str:
     rules = data.get("extraction_rules") if isinstance(data.get("extraction_rules"), dict) else {}
     recipes = rules.get("recipes") if isinstance(rules.get("recipes"), list) else []
     lines = ["# Generated by skf-extraction-inventory.py rules from the extraction inventory."]
-    lines += _yaml_lines({**head, **rules, "supplementary_patterns": supplementary_patterns(data, recipes)})
+    lines += _yaml_lines({**head, **rules, "supplementary_patterns": supplementary_patterns(data, recipes, language)})
     return "\n".join(lines) + "\n"
 
 
