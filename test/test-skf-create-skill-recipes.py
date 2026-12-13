@@ -1810,6 +1810,38 @@ def test_recipe_matches_on_fixtures(run: tuple[str, str, dict, str], fixture_dir
     assert _matches(AST_GREP, block, fixture_dir, tmp_path) == EXPECTED[(doc["id"], language)]
 
 
+# A server factory that registers its tools with a decorator inside the function.
+NESTED_REGISTERED = """\
+def make_server(mcp):
+    @mcp.tool()
+    def search(query: str) -> list:
+        return []
+
+    @app.route("/health")
+    def health():
+        return "ok"
+    return mcp
+"""
+
+
+@needs_ast_grep
+def test_python_recipe_skips_a_nested_decorator_registered_function(tmp_path: Path) -> None:
+    """Known Limitation #11 lists a def registered by a decorator inside a setup or factory function: the
+    recipe matches the factory alone, so the tools it registers are read by eye or with a find_code rule. If a
+    later recipe matches them, this test fails and the limitation's entry goes."""
+    (block,) = [b for _, b, d, lang in RUNS if d["id"] == "python-public-functions" and lang == "python"]
+    root = tmp_path / "src"
+    root.mkdir()
+    (root / "server.py").write_bytes(NESTED_REGISTERED.encode("utf-8"))
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    assert _matches(AST_GREP, block, root, rules) == [("server.py", 1, "make_server")]
+    entry = next(line for line in PATTERNS.read_text(encoding="utf-8").splitlines()
+                 if line.lstrip().startswith("- **`python-public-functions`, `python-public-classes`:**"))
+    assert ("a def a decorator registers inside another function (an `@mcp.tool()` tool in a server factory): "
+            "read it by eye, or match it with `find_code` and record the pattern as its `ast_recipe`") in entry
+
+
 @needs_ast_grep
 @pytest.mark.parametrize("run", RUNS, ids=_run_id)
 def test_another_kind_loses_the_matches(run: tuple[str, str, dict, str], fixture_dir: Path, tmp_path: Path) -> None:

@@ -1032,12 +1032,14 @@ BY_HAND = SHARED_REFS / "extraction-patterns-by-hand.md"
 CUT = "## Running the Recipes Without the Runner"
 # The whole file stays under the 9,000-token budget of a single-purpose
 # reference (tiktoken cl100k_base) and what every run reads under the 4,500 of
-# a multi-branch one: about 4 characters a token, so 36,000 and 18,650
+# a multi-branch one: about 4 characters a token, so 36,000 and 18,800
 # characters stand in for them here (#1146's two co-import lines, which name
-# the helper that counts, added 100, and naming create-skill's steps as the
-# relabel rule's readers, once the file moved to shared/references/, 50).
+# the helper that counts, added 100, naming create-skill's steps as the
+# relabel rule's readers, once the file moved to shared/references/, 50, and
+# Known Limitation #11's def a decorator registers inside another function,
+# such as an MCP server factory's tools, 150).
 PATTERNS_CHAR_BUDGET = 36_000
-EVERY_RUN_CHAR_BUDGET = 18_650
+EVERY_RUN_CHAR_BUDGET = 18_800
 
 
 def test_the_patterns_file_keeps_only_what_every_run_reads() -> None:
