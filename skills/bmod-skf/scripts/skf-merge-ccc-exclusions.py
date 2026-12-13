@@ -427,12 +427,12 @@ Output (single JSON document on stdout, ASCII only):
                                          index_action is "index", "skip"
                                          or "defer", so a run that leaves
                                          the index for later reports it
-                                         too; the files git lists, else
-                                         (outside git, or a listing that
-                                         fails) a walk of the folder that
-                                         applies the root and every nested
-                                         .gitignore as ccc does, filtered
-                                         by settings.yml's include_patterns
+                                         too; a walk of the folder as
+                                         ccc's indexer walks it, git or no
+                                         git: the root and every nested
+                                         .gitignore applied, links to
+                                         folders followed, filtered by
+                                         settings.yml's include_patterns
                                          and exclude_patterns as ccc reads
                                          them (`!` entries left out). Null
                                          otherwise
@@ -677,8 +677,8 @@ DEFAULT_EMBEDDER = "litellm"
 # The index actions after which a first index's size is reported: the one that
 # builds it, and the two that leave it for a later run.
 FIRST_INDEX_ACTIONS = ("index", "skip", "defer")
-# How long the walk that counts a folder git cannot list may take, in seconds,
-# and the count it stops at: either way its count is a lower bound.
+# How long the walk that counts a first index may take, in seconds, and the
+# count it stops at: either way its count is a lower bound.
 ESTIMATE_WALK_SEC = 10
 ESTIMATE_WALK_CAP = 100_000
 # The regex group a gitignore pattern's directory part matches (pathspec's name).
@@ -2431,30 +2431,60 @@ class _Gitignores:
 
 def _walk_count(root: Path, included, excluded) -> tuple[int, bool]:
     """How many files under root ccc would index, counted as the folder is
-    walked and never kept: ccc's include and exclude test and its .gitignore
-    matching applied to each file, excluded and ignored folders pruned, links
-    to folders not followed. For a folder git cannot list. (count, partial):
-    partial when the walk stopped at ESTIMATE_WALK_CAP files or after
-    ESTIMATE_WALK_SEC, so the count is a lower bound.
+    walked and never kept, the way ccc's indexer walks it (cocoindex
+    localfs DirWalker): ccc's include and exclude test and its .gitignore
+    matching applied to each file, excluded and ignored folders pruned, a
+    link to a folder followed unless it leads back to a folder above it,
+    and only entries that are files once links resolve counted, so a broken
+    link is not. (count, partial): partial when the walk stopped at
+    ESTIMATE_WALK_CAP files or after ESTIMATE_WALK_SEC, so the count is a
+    lower bound.
     """
     deadline = time.monotonic() + ESTIMATE_WALK_SEC
     ignores = _Gitignores(root)
+    try:
+        top = os.stat(root)
+    except OSError:
+        return 0, False
     count = seen = 0
-    for folder, dirs, files in os.walk(root):
+    pending = [("", frozenset({(top.st_dev, top.st_ino)}))]
+    while pending:
         if time.monotonic() > deadline:
             return count, True
-        rel = Path(folder).relative_to(root).as_posix()
-        prefix = "" if rel == "." else rel + "/"
-        dirs[:] = [d for d in dirs if not excluded(prefix + d) and not ignores.ignored(prefix + d, True)]
-        for name in files:
+        folder, above = pending.pop()
+        try:
+            with os.scandir(root / folder if folder else root) as listing:
+                entries = list(listing)
+        except OSError:
+            continue
+        prefix = folder + "/" if folder else ""
+        subfolders = []
+        for entry in entries:
             seen += 1
             if seen % 1024 == 0 and time.monotonic() > deadline:
                 return count, True
-            path = prefix + name
-            if included(path) and not excluded(path) and not ignores.ignored(path, False):
+            path = prefix + entry.name
+            try:
+                is_dir = entry.is_dir()
+                is_file = not is_dir and entry.is_file()
+            except OSError:
+                continue
+            if is_dir:
+                if excluded(path) or ignores.ignored(path, True):
+                    continue
+                try:
+                    # os.stat, not entry.stat(): on Windows only it fills st_ino, and it follows the link.
+                    target = os.stat(entry.path)
+                except OSError:
+                    continue
+                key = (target.st_dev, target.st_ino)
+                if key not in above:
+                    subfolders.append((path, above | {key}))
+            elif is_file and included(path) and not excluded(path) and not ignores.ignored(path, False):
                 count += 1
                 if count >= ESTIMATE_WALK_CAP:
                     return count, True
+        pending.extend(reversed(subfolders))
     return count, False
 
 
@@ -2463,42 +2493,24 @@ def estimate_index_files(root: Path, data: dict) -> tuple[int | None, bool]:
 
     The files an include_patterns entry matches and no exclude_patterns
     entry matches, at any folder level above them included, read as ccc
-    reads its patterns, out of the files git lists (tracked, and untracked
-    ones no .gitignore hides) that exist. Where git cannot list them (not a
-    git repository, or a listing that fails or passes its timeout), out of
-    a walk of the folder that applies the .gitignore files as ccc does
-    (_walk_count), which can stop early with a lower bound. `!` entries are
-    left out, so the count can be low where one re-opens a folder.
-    (None, False) for a settings file with no include_patterns list.
+    reads its patterns, out of a walk of the folder as ccc's indexer walks
+    it (_walk_count), which can stop early with a lower bound. ccc never
+    asks git: it applies the .gitignore files to tracked files too, and
+    walks into submodules and nested repositories, so neither does this.
+    `!` entries are left out, so the count can be low where one re-opens a
+    folder. (None, False) for a settings file with no include_patterns list.
     """
     includes, excludes = _globs(data.get("include_patterns")), _globs(data.get("exclude_patterns"))
     if not includes:
         return None, False
-    folder_cache: dict[str, bool] = {}
 
     def excluded(path: str) -> bool:
         return any(rx.fullmatch(path) for rx in excludes)
 
-    def excluded_folder(prefix: str) -> bool:
-        hit = folder_cache.get(prefix)
-        if hit is None:
-            hit = folder_cache[prefix] = excluded(prefix)
-        return hit
-
     def included(path: str) -> bool:
         return any(rx.fullmatch(path) for rx in includes)
 
-    paths, _problem = _ls_files(root)
-    if paths is None:
-        return _walk_count(root, included, excluded)
-    count = 0
-    for path in paths:
-        parts = path.split("/")
-        if any(excluded_folder("/".join(parts[:i])) for i in range(1, len(parts))) or excluded(path):
-            continue
-        if included(path) and os.path.lexists(root / path):
-            count += 1
-    return count, False
+    return _walk_count(root, included, excluded)
 
 # ─── Index build (--build-index) ────────────────────────────────────────────
 

@@ -4098,22 +4098,25 @@ def _tree(root: Path, files) -> None:
         (root / name).write_text(text, encoding="utf-8")
 
 
-def _not_listed(monkeypatch, problem=None) -> None:
-    """git lists nothing here, as outside a git repository."""
-    monkeypatch.setattr(mod, "_ls_files", lambda root, *pathspec: (None, problem))
-
-
-def _walk_log(monkeypatch) -> list[str]:
+def _walk_log(monkeypatch, top: Path) -> list[str]:
+    """The folders the estimate lists, relative to top ("." for top itself)."""
     walked: list[str] = []
-    real_walk = os.walk
+    real_scandir = os.scandir
 
-    def walk(top, *args, **kwargs):
-        for folder, dirs, files in real_walk(top, *args, **kwargs):
-            walked.append(Path(folder).relative_to(top).as_posix())
-            yield folder, dirs, files
+    def scandir(path="."):
+        walked.append(Path(os.path.relpath(path, top)).as_posix())
+        return real_scandir(path)
 
-    monkeypatch.setattr(mod.os, "walk", walk)
+    monkeypatch.setattr(mod.os, "scandir", scandir)
     return walked
+
+
+def _never_asks_git(monkeypatch) -> None:
+    """ccc never asks git which files to index, so neither does the estimate."""
+    def _ls_files(*args):
+        raise AssertionError("the estimate asked git for its files")
+
+    monkeypatch.setattr(mod, "_ls_files", _ls_files)
 
 
 # A tree ccc 0.2.44 indexes 6 files of (README.md, a.py, docs/i.md, logs/f.py, src/b.py, x/build/l.py) with these
@@ -4127,12 +4130,12 @@ GITIGNORED_TREE = {
 GITIGNORED_DATA = {"include_patterns": ["**/*.py", "**/*.md"], "exclude_patterns": ["**/.*", "**/node_modules"]}
 
 
-def test_outside_git_the_estimate_walks_the_folder_as_ccc_does(tmp_project, monkeypatch):
+def test_the_estimate_walks_the_folder_as_ccc_does(tmp_project, monkeypatch):
     """ccc walks the files itself and applies the root and every nested .gitignore with or without git,
-    so a folder git cannot list is counted by a walk that does the same."""
+    so the estimate is a walk that does the same."""
     _tree(tmp_project, GITIGNORED_TREE)
-    _not_listed(monkeypatch)
-    walked = _walk_log(monkeypatch)
+    _never_asks_git(monkeypatch)
+    walked = _walk_log(monkeypatch, tmp_project)
     assert mod.estimate_index_files(tmp_project, GITIGNORED_DATA) == (6, False)
     for pruned in ("node_modules", ".hidden", "build", "src/gen", "deep/a/b/c"):
         assert pruned not in walked, f"{pruned}: an excluded or ignored folder is pruned, not walked"
@@ -4145,6 +4148,12 @@ def test_outside_git_the_estimate_walks_the_folder_as_ccc_does(tmp_project, monk
     ("a/**/b", "a/b", False, True), ("[!x]y.txt", "zy.txt", False, True), ("[!x]y.txt", "xy.txt", False, False),
     ("\\#hash", "#hash", False, True), ("#hash", "#hash", False, False), ("e\\", "e", False, False),
     ("**/", "a", True, True), ("**/", "a", False, False),
+    # GitIgnoreSpec's own rule: a folder pattern (trailing slash) that re-includes cannot override a file pattern.
+    ("*.log\n!logs/", "logs/a.log", False, True), ("*.py\n!build/", "build/o.py", False, True),
+    # The file itself is not matched here; a walk never reaches it, since build/ prunes the folder.
+    ("build/\n!*.py", "build/o.py", False, False), ("build/\n!*.py", "build", True, True),
+    # An escaped trailing space is kept, the others are stripped.
+    ("foo\\ ", "foo ", False, True), ("foo\\ ", "foo", False, False),
 ])
 def test_the_gitignore_reading_matches_pathspec(tmp_project, line, path, is_dir, ignored):
     """One root .gitignore line, read as pathspec 0.12's GitIgnoreSpec reads it (each pair checked against it
@@ -4164,13 +4173,23 @@ def test_a_nested_gitignore_is_read_relative_to_its_folder(tmp_project):
     assert ignores.ignored("a.tmp", False) and not ignores.ignored("pkg/keep.tmp", False)
 
 
+def test_a_nested_escaped_bang_reads_as_ccc_reads_it(tmp_project):
+    """ccc drops the backslash of a nested `\\!` or `\\#` line before it reads it, so a nested `\\!keep.py`
+    re-includes keep.py, where git would read the name `!keep.py` (checked against ccc 0.2.44's matcher)."""
+    _tree(tmp_project, {"lib/.gitignore": "*.py\n\\!keep.py\n", "lib/keep.py": "", "lib/x.py": ""})
+    ignores = mod._Gitignores(tmp_project)
+    assert ignores.ignored("lib/x.py", False) and not ignores.ignored("lib/keep.py", False)
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (1, False)
+
+
 @pytest.mark.parametrize("stub,expected_problem", [
     ("echo 'fatal: detected dubious ownership in repository' >&2; exit 128", "git ls-files failed"),
     (f"exec {shutil.which('sleep')} 5", "git ls-files timed out"),
 ], ids=["git-fails", "git-times-out"])
 @pytest.mark.skipif(os.name == "nt", reason="a POSIX shell stub stands in for git")
-def test_a_git_repository_git_cannot_list_is_walked(tmp_project, tmp_path, monkeypatch, stub, expected_problem):
-    """A repository git refuses as unsafe, or a listing past its timeout, falls back to the walk."""
+def test_a_git_repository_git_cannot_list_is_counted_the_same(tmp_project, tmp_path, monkeypatch, stub,
+                                                              expected_problem):
+    """A repository git refuses as unsafe, or a listing past its timeout, changes nothing: the estimate walks."""
     _tree(tmp_project, GITIGNORED_TREE)
     (tmp_project / ".git").mkdir()
     bin_dir = tmp_path / "bin"
@@ -4183,21 +4202,41 @@ def test_a_git_repository_git_cannot_list_is_walked(tmp_project, tmp_path, monke
     assert mod.estimate_index_files(tmp_project, GITIGNORED_DATA) == (6, False)
 
 
+def test_the_estimate_counts_what_ccc_walks_not_what_git_lists(tmp_project, monkeypatch):
+    """ccc applies .gitignore to tracked files too, and walks into a nested repository git lists as one entry."""
+    _git_repo(tmp_project, {"src/a.py": b"", "src/b.py": b"", "venv/lib/v1.py": b"", "venv/lib/v2.py": b""})
+    _git_commit(tmp_project)
+    (tmp_project / ".gitignore").write_text("venv/\n", encoding="utf-8")
+    _git_repo(tmp_project / "vendored", {"lib/n1.py": b"", "lib/n2.py": b"", "lib/n3.py": b""})
+    _git_commit(tmp_project / "vendored")
+    _never_asks_git(monkeypatch)
+    # src/a.py, src/b.py and vendored's three: not venv's two, tracked but ignored.
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (5, False)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="a folder link needs privileges on Windows")
-def test_the_walk_does_not_follow_a_link_to_a_folder(tmp_project, monkeypatch):
-    _tree(tmp_project, ["src/a.py", "src/b.py"])
-    os.symlink(tmp_project / "src", tmp_project / "again", target_is_directory=True)
-    _not_listed(monkeypatch)
-    walked = _walk_log(monkeypatch)
-    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (2, False)
-    assert "again" not in walked
+def test_the_walk_follows_links_as_ccc_indexes_them(tmp_path, tmp_project, monkeypatch):
+    """ccc's indexer (cocoindex localfs DirWalker) follows a link to a folder, outside the project too, unless
+    it leads back to a folder above it, applies .gitignore to the link's own path, and skips a broken link.
+    DirWalker yields the same 10 files from this tree (checked by hand against ccc 0.2.44)."""
+    _tree(tmp_project, {"src/a.py": "", "src/b.py": "", "sub/d.py": "", "gen/g.py": "", ".gitignore": "gen/\nlinked/\n"})
+    _tree(tmp_path / "outside", ["o1.py", "o2.py", "o3.py"])
+    links = {"again": "src", "ext": "../outside", "loop": ".", "sub/up": "..", "linked": "gen", "other": "gen",
+             "flink.py": "src/a.py", "broken.py": "nowhere.py"}
+    for name, target in links.items():
+        os.symlink(target, tmp_project / name)
+    walked = _walk_log(monkeypatch, tmp_project)
+    # src/a.py, src/b.py, sub/d.py, again/a.py, again/b.py, ext/o1.py to o3.py, other/g.py and flink.py.
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (10, False)
+    assert {"again", "ext", "other"} <= set(walked)
+    for skipped in ("loop", "sub/up", "linked", "gen"):
+        assert skipped not in walked, f"{skipped}: a folder above, or an ignored one, is not walked"
 
 
 def test_a_walk_cut_short_keeps_its_count_as_a_lower_bound(tmp_project, monkeypatch):
     """The walk counts as it goes and keeps no path, so a cap or a deadline still leaves a count:
     "at least N", which still warns at 1000 or more."""
     _tree(tmp_project, ["a.py", "b.py", "c.py", "sub/d.py"])
-    _not_listed(monkeypatch)
     data = {"include_patterns": ["**/*.py"]}
     assert mod.estimate_index_files(tmp_project, data) == (4, False)
     monkeypatch.setattr(mod, "ESTIMATE_WALK_CAP", 2)
@@ -4207,6 +4246,29 @@ def test_a_walk_cut_short_keeps_its_count_as_a_lower_bound(tmp_project, monkeypa
     clock = iter([0.0, 0.0] + [100.0] * 8)
     monkeypatch.setattr(mod, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
     assert mod.estimate_index_files(tmp_project, data) == (3, True)
+
+
+def test_a_deadline_inside_a_large_folder_keeps_the_count(tmp_project, monkeypatch):
+    """The deadline is also checked every 1024 entries of one folder, and a count cut there is kept too."""
+    _tree(tmp_project, [f"f{i}.py" for i in range(1100)])
+    clock = iter([0.0, 0.0] + [100.0] * 8)
+    monkeypatch.setattr(mod, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (1023, True)
+
+
+def test_the_cap_counts_only_the_files_ccc_would_index(tmp_project, monkeypatch):
+    """Files no include_patterns entry matches never bring the walk nearer its cap."""
+    _tree(tmp_project, [f"n{i}.txt" for i in range(6)] + ["sub/a.py", "sub/b.py"])
+    monkeypatch.setattr(mod, "ESTIMATE_WALK_CAP", 3)
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (2, False)
+
+
+def test_an_exclude_pattern_drops_single_files_too(tmp_project):
+    """An exclude_patterns entry is tested against each file as well as each folder: ccc's `**/.*` reaches a
+    dotfile, and a generated-file glob such as `**/*_pb2.py` drops its files only through that test."""
+    _tree(tmp_project, ["a.py", "b_pb2.py", "gen/c_pb2.py", "gen/e.py", ".d.py"])
+    data = {"include_patterns": ["**/*.py"], "exclude_patterns": ["**/.*", "**/*_pb2.py"]}
+    assert mod.estimate_index_files(tmp_project, data) == (2, False)
 
 
 def test_a_partial_count_reaches_the_result(tmp_project, monkeypatch):
@@ -4305,7 +4367,6 @@ def test_a_held_first_index_is_built_by_the_second_call_only(tmp_project, tmp_pa
     so, and --build-from builds the index it held, keeping the first call's record."""
     _seed_ccc_settings(tmp_project)
     _tree(tmp_project, ["a.py", "src/b.py"])
-    _not_listed(monkeypatch)
     result_to = tmp_path / "run" / "ccc-exclusions.json"
     monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
     held = _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
@@ -4333,7 +4394,6 @@ def test_a_held_index_stopped_during_its_build_leaves_an_unfinished_record(tmp_p
                                                                          capsys):
     _seed_ccc_settings(tmp_project)
     _tree(tmp_project, ["a.py"])
-    _not_listed(monkeypatch)
     result_to = tmp_path / "ccc-exclusions.json"
     monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
     _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
@@ -4360,7 +4420,6 @@ def test_only_a_first_index_of_known_size_is_held(tmp_project, tmp_path, monkeyp
     if case == "refresh":
         (tmp_project / ".cocoindex_code" / "target_sqlite.db").write_bytes(b"")
     _tree(tmp_project, ["a.py"])
-    _not_listed(monkeypatch)
     fake = _FakeCcc([_status(1)])
     monkeypatch.setattr(mod, "_run_ccc", _no_ccc if case == "skip" else fake)
     extra = ["--skip-index", "true"] if case == "skip" else []
@@ -4372,7 +4431,6 @@ def test_only_a_first_index_of_known_size_is_held(tmp_project, tmp_path, monkeyp
 def test_build_from_refuses_what_it_cannot_build(tmp_project, tmp_path, monkeypatch, capsys):
     _seed_ccc_settings(tmp_project)
     _tree(tmp_project, ["a.py"])
-    _not_listed(monkeypatch)
     monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
     result_to = tmp_path / "ccc-exclusions.json"
     _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
