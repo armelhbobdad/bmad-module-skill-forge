@@ -1844,7 +1844,10 @@ def test_the_headless_gate_checks_each_include_glob_against_the_file_list():
     assert "when `{run_dir}/tree.json` exists: a docs-only run has none" in check
     assert ("```bash\nuv run {validateBriefInputsHelper} --only include --only exclude --tree-file "
             '"{run_dir}/tree.json" < "{run_dir}/headless-args.json" > "{run_dir}/include-match.json"\n```') in check
-    for needle in ("For each one, in turn, log `warn: include glob <glob> matches no file at {analysis_ref}`",
+    # Review round 1 of PR #1329: a local path binds no {analysis_ref}, so its line names the folder.
+    for needle in ("For each one, in turn, log `warn: include glob <glob> matches no file at {analysis_ref}` for a "
+                   "GitHub source (listed through the API or cloned), or `warn: include glob <glob> matches no file "
+                   "in {source_path}` for a local path, which has no `{analysis_ref}`",
                    "ending it with ` (GitHub cut the file list short)` when `include_match.truncated` is true",
                    f"write it to `{{run_dir}}/warning.txt` with a file write, never `echo`, then run {RECORD_FILE}",
                    "nothing here halts",
