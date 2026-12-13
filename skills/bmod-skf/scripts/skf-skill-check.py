@@ -185,13 +185,15 @@ Differences from skill-check 1.2.0 that hold in both profiles:
       (--fix compares the fields it did not change pair by pair, in time
       linear in the frontmatter);
     - a few hand-made flow shapes are read differently: a ":" with no key
-      before it ("[: v]", "{:}"), a key over two lines in a flow mapping or a
-      tag or anchor right after a quoted scalar ("{'q'!t }") is
-      frontmatter.required in the port only, and a "#" right after a closing
-      bracket or a "-" alone in a flow collection is frontmatter.required in
-      1.2.0 only ("?" and ":" inside or at the start of a plain flow scalar,
-      as in "[what is X?]" or "[:rocket:, fast]", are read as yaml reads
-      them);
+      before it ("[: v]", "{:}"), a key over two lines in a flow collection
+      ("[[a]" and ": b" on the next line) or a tag or anchor right after a
+      quoted scalar ("{'q'!t }") is frontmatter.required in the port only;
+      a "#" right after a bracket or a comma ("[a,#b"), a "-" alone in a
+      flow collection, and a flow collection continued on a line indented
+      no deeper than the key that holds it (or closed at column 0 under a
+      nested key) are frontmatter.required in 1.2.0 only ("?" and ":" inside
+      or at the start of a plain flow scalar, as in "[what is X?]" or
+      "[:rocket:, fast]", are read as yaml reads them);
     - NUL and the other characters PyYAML refuses are carried by stand-in
       characters the frontmatter does not use; a frontmatter that leaves
       fewer than four of the about 858000 candidates unused (3.4 MB) is
@@ -228,10 +230,16 @@ Differences from skill-check 1.2.0 that hold in both profiles:
     of text, a quantifier); and "?" or a bracket matches one code point,
     where JavaScript matches one UTF-16 code unit (half of an emoji);
   - diagnostics are ordered as localeCompare orders them only for printable
-    ASCII and precomposed Latin letters; control characters (a tab or line
-    break in a folder name) sort first in 1.2.0 and after the letters in
-    the port, and other characters (emoji, fullwidth letters, "\u00df",
+    ASCII and precomposed Latin letters; a tab, line break or other
+    whitespace control in a folder name sorts first in 1.2.0, other control
+    characters are ignored by its collation, and the port sorts them all
+    after the letters; other characters (emoji, fullwidth letters, "\u00df",
     "\u00e6", symbols) sort after them by code point;
+  - an include and an exclude that both start with "//", the exclude ending
+    in a glob segment and "/**" ("//<abs>/skills/a*/**"), skip the folders
+    the exclude names, where 1.2.0 checks them: fast-glob's walk prunes a
+    folder only when picomatch's regex matches it without an entry below,
+    and its file check compares path.resolve's single-slash path;
   - on POSIX a folder whose name holds a backslash is checked under its own
     name, where fast-glob turns the backslash into "/": 1.2.0 reads
     "skills/\\a/SKILL.md" as "skills/a/SKILL.md", so it checks that file
