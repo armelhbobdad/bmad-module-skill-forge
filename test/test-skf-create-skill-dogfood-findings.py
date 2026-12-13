@@ -144,7 +144,9 @@ def test_the_supplemental_vec_search_has_a_time_limit(tmp_path):
     section = _slice(_read(REFS / "enrich.md"), "**Supplemental search", "**Tool resolution for qmd_bridge:**")
     assert "**Time limit for search #4:** give each one 60 seconds." in section
     assert "`timeout 60 qmd vsearch ...` where the shell has `timeout`, else your shell tool's time limit" in section
-    assert "an MCP `query` call that has not answered in 60 seconds counts as timed out too" in section
+    assert "exit code 124, or a call your shell tool stopped at that limit, means it timed out." in section
+    assert ("An MCP `query` call cannot be stopped, so time it instead: run `date +%s` just before the call and "
+            "again once it answers, and count it as timed out when the two differ by more than 60.") in section
     assert ("After the first timeout, skip search #4 for every function left in this run and keep the BM25 "
             "results") in section
     # The documented call records the degradation, and the helper takes it as written.
