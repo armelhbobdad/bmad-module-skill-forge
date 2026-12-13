@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-create-skill
 summary: |
-  The doc-rot scan no longer makes a changelog, release or pull request line a correction candidate only because it uses an export's name as an ordinary word, such as "Session handling changed" for an export named `Session`. Such a name now counts when the line writes it in backticks or as a call (`Session(`). Names with an underscore, a digit, an inner capital or a dot match as before, so these lines no longer take places under the candidate cap.
+  The doc-rot scan no longer makes a changelog, release or pull request line a correction candidate only because it uses an export's name as an ordinary word, such as "Session handling changed" for an export named `Session`. Such a name now counts where the line marks it as a name (backticks, a link, bold text or a call such as `Session(`), announces a change (a correction keyword, a verb such as "Deprecate Session", or a `### Removed`, `### Changed` or `## Breaking Changes` heading above it), is code, or is a heading that is just the name. Names with an underscore, a digit, an inner capital or a dot match as before.
 prs: [1332]

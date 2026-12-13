@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-create-skill
 summary: |
-  The doc-rot scan no longer gives a changelog, release or pull request line the release of an earlier, unrelated heading. A release now ends at the next heading of its level or a higher one that names no version, so a pull request listed after a version bump is no longer read as part of that release when the scan judges whether a correction is live.
+  The doc-rot scan no longer gives a pull request the release of an earlier, unrelated heading. A pull request's heading now ends a release and is never one itself, even when its title names versions, and a release also ends at a heading above its level that names no version, so a pull request listed after a version bump is no longer read as part of that release when the scan judges whether a correction is live. Release notes keep their release under their own `## What's Changed` headings.
 prs: [1332]

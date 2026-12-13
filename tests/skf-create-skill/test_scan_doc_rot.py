@@ -15,7 +15,9 @@ JSON-on-stdout).
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -127,43 +129,85 @@ def test_a_change_bullet_naming_an_export_is_a_candidate():
     assert by_line[11]["candidate_category"] is None
 
 
-# A pull request feed whose bump title names versions: `### 4.13.19` opens a
-# release inside `## #10`, and `## #11`, which names none, closes it.
+# A pull request feed, as skf-fetch-temporal.py writes prs.md: a bump whose
+# title names versions and whose body quotes the bumped package's `### 4.13.19`
+# notes, then a pull request whose title names none.
 PRS_WITH_A_BUMP = (
-    "# Pull requests\n\n## #10: Bump foo from 4.13.13 to 4.13.19\n\n### 4.13.19\n\n"
-    "- Client.close_all is deprecated in this bump.\n\n"
+    "# Pull requests\n\n## #10: Bump foo from 4.13.13 to 4.13.19\n\n- Client.close_all is deprecated upstream.\n\n"
+    "### 4.13.19\n\n- Client.close_all is deprecated in this bump.\n\n"
     "## #11: Rename Client helper\n\n- Client.close_all was renamed to Client.close in this pull request.\n"
 )
 
 
-def test_a_release_ends_at_a_heading_of_its_level_that_names_no_version():
-    """A heading of the release's level or a higher one that names no version
-    ends it: the lines under `## #11` have no release, and that heading is
-    their section, while the line under `### 4.13.19` keeps it."""
+def test_a_pull_request_heading_ends_a_release_and_starts_none():
+    """A pull request's heading is no release of the project, whatever
+    version its title names: the line under `## #10` has no release, the
+    quoted `### 4.13.19` notes keep theirs, and `## #11` ends them, its
+    lines having no release and that heading as their section."""
     matches = {m["line_number"]: m for m in scan_text(PRS_WITH_A_BUMP, "prs.md", SAMPLE_EXPORTS, True)}
-    assert (matches[7]["release"], matches[7]["section"]) == ("### 4.13.19", None)
-    assert matches[11]["release"] is None
-    assert matches[11]["section"] == "## #11: Rename Client helper"
+    assert (matches[5]["release"], matches[5]["section"]) == (None, "## #10: Bump foo from 4.13.13 to 4.13.19")
+    assert (matches[9]["release"], matches[9]["section"]) == ("### 4.13.19", None)
+    assert (matches[13]["release"], matches[13]["section"]) == (None, "## #11: Rename Client helper")
 
 
 @pytest.mark.parametrize("heading, release", [
-    ("#### Notes", "### 2.0.0"),          # deeper: a section of the release
-    ("### Migration Guide", None),         # the release's own level
-    ("## Contributors", None),             # higher
-    ("### 1.9.0", "### 1.9.0"),            # another release replaces it
+    ("#### Notes", "### 2.0.0"),            # deeper: a section of the release
+    ("### Features", "### 2.0.0"),          # its own level: a section too
+    ("## Contributors", None),               # above it
+    ("### #12: Fix load", None),             # a pull request's heading
+    ("### 1.9.0", "### 1.9.0"),              # another release replaces it
 ])
-def test_only_a_heading_at_or_above_the_release_level_ends_it(heading, release):
+def test_a_release_ends_at_a_heading_above_its_level_or_a_pull_request_heading(heading, release):
     text = f"## Changelog\n\n### 2.0.0\n\n{heading}\n\n- `load` is deprecated now.\n"
     (match,) = scan_text(text, "changelog.md", frozenset({"load"}), True)
     assert match["release"] == release
     assert match["section"] == (None if heading.endswith("1.9.0") else heading)
 
 
+def _fetch_temporal():
+    path = SCRIPT_PATH.parents[2] / "bmod-skf" / "scripts" / "skf-fetch-temporal.py"
+    loader_spec = importlib.util.spec_from_file_location("skf_fetch_temporal_for_doc_rot", path)
+    module = importlib.util.module_from_spec(loader_spec)
+    loader_spec.loader.exec_module(module)
+    return module
+
+
+# GitHub's generated release notes, which open with level-2 headings of their own.
+GENERATED_NOTES = (
+    "## What's Changed\n"
+    "* `Client.close_all` was removed, use `Client.close` by @a in https://github.com/o/r/pull/12\n"
+    "* `Client.reconnect` now retries on its own by @b in https://github.com/o/r/pull/13\n\n"
+    "## New Contributors\n* @b made their first contribution in https://github.com/o/r/pull/13\n\n"
+    "**Full Changelog**: https://github.com/o/r/compare/v3.1.0...v3.2.0"
+)
+
+
+def test_release_notes_keep_their_release_under_their_own_headings():
+    """skf-fetch-temporal.py writes each release as `## <tag>` and its body
+    verbatim, so the body's `## What's Changed` must not end the release."""
+    fetch = _fetch_temporal()
+    text = fetch.render_releases("o/r", [
+        fetch.render_release({"tagName": "v3.2.0", "publishedAt": "2026-11-01T00:00:00Z", "body": GENERATED_NOTES}),
+        fetch.render_release({"tagName": "v1.4.0", "name": "Spring release", "publishedAt": "2025-04-01T00:00:00Z",
+                              "body": "## What's Changed\n* `old_helper` was removed by @c in https://github.com/o/r/pull/9"}),
+    ])
+    found = scan_text(text, "releases.md", frozenset({"Client.close_all", "Client.reconnect", "old_helper"}), True)
+    by_text = {m["context_line"].split(" by @")[0]: m for m in found}
+    assert by_text["* `Client.close_all` was removed, use `Client.close`"]["release"] == "## v3.2.0"
+    assert by_text["* `Client.reconnect` now retries on its own"]["release"] == "## v3.2.0"
+    assert by_text["* `Client.reconnect` now retries on its own"]["section"] == "## What's Changed"
+    assert by_text["* `old_helper` was removed"]["release"] == "## v1.4.0: Spring release"
+
+
 @pytest.mark.parametrize("line, named", [
     ("Session handling changed in this PR.", []),          # the word, not the export
     ("The session pool is closed now.", []),
+    ("Session (the class) handling changed.", ["Session"]),  # a call, spaced
     ("`Session` was reworked.", ["Session"]),               # in backticks
+    ("[Session](https://example.org/session) pools now.", ["Session"]),  # a link's text
+    ("**Session**: pools now.", ["Session"]),               # bold
     ("Session() now takes a timeout.", ["Session"]),        # a call
+    ("Session () now takes a timeout.", ["Session"]),
     ("Use `Session.open()` instead.", ["Session", "Session.open"]),  # dotted, in backticks
     ("Session.open gained a timeout.", ["Session", "Session.open"]),  # dotted: matched as before
     ("Added close_all to the pool.", ["close_all"]),         # not a plain word: an underscore
@@ -171,7 +215,7 @@ def test_only_a_heading_at_or_above_the_release_level_ends_it(heading, release):
     ("HTTPClient now retries.", ["HTTPClient"]),             # an inner capital
     ("parse2 replaces the old one.", ["parse2"]),            # a digit
 ])
-def test_a_plain_word_names_its_export_only_in_backticks_or_as_a_call(line, named):
+def test_a_plain_word_names_its_export_only_where_the_line_marks_it_as_a_name(line, named):
     exports = frozenset({"Session", "Session.open", "close_all", "Client", "Client.close_all", "HTTPClient",
                          "parse2"})
     found = scan_text(f"## [3.1.0]\n\n### Added\n\n- {line}\n", "changelog.md", exports, True)
@@ -184,6 +228,37 @@ def test_a_keyword_line_still_lists_a_plain_word_export():
     what it may touch."""
     (match,) = scan_text("- Session was deprecated in 3.0.\n", "changelog.md", frozenset({"Session"}), True)
     assert (match["pattern"], match["exports"]) == ("deprecated", ["Session"])
+
+
+@pytest.mark.parametrize("heading, line", [
+    ("### Removed", "- The Config class; use Settings instead."),     # a change section
+    ("### Changed", "- load now reads lazily."),
+    ("## Breaking Changes", "- get now returns None for a missing key."),
+    ("### Added", "- Deprecate Session in favour of Client."),       # a change verb
+    ("### Added", "- Settings replaces Config."),
+    ("### Added", "- Dropped load from the public API."),
+])
+def test_a_line_that_announces_a_change_names_a_plain_word_export_anywhere(heading, line):
+    """Under a change section, or with a change verb, the line is the
+    project's announcement of a change, and a plain word in it is the export."""
+    exports = frozenset({"Config", "Settings", "load", "get", "Session", "Client"})
+    found = scan_text(f"## [3.2.0]\n\n{heading}\n\n{line}\n", "changelog.md", exports, True)
+    assert [m["line_number"] for m in found if m["exports"]] == [5]
+
+
+def test_a_pull_request_title_or_body_that_announces_a_change_names_a_plain_word_export():
+    text = ("# Pull requests\n\n## #123: Deprecate Session in favour of Client\n\n"
+            "This deprecates Session; callers should move to Client.\n\n"
+            "## #124: Docs\n\nSession handling docs were expanded.\n")
+    found = scan_text(text, "prs.md", frozenset({"Session", "Client"}), True)
+    assert [(m["line_number"], m["exports"]) for m in found] == [(3, ["Client", "Session"]), (5, ["Client", "Session"])]
+
+
+def test_code_and_a_heading_that_is_the_name_name_a_plain_word_export():
+    text = ("## [3.2.0]\n\n### Session\n\n```python\nfrom lib import Session\ns = Session (url)\n```\n\n"
+            "Session handling is faster.\n")
+    found = scan_text(text, "changelog.md", frozenset({"Session"}), True)
+    assert [m["line_number"] for m in found] == [3, 6, 7]
 
 
 def test_without_provenance_only_keywords_are_candidates():
@@ -716,8 +791,9 @@ def test_cap_without_a_skill_md_feeder_shares_by_turns():
 
 
 def _old_keywords_and_a_current_mention():
-    """60 keyword lines under 1.x releases, then one plain export mention under 3.2.0."""
-    matches = [dict(_candidate("changelog.md", i), release=f"## [1.{i}.0]") for i in range(60)]
+    """60 rename lines under 1.x releases, then one plain export mention under 3.2.0."""
+    matches = [dict(_candidate("changelog.md", i, "renamed to", "Rename"), release=f"## [1.{i}.0]")
+               for i in range(60)]
     mention = dict(_candidate("changelog.md", 500, None, None), release="## [3.2.0] - 2026-11-01",
                    section="### Added")
     return matches + [mention]
@@ -735,6 +811,85 @@ def test_cap_with_version_keeps_a_current_series_mention_over_old_keyword_lines(
     assert _kept(kept)[:49] == [("changelog.md", i) for i in range(49)]
 
 
+@pytest.mark.parametrize("others", ["changelog", "prs"])
+def test_cap_with_version_never_ranks_a_deprecation_down(others):
+    """A deprecation from an old release can still be in force: it keeps its
+    rank, ahead of 60 lines that are not old, whether they are plain
+    mentions above it in the changelog or keyword lines of the pull
+    requests, which still share the cap in turns."""
+    deprecation = dict(_candidate("changelog.md", 900), release="## [2.5.0] - 2024-09-01", section="### Deprecated")
+    if others == "changelog":
+        rest = [dict(_candidate("changelog.md", i, None, None), release="## [3.2.0]", section="### Added")
+                for i in range(60)]
+    else:
+        rest = [dict(_candidate("prs.md", i), release=None) for i in range(60)]
+    kept, dropped = apply_cap(rest + [deprecation] if others == "changelog" else [deprecation] + rest,
+                              50, None, "3.2.1")
+    assert ("changelog.md", 900) in _kept(kept) and dropped == 11
+
+
+@pytest.mark.parametrize("section", ["### Deprecated", "### Removed", "### Removals"])
+def test_ranked_down_spares_a_line_under_a_deprecated_or_removed_heading(section):
+    start = mod.series_start("3.2.1")
+    line = dict(_candidate("changelog.md", 1, None, None), release="## [2.5.0]", section=section)
+    assert mod.ranked_down(line, start) is False
+    assert mod.ranked_down(dict(line, section="### Changed"), start) is True
+    assert mod.ranked_down(dict(line, section=None, pattern="renamed to", candidate_category="Rename"), start) is True
+    assert mod.ranked_down(dict(line, section=None, pattern="deprecated", candidate_category="Deprecation"),
+                           start) is False
+
+
+def test_cap_with_version_gives_an_old_keyword_line_and_a_current_mention_turns():
+    """Ranked down, an old keyword line shares the plain mentions' rank, and
+    the feeders still take that rank in turns."""
+    old = [dict(_candidate("changelog.md", i, "renamed to", "Rename"), release="## [1.0.0]") for i in range(5)]
+    mentions = [dict(_candidate("prs.md", i, None, None), release=None) for i in range(5)]
+    kept, dropped = apply_cap(old + mentions, 4, None, "3.2.1")
+    assert _kept(kept) == [("changelog.md", 0), ("changelog.md", 1), ("prs.md", 0), ("prs.md", 1)]
+    assert dropped == 6
+
+
+def test_cap_with_version_keeps_the_skill_md_lines_after_the_old_upstream_lines_of_their_rank():
+    """The compiled SKILL.md's text never outranks an upstream line of its
+    rank, an old one included: here a 2.x rename beats the skill's own
+    keyword lines, and a 2.5.0 deprecation keeps its place."""
+    upstream = [dict(_candidate("changelog.md", 5, "renamed to", "Rename"), release="## [2.0.0]"),
+                dict(_candidate("changelog.md", 7), release="## [2.5.0] - 2024-09-01", section="### Deprecated")]
+    own = [_candidate("SKILL.md", i, "removed in", "Removal") for i in (10, 11, 12)]
+    kept, dropped = apply_cap(upstream + own, 3, "SKILL.md", "3.2.1")
+    assert _kept(kept) == [("changelog.md", 5), ("changelog.md", 7), ("SKILL.md", 10)] and dropped == 2
+
+
+def _cap_as_main_had_it(matches, cap, skill_md_source):
+    """apply_cap before --version, kept here to pin that a run without it ranks the same."""
+    if cap <= 0 or len(matches) <= cap:
+        return matches, 0
+    order = []
+    for level in (0, 1):
+        by_feeder = {}
+        for i, m in enumerate(matches):
+            if m["source"] != skill_md_source and mod.rank(m) == level:
+                by_feeder.setdefault(m["source"], []).append(i)
+        order += [i for turn in itertools.zip_longest(*by_feeder.values()) for i in turn if i is not None]
+        order += [i for i, m in enumerate(matches) if m["source"] == skill_md_source and mod.rank(m) == level]
+    return [matches[i] for i in sorted(order[:cap])], len(matches) - cap
+
+
+def test_cap_without_version_ranks_as_before_the_flag():
+    rng = random.Random(1332)
+    for _ in range(500):
+        matches = []
+        for n in range(rng.randint(0, 40)):
+            source = rng.choice(["changelog.md", "releases.md", "prs.md", "SKILL.md"])
+            pattern = rng.choice([None, "deprecated", "renamed to"])
+            matches.append(dict(_candidate(source, n, pattern, pattern and "Rename"),
+                                release=rng.choice([None, "## [1.0.0]", "## [3.2.0]"]),
+                                section=rng.choice([None, "### Removed", "### Added"])))
+        cap = rng.randint(0, 30)
+        for version in (None, "latest"):
+            assert apply_cap(matches, cap, "SKILL.md", version) == _cap_as_main_had_it(matches, cap, "SKILL.md")
+
+
 @pytest.mark.parametrize("version, start", [
     ("2.3.1", (2, 0, 0)), ("v2.3.1", (2, 0, 0)), ("0.17.2", (0, 17, 0)), ("1.0", (1, 0, 0)),
     ("2.3.1-rc.1", (2, 0, 0)), ("latest", None), ("", None), (None, None),
@@ -750,6 +905,9 @@ def test_series_start(version, start):
     ("## [3.0.0]", False),               # a later release
     ("## [Unreleased]", False),
     ("## What's Changed", False),        # no version
+    ("## [v1.9.0](https://example.org/v1.9.0)", True),
+    ("### Upgrading from 1.9", False),   # names a version after other words
+    ("## #12: Bump libfoo from 1.1.0 to 1.2.0", False),
     (None, False),
 ])
 def test_older_release_reads_the_heading_version(release, older):
@@ -762,7 +920,7 @@ def test_older_release_below_1_0_reads_the_minor_version():
     assert mod.older_release({"release": "## 0.17.0"}, start) is False
 
 
-def test_cap_with_version_keeps_the_skill_md_lines_after_upstream_lines_of_their_group():
+def test_cap_with_version_keeps_the_skill_md_lines_after_upstream_lines_of_their_rank():
     matches = _cap_fixture()
     kept, _ = apply_cap(matches, 8, "SKILL.md", "2.3.1")
     assert {m["source"] for m in kept} == {"changelog.md", "releases.md"}
@@ -996,10 +1154,10 @@ def test_cli_provenance_flag_adds_the_export_mentions(tmp_path):
     assert data["exports_known"] == 6
 
 
-def test_cli_version_flag_ranks_old_releases_last(tmp_path):
+def test_cli_version_flag_ranks_old_releases_lower(tmp_path):
     lines = ["# Changelog", "", "## [3.2.0]", "", "### Added", "", "- `Client.reconnect` now retries.", ""]
     for i in range(60):
-        lines += [f"## [1.{i}.0]", "", f"- helper_{i} is deprecated.", ""]
+        lines += [f"## [1.{i}.0]", "", f"- helper_{i} was renamed to tool_{i}.", ""]
     changelog = tmp_path / "changelog.md"
     changelog.write_text("\n".join(lines) + "\n", encoding="utf-8")
     provenance = tmp_path / "provenance-map.json"
