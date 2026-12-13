@@ -1468,3 +1468,35 @@ def test_a_technology_matched_by_judgment_is_covered_after_the_rerun(tmp_path):
     second = mentions()
     assert second["unverified_technologies"] == [] and "postgres" in second["mentioned"]
     assert [(c["a"], c["b"]) for c in second["candidates"]] == [("api", "postgres")]
+
+
+def test_a_cli_command_claim_is_staged_only_against_a_command_list(tmp_path):
+    """hc claimed-cli-command: API claims were looked up in `exports[]`, so a claim naming a CLI command of a tool
+    whose exports list only its library API (gh-cli's `NewCmdCreate`) came back `absent` and failed on existence.
+    Section 2 stages such a claim only when the skill's `exports[]` lists commands; section 3 judges the others
+    from the surface, never taking a missing name as proof."""
+    issues = _read(ISSUES)
+    two = _section(issues, "### 2. Extract Integration Claims from Architecture", "### 3.")
+    stage = _section(two, "**Stage the claimed exports.**", "\n\n")
+    assert ("A claim that names a CLI command, subcommand or flag (`gh pr create`, `--json`) is staged only when "
+            "that skill's `exports[]` in `{run_dir}/skill-inventory.json` lists commands") in stage
+    assert "gets no pair for it" in stage and stage.index("lists commands") < stage.index("Write `[]`")
+    three = _section(issues, "### 3. Verify Claims Against Skill API Surfaces", "### 4.")
+    routing = _section(three, "A CLI-command claim §2 did not stage", "\n\n")
+    assert "is judged as a `list-empty` claim is: from the surface's `exports` and `capabilities`, never taking a " \
+        "missing name as proof" in routing
+    assert three.index("`list-empty`: the list is empty") < three.index(routing) < three.index(
+        "A claim the skill evidence contradicts is an issue")
+    # Why: the exports lookup reads a command against a library API as absent, and as present against a list
+    # of commands.
+    run_dir = _run_dir(tmp_path)
+    inventory = {"skills": [
+        {"name": "gh-cli", "exports": ["NewCmdCreate", "NewCmdApi"], "exports_source": "metadata"},
+        {"name": "tessl-cli", "exports": ["tessl review run", "tessl cli update"], "exports_source": "metadata"}]}
+    (run_dir / "skill-inventory.json").write_bytes(json.dumps(inventory).encode("utf-8"))
+    (run_dir / "claimed-names.json").write_bytes(json.dumps([
+        {"skill": "gh-cli", "claimed": "gh pr create"}, {"skill": "tessl-cli", "claimed": "tessl review run"}
+    ]).encode("utf-8"))
+    proc = _run([PRESERVATION, *_bind(_call(issues, "exports"), {"run_dir": run_dir.as_posix()})])
+    assert proc.returncode == 0, proc.stderr
+    assert [r["status"] for r in json.loads(proc.stdout)["results"]] == ["absent", "present"]
