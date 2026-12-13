@@ -25,7 +25,7 @@ This table is the single source of truth for each gap's severity and category. E
 | High     | `numerator-inflation`       | A declared count (`stats.exports_documented`, or the provenance map's distinct entry names) equals the denominator while declared exports are absent from SKILL.md and `references/` (coverage-check §4b) |
 | High     | `structural`                | Naive mode: a missing required section, an unbalanced code fence, or a documented async or sync behaviour its example contradicts (coherence-naive.md §2.1, §2.2, §2.5) |
 | High     | `discovery`                 | Discovery test: at most 1 of 3 realistic prompts routed to the skill (report §4b.3) |
-| Medium   | `missing-export`            | Missing export: an exported function or class the skill does not document. It lowers Export Coverage, and the threshold decides the verdict |
+| Medium   | `missing-export`            | Missing export: an exported function or class the skill does not document, or, for a docs-only skill, a documented item that lacks a field its completeness counts (its description, parameters or synopsis, or return type). It lowers Export Coverage, and the threshold decides the verdict |
 | Medium   | `missing-type`              | Missing type or interface documentation |
 | Medium   | `stale-documentation`       | A documented export the enumerated source surface lacks that is not a fabricated signature or an Info `observation`, by the rule `scripts/gap-ledger.py`'s `coverage` adapter applies (coverage-check §2c) |
 | Medium   | `migration-section`         | Migration section present/absent mismatch with T2-future annotation data (Deep tier; Case 1 and Case 3 of `migration-section-rules.md`) |

@@ -909,6 +909,12 @@ SCANNER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-scan-skill-md-structur
 OPTIONAL_GROUP = re.compile(r" \[(--[a-z-]+[^\]]*)\](?:\.\.\.)?")
 
 
+def COVERAGE_ROWS() -> list[str]:
+    """The Gap Severity table's rows of scoring-rules.md."""
+    return [line for line in (REFS / "scoring-rules.md").read_text(encoding="utf-8").splitlines()
+            if line.startswith("| ")]
+
+
 def write_json(path: Path, data) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(json.dumps(data).encode("utf-8"))
@@ -2648,8 +2654,48 @@ class TestCoverageAdapter:
         ]
 
     def test_nothing_to_record(self):
-        assert mod.from_coverage({"branch": "docsOnly", "missing": [], "stale": [], "incomplete": [{}]}) == []
+        assert mod.from_coverage({"branch": "docsOnly", "missing": [], "stale": [], "incomplete": []}) == []
+        assert mod.from_coverage({"branch": "docsOnly", "missing": [], "stale": []}) == []
         assert mod.from_coverage({"branch": "scalar", "missingCount": 0, "denominator": 3}) == []
+
+    def test_each_incomplete_docs_only_item_is_a_medium_gap(self, tmp_path):
+        """docs-only-incomplete-items (13.0.0 dogfood): the docsOnly branch scores documentation completeness as
+        Export Coverage, but the coverage adapter recorded nothing for it, so tessl-cli's 50 incomplete items lowered
+        its score to 13.79% with no gap in the ledger for the hard gate, the report or Update Skill to act on. Each
+        incomplete item is now one Medium `missing-export` gap naming the item, its kind and the fields it lacks, at
+        the first inventory place of its name (SKILL.md's first), else SKILL.md."""
+        cov = {"branch": "docsOnly", "denominator": 3, "documented": 1, "incomplete": [
+            {"name": "tessl review run", "kind": "command", "missing": ["params"]},
+            {"name": "fetch", "kind": "function", "missing": ["description", "params", "return_type"]},
+        ]}
+        inventory = {"exports": [
+            {"name": "tessl review run", "kind": "command", "description": "Runs a review.",
+             "at": "references/review.md:12"},
+            {"name": "tessl review run", "kind": "command", "description": "Runs a review.", "at": "SKILL.md:40"},
+            {"name": "fetch", "kind": "function", "description": ""}]}
+        ledger = tmp_path / "ledger.json"
+        proc = from_file(ledger, "coverage-check", "coverage", write_json(tmp_path / "coverage.json", cov),
+                         inventory=write_json(tmp_path / "inventory.json", inventory))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        records = ledger_records(ledger)
+        assert brief(records) == [
+            ("Medium", "missing-export", "Incomplete documentation: tessl review run (command)", "SKILL.md:40",
+             "tessl review run"),
+            ("Medium", "missing-export", "Incomplete documentation: fetch (function)", "SKILL.md", "fetch"),
+        ]
+        assert records[0]["issue"] == ("the command `tessl review run` is documented without its parameters or a "
+                                       "usage synopsis, so docs-only Export Coverage counts it incomplete")
+        assert records[1]["remediation"] == ("Add a description, its parameters or a usage synopsis and its return "
+                                             "type to the documentation of `fetch` in SKILL.md, from the "
+                                             "documentation its citations name.")
+        row = next(line for line in COVERAGE_ROWS() if "`missing-export`" in line)
+        assert "for a docs-only skill, a documented item that lacks a field its completeness counts" in row
+
+    @pytest.mark.parametrize("incomplete", ["x", [{}], [{"name": "x"}], [{"name": "", "missing": []}]],
+                             ids=["no-list", "an-empty-item", "no-missing-list", "a-blank-name"])
+    def test_a_malformed_incomplete_list_is_refused(self, incomplete):
+        with pytest.raises(mod.AdapterError, match="incomplete"):
+            mod.from_coverage({"branch": "docsOnly", "incomplete": incomplete})
 
     @pytest.mark.parametrize("cov, options, message", [
         ({"missing": []}, {}, "reconcile-coverage.py"),
