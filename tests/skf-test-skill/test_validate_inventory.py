@@ -667,6 +667,24 @@ def test_a_cli_command_is_complete_with_its_synopsis_and_no_return_type(fields, 
             "arguments: it has no return type to lack.") in branches
 
 
+def test_a_command_s_return_type_is_named_and_a_bare_name_is_no_synopsis():
+    """Review of #1334 (signatures F4): a `command` has no return type, so one an inventory gives it is a warning
+    that names it, never a reason to refuse the inventory or a field completeness counts; and the contract says a
+    bare command name in a table or a sentence is no synopsis unless the skill says the command takes no
+    arguments."""
+    command = {"name": "ccc mcp", "kind": "command", "description": "Serves MCP.", "usage_signature": "ccc mcp",
+               "return_type": "int"}
+    r = mod.validate_inventory(json.dumps({"exports": [command], "cross_check_mismatches": []}))
+    assert r["valid"] is True and (r["completeness"]["total"], r["completeness"]["complete"]) == (1, 1)
+    assert r["warnings"] == ["exports[0] (`ccc mcp`): a `command` has no return type, so its `return_type` is "
+                             "not read"]
+    contract = " ".join((SCRIPT.parent.parent / "references" / "inventory-contract.md").read_text(
+        encoding="utf-8").split())
+    assert ("A bare command name in a table or a sentence is no synopsis: give it as `usage_signature`, or `params` "
+            "`\"\"`, only when the skill writes it alone as the command's usage or says the command takes no "
+            "arguments;") in contract
+
+
 def test_no_completeness_for_an_invalid_inventory():
     assert "completeness" not in mod.validate_inventory("not json")
 
