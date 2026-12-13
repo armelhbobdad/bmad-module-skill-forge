@@ -36,6 +36,8 @@ def test_the_security_bullet_makes_the_local_claim_conditional_on_the_embedders(
                    "`sentence-transformers`", "LiteLLM", "hosted API",
                    "any local source an SKF workflow searches or compiles from, a workspace clone or a local folder",
                    "any ccc search can refresh the index it reads (all of it after a `--ccc-skip-index` setup)",
+                   "ccc follows a link to a folder, so a link in the project brings in that folder's files too, even "
+                   "outside it",
                    "`ccc_embedder_remote`", "`models.embed`"):
         assert needle in bullet, needle
     # The project's settings.yml chooses files, not the embedder.
