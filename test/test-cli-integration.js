@@ -511,6 +511,26 @@ const FIXTURE_SOURCE = path.join(__dirname, 'fixtures', 'v12-install');
 // test/fixtures/v12-install as the project it stands for, written by copyFixture once at the start of the run.
 let FIXTURE = null;
 const PACKAGE_VERSION = require('../package.json').version;
+// Every migrate command the CLI prints pins this package's major, so npx finds the newest release of that line,
+// and gives the one form skf-preflight.py and the docs give: a dry run, then the same with --yes.
+const MIGRATE_CLI = `npx bmad-module-skill-forge@${PACKAGE_VERSION.split('.')[0]} migrate`;
+const MIGRATE_BY_HAND = `${MIGRATE_CLI} --dry-run, then the same with --yes, from the project folder`;
+
+/**
+ * A string constant of test/test-skf-user-docs.py, which pins the user docs
+ * to it: `NAME = "..."`, or adjacent literals in parentheses, joined. Null
+ * unless it is defined once. The CLI's messages are checked against it, so
+ * they cannot drift from the docs.
+ */
+function docsConstant(name) {
+  const text = fs.readFileSync(path.join(__dirname, 'test-skf-user-docs.py'), 'utf8');
+  const literal = String.raw`"(?:[^"\\\n]|\\.)*"`;
+  const found = [...text.matchAll(new RegExp(String.raw`^${name} = (\(${literal}(?:\s*${literal})*\)|${literal})$`, 'gm'))];
+  if (found.length !== 1) return null;
+  return [...found[0][1].matchAll(new RegExp(literal, 'g'))].map((match) => match[0].slice(1, -1)).join('');
+}
+// The docs' warning that a later BMAD v6 run must keep Skill Forge selected (#1310), as a terminal prints it.
+const V6_KEEP_SKF = docsConstant('V6_KEEP_SKF')?.replaceAll('`', '') ?? null;
 
 /** Every file under `dir`, as paths relative to it with the platform's separator, sorted. */
 async function filesUnder(dir) {
@@ -995,7 +1015,8 @@ async function testInstallAndUpdateSteps() {
         skf,
         'bmad setup skf',
         'bmad migrate skf',
-        `npx bmad-module-skill-forge@${version} migrate`,
+        'It moves them into a backup folder and restores your SKF 12 settings.',
+        `Without an agent, run ${MIGRATE_BY_HAND}.`,
         '/skf-init-forge',
       ]),
       'Skill Forge 12 install: install adds the migrate step after setup and before /skf-init-forge',
@@ -1006,11 +1027,12 @@ async function testInstallAndUpdateSteps() {
       'Skill Forge 12 install: the setup step says to accept the defaults, which the migrate step replaces with the SKF 12 answers',
       v12Install,
     );
-    // npx can reuse a cached Skill Forge 12 copy, which has no migrate: the printed command names this release.
+    // npx can reuse a cached Skill Forge 12 copy, which has no migrate: the printed command pins this release's major.
     assert(
-      v12Install.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate`) &&
-        !v12Install.includes('npx bmad-module-skill-forge migrate'),
-      "Skill Forge 12 install: the printed migrate command carries package.json's version",
+      v12Install.includes(`${MIGRATE_CLI} --dry-run`) &&
+        !v12Install.includes('npx bmad-module-skill-forge migrate') &&
+        !v12Install.includes(`@${PACKAGE_VERSION} migrate`),
+      "Skill Forge 12 install: the printed migrate command pins package.json's major",
       v12Install,
     );
     assert(
@@ -1107,6 +1129,15 @@ async function testInstallAndUpdateSteps() {
           !output.includes('npx bmad-module-skill-forge@12'),
         `BMAD v6 custom module: ${command} pins the source to v12.0.1 with -y, every other module and the IDEs, not the Skill Forge 12 package`,
         output,
+      );
+      // The warning that a later BMAD v6 run must keep Skill Forge selected is the docs' own (V6_KEEP_SKF), so the two
+      // cannot drift (#1310).
+      assert(
+        V6_KEEP_SKF?.startsWith('Keep Skill Forge selected in every later BMAD v6 run') &&
+          V6_KEEP_SKF.includes('or put skf in --modules') &&
+          output.includes(V6_KEEP_SKF),
+        `BMAD v6 custom module: ${command} gives the docs' warning that a later BMAD v6 run must keep Skill Forge selected`,
+        `${V6_KEEP_SKF}\n${output}`,
       );
     }
     // A manifest that names no module but core and skf (or skill-forge): --modules core, which keeps the project as
@@ -1373,8 +1404,8 @@ async function testInstallAndUpdateSteps() {
     );
     // Installed at this package's version or a newer one (npx can serve an older cached copy): adding Skill Forge
     // again at this version would update nothing or go back, so there is no re-add step. bmad setup, which the
-    // re-add at a tag that put that version there needs, comes first, then the installed version's migrate, and a
-    // last line names a newer helper's update for a later release, never as a step.
+    // re-add at a tag that put that version there needs, comes first, then migrate pinned to the installed version's
+    // major, and a last line names a newer helper's update for a later release, never as a step.
     const tag = /^\d+\.\d+\.\d+-(alpha|beta|rc)\b/.exec(version)?.[1] ?? 'latest';
     for (const [label, recordVersion, why] of [
       ['newer', '99.0.0', `Skill Forge 99.0.0 is newer than this helper (${version})`],
@@ -1403,8 +1434,11 @@ async function testInstallAndUpdateSteps() {
             ]) &&
               !/\d\. Run a newer helper/.test(output) &&
               output.includes('bmad migrate skf') === v12 &&
-              (!v12 || output.includes(`It runs npx bmad-module-skill-forge@${recordVersion} migrate.`)),
-            `${what}: ${command} leads with bmad setup${v12 ? ", then the installed version's migrate," : ''} and names a newer helper's update only for a later release`,
+              (!v12 ||
+                output.includes(
+                  `Without an agent, run npx bmad-module-skill-forge@${recordVersion.split('.')[0]} migrate --dry-run, then the same with --yes, from the project folder.`,
+                )),
+            `${what}: ${command} leads with bmad setup${v12 ? ", then migrate at the installed version's major," : ''} and names a newer helper's update only for a later release`,
             output,
           );
         }
@@ -1493,6 +1527,41 @@ async function testStatus() {
       v12Text.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13`),
       'the fixture: status names this release in the install command it prints',
       v12Text.stdout,
+    );
+    // Skill Forge 12 added as a custom module of BMAD v6's installer, as BMAD 6.12 leaves it (no skf-manifest.yaml):
+    // status says so, not "npm installer", and points to install, which prints the pin for it (#1315).
+    const v6Custom = path.join(root, 'v6-custom-module');
+    await fs.outputFile(
+      path.join(v6Custom, '_bmad', '_config', 'manifest.yaml'),
+      [
+        'installation:',
+        '  version: 6.12.4',
+        'modules:',
+        '  - name: core',
+        '    source: built-in',
+        '  - name: skf',
+        '    version: main',
+        '    source: custom',
+        '    repoUrl: https://github.com/armelhbobdad/bmad-module-skill-forge',
+        'ides:',
+        '  - claude-code',
+        '',
+      ].join('\n'),
+    );
+    await fs.outputFile(path.join(v6Custom, '_bmad', 'skf', 'config.yaml'), 'sidecar_path: "{project-root}/{value}"\n');
+    await fs.outputFile(path.join(v6Custom, '_bmad', 'skf', 'module-help.csv'), 'module,code\nskf,SF\n');
+    await fs.outputFile(path.join(v6Custom, '.claude', 'skills', 'skf-forger', 'SKILL.md'), '---\nname: skf-forger\n---\n');
+    const v6CustomStatus = await getStatus(v6Custom, { resolve: false });
+    const v6CustomText = runCli(preload, ['status'], v6Custom, envWithPath(noTools));
+    assert(
+      v6CustomStatus.kind === 'v12' &&
+        v6CustomStatus.state.v6Install?.customSkf === true &&
+        v6CustomText.status === 0 &&
+        /State: +Skill Forge 12 \(BMAD v6 custom module\)/.test(v6CustomText.stdout) &&
+        !v6CustomText.stdout.includes('npm installer') &&
+        v6CustomText.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13`),
+      'a BMAD v6 custom module: status says Skill Forge 12 (BMAD v6 custom module), not npm installer, and points to install',
+      v6CustomText.output,
     );
 
     const notSetUp = path.join(root, 'not-set-up');
@@ -1599,8 +1668,8 @@ async function testStatus() {
       );
       const bothText = runCli(preload, ['status'], both, envWithPath(noTools));
       assert(
-        bothText.stdout.includes(`Move them into a backup: npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate --dry-run, then --yes`),
-        'Skill Forge 13 beside 12: status names this release in the migrate command it prints',
+        bothText.stdout.includes(`Move them into a backup: ${MIGRATE_BY_HAND}`),
+        'Skill Forge 13 beside 12: status gives the one migrate command, pinned to this release',
         bothText.stdout,
       );
     } else {
@@ -1850,6 +1919,46 @@ async function testMigrateRuns() {
       'dry run --json: Cursor is named as left with no Skill Forge 13 skills',
       JSON.stringify(dry?.agents_left),
     );
+    // The command that adds Skill Forge 13 for those IDEs names the installed record's version, the project's before
+    // the home folder's, not this helper's: npx can run another helper than the release installed (#1315).
+    const recorded = path.join(root, 'recorded');
+    await makeV13Project(recorded);
+    const recordFile = path.join(recorded, '.claude', 'skills', 'bmod-skf', 'bmod.toml');
+    const setRecord = async (text) =>
+      fs.writeFile(
+        recordFile,
+        (await fs.readFile(path.join(project, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), 'utf8')).replace('version = "13.0.0"', text),
+      );
+    const recordHome = path.join(root, 'record-home');
+    await fs.outputFile(
+      path.join(recordHome, '.claude', 'skills', 'bmod-skf', 'bmod.toml'),
+      BMOD_SKF_RECORD.replace('version = "13.0.0"', 'version = "13.0.9"'),
+    );
+    const homeEnv = { ...process.env, HOME: recordHome, USERPROFILE: recordHome };
+    const addFor = (version) =>
+      `Install Skill Forge 13 for them with npx skills add armelhbobdad/bmad-module-skill-forge#v${version} --skill "*"`;
+    await setRecord('version = "13.0.7"');
+    const recordedText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
+    assert(
+      recordedText.status === 0 && recordedText.stdout.includes(addFor('13.0.7')),
+      "an IDE left without Skill Forge 13: the command names the project record's version, before the home folder's",
+      recordedText.stdout,
+    );
+    await fs.remove(path.join(recorded, '.claude', 'skills', 'bmod-skf'));
+    const homeText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
+    assert(
+      homeText.status === 0 && homeText.stdout.includes(addFor('13.0.9')),
+      "an IDE left without Skill Forge 13, the record in the home folder alone: the command names that record's version",
+      homeText.stdout,
+    );
+    await fs.ensureDir(path.dirname(recordFile));
+    await setRecord('version = "13.0.7 && echo nope"');
+    const oddText = runCli(preload, ['migrate', '--dry-run'], recorded);
+    assert(
+      oddText.status === 0 && oddText.stdout.includes(addFor(PACKAGE_VERSION)) && !oddText.stdout.includes('echo nope'),
+      "an IDE left without Skill Forge 13, a record version that is no version: the command names this helper's version",
+      oddText.stdout,
+    );
     assert(
       dry?.notes.some((note) => note.startsWith('user_name is not read any more')),
       'dry run --json: a note says user_name is not read any more',
@@ -2094,6 +2203,22 @@ async function testMigrateConfigLayers() {
     withModuleKeys('[modules.skf]\nides = [\n  "claude-code",\n]\n', [['ides', ['cursor']]], { hasTable: true, date }) === null,
     'withModuleKeys leaves an array that goes on past its line alone',
   );
+  // The comment over a table migrate adds names what it wrote: a default in place of a value SKF 13 cannot use is no
+  // restored Skill Forge 12 setting (#1315).
+  const by = `by npx bmad-module-skill-forge migrate (${date}).`;
+  for (const [label, sources, expected] of [
+    ['Skill Forge 12 values only', ['v12', 'v12'], `# Skill Forge 12 values restored ${by}`],
+    ['defaults only', ['default'], `# Values Skill Forge 13 cannot use replaced with its defaults ${by}`],
+    [
+      'both',
+      ['v12', 'default'],
+      `# Skill Forge 12 values restored, and values Skill Forge 13 cannot use replaced with its defaults, ${by}`,
+    ],
+  ]) {
+    const entries = sources.map((source, index) => [index === 0 ? 'sidecar_path' : 'health_check_repo', 'x', source]);
+    const written = withModuleKeys(null, entries, { hasTable: false, date });
+    assert(written?.startsWith(`${expected}\n[modules.skf]\n`), `withModuleKeys, ${label}: the comment says what was written`, written);
+  }
   const crlf = withModuleKeys('[modules.skf]\r\nx = 1\r\n', [['health_check_autosubmit', true]], { hasTable: true, date });
   assert(
     crlf === '[modules.skf]\r\nx = 1\r\nhealth_check_autosubmit = true\r\n',
@@ -3073,7 +3198,8 @@ async function testUninstallCleansUp() {
     assert(
       run.output.includes('No manifest found') &&
         run.output.includes('npx bmad-module-skill-forge@12 install') &&
-        run.output.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate`),
+        run.output.includes('In a BMAD v7 project, install Skill Forge 13, then move these files into a backup. Run:') &&
+        run.output.includes(MIGRATE_BY_HAND),
       'no manifest, SKF folder: the action says no manifest was found, how to reinstall on BMAD v6 and how to migrate on v7',
       run.output,
     );
@@ -4110,9 +4236,7 @@ async function testUninstallWithSkillsCliInstall() {
     const leftovers = runCli(preload, ['uninstall'], withLeftovers, env);
     assert(
       leftovers.status === 0 &&
-        leftovers.output.includes(
-          `Skill Forge 12 files are left too: move them into a backup first with npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate.`,
-        ),
+        leftovers.output.includes(`Skill Forge 12 files are left too: move them into a backup first. Run ${MIGRATE_BY_HAND}.`),
       'Skill Forge 13 with Skill Forge 12 files: uninstall names this release in the migrate command it prints',
       `${leftovers.status} ${leftovers.output}`,
     );
@@ -4135,7 +4259,7 @@ async function testUninstallWithSkillsCliInstall() {
     assert(
       refused.output.includes('Skill Forge 13 or later is installed or set up for this project:') &&
         refused.output.includes('  .agents/skills/bmod-skf/bmod.toml') &&
-        refused.output.includes(`"npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate" instead`) &&
+        refused.output.includes(`Move the Skill Forge 12 files into a backup instead: run ${MIGRATE_BY_HAND}.`) &&
         refused.output.includes('Nothing was changed.'),
       'Skill Forge 12 beside a 13 record: uninstall names the record and points to migrate',
       refused.output,
@@ -4199,7 +4323,7 @@ async function testUninstallWithSkillsCliInstall() {
     const fakeHome = path.join(root, 'fake-home');
     await fs.outputFile(path.join(fakeHome, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
     const homeBefore = await projectSnapshot(fakeHome);
-    const migrateInstead = `"npx bmad-module-skill-forge@${PACKAGE_VERSION} migrate" instead`;
+    const migrateInstead = `Move the Skill Forge 12 files into a backup instead: run ${MIGRATE_BY_HAND}.`;
     for (const [label, add, signal, runEnv, says, saysNot] of [
       [
         'a record in the home folder',
@@ -4349,7 +4473,7 @@ async function testUninstallWithSkillsCliInstall() {
           run.output.includes(signal) &&
           run.output.includes('This project uses BMAD v6') &&
           run.output.includes(extra) &&
-          !run.output.includes(`@${PACKAGE_VERSION} migrate`),
+          !run.output.includes(MIGRATE_CLI),
         `BMAD v6 with ${label}: uninstall exits 1 and names the Skill Forge 12 uninstall, not migrate`,
         `${run.status} ${run.output}`,
       );
@@ -4382,8 +4506,12 @@ async function testUninstallWithSkillsCliInstall() {
  * Write a preload for the CLI that loads the registry stand-in `registry`,
  * then makes fs-extra fail on cue: `move` from a source path ending in
  * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
- * gives), and `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES).
- * The CLI loads the same fs-extra, so migrate meets the failure in a real run.
+ * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES),
+ * `readdir` of one ending in SKF_TEST_FAIL_READDIR and `writeFile` to one
+ * ending in SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last
+ * name starts with SKF_TEST_FAIL_REMOVE (EBUSY, as a virus scanner holding
+ * a file gives on Windows). The CLI loads the same fs-extra, so migrate
+ * meets the failure in a real run.
  */
 async function writeFaultPreload(file, registry) {
   await fs.writeFile(
@@ -4402,6 +4530,22 @@ async function writeFaultPreload(file, registry) {
       'fs.appendFile = async (target, ...rest) => {',
       "  if (ends(target, process.env.SKF_TEST_FAIL_APPEND)) throw fault('EACCES');",
       '  return appendFile.call(fs, target, ...rest);',
+      '};',
+      'const readdir = fs.readdir;',
+      'fs.readdir = async (target, ...rest) => {',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault('EACCES');",
+      '  return readdir.call(fs, target, ...rest);',
+      '};',
+      'const writeFile = fs.writeFile;',
+      'fs.writeFile = async (target, ...rest) => {',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_WRITE)) throw fault('EACCES');",
+      '  return writeFile.call(fs, target, ...rest);',
+      '};',
+      "const lastName = (file) => String(file).replaceAll(String.fromCodePoint(92), '/').split('/').filter(Boolean).at(-1) ?? '';",
+      'const remove = fs.remove;',
+      'fs.remove = async (target, ...rest) => {',
+      "  if (process.env.SKF_TEST_FAIL_REMOVE && lastName(target).startsWith(process.env.SKF_TEST_FAIL_REMOVE)) throw fault('EBUSY');",
+      '  return remove.call(fs, target, ...rest);',
       '};',
       '',
     ].join('\n'),
@@ -4503,6 +4647,8 @@ async function testMigrateFailures() {
         `a read-back that fails, ${label}: exit 1, status failed, nothing moved`,
         run.output,
       );
+      // The backup folder made for the run is removed again: the JSON names none (#1315).
+      assert(json?.backup === null, `a read-back that fails, ${label}: the JSON backup is null`, JSON.stringify(json?.backup));
       const after = await projectSnapshot(dir);
       assert(
         JSON.stringify(after) === JSON.stringify(snapshot),
@@ -4531,11 +4677,222 @@ async function testMigrateFailures() {
       '[modules.skf] as dotted keys: exit 1, the message gives the lines to add by hand',
       dottedRun.output,
     );
+    assert(
+      migrateJson(dottedRun)?.backup === null,
+      '[modules.skf] as dotted keys: the JSON backup is null, as no backup folder is left',
+      dottedRun.output,
+    );
+
     const dottedAfter = await projectSnapshot(dotted);
     assert(
       JSON.stringify(dottedAfter) === JSON.stringify(dottedBefore),
       '[modules.skf] as dotted keys: nothing moved, and no empty backup folder is left',
       snapshotChanges(dottedBefore, dottedAfter),
+    );
+
+    // The same, and the backup folder cannot be removed (EBUSY): it is still there, so the JSON and the text name it.
+    const removeEnv = { ...process.env, SKF_TEST_FAIL_REMOVE: '.skf-v12-backup-' };
+    const stuckRun = runCli(preload, ['migrate', '--yes', '--json'], dotted, removeEnv);
+    const stuckJson = migrateJson(stuckRun);
+    const [stuckFolder] = await backupsIn(dotted);
+    assert(
+      stuckRun.status === 1 &&
+        stuckJson?.status === 'failed' &&
+        stuckJson.moved?.length === 0 &&
+        /^\.skf-v12-backup-\d{8}-\d{4}$/.test(stuckFolder ?? '') &&
+        stuckJson.backup === stuckFolder,
+      '[modules.skf] as dotted keys, the backup folder not removed: the JSON backup names the folder still there',
+      `${stuckRun.output} on disk: ${stuckFolder}`,
+    );
+    await fs.remove(path.join(dotted, stuckFolder ?? 'none'));
+    const stuckText = runCli(preload, ['migrate', '--yes'], dotted, removeEnv);
+    const [stuckTextFolder] = await backupsIn(dotted);
+    assert(
+      stuckText.status === 1 &&
+        Boolean(stuckTextFolder) &&
+        stuckText.stderr.includes(
+          `The backup folder ${stuckTextFolder}/ could not be removed: nothing was moved into it, so you can delete it.`,
+        ),
+      '[modules.skf] as dotted keys, the backup folder not removed: the text names the folder and says it can be deleted',
+      `${stuckText.output} on disk: ${stuckTextFolder}`,
+    );
+    await fs.remove(path.join(dotted, stuckTextFolder ?? 'none'));
+
+    // A read-back that fails, then the config file cannot be put back: the backup holds the only original, so it
+    // stays, and the JSON names it.
+    const keptBackup = path.join(root, 'backup-kept');
+    await makeV13Project(keptBackup);
+    const keptOriginal = '# team overrides\n[core]\nuser_name = "Team"\n';
+    await fs.outputFile(path.join(keptBackup, '_bmad', 'custom', 'config.toml'), keptOriginal);
+    const keptEnv = { ...process.env, SKIP_LAYER: '_bmad/custom/config.toml', SKF_TEST_FAIL_WRITE: '_bmad/custom/config.toml' };
+    const keptRun = runCli(preload, ['migrate', '--yes', '--json'], keptBackup, keptEnv);
+    const keptJson = migrateJson(keptRun);
+    const [keptFolder] = await backupsIn(keptBackup);
+    assert(
+      keptRun.status === 1 &&
+        keptJson?.status === 'failed' &&
+        keptJson.message?.includes('could not be put back') &&
+        keptJson.moved?.length === 0 &&
+        /^\.skf-v12-backup-\d{8}-\d{4}$/.test(keptJson.backup ?? '') &&
+        keptJson.backup === keptFolder,
+      'the config file cannot be put back: the JSON backup names the folder that holds the original',
+      keptRun.output,
+    );
+    assert(
+      (await fs.readFile(path.join(keptBackup, keptFolder ?? 'none', '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => null)) ===
+        keptOriginal,
+      'the config file cannot be put back: the backup folder holds its original',
+    );
+
+    // _bmad/skf/ there but out of reach: migrate refuses, changing nothing, since a plan without its entries would
+    // leave them and a later run would find nothing to do. status exits 0, names the folder and the error, leaves
+    // its entries out of the move list, and gives the folder's permissions as the next step, not setup or migrate,
+    // which cannot go on until then (#1315).
+    const unreadableFix = (code) =>
+      `_bmad/skf/ could not be read (${code}), so what it holds is not known. Fix its permissions, for example give it and what it holds back to your user if a sudo run left them owned by root`;
+    const statusFix = `${unreadableFix('EACCES')}, then run npx bmad-module-skill-forge@${PACKAGE_VERSION} status again.`;
+    const migrateFix = `${unreadableFix('EACCES')}, then run migrate again.`;
+    const noTools = path.join(root, 'no-tools');
+    await fs.ensureDir(noTools);
+    // What status must not say for such a folder: the setup step, any migrate command, an entry of _bmad/skf/ to move.
+    const wrongAdvice = (output) =>
+      ['bmad setup skf', MIGRATE_CLI, 'Move them into a backup', 'could not be listed'].filter((text) => output.includes(text));
+    const listsModule = (output) => output.split('\n').some((line) => /^\s+_bmad\/skf\/\S/.test(line.replaceAll(ANSI, '')));
+    const refusedUnreadable = (run) => {
+      const json = migrateJson(run);
+      return run.status === 1 && json?.status === 'refused' && json.reason === 'module-unreadable' && json.message === migrateFix;
+    };
+
+    // Cannot be listed (fault injected, as a mode 0311 folder gives): the preflight is there, the entries are not seen.
+    const unlisted = path.join(root, 'module-unlisted');
+    await makeV13Project(unlisted);
+    const unlistedEnv = { ...process.env, SKF_TEST_FAIL_READDIR: '_bmad/skf' };
+    const unlistedStatus = runCli(preload, ['status'], unlisted, { ...envWithPath(noTools), SKF_TEST_FAIL_READDIR: '_bmad/skf' });
+    assert(
+      unlistedStatus.status === 0 &&
+        !unlistedStatus.output.includes('Failed to read status') &&
+        unlistedStatus.stdout.includes(statusFix) &&
+        unlistedStatus.stdout.includes('_bmad/_config/skf-manifest.yaml') &&
+        wrongAdvice(unlistedStatus.stdout).length === 0 &&
+        !listsModule(unlistedStatus.stdout),
+      '_bmad/skf/ cannot be listed: status exits 0, lists the rest, names the folder and the permission fix, and gives no setup or migrate step',
+      unlistedStatus.output,
+    );
+    const unlistedBefore = await projectSnapshot(unlisted);
+    for (const args of [
+      ['migrate', '--dry-run', '--json'],
+      ['migrate', '--yes', '--json'],
+    ]) {
+      const run = runCli(preload, args, unlisted, unlistedEnv);
+      assert(refusedUnreadable(run), `_bmad/skf/ cannot be listed: ${args.join(' ')} is refused, reason module-unreadable`, run.output);
+    }
+    const unlistedText = runCli(preload, ['migrate', '--yes'], unlisted, unlistedEnv);
+    assert(
+      unlistedText.status === 1 &&
+        unlistedText.stderr.includes(`migrate: ${migrateFix}`) &&
+        unlistedText.stderr.includes('Nothing was changed.') &&
+        !/\n\s+at /.test(unlistedText.output),
+      '_bmad/skf/ cannot be listed, as text: migrate names the folder and the fix, changes nothing, and prints no stack trace',
+      unlistedText.output,
+    );
+    assert(
+      JSON.stringify(await projectSnapshot(unlisted)) === JSON.stringify(unlistedBefore),
+      '_bmad/skf/ cannot be listed: migrate changes nothing',
+    );
+
+    // The folder lists at first and then does not (planMoves's own guard): still refused, never a plan without it.
+    {
+      const fsExtra = require('fs-extra');
+      const { planMigration } = require('../tools/cli/lib/migrate');
+      const readdir = fsExtra.readdir;
+      let calls = 0;
+      fsExtra.readdir = async (dir, ...rest) => {
+        if (String(dir).replaceAll('\\', '/').endsWith('_bmad/skf') && ++calls > 1)
+          throw Object.assign(new Error('EACCES: injected by the test'), { code: 'EACCES' });
+        return readdir.call(fsExtra, dir, ...rest);
+      };
+      let refusal = null;
+      try {
+        await planMigration(unlisted);
+      } catch (error) {
+        refusal = error;
+      } finally {
+        fsExtra.readdir = readdir;
+      }
+      assert(
+        calls > 1 && refusal?.name === 'MigrateRefusal' && refusal.code === 'module-unreadable' && refusal.message === migrateFix,
+        '_bmad/skf/ cannot be listed when the moves are planned: planMigration refuses',
+        `${calls} ${refusal?.stack}`,
+      );
+    }
+
+    // The same with real permissions, on POSIX as a user other than root: mode 000 (as a root-owned 700 folder left by a
+    // sudo run is to its user), where the preflight cannot be found either, and mode 0311, searchable but not listable.
+    if (IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+      console.log(`${colors.dim}  _bmad/skf/ with modes 000 and 0311: skipped on Windows and as root${colors.reset}`);
+    } else {
+      for (const mode of [0o000, 0o311]) {
+        const shown = mode.toString(8).padStart(3, '0');
+        const locked = path.join(root, `module-mode-${shown}`);
+        await makeV13Project(locked);
+        const lockedDir = path.join(locked, '_bmad', 'skf');
+        const before = await projectSnapshot(locked);
+        await fs.chmod(lockedDir, mode);
+        const runs = {};
+        try {
+          runs.status = runCli(preload, ['status'], locked, envWithPath(noTools));
+          runs.plan = runCli(preload, ['migrate', '--dry-run', '--json'], locked);
+          runs.apply = runCli(preload, ['migrate', '--yes', '--json'], locked);
+          runs.again = runCli(preload, ['migrate', '--yes'], locked);
+        } finally {
+          await fs.chmod(lockedDir, 0o755);
+        }
+        assert(
+          runs.status.status === 0 &&
+            !runs.status.output.includes('Failed to read status') &&
+            runs.status.stdout.includes(statusFix) &&
+            runs.status.stdout.includes('.cursor/skills/skf-setup/') &&
+            wrongAdvice(runs.status.stdout).length === 0 &&
+            !listsModule(runs.status.stdout) &&
+            // Mode 000 hides the preflight too: whether Skill Forge 13 is set up is not known, rather than "not set up".
+            (mode === 0o000
+              ? runs.status.stdout.includes(
+                  'not known: _bmad/skf/scripts/skf-preflight.py could not be checked, as _bmad/skf/ could not be read (EACCES)',
+                )
+              : !runs.status.stdout.includes('not known: ')) &&
+            !runs.status.stdout.includes('not set up'),
+          `_bmad/skf/ with mode ${shown}: status exits 0, names the folder and the permission fix, and gives no setup or migrate step`,
+          wrongAdvice(runs.status.stdout).join(', ') + runs.status.output,
+        );
+        assert(
+          refusedUnreadable(runs.plan) && refusedUnreadable(runs.apply),
+          `_bmad/skf/ with mode ${shown}: migrate --dry-run and --yes are refused, reason module-unreadable`,
+          runs.plan.output + runs.apply.output,
+        );
+        assert(
+          runs.again.status === 1 && runs.again.stderr.includes(`migrate: ${migrateFix}`) && !runs.again.stdout.includes('Nothing to do'),
+          `_bmad/skf/ with mode ${shown}: a later migrate run is refused again, never "Nothing to do"`,
+          runs.again.output,
+        );
+        const after = await projectSnapshot(locked);
+        assert(
+          JSON.stringify(after) === JSON.stringify(before),
+          `_bmad/skf/ with mode ${shown}: migrate changes nothing, and nothing moves out of _bmad/skf/`,
+          snapshotChanges(before, after),
+        );
+      }
+    }
+
+    // A plan with nothing to do still prints its warnings, such as a _bmad/skf/ that is a link.
+    const { planLines } = require('../tools/cli/commands/migrate');
+    const quiet = planLines({ nothingToDo: true, warnings: ['_bmad/skf/ is a link: its entries are left where they are.'] })
+      .join('\n')
+      .replaceAll(ANSI, '');
+    assert(
+      quiet.includes('Nothing to do: no Skill Forge 12 files or settings are left in this project.') &&
+        quiet.includes('Warning: _bmad/skf/ is a link: its entries are left where they are.'),
+      'nothing to do, with a warning: the text plan prints the warning',
+      quiet,
     );
 
     // Every move done, then .gitignore cannot be written: failed, with what moved and a report.
@@ -4763,7 +5120,8 @@ async function testMigrateLeftoversAndUserFiles() {
       customStatus.status === 0 &&
         customStatus.stdout.includes('not set up') &&
         customStatus.stdout.includes('Ask the bmad skill to run "bmad setup skf", then run npx bmad-module-skill-forge@') &&
-        !customStatus.stdout.includes('migrate --dry-run, then --yes'),
+        customStatus.stdout.includes(`then run ${MIGRATE_BY_HAND}`) &&
+        !customStatus.stdout.includes('Move them into a backup'),
       'a BMAD v6 custom-module table: status says to run bmad setup skf, then migrate, not to migrate now',
       customStatus.stdout,
     );
@@ -4805,16 +5163,18 @@ async function testMigrateLeftoversAndUserFiles() {
       setUpPlan?.status === 'planned' &&
         sidecarRestore?.value === '{project-root}/_bmad/_memory/forger-sidecar' &&
         sidecarRestore.effective === '{project-root}/{value}' &&
-        sidecarRestore.unusable === true,
+        sidecarRestore.unusable === true &&
+        sidecarRestore.source === 'default',
       "after setup: the plan restores the default sidecar_path over the template, though SKF 12's value is the same template",
       JSON.stringify(setUpPlan),
     );
     const setUpText = runCli(preload, ['migrate', '--dry-run'], setUp);
     assert(
       setUpText.stdout.includes(
-        'sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"  (now "{project-root}/{value}", which Skill Forge 13 cannot use)',
-      ),
-      'after setup, as text: the restore says the value it replaces cannot be used',
+        'Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf] in _bmad/custom/config.toml:\n' +
+          '  sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"  (now "{project-root}/{value}")',
+      ) && !setUpText.stdout.includes('Restore these Skill Forge 12 settings'),
+      'after setup, as text: the default in place of the template is a value replaced, not a Skill Forge 12 setting restored',
       setUpText.stdout,
     );
     assert(
@@ -4833,6 +5193,13 @@ async function testMigrateLeftoversAndUserFiles() {
         applied6Json.checks.preflight.status === 'ok',
       "after setup, applied: the sidecar reads back as the default, and preflight's config check passes",
       applied6.output,
+    );
+    const custom6 = await fs.readFile(path.join(setUp, '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => '');
+    assert(
+      custom6.startsWith('# Values Skill Forge 13 cannot use replaced with its defaults by npx bmad-module-skill-forge migrate (') &&
+        !custom6.includes('Skill Forge 12 values restored'),
+      'after setup, applied: the comment in _bmad/custom/config.toml says a default replaced a value, not that SKF 12 values were restored',
+      custom6,
     );
     const again6 = runCli(preload, ['migrate', '--dry-run', '--json'], setUp);
     assert(
@@ -4926,6 +5293,36 @@ async function testMigrateLeftoversAndUserFiles() {
       'an empty sidecar_path, applied: preflight passes',
       emptyRun.output,
     );
+    // The same as text, with BMAD v6's unfilled template: no Skill Forge 12 config.yaml, so the default is a
+    // replacement, not a Skill Forge 12 setting restored, in the plan, the done line and the comment it writes.
+    const templateOnly = path.join(root, 'template-sidecar-13');
+    await makeV13Project(templateOnly, { v12: false });
+    await fs.appendFile(path.join(templateOnly, '_bmad', 'config.toml'), 'sidecar_path = "{project-root}/{value}"\n');
+    const templatePlan = runCli(preload, ['migrate', '--dry-run'], templateOnly);
+    assert(
+      templatePlan.status === 0 &&
+        templatePlan.stdout.includes('Settings: none to restore, as there is no Skill Forge 12 _bmad/skf/config.yaml to read.') &&
+        templatePlan.stdout.includes('Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf]') &&
+        !templatePlan.stdout.includes('Restore these Skill Forge 12 settings'),
+      'no SKF 12 config.yaml, the template sidecar: the plan replaces it with the default and restores no Skill Forge 12 setting',
+      templatePlan.stdout,
+    );
+    const templateRun = runCli(preload, ['migrate', '--yes'], templateOnly);
+    assert(
+      templateRun.status === 0 &&
+        templateRun.stdout.includes(
+          '1 value Skill Forge 13 cannot use replaced with its default in _bmad/custom/config.toml, read back through resolve_config.py.',
+        ) &&
+        !templateRun.stdout.includes('settings restored'),
+      'no SKF 12 config.yaml, the template sidecar, applied: the done line says a value was replaced, not settings restored',
+      templateRun.output,
+    );
+    const templateConfig = await fs.readFile(path.join(templateOnly, '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => '');
+    assert(
+      templateConfig.startsWith('# Values Skill Forge 13 cannot use replaced with its defaults by npx bmad-module-skill-forge migrate ('),
+      'no SKF 12 config.yaml, the template sidecar, applied: the comment it writes names a replacement',
+      templateConfig,
+    );
 
     // The unusable value sits in config.user.toml, above the layer migrate writes: nothing to migrate, but SKF cannot start.
     const userLayer = path.join(root, 'user-layer');
@@ -4950,6 +5347,15 @@ async function testMigrateLeftoversAndUserFiles() {
       'config-error, as text: it says SKF cannot start and gives the preflight code and message',
       userText.output,
     );
+    // The preflight message migrate relays names the file that can fix a value there: neither the line in
+    // _bmad/custom/config.toml nor migrate reaches past config.user.toml (#1315).
+    const userRemedy =
+      'If _bmad/custom/config.user.toml sets sidecar_path, set it there instead: that file overrides the others, and the migration does not write it.';
+    assert(
+      userText.stdout.includes(userRemedy) && userJson?.preflight?.error?.endsWith(userRemedy),
+      'config-error, a value in config.user.toml: the relayed preflight remedy says to set it in that file',
+      userText.stdout,
+    );
     // status's hint follows what migrate does: a value in config.user.toml is the user's to fix there, and migrate
     // puts the Skill Forge 12 value, when usable, or else the default in place of one in a lower layer.
     const { getStatus, statusLines } = require('../tools/cli/commands/status');
@@ -4960,7 +5366,7 @@ async function testMigrateLeftoversAndUserFiles() {
     const userHint = await statusText(userLayer);
     assert(
       userHint.includes('Set sidecar_path yourself in _bmad/custom/config.user.toml: migrate does not write that file') &&
-        !userHint.includes('migrate --dry-run, then --yes'),
+        !userHint.includes('migrate --dry-run'),
       'an empty sidecar_path in config.user.toml: status says to fix it there, not to run migrate',
       userHint,
     );
@@ -4970,10 +5376,55 @@ async function testMigrateLeftoversAndUserFiles() {
     const lowerHint = await statusText(lowerLayer);
     assert(
       lowerHint.includes(
-        'migrate --dry-run, then --yes: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.',
+        `Run ${MIGRATE_BY_HAND}: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.`,
       ) && !lowerHint.includes('config.user.toml'),
       'an empty sidecar_path in _bmad/config.toml: status says migrate replaces it with the Skill Forge 12 value or the default',
       lowerHint,
+    );
+    // skf-preflight.py's remedy gives the one migrate command status gives, so the two cannot drift (#1315).
+    const { preflightConfig } = require('../tools/cli/lib/python');
+    const lowerPreflight = preflightConfig(PYTHON, lowerLayer);
+    assert(
+      lowerPreflight.code === 'SIDECAR_UNDEFINED' &&
+        lowerPreflight.error.includes(
+          `under [modules.skf] in _bmad/custom/config.toml, or run Skill Forge's migration (${MIGRATE_BY_HAND}), and retry.`,
+        ),
+      "an empty sidecar_path in _bmad/config.toml: skf-preflight.py's remedy gives status's migrate command",
+      JSON.stringify(lowerPreflight),
+    );
+    // The docs give the same command and steps (test/test-skf-user-docs.py, MIGRATE_DRY_RUN, which pins the docs to
+    // it), so steps.js, skf-preflight.py and the docs cannot drift apart (#1315).
+    const docsDryRun = docsConstant('MIGRATE_DRY_RUN');
+    const docsForm = `${docsDryRun}, then the same with --yes, from the project folder`;
+    assert(
+      docsDryRun?.startsWith('npx bmad-module-skill-forge@') &&
+        require('../tools/cli/lib/steps').commands().migrateByHand === docsForm &&
+        lowerHint.includes(`Run ${docsForm}:`) &&
+        lowerPreflight.error?.includes(`(${docsForm}), and retry.`),
+      "the docs' migrate command (MIGRATE_DRY_RUN), then --yes, from the project folder: steps.js, status and skf-preflight.py give it",
+      JSON.stringify({ docsDryRun, preflight: lowerPreflight.error }),
+    );
+    // uninstall gives it as well: beside a Skill Forge 13 install with Skill Forge 12 files left, and in its refusal to
+    // remove a Skill Forge 12 install that Skill Forge 13 uses. No bare migrate command is left to drift (#1315).
+    const driftRefused = path.join(root, 'drift-uninstall-refused');
+    await makeV13Project(driftRefused);
+    const driftRefusedRun = runCli(preload, ['uninstall'], driftRefused);
+    const driftLeft = path.join(root, 'drift-uninstall-left');
+    await makeV13Project(driftLeft);
+    await fs.remove(path.join(driftLeft, '_bmad', '_config', 'skf-manifest.yaml'));
+    const driftLeftRun = runCli(preload, ['uninstall'], driftLeft);
+    const { SkillsCliInstallError } = require('../tools/cli/lib/ide-skills');
+    const driftRefusal = new SkillsCliInstallError(['.claude/skills/bmod-skf/bmod.toml']).message;
+    const bareMigrate = (output) => /bmad-module-skill-forge(?:@\S+)? migrate/.test(output.replaceAll(docsForm, ''));
+    assert(
+      driftRefusedRun.status === 1 &&
+        driftRefusedRun.output.includes(`Move the Skill Forge 12 files into a backup instead: run ${docsForm}.`) &&
+        driftLeftRun.status === 0 &&
+        driftLeftRun.output.includes(`Skill Forge 12 files are left too: move them into a backup first. Run ${docsForm}.`) &&
+        driftRefusal.includes(`run ${docsForm}.`) &&
+        ![driftRefusedRun.output, driftLeftRun.output, driftRefusal].some(bareMigrate),
+      "the docs' migrate command: uninstall and its refusal give it, and no other migrate command",
+      `${driftRefusedRun.output}\n${driftLeftRun.output}\n${driftRefusal}`,
     );
     // The same, with Skill Forge 12 files to move: the migration runs, and its preflight check fails, so it exits 1.
     const userV12 = path.join(root, 'user-layer-v12');

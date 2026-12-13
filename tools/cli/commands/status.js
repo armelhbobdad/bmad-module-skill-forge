@@ -5,7 +5,9 @@
  * [modules.skf] config, the forge tier, the tools installed now against the
  * installed tool-requirements.yaml, and the Skill Forge 12 files migrate
  * would move (its own plan of the moves, which only reads), with any detect
- * signal of migration-1.toml that plan leaves. It changes nothing.
+ * signal of migration-1.toml that plan leaves. When _bmad/skf/ cannot be
+ * read, it says so and that the folder's permissions are the next step, as
+ * neither setup nor migrate can go on. It changes nothing.
  */
 
 const path = require('node:path');
@@ -24,6 +26,7 @@ const {
   isUnusable,
   posix,
   readProjectState,
+  unreadableModuleText,
 } = require('../lib/project-state');
 const { findPython, readTomlFiles, resolveConfig } = require('../lib/python');
 const { commands } = require('../lib/steps');
@@ -96,11 +99,16 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
   const sidecarDir = resolveProjectFolder(root, sidecarValue);
   const forgeTier = await readYaml(path.join(sidecarDir, 'forge-tier.yaml'));
 
-  // What migrate would move, then each detect signal it would leave in place.
-  const moves = state.v12 || state.v12Leftovers ? (await planMoves(root, manifest)).moves : [];
+  // What migrate would move, then each detect signal it would leave in place. A _bmad/skf/ that cannot be read plans
+  // none of its entries, and its signals are left out: what it holds is not known, and migrate refuses until it can
+  // be read.
+  const planned = state.v12 || state.v12Leftovers ? await planMoves(root, manifest) : { moves: [], warnings: [], unlisted: null };
+  const unreadable = state.moduleUnreadable ?? planned.unlisted ?? null;
+  const { moves } = planned;
   const leftovers = moves.map((move) => `${move.path}${move.type === 'folder' ? '/' : ''}`);
   const covered = (signal) => moves.some((move) => signal === move.path || signal.startsWith(`${move.path}/`));
-  leftovers.push(...state.v12Signals.filter((signal) => !covered(signal)));
+  const inModule = (signal) => signal.startsWith(`${posix(V12_MODULE_DIR)}/`);
+  leftovers.push(...state.v12Signals.filter((signal) => !covered(signal) && !(unreadable && inModule(signal))));
 
   return {
     projectDir: root,
@@ -114,6 +122,9 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
     tier: forgeTier?.tier ?? null,
     tierDetectedAt: forgeTier?.tier_detected_at ?? null,
     leftovers,
+    warnings: planned.warnings,
+    // The code of the error that kept _bmad/skf/ from being read (EACCES, for one), or null.
+    unreadable,
   };
 }
 
@@ -123,11 +134,14 @@ function label(text) {
 
 /**
  * The next step toward a Skill Forge 13 setup: "bmad setup skf" only once Skill
- * Forge 13 is installed in a BMAD v7 project. A BMAD v6 project needs BMAD v7
- * first (or stays on Skill Forge 12), and a project without Skill Forge 13
- * installs it first: install prints the steps for both.
+ * Forge 13 is installed in a BMAD v7 project, and _bmad/skf/, where it
+ * installs its scripts, can be read (`unreadable` holds the error's code when
+ * it cannot). A BMAD v6 project needs BMAD v7 first (or stays on Skill Forge
+ * 12), and a project without Skill Forge 13 installs it first: install prints
+ * the steps for both.
  */
-function setupAdvice(state) {
+function setupAdvice(state, unreadable) {
+  if (unreadable) return `first fix the permissions of ${posix(V12_MODULE_DIR)}/ (${unreadable}), as the Skill Forge 12 files section says`;
   if (state.v13 && !state.v6Only) return 'ask the bmad skill to run "bmad setup skf"';
   const install = commands().helperInstall;
   return state.v6Only
@@ -140,7 +154,7 @@ function statusLines(status) {
   const lines = [chalk.white.bold('  Installation')];
   const kinds = {
     v13: chalk.green('Skill Forge 13 (skills CLI)'),
-    v12: chalk.yellow('Skill Forge 12 (npm installer)'),
+    v12: chalk.yellow(state.v6Install?.customSkf ? 'Skill Forge 12 (BMAD v6 custom module)' : 'Skill Forge 12 (npm installer)'),
     both: chalk.yellow('Skill Forge 13 (skills CLI), with Skill Forge 12 files left'),
     none: chalk.dim('not installed'),
   };
@@ -159,10 +173,17 @@ function statusLines(status) {
   );
   if (state.moduleTableIn.length === 0) {
     const setUpNext = state.v13 && !state.v6Only;
-    lines.push(`    ${setUpNext ? chalk.yellow('missing') : chalk.dim('missing')}${setUpNext ? chalk.dim(`: ${setupAdvice(state)}`) : ''}`);
+    lines.push(
+      `    ${setUpNext ? chalk.yellow('missing') : chalk.dim('missing')}${setUpNext ? chalk.dim(`: ${setupAdvice(state, status.unreadable)}`) : ''}`,
+    );
   } else {
     lines.push(`${label('In:')}${state.moduleTableIn.join(', ')}`);
-    if (!state.setUp) {
+    if (!state.setUp && status.unreadable) {
+      // The scripts may be there: the folder is what to fix, not the setup.
+      lines.push(
+        `    ${chalk.yellow('not known')}${chalk.dim(`: ${posix(V13_PREFLIGHT)} could not be checked, as ${posix(V12_MODULE_DIR)}/ could not be read (${status.unreadable})`)}`,
+      );
+    } else if (!state.setUp) {
       lines.push(
         `    ${chalk.yellow('not set up')}${chalk.dim(`: no ${posix(V13_PREFLIGHT)} (BMAD v6 can write this table for Skill Forge 12); ${setupAdvice(state)}`)}`,
       );
@@ -178,13 +199,14 @@ function statusLines(status) {
         if (mark !== '') unusable.push(key);
         lines.push(`    ${`${key}:`.padEnd(width)}${JSON.stringify(status.config[key])}${mark}`);
       }
-      // bmad setup keeps an existing value, so migrate is what replaces it, but not in the user's own layer, which sits above the one it writes.
-      if (unusable.length > 0 && state.setUp) {
+      // bmad setup keeps an existing value, so migrate is what replaces it, but not in the user's own layer, which sits
+      // above the one it writes, and not while _bmad/skf/ cannot be read, which migrate refuses.
+      if (unusable.length > 0 && state.setUp && !status.unreadable) {
         const mine = unusable.filter((key) => status.userKeys.includes(key));
         if (mine.length < unusable.length)
           lines.push(
             chalk.dim(
-              `    Run ${commands().migrateCli} --dry-run, then --yes: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.`,
+              `    Run ${commands().migrateByHand}: it replaces each such value with the Skill Forge 12 value when that one is usable, else with the default.`,
             ),
           );
         if (mine.length > 0)
@@ -209,18 +231,24 @@ function statusLines(status) {
 }
 
 function leftoverLines(status) {
-  if (status.leftovers.length === 0) return [];
+  const warnings = status.warnings ?? [];
+  if (status.leftovers.length === 0 && warnings.length === 0 && !status.unreadable) return [];
   const c = commands();
   const lines = [chalk.white.bold('  Skill Forge 12 files'), ...status.leftovers.map((entry) => `    ${entry}`)];
-  if (status.kind === 'both' && !status.state.v6Only) {
+  for (const warning of warnings) lines.push(chalk.yellow(`    Warning: ${warning}`));
+  // The next step: the folder's permissions when _bmad/skf/ cannot be read (setup and migrate cannot go on until then),
+  // else migrate when there is something listed to move.
+  if (status.unreadable) {
+    lines.push(chalk.yellow(`    ${unreadableModuleText(status.unreadable)}, then run ${c.helperStatus} again.`));
+  } else if (status.leftovers.length > 0 && status.kind === 'both' && !status.state.v6Only) {
     lines.push(
       chalk.dim(
         status.state.setUp
-          ? `    Move them into a backup: ${c.migrateCli} --dry-run, then --yes`
-          : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateCli}`,
+          ? `    Move them into a backup: ${c.migrateByHand}`
+          : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateByHand}`,
       ),
     );
-  } else {
+  } else if (status.leftovers.length > 0) {
     lines.push(chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge 13 (or to stay on 12 in a BMAD v6 project).`));
   }
   lines.push('');

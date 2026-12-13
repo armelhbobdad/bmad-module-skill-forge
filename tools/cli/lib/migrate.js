@@ -57,6 +57,7 @@ const {
   posix,
   readProjectState,
   skillsFolders,
+  unreadableModuleText,
 } = require('./project-state');
 const { findPython, preflightConfig, readTomlFiles, resolveConfig } = require('./python');
 const { v6UpgradeText } = require('./steps');
@@ -85,6 +86,8 @@ const NO_RESOLVER = `Skill Forge 13 is not set up in this project: BMAD v7's con
 const SETUP_KEYS = Object.keys(CONFIG_QUESTIONS);
 const NO_SETUP_KEYS = `Skill Forge 13 is not set up in this project: [modules.skf] holds none of the answers bmad setup skf writes (${SETUP_KEYS.join(', ')}). ${SETUP_REMEDY}`;
 const NO_SCRIPTS = `Skill Forge 13 is not set up in this project: ${posix(V13_PREFLIGHT)}, which bmad setup skf installs, is missing (a [modules.skf] table that BMAD v6 wrote for Skill Forge 12 is no setup). ${SETUP_REMEDY}`;
+/** The refusal for a _bmad/skf/ that is there but cannot be read, by the error's code. */
+const unreadableRefusal = (code) => new MigrateRefusal('module-unreadable', `${unreadableModuleText(code)}, then run migrate again.`);
 // SKF 12's health check turned autosubmit on only for this key's plain, lowercase `true`.
 const AUTOSUBMIT_KEY = 'health_check_autosubmit';
 
@@ -166,16 +169,30 @@ const TABLE_HEADER = new RegExp(
 );
 
 /**
- * `text` (null for a file that does not exist) with each [key, value] set in
- * its [modules.skf] table: an existing one-line key is replaced, a new key is
- * added at the end of the table, and a file without the table gets it at the
- * end. Every other line stays as it is. Returns null when the table cannot be
- * edited line by line: held as dotted keys or an inline table, its header
- * written twice, or a key holding a multi-line value or an inline table.
+ * The comment above a [modules.skf] table migrate adds, naming what it wrote
+ * there: Skill Forge 12 values (`sources` holds 'v12'), the defaults in place
+ * of values Skill Forge 13 cannot use ('default'), or both.
+ */
+function tableComment(date, sources) {
+  const by = `by npx bmad-module-skill-forge migrate (${date}).`;
+  if (!sources.has('default')) return `# Skill Forge 12 values restored ${by}`;
+  if (!sources.has('v12')) return `# Values Skill Forge 13 cannot use replaced with its defaults ${by}`;
+  return `# Skill Forge 12 values restored, and values Skill Forge 13 cannot use replaced with its defaults, ${by}`;
+}
+
+/**
+ * `text` (null for a file that does not exist) with each [key, value, source]
+ * set in its [modules.skf] table: an existing one-line key is replaced, a new
+ * key is added at the end of the table, and a file without the table gets it
+ * at the end, under a comment naming what was written (`source`, a restore's,
+ * 'v12' when left out). Every other line stays as it is. Returns null when the
+ * table cannot be edited line by line: held as dotted keys or an inline
+ * table, its header written twice, or a key holding a multi-line value or an
+ * inline table.
  */
 function withModuleKeys(text, entries, { hasTable, date }) {
   const lines = entries.map(([key, value]) => `${key} = ${tomlValue(value)}`);
-  const comment = `# Skill Forge 12 values restored by npx bmad-module-skill-forge migrate (${date}).`;
+  const comment = tableComment(date, new Set(entries.map((entry) => entry[2] ?? 'v12')));
   if (text === null) return `${comment}\n[modules.${MODULE_CODE}]\n${lines.join('\n')}\n`;
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const all = text.split(/\r?\n/);
@@ -245,12 +262,15 @@ function platformsByCode() {
 /**
  * The entries of _bmad/skf/ that move, the manifest and the learning folder,
  * and every IDE skills folder's SKF 12 entries, each as a move, plus the
- * entries kept in the shared/ folders SKF files move out of.
+ * entries kept in the shared/ folders SKF files move out of. `unlisted` is
+ * the code of the error that kept _bmad/skf/ from being listed (EACCES, for
+ * one), else null: then none of its entries is planned.
  */
 async function planMoves(projectDir, manifest) {
   const moves = [];
   const kept = [];
   const warnings = [];
+  let unlisted = null;
   const moduleDir = path.join(projectDir, V12_MODULE_DIR);
   const moduleStat = await fs.lstat(moduleDir).catch(() => null);
 
@@ -305,15 +325,23 @@ async function planMoves(projectDir, manifest) {
   if (moduleStat && moduleStat.isSymbolicLink()) {
     warnings.push(`${posix(V12_MODULE_DIR)}/ is a link: its entries are left where they are.`);
   } else if (moduleStat && moduleStat.isDirectory()) {
-    for (const name of (await fs.readdir(moduleDir)).sort()) {
-      if (name === V13_SCRIPTS) continue;
-      const stat = await fs.lstat(path.join(moduleDir, name));
-      moves.push({ path: posix(path.join(V12_MODULE_DIR, name)), kind: 'module', type: stat.isDirectory() ? 'folder' : 'file' });
+    // A folder that cannot be listed, or an entry that cannot be read, plans none of its entries: status says what
+    // it can and names the cause, and migrate refuses.
+    try {
+      const entries = [];
+      for (const name of (await fs.readdir(moduleDir)).sort()) {
+        if (name === V13_SCRIPTS) continue;
+        const stat = await fs.lstat(path.join(moduleDir, name));
+        entries.push({ path: posix(path.join(V12_MODULE_DIR, name)), kind: 'module', type: stat.isDirectory() ? 'folder' : 'file' });
+      }
+      moves.push(...entries);
+    } catch (error) {
+      unlisted = error.code ?? error.message;
     }
   }
   if (await fs.lstat(path.join(projectDir, V12_MANIFEST)).catch(() => null))
     moves.push({ path: posix(V12_MANIFEST), kind: 'manifest', type: 'file' });
-  return { moves, kept, warnings };
+  return { moves, kept, warnings, unlisted };
 }
 
 /**
@@ -367,7 +395,10 @@ async function readV12Config(projectDir) {
 
 /**
  * The restores TEA's rule allows, and a note for every other config.yaml key
- * SKF 13 handles differently. `inUserLayer(key)` says whether
+ * SKF 13 handles differently. Each restore's `source` says what it writes:
+ * 'v12', the Skill Forge 12 value, or 'default', the Skill Forge 13 default in
+ * place of a value Skill Forge 13 cannot use when no usable Skill Forge 12
+ * value is there. `inUserLayer(key)` says whether
  * _bmad/custom/config.user.toml sets the key, and `inCustom(key)` gives the
  * value _bmad/custom/config.toml, the layer the restores are written to, sets
  * (undefined for none).
@@ -396,6 +427,7 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
         v12: has12 ? old[key] : null,
         effective: effective[key] ?? null,
         unusable: true,
+        source: usable12 ? 'v12' : 'default',
       });
       continue;
     }
@@ -430,10 +462,11 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
       const own = inCustom(key);
       const restore = listRestore(key, v12[key], inLayers ? current : null, Array.isArray(own) ? listOf(own) : null);
       if (restore.note) notes.push(restore.note);
-      if (restore.value) restores.push({ key, value: restore.value, expect: restore.expect, v12: v12[key], effective: current });
+      if (restore.value)
+        restores.push({ key, value: restore.value, expect: restore.expect, v12: v12[key], effective: current, source: 'v12' });
       continue;
     }
-    restores.push({ key, value: v13Value(key, v12[key]), v12: v12[key], effective: current });
+    restores.push({ key, value: v13Value(key, v12[key]), v12: v12[key], effective: current, source: 'v12' });
   }
   if (!v12) return { restores, notes };
   for (const key of ['project_name', 'output_folder']) {
@@ -528,8 +561,9 @@ async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
 
 /**
  * Read the project and plan the migration. Throws MigrateRefusal when SKF 13
- * is not set up, Python 3.11 or later is missing, a config layer does not
- * parse or the resolver fails: then nothing may change.
+ * is not set up, _bmad/skf/ cannot be read, Python 3.11 or later is missing,
+ * a config layer does not parse or the resolver fails: then nothing may
+ * change.
  *
  * @param {string} projectDir
  * @param {{ now?: Date, env?: object }} options
@@ -546,6 +580,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   // Before the setup checks: a BMAD v6 project cannot set Skill Forge 13 up at all.
   const state = await readProjectState(root);
   if (state.v6Only) throw new MigrateRefusal('bmad-v6', v6UpgradeText(undefined, state.v6Install));
+  // A _bmad/skf/ that cannot be read hides the setup and the Skill Forge 12 entries to move: a plan without them would
+  // leave them, and a later run would find nothing to do.
+  if (state.moduleUnreadable) throw unreadableRefusal(state.moduleUnreadable);
   if (!(await isFile(path.join(root, RESOLVER)))) throw new MigrateRefusal('not-set-up', NO_RESOLVER);
   if (!state.v13Preflight) throw new MigrateRefusal('not-set-up', NO_SCRIPTS);
 
@@ -599,6 +636,7 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   const { restores, notes } = planRestores(root, v12, effective, core, { inUserLayer, inCustom });
   const manifest = await readManifest(root);
   const planned = await planMoves(root, manifest);
+  if (planned.unlisted) throw unreadableRefusal(planned.unlisted);
   warnings.push(...planned.warnings);
 
   const ideCodes = [
@@ -609,6 +647,11 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     : [];
   const sidecar = await fs.pathExists(path.join(root, SIDECAR_DIR));
   const gitignore = sidecar && !(await gitignoreCovers(root));
+  // The record this project uses, the project's before the home folder's: the version to add Skill Forge 13 at.
+  const record = state.records.find((entry) => entry.scope === 'project') ?? state.records.find((entry) => entry.scope === 'global');
+  const recorded = String(record?.version ?? '')
+    .trim()
+    .replace(/^v/, '');
 
   const changes = restores.length > 0 || planned.moves.length > 0;
   // A detect signal migrate does not move, such as an IDE shared/ file whose
@@ -630,6 +673,8 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     notes,
     warnings,
     agentsLeft,
+    // A version only, so nothing else reaches a command the user runs (skf-preflight.py's VERSION_RE); null for none.
+    installedVersion: /^[\dA-Za-z][\dA-Za-z.+-]*$/.test(recorded) ? recorded : null,
     sidecar: sidecar ? posix(SIDECAR_DIR) : null,
     gitignore: { add: gitignore, entry: GITIGNORE_ENTRY },
     hasTableInCustom: lookup(parsed[CUSTOM_CONFIG], ['modules', MODULE_CODE]) !== undefined,
@@ -654,7 +699,7 @@ async function applyRestores(plan, { env }) {
   });
   const text = withModuleKeys(
     before,
-    plan.restores.map((restore) => [restore.key, restore.value]),
+    plan.restores.map((restore) => [restore.key, restore.value, restore.source]),
     { hasTable: plan.hasTableInCustom, date: plan.date },
   );
   if (text === null) {
@@ -736,7 +781,9 @@ async function appendGitignore(projectDir, entry) {
  * error }) and the report is still written, so the caller learns what moved.
  * Throws only before any move: when the backup cannot be made or the
  * restores fail. The backup is then removed, as nothing is in it, unless the
- * error's `backupKept` says it holds the only copy of a config file.
+ * error's `backupKept` says it holds the only copy of a config file. The
+ * error's `backupLeft` names the folder whenever it is still there: kept, or
+ * not removed.
  */
 async function applyMigration(plan, { env = process.env } = {}) {
   const root = plan.projectDir;
@@ -753,6 +800,7 @@ async function applyMigration(plan, { env = process.env } = {}) {
     if (plan.restores.length > 0) effective = await applyRestores(plan, { env });
   } catch (error) {
     if (made && !error.backupKept) await fs.remove(backupDir).catch(() => {});
+    if (made && (await fs.pathExists(backupDir))) error.backupLeft = plan.backup;
     throw error;
   }
 
@@ -806,14 +854,15 @@ async function applyMigration(plan, { env = process.env } = {}) {
  * holds its status, code and error).
  */
 async function checkResult(projectDir, plan) {
-  const entries = await fs.readdir(path.join(projectDir, V12_MODULE_DIR)).catch(() => []);
+  // A folder that is gone holds nothing; one that cannot be listed is not shown to hold only scripts/.
+  const entries = await fs.readdir(path.join(projectDir, V12_MODULE_DIR)).catch((error) => (error.code === 'ENOENT' ? [] : null));
   // The skills-folder signals of migration-1.toml's detect: shared/scripts/skf-preflight.py, or an skf-* folder without bmod.toml.
   const ideLeft = (await readProjectState(projectDir, { homeDir: null })).v12Signals.filter((signal) => !signal.startsWith('_bmad/'));
   const backupIgnores = plan.backup
     ? (await fs.readFile(path.join(projectDir, plan.backup, '.gitignore'), 'utf8').catch(() => '')).split(/\r?\n/).includes('*')
     : null;
   return {
-    module_folder_holds_only_scripts: entries.every((name) => name === V13_SCRIPTS),
+    module_folder_holds_only_scripts: entries !== null && entries.every((name) => name === V13_SCRIPTS),
     no_skf_manifest: !(await fs.pathExists(path.join(projectDir, V12_MANIFEST))),
     no_ide_leftovers: ideLeft.length === 0,
     ide_leftovers: ideLeft,

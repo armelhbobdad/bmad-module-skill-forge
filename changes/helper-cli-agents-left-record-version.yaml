@@ -1,0 +1,6 @@
+type: fixed
+scope: helper-cli
+summary: |
+  When `npx bmad-module-skill-forge@13 migrate` leaves an IDE with no Skill Forge 13 skills, the `npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"` it prints for that IDE now names the version of the installed `bmod-skf` record, the project's before the home folder's, not the helper's own. The helper and the installed release differ whenever npx runs a newer helper.
+issues: [1315]
+prs: [1320]

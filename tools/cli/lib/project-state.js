@@ -8,7 +8,9 @@
  * Skills folders are the target_dir of every platform in platform-codes.yaml,
  * in the project and in the home folder (the skills CLI installs there with
  * -g). Every check is a path test: a folder that cannot be read reads as
- * holding nothing.
+ * holding nothing, except _bmad/skf/, whose error is kept
+ * (`moduleUnreadable`), since what it holds decides whether Skill Forge 13 is
+ * set up and what migrate moves.
  */
 
 const os = require('node:os');
@@ -124,6 +126,42 @@ async function namesIn(dir) {
   } catch {
     return [];
   }
+}
+
+/** The errors that say a path is not there, rather than there and out of reach. */
+const ABSENT = new Set(['ENOENT', 'ENOTDIR']);
+
+/**
+ * The names in `dir`, sorted, and the code of the error that kept it from
+ * being listed when it is there (EACCES, for one), else null.
+ */
+async function listFolder(dir) {
+  try {
+    return { names: (await fs.readdir(dir)).sort(), error: null };
+  } catch (error) {
+    return { names: [], error: ABSENT.has(error.code) ? null : (error.code ?? error.message) };
+  }
+}
+
+/** Whether `file` is a file, or the code of the error that kept it from being read when it may be there. */
+async function fileOrError(file) {
+  try {
+    return (await fs.stat(file)).isFile();
+  } catch (error) {
+    return ABSENT.has(error.code) ? false : (error.code ?? error.message);
+  }
+}
+
+/**
+ * What to do about a _bmad/skf/ that is there but cannot be read (`code`, as
+ * EACCES): the cause, then the fix, for a caller to end with the command to
+ * run again.
+ */
+function unreadableModuleText(code) {
+  return (
+    `${posix(V12_MODULE_DIR)}/ could not be read (${code}), so what it holds is not known. Fix its permissions, ` +
+    'for example give it and what it holds back to your user if a sudo run left them owned by root'
+  );
 }
 
 /**
@@ -314,8 +352,13 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
     }
   }
 
-  const moduleEntries = (await namesIn(path.join(root, V12_MODULE_DIR))).filter((name) => name !== V13_SCRIPTS);
-  const v13Preflight = await isFile(path.join(root, V13_PREFLIGHT));
+  // _bmad/skf/ there but out of reach (it cannot be listed, or searched for the preflight), as after a sudo run left
+  // it owned by root: what it holds is then not known, rather than missing.
+  const moduleFolder = await listFolder(path.join(root, V12_MODULE_DIR));
+  const moduleEntries = moduleFolder.names.filter((name) => name !== V13_SCRIPTS);
+  const preflightProbe = await fileOrError(path.join(root, V13_PREFLIGHT));
+  const v13Preflight = preflightProbe === true;
+  const moduleError = moduleFolder.error ?? (typeof preflightProbe === 'string' ? preflightProbe : null);
 
   return {
     projectDir: root,
@@ -339,6 +382,9 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
       (await fs.pathExists(path.join(root, V12_LEARNING))),
     v13Scripts: await isDirectory(path.join(root, V12_MODULE_DIR, V13_SCRIPTS)),
     v13Preflight,
+    // The code of the error that kept _bmad/skf/ from being read (EACCES, for one), or null: then v13Preflight,
+    // setUp and the signals under _bmad/skf/ say nothing.
+    moduleUnreadable: moduleError,
   };
 }
 
@@ -361,4 +407,5 @@ module.exports = {
   readProjectState,
   recordVersion,
   skillsFolders,
+  unreadableModuleText,
 };

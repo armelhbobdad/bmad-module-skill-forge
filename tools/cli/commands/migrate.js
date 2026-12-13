@@ -15,7 +15,8 @@
  *
  * Exit codes: 0 when the plan is applied with every check passing, printed
  * (--dry-run), declined or empty; 1 when migrate refuses (a BMAD v6 project,
- * SKF 13 not set up, no Python 3.11, a config layer that does not parse),
+ * SKF 13 not set up, a _bmad/skf/ it cannot read, no Python 3.11, a config
+ * layer that does not parse),
  * finds only leftovers or a config SKF 13 cannot start with, cannot apply
  * without --yes, fails, or applies the plan and a check fails (the JSON
  * still says migrated, with its `checks`).
@@ -45,6 +46,7 @@ function planLines(plan, { preview = false } = {}) {
   const lines = [];
   if (plan.nothingToDo) {
     lines.push(chalk.green('Nothing to do: no Skill Forge 12 files or settings are left in this project.'));
+    for (const warning of plan.warnings) lines.push(chalk.yellow(`Warning: ${warning}`));
     return lines;
   }
   if (plan.preflight && !plan.preflight.ok) {
@@ -72,9 +74,12 @@ function planLines(plan, { preview = false } = {}) {
     const named = preview ? 'named for the minute the plan is applied; ' : '';
     lines.push(`Backup folder: ${brand.gold(`${backup}/`)} ${chalk.dim(`(${named}holds a .gitignore of *, so git ignores it)`)}`);
   }
-  if (plan.restores.length > 0) {
+  // A Skill Forge 12 value restored, and a value Skill Forge 13 cannot use replaced with its default, are two kinds of write.
+  const restored = plan.restores.filter((restore) => restore.source !== 'default');
+  const replaced = plan.restores.filter((restore) => restore.source === 'default');
+  if (restored.length > 0) {
     lines.push('', `Restore these Skill Forge 12 settings under [modules.skf] in ${plan.configFile}:`);
-    for (const restore of plan.restores) {
+    for (const restore of restored) {
       const now = restore.unusable ? 'which Skill Forge 13 cannot use' : 'the default';
       lines.push(`  ${restore.key} = ${JSON.stringify(restore.value)}  ${chalk.dim(`(now ${JSON.stringify(restore.effective)}, ${now})`)}`);
     }
@@ -87,6 +92,12 @@ function planLines(plan, { preview = false } = {}) {
       unparsable: "Settings: none restored, as Skill Forge 12's _bmad/skf/config.yaml does not parse: see the warning below.",
     };
     lines.push('', settings[plan.v12Config] ?? settings.none);
+  }
+  if (replaced.length > 0) {
+    lines.push('', `Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf] in ${plan.configFile}:`);
+    for (const restore of replaced) {
+      lines.push(`  ${restore.key} = ${JSON.stringify(restore.value)}  ${chalk.dim(`(now ${JSON.stringify(restore.effective)})`)}`);
+    }
   }
   if (plan.moves.length > 0) {
     lines.push('', `Move into ${backup}/ (same path inside it):`);
@@ -104,15 +115,37 @@ function planLines(plan, { preview = false } = {}) {
   return lines;
 }
 
-/** The warnings for IDEs that are left with no Skill Forge 13 skills. */
+/**
+ * The warnings for IDEs that are left with no Skill Forge 13 skills, with the
+ * command that adds Skill Forge 13 at the installed record's version, or at
+ * this helper's `version` when no record gives one.
+ */
 function agentLines(plan, version) {
   if (plan.agentsLeft.length === 0) return [];
-  const c = commands(version);
+  const c = commands(plan.installedVersion ?? version);
   return [
     chalk.yellow('These IDEs had Skill Forge 12 and have no Skill Forge 13 skills in their skills folder:'),
     ...plan.agentsLeft.map((agent) => chalk.yellow(`  ${agent.name} (${agent.folder}/)`)),
     chalk.dim(`Install Skill Forge 13 for them with ${c.skf} and pick those agents.`),
   ];
+}
+
+/** What the restores wrote, for the done line: Skill Forge 12 settings restored, values replaced with the defaults, or both. */
+function restoredLine(restores) {
+  const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
+  const defaults = restores.filter((restore) => restore.source === 'default').length;
+  const parts = [];
+  if (restores.length > defaults)
+    parts.push(`${count(restores.length - defaults, 'Skill Forge 12 setting', 'Skill Forge 12 settings')} restored`);
+  if (defaults > 0)
+    parts.push(
+      count(
+        defaults,
+        'value Skill Forge 13 cannot use replaced with its default',
+        'values Skill Forge 13 cannot use replaced with their defaults',
+      ),
+    );
+  return parts.join(' and ');
 }
 
 /** The plan and result as the JSON object --json prints. */
@@ -224,11 +257,16 @@ module.exports = {
     try {
       result = await applyMigration(plan);
     } catch (error) {
-      // applyMigration throws only before any move, and then removes the backup unless it holds the only copy of a file.
+      // applyMigration throws only before any move, and then removes the backup unless it holds the only copy of a file
+      // or cannot be removed: the JSON and the text name the folder whenever it is still there (`backupLeft`).
       process.exitCode = 1;
-      if (json) return finish('failed', { message: error.message, moved: [] }, plan);
+      if (json) return finish('failed', { message: error.message, moved: [], backup: error.backupLeft ?? null }, plan);
       console.error(chalk.red(`\n  migrate failed before moving any file: ${error.message}`));
       if (error.backupKept) console.error(chalk.dim(`  The backup folder ${plan.backup}/ holds the original.`));
+      else if (error.backupLeft)
+        console.error(
+          chalk.dim(`  The backup folder ${plan.backup}/ could not be removed: nothing was moved into it, so you can delete it.`),
+        );
       return;
     }
     if (result.failed) {
@@ -248,7 +286,7 @@ module.exports = {
     if (json) return finish('migrated', { moved: result.moved, effective: result.effective, checks: result.checks }, plan);
     say(chalk.green(`Done: ${result.moved.length} entries moved into ${plan.backup ?? '(no backup needed)'}${plan.backup ? '/' : ''}.`));
     if (plan.restores.length > 0)
-      say(chalk.green(`${plan.restores.length} settings restored in ${plan.configFile} and read back through resolve_config.py.`));
+      say(chalk.green(`${restoredLine(plan.restores)} in ${plan.configFile}, read back through resolve_config.py.`));
     for (const [key] of failedChecks) say(chalk.yellow(`Check failed: ${key.replaceAll('_', ' ')}`));
     if (result.checks.preflight_config_ok === false)
       say(chalk.yellow(`  ${result.checks.preflight.code ?? result.checks.preflight.status}: ${result.checks.preflight.error}`));

@@ -257,7 +257,7 @@ class SkillsCliInstallError extends Error {
       message =
         `Skill Forge 13 or later is installed or set up for this project:\n${listed}\n` +
         `The Skill Forge 12 uninstall would delete what Skill Forge 13 uses: ${atRiskText}. ` +
-        `Move the Skill Forge 12 files into a backup with "${c.migrateCli}" instead. To remove Skill Forge 13, ` +
+        `Move the Skill Forge 12 files into a backup instead: run ${c.migrateByHand}. To remove Skill Forge 13, ` +
         'ask the bmad skill to remove module skf, then run "npx skills remove". Nothing was changed.';
     }
     super(message);
