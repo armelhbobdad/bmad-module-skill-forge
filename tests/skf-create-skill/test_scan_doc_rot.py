@@ -1227,6 +1227,50 @@ def test_a_long_line_is_scanned_in_linear_time(tmp_path):
                                        version="3.2.1", max_candidates=1)) < 1
 
 
+# A run of more digits than int() reads (4,300) after a version's dot.
+LONG_DIGITS = "1" * 5000
+
+
+def test_a_version_part_longer_than_nine_digits_is_no_version():
+    """R3-F1: int() raised on a version part over 4,300 digits and ended
+    the scan. A part over 9 digits now names no version; 9 still does."""
+    start = (7, 0, 0)
+    assert mod.release_version("## 1." + LONG_DIGITS) is None
+    assert mod.release_version("## v6." + LONG_DIGITS) is None
+    assert mod.release_version("## " + LONG_DIGITS + ".0") is None
+    assert mod.release_version("## 1234567890.0") is None
+    assert mod.release_version("## 123456789.1") == (123456789, 1, 0)
+    assert mod.names_a_series_version("as in v" + LONG_DIGITS, start) is False
+    assert mod.names_a_series_version("removed in 1." + LONG_DIGITS, start) is False
+    assert mod.names_a_series_version("kept until 1234567890.0", start) is False
+    assert mod.names_a_series_version("kept until 123456789.0", start) is True
+    assert mod.series_start(LONG_DIGITS + ".0") is None
+    assert mod.series_start("v8." + LONG_DIGITS) is None
+
+
+@pytest.mark.parametrize("where", ["line", "heading"])
+def test_a_long_version_number_does_not_stop_the_scan(tmp_path, where):
+    """R3-F1 end to end: a 5,000-digit version on an old candidate's line or
+    in its release heading, through the CLI with --version and a cap below
+    the pool, which ranks every old line. The scan exits 0 with its JSON."""
+    lines = ["# Changelog", "", "## 3.2.0", "", "- `Client.open` gained a timeout.", ""]
+    lines += ["## 1.0.0", ""] + [f"- `Client.open` was renamed, step {i}." for i in range(4)] + [""]
+    if where == "line":
+        lines += ["## 1.1.0", "", "- `Client.open` behaviour documented, as in v" + LONG_DIGITS + ".", ""]
+    else:
+        lines += ["## 1." + LONG_DIGITS, "", "- `Client.open` was renamed again.", ""]
+    changelog = tmp_path / "changelog.md"
+    changelog.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    provenance = tmp_path / "provenance-map.json"
+    provenance.write_text(json.dumps({"entries": [{"export_name": "Client.open"}]}), encoding="utf-8")
+    run = subprocess.run([sys.executable, str(SCRIPT_PATH), "--provenance", str(provenance), "--version", "3.2.1",
+                          "--max-candidates", "2", str(changelog)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    out = json.loads(run.stdout)
+    assert out["match_count"] == 2 and out["capped_count"] == 4
+    assert out["matches"][0]["line_number"] == 5
+
+
 def test_older_release_below_1_0_reads_the_minor_version():
     start = mod.series_start("0.17.2")
     assert mod.older_release({"release": "## 0.16.4"}, start) is True

@@ -79,7 +79,8 @@ or one nested under them). Only a heading that starts with its version
 do not. Every pattern here reads a line in linear time: a heading's closing
 `#`s, its marks and its version are read with string code or anchored
 patterns, and the link and bold patterns stop at the next mark, so a long
-crafted line in a pull request body cannot stall the scan.
+crafted line in a pull request body cannot stall the scan. Nor can a crafted
+number stop it: a version part longer than 9 digits is no version.
 Nothing is silently destroyed: a collapsed record carries `occurrences` and
 `duplicate_of`, and the counts of what was collapsed and capped are reported
 so the step can log them.
@@ -246,9 +247,11 @@ _IN_FORCE_LINE = re.compile(
 # 4.0", "in v8", "from version 4", "as of 4.1.0". A bare number with no `v`,
 # `version` or minor version ("in 4 places") names none. An old line that
 # names one of the skill's release series or later keeps its rank: it
-# announces a change still to come when its release was made.
+# announces a change still to come when its release was made. Each part of
+# the version is 9 digits at most, as _VERSION_PART explains.
 _NAMED_VERSION = re.compile(
-    r"\b(?:until|till|in|from|before|after|as of)\s+(version\s+|v)?(\d+)(?:\.(\d+))?(?:\.(\d+))?",
+    r"\b(?:until|till|in|from|before|after|as of)\s+(version\s+|v)?(\d{1,9})(?!\d)"
+    r"(?:\.(\d{1,9})(?!\d))?(?:\.(\d{1,9})(?!\d))?",
     re.IGNORECASE,
 )
 # Candidate categories that keep their rank for an old release: what they
@@ -570,8 +573,12 @@ def rank(match: dict) -> int:
     return 0 if change_section(match.get("section")) else 1
 
 
+# One part of a version: at most 9 digits, and not followed by another. A
+# longer run is no version part, so int() never reads past its 4,300-digit
+# limit, which a crafted line or heading in a pull request body could reach.
+_VERSION_PART = r"(\d{1,9})(?!\d)"
 # The first `major.minor[.patch]` of a version.
-_VERSION = re.compile(r"(?<![\d.])v?(\d+)\.(\d+)(?:\.(\d+))?")
+_VERSION = re.compile(rf"(?<![\d.])v?{_VERSION_PART}\.{_VERSION_PART}(?:\.{_VERSION_PART})?")
 # What release_version reads a release heading with, each piece anchored
 # where the last one ended, so no heading backtracks: the marks before its
 # words, a `Version` or `Release` word, a package's name before the version
@@ -579,7 +586,7 @@ _VERSION = re.compile(r"(?<![\d.])v?(\d+)\.(\d+)(?:\.(\d+))?")
 _RELEASE_MARKS = " \t[*_`"
 _RELEASE_WORD = re.compile(r"(?:version|release)\s+", re.IGNORECASE)
 _PACKAGE_PREFIX = re.compile(r"(@[\w.-]+/[\w.-]+|[A-Za-z][\w.-]*?)(?:@|-v)(?=v?\d)")
-_VERSION_START = re.compile(r"[vV]?(\d+)\.(\d+)(?:\.(\d+))?")
+_VERSION_START = re.compile(rf"[vV]?{_VERSION_PART}\.{_VERSION_PART}(?:\.{_VERSION_PART})?")
 
 
 def package_names(values: list[str] | tuple[str, ...] | None) -> frozenset[str]:
