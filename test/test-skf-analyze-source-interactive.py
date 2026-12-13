@@ -1177,3 +1177,28 @@ def test_a_low_unit_language_names_both_causes_the_detector_gives_it():
     assert below["confidence"] == "low" and "manifests side by side" in below["detection_source"]
     none_own = detector.detect({"tree": ["package.json", "pyproject.toml", "tests/t.py", "docs/conf.py"]})
     assert none_own["confidence"] == "low" and "no source file of the project's own" in none_own["detection_source"]
+
+
+def test_source_language_is_described_as_the_most_common_extension_and_a_settle_wins_over_it():
+    """Review round 3 of PR #1329: `.source_language` is rule 11's count by single extension, not "the language most of
+    the files are written in". When the source files settled manifests side by side, `.language` counts the project's
+    own files by family, so every place that would fall back to `.source_language` takes `.language` instead."""
+    import importlib.util
+    settled = "`.language` when `.detection_source` says the source files settled manifests side by side"
+    described = "`.source_language`, the language of the single most common source extension"
+    for path in (REFS / "step-auto-scope.md", IDENTIFY, DISCOVER):
+        text = _read(path)
+        assert "language most of" not in text, path.name
+        assert settled in text, path.name
+        assert described in text or "`.source_language` (the language of the single most common source extension)" \
+            in text, path.name
+    spec = importlib.util.spec_from_file_location("skf_detect_language_source_language",
+                                                  SCRIPTS / "skf-detect-language.py")
+    detector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(detector)
+    tree = ["README.md", "backend/pyproject.toml", "frontend/package.json", "frontend/tsconfig.json",
+            *[f"frontend/src/a{i}.ts" for i in range(30)], *[f"frontend/src/b{i}.tsx" for i in range(30)],
+            *[f"backend/app/m{i}.py" for i in range(35)]]
+    result = detector.detect({"tree": tree})
+    assert "the language of 60 of the 95 source files" in result["detection_source"]
+    assert (result["language"], result["source_language"]) == ("typescript", "python")
