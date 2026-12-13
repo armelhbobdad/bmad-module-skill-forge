@@ -393,7 +393,8 @@ REPAIR_STEPS = {"update-from-test-report": ("US", ("--from-test-report",))}
 # Repair Routes table in pipeline-contracts.md shows the same texts.
 USER_ACTIONS = {
     "update-from-test-report": None,
-    "add-evidence": "add evidence: install skill-check, or move up a tier (the tier's tools, then SF)",
+    "add-evidence": ("add evidence: fix what kept SKF Skill Check from scoring the skill, or move up a tier (the "
+                     "tier's tools, then SF)"),
     "retest-at-pinned-commit": "put the source back at the commit the skill pins",
     "review-drift-report": "review the drift report",
     "create-missing-skills": "create skills for the architecture's technologies (for example forge-quick <package>)",
