@@ -394,7 +394,8 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   files for them, so they get no warning),
   "ccc_index_deferred" (bool: --defer-index skipped a due index build),
   "ccc_index_held" (bool: an interactive run held the first index at its
-  question and the user built it later, so it stays skipped),
+  question and the user left it for later ([S]), so it stays skipped;
+  --build-from clears it),
   "ccc_embedder" ({"provider", "model", "local"} or null: the embedder
   ccc indexes with; one whose provider is not sentence-transformers is
   the warning `ccc_embedder_remote: <provider> <model>` and an Embedder
