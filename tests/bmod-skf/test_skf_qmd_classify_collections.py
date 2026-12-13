@@ -486,6 +486,64 @@ def test_a_timed_out_reembed_kills_the_launcher_s_child_too(tmp_path, monkeypatc
     assert not _alive(pid), "the launcher's child survived the time limit"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the stub launcher is a POSIX shell script")
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+def test_an_interrupted_reembed_kills_the_qmd_tree_it_started(tmp_path, monkeypatch, interrupt):
+    """Review round 3 of PR #1329: the embed's process group is its own, so the Ctrl-C or SIGTERM that stops setup
+    never reaches it. Before, an interrupted wait left the launcher and its child running on with qmd's embed lock.
+    The wait is interrupted by a stand-in for Popen.wait, so no signal is sent, and only the stub's recorded PIDs are
+    checked or killed."""
+    pids = {"launcher": tmp_path / "launcher.pid", "child": tmp_path / "child.pid"}
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "qmd"
+    stub.write_text('#!/bin/sh\necho $$ > "$SKF_TEST_PIDS/launcher.tmp"\nmv "$SKF_TEST_PIDS/launcher.tmp" '
+                    '"$SKF_TEST_PIDS/launcher.pid"\nsleep 20 &\necho $! > "$SKF_TEST_PIDS/child.tmp"\n'
+                    'mv "$SKF_TEST_PIDS/child.tmp" "$SKF_TEST_PIDS/child.pid"\nwait\n', encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("SKF_TEST_PIDS", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    def interrupted_wait(self, timeout=None):
+        deadline = time.monotonic() + 5
+        while not all(path.exists() for path in pids.values()) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        raise interrupt()
+
+    monkeypatch.setattr(subprocess.Popen, "wait", interrupted_wait)
+    try:
+        with pytest.raises(interrupt):
+            mod.reembed("x-brief", timeout=30)
+        monkeypatch.undo()
+        recorded = {name: int(path.read_text(encoding="utf-8")) for name, path in pids.items()}
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and any(_alive(pid) for pid in recorded.values()):
+            time.sleep(0.05)
+        assert not [name for name, pid in recorded.items() if _alive(pid)], "the qmd tree outlived the interrupt"
+    finally:
+        monkeypatch.undo()
+        for path in pids.values():
+            if path.exists() and _alive(int(path.read_text(encoding="utf-8"))):
+                os.kill(int(path.read_text(encoding="utf-8")), 9)
+
+
+def test_classify_turns_sigterm_into_system_exit():
+    """A SIGTERM handler that raises SystemExit lets the wait above unwind; the default action would end the
+    classifier on the spot and leave the qmd process group running. The handler is called, not signalled."""
+    import signal
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        mod._exit_on_sigterm()
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler)
+        with pytest.raises(SystemExit) as raised:
+            handler(signal.SIGTERM, None)
+        assert raised.value.code == 128 + signal.SIGTERM
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
 def _alive(pid: int) -> bool:
     """Whether `pid` still runs (a zombie waiting to be reaped counts as gone)."""
     try:

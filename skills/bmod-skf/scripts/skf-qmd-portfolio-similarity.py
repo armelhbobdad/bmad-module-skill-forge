@@ -175,9 +175,11 @@ def _run(argv: list[str], timeout: float) -> tuple[int | None, str, str]:
     """Run qmd: (returncode, stdout, stderr), returncode None when it ran past timeout. OSError when it cannot start.
 
     The call gets its own process group (a POSIX session), so a time limit
-    stops the whole tree and a timed-out query loads no model past it.
-    Output goes to temporary files, not pipes, so a process left holding
-    one cannot block the wait.
+    stops the whole tree and a timed-out query loads no model past it. The
+    tree is killed too when the wait ends any other way (Ctrl-C, or the
+    SystemExit a caller's SIGTERM handler raises), since a process group of
+    its own gets no signal sent to the caller's. Output goes to temporary
+    files, not pipes, so a process left holding one cannot block the wait.
     """
     kwargs = {}
     if os.name == "nt":
@@ -195,6 +197,9 @@ def _run(argv: list[str], timeout: float) -> tuple[int | None, str, str]:
             except subprocess.TimeoutExpired:
                 pass
             returncode = None
+        except BaseException:
+            _kill_tree(proc)
+            raise
         texts = []
         for handle in (out_f, err_f):
             handle.seek(0)

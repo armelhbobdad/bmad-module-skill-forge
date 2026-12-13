@@ -181,7 +181,8 @@ EMBED_TIMEOUT_SEC, and all of them together up to EMBED_BUDGET_SEC; one
 that cannot run, fails or times out leaves the mark. Each runs in its own
 process group (a POSIX session; a process group on Windows), so a time
 limit stops qmd and the CLI its launcher started, which would otherwise
-keep loading the model and hold qmd's embed lock past setup.
+keep loading the model and hold qmd's embed lock past setup. Ctrl-C or a
+SIGTERM (which classify turns into SystemExit) stops that tree as well.
 """
 
 from __future__ import annotations
@@ -192,6 +193,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sys
 import time
 from pathlib import Path
@@ -703,6 +705,14 @@ def main() -> None:
     _ok(classify(live, registry, args.project_root, paths, files, pending=pending, embedded=embedded))
 
 
+def _exit_on_sigterm() -> None:
+    """Turn SIGTERM into SystemExit, as Ctrl-C turns SIGINT into
+    KeyboardInterrupt, so a running embed's wait unwinds and kills the qmd
+    process group it started (_run) instead of leaving it to run on."""
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
+
+
 def _force_utf8(*streams) -> None:
     """Reconfigure stdout and stderr to UTF-8, keeping each stream's error handler.
 
@@ -720,4 +730,5 @@ def _force_utf8(*streams) -> None:
 
 if __name__ == "__main__":
     _force_utf8(sys.stdout, sys.stderr)
+    _exit_on_sigterm()
     main()
