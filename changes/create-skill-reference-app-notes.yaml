@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  For a reference app, compile now tells the agent to send its metadata note as `stats_extra.notes`, the only form `skf-extraction-inventory.py metadata` accepts. The step said to send a `notes` field, which the helper refuses as an unknown key, so a reference app with a note failed its first `metadata.json` write.

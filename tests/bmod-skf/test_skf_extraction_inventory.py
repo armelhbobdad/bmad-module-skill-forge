@@ -1531,6 +1531,30 @@ def test_metadata_stats_extra_follows_the_shape(tmp_path, scope_type, extra, sta
     assert _load(paths["target"])["stats"] == {**STATS_JSON["stats"], **stats}
 
 
+def test_the_reference_app_payload_compile_documents_is_accepted(tmp_path):
+    """compile.md §4 and assembly-reference-app.md send a reference app's note as `stats_extra.notes`: the
+    object §4 shows is one the helper takes for a reference-app brief, and it writes the note in `stats.notes`.
+    A top-level `notes`, which §4 used to describe, is refused."""
+    four = COMPILE.read_text(encoding="utf-8")
+    four = four[four.index("### 4. Build metadata.json Content"):four.index("### 5. ")]
+    (shown,) = re.findall(r"for a reference app, `stats_extra` holding only `notes`, when you write one, so the "
+                          r"object you send reads `(\{.*?\}\})`", four)
+    payload = json.loads(shown.replace("<language>", "python").replace("<the note>", "reference-app: proxies"))
+    assert payload == {"language": "python", "qmd_version": None, "stats_extra": {"notes": "reference-app: proxies"}}
+    # the fixture inventory records no run, so DECIDED gives the source fields a real run's inventory holds
+    paths = _metadata_files(tmp_path, scope_type="reference-app")
+    _ok(_metadata(paths, {**DECIDED, **payload}))
+    assert _load(paths["target"])["stats"]["notes"] == "reference-app: proxies"
+    (tmp_path / "top").mkdir()
+    refused = _metadata(_metadata_files(tmp_path / "top", scope_type="reference-app"),
+                        {**DECIDED, "notes": "reference-app: proxies"})
+    assert refused.returncode == 1 and "not notes" in json.loads(refused.stderr)["message"]
+    assembly = (COMPILE.parent / "assembly-reference-app.md").read_text(encoding="utf-8")
+    assert ("compile.md §4's `metadata` call sends it as `stats_extra.notes`, `{\"stats_extra\": {\"notes\": "
+            "\"...\"}}`, never as a top-level `notes`") in assembly
+    assert "(the `notes` compile.md §4's `metadata` call sends)" not in assembly
+
+
 @pytest.mark.parametrize("broken,needle", [
     ("brief", "not valid YAML"),
     ("stats", "stats helper's JSON"),
@@ -1584,9 +1608,8 @@ def test_compile_writes_metadata_through_the_helper(tmp_path):
     assert ("When step 3 ran the recipes without the runner (extraction-patterns.md's **When the Runner Cannot "
             "Run**), add `ast_grep_version`") in four
     assert ("For a component library, add `stats_extra`, the inventory's `component_stats` (the fields "
-            "`{assemblyComponentLibraryData}`'s Component Library stats block adds); for a reference app, only its "
-            "`notes`") \
-        in four
+            "`{assemblyComponentLibraryData}`'s Component Library stats block adds); for a reference app, "
+            "`stats_extra` holding only `notes`, when you write one") in four
     # metadata.json does not exist when §1c writes the map, and the helper owns which exports metadata.json lists
     assert "the source fields §4 set in metadata.json" not in text
     # the source fields and the version come from the inventory's run, which §1c's map reads too (#1144)
