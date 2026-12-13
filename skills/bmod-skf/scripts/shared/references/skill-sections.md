@@ -17,7 +17,7 @@ SKILL.md uses a two-tier structure to ensure actionable content survives `split-
 | 1  | **Overview**                         | ~10 lines | What the library does, source repo, version, tier, export count |
 | 2  | **Quick Start**                      | ~30 lines | 3-5 core functions with one runnable end-to-end example         |
 | 3  | **Common Workflows**                 | ~30 lines | 4-5 typical function call sequences for common tasks            |
-| 4  | **Key API Summary**                  | ~20 lines | Table of top 10-15 functions (name, purpose, key params)        |
+| 4  | **Key API Summary**                  | ~20 lines | Table of top 10-15 functions (Function, Purpose, Key parameters) |
 | 4b | **Migration & Deprecation Warnings** | ~10 lines | T2-future warnings inline (Deep tier only, skip if none)        |
 | 5  | **Key Types**                        | ~20 lines | Most important enum/type values inline                          |
 | 6  | **Architecture at a Glance**         | ~10 lines | Bullet list of subsystem categories                             |

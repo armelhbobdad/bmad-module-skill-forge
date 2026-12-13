@@ -57,7 +57,7 @@ These sections form the essential standalone body. Target: **under 300 lines tot
   ```
 
 **Section 4 — Key API Summary (~20 lines):**
-- Table of top 10-15 functions: name, purpose, key parameters
+- Table of top 10-15 functions, with the header row `| Function | Purpose | Key parameters |` (`Export` in place of `Function` when the table mixes functions with other kinds). Test Skill reads the table's first column as the documented exports only when that first header cell names exports, so never head it `Name`
 - One row per function — no full signatures, just enough for discovery
 - Provenance citation per function
 
