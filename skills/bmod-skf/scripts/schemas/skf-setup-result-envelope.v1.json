@@ -82,6 +82,19 @@
           "uniqueItems": true,
           "description": "Tool keys that were available in previous_tools but are NOT available now."
         },
+        "tool_versions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ast_grep": { "type": ["string", "null"] },
+            "gh_cli": { "type": ["string", "null"] },
+            "qmd": { "type": ["string", "null"] },
+            "ccc": { "type": ["string", "null"] },
+            "git": { "type": ["string", "null"] },
+            "uv": { "type": ["string", "null"] }
+          },
+          "description": "The version step 1 probed for each tool, as x.y or x.y.z ('0.51.3'), null when the tool is missing or its version cannot be read (ccc's comes from `uv tool list`, so a ccc that uv did not install has none). A tool below its minimum keeps its version here while it reads false under tools. Optional: a blocked envelope leaves it out, and so did setup before 13.1.0."
+        },
         "config_path": {
           "type": "string",
           "minLength": 1,
@@ -104,10 +117,10 @@
           "type": "array",
           "items": {
             "type": "string",
-            "enum": ["forge-tier.yaml", "settings.yml", "ccc_index"]
+            "enum": ["forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index"]
           },
           "uniqueItems": true,
-          "description": "Files written this run, as step 4 reports them. It never lists preferences.yaml, which step 2 creates when it is missing. A blocked envelope always carries an empty array, even when an earlier step had already written a file."
+          "description": "Files written this run, as step 4 reports them, in this order: forge-tier.yaml always; preferences.yaml when step 2 created it from the defaults Skill Forge ships (it never edits one that exists); settings.yml when step 1b changed .cocoindex_code/settings.yml; .gitignore when the run added a line to the project's .gitignore, `_bmad/_memory/` (step 2) or `/.cocoindex_code/` (`ccc init` in step 1b); ccc_index when step 1b built the index. A blocked envelope always carries an empty array, even when an earlier step had already written a file."
         },
         "tier_override_active": {
           "type": "boolean",
@@ -124,7 +137,7 @@
         "warnings": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Non-fatal anomalies surfaced during the run. May include customization_resolver_unavailable, tier_override_invalid, tier_override_unsafe, ccc_exclusion_warnings entries, ccc_registry_stale_removed entries, qmd_daemon_stopped, qmd_collection_empty entries (one per registered QMD collection that holds no indexed files: '<name> (<cause>)', the cause one of 'folder missing' (re-indexing cannot refill it, and `qmd collection remove <name>` clears it), 'folder present' (`qmd update` then `qmd embed -c <name>` refill it when the folder holds files its pattern matches; otherwise `qmd collection remove <name>` clears it), 'folder in another project' (QMD's index is shared by every project on the machine, so setup advises nothing and leaves it to that project) and 'folder unknown' (`qmd collection show <name>` gives its folder); setup removes none of them), qmd_collection_pending entries (one per registered QMD collection Brief Skill marked `status: \"pending\"` whose listing gives no file count: '<name>'; re-embed it with `qmd embed -c <name>`, or run /skf-brief-skill again for its skill; the mark clears only once QMD's listing gives a file count, so a qmd that lists bare names keeps it until qmd is upgraded; a marked collection that holds no indexed files is only a qmd_collection_empty entry, and a mark setup cleared because QMD now lists files for it is not warned), tool_below_minimum entries (one per tool below its minimum version: '<tool> <version> (minimum <minimum>)'; a tier tool among them reads false under tools), ccc_indexing_failed, etc. Empty when none."
+          "description": "Non-fatal anomalies surfaced during the run. May include customization_resolver_unavailable, tier_override_invalid, tier_override_unsafe, ccc_exclusion_warnings entries, ccc_registry_stale_removed entries, qmd_daemon_stopped, qmd_collection_empty entries (one per registered QMD collection that holds no indexed files: '<name> (<cause>)', the cause one of 'folder missing' (re-indexing cannot refill it, and `qmd collection remove <name>` clears it), 'folder present' (`qmd update` then `qmd embed -c <name>` refill it when the folder holds files its pattern matches; otherwise `qmd collection remove <name>` clears it), 'folder in another project' (QMD's index is shared by every project on the machine, so setup advises nothing and leaves it to that project) and 'folder unknown' (`qmd collection show <name>` gives its folder); setup removes none of them), qmd_collection_pending entries (one per registered QMD collection Brief Skill marked `status: \"pending\"` whose listing gives no file count: '<name>'; re-embed it with `qmd embed -c <name>`, or run /skf-brief-skill again for its skill; the mark clears only once QMD's listing gives a file count, so a qmd that lists bare names keeps it until qmd is upgraded; a marked collection that holds no indexed files is only a qmd_collection_empty entry, and a mark setup cleared because QMD now lists files for it is not warned), tool_below_minimum entries (one per tool below its minimum version: '<tool> <version> (minimum <minimum>)'; a tier tool among them reads false under tools), ccc_indexing_failed, ccc_embedder_remote ('<provider> <model>': ccc indexes with a LiteLLM model, the provider ccc uses unless its global_settings.yml names sentence-transformers, so the chunks of every file it indexes can go to a hosted API; on every run with ccc whose settings name such an embedder), ccc_index_large ('about <n> files in the first index, built this run', '..., the build failed this run' when that ccc index failed, or '..., not built yet' on a run that skipped or deferred it; 'at least <n>' when setup's count stopped early: the first ccc index of this project covers 1000 files or more), etc. Empty when none."
         },
         "error": {
           "oneOf": [

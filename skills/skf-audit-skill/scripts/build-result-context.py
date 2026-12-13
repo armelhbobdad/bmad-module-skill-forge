@@ -67,6 +67,9 @@ import json
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 WORKFLOW = "skf-audit-skill"
 DRIFT_SCORES = ("CLEAN", "MINOR", "SIGNIFICANT", "CRITICAL")
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")

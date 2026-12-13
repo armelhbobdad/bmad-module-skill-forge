@@ -205,6 +205,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Optional
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 GENERIC_PARENTS = ("apps", "packages", "libs", "code")
 RECOGNISED_MANIFESTS = (

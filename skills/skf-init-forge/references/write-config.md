@@ -55,12 +55,13 @@ In each `emit-blocked` call of this step, keep the bracketed `--customization-re
 ### 2. Seed the Sidecar
 
 ```bash
-uv run {seedSidecarHelper} --sidecar "{sidecar_path}" --project-root "{project-root}" 2> "{run_dir}/seed-sidecar.err"
+uv run {seedSidecarHelper} --sidecar "{sidecar_path}" --project-root "{project-root}" \
+    > "{run_dir}/seed-sidecar.json" 2> "{run_dir}/seed-sidecar.err" && cat "{run_dir}/seed-sidecar.json"
 ```
 
 The script creates `{sidecar_path}/preferences.yaml` from the defaults Skill Forge ships when the file is missing, and never edits one that exists. When the sidecar is the project's `_bmad/_memory/` folder or lies under it, and no line of the project's `.gitignore` keeps that folder out of git, it adds the line `_bmad/_memory/`. It prints one JSON object: `preferences` is `created` or `kept`, and `gitignore` is `added`, `covered` or `not-applicable`. A second run changes nothing.
 
-When `{quiet_mode}` is false and the object holds `created` or `added`, display this one line, keeping only the parts that happened: `Created {sidecar_path}/preferences.yaml from Skill Forge's defaults. Added _bmad/_memory/ to .gitignore.` Display nothing when it holds neither.
+Display nothing about it: step 4 reads `{run_dir}/seed-sidecar.json`, so FORGE STATUS lists `preferences.yaml` and the `.gitignore` line under "Files written this run" when this run wrote them, and the envelope's `files_written` names them.
 
 **If the script exits non-zero**: halt as section 1 does, with phase `step 2:seed-sidecar`, path `{sidecar_path}` and as the reason the diagnostic in `{run_dir}/seed-sidecar.err`, which names the file it could not write (an interactive run reads that file); under `{quiet_mode}`:
 

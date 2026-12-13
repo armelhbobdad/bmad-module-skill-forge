@@ -93,6 +93,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 RAW_ROOT = "https://raw.githubusercontent.com"
 DEFAULT_TIMEOUT_SEC = 120.0
 REQUEST_TIMEOUT_SEC = 20.0

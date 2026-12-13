@@ -200,6 +200,9 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 BEGIN_MARKER_PREFIX = "<!-- SKF:BEGIN"
 END_MARKER = "<!-- SKF:END -->"
 MARKER_PATTERN = re.compile(

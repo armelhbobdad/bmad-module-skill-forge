@@ -81,6 +81,9 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 GATE_SCRIPT = Path(__file__).resolve().with_name("campaign-quality-gate.py")
 # A decision-log line campaign-state.py log writes for an operator's choice or a default a run took.
 DECISION_LINE_RE = re.compile(r"^- (\S+) \((decision|auto)\) ")

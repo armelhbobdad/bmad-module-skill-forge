@@ -107,6 +107,9 @@ import math
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 SKILL_CHECK = "skill-check"
 TESSL = "tessl"
 # skf-summarize-validation.py, whose quality_score() Quick Skill's validation summary also uses.

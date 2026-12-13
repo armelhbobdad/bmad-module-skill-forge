@@ -303,6 +303,9 @@ import sys
 import time
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 FIELDS = ("exports", "t2_annotations", "t3_items", "warnings")
 MODES = ("source", "docs-only", "component-library")
 TIERS = ("Quick", "Forge", "Forge+", "Deep")

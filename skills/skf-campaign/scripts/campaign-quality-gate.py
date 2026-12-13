@@ -123,6 +123,9 @@ from typing import Any
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 HARD_GATES = ("zero-critical-high",)
 SOFT_KEYS = ("soft_target", "soft_fallback")
 GATE_KEYS = ("hard", *SOFT_KEYS)

@@ -49,6 +49,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 import pytest
@@ -105,7 +106,8 @@ V2_KEYS = {
     "status", "version", "settings_yml_path", "settings_yml_existed", "ccc_init",
     "settings_ready", "not_ready_reason", "patterns_added", "patterns_added_list",
     "patterns_removed", "patterns_removed_list", "patterns_already_present",
-    "effective_patterns", "written", "gitignore_updated", "index_action", "warnings",
+    "effective_patterns", "written", "gitignore_updated", "index_action", "index_estimate",
+    "index_estimate_partial", "index_held", "embedder", "warnings",
 }
 
 
@@ -135,6 +137,10 @@ def _isolated_git_env(monkeypatch, tmp_path):
     empty_xdg = tmp_path / "empty-xdg-config"
     empty_xdg.mkdir()
     monkeypatch.setenv("XDG_CONFIG_HOME", str(empty_xdg))
+    # ccc's user settings: an empty folder, so the machine's own embedder never reaches a result.
+    empty_ccc = tmp_path / "empty-ccc-home"
+    empty_ccc.mkdir()
+    monkeypatch.setenv(mod.CCC_DIR_ENV, str(empty_ccc))
 
 
 @pytest.fixture
@@ -3336,12 +3342,63 @@ def test_ccc_index_step_stages_every_consumed_field_by_file(tmp_path):
 
 def test_ccc_index_step_invocation_passes_record_and_index_flags():
     text = CCC_INDEX_STEP.read_text(encoding="utf-8")
-    [invocation] = [b for b in _bash_blocks(text) if "{mergeCccExclusionsHelper}" in b]
+    [invocation] = [b for b in _bash_blocks(text) if "{mergeCccExclusionsHelper}" in b and "--from-config" in b]
     for flag in ("--from-config", "--prior-state-from", "--index-fresh", "--skip-index", "[--defer-index]",
-                 "--build-index", '--result-to "{run_dir}/ccc-exclusions.json"'):
+                 "[--hold-first-index]", "--build-index", '--result-to "{run_dir}/ccc-exclusions.json"'):
         assert flag in invocation, flag
     for gone in ("--no-ccc-init", "--skills-output-folder", "--forge-data-folder", "config.yaml"):
         assert gone not in invocation, gone
+
+
+def test_an_interactive_first_index_shows_its_size_before_the_build_call():
+    """Section 2 holds a first index only when nothing stops a question; section 3 shows the count, asks at
+    the size the emitter warns at and at any count cut short, and only then runs the one call that builds it."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    prepare = text[text.index("### 2. Prepare"):text.index("### 3. Ask Before a First Index")]
+    assert ("Add `--hold-first-index` only when `{headless_mode}` and `{quiet_mode}` are both `false`"
+            in prepare)
+    ask = text[text.index("### 3. Ask Before a First Index"):text.index("### 4. Auto-Proceed")]
+    [build] = [b for b in _bash_blocks(ask) if "{mergeCccExclusionsHelper}" in b]
+    assert '--build-from "{run_dir}/ccc-exclusions.json"' in build and "--build-index" not in build
+    shown = ask.index('Display "First index: <size> files."')
+    assert shown < ask.index("**GATE [default: B]**") < ask.index("--build-from")
+    assert "`index_held` is `true`" in ask[:shown] and "Otherwise go to section 4 with no output." in ask[:shown]
+    # Only a full count under the threshold builds unasked: a count cut short ("at least") is an unknown size.
+    assert f"When `<size>` is `about <n>` under {emit.CCC_LARGE_INDEX_FILES} files, run the build call below " \
+           "without asking." in ask
+    assert (f"**GATE [default: B]**: at {emit.CCC_LARGE_INDEX_FILES} files or more, and at any `at least <n>`, a "
+            "count cut short") in ask
+    answers = ask[ask.index("Wait for the user's choice."):]
+    assert answers.index("- **[B]**, or `about <n>` under 1000 files: `{quiet_mode}` is false here, so display") < \
+        answers.index("--build-from")
+    assert "- **[S]**: go to section 4." in answers
+    assert "- **[X]**: halt with phase `step 1b:first-index-stopped`, no `path`" in answers
+    assert "If `{ccc}` (from step 1) is false, go to section 4 with no output." in text
+
+
+def test_no_advice_to_run_ccc_status_before_the_user_chose_to_build():
+    """`ccc status` starts an index build itself (ccc 0.2.44's daemon runs ensure_indexing_started for it), so
+    a held first index is never advised before the user chose to build it, and is advised once it builds."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    hint = "Run `ccc status` in another terminal to monitor progress."
+    prepare = text[text.index("### 2. Prepare"):text.index("### 3. Ask Before a First Index")]
+    assert (f'Add "**{hint}**" only when the call below goes without `--hold-first-index`: `ccc status` itself '
+            "starts an index build") in prepare
+    assert prepare.count(hint) == 1
+    ask = text[text.index("### 3. Ask Before a First Index"):text.index("### 4. Auto-Proceed")]
+    before_choice = ask[:ask.index("Wait for the user's choice.")]
+    assert hint not in before_choice, "never shown with the question up"
+    building = ask[ask.index("- **[B]**"):ask.index("- **[S]**")]
+    assert building.index(hint) < building.index("--build-from")
+
+
+def test_the_skip_answer_names_what_builds_a_skipped_index():
+    """[S], the banner and the not-built advice name the same moment: any ccc search builds a skipped index."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    skip = text[text.index("**[S]kip**"):text.index("**[X]**")]
+    assert f"but {emit.FIRST_SEARCH}, builds it without asking" in skip
+    assert "a ccc plugin or hook in your agent that runs `ccc index`" in skip
+    assert "Create Stack Skill search" not in text
 
 
 def test_ccc_index_step_never_runs_ccc_init():
@@ -3561,7 +3618,7 @@ CLONE_KEYS = {
     "status", "version", "settings_yml_path", "settings_yml_existed", "ccc_init",
     "settings_ready", "not_ready_reason", "patterns_added", "patterns_added_list",
     "patterns_already_present", "includes_added_list", "includes_covered_list", "written",
-    "warnings",
+    "embedder", "warnings",
 }
 
 
@@ -3807,7 +3864,7 @@ def test_clone_write_goes_through_a_temp_file_of_its_own(tmp_clone, monkeypatch)
 
 
 CHECK_KEYS = {"status", "version", "verdict", "reason", "counts", "labels", "threshold", "project",
-              "unmatched_exts"}
+              "unmatched_exts", "embedder"}
 
 
 def _languages_status(languages: dict | None, project: str = "/p", in_progress: bool = False) -> str:
@@ -3993,3 +4050,436 @@ def test_check_index_cli_other_usage_errors(tmp_path, tmp_project):
     both = subprocess.run([sys.executable, str(SCRIPT_PATH), "--check-index", str(tmp_path),
                            "--clone-root", str(tmp_path), "--language", "Python"], capture_output=True, timeout=60)
     assert both.returncode == 2
+
+
+# ─── Embedder and first-index size ──────────────────────────────────────────
+
+
+SECRET = "sk-do-not-leak-0123456789"
+
+
+def _global_settings(tmp_path: Path, monkeypatch, embedding) -> Path:
+    """A ccc user settings folder whose global_settings.yml holds `embedding` and an envs block with a key."""
+    folder = tmp_path / "ccc-home"
+    data = {"envs": {"VOYAGE_API_KEY": SECRET}}
+    if embedding is not None:
+        data = {"embedding": embedding, **data}
+    _write_yaml(folder / "global_settings.yml", data)
+    monkeypatch.setenv(mod.CCC_DIR_ENV, str(folder))
+    return folder
+
+
+@pytest.mark.parametrize("embedding,expected", [
+    ({"provider": "litellm", "model": "voyage/voyage-4-large"},
+     {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}),
+    ({"model": "text-embedding-3-small"}, {"provider": "litellm", "model": "text-embedding-3-small", "local": False}),
+    ({"provider": "sentence-transformers", "model": "Snowflake/snowflake-arctic-embed-xs"},
+     {"provider": "sentence-transformers", "model": "Snowflake/snowflake-arctic-embed-xs", "local": True}),
+    ({"provider": "litellm", "model": "it's\\odd"}, {"provider": "litellm", "model": "it`s/odd", "local": False}),
+    (None, None),
+    ("not a mapping", None),
+], ids=["hosted-litellm", "provider-left-out", "local", "payload-safe", "no-embedding", "bad-embedding"])
+def test_read_embedder_reads_provider_and_model_and_never_the_envs(tmp_path, monkeypatch, embedding, expected):
+    """ccc indexes with the embedder its global_settings.yml names; litellm is ccc's default provider."""
+    _global_settings(tmp_path, monkeypatch, embedding)
+    found = mod.read_embedder()
+    assert found == expected
+    assert SECRET not in json.dumps(found)
+
+
+def test_read_embedder_falls_back_to_the_home_folder_and_reads_none_when_missing(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    _write_yaml(home / ".cocoindex_code" / "global_settings.yml", {"embedding": {"model": "m"}})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv(mod.CCC_DIR_ENV, "")
+    assert mod.read_embedder() == {"provider": "litellm", "model": "m", "local": False}
+    monkeypatch.setenv(mod.CCC_DIR_ENV, str(tmp_path / "nowhere"))
+    assert mod.read_embedder() is None
+
+
+def _git_project(project: Path, files: dict[str, str]) -> None:
+    subprocess.run(["git", "init", "-q", str(project)], check=True, capture_output=True)
+    for name, text in files.items():
+        (project / name).parent.mkdir(parents=True, exist_ok=True)
+        (project / name).write_text(text, encoding="utf-8")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_estimate_counts_the_files_ccc_would_index(tmp_project):
+    _git_project(tmp_project, {
+        "a.py": "", "docs/b.md": "", "src/c.py": "", "src/d.txt": "",
+        "node_modules/x/e.py": "", ".hidden/f.py": "", "skills/s/SKILL.md": "", "ignored/g.py": "",
+        ".gitignore": "ignored/\n",
+    })
+    data = {"include_patterns": ["**/*.py", "**/*.{md,mdx}"],
+            "exclude_patterns": CCC_DEFAULTS + ["skills", "!skills/keep"]}
+    # a.py, docs/b.md, src/c.py: not d.txt (no include), node_modules, .hidden, skills, the gitignored folder.
+    assert mod.estimate_index_files(tmp_project, data) == (3, False)
+    assert mod.estimate_index_files(tmp_project, {"exclude_patterns": CCC_DEFAULTS}) == (None, False), \
+        "no include_patterns"
+
+
+def _tree(root: Path, files) -> None:
+    for name in files:
+        text = files[name] if isinstance(files, dict) else ""
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+
+
+def _walk_log(monkeypatch, top: Path) -> list[str]:
+    """The folders the estimate lists, relative to top ("." for top itself)."""
+    walked: list[str] = []
+    real_scandir = os.scandir
+
+    def scandir(path="."):
+        walked.append(Path(os.path.relpath(path, top)).as_posix())
+        return real_scandir(path)
+
+    monkeypatch.setattr(mod.os, "scandir", scandir)
+    return walked
+
+
+def _never_asks_git(monkeypatch) -> None:
+    """ccc never asks git which files to index, so neither does the estimate."""
+    def _ls_files(*args):
+        raise AssertionError("the estimate asked git for its files")
+
+    monkeypatch.setattr(mod, "_ls_files", _ls_files)
+
+
+# A tree ccc 0.2.44 indexes 6 files of (README.md, a.py, docs/i.md, logs/f.py, src/b.py, x/build/l.py) with these
+# patterns and no git: cocoindex_code.file_walk's own matcher and walk, run once by hand, counted the same 6.
+GITIGNORED_TREE = {
+    "a.py": "", "README.md": "", "src/b.py": "", "src/c.txt": "", "src/gen/d.py": "", "src/.gitignore": "gen/\n!keep.py\n",
+    "venv/x.py": "", "venv/.gitignore": "*\n", "build/o.py": "", ".gitignore": "/build\n*.log\n", "logs/e.log": "",
+    "logs/f.py": "", "node_modules/g.py": "", ".hidden/h.py": "", "docs/i.md": "", "docs/sub/j.md": "",
+    "docs/sub/.gitignore": "/j.md\n", "deep/a/b/c/k.py": "", "deep/a/.gitignore": "b/c/\n", "x/build/l.py": "",
+}
+GITIGNORED_DATA = {"include_patterns": ["**/*.py", "**/*.md"], "exclude_patterns": ["**/.*", "**/node_modules"]}
+
+
+def test_the_estimate_walks_the_folder_as_ccc_does(tmp_project, monkeypatch):
+    """ccc walks the files itself and applies the root and every nested .gitignore with or without git,
+    so the estimate is a walk that does the same."""
+    _tree(tmp_project, GITIGNORED_TREE)
+    _never_asks_git(monkeypatch)
+    walked = _walk_log(monkeypatch, tmp_project)
+    assert mod.estimate_index_files(tmp_project, GITIGNORED_DATA) == (6, False)
+    for pruned in ("node_modules", ".hidden", "build", "src/gen", "deep/a/b/c"):
+        assert pruned not in walked, f"{pruned}: an excluded or ignored folder is pruned, not walked"
+    assert "x/build" in walked, "the root .gitignore's /build is anchored at the root"
+
+
+@pytest.mark.parametrize("line,path,is_dir,ignored", [
+    ("venv/", "venv", True, True), ("venv/", "venv", False, False), ("*.log", "a/b.log", False, True),
+    ("/build", "x/build", True, False), ("/build", "build", True, True), ("docs/**/*.md", "docs/a/b/c.md", False, True),
+    ("a/**/b", "a/b", False, True), ("[!x]y.txt", "zy.txt", False, True), ("[!x]y.txt", "xy.txt", False, False),
+    ("\\#hash", "#hash", False, True), ("#hash", "#hash", False, False), ("e\\", "e", False, False),
+    ("**/", "a", True, True), ("**/", "a", False, False),
+    # GitIgnoreSpec's own rule: a folder pattern (trailing slash) that re-includes cannot override a file pattern.
+    ("*.log\n!logs/", "logs/a.log", False, True), ("*.py\n!build/", "build/o.py", False, True),
+    # The file itself is not matched here; a walk never reaches it, since build/ prunes the folder.
+    ("build/\n!*.py", "build/o.py", False, False), ("build/\n!*.py", "build", True, True),
+    # An escaped trailing space is kept, the others are stripped.
+    ("foo\\ ", "foo ", False, True), ("foo\\ ", "foo", False, False),
+])
+def test_the_gitignore_reading_matches_pathspec(tmp_project, line, path, is_dir, ignored):
+    """One root .gitignore line, read as pathspec 0.12's GitIgnoreSpec reads it (each pair checked against it
+    by hand); an invalid line such as a trailing backslash is skipped."""
+    (tmp_project / ".gitignore").write_text(line + "\n", encoding="utf-8")
+    assert mod._Gitignores(tmp_project).ignored(path, is_dir) is ignored
+
+
+def test_a_nested_gitignore_is_read_relative_to_its_folder(tmp_project):
+    _tree(tmp_project, {".gitignore": "*.tmp\n", "pkg/.gitignore": "/out\nlocal/\n*.cache\n!keep.tmp\n"})
+    ignores = mod._Gitignores(tmp_project)
+    assert ignores.ignored("pkg/out", True) and not ignores.ignored("pkg/sub/out", True), "/out is pkg/out only"
+    assert ignores.ignored("pkg/sub/x.cache", False), "a name with no slash matches at any depth under pkg"
+    # ccc counts a trailing slash as a slash, so it reads local/ as pkg/local only (git would not).
+    assert ignores.ignored("pkg/local", True) and not ignores.ignored("pkg/sub/local", True)
+    assert not ignores.ignored("x.cache", False), "pkg's lines leave the rest of the tree alone"
+    assert ignores.ignored("a.tmp", False) and not ignores.ignored("pkg/keep.tmp", False)
+
+
+def test_a_nested_escaped_bang_reads_as_ccc_reads_it(tmp_project):
+    """ccc drops the backslash of a nested `\\!` or `\\#` line before it reads it, so a nested `\\!keep.py`
+    re-includes keep.py, where git would read the name `!keep.py` (checked against ccc 0.2.44's matcher)."""
+    _tree(tmp_project, {"lib/.gitignore": "*.py\n\\!keep.py\n", "lib/keep.py": "", "lib/x.py": ""})
+    ignores = mod._Gitignores(tmp_project)
+    assert ignores.ignored("lib/x.py", False) and not ignores.ignored("lib/keep.py", False)
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (1, False)
+
+
+@pytest.mark.parametrize("stub,expected_problem", [
+    ("echo 'fatal: detected dubious ownership in repository' >&2; exit 128", "git ls-files failed"),
+    (f"exec {shutil.which('sleep')} 5", "git ls-files timed out"),
+], ids=["git-fails", "git-times-out"])
+@pytest.mark.skipif(os.name == "nt", reason="a POSIX shell stub stands in for git")
+def test_a_git_repository_git_cannot_list_is_counted_the_same(tmp_project, tmp_path, monkeypatch, stub,
+                                                              expected_problem):
+    """A repository git refuses as unsafe, or a listing past its timeout, changes nothing: the estimate walks."""
+    _tree(tmp_project, GITIGNORED_TREE)
+    (tmp_project / ".git").mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(f"#!/bin/sh\n{stub}\n", encoding="utf-8")
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setattr(mod, "GIT_TIMEOUT_SEC", 1)
+    assert mod._ls_files(tmp_project)[1].startswith(expected_problem)
+    assert mod.estimate_index_files(tmp_project, GITIGNORED_DATA) == (6, False)
+
+
+def test_the_estimate_counts_what_ccc_walks_not_what_git_lists(tmp_project, monkeypatch):
+    """ccc applies .gitignore to tracked files too, and walks into a nested repository git lists as one entry."""
+    _git_repo(tmp_project, {"src/a.py": b"", "src/b.py": b"", "venv/lib/v1.py": b"", "venv/lib/v2.py": b""})
+    _git_commit(tmp_project)
+    (tmp_project / ".gitignore").write_text("venv/\n", encoding="utf-8")
+    _git_repo(tmp_project / "vendored", {"lib/n1.py": b"", "lib/n2.py": b"", "lib/n3.py": b""})
+    _git_commit(tmp_project / "vendored")
+    _never_asks_git(monkeypatch)
+    # src/a.py, src/b.py and vendored's three: not venv's two, tracked but ignored.
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (5, False)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a folder link needs privileges on Windows")
+def test_the_walk_follows_links_as_ccc_indexes_them(tmp_path, tmp_project, monkeypatch):
+    """ccc's indexer (cocoindex localfs DirWalker) follows a link to a folder, outside the project too, unless
+    it leads back to a folder above it, applies .gitignore to the link's own path, and skips a broken link.
+    DirWalker yields the same 10 files from this tree (checked by hand against ccc 0.2.44)."""
+    _tree(tmp_project, {"src/a.py": "", "src/b.py": "", "sub/d.py": "", "gen/g.py": "", ".gitignore": "gen/\nlinked/\n"})
+    _tree(tmp_path / "outside", ["o1.py", "o2.py", "o3.py"])
+    links = {"again": "src", "ext": "../outside", "loop": ".", "sub/up": "..", "linked": "gen", "other": "gen",
+             "flink.py": "src/a.py", "broken.py": "nowhere.py"}
+    for name, target in links.items():
+        os.symlink(target, tmp_project / name)
+    walked = _walk_log(monkeypatch, tmp_project)
+    # src/a.py, src/b.py, sub/d.py, again/a.py, again/b.py, ext/o1.py to o3.py, other/g.py and flink.py.
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (10, False)
+    assert {"again", "ext", "other"} <= set(walked)
+    for skipped in ("loop", "sub/up", "linked", "gen"):
+        assert skipped not in walked, f"{skipped}: a folder above, or an ignored one, is not walked"
+
+
+def test_a_walk_cut_short_keeps_its_count_as_a_lower_bound(tmp_project, monkeypatch):
+    """The walk counts as it goes and keeps no path, so a cap or a deadline still leaves a count:
+    "at least N", which still warns at 1000 or more."""
+    _tree(tmp_project, ["a.py", "b.py", "c.py", "sub/d.py"])
+    data = {"include_patterns": ["**/*.py"]}
+    assert mod.estimate_index_files(tmp_project, data) == (4, False)
+    monkeypatch.setattr(mod, "ESTIMATE_WALK_CAP", 2)
+    assert mod.estimate_index_files(tmp_project, data) == (2, True)
+    monkeypatch.setattr(mod, "ESTIMATE_WALK_CAP", 100_000)
+    # The deadline is set at 0 and the root folder read at 0; sub/ comes after the deadline.
+    clock = iter([0.0, 0.0] + [100.0] * 8)
+    monkeypatch.setattr(mod, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
+    assert mod.estimate_index_files(tmp_project, data) == (3, True)
+
+
+def test_a_deadline_inside_a_large_folder_keeps_the_count(tmp_project, monkeypatch):
+    """The deadline is also checked every 1024 entries of one folder, and a count cut there is kept too."""
+    _tree(tmp_project, [f"f{i}.py" for i in range(1100)])
+    clock = iter([0.0, 0.0] + [100.0] * 8)
+    monkeypatch.setattr(mod, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (1023, True)
+
+
+def test_the_cap_counts_only_the_files_ccc_would_index(tmp_project, monkeypatch):
+    """Files no include_patterns entry matches never bring the walk nearer its cap."""
+    _tree(tmp_project, [f"n{i}.txt" for i in range(6)] + ["sub/a.py", "sub/b.py"])
+    monkeypatch.setattr(mod, "ESTIMATE_WALK_CAP", 3)
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (2, False)
+
+
+def test_an_exclude_pattern_drops_single_files_too(tmp_project):
+    """An exclude_patterns entry is tested against each file as well as each folder: ccc's `**/.*` reaches a
+    dotfile, and a generated-file glob such as `**/*_pb2.py` drops its files only through that test."""
+    _tree(tmp_project, ["a.py", "b_pb2.py", "gen/c_pb2.py", "gen/e.py", ".d.py"])
+    data = {"include_patterns": ["**/*.py"], "exclude_patterns": ["**/.*", "**/*_pb2.py"]}
+    assert mod.estimate_index_files(tmp_project, data) == (2, False)
+
+
+def test_a_partial_count_reaches_the_result(tmp_project, monkeypatch):
+    _seed_ccc_settings(tmp_project)
+    monkeypatch.setattr(mod, "estimate_index_files", lambda root, data: (100_000, True))
+    result = _merge(tmp_project)
+    assert (result["index_estimate"], result["index_estimate_partial"]) == (100_000, True)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_run_merge_estimates_only_a_first_index(tmp_project, tmp_path, monkeypatch):
+    _git_project(tmp_project, {"a.py": "", "b.md": ""})
+    _seed_ccc_settings(tmp_project)
+    _global_settings(tmp_path, monkeypatch, {"provider": "litellm", "model": "voyage/voyage-4-large"})
+    first = _merge(tmp_project)
+    assert (first["index_action"], first["index_estimate"]) == ("index", 2)
+    assert first["embedder"] == {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}
+    assert SECRET not in json.dumps(first)
+    # An index database there, or a file count on record, makes it a refresh: no estimate.
+    (tmp_project / ".cocoindex_code" / "target_sqlite.db").write_bytes(b"")
+    assert _merge(tmp_project)["index_estimate"] is None
+    (tmp_project / ".cocoindex_code" / "target_sqlite.db").unlink()
+    prior = _write_yaml(tmp_path / "forge-tier.yaml", {"ccc_index": {"status": "fresh", "file_count": 2}})
+    assert _merge(tmp_project, prior=prior)["index_estimate"] is None
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+@pytest.mark.parametrize("skip,defer,action,estimate", [
+    (False, False, "index", 2),
+    (True, False, "skip", 2),
+    (False, True, "defer", 2),
+], ids=["index", "skip", "defer"])
+def test_a_run_that_leaves_the_first_index_for_later_still_reports_its_size(tmp_project, skip, defer, action,
+                                                                           estimate):
+    """The count comes before any build: a --ccc-skip-index or --require-tier miss run reports it too."""
+    _git_project(tmp_project, {"a.py": "", "b.md": ""})
+    _seed_ccc_settings(tmp_project)
+    result = mod.run_merge(tmp_project, "skills", "_bmad-output/forge-data", skip_index=skip,
+                           allow_ccc_init=False, defer_index=defer)
+    assert (result["index_action"], result["index_estimate"]) == (action, estimate)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_no_estimate_when_the_settings_are_not_ready(tmp_project):
+    _git_project(tmp_project, {"a.py": ""})
+    result = mod.run_merge(tmp_project, "skills", "_bmad-output/forge-data", allow_ccc_init=False)
+    assert (result["index_action"], result["index_estimate"]) == ("fail", None)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_no_estimate_when_the_index_is_blocked(tmp_project, monkeypatch):
+    """settings.yml is there and readable, but the index cannot be built: the action gate alone gives no count."""
+    _git_project(tmp_project, {"a.py": ""})
+    # No exclude_patterns list, and a ccc init that cannot rebuild the file: the index is blocked.
+    _write_yaml(_settings_path(tmp_project), {"include_patterns": ["**/*.py"]})
+    monkeypatch.setattr(mod, "run_ccc_init", lambda root: (False, "boom"))
+    result = _merge(tmp_project, allow_ccc_init=True)
+    assert result["settings_ready"] and result["not_ready_reason"]
+    assert (result["index_action"], result["index_estimate"]) == ("fail", None)
+    assert mod.estimate_index_files(tmp_project, _read_settings(tmp_project)) == (1, False), "only the gate"
+
+
+def test_clone_and_check_results_name_the_embedder_too(tmp_path, monkeypatch, fake_init):
+    """Create Skill's clone index and its check report the embedder as setup does; its workflow surfaces it."""
+    _global_settings(tmp_path, monkeypatch, {"provider": "litellm", "model": "voyage/voyage-4-large"})
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    expected = {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}
+    clone_result = mod.run_clone_merge(clone)
+    assert clone_result["embedder"] == expected and SECRET not in json.dumps(clone_result)
+    check, ccc = _check(monkeypatch, clone, [_languages_status({"python": 40}, project=clone.as_posix())])
+    assert ccc.calls == [("status",)], "a faked ccc status: the test never runs ccc"
+    assert check["embedder"] == expected and SECRET not in json.dumps(check)
+
+
+# ─── --hold-first-index and --build-from: the first index waits for the question ───
+
+
+def _cli(monkeypatch, capsys, *argv) -> dict:
+    monkeypatch.setattr(sys, "argv", ["merge", *argv])
+    mod.main()
+    return json.loads(capsys.readouterr().out)
+
+
+def _no_ccc(root, args, timeout):
+    raise AssertionError(f"ccc {args} must not run")
+
+
+def _setup_args(project: Path, result_to: Path, *extra: str) -> list[str]:
+    return ["--project-root", str(project), "--skills-output-folder", "skills", "--forge-data-folder", "forge-data",
+            "--index-fresh", "false", "--no-ccc-init", "--build-index", "--result-to", str(result_to), *extra]
+
+
+def test_a_held_first_index_is_built_by_the_second_call_only(tmp_project, tmp_path, monkeypatch, capsys):
+    """An interactive run shows the count before anything is embedded: the first call builds nothing and says
+    so, and --build-from builds the index it held, keeping the first call's record."""
+    _seed_ccc_settings(tmp_project)
+    _tree(tmp_project, ["a.py", "src/b.py"])
+    result_to = tmp_path / "run" / "ccc-exclusions.json"
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    held = _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
+    assert (held["index_action"], held["index_estimate"], held["index_held"]) == ("index", 2, True)
+    assert held["index"]["status"] == "skipped"
+    assert json.loads(result_to.read_text(encoding="utf-8")) == held
+    # The step folds a held index the user put off as skipped at the question.
+    folded = emit.fold_staged({}, {emit.STAGED_CCC: held})
+    assert (folded["ccc_index"]["status"], folded["ccc_index_held"], folded["ccc_index_estimate"]) == (
+        "skipped", True, 2)
+
+    fake = _FakeCcc([_status(2)])
+    monkeypatch.setattr(mod, "_run_ccc", fake)
+    built = _cli(monkeypatch, capsys, "--project-root", str(tmp_project), "--build-from", str(result_to))
+    assert fake.calls == [("index",), ("status",)]
+    assert (built["index"]["status"], built["index"]["file_count"], built["index_held"]) == ("created", 2, False)
+    assert {k: v for k, v in built.items() if k not in ("index", "index_held")} == {
+        k: v for k, v in held.items() if k not in ("index", "index_held")}
+    assert json.loads(result_to.read_text(encoding="utf-8")) == built
+    folded = emit.fold_staged({}, {emit.STAGED_CCC: built})
+    assert (folded["ccc_index"]["status"], folded["ccc_index_held"]) == ("created", False)
+
+
+def test_a_held_index_stopped_during_its_build_leaves_an_unfinished_record(tmp_project, tmp_path, monkeypatch,
+                                                                         capsys):
+    _seed_ccc_settings(tmp_project)
+    _tree(tmp_project, ["a.py"])
+    result_to = tmp_path / "ccc-exclusions.json"
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
+
+    def stopped(root, args, timeout):
+        raise KeyboardInterrupt  # the host stops the call during `ccc index`
+
+    monkeypatch.setattr(mod, "_run_ccc", stopped)
+    monkeypatch.setattr(sys, "argv", ["merge", "--project-root", str(tmp_project), "--build-from", str(result_to)])
+    with pytest.raises(KeyboardInterrupt):
+        mod.main()
+    staged = json.loads(result_to.read_text(encoding="utf-8"))
+    assert staged["index_held"] is False
+    assert (staged["index"]["status"], staged["index"]["failed_reason"]) == ("failed", mod.INDEX_UNFINISHED)
+
+
+@pytest.mark.parametrize("case", ["refresh", "no-includes", "skip"])
+def test_only_a_first_index_of_known_size_is_held(tmp_project, tmp_path, monkeypatch, capsys, case):
+    """A refresh, a first index whose size cannot be counted, and a run that builds nothing are not held."""
+    if case == "no-includes":
+        _write_yaml(_settings_path(tmp_project), {"exclude_patterns": CCC_DEFAULTS})
+    else:
+        _seed_ccc_settings(tmp_project)
+    if case == "refresh":
+        (tmp_project / ".cocoindex_code" / "target_sqlite.db").write_bytes(b"")
+    _tree(tmp_project, ["a.py"])
+    fake = _FakeCcc([_status(1)])
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc if case == "skip" else fake)
+    extra = ["--skip-index", "true"] if case == "skip" else []
+    result = _cli(monkeypatch, capsys, *_setup_args(tmp_project, tmp_path / "r.json", "--hold-first-index", *extra))
+    assert result["index_held"] is False
+    assert result["index"]["status"] == ("skipped" if case == "skip" else "created")
+
+
+def test_build_from_refuses_what_it_cannot_build(tmp_project, tmp_path, monkeypatch, capsys):
+    _seed_ccc_settings(tmp_project)
+    _tree(tmp_project, ["a.py"])
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    result_to = tmp_path / "ccc-exclusions.json"
+    _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
+    other = tmp_path / "other"
+    other.mkdir()
+    not_held = tmp_path / "not-held.json"
+    not_held.write_text(json.dumps({**json.loads(result_to.read_text(encoding="utf-8")), "index_held": False}),
+                        encoding="utf-8")
+    for argv, code, needle in (
+        (["--project-root", str(other), "--build-from", str(result_to)], 1, "another --project-root"),
+        (["--project-root", str(tmp_project), "--build-from", str(not_held)], 1, "holds no first index"),
+        (["--project-root", str(tmp_project), "--build-from", str(tmp_path / "none.json")], 1, "cannot read"),
+        (["--project-root", str(tmp_project), "--build-from", str(result_to), "--build-index"], 2,
+         "takes only --project-root"),
+        (["--clone-root", str(other), "--build-from", str(result_to)], 2, "--clone-root takes no setup flag"),
+        (_setup_args(tmp_project, result_to)[:-3] + ["--hold-first-index"], 2, "needs --build-index"),
+    ):
+        monkeypatch.setattr(sys, "argv", ["merge", *argv])
+        with pytest.raises(SystemExit) as exit_info:
+            mod.main()
+        assert exit_info.value.code == code, argv
+        assert needle in json.loads(capsys.readouterr().err)["message"], argv
+    assert json.loads(result_to.read_text(encoding="utf-8"))["index_held"] is True, "a refusal writes nothing"

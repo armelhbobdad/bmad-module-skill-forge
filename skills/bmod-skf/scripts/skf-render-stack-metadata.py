@@ -355,6 +355,9 @@ import sys
 import time
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # Tiers from the strongest to the weakest: T1-low is weaker than T1, T2 than
 # T1-low, T3 than T2.
 TIERS = ("T1", "T1-low", "T2", "T3")

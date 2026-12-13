@@ -159,6 +159,9 @@ import re
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # The module's canonical skill-name rule (same regex as skf-validate-output.py /
 # skf-validate-brief-inputs.py / skf-rename-skill select.md §5).
 NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")

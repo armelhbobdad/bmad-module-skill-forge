@@ -349,6 +349,9 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # Fixed enum for exports[].kind — the constructs SKF documents across languages
 # and skill types: JS/TS (function/class/type/constant/hook/interface/method),
 # Rust public-API items (struct/enum/trait/macro, alongside the shared

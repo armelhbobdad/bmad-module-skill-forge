@@ -166,6 +166,9 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 _TREE_STATUSES = ("ready", "offline")
 # The update types that re-read the whole source (a normal update and a
 # rebuild without a provenance map); a gap-driven repair reads no changes.

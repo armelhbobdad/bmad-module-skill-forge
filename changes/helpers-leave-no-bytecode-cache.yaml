@@ -1,0 +1,5 @@
+type: fixed
+scope: all workflows
+summary: |
+  Helpers that load another helper no longer leave a `__pycache__` folder in `_bmad/skf/scripts/` or in a skill's `scripts/` folder, where it showed up in `git status` after a Setup Forge or Stack Skill run. A `__pycache__` folder an earlier run left there holds nothing Skill Forge needs, so you can delete it.
+prs: [1328]

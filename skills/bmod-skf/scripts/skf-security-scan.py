@@ -78,6 +78,9 @@ import re
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # Bump with care: classify() reads the response models of this version
 # (agent_scan.models.api.v20260710 in snyk-agent-scan 0.6.11), and
 # tool-requirements.yaml names it in the snyk_agent_scan basis.

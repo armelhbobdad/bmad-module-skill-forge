@@ -126,6 +126,11 @@ Subcommands:
              this script's folder, in the source tree and in an
              installed project alike).
 
+  sweep-runs Keep the run root `_bmad-output/.skf-run/` out of git with a
+             `.gitignore` of its own, and remove one workflow's run
+             folders nothing in which changed for a week (see "Run root
+             hygiene" below). Setup's On Activation runs it.
+
 Workflow schemas. A workflow's envelope schema is
 `schemas/skf-<name>-result-envelope.v<N>.json`, found beside this script in
 both the source tree and an installed project. --workflow takes the
@@ -242,7 +247,8 @@ workflow whose `result_file` is null writes none: it ignores --result-dir
 with the warning `result_dir_ignored: <workflow> writes no result file`.
 
 Clock. The timestamp is the system clock's time, read with time.time().
-The helper imports only argparse, json, os, pathlib, sys and time, all in
+The helper imports only argparse, json, os, pathlib, re, shutil, stat,
+sys and time, all in
 the standard library of every Python the halt contract may run it under,
 so reading the clock needs no folder: a halt emits before any run folder
 exists, and the call creates none.
@@ -261,6 +267,7 @@ back into a payload:
   detect-tools.json    step 1, skf-detect-tools.py
   ccc-exclusions.json  step 1b, skf-merge-ccc-exclusions.py --build-index
                        (its --result-to file: the result, or its error)
+  seed-sidecar.json    step 2, skf-seed-sidecar.py
   qmd-classify.json    step 3, skf-qmd-classify-collections.py classify
   qmd-remove.json      step 3, skf-qmd-classify-collections.py remove-orphans
   clean-stale.json     step 3, skf-forge-tier-rw.py clean-stale
@@ -313,9 +320,12 @@ Context payload shape (consumed by `emit` for skf-init-forge):
 
   The `tools` values may also be skf-detect-tools.py's own objects
   ({"available": bool, "version": ..., ...}), as detect-tools.json holds
-  them. Without `files_written`, the emitter derives it: forge-tier.yaml,
-  then settings.yml and ccc_index when `settings_yml_written` and a
-  ccc_index status of "created" say so (none when `error` is set).
+  them. Without `files_written`, the emitter derives it, in this order:
+  forge-tier.yaml; preferences.yaml when `preferences_created` says so;
+  settings.yml when `settings_yml_written` does; .gitignore when
+  `sidecar_gitignore_added` or `gitignore_updated` does (a line the
+  sidecar seeder or `ccc init` added); and ccc_index when the ccc_index
+  status is "created" (none when `error` is set).
 
   When the step-3 orphan-removal gate is resolved non-interactively
   (headless or quiet default Keep, or an explicit --orphan-action), the
@@ -356,9 +366,13 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   takes the same key.
 
   The banner keys, which `render-report` reads (`emit` reads only
-  "settings_yml_written", from which it derives files_written):
+  "settings_yml_written", "gitignore_updated", "preferences_created" and
+  "sidecar_gitignore_added", from which it derives files_written):
   "project_root" and "forge_data_folder" (resolved paths),
   "settings_yml_written" and "gitignore_updated" (bool),
+  "preferences_created" and "sidecar_gitignore_added" (bool: step 2's
+  seeder created preferences.yaml, and added `_bmad/_memory/` to the
+  project's .gitignore),
   "settings_yml_patterns_added" and "settings_yml_patterns_removed"
   (int), "hygiene_result" ("completed|qmd_unavailable|skipped"),
   "hygiene_healthy", "hygiene_empty", "hygiene_orphaned_removed",
@@ -379,14 +393,31 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   marks clean-stale removed, its `qmd_pending_cleared`: QMD now lists
   files for them, so they get no warning),
   "ccc_index_deferred" (bool: --defer-index skipped a due index build),
+  "ccc_index_held" (bool: an interactive run held the first index at its
+  question and the user left it for later ([S]), so it stays skipped;
+  --build-from clears it),
+  "ccc_embedder" ({"provider", "model", "local"} or null: the embedder
+  ccc indexes with; one whose provider is not sentence-transformers is
+  the warning `ccc_embedder_remote: <provider> <model>` and an Embedder
+  line), "ccc_index_estimate" (int or null: a first index's file count,
+  on a run that builds it or leaves it for later; CCC_LARGE_INDEX_FILES
+  or more is the warning `ccc_index_large: about <n> files in the first
+  index, built this run` when ccc_index is "created", `..., the build
+  failed this run` when it is "failed", else `..., not built yet`, and a
+  First index line that says the same), "ccc_index_estimate_partial"
+  (bool: the count is a lower bound, "at least <n>" instead of "about"),
   and "require_tier" (the tier --require-tier named, or null). The staged
   helper outputs supply every one of them but the two resolved paths,
   which the path options give with `config_path`: setup's
   step 4 passes no payload at all, and the orphan decision and the
   resolver reason come from the options above.
 
-Caller does NOT need to compute warnings, tools_added/removed, or
-tier_changed: the script derives them from the inputs above.
+Caller does NOT need to compute warnings, tools_added/removed,
+tool_versions or tier_changed: the script derives them from the inputs
+above. tool_versions takes each probed tool's version, as x.y or x.y.z,
+from the `tools` objects (ast_grep, gh_cli, qmd, ccc, git and uv; null
+for a tool given as a bool or not given), and tier_changed is false on a
+first run, whose previous_tier is null.
 
 Setup's step 4 passes no `error`, so it is null: every halt that names a
 phase emits through `emit-blocked` instead. A non-null error still
@@ -419,6 +450,36 @@ the first of `uv run`, `python3`, `python` and `py -3` that works.
   echo '{"skf_setup":{...}}' | uv run skf-emit-result-envelope.py validate
   uv run skf-emit-result-envelope.py record --run-dir "{run_dir}" --warning "customization_resolver_unavailable: <reason>"
   uv run skf-emit-result-envelope.py record --run-dir "{run_dir}" --warnings-file "{run_dir}/translate.json"
+  uv run skf-emit-result-envelope.py sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-
+
+Run root hygiene (`sweep-runs`). Every workflow's run folders sit in one
+run root, `_bmad-output/.skf-run/`, and BMAD keeps planning output that
+belongs in git beside it in `_bmad-output/`, so the root is kept out of
+git by itself, never `_bmad-output/`. Setup's On Activation runs
+`sweep-runs` just before it makes its run folder, so a run's own folder
+is never a candidate:
+
+  - --run-root must name a folder called `.skf-run`; it is created when
+    missing. A root that is itself a link or a junction is not followed:
+    nothing is written or removed, and `gitignore` reads "kept".
+  - When the root has no `.gitignore`, one holding `*` is written, which
+    ignores the root's every entry, itself included (`gitignore`:
+    "created"; "kept" when one exists, whatever it holds; "failed" when
+    it cannot be written).
+  - Each folder in the root whose name starts with --prefix (`skf-` plus
+    a workflow name and a `-`) is removed when nothing in it changed for
+    --days days (default 7): its own modification time and each entry's
+    directly in it are all that old. A link, a junction, a file and, off
+    Windows, a folder another user owns are left alone. Setup passes
+    `skf-setup-`, so only Setup Forge's folders go, a halted run's
+    included, which a halt keeps for diagnosis; the other workflows'
+    folders are left to the workflow that made them.
+
+  It prints one JSON object and exits 0 whatever it could not remove:
+  {"status": "ok", "run_root": str, "gitignore": "created"|"kept"|"failed",
+   "removed": [name, ...], "failed": [name, ...]}. A usage error (a root
+  not called `.skf-run`, a prefix of another shape, --days below 1)
+  exits 1 with a JSON error on stderr.
 
 Exit codes:
   0 success
@@ -431,6 +492,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
+import stat
 import sys
 import time
 from pathlib import Path
@@ -439,18 +503,34 @@ from pathlib import Path
 ENVELOPE_PREFIX = "SKF_SETUP_RESULT_JSON: "
 SCHEMA_FILE = Path(__file__).parent / "schemas" / "skf-setup-result-envelope.v1.json"
 TOOL_KEYS = ("ast_grep", "gh_cli", "qmd", "ccc")
+# The tools whose versions the envelope's tool_versions reports: the tier
+# tools, then git and uv, which skf-detect-tools.py probes too.
+TOOL_VERSION_KEYS = (*TOOL_KEYS, "git", "uv")
+# The first x.y or x.y.z of a version line, as skf-detect-tools.py reads it.
+VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+(?:\.\d+)?")
+# A first ccc index of this many files or more gets the ccc_index_large warning.
+CCC_LARGE_INDEX_FILES = 1000
+# What applies an exclude_patterns change to an index already built: a setup
+# re-run keeps an index under a day old, so only `ccc index` re-reads settings.yml.
+REINDEX_ADVICE = "run `ccc index` in the project root"
+# What builds an index setup left unbuilt: any ccc search refreshes the index it
+# reads, so the first one builds all of it.
+FIRST_SEARCH = "the first ccc search, from any SKF workflow or your own `ccc` use"
+# ccc's one embedding provider that runs on this machine (skf-merge-ccc-exclusions.py).
+LOCAL_EMBEDDER = "sentence-transformers"
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
-VALID_FILES = ("forge-tier.yaml", "settings.yml", "ccc_index")
+VALID_FILES = ("forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index")
 VALID_CCC_STATUS = ("fresh", "created", "failed", "none", "skipped")
 # The helper outputs a skf-init-forge run stages in its run folder, each by the
 # step that runs the helper; `emit` and `render-report` read them from
 # --run-dir (see "skf-init-forge" in the module docstring).
 STAGED_DETECT = "detect-tools.json"
 STAGED_CCC = "ccc-exclusions.json"
+STAGED_SEED = "seed-sidecar.json"
 STAGED_CLASSIFY = "qmd-classify.json"
 STAGED_REMOVE = "qmd-remove.json"
 STAGED_CLEAN_STALE = "clean-stale.json"
-STAGED_FILES = (STAGED_DETECT, STAGED_CCC, STAGED_CLASSIFY, STAGED_REMOVE, STAGED_CLEAN_STALE)
+STAGED_FILES = (STAGED_DETECT, STAGED_CCC, STAGED_SEED, STAGED_CLASSIFY, STAGED_REMOVE, STAGED_CLEAN_STALE)
 # The index failure a run reports when ccc is available and step 1b staged no result.
 CCC_NO_RESULT = "the ccc settings helper wrote no result"
 # Why a registered QMD collection holds no indexed files, from the
@@ -558,6 +638,49 @@ def _normalize_tools(maybe_tools) -> dict:
     return out
 
 
+def _bare_version(text) -> str | None:
+    """The first x.y or x.y.z in a probe's version line (`gh version 2.91.0 (2026-04-22)`: 2.91.0), or None."""
+    match = VERSION_RE.search(text) if isinstance(text, str) else None
+    return match.group(0) if match else None
+
+
+def _tool_versions(maybe_tools) -> dict:
+    """{key: bare version or None} for each TOOL_VERSION_KEYS tool, from skf-detect-tools.py's probes.
+
+    A tool given as a bool (a hand-built payload) or not given has none.
+    A tool below its minimum still has its version, though it reads false
+    under `tools`.
+    """
+    tools = maybe_tools if isinstance(maybe_tools, dict) else {}
+    return {key: _bare_version(_dict(tools.get(key)).get("version")) for key in TOOL_VERSION_KEYS}
+
+
+def _embedder_text(embedder: dict) -> str:
+    """A non-local ccc embedder as `<provider> <model>`, the model left out when the settings name none."""
+    return " ".join(str(part) for part in (embedder.get("provider") or "litellm", embedder.get("model")) if part)
+
+
+def _remote_embedder(payload: dict) -> dict | None:
+    """The staged ccc embedder when it is not ccc's local sentence-transformers one, else None."""
+    embedder = payload.get("ccc_embedder")
+    if isinstance(embedder, dict) and embedder.get("provider") != LOCAL_EMBEDDER:
+        return embedder
+    return None
+
+
+def _large_first_index(payload: dict) -> str | None:
+    """The first index's size in words ("about <n>", or "at least <n>" for a
+    lower bound) when its estimated file count is CCC_LARGE_INDEX_FILES or more, else None."""
+    estimate = payload.get("ccc_index_estimate")
+    if isinstance(estimate, int) and not isinstance(estimate, bool) and estimate >= CCC_LARGE_INDEX_FILES:
+        return f"{'at least' if payload.get('ccc_index_estimate_partial') is True else 'about'} {estimate}"
+    return None
+
+
+# How the first index ended, in the ccc_index_large warning, by ccc_index status.
+FIRST_INDEX_OUTCOME = {"created": "built this run", "failed": "the build failed this run"}
+
+
 def _compute_tool_deltas(current: dict, previous) -> tuple[list[str], list[str]]:
     """Return (added, removed) tool-key lists, sorted for determinism.
 
@@ -631,6 +754,14 @@ def _assemble_warnings(payload: dict) -> list[str]:
     failure_reason = payload.get("ccc_indexing_failed_reason")
     if failure_reason:
         warnings.append(f"ccc_indexing_failed: {failure_reason}")
+    # Code can leave the machine whenever ccc indexes with a LiteLLM model.
+    embedder = _remote_embedder(payload)
+    if embedder is not None:
+        warnings.append(f"ccc_embedder_remote: {_embedder_text(embedder)}")
+    large = _large_first_index(payload)
+    if large is not None:
+        outcome = FIRST_INDEX_OUTCOME.get(_dict(payload.get("ccc_index")).get("status"), "not built yet")
+        warnings.append(f"ccc_index_large: {large} files in the first index, {outcome}")
     if payload.get("require_tier_satisfied") is False:
         missing = payload.get("require_tier_failure_missing", []) or []
         warnings.append(
@@ -694,9 +825,11 @@ def _normalize_files_written(maybe_files) -> list[str]:
 def _files_written(payload: dict, error) -> list[str]:
     """files_written as the payload gives it, else derived from the run's flags.
 
-    A finished run always wrote forge-tier.yaml; settings.yml and the ccc
-    index count when settings_yml_written and a ccc_index status of
-    "created" say so. An envelope with an error reports no file.
+    A finished run always wrote forge-tier.yaml; preferences.yaml counts
+    when step 2's seeder created it, settings.yml when settings_yml_written
+    says so, .gitignore when the seeder or `ccc init` added a line to it,
+    and the ccc index when its status is "created". An envelope with an
+    error reports no file.
     """
     if "files_written" in payload:
         return _normalize_files_written(payload["files_written"])
@@ -704,7 +837,9 @@ def _files_written(payload: dict, error) -> list[str]:
         return []
     return _normalize_files_written({
         "forge-tier.yaml": True,
+        "preferences.yaml": payload.get("preferences_created") is True,
         "settings.yml": payload.get("settings_yml_written") is True,
+        ".gitignore": payload.get("sidecar_gitignore_added") is True or payload.get("gitignore_updated") is True,
         "ccc_index": _dict(payload.get("ccc_index")).get("status") == "created",
     })
 
@@ -779,6 +914,7 @@ def assemble_envelope(payload: dict) -> dict:
             "tools": tools,
             "tools_added": tools_added,
             "tools_removed": tools_removed,
+            "tool_versions": _tool_versions(payload.get("tools")),
             "config_path": config_path,
             "ccc_index": ccc_index,
             "files_written": _files_written(payload, error),
@@ -895,12 +1031,22 @@ def fold_staged(payload: dict, staged: dict) -> dict:
                           and _removed, gitignore_updated,
                           ccc_exclusion_warnings (each entry verbatim),
                           ccc_index, ccc_indexing_failed_reason and
-                          ccc_index_deferred (index_action "defer"); a file
+                          ccc_index_deferred (index_action "defer"),
+                          ccc_index_held (its `index_held`); a file
                           that holds the helper's error, or no JSON
                           object, reads as nothing written and the index
                           failed, with the error as its reason, and so
                           does no file at all when detect-tools.json
                           reports ccc available (step 1b ran the helper)
+                          ccc_embedder (its `embedder`: the provider and
+                          model ccc indexes with), ccc_index_estimate
+                          (its `index_estimate`, a first index's file
+                          count), both null when it failed, and
+                          ccc_index_estimate_partial
+      seed-sidecar.json   preferences_created (its `preferences` is
+                          "created") and sidecar_gitignore_added (its
+                          `gitignore` is "added"); both false when the
+                          file holds no JSON object (the seeder failed)
       qmd-classify.json   hygiene_result ("completed", or "qmd_unavailable"
                           when the classifier failed), hygiene_healthy,
                           hygiene_empty and hygiene_empty_collections
@@ -963,6 +1109,10 @@ def fold_staged(payload: dict, staged: dict) -> dict:
             "gitignore_updated": ok and result.get("gitignore_updated") is True,
             "ccc_exclusion_warnings": _strings(result.get("warnings")) if ok else [],
             "ccc_index_deferred": ok and result.get("index_action") == "defer",
+            "ccc_index_held": ok and result.get("index_held") is True,
+            "ccc_embedder": _dict(result.get("embedder")) or None if ok else None,
+            "ccc_index_estimate": result.get("index_estimate") if ok else None,
+            "ccc_index_estimate_partial": ok and result.get("index_estimate_partial") is True,
         })
         index = _dict(result.get("index"))
         if not ok:
@@ -977,6 +1127,10 @@ def fold_staged(payload: dict, staged: dict) -> dict:
         # call its host stopped before the first write.
         out["ccc_index"] = {"status": "failed", "indexed_path": None, "file_count": None}
         out["ccc_indexing_failed_reason"] = CCC_NO_RESULT
+    if STAGED_SEED in staged:
+        seeded = _dict(staged[STAGED_SEED])
+        out["preferences_created"] = seeded.get("preferences") == "created"
+        out["sidecar_gitignore_added"] = seeded.get("gitignore") == "added"
     orphaned = _strings(_dict(staged.get(STAGED_CLASSIFY)).get("orphaned"))
     resolution = out.get("orphan_auto_resolution")
     if STAGED_CLASSIFY in staged:
@@ -1237,6 +1391,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
     settings_written = payload.get("settings_yml_written")
     # A run that missed --require-tier skipped a due index build: not --ccc-skip-index.
     deferred = payload.get("ccc_index_deferred") is True
+    held = payload.get("ccc_index_held") is True
     # A tool below its minimum is installed: its Tool upgrades line replaces
     # an install hint, and it is never called "no longer detected".
     below = _objects(payload.get("tools_below_minimum"))
@@ -1321,11 +1476,30 @@ def render_report(payload: dict, copy: dict) -> list[str]:
             ("created", "indexed this run, semantic discovery ready"),
             ("skipped", "skipped (--require-tier not met). The next `/skf-init-forge` run that meets the "
                         "required tier builds or refreshes the index" if deferred else
+                        "skipped at your choice before the first index. The next `/skf-init-forge` run asks "
+                        f"again; {FIRST_SEARCH}, builds it without asking" if held else
                         "skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to "
                         "build or refresh the index when you're ready"),
             ("failed", "indexing failed, semantic discovery unavailable this session"
                        + (f" ({reason})" if reason else "")),
         ) if index == status]
+        embedder = _remote_embedder(payload)
+        if embedder is not None:
+            ccc.append(f"  Embedder: {_embedder_text(embedder)}. ccc sends the chunks of every file it indexes to this "
+                       "embedder, which can be a hosted API; to keep the code on this machine, name a "
+                       "sentence-transformers model in ccc's global_settings.yml")
+        large = _large_first_index(payload)
+        if large is not None and index == "created":
+            ccc.append(f"  First index: {large} files, embedded this run. To drop folders from it, add them to "
+                       f"exclude_patterns in .cocoindex_code/settings.yml, then {REINDEX_ADVICE}")
+        elif large is not None and index == "failed":
+            ccc.append(f"  First index: {large} files; the build failed this run, and part of it may already be "
+                       "embedded. To leave folders out of the next build, add them to exclude_patterns in "
+                       ".cocoindex_code/settings.yml")
+        elif large is not None and index == "skipped":
+            ccc.append(f"  First index: {large} files, not built yet. To leave folders out of it, add them to "
+                       "exclude_patterns in .cocoindex_code/settings.yml before the index is built (the next "
+                       f"`/skf-init-forge` run, or {FIRST_SEARCH})")
         notes = _strings(payload.get("ccc_exclusion_warnings"))
         if notes:
             # Shown as the merge helper wrote them, like the envelope: a note
@@ -1336,8 +1510,13 @@ def render_report(payload: dict, copy: dict) -> list[str]:
 
     config_path = inner["config_path"]
     forge_data = str(payload.get("forge_data_folder") or "{forge_data_folder}").rstrip("/\\")
-    files = ["  Files written this run:", f"  - forge-tier.yaml: {config_path}",
-             f"  - {forge_data}/ (directory ensured)"]
+    files = ["  Files written this run:", f"  - forge-tier.yaml: {config_path}"]
+    if payload.get("preferences_created") is True:
+        # preferences.yaml sits beside forge-tier.yaml, in the sidecar folder.
+        prefs = (config_path[:-len("forge-tier.yaml")] + "preferences.yaml"
+                 if config_path.endswith("forge-tier.yaml") else "{sidecar_path}/preferences.yaml")
+        files.append(f"  - preferences.yaml: {prefs} (created from Skill Forge's defaults)")
+    files.append(f"  - {forge_data}/ (directory ensured)")
     if settings_written is True:
         pruned = _count(payload.get("settings_yml_patterns_removed"))
         files.append(f"  - .cocoindex_code/settings.yml: {root}/.cocoindex_code/settings.yml "
@@ -1345,6 +1524,8 @@ def render_report(payload: dict, copy: dict) -> list[str]:
                      + (f", {pruned} stale SKF pattern(s) removed" if pruned > 0 else "") + ")")
     if payload.get("gitignore_updated") is True:
         files.append(f"  - .gitignore: {root}/.gitignore (`/.cocoindex_code/` added by `ccc init`)")
+    if payload.get("sidecar_gitignore_added") is True:
+        files.append(f"  - .gitignore: {root}/.gitignore (`_bmad/_memory/` added)")
     if index == "created":
         count = inner["ccc_index"]["file_count"]
         files.append("  - .cocoindex_code/ ccc index" + (f": {count} files indexed" if count is not None else ""))
@@ -1380,7 +1561,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
         same = [f"  {copy['same'].replace('{current}', tier)}"]
         if settings_written is False and index == "fresh":
             same.append("  Your ccc settings were left untouched, and the ccc index was already current.")
-        if settings_written is False and index == "skipped" and not deferred:
+        if settings_written is False and index == "skipped" and not deferred and not held:
             same.append("  Your ccc settings were left untouched; the ccc index was not checked "
                         "(--ccc-skip-index).")
         blocks.append(same)
@@ -2503,6 +2684,102 @@ def halt_payload(args) -> dict | None:
     return payload
 
 
+# ─── run root hygiene (sweep-runs) ──────────────────────────────────────────
+
+
+RUN_ROOT_NAME = ".skf-run"
+# The run root's own .gitignore: it ignores every entry there, itself included.
+RUN_ROOT_GITIGNORE = "*\n"
+STALE_RUN_DAYS = 7
+
+
+def _sweep_prefix_ok(prefix: str) -> bool:
+    """`skf-` plus a workflow name in lower-case letters, digits and hyphens, ending in `-`."""
+    name = prefix[len("skf-"):-1]
+    return (prefix.startswith("skf-") and prefix.endswith("-") and bool(name)
+            and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in name)
+            and not name.startswith("-") and not name.endswith("-"))
+
+
+def _newest_change(path: str) -> float:
+    """The newest modification time of a folder and each entry directly in it, links not followed."""
+    newest = os.lstat(path).st_mtime
+    with os.scandir(path) as entries:
+        for entry in entries:
+            try:
+                newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+            except OSError:
+                continue
+    return newest
+
+
+def _is_junction(path: str) -> bool:
+    """True for a Windows junction on every Python SKF supports: os.path.isjunction
+    is 3.12+, and os.path.islink is False for a junction."""
+    try:
+        tag = getattr(os.lstat(path), "st_reparse_tag", 0)
+    except OSError:
+        return False
+    return tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+
+
+def sweep_runs(run_root: Path, prefix: str, days: int = STALE_RUN_DAYS, now: float | None = None) -> dict:
+    """Give the run root its self-ignoring .gitignore and remove `prefix` folders unchanged for `days` days.
+
+    A run root that is itself a link or a junction is not followed: nothing
+    is written or removed there, and `gitignore` reads "kept".
+    """
+    now = time.time() if now is None else now
+    result = {"status": "ok", "run_root": str(run_root), "gitignore": "kept", "removed": [], "failed": []}
+    if os.path.islink(run_root) or _is_junction(str(run_root)):
+        return result
+    run_root.mkdir(parents=True, exist_ok=True)
+    gitignore = run_root / ".gitignore"
+    if not os.path.lexists(gitignore):
+        try:
+            with open(gitignore, "x", encoding="utf-8", newline="\n") as out:
+                out.write(RUN_ROOT_GITIGNORE)
+            result["gitignore"] = "created"
+        except FileExistsError:
+            pass
+        except OSError:
+            result["gitignore"] = "failed"
+    with os.scandir(run_root) as entries:
+        candidates = sorted((entry.name, entry.path) for entry in entries if entry.name.startswith(prefix))
+    for name, path in candidates:
+        try:
+            st = os.lstat(path)
+            if not stat.S_ISDIR(st.st_mode) or _is_junction(path):
+                continue
+            if os.name != "nt" and st.st_uid != os.getuid():
+                continue
+            if now - _newest_change(path) < days * 86400:
+                continue
+        except OSError:
+            continue
+        try:
+            shutil.rmtree(path)
+            result["removed"].append(name)
+        except OSError:
+            result["failed"].append(name)
+    return result
+
+
+def cmd_sweep_runs(args) -> None:
+    run_root = Path(args.run_root)
+    if run_root.name != RUN_ROOT_NAME:
+        _die(1, f"--run-root must name the {RUN_ROOT_NAME} folder, got {args.run_root!r}")
+    if not _sweep_prefix_ok(args.prefix):
+        _die(1, f"--prefix must be skf- plus a workflow name and a hyphen, such as skf-setup-, got {args.prefix!r}")
+    if args.days < 1:
+        _die(1, f"--days must be 1 or more, got {args.days}")
+    try:
+        result = sweep_runs(run_root, args.prefix, args.days)
+    except OSError as error:
+        _die(1, f"the run root {run_root} could not be read: {error.strerror or error}")
+    print(json.dumps(result))
+
+
 def _force_utf8(*streams) -> None:
     """Reconfigure JSON-carrying streams to UTF-8.
 
@@ -2535,6 +2812,11 @@ def main() -> None:
     p_record = sub.add_parser("record",      help="Append an auto-decision or warnings to the run's sink.")
     p_validate = sub.add_parser("validate",  help="Validate an envelope payload against the schema.")
     p_render = sub.add_parser("render-report", help="Print skf-init-forge's FORGE STATUS banner for its payload.")
+    p_sweep = sub.add_parser("sweep-runs", help="Keep the run root out of git and remove a workflow's stale run folders.")
+    p_sweep.add_argument("--run-root", required=True, help="The run root, {project-root}/_bmad-output/.skf-run.")
+    p_sweep.add_argument("--prefix", required=True, help="The run folders to sweep, such as skf-setup-.")
+    p_sweep.add_argument("--days", type=int, default=STALE_RUN_DAYS,
+                         help=f"Remove a folder nothing in which changed for this many days (default {STALE_RUN_DAYS}).")
     for p in (p_emit, p_halt):
         p.add_argument("--workflow", required=p is p_halt, default=None,
                        help="Workflow folder name or schema stem (emit: skf-init-forge when omitted).")
@@ -2627,6 +2909,8 @@ def main() -> None:
         cmd_validate(args.workflow)
     elif cmd == "render-report":
         cmd_render_report(args)
+    elif cmd == "sweep-runs":
+        cmd_sweep_runs(args)
 
 
 if __name__ == "__main__":

@@ -92,6 +92,9 @@ from pathlib import Path
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 # --------------------------------------------------------------------------
 # Discovery: locate the latest finished drift report

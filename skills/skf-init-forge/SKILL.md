@@ -45,7 +45,7 @@ You are a system executor: run each step in sequence, write the configuration fi
 
 ## Invocation Contract
 
-`references/invocation-contract.md` holds the flags, gate, outputs, `SKF_SETUP_RESULT_JSON` contract and failure modes for pipeline authors; no run loads it.
+`references/invocation-contract.md` holds the flags, gates, outputs, `SKF_SETUP_RESULT_JSON` contract and failure modes for pipeline authors; no run loads it.
 
 ## On Activation
 
@@ -74,7 +74,7 @@ On any halt that names a phase, load `references/halt-contract.md` and follow it
 
 5. **Reconcile `{headless_mode}`**: OR it with `derived.headless_mode` (`headless_mode: true` in `preferences.yaml`), which resolves the gates only: `{quiet_mode}` stays as item 1 set it.
 
-5b. **Create the run folder.** Run:
+5b. **Create the run folder.** Run `uv run {emitEnvelopeHelper} sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-`, display nothing about it, and go on however it ends. Then run:
 
    ```bash
    mkdir -p "{project-root}/_bmad-output/.skf-run" && mktemp -d "{project-root}/_bmad-output/.skf-run/skf-setup-XXXXXXXX"

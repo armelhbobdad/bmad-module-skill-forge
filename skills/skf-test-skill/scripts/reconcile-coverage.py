@@ -267,6 +267,9 @@ import math
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 VALID_SOURCES = ("barrel", "scalar", "stack", "docsOnly")
 # load-coverage-inputs.py metadata's `stack.basis`: the provenance map's cited export names, or the libraries
 # and integration pairs the stack composes.

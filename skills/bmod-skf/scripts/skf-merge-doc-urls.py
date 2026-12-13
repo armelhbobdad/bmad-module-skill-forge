@@ -90,6 +90,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # skf-detect-docs.py's `detected_via` -> the brief's coarse provenance, the
 # skill-brief.v1.json doc_urls[].source enum (a test pins it to the schema).
 _SOURCE_BY_DETECTED_VIA = {

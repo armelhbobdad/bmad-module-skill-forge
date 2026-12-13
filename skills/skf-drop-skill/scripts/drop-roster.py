@@ -118,6 +118,9 @@ import json
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # Installed (under _bmad/skf/scripts/ or an IDE's skills folder) and in a dev
 # checkout (src/), shared/ sits beside this skill's folder.
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"

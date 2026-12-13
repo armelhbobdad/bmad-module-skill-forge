@@ -68,6 +68,13 @@ Flags:
   --no-ccc-init           never run ccc init (tests and diagnostics)
   --build-index           setup mode only: act on index_action and add the
                           `index` result (Index build, below)
+  --hold-first-index      with --build-index: build no first index yet,
+                          so the caller can show its size and ask first
+                          (Index build, below)
+  --build-from            setup mode only, instead of a merge: build the
+                          first index a --hold-first-index run held, as
+                          that run's --result-to file records it, and
+                          write the result back to that file
   --result-to             also write the JSON result, or the JSON error of a
                           run that fails, to this file, so the caller's
                           next steps read it from there; with
@@ -368,6 +375,15 @@ or types a timestamp:
          run's exclusion record for the next steps; the final result
          replaces it.
 
+With --hold-first-index, an "index" action on a first index whose size
+is known (index_estimate set) builds nothing yet: the index is "skipped"
+and index_held is true, so an interactive setup run can show the count
+and ask before anything is embedded. `--build-from <result file>` then
+builds it as "index" above, in a second call that writes the result,
+index_held false, back to that file; a held index the caller does not
+build stays "skipped". --build-from refuses a file that holds no held
+index, or one written for another --project-root.
+
 indexed_path is the --project-root value exactly as given, which is what
 skf-detect-tools.py compares the next run's --project-root with.
 
@@ -403,6 +419,45 @@ Output (single JSON document on stdout, ASCII only):
     "gitignore_updated":         bool,
     "index_action":              "index" | "keep" | "skip" | "defer"
                                  | "fail",
+    "index_estimate":            int | null,  about how many files a
+                                         first index reads: set when no
+                                         index exists yet (no
+                                         .cocoindex_code/target_sqlite.db
+                                         and no file count on record) and
+                                         index_action is "index", "skip"
+                                         or "defer", so a run that leaves
+                                         the index for later reports it
+                                         too; a walk of the folder as
+                                         ccc's indexer walks it, git or no
+                                         git: the root and every nested
+                                         .gitignore applied, links to
+                                         folders followed, filtered by
+                                         settings.yml's include_patterns
+                                         and exclude_patterns as ccc reads
+                                         them (`!` entries left out). Null
+                                         otherwise
+    "index_estimate_partial":    bool,   the walk stopped at
+                                         ESTIMATE_WALK_CAP files or after
+                                         ESTIMATE_WALK_SEC, so
+                                         index_estimate is a lower bound
+    "index_held":                bool,   --hold-first-index left this first
+                                         index unbuilt (Index build, above)
+    "embedder":                  {"provider": str, "model": str | null,
+                                  "local": bool} | null,  the embedder
+                                         ccc indexes with, from
+                                         $COCOINDEX_CODE_DIR/global_settings.yml
+                                         (else ~/.cocoindex_code/): its
+                                         embedding.provider (litellm, ccc's
+                                         default, when unset) and model;
+                                         local only for
+                                         sentence-transformers, since any
+                                         other provider is a LiteLLM model,
+                                         which can be a hosted API that
+                                         receives every indexed file's
+                                         chunks. The file's envs block is
+                                         never read into the result. Null
+                                         when the file cannot be read or
+                                         has no embedding block
     "index":                     only with --build-index:
                                  {"status": "fresh" | "created" | "skipped"
                                             | "failed",
@@ -433,6 +488,9 @@ Clone mode output (single JSON document on stdout, ASCII only):
     "includes_covered_list":     [str],  extensions an include_patterns
                                          entry already matched
     "written":                   bool,   settings.yml changed this run
+    "embedder":                  {"provider", "model", "local"} | null,
+                                         the embedder ccc indexes the clone
+                                         with, as setup mode reports it
     "warnings":                  [str]
   }
 
@@ -452,7 +510,9 @@ Check mode output (single JSON document on stdout, ASCII only):
                        "is_root": bool,     that project is the folder itself
                        "settings_yml": bool},  the folder has its own
                                                .cocoindex_code/settings.yml
-    "unmatched_exts": [str] | null
+    "unmatched_exts": [str] | null,
+    "embedder":       {"provider", "model", "local"} | null,  the embedder
+                      ccc indexes with, as setup mode reports it
   }
 
 Payload safety: setup's steps once embedded these strings in
@@ -509,12 +569,16 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 import yaml
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 
 ALWAYS_INCLUDE = (
@@ -601,6 +665,24 @@ CCC_CLASS_ESCAPES = frozenset("*?[]{}")
 
 SETTINGS_DIR = ".cocoindex_code"
 SETTINGS_NAME = "settings.yml"
+# ccc's vector index, in .cocoindex_code/ unless $COCOINDEX_CODE_DB_PATH_MAPPING moves it.
+INDEX_DB_NAME = "target_sqlite.db"
+# ccc's user settings: $COCOINDEX_CODE_DIR/global_settings.yml, else ~/.cocoindex_code/global_settings.yml.
+CCC_DIR_ENV = "COCOINDEX_CODE_DIR"
+GLOBAL_SETTINGS_NAME = "global_settings.yml"
+# The one embedding provider ccc runs on this machine; any other value, and
+# no value (ccc's default is litellm), builds the LiteLLM embedder.
+LOCAL_EMBEDDER = "sentence-transformers"
+DEFAULT_EMBEDDER = "litellm"
+# The index actions after which a first index's size is reported: the one that
+# builds it, and the two that leave it for a later run.
+FIRST_INDEX_ACTIONS = ("index", "skip", "defer")
+# How long the walk that counts a first index may take, in seconds, and the
+# count it stops at: either way its count is a lower bound.
+ESTIMATE_WALK_SEC = 10
+ESTIMATE_WALK_CAP = 100_000
+# The regex group a gitignore pattern's directory part matches (pathspec's name).
+GITIGNORE_DIR_MARK = "ps_d"
 BACKUP_NAME = "settings.yml.skf-repair"
 FIX_HINT = ("change it with bmad setup skf, or set it under [modules.skf] in "
             "_bmad/custom/config.toml at the project root")
@@ -2047,6 +2129,14 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
             f"-{len(state['removed'])}) but the index was not rebuilt; run ccc index in "
             "the project root or re-run /skf-init-forge without --ccc-skip-index"
         )
+    estimate, partial = None, False
+    # A run that skips or defers a first index reports its size too, while
+    # exclude_patterns can still keep folders out of it.
+    if action in FIRST_INDEX_ACTIONS and _first_index(root, prior_state_from):
+        try:
+            estimate, partial = estimate_index_files(root, load_settings(target))
+        except HelperError:
+            estimate, partial = None, False
 
     return {
         "status": "ok",
@@ -2065,6 +2155,10 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
         "written": state["written"],
         "gitignore_updated": _read_bytes_or_none(gitignore) != gitignore_before,
         "index_action": action,
+        "index_estimate": estimate,
+        "index_estimate_partial": partial,
+        "index_held": False,
+        "embedder": read_embedder(),
         "warnings": [_payload_safe(w) for w in warnings],
     }
 
@@ -2131,6 +2225,292 @@ def include_covers(pattern, ext: str) -> bool:
             return True
     return False
 
+
+# ─── Embedder and first-index size ──────────────────────────────────────────
+
+
+def read_embedder() -> dict | None:
+    """The embedder ccc indexes with, from its user settings; None when they cannot be read.
+
+    {"provider", "model", "local"}: `embedding.provider` (ccc's default,
+    litellm, when the file names none), `embedding.model` (null when it
+    names none) and whether the provider runs on this machine. Only those
+    two keys are read into the result: the file's `envs` block, which can
+    hold API keys, never leaves this function.
+    """
+    folder = os.environ.get(CCC_DIR_ENV) or ""
+    try:
+        path = (Path(folder) if folder.strip() else Path.home() / ".cocoindex_code") / GLOBAL_SETTINGS_NAME
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, RuntimeError, ValueError, yaml.YAMLError):
+        return None
+    embedding = data.get("embedding") if isinstance(data, dict) else None
+    if not isinstance(embedding, dict):
+        return None
+    provider, model = embedding.get("provider"), embedding.get("model")
+    provider = provider.strip() if isinstance(provider, str) and provider.strip() else DEFAULT_EMBEDDER
+    model = model.strip() if isinstance(model, str) and model.strip() else None
+    return {"provider": _payload_safe(provider)[:100], "model": _payload_safe(model)[:200] if model else None,
+            "local": provider == LOCAL_EMBEDDER}
+
+
+def _first_index(root: Path, prior_state_from) -> bool:
+    """No ccc index here yet: no index database in .cocoindex_code/ and no file count on record."""
+    count = _prior_index(prior_state_from).get("file_count")
+    return not (root / SETTINGS_DIR / INDEX_DB_NAME).exists() and not (
+        isinstance(count, int) and not isinstance(count, bool) and count > 0)
+
+
+def _globs(patterns) -> list:
+    """The regexes of a settings list's entries, brace alternatives expanded; `!` entries left out."""
+    out = []
+    for pattern in patterns if isinstance(patterns, list) else []:
+        if isinstance(pattern, str) and pattern and not pattern.startswith("!"):
+            out += [rx for alt in _brace_alternatives(pattern)
+                    if (rx := _ccc_glob(alt, CCC_BACKSLASH_IS_SLASH)) is not None]
+    return out
+
+
+def _gitignore_segment(seg: str) -> str:
+    """The regex of one gitignore path segment, as pathspec 0.12 (ccc's
+    .gitignore library) translates it; ValueError for a trailing backslash."""
+    out, i, n, escape = [], 0, len(seg), False
+    while i < n:
+        ch = seg[i]
+        i += 1
+        if escape:
+            escape = False
+            out.append(re.escape(ch))
+        elif ch == "\\":
+            escape = True
+        elif ch == "*":
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        elif ch == "[":
+            j = i
+            if j < n and seg[j] in "!^":
+                j += 1
+            if j < n and seg[j] == "]":
+                j += 1
+            while j < n and seg[j] != "]":
+                j += 1
+            if j < n:
+                j += 1
+                expr = "["
+                if seg[i] in "!^":
+                    expr += "^"
+                    i += 1
+                out.append(expr + seg[i:j].replace("\\", "\\\\"))
+                i = j
+            else:
+                out.append("\\[")
+        else:
+            out.append(re.escape(ch))
+    if escape:
+        raise ValueError(seg)
+    return "".join(out)
+
+
+@functools.lru_cache(maxsize=1024)
+def _gitignore_pattern(line: str):
+    """(compiled regex, include) for one gitignore line as pathspec 0.12's
+    GitWildMatchPattern reads it; None for a blank, a comment or an invalid line."""
+    pattern = line.lstrip() if line.endswith("\\ ") else line.strip()
+    if not pattern or pattern.startswith("#") or pattern == "/":
+        return None
+    include = not pattern.startswith("!")
+    if not include:
+        pattern = pattern[1:]
+    segs = pattern.split("/")
+    is_dir = not segs[-1]
+    for i in range(len(segs) - 1, 0, -1):
+        if segs[i - 1] == "**" and segs[i] == "**":
+            del segs[i]
+    mark = GITIGNORE_DIR_MARK
+    if len(segs) == 2 and segs[0] == "**" and not segs[1]:
+        return re.compile(f"^.+(?P<{mark}>/).*$"), include
+    if not segs[0]:
+        del segs[0]
+    elif len(segs) == 1 or (len(segs) == 2 and not segs[1]):
+        if segs[0] != "**":
+            segs.insert(0, "**")
+    if not segs:
+        return None
+    if not segs[-1] and len(segs) > 1:
+        segs[-1] = "**"
+    out, need_slash, end = ["^"], False, len(segs) - 1
+    try:
+        for i, seg in enumerate(segs):
+            if seg == "**":
+                if i == 0 and i == end:
+                    out.append("[^/]+(?:/.*)?")
+                elif i == 0:
+                    out.append("(?:.+/)?")
+                    need_slash = False
+                elif i == end:
+                    out.append(f"(?P<{mark}>/).*" if is_dir else "/.*")
+                else:
+                    out.append("(?:/.+)?")
+                    need_slash = True
+                continue
+            if need_slash:
+                out.append("/")
+            out.append("[^/]+" if seg == "*" else _gitignore_segment(seg))
+            if i == end:
+                out.append(f"(?:(?P<{mark}>/).*)?")
+            need_slash = True
+        return re.compile("".join(out) + "$"), include
+    except (ValueError, re.error):
+        return None
+
+
+def _gitignore_lines(lines: list[str], folder: str) -> list[str]:
+    """A nested .gitignore's lines rewritten relative to the project root, as
+    ccc's file_walk._normalize_gitignore_lines writes them."""
+    prefix = folder.rstrip("/") + "/"
+    out = []
+    for line in lines:
+        line = line.rstrip("\n\r")
+        if not line or not line.lstrip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith(("\\#", "\\!")):
+            line = line[1:]
+        negated = line.startswith("!")
+        body = (line[1:] if negated else line).strip()
+        if not body:
+            continue
+        if body.startswith("/"):
+            pattern = prefix + body.lstrip("/")
+        else:
+            pattern = prefix + body if "/" in body else f"{prefix}**/{body}"
+        out.append(("!" if negated else "") + pattern)
+    return out
+
+
+class _Gitignores:
+    """The .gitignore files ccc applies to the files it walks, with or without
+    git: the root one as written and each nested one rewritten relative to the
+    root, a folder's own included (cocoindex_code file_walk.GitignoreAwareMatcher)."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.specs: dict[str, tuple] = {"": self._patterns("", raw=True)}
+
+    def _patterns(self, folder: str, raw: bool = False) -> tuple:
+        path = self.root / folder / ".gitignore" if folder else self.root / ".gitignore"
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        except (OSError, UnicodeDecodeError):
+            lines = []
+        lines = lines if raw else _gitignore_lines(lines, folder)
+        return tuple(p for line in lines if (p := _gitignore_pattern(line)) is not None)
+
+    def _spec(self, folder: str) -> tuple:
+        spec = self.specs.get(folder)
+        if spec is None:
+            spec = self.specs[folder] = self._spec(folder.rpartition("/")[0]) + self._patterns(folder)
+        return spec
+
+    def ignored(self, path: str, is_dir: bool) -> bool:
+        """Whether ccc's .gitignore matching skips the file or folder at `/`-joined path,
+        the last pattern that matches deciding as pathspec's GitIgnoreSpec decides."""
+        spec = self._spec(path if is_dir else path.rpartition("/")[0])
+        target = path + "/" if is_dir else path
+        out, out_priority = False, 0
+        for rx, include in spec:
+            match = rx.match(target)
+            if match is None:
+                continue
+            dir_mark = match.groupdict().get(GITIGNORE_DIR_MARK)
+            priority = 1 if dir_mark else 2
+            if (include and dir_mark) or priority >= out_priority:
+                out, out_priority = include, priority
+        return out
+
+
+def _walk_count(root: Path, included, excluded) -> tuple[int, bool]:
+    """How many files under root ccc would index, counted as the folder is
+    walked and never kept, the way ccc's indexer walks it (cocoindex
+    localfs DirWalker): ccc's include and exclude test and its .gitignore
+    matching applied to each file, excluded and ignored folders pruned, a
+    link to a folder followed unless it leads back to a folder above it,
+    and only entries that are files once links resolve counted, so a broken
+    link is not. (count, partial): partial when the walk stopped at
+    ESTIMATE_WALK_CAP files or after ESTIMATE_WALK_SEC, so the count is a
+    lower bound.
+    """
+    deadline = time.monotonic() + ESTIMATE_WALK_SEC
+    ignores = _Gitignores(root)
+    try:
+        top = os.stat(root)
+    except OSError:
+        return 0, False
+    count = seen = 0
+    pending = [("", frozenset({(top.st_dev, top.st_ino)}))]
+    while pending:
+        if time.monotonic() > deadline:
+            return count, True
+        folder, above = pending.pop()
+        try:
+            with os.scandir(root / folder if folder else root) as listing:
+                entries = list(listing)
+        except OSError:
+            continue
+        prefix = folder + "/" if folder else ""
+        subfolders = []
+        for entry in entries:
+            seen += 1
+            if seen % 1024 == 0 and time.monotonic() > deadline:
+                return count, True
+            path = prefix + entry.name
+            try:
+                is_dir = entry.is_dir()
+                is_file = not is_dir and entry.is_file()
+            except OSError:
+                continue
+            if is_dir:
+                if excluded(path) or ignores.ignored(path, True):
+                    continue
+                try:
+                    # os.stat, not entry.stat(): on Windows only it fills st_ino, and it follows the link.
+                    target = os.stat(entry.path)
+                except OSError:
+                    continue
+                key = (target.st_dev, target.st_ino)
+                if key not in above:
+                    subfolders.append((path, above | {key}))
+            elif is_file and included(path) and not excluded(path) and not ignores.ignored(path, False):
+                count += 1
+                if count >= ESTIMATE_WALK_CAP:
+                    return count, True
+        pending.extend(reversed(subfolders))
+    return count, False
+
+
+def estimate_index_files(root: Path, data: dict) -> tuple[int | None, bool]:
+    """About how many files a `ccc index` of root reads, and whether that is a lower bound.
+
+    The files an include_patterns entry matches and no exclude_patterns
+    entry matches, at any folder level above them included, read as ccc
+    reads its patterns, out of a walk of the folder as ccc's indexer walks
+    it (_walk_count), which can stop early with a lower bound. ccc never
+    asks git: it applies the .gitignore files to tracked files too, and
+    walks into submodules and nested repositories, so neither does this.
+    `!` entries are left out, so the count can be low where one re-opens a
+    folder. (None, False) for a settings file with no include_patterns list.
+    """
+    includes, excludes = _globs(data.get("include_patterns")), _globs(data.get("exclude_patterns"))
+    if not includes:
+        return None, False
+
+    def excluded(path: str) -> bool:
+        return any(rx.fullmatch(path) for rx in excludes)
+
+    def included(path: str) -> bool:
+        return any(rx.fullmatch(path) for rx in includes)
+
+    return _walk_count(root, included, excluded)
 
 # ─── Index build (--build-index) ────────────────────────────────────────────
 
@@ -2235,6 +2615,23 @@ def build_index(root: Path, indexed_path: str, action: str, not_ready_reason,
             "file_count": count}
 
 
+def read_held_result(root: Path, held_from: Path) -> dict:
+    """The --hold-first-index result in held_from, for --build-from to build its index.
+
+    HelperError (exit 1) for a file that cannot be read, holds no held index,
+    or was written for another --project-root.
+    """
+    try:
+        payload = json.loads(held_from.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        raise HelperError(1, f"--build-from cannot read {held_from}: {e}") from e
+    if not isinstance(payload, dict) or payload.get("status") != "ok" or payload.get("index_held") is not True:
+        raise HelperError(1, f"--build-from: {held_from} holds no first index a --hold-first-index run left unbuilt")
+    if payload.get("settings_yml_path") != str(root / SETTINGS_DIR / SETTINGS_NAME):
+        raise HelperError(1, f"--build-from: {held_from} was written for another --project-root")
+    return payload
+
+
 # ─── Index check (--check-index) ───────────────────────────────────────────
 
 
@@ -2335,6 +2732,7 @@ def check_index(root: Path, language: str, include_exts=()) -> dict:
         "project": {"path": path, "is_root": path is not None and _same_folder(path, root),
                     "settings_yml": settings.is_file()},
         "unmatched_exts": unmatched,
+        "embedder": read_embedder(),
     }
 
 
@@ -2439,6 +2837,7 @@ def run_clone_merge(clone_root, include_exts=(), allow_ccc_init: bool = True) ->
         "includes_added_list": includes_added,
         "includes_covered_list": covered,
         "written": written,
+        "embedder": read_embedder(),
         "warnings": [_payload_safe(w) for w in warnings],
     }
 
@@ -2553,6 +2952,16 @@ def main() -> None:
              "the index result, stamped by this script, to the output.",
     )
     parser.add_argument(
+        "--hold-first-index", action="store_true",
+        help="With --build-index: build no first index whose size is known yet. Its index is skipped and "
+             "index_held true, so the caller can show index_estimate and ask before --build-from builds it.",
+    )
+    parser.add_argument(
+        "--build-from", type=Path, default=None, metavar="RESULT",
+        help="Setup mode, instead of a merge: build the first index the --hold-first-index result in "
+             "RESULT held, and write the result back to RESULT. Takes --project-root only.",
+    )
+    parser.add_argument(
         "--result-to", type=Path, default=None,
         help="Also write the JSON result, or the JSON error of a run that fails, to this file.",
     )
@@ -2584,6 +2993,8 @@ def main() -> None:
         ("--skip-index", args.skip_index),
         ("--build-index", args.build_index or None),
         ("--defer-index", args.defer_index or None),
+        ("--hold-first-index", args.hold_first_index or None),
+        ("--build-from", args.build_from),
     ) if value is not None]
     if args.language is not None and args.check_index is None:
         _die(2, "usage error: --language needs --check-index")
@@ -2621,6 +3032,35 @@ def main() -> None:
     if args.from_config and (args.skills_output_folder is not None or args.forge_data_folder is not None):
         _die(2, "usage error: --from-config replaces --skills-output-folder and --forge-data-folder")
 
+    if args.hold_first_index and not args.build_index:
+        _die(2, "usage error: --hold-first-index needs --build-index")
+    if args.build_from is not None:
+        others = [flag for flag in setup_flags if flag != "--build-from"] + (
+            ["--no-ccc-init"] if args.no_ccc_init else []) + (["--result-to"] if args.result_to else [])
+        if others:
+            _die(2, f"usage error: --build-from takes only --project-root ({', '.join(others)})")
+        root = Path(args.project_root)
+        if not root.is_dir():
+            _die(1, f"--project-root is not a directory: {args.project_root}")
+        try:
+            payload = read_held_result(root, args.build_from)
+            # As a first build does: a host that stops this call finds the
+            # run's record with an index that did not finish.
+            payload = {**payload, "index_held": False, "index": {
+                "status": "failed", "indexed_path": None, "last_indexed": None,
+                "file_count": None, "failed_reason": INDEX_UNFINISHED}}
+            _write_result(args.build_from, payload)
+            warnings = []
+            payload["index"] = build_index(root, args.project_root, "index", None, None, warnings)
+            payload["warnings"] = list(payload.get("warnings") or []) + [_payload_safe(w) for w in warnings]
+        except HelperError as e:
+            _die(e.code, str(e))
+        except Exception as e:  # noqa: BLE001 (every failure must stay stderr JSON)
+            _die(2, f"unexpected error: {type(e).__name__}: {e}")
+        _write_result(args.build_from, payload)
+        print(json.dumps(payload))
+        return
+
     root = Path(args.project_root)
     if not root.is_dir():
         fail(1, f"--project-root is not a directory: {args.project_root}")
@@ -2638,7 +3078,12 @@ def main() -> None:
             allow_ccc_init=not args.no_ccc_init,
             defer_index=args.defer_index,
         )
-        if args.build_index:
+        if args.build_index and args.hold_first_index and payload["index_action"] == "index" \
+                and payload["index_estimate"] is not None:
+            # A first index whose size is known waits for the caller's question.
+            payload["index_held"] = True
+            payload["index"] = build_index(root, args.project_root, "skip", None, None, [])
+        elif args.build_index:
             if args.result_to is not None and payload["index_action"] == "index":
                 # settings.yml is already rewritten, and `ccc index` can run for
                 # an hour: a host that stops the call must still find this run's

@@ -27,6 +27,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -158,9 +159,10 @@ def _activation_halts() -> str:
 
 
 # Step files that display nothing outside their halts. write-config.md's
-# "Proceeding to ..." banner went with the other banners; its one display now
-# is the quiet-guarded line saying what the sidecar seeder created.
-NO_DISPLAY_STEPS: set[str] = set()
+# "Proceeding to ..." banner went with the other banners, and the line saying
+# what the sidecar seeder created went to FORGE STATUS, which reads the
+# seeder's staged result (#1315).
+NO_DISPLAY_STEPS: set[str] = {"write-config.md"}
 
 
 @pytest.mark.parametrize("name", STEP_FILES)
@@ -265,9 +267,12 @@ def test_activation_checks_uv_before_a_helper_parses_the_config():
                 "Load config and preferences.", "Reconcile `{headless_mode}`", "Resolve workflow customization."]
     assert [t for t in order if t in expected] == expected
     assert [int(n) for n, _ in items] == list(range(1, len(items) + 1))
-    # The preference no longer changes {quiet_mode}, so the halts need no clause on when it is known.
+    # The preference no longer changes {quiet_mode}, so the halts need no clause on when it is known. The
+    # contract names preferences.yaml once, as a file step 2's seeder may have written before a later halt.
     halt_contract = _halt_contract()
-    assert "preferences.yaml" not in halt_contract and "known at every halt" not in halt_contract
+    assert "known at every halt" not in halt_contract and "headless_mode" not in halt_contract
+    assert halt_contract.count("preferences.yaml") == 1
+    assert "`Created {sidecar_path}/preferences.yaml from Skill Forge's defaults." in halt_contract
 
 
 def test_halts_display_only_the_blocked_envelope():
@@ -1330,18 +1335,20 @@ def test_every_setup_guard_reads_quiet_mode_alone(path):
     and one switch for it: a display guard that tests both variables could
     drift into testing one of them and leak text into the envelope-only
     output. `headless_mode: true` in preferences.yaml sets `{headless_mode}`
-    alone (#1183), so only the gate that it resolves reads both."""
+    alone (#1183), so only the gates it resolves read both."""
     text = _read(path)
     # {headless_mode} is only bound (item 1), folded with preferences.yaml (item 5), resolves the step 3
-    # orphan gate (its case and its GATE line), and step 4 passes --headless so the emitter names that
-    # default (#1119).
+    # orphan gate (its case and its GATE line), step 1b's first-index question (the flag that holds the index
+    # for it, and its GATE line), and step 4 passes --headless so the emitter names that default (#1119).
     allowed = {"SKILL.md": ("Bind `{headless_mode}`, `{quiet_mode}`", "5. **Reconcile `{headless_mode}`**"),
                "auto-index.md": ("- `{headless_mode}` or `{quiet_mode}` is true → the default **Keep**",
                                  "**GATE [default: K]**: reached only when"),
+               "ccc-index.md": ("Pass `{ccc_index_fresh}` (from step 1)", "**GATE [default: B]**: at 1000 files"),
                "report.md": ("- `--orphan-action {orphan_action}` when",)}.get(path.name, ())
     readers = [line.strip() for line in text.splitlines() if "{headless_mode}" in line]
     assert [line[:60] for line in readers if not line.startswith(allowed)] == []
-    gate_lines = [line for line in readers if line.startswith(allowed[:2] if path.name == "auto-index.md" else ())]
+    gate_lines = [line for line in readers
+                  if line.startswith(allowed[:2] if path.name in ("auto-index.md", "ccc-index.md") else ())]
     for doubled in ("`{headless_mode}` or `{quiet_mode}`", "`{headless_mode}` and `{quiet_mode}`",
                     "`{quiet_mode}` or `{headless_mode}`"):
         assert sum(line.count(doubled) for line in gate_lines) == text.count(doubled), doubled
@@ -1429,9 +1436,13 @@ def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_ou
     notice = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
     first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
     line = next(l for l in first_run.splitlines() if l.startswith("**About the ccc index:**"))
-    assert line == ("**About the ccc index:** ccc builds it with the embedding provider its own settings name, which "
-                    "may be a remote API that receives the project's files SKF does not exclude; to set up without "
-                    "building it, run it with `--ccc-skip-index`.")
+    # #1315: it names where ccc's embedder is set, and the order that keeps folders out of a first index.
+    assert line == ("**About the ccc index:** ccc builds it with the embedding provider its own `global_settings.yml` "
+                    "names, which may be a remote API that receives the project's files SKF does not exclude, and a "
+                    "first index of a large project can take many minutes. To set up without building it, run it "
+                    "with `--ccc-skip-index`; to leave folders out of the first index, run it with "
+                    "`--ccc-skip-index`, which reports the size of a first index of 1000 files or more, add them to "
+                    "`exclude_patterns` in `.cocoindex_code/settings.yml`, then run it again.")
     assert first_run.index("then create or refresh the project ccc index") < first_run.index(line)
 
 
@@ -1452,6 +1463,39 @@ RUN_DIR_WRITE_RE = re.compile(r'(?:>|--result-to) "\{run_dir\}/([a-z-]+\.(?:json
 # run drops, since its envelope.line stays for the last call (#1183).
 RUN_DIR_DELETE_RE = re.compile(r'^rm -f ((?:"\{run_dir\}/[a-z-]+\.(?:json|err)" )+)\[&& rmdir "\{run_dir\}"\]$',
                                re.M)
+
+
+SWEEP_CALL = 'uv run {emitEnvelopeHelper} sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-'
+
+
+def test_run_folder_item_keeps_the_run_root_out_of_git_and_sweeps_old_setup_folders():
+    """#1315: the run root gets a self-ignoring .gitignore (never _bmad-output/, which holds BMAD's planning
+    output) and old skf-setup-* folders go, a halted run's included; the sweep never stops the run."""
+    item = _run_folder_item()
+    assert item.count("sweep-runs") == 1
+    # The sweep runs before mktemp makes this run's folder, so it can never take that folder (a share whose clock
+    # runs 7 days behind would make it look old at once).
+    assert item.index(SWEEP_CALL) < item.index("mktemp -d") < item.index("Bind `{run_dir}`")
+    assert f"Run `{SWEEP_CALL}`, display nothing about it, and go on however it ends. Then run:" in item
+    outputs = next(line for line in _section(_read(INVOCATION_CONTRACT), "## Invocation Contract").splitlines()
+                   if line.startswith("| **Outputs**"))
+    assert "a later run removes it once nothing in it changed for 7 days" in outputs
+    assert "`_bmad-output/` itself is never ignored" in outputs
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
+def test_the_sweep_call_runs_as_written(tmp_path):
+    project = tmp_path / "project"
+    old = project / "_bmad-output" / ".skf-run" / "skf-setup-halted00"
+    old.mkdir(parents=True)
+    week_ago = time.time() - 8 * 86400
+    os.utime(old, (week_ago, week_ago))
+    command = (SWEEP_CALL.replace("{emitEnvelopeHelper}", shlex.quote(str(EMIT_HELPER)))
+               .replace("{project-root}", project.as_posix()).replace("uv run ", f"{shlex.quote(sys.executable)} ", 1))
+    done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["removed"] == ["skf-setup-halted00"]
+    assert sorted(p.name for p in (project / "_bmad-output" / ".skf-run").iterdir()) == [".gitignore"]
 
 
 def test_run_folder_is_made_at_activation_and_removed_in_step_4():
@@ -1565,8 +1609,8 @@ STAGED_RE = re.compile(r'(?:> "\{run_dir\}/([a-z-]+\.json)"(?: 2> "\{run_dir\}/[
 def test_every_staged_helper_output_is_one_the_emitter_reads():
     staged = {a or b for step in STEP_FILES for a, b in STAGED_RE.findall(_read(REFS / step))}
     declared = set(re.findall(r'^STAGED_[A-Z_]+ = "([a-z-]+\.json)"$', _read(EMIT_HELPER), re.MULTILINE))
-    assert staged == declared == {"detect-tools.json", "ccc-exclusions.json", "qmd-classify.json",
-                                  "qmd-remove.json", "clean-stale.json"}
+    assert staged == declared == {"detect-tools.json", "ccc-exclusions.json", "seed-sidecar.json",
+                                  "qmd-classify.json", "qmd-remove.json", "clean-stale.json"}
 
 
 # The options report.md section 1 names, which both report calls end with (#1119), and the
@@ -2029,7 +2073,8 @@ def test_a_tier_miss_skips_the_due_index_build_and_the_hygiene():
     removes no QMD collection, and the Failure modes row says so once."""
     ccc = _read(REFS / "ccc-index.md")
     assert "add `--defer-index` only when `{require_tier_satisfied}` (from step 1) is `false`" in ccc
-    [call] = [b for b in re.findall(r"```bash\n(.*?)```", ccc, re.S) if "{mergeCccExclusionsHelper}" in b]
+    [call] = [b for b in re.findall(r"```bash\n(.*?)```", ccc, re.S)
+              if "{mergeCccExclusionsHelper}" in b and "--from-config" in b]
     assert "[--defer-index]" in call and "--skip-index \"{ccc_skip_index}\"" in call
     first = _section(_read(REFS / "auto-index.md"), "### 1.")
     skip = "When `{require_tier_satisfied}` (from step 1) is `false`, go to section 5 with no output"
@@ -2046,8 +2091,8 @@ def test_a_tier_miss_skips_the_due_index_build_and_the_hygiene():
     assert "require_tier" not in _read(REFS / "write-config.md")
 
 
-SEED_CALL = ('uv run {seedSidecarHelper} --sidecar "{sidecar_path}" --project-root "{project-root}" '
-             '2> "{run_dir}/seed-sidecar.err"')
+SEED_CALL = ('uv run {seedSidecarHelper} --sidecar "{sidecar_path}" --project-root "{project-root}" \\\n'
+             '    > "{run_dir}/seed-sidecar.json" 2> "{run_dir}/seed-sidecar.err" && cat "{run_dir}/seed-sidecar.json"')
 
 
 def test_setup_creates_a_missing_preferences_yaml_and_never_edits_one():
@@ -2076,6 +2121,11 @@ def test_setup_creates_a_missing_preferences_yaml_and_never_edits_one():
     seed = _section(body, "### 2.")
     assert seed.startswith("### 2. Seed the Sidecar")
     assert [b.strip() for b in re.findall(r"```bash\n(.*?)```", seed, re.S) if "{seedSidecarHelper}" in b] == [SEED_CALL]
+    # #1315: step 4 names what the seeder wrote, from its staged result, so step 2 displays nothing of it.
+    assert ("Display nothing about it: step 4 reads `{run_dir}/seed-sidecar.json`, so FORGE STATUS lists "
+            "`preferences.yaml` and the `.gitignore` line under \"Files written this run\" when this run wrote "
+            "them, and the envelope's `files_written` names them.") in seed
+    assert "Created {sidecar_path}/preferences.yaml" not in write
     # After forge-tier.yaml is written, before step 3 loads.
     assert body.index("### 1. Write forge-tier.yaml") < body.index("### 2. Seed the Sidecar") < \
         body.index("### 3. Ensure the Forge Data Folder") < body.index("### 4. Auto-Proceed")
@@ -2107,6 +2157,7 @@ def test_the_seed_call_runs_as_written(tmp_path):
         assert done.returncode == 0, done.stdout + done.stderr
         assert (run_dir / "seed-sidecar.err").read_text(encoding="utf-8") == ""
         result = json.loads(done.stdout)
+        assert json.loads((run_dir / "seed-sidecar.json").read_text(encoding="utf-8")) == result
         seen.append((result["preferences"], result["gitignore"]))
     assert seen == [("created", "added"), ("kept", "covered")]
     assert (sidecar / "preferences.yaml").read_bytes() == (SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml").read_bytes()
@@ -2253,3 +2304,35 @@ def test_customize_toml_hook_comments_match_the_activation_order():
     assert "cannot install uv or set SKF up" in prepend and "config.yaml" not in prepend
     on_complete = text[text.index("persistent_facts = []"):text.index('on_complete = ""')]
     assert "An instruction the agent carries out (not a shell command" in on_complete
+
+
+def test_an_interactive_halt_after_the_seeder_names_what_it_wrote():
+    """FORGE STATUS lists preferences.yaml and the .gitignore line, so step 2 no longer shows its own line; a halt
+    after the seeder ran never reaches FORGE STATUS, so the halt itself names them (interactive runs only)."""
+    contract = _read(REFS / "halt-contract.md")
+    sentence = next(s for s in contract.split(". An ") if s.startswith("interactive halt after step 2 seeded"))
+    listed = sentence[:sentence.index(";")]
+    phases = set(re.findall(r"`(step [0-9b]+:[a-z-]+)`", listed))
+    every = set()
+    for ref in sorted(REFS.glob("*.md")):
+        every |= set(re.findall(r"phase `(step [0-9b]+:[a-z-]+)`", _read(ref)))
+    # Step 2 halts after its seeder in every section from "Seed the Sidecar" on, except the seeder's own.
+    write = _read(REFS / "write-config.md")
+    step_2 = set(re.findall(r"phase `(step 2:[a-z-]+)`", write[write.index("### 2. Seed the Sidecar"):]))
+    # Report.md's one halt is section 4's, and section 4 runs only when {quiet_mode} is true.
+    report = _read(REFS / "report.md")
+    assert "- If section 4 finds `{emitEnvelopeHelper}` missing, halt with phase `step 4:helper-missing`" in report
+    assert _section(report, "### 4.").split("\n\n")[1].startswith("When `{quiet_mode}` is `true`, run")
+    quiet_only = {"step 4:helper-missing"}
+    after_seeder = {phase for phase in every if phase.startswith(("step 3:", "step 4:", "step 5:"))}
+    assert phases == (after_seeder - quiet_only) | (step_2 - {"step 2:seed-sidecar"}), "every interactive halt after it"
+    assert "`step 4:helper-missing` comes only from a quiet run" in sentence
+    # An interactive run whose FORGE STATUS cannot render shows the same line there.
+    fallback = _section(report, "### 2.")
+    assert fallback.index("FORGE STATUS could not be rendered") < fallback.index(
+        "`{run_dir}/seed-sidecar.json` holds `\"preferences\": \"created\"` or `\"gitignore\": \"added\"`")
+    assert ("`Created {sidecar_path}/preferences.yaml from Skill Forge's defaults. Added _bmad/_memory/ to "
+            ".gitignore.`") in fallback
+    assert "`{run_dir}/seed-sidecar.json` holds `\"preferences\": \"created\"` or `\"gitignore\": \"added\"`" in contract
+    assert ("`Created {sidecar_path}/preferences.yaml from Skill Forge's defaults. Added _bmad/_memory/ to "
+            ".gitignore.`") in contract

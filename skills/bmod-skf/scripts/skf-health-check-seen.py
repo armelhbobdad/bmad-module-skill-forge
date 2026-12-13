@@ -428,6 +428,9 @@ import unicodedata
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 SEVERITIES = ("bug", "friction", "gap")
 # The actions this workflow writes; each suppresses while its issue is live.
 WRITTEN_ACTIONS = ("created", "reacted", "commented")

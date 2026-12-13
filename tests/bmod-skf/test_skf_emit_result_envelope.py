@@ -17,6 +17,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -161,7 +162,7 @@ def test_envelope_helper_and_schema_cite_no_issue_or_pr_numbers():
 
 def test_docstring_lists_every_subcommand():
     subs = re.findall(r'sub\.add_parser\("([a-z-]+)"', SCRIPT_PATH.read_text(encoding="utf-8"))
-    assert subs == ["emit", "emit-halt", "emit-blocked", "record", "validate", "render-report"]
+    assert subs == ["emit", "emit-halt", "emit-blocked", "record", "validate", "render-report", "sweep-runs"]
     section = mod.__doc__.split("Subcommands:")[1].split("Context payload shape")[0]
     for name in subs:
         assert re.search(rf"^  {re.escape(name)}\b", section, re.M), name
@@ -1725,13 +1726,21 @@ def test_a_kept_orphan_decision_names_no_collection():
 
 @pytest.mark.parametrize("flags,expected", [
     ({}, ["forge-tier.yaml"]),
-    # The envelope does not list preferences.yaml: step 2's skf-seed-sidecar.py creates it, and the
-    # payload's old preferences_yaml_created flag is ignored.
+    # The payload's old preferences_yaml_created flag is ignored: preferences.yaml is listed only when
+    # step 2's skf-seed-sidecar.py staged that it created the file (preferences_created).
     ({"preferences_yaml_created": True}, ["forge-tier.yaml"]),
     ({"settings_yml_written": True, "ccc_index": {"status": "created", "indexed_path": "/p", "file_count": 9}},
      ["forge-tier.yaml", "settings.yml", "ccc_index"]),
     ({"ccc_index": {"status": "fresh", "indexed_path": "/p", "file_count": 9}}, ["forge-tier.yaml"]),
-], ids=["minimal", "old-prefs-flag-ignored", "settings-and-new-index", "fresh-index"])
+    # #1315: what step 2's seeder wrote, folded from its staged result.
+    ({"preferences_created": True}, ["forge-tier.yaml", "preferences.yaml"]),
+    ({"sidecar_gitignore_added": True}, ["forge-tier.yaml", ".gitignore"]),
+    ({"gitignore_updated": True}, ["forge-tier.yaml", ".gitignore"]),
+    ({"preferences_created": True, "sidecar_gitignore_added": True, "gitignore_updated": True,
+      "settings_yml_written": True, "ccc_index": {"status": "created", "indexed_path": "/p", "file_count": 9}},
+     ["forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index"]),
+], ids=["minimal", "old-prefs-flag-ignored", "settings-and-new-index", "fresh-index", "preferences-created",
+        "sidecar-gitignore-line", "ccc-init-gitignore-line", "every-file"])
 def test_files_written_is_derived_when_the_payload_leaves_it_out(flags, expected):
     p = {k: v for k, v in _baseline_payload().items() if k != "files_written"}
     p.update(flags)
@@ -1786,6 +1795,10 @@ CLASSIFIED = {"status": "ok", "version": "v1", "live_names": ["a-docs"], "health
               "orphaned": [], "orphaned_paths": {}, "stale": [], "foreign_filtered_count": 0,
               "foreign_filtered_sample": []}
 # skf-merge-ccc-exclusions.py --build-index's result, as its --result-to file holds it.
+# skf-seed-sidecar.py's result on a first run, as step 2 stages it (#1315).
+SEED_RESULT = {"status": "ok", "preferences": "created",
+               "preferences_path": "/p/_bmad/_memory/forger-sidecar/preferences.yaml",
+               "gitignore": "added", "gitignore_path": "/p/.gitignore"}
 CCC_RESULT = {"status": "ok", "version": "v2", "written": True, "patterns_added": 3, "patterns_removed": 1,
               "gitignore_updated": True, "warnings": ["add /.cocoindex_code/ to the .gitignore at the project root"],
               "effective_patterns": ["**/_bmad", "skills"], "index_action": "index",
@@ -1793,15 +1806,28 @@ CCC_RESULT = {"status": "ok", "version": "v2", "written": True, "patterns_added"
                         "file_count": 12, "failed_reason": None}}
 
 
-def _stage(run_dir: Path, detect=None, classify=None, clean_stale=None, ccc=None, remove=None) -> Path:
+def _stage(run_dir: Path, detect=None, classify=None, clean_stale=None, ccc=None, remove=None, seed=None) -> Path:
     """A setup run folder: each helper output given (a string is written as it is)."""
     run_dir.mkdir(parents=True, exist_ok=True)
     for name, value in ((mod.STAGED_DETECT, detect), (mod.STAGED_CLASSIFY, classify),
                         (mod.STAGED_CLEAN_STALE, clean_stale), (mod.STAGED_CCC, ccc),
-                        (mod.STAGED_REMOVE, remove)):
+                        (mod.STAGED_REMOVE, remove), (mod.STAGED_SEED, seed)):
         if value is not None:
             (run_dir / name).write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
     return run_dir
+
+
+@pytest.mark.parametrize("seed,expected", [
+    (SEED_RESULT, (True, True)),
+    ({**SEED_RESULT, "preferences": "kept", "gitignore": "covered"}, (False, False)),
+    ({**SEED_RESULT, "preferences": "kept", "gitignore": "not-applicable", "gitignore_path": None}, (False, False)),
+    (None, (False, False)),
+], ids=["first-run", "re-run", "sidecar-elsewhere", "seeder-failed"])
+def test_fold_staged_reads_what_the_sidecar_seeder_wrote(seed, expected):
+    """#1315: step 2 stages skf-seed-sidecar.py's result, so the envelope and banner name what it wrote."""
+    folded = mod.fold_staged({}, {mod.STAGED_SEED: seed})
+    assert (folded["preferences_created"], folded["sidecar_gitignore_added"]) == expected
+    assert "preferences_created" not in mod.fold_staged({}, {}), "no staged file leaves the payload's own"
 
 
 def test_fold_staged_takes_every_detector_field_from_the_file():
@@ -1990,7 +2016,7 @@ def test_emit_reads_every_value_from_the_staged_files(tmp_path):
     run_dir = _stage(tmp_path / "skf-setup-RUN", detect=detect, classify=ORPHANS, ccc=CCC_RESULT,
                      remove={"status": "ok", "removed": ["a-brief", "b-docs", "c-temporal"], "failed": [],
                              "errors": {}},
-                     clean_stale={"qmd_removed": [], "ccc_removed": [], "wrote": False})
+                     clean_stale={"qmd_removed": [], "ccc_removed": [], "wrote": False}, seed=SEED_RESULT)
     context = {**REPORT_CONTEXT, "orphan_auto_resolution": {"action": "remove", "source": "orphan-action-flag"}}
     done = _cli_in(["emit", "--run-dir", str(run_dir)], json.dumps(context))
     assert done.returncode == 0, done.stderr
@@ -1998,7 +2024,7 @@ def test_emit_reads_every_value_from_the_staged_files(tmp_path):
     assert mod._validate_against_schema(env, _schema()) == []
     env = env["skf_setup"]
     assert env["status"] == "success"
-    assert env["files_written"] == ["forge-tier.yaml", "settings.yml", "ccc_index"]
+    assert env["files_written"] == ["forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index"]
     assert env["ccc_index"] == {"status": "created", "indexed_path": "/p", "file_count": 12}
     assert env["warnings"][-4:] == [
         "orphan_auto_resolution: remove 3 orphaned collection(s) (non-interactive, orphan-action-flag)",
@@ -2010,6 +2036,9 @@ def test_emit_reads_every_value_from_the_staged_files(tmp_path):
                  "  - add /.cocoindex_code/ to the .gitignore at the project root",
                  "  - .cocoindex_code/settings.yml: /p/.cocoindex_code/settings.yml (3 SKF exclusion pattern(s) "
                  "merged, 1 stale SKF pattern(s) removed)",
+                 "  - preferences.yaml: /p/_bmad/_memory/forger-sidecar/preferences.yaml (created from Skill Forge's "
+                 "defaults)",
+                 "  - .gitignore: /p/.gitignore (`_bmad/_memory/` added)",
                  "  - .cocoindex_code/ ccc index: 12 files indexed"):
         assert line in banner.stdout.splitlines(), line
 
@@ -2076,6 +2105,9 @@ def _empty(cause=None) -> dict:
                     hygiene_empty_causes={"a-docs": cause} if cause else {})
 
 
+# The embedder ccc indexes with, as skf-merge-ccc-exclusions.py reads it from global_settings.yml.
+VOYAGE = {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}
+LOCAL = {"provider": "sentence-transformers", "model": "Snowflake/snowflake-arctic-embed-xs", "local": True}
 QUICK = {"tier": "Quick", "previous_tier": "Quick", "tools": _probes(ast=NO_AST, gh=NO_GH),
          "previous_tools": {"ast_grep": False, "gh_cli": False, "qmd": False, "ccc": False}}
 DEEP = {"tier": "Deep", "previous_tier": "Deep", "tools": _probes(qmd=QMD), "qmd_status": "healthy",
@@ -2181,18 +2213,43 @@ BANNER_CASES = [
      "  up to date, semantic discovery ready"),
     ('ccc_index_result is "created"', _ccc(index="created", count=5), _ccc(),
      "  indexed this run, semantic discovery ready"),
-    ('ccc_index_result is "skipped" and ccc_index_deferred is false', _ccc(index="skipped"),
-     _ccc(index="skipped", ccc_index_deferred=True),
+    ('ccc_index_result is "skipped" and ccc_index_deferred is false and ccc_index_held is false',
+     _ccc(index="skipped"), _ccc(index="skipped", ccc_index_held=True),
      "  skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to build or refresh the "
      "index when you're ready"),
     ('ccc_index_result is "skipped" and ccc_index_deferred is true', _ccc(index="skipped", ccc_index_deferred=True),
      _ccc(index="skipped"),
      "  skipped (--require-tier not met). The next `/skf-init-forge` run that meets the required tier builds or "
      "refreshes the index"),
+    ('ccc_index_result is "skipped" and ccc_index_held is true', _ccc(index="skipped", ccc_index_held=True),
+     _ccc(index="skipped"),
+     "  skipped at your choice before the first index. The next `/skf-init-forge` run asks again; the first ccc "
+     "search, from any SKF workflow or your own `ccc` use, builds it without asking"),
     ('ccc_index_result is "failed"', _ccc(index="failed", ccc_indexing_failed_reason="daemon down"), _ccc(),
      "  indexing failed, semantic discovery unavailable this session (daemon down)"),
+    ('ccc_embedder.provider is not "sentence-transformers"', _ccc(ccc_embedder=VOYAGE), _ccc(ccc_embedder=LOCAL),
+     "  Embedder: litellm voyage/voyage-4-large. ccc sends the chunks of every file it indexes to this embedder, "
+     "which can be a hosted API; to keep the code on this machine, name a sentence-transformers model in ccc's "
+     "global_settings.yml"),
+    ('ccc_index_estimate >= 1000 and ccc_index_result is "created"',
+     _ccc(index="created", count=2096, ccc_index_estimate=2095),
+     _ccc(index="created", count=999, ccc_index_estimate=999),
+     "  First index: about 2095 files, embedded this run. To drop folders from it, add them to exclude_patterns in "
+     ".cocoindex_code/settings.yml, then run `ccc index` in the project root"),
+    ('ccc_index_estimate >= 1000 and ccc_index_result is "failed"',
+     _ccc(index="failed", ccc_index_estimate=2095, ccc_indexing_failed_reason="ccc index timed out"),
+     _ccc(index="skipped", ccc_index_estimate=2095),
+     "  First index: about 2095 files; the build failed this run, and part of it may already be embedded. To leave "
+     "folders out of the next build, add them to exclude_patterns in .cocoindex_code/settings.yml"),
+    ('ccc_index_estimate >= 1000 and ccc_index_result is "skipped"',
+     _ccc(index="skipped", ccc_index_estimate=2095), _ccc(index="created", count=2096, ccc_index_estimate=2095),
+     "  First index: about 2095 files, not built yet. To leave folders out of it, add them to exclude_patterns in "
+     ".cocoindex_code/settings.yml before the index is built (the next `/skf-init-forge` run, or the first ccc "
+     "search, from any SKF workflow or your own `ccc` use)"),
     ("ccc_exclusion_warnings is non-empty", _ccc(ccc_exclusion_warnings=["a note"]), _ccc(),
      "  CCC exclusion notes:"),
+    ("preferences_created is true", {"preferences_created": True}, {"preferences_created": False},
+     "  - preferences.yaml: /p/_bmad/_memory/forger-sidecar/preferences.yaml (created from Skill Forge's defaults)"),
     ("settings_yml_written is true", {"settings_yml_written": True, "settings_yml_patterns_added": 3}, {},
      "  - .cocoindex_code/settings.yml: /p/.cocoindex_code/settings.yml (3 SKF exclusion pattern(s) merged)"),
     ("settings_yml_patterns_removed > 0",
@@ -2202,6 +2259,8 @@ BANNER_CASES = [
      "2 stale SKF pattern(s) removed)"),
     ("gitignore_updated is true", {"gitignore_updated": True}, {},
      "  - .gitignore: /p/.gitignore (`/.cocoindex_code/` added by `ccc init`)"),
+    ("sidecar_gitignore_added is true", {"sidecar_gitignore_added": True}, {"gitignore_updated": True},
+     "  - .gitignore: /p/.gitignore (`_bmad/_memory/` added)"),
     ('ccc_index_result is "created"', _ccc(index="created", count=42), _ccc(),
      "  - .cocoindex_code/ ccc index: 42 files indexed"),
     ("tier_override is active", {"tier_override_active": True}, {},
@@ -2228,8 +2287,9 @@ BANNER_CASES = [
     ('settings_yml_written is false and ccc_index_result is "fresh"',
      _ccc(), _ccc(settings_yml_written=True),
      "  Your ccc settings were left untouched, and the ccc index was already current."),
-    ('settings_yml_written is false and ccc_index_result is "skipped" and ccc_index_deferred is false',
-     _ccc(index="skipped"), _ccc(index="skipped", ccc_index_deferred=True),
+    ('settings_yml_written is false and ccc_index_result is "skipped" and ccc_index_deferred is false '
+     'and ccc_index_held is false',
+     _ccc(index="skipped"), _ccc(index="skipped", ccc_index_held=True),
      "  Your ccc settings were left untouched; the ccc index was not checked (--ccc-skip-index)."),
     ("{tier_changed} is false and ({tools_added} or {tools_removed} is non-empty) and {previous_tier} "
      "is non-null", GAINED_GH, {}, "  Tier unchanged: Forge."),
@@ -2335,9 +2395,9 @@ def _shown(line: str, condition: str) -> str:
 
 
 def test_every_template_condition_has_its_case_in_template_order():
-    """The template is what render-report prints: 51 conditions, a case for each."""
+    """The template is what render-report prints: 58 conditions, a case for each."""
     entries = _template_entries()
-    assert len(entries) == 51
+    assert len(entries) == 58
     assert [condition for condition, _ in entries] == [case[0] for case in BANNER_CASES]
     assert "{headless_mode}" not in "\n".join(_template_lines())
 
@@ -3598,3 +3658,265 @@ def test_the_setup_payload_rules_are_documented():
                   "setup's step 4 passes `< /dev/null`, so an open stdin the host left is never read",
                   "step 4 passes no payload at all", '"source": "headless-default"} with --headless'):
         assert token in doc, token
+
+
+# ─── run root hygiene (sweep-runs, #1315) ────────────────────────────────────
+
+
+DAY = 86400
+
+
+def _age(path: Path, days: float) -> None:
+    """Set the modification time of `path` and each entry directly in it `days` days back.
+
+    A link's own time is set where the platform can (not on Windows, whose
+    os.utime cannot leave a link unfollowed); elsewhere a link is left as it is.
+    """
+    when = time.time() - days * DAY
+    own_link_time = os.utime in os.supports_follow_symlinks
+    for entry in [*path.iterdir(), path] if path.is_dir() else [path]:
+        if own_link_time:
+            os.utime(entry, (when, when), follow_symlinks=False)
+        elif not entry.is_symlink():
+            os.utime(entry, (when, when))
+
+
+def _run_folder(root: Path, name: str, days: float) -> Path:
+    folder = root / name
+    folder.mkdir(parents=True)
+    (folder / "detect-tools.json").write_text("{}", encoding="utf-8")
+    _age(folder, days)
+    return folder
+
+
+def test_sweep_runs_gives_the_run_root_a_self_ignoring_gitignore(tmp_path):
+    root = tmp_path / "_bmad-output" / ".skf-run"
+    first = mod.sweep_runs(root, "skf-setup-")
+    assert (first["gitignore"], first["removed"], first["failed"]) == ("created", [], [])
+    assert (root / ".gitignore").read_bytes() == b"*\n"
+    assert mod.sweep_runs(root, "skf-setup-")["gitignore"] == "kept"
+    (root / ".gitignore").write_text("# mine\n", encoding="utf-8")
+    assert mod.sweep_runs(root, "skf-setup-")["gitignore"] == "kept"
+    assert (root / ".gitignore").read_text(encoding="utf-8") == "# mine\n", "a .gitignore there is never edited"
+
+
+def test_sweep_runs_removes_only_setup_folders_unchanged_for_seven_days(tmp_path):
+    root = tmp_path / ".skf-run"
+    stale = _run_folder(root, "skf-setup-old11111", 8)
+    _run_folder(root, "skf-setup-new22222", 6)
+    touched = _run_folder(root, "skf-setup-touched3", 30)
+    (touched / "envelope.line").write_text("x", encoding="utf-8")  # changed now
+    other = _run_folder(root, "skf-create-skill-20260101T000000Z-abcd1234", 30)
+    loose = root / "skf-setup-a-file"
+    loose.write_text("x", encoding="utf-8")
+    _age(loose, 30)
+    result = mod.sweep_runs(root, "skf-setup-")
+    assert (result["removed"], result["failed"]) == (["skf-setup-old11111"], [])
+    assert not stale.exists() and other.is_dir() and loose.is_file()
+    assert sorted(p.name for p in root.iterdir()) == [".gitignore", "skf-create-skill-20260101T000000Z-abcd1234",
+                                                     "skf-setup-a-file", "skf-setup-new22222", "skf-setup-touched3"]
+    assert mod.sweep_runs(root, "skf-setup-", days=5)["removed"] == ["skf-setup-new22222"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
+def test_sweep_runs_never_follows_a_link(tmp_path):
+    root = tmp_path / ".skf-run"
+    root.mkdir()
+    target = _run_folder(tmp_path, "elsewhere", 30)
+    (root / "skf-setup-linked00").symlink_to(target, target_is_directory=True)
+    assert mod.sweep_runs(root, "skf-setup-")["removed"] == []
+    assert (target / "detect-tools.json").is_file() and (root / "skf-setup-linked00").is_symlink()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
+def test_sweep_runs_leaves_a_linked_run_root_alone(tmp_path):
+    """A run root that is a link is not followed: no .gitignore is written there and nothing is removed."""
+    elsewhere = tmp_path / "elsewhere"
+    old = _run_folder(elsewhere, "skf-setup-old00000", 30)
+    root = tmp_path / "_bmad-output" / ".skf-run"
+    root.parent.mkdir()
+    root.symlink_to(elsewhere, target_is_directory=True)
+    assert mod.sweep_runs(root, "skf-setup-") == {"status": "ok", "run_root": str(root), "gitignore": "kept",
+                                                  "removed": [], "failed": []}
+    assert old.is_dir() and not (elsewhere / ".gitignore").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junctions")
+def test_sweep_runs_never_follows_a_junction(tmp_path):
+    """Python 3.11 has no os.path.isjunction and its islink is False for a junction: a real
+    junction as the run root is still left alone."""
+    import _winapi  # Windows only
+
+    elsewhere = tmp_path / "elsewhere"
+    old = _run_folder(elsewhere, "skf-setup-old00000", 30)
+    root = tmp_path / "_bmad-output" / ".skf-run"
+    root.parent.mkdir()
+    _winapi.CreateJunction(str(elsewhere), str(root))
+    assert mod._is_junction(str(root)) and not os.path.islink(root)
+    assert mod.sweep_runs(root, "skf-setup-")["gitignore"] == "kept"
+    assert old.is_dir() and not (elsewhere / ".gitignore").exists()
+
+    # A junction among the run folders is recognised too (Windows cannot age its own time to test the sweep).
+    _winapi.CreateJunction(str(old), str(tmp_path / "skf-setup-link0000"))
+    assert mod._is_junction(str(tmp_path / "skf-setup-link0000"))
+
+
+def test_is_junction_reads_no_junction_where_there_is_none(tmp_path):
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    assert not mod._is_junction(str(folder)) and not mod._is_junction(str(tmp_path / "missing"))
+
+
+def test_the_contract_says_what_setup_still_does_through_a_linked_run_root():
+    """sweep-runs leaves a linked or junction `.skf-run` alone, but the run folder is still made and removed
+    through it (SKILL.md's mkdir and mktemp, report.md's rmdir), so the contract names both halves."""
+    refs = ROOT / "skills" / "skf-init-forge"
+    contract = " ".join((refs / "references" / "invocation-contract.md").read_text(encoding="utf-8").split())
+    assert ("When `.skf-run` is itself a link or junction, setup writes no `.gitignore` there and removes no old run "
+            "folder, though it still makes its own run folder through the link and removes it when the run ends"
+            ) in contract
+    assert 'mktemp -d "{project-root}/_bmad-output/.skf-run/skf-setup-XXXXXXXX"' in (refs / "SKILL.md").read_text(
+        encoding="utf-8")
+    assert 'rmdir "{run_dir}"' in (refs / "references" / "report.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("args,message", [
+    (["--run-root", "{tmp}/_bmad-output", "--prefix", "skf-setup-"], "--run-root must name the .skf-run folder"),
+    (["--run-root", "{tmp}/.skf-run", "--prefix", "skf-"], "--prefix must be skf- plus a workflow name"),
+    (["--run-root", "{tmp}/.skf-run", "--prefix", "setup-"], "--prefix must be skf- plus a workflow name"),
+    (["--run-root", "{tmp}/.skf-run", "--prefix", "skf-setup-", "--days", "0"], "--days must be 1 or more"),
+], ids=["not-the-run-root", "every-workflow", "not-skf", "zero-days"])
+def test_sweep_runs_refuses_what_could_remove_another_folder(tmp_path, args, message):
+    done = _cli(*["sweep-runs", *(arg.replace("{tmp}", str(tmp_path)) for arg in args)])
+    assert (done.returncode, done.stdout) == (1, "")
+    assert message in json.loads(done.stderr)["message"]
+    assert not (tmp_path / ".skf-run").exists() and not (tmp_path / "_bmad-output").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_after_a_sweep_git_lists_nothing_under_the_run_root_and_still_lists_bmad_output(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    output = project / "_bmad-output"
+    (output / "planning").mkdir(parents=True)
+    (output / "planning" / "prd.md").write_text("# PRD\n", encoding="utf-8")
+    _run_folder(output / ".skf-run", "skf-setup-halted00", 1)
+    _run_folder(output / ".skf-run", "skf-create-skill-run", 1)
+    done = _cli("sweep-runs", "--run-root", str(output / ".skf-run"), "--prefix", "skf-setup-")
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {"status": "ok", "run_root": str(output / ".skf-run"), "gitignore": "created",
+                                       "removed": [], "failed": []}
+    status = subprocess.run(["git", "-C", str(project), "status", "--porcelain", "--untracked-files=all"],
+                            capture_output=True, text=True, check=True).stdout.splitlines()
+    assert status == ["?? _bmad-output/planning/prd.md"]
+
+
+# ─── tool versions, the ccc embedder and a large first index ───────────────
+
+
+def test_tool_versions_come_from_the_detector_probes_and_validate(tmp_path):
+    detect = _detect_output()
+    detect["tools"]["ccc"] = {"available": True, "daemon": "healthy", "version": "0.2.44"}
+    detect["tools"]["uv"] = {"available": True, "version": "uv 0.13.15 (8e1f6c2a3 2026-12-01)"}
+    run_dir = _stage(tmp_path / "skf-setup-RUN", detect=detect)
+    done = _cli_in(["emit", "--run-dir", str(run_dir)], json.dumps(REPORT_CONTEXT))
+    assert done.returncode == 0, done.stderr
+    env = _envelope_of(done.stdout)
+    assert mod._validate_against_schema(env, _schema()) == []
+    # git is below its minimum: it keeps its version; qmd is missing; gh's date and uv's build are dropped.
+    assert env["skf_setup"]["tool_versions"] == {"ast_grep": "0.45.3", "gh_cli": "2.91.0", "qmd": None,
+                                                 "ccc": "0.2.44", "git": "2.10.0", "uv": "0.13.15"}
+
+
+def test_tool_versions_of_a_hand_built_payload_are_null_and_a_blocked_envelope_has_none():
+    env = mod.assemble_envelope(_baseline_payload())["skf_setup"]
+    assert env["tool_versions"] == {key: None for key in ("ast_grep", "gh_cli", "qmd", "ccc", "git", "uv")}
+    blocked = mod.assemble_blocked_envelope("on-activation:uv-missing", "uv is not installed")
+    assert "tool_versions" not in blocked["skf_setup"]
+    assert mod._validate_against_schema(blocked, _schema()) == []
+    props = _schema()["properties"]["skf_setup"]
+    assert "tool_versions" not in props["required"], "optional: a v1 consumer and a blocked line stay valid"
+    assert "required" not in props["properties"]["tool_versions"]
+
+
+def test_a_first_run_reports_no_previous_tier_and_no_tier_change():
+    env = mod.assemble_envelope(_baseline_payload())["skf_setup"]
+    assert (env["previous_tier"], env["tier_changed"]) == (None, False)
+    assert env["tools_added"] == ["ast_grep", "ccc", "gh_cli", "qmd"]
+
+
+@pytest.mark.parametrize("embedder,warning", [
+    (VOYAGE, "ccc_embedder_remote: litellm voyage/voyage-4-large"),
+    ({"provider": "litellm", "model": None, "local": False}, "ccc_embedder_remote: litellm"),
+    (LOCAL, None),
+    (None, None),
+], ids=["hosted", "no-model", "local", "unread"])
+def test_a_litellm_embedder_is_a_warning(embedder, warning):
+    warnings = mod.assemble_envelope({**_baseline_payload(), "ccc_embedder": embedder})["skf_setup"]["warnings"]
+    assert [w for w in warnings if w.startswith("ccc_embedder")] == ([warning] if warning else [])
+
+
+@pytest.mark.parametrize("estimate,index,warning", [
+    (2095, "created", "ccc_index_large: about 2095 files in the first index, built this run"),
+    (2095, "skipped", "ccc_index_large: about 2095 files in the first index, not built yet"),
+    (2095, "failed", "ccc_index_large: about 2095 files in the first index, the build failed this run"),
+    (1000, "skipped", "ccc_index_large: about 1000 files in the first index, not built yet"),
+    ((100000, True), "skipped", "ccc_index_large: at least 100000 files in the first index, not built yet"),
+    ((1500, True), "created", "ccc_index_large: at least 1500 files in the first index, built this run"),
+    (999, "skipped", None), ((999, True), "skipped", None), (None, "skipped", None), (True, "skipped", None),
+])
+def test_a_first_index_of_a_thousand_files_or_more_is_a_warning(estimate, index, warning):
+    """The warning says how this run's first index ended, and "at least" for a count the walk cut short."""
+    estimate, partial = estimate if isinstance(estimate, tuple) else (estimate, False)
+    payload = {**_baseline_payload(), "ccc_index_estimate": estimate, "ccc_index_estimate_partial": partial,
+               "ccc_index": {"status": index, "indexed_path": None, "file_count": None}}
+    warnings = mod.assemble_envelope(payload)["skf_setup"]["warnings"]
+    assert [w for w in warnings if w.startswith("ccc_index_large")] == ([warning] if warning else [])
+
+
+NOT_BUILT = ("  First index: about 2095 files, not built yet. To leave folders out of it, add them to exclude_patterns "
+             "in .cocoindex_code/settings.yml before the index is built (the next `/skf-init-forge` run, or the first "
+             "ccc search, from any SKF workflow or your own `ccc` use)")
+
+
+@pytest.mark.parametrize("index,flags,line", [
+    ("created", {}, "  First index: about 2095 files, embedded this run. To drop folders from it, add them to "
+                    "exclude_patterns in .cocoindex_code/settings.yml, then run `ccc index` in the project root"),
+    ("failed", {}, "  First index: about 2095 files; the build failed this run, and part of it may already be "
+                   "embedded. To leave folders out of the next build, add them to exclude_patterns in "
+                   ".cocoindex_code/settings.yml"),
+    ("skipped", {}, NOT_BUILT),
+    ("skipped", {"ccc_index_deferred": True}, NOT_BUILT),
+    ("skipped", {"ccc_index_held": True}, NOT_BUILT),
+], ids=["index", "index-failed", "skip", "defer", "held"])
+def test_the_first_index_line_follows_how_the_index_ended(index, flags, line):
+    lines = _banner(**_ccc(index=index, count=2096 if index == "created" else None, ccc_index_estimate=2095,
+                           ccc_indexing_failed_reason="ccc index timed out" if index == "failed" else None, **flags))
+    assert line in lines
+    assert sum(entry.startswith("  First index:") for entry in lines) == 1
+
+
+def test_a_count_the_walk_cut_short_reads_at_least():
+    lines = _banner(**_ccc(index="skipped", ccc_index_estimate=100000, ccc_index_estimate_partial=True))
+    assert NOT_BUILT.replace("about 2095", "at least 100000") in lines
+
+
+def test_the_drop_advice_names_the_command_the_skip_lane_names():
+    """A setup re-run keeps an index under a day old, so the advice for a built index is the
+    command the merge helper's --ccc-skip-index warning names, not another setup run."""
+    merge = (Path(mod.__file__).parent / "skf-merge-ccc-exclusions.py").read_text(encoding="utf-8")
+    joined = re.sub(r'"\s*\n\s*f?"', "", merge)  # adjacent string literals as one
+    assert f"but the index was not rebuilt; {mod.REINDEX_ADVICE.replace('`', '')} or re-run" in joined
+
+
+def test_fold_staged_takes_the_embedder_and_the_estimate_from_the_ccc_result():
+    result = {**CCC_RESULT, "index_estimate": 2095, "index_estimate_partial": True, "index_held": True,
+              "embedder": VOYAGE}
+    folded = mod.fold_staged({}, {mod.STAGED_CCC: result})
+    assert (folded["ccc_embedder"], folded["ccc_index_estimate"]) == (VOYAGE, 2095)
+    assert (folded["ccc_index_estimate_partial"], folded["ccc_index_held"]) == (True, True)
+    failed = mod.fold_staged({}, {mod.STAGED_CCC: {"status": "error", "message": "boom", "embedder": VOYAGE}})
+    assert (failed["ccc_embedder"], failed["ccc_index_estimate"]) == (None, None)
+    older = mod.fold_staged({}, {mod.STAGED_CCC: CCC_RESULT})
+    assert (older["ccc_embedder"], older["ccc_index_estimate"]) == (None, None), "a result with neither key"

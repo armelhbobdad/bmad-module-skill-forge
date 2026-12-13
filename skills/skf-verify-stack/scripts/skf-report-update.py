@@ -124,6 +124,9 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # The shared scripts this one runs. Installed (under _bmad/skf/scripts/ or an IDE's
 # skills folder) and in a dev checkout (src/), shared/ sits beside this
 # skill's folder.

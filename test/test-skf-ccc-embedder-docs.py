@@ -1,0 +1,69 @@
+"""Pins for what the user docs say about ccc's embedder and a first ccc index.
+
+- The architecture guide's Security bullet says when source code can leave
+  the machine: ccc indexes with the embedder its own global_settings.yml
+  names (LiteLLM, possibly hosted, unless it is sentence-transformers), and
+  QMD embeds locally unless its `models.embed` names a remote endpoint. It no
+  longer says, unqualified, that code never leaves the machine.
+- Getting Started gives the order that keeps folders out of a first index:
+  run setup with `--ccc-skip-index`, add the exclusions, run it again; an
+  interactive run asks before a large first index, and a headless one never
+  does. Workflows says how a headless run gets the count first.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ARCHITECTURE = REPO_ROOT / "docs" / "architecture.md"
+GETTING_STARTED = REPO_ROOT / "docs" / "getting-started.md"
+WORKFLOWS = REPO_ROOT / "docs" / "workflows.md"
+
+
+def _bullet(path: Path, start: str) -> str:
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith(start)]
+    assert len(lines) == 1, f"{path.name}: expected one line starting {start!r}, found {len(lines)}"
+    return lines[0]
+
+
+def test_the_security_bullet_makes_the_local_claim_conditional_on_the_embedders():
+    text = ARCHITECTURE.read_text(encoding="utf-8")
+    assert "never leaves the machine" not in text
+    assert "All processing is local" not in text
+    bullet = _bullet(ARCHITECTURE, "- **Source code stays on the machine unless an embedder you configured sends it out.**")
+    for needle in ("`global_settings.yml`", "`$COCOINDEX_CODE_DIR`", "`~/.cocoindex_code/`",
+                   "`sentence-transformers`", "LiteLLM", "hosted API",
+                   "any local source an SKF workflow searches or compiles from, a workspace clone or a local folder",
+                   "any ccc search can refresh the index it reads (all of it after a `--ccc-skip-index` setup)",
+                   "ccc follows a link to a folder, so a link in the project brings in that folder's files too, even "
+                   "outside it",
+                   "`ccc_embedder_remote`", "`models.embed`"):
+        assert needle in bullet, needle
+    # The project's settings.yml chooses files, not the embedder.
+    assert "`.cocoindex_code/settings.yml` only lists the files to index" in bullet
+    # The Tessl Review and Snyk exceptions stay in the same bullet.
+    assert "`tessl_review_workspace`" in bullet and "`SNYK_TOKEN`" in bullet
+
+
+def test_getting_started_lets_a_user_exclude_folders_before_the_first_index():
+    bullet = _bullet(GETTING_STARTED, "- **To exclude a folder yourself,**")
+    assert "only after setup has run" not in bullet
+    skip = bullet.index("run `/skf-init-forge --ccc-skip-index` first")
+    add = bullet.index("add them", skip)
+    again = bullet.index("then run `/skf-init-forge` again", add)
+    assert skip < add < again
+    assert "`ccc_index_large`" in bullet and "1000 files or more" in bullet
+    # An interactive run asks before a large first index; a headless one gets the count from a skip run.
+    assert "asks whether to build it now, skip it for now or stop so you can add exclusions first" in bullet
+    assert "A `--headless` or `--quiet` run never asks" in bullet
+    assert "`--ccc-skip-index`, which reports the count and builds nothing" in bullet
+    # Setup keeps a built index for a day, so only `ccc index` applies an exclusion to it.
+    assert "takes effect at the next `ccc index` in the project root" in bullet
+
+
+def test_workflows_says_how_a_headless_run_gets_the_count_first():
+    text = WORKFLOWS.read_text(encoding="utf-8")
+    for needle in ("`..., the build failed this run`", "`..., not built yet`", "`at least <n>`",
+                   "run it once with `--ccc-skip-index` to get that count before anything is built"):
+        assert needle in text, needle

@@ -322,6 +322,9 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 ATOMIC_WRITER = SHARED_SCRIPTS / "skf-atomic-write.py"
 FEASIBILITY_READER = SHARED_SCRIPTS / "skf-validate-feasibility-report.py"

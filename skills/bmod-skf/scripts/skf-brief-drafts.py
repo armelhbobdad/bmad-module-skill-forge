@@ -85,6 +85,9 @@ import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 HERE = Path(__file__).resolve().parent
 RESOLVE_PACKAGE = HERE / "skf-resolve-package.py"
 VALIDATE_BRIEF = HERE / "skf-validate-brief-schema.py"

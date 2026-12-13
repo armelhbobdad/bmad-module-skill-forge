@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  The architecture guide no longer says source code never leaves the machine. It now says when it can: ccc indexes the project and any local source an SKF workflow searches or compiles from, a workspace clone or a local folder (Setup Forge builds the project index, and any ccc search can refresh the index it reads), and the files behind any link to a folder, even outside the project, with the embedder its own `global_settings.yml` names, and any provider but a local `sentence-transformers` model, including ccc's default when the file names none, is a LiteLLM model that can be a hosted API receiving the chunks of every file it indexes. QMD's embeddings stay local unless its `models.embed` names a remote endpoint. The Tessl Review and Snyk exceptions are unchanged.
+prs: [1328]

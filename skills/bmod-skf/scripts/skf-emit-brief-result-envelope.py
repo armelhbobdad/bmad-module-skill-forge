@@ -80,6 +80,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 WORKFLOW = "skf-brief-skill"
 PREFIX = "SKF_BRIEF_RESULT_JSON: "
 EMITTER = Path(__file__).resolve().parent / "skf-emit-result-envelope.py"

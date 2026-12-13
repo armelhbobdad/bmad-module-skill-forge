@@ -149,6 +149,9 @@ import re
 import sys
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 WORKFLOW = "skf-test-skill"
 # testResult -> (verdict, summary.result, exit_code, next_workflow)
 VERDICTS = {

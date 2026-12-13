@@ -74,7 +74,7 @@ Now that section 2 has bound `{previous_tier}` and `{previous_detection_date}`, 
 - Create `{forge_data_folder}/` if missing
 - When ccc is available: prepare `{project-root}/.cocoindex_code/settings.yml` (run `ccc init` if it is missing, which in a git checkout also adds `/.cocoindex_code/` to `.gitignore`; merge the SKF exclusion patterns and remove ones a previous folder config left behind), then create or refresh the project ccc index, which a run with `--ccc-skip-index` skips
 
-**About the ccc index:** ccc builds it with the embedding provider its own settings name, which may be a remote API that receives the project's files SKF does not exclude; to set up without building it, run it with `--ccc-skip-index`.
+**About the ccc index:** ccc builds it with the embedding provider its own `global_settings.yml` names, which may be a remote API that receives the project's files SKF does not exclude, and a first index of a large project can take many minutes. To set up without building it, run it with `--ccc-skip-index`; to leave folders out of the first index, run it with `--ccc-skip-index`, which reports the size of a first index of 1000 files or more, add them to `exclude_patterns` in `.cocoindex_code/settings.yml`, then run it again.
 
 **About tiers:** SKF picks one of four tiers (Quick / Forge / Forge+ / Deep) based on which tools are installed, each at its minimum version or newer. **All four are fully usable**: higher tiers add power, they don't fix gaps. If you're new and only have a base Python install, Quick tier is the right starting point and the report at the end will show you exactly which tools to install or upgrade if you want to climb later."
 

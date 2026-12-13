@@ -134,6 +134,9 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 
 def frontmatter_fields(fm_text):
     """The frontmatter block read as YAML: `(fields, None)`, or `(None, problem)`.
