@@ -2223,8 +2223,8 @@ BANNER_CASES = [
      "refreshes the index"),
     ('ccc_index_result is "skipped" and ccc_index_held is true', _ccc(index="skipped", ccc_index_held=True),
      _ccc(index="skipped"),
-     "  skipped at your choice before the first index. The next `/skf-init-forge` run asks again; a Create Skill "
-     "or Create Stack Skill search builds it without asking"),
+     "  skipped at your choice before the first index. The next `/skf-init-forge` run asks again; the first ccc "
+     "search, from any SKF workflow or your own `ccc` use, builds it without asking"),
     ('ccc_index_result is "failed"', _ccc(index="failed", ccc_indexing_failed_reason="daemon down"), _ccc(),
      "  indexing failed, semantic discovery unavailable this session (daemon down)"),
     ('ccc_embedder.provider is not "sentence-transformers"', _ccc(ccc_embedder=VOYAGE), _ccc(ccc_embedder=LOCAL),
@@ -2244,8 +2244,8 @@ BANNER_CASES = [
     ('ccc_index_estimate >= 1000 and ccc_index_result is "skipped"',
      _ccc(index="skipped", ccc_index_estimate=2095), _ccc(index="created", count=2096, ccc_index_estimate=2095),
      "  First index: about 2095 files, not built yet. To leave folders out of it, add them to exclude_patterns in "
-     ".cocoindex_code/settings.yml before the index is built (the next `/skf-init-forge` run, or the first Create "
-     "Skill or Create Stack Skill search)"),
+     ".cocoindex_code/settings.yml before the index is built (the next `/skf-init-forge` run, or the first ccc "
+     "search, from any SKF workflow or your own `ccc` use)"),
     ("ccc_exclusion_warnings is non-empty", _ccc(ccc_exclusion_warnings=["a note"]), _ccc(),
      "  CCC exclusion notes:"),
     ("preferences_created is true", {"preferences_created": True}, {"preferences_created": False},
@@ -3864,7 +3864,7 @@ def test_a_first_index_of_a_thousand_files_or_more_is_a_warning(estimate, index,
 
 NOT_BUILT = ("  First index: about 2095 files, not built yet. To leave folders out of it, add them to exclude_patterns "
              "in .cocoindex_code/settings.yml before the index is built (the next `/skf-init-forge` run, or the first "
-             "Create Skill or Create Stack Skill search)")
+             "ccc search, from any SKF workflow or your own `ccc` use)")
 
 
 @pytest.mark.parametrize("index,flags,line", [

@@ -3392,6 +3392,15 @@ def test_no_advice_to_run_ccc_status_before_the_user_chose_to_build():
     assert building.index(hint) < building.index("--build-from")
 
 
+def test_the_skip_answer_names_what_builds_a_skipped_index():
+    """[S], the banner and the not-built advice name the same moment: any ccc search builds a skipped index."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    skip = text[text.index("**[S]kip**"):text.index("**[X]**")]
+    assert f"but {emit.FIRST_SEARCH}, builds it without asking" in skip
+    assert "a ccc plugin or hook in your agent that runs `ccc index`" in skip
+    assert "Create Stack Skill search" not in text
+
+
 def test_ccc_index_step_never_runs_ccc_init():
     text = CCC_INDEX_STEP.read_text(encoding="utf-8")
     blocks = _bash_blocks(text)

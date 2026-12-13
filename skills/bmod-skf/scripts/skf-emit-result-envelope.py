@@ -512,6 +512,9 @@ CCC_LARGE_INDEX_FILES = 1000
 # What applies an exclude_patterns change to an index already built: a setup
 # re-run keeps an index under a day old, so only `ccc index` re-reads settings.yml.
 REINDEX_ADVICE = "run `ccc index` in the project root"
+# What builds an index setup left unbuilt: any ccc search refreshes the index it
+# reads, so the first one builds all of it.
+FIRST_SEARCH = "the first ccc search, from any SKF workflow or your own `ccc` use"
 # ccc's one embedding provider that runs on this machine (skf-merge-ccc-exclusions.py).
 LOCAL_EMBEDDER = "sentence-transformers"
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
@@ -1473,7 +1476,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
             ("skipped", "skipped (--require-tier not met). The next `/skf-init-forge` run that meets the "
                         "required tier builds or refreshes the index" if deferred else
                         "skipped at your choice before the first index. The next `/skf-init-forge` run asks "
-                        "again; a Create Skill or Create Stack Skill search builds it without asking" if held else
+                        f"again; {FIRST_SEARCH}, builds it without asking" if held else
                         "skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to "
                         "build or refresh the index when you're ready"),
             ("failed", "indexing failed, semantic discovery unavailable this session"
@@ -1495,7 +1498,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
         elif large is not None and index == "skipped":
             ccc.append(f"  First index: {large} files, not built yet. To leave folders out of it, add them to "
                        "exclude_patterns in .cocoindex_code/settings.yml before the index is built (the next "
-                       "`/skf-init-forge` run, or the first Create Skill or Create Stack Skill search)")
+                       f"`/skf-init-forge` run, or {FIRST_SEARCH})")
         notes = _strings(payload.get("ccc_exclusion_warnings"))
         if notes:
             # Shown as the merge helper wrote them, like the envelope: a note

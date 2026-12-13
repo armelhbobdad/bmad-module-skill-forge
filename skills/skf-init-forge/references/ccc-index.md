@@ -59,7 +59,7 @@ When the call printed a JSON object whose `index_held` is `true` (only a run wit
 "**ccc's first index of this project would embed <size> files.** ccc sends the chunks of each one to the embedder its global_settings.yml names, and a first index this size can take a long time.
 
 **[B]uild** it now (default)
-**[S]kip** it for now: setup finishes without it, the next `/skf-init-forge` run asks again, and a Create Skill or Create Stack Skill search builds it without asking
+**[S]kip** it for now: setup finishes without it, and the next `/skf-init-forge` run asks again, but the first ccc search, from any SKF workflow or your own `ccc` use, builds it without asking, and so can a ccc plugin or hook in your agent that runs `ccc index`
 **[X]** Stop setup here, to add folders to `exclude_patterns` in `.cocoindex_code/settings.yml` first"
 
 Wait for the user's choice.
