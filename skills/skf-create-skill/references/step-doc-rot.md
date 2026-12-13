@@ -56,7 +56,7 @@ The script prints `{scanned, scanned_skipped, matches, match_count, excluded_cou
 - `pattern`: the correction keyword the line holds, or null for a changelog, release or pull request line that only names an export
 - `candidate_category`: the kind of change that keyword suggests, such as `Deprecation`, `Removal` or `Rename` (null with `pattern`); a ranking hint to check, not a verdict
 - `exports`: the provenance map's export names the line names
-- `release` and `section`: the nearest heading above the line that names a version (`## [2.3.0] - 2024-05-01`, `## v2.3.0`), and the nearest one under it (`### Removed`), each null when there is none
+- `release` and `section`: the nearest heading above the line that names a version (`## [2.3.0] - 2024-05-01`, `## v2.3.0`), and the nearest one under it (`### Removed`), each null when there is none. A release ends at the next heading of its level or a higher one that names no version (a pull request's `## #11: Rename Client`): the lines under that heading have no `release`, and the heading is their `section`
 - `occurrences` and `duplicate_of`: how many keyword hits collapsed into this candidate (two keywords of one kind on one line count twice), and where the others are
 
 The script has already excluded matches inside the compiled SKILL.md's own frontmatter and `## Migration & Deprecation Warnings` section, collapsed repeated lines, and capped the list at `cap` candidates, keyword hits and lines under a change section first: a heading whose whole text names a change (`### Removed`, `## Breaking Changes`), never one with such a word inside it, such as GitHub's generated `## What's Changed`.

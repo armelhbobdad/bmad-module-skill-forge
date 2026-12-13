@@ -19,7 +19,10 @@ project's own announcements (the temporal feeder's changelog.md,
 releases.md and prs.md) that names an export the map lists is a candidate
 too. Every candidate carries the nearest headings above it: `release`, the
 nearest one naming a version (`## [2.3.0] - 2024-05-01`, `## v2.3.0`), and
-`section`, the nearest one under that (`### Removed`). The step's judgment
+`section`, the nearest one under that (`### Removed`). A release ends at the
+next heading of its level or a higher one (fewer `#`s): one that names no
+version (a pull request's `## #11: Rename Client`) leaves the lines under it
+with no release. The step's judgment
 pass decides which candidates are live corrections, then caps the blocks at
 10. Running the scan here (instead of in-prompt) keeps the candidate list
 identical for identical feeders: the model never hand-greps multi-KB
@@ -198,10 +201,14 @@ def scan_text(
     names an export of `exports` (pattern and candidate_category null).
     Every record carries the line's `exports` and the nearest `release` and
     `section` headings above it (headings inside a code fence do not count).
+    A release heading holds the lines up to the next heading of its level or
+    a higher one: such a heading that names no version ends it, so the lines
+    under it have no release, and the heading is their section.
     line_number is 1-indexed. Pure: no I/O.
     """
     matches: list[dict] = []
     release: str | None = None
+    release_level = 0
     section: str | None = None
     fenced = False
     for idx, line in enumerate(text.splitlines(), start=1):
@@ -210,9 +217,12 @@ def scan_text(
         heading = None if fenced else _HEADING.match(line)
         if heading:
             title = line.strip()
+            level = len(heading.group(1))
             if _RELEASE_HEADING.search(heading.group(2)):
-                release, section = title, None
+                release, release_level, section = title, level, None
             else:
+                if release is not None and level <= release_level:
+                    release, release_level = None, 0
                 section = title
         named = named_exports(line, exports) if exports else []
         lowered = line.lower()

@@ -127,6 +127,38 @@ def test_a_change_bullet_naming_an_export_is_a_candidate():
     assert by_line[11]["candidate_category"] is None
 
 
+# A pull request feed whose bump title names versions: `### 4.13.19` opens a
+# release inside `## #10`, and `## #11`, which names none, closes it.
+PRS_WITH_A_BUMP = (
+    "# Pull requests\n\n## #10: Bump foo from 4.13.13 to 4.13.19\n\n### 4.13.19\n\n"
+    "- Client.close_all is deprecated in this bump.\n\n"
+    "## #11: Rename Client helper\n\n- Client.close_all was renamed to Client.close in this pull request.\n"
+)
+
+
+def test_a_release_ends_at_a_heading_of_its_level_that_names_no_version():
+    """A heading of the release's level or a higher one that names no version
+    ends it: the lines under `## #11` have no release, and that heading is
+    their section, while the line under `### 4.13.19` keeps it."""
+    matches = {m["line_number"]: m for m in scan_text(PRS_WITH_A_BUMP, "prs.md", SAMPLE_EXPORTS, True)}
+    assert (matches[7]["release"], matches[7]["section"]) == ("### 4.13.19", None)
+    assert matches[11]["release"] is None
+    assert matches[11]["section"] == "## #11: Rename Client helper"
+
+
+@pytest.mark.parametrize("heading, release", [
+    ("#### Notes", "### 2.0.0"),          # deeper: a section of the release
+    ("### Migration Guide", None),         # the release's own level
+    ("## Contributors", None),             # higher
+    ("### 1.9.0", "### 1.9.0"),            # another release replaces it
+])
+def test_only_a_heading_at_or_above_the_release_level_ends_it(heading, release):
+    text = f"## Changelog\n\n### 2.0.0\n\n{heading}\n\n- `load` is deprecated now.\n"
+    (match,) = scan_text(text, "changelog.md", frozenset({"load"}), True)
+    assert match["release"] == release
+    assert match["section"] == (None if heading.endswith("1.9.0") else heading)
+
+
 def test_without_provenance_only_keywords_are_candidates():
     """The scan as it was: the sample gives only `### Deprecated`'s lines."""
     assert [m["line_number"] for m in scan_text(KEEP_A_CHANGELOG, "changelog.md")] == [7, 8]
