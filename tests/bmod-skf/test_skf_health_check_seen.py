@@ -2568,6 +2568,13 @@ class TestSettings:
 # --------------------------------------------------------------------------
 
 
+# The project folder the drafts name. Absolute on every platform and Python: since Python 3.13
+# os.path.isabs on Windows no longer counts a path with a root and no drive (/work/project) as absolute, and
+# check-draft refuses a --project-dir that is not, so on Windows the folder has a drive.
+ROOT = "C:/" if os.name == "nt" else "/"
+PROJECT = ROOT + "work/project"
+
+
 def _home_env(home: Path) -> dict:
     return {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
 
@@ -2585,22 +2592,22 @@ class TestCheckDraft:
 
     def test_a_clean_draft_passes(self, tmp_path, home):
         body = _draft(tmp_path, rest="\n## Evidence\n- `src/skf-test-skill/references/report.md:12`: \"x\"\n")
-        code, out, err = _check(body, "/work/project", home)
+        code, out, err = _check(body, PROJECT, home)
         assert code == 0 and err == "", err
         assert json.loads(out) == {"clean": True}
 
     def test_each_line_that_names_a_users_folder_is_named(self, tmp_path, home):
         rest = ("\n## Evidence\n"
-                "- `/work/project/_bmad/skf/skf-test-skill/references/report.md:12`: \"x\"\n"
+                f"- `{PROJECT}/_bmad/skf/skf-test-skill/references/report.md:12`: \"x\"\n"
                 f"- `{home}/notes.md`\n"
                 "- `src/skf-test-skill/references/report.md:3`\n")
         body = _draft(tmp_path, rest=rest)
         header_lines = SAMPLE_HEADER.count("\n")
-        code, out, err = _check(body, "/work/project", home)
+        code, out, err = _check(body, PROJECT, home)
         assert code == 2 and out == ""
         message = json.loads(err)["message"]
         assert "--body-file" in message
-        assert f"line {header_lines + 3} holds the project's folder, /work/project" in message
+        assert f"line {header_lines + 3} holds the project's folder, {PROJECT}" in message
         assert f"line {header_lines + 4} holds the home folder, {home}" in message
         assert f"line {header_lines + 5}" not in message
 
@@ -2610,18 +2617,18 @@ class TestCheckDraft:
         code, _, err = _check(body, str(project), home)
         assert code == 2 and f"holds the project's folder, {project}" in json.loads(err)["message"]
 
-    @pytest.mark.parametrize("text", ["/work/project2/x.md", "/work/projects", "/srv/work/project/x",
-                                      "https://example.com/work/project/x", "/work/project.bak"],
+    @pytest.mark.parametrize("text", [PROJECT + "2/x.md", PROJECT + "s", ROOT + "srv/work/project/x",
+                                      "https://example.com/work/project/x", PROJECT + ".bak"],
                              ids=["longer-name", "plural", "inside-another-path", "url", "suffix"])
     def test_a_longer_name_or_another_path_is_no_match(self, tmp_path, home, text):
-        code, out, err = _check(_draft(tmp_path, rest=f"\n- `{text}`\n"), "/work/project", home)
+        code, out, err = _check(_draft(tmp_path, rest=f"\n- `{text}`\n"), PROJECT, home)
         assert code == 0, err
 
-    @pytest.mark.parametrize("text", ["/WORK/Project/x.md", "\\work\\project\\x.md", "(/work/project)",
-                                      "path: /work/project/", '"/work/project"'],
+    @pytest.mark.parametrize("text", [ROOT + "WORK/Project/x.md", ROOT.replace("/", "\\") + "work\\project\\x.md",
+                                      f"({PROJECT})", f"path: {PROJECT}/", f'"{PROJECT}"'],
                              ids=["letter-case", "backslashes", "parentheses", "trailing-slash", "quoted"])
     def test_any_form_of_the_folder_matches(self, tmp_path, home, text):
-        code, _, err = _check(_draft(tmp_path, rest=f"\n{text}\n"), "/work/project", home)
+        code, _, err = _check(_draft(tmp_path, rest=f"\n{text}\n"), PROJECT, home)
         assert code == 2 and "the project's folder" in json.loads(err)["message"]
 
     def test_a_windows_project_folder_matches_in_either_separator(self, tmp_path, home):
@@ -2634,13 +2641,13 @@ class TestCheckDraft:
             assert not pattern.search("C:\\Users\\someone\\project\\x.md")
 
     def test_a_project_folder_given_with_a_trailing_separator_still_matches(self, tmp_path, home):
-        code, _, err = _check(_draft(tmp_path, rest="\n- `/work/project/x.md`\n"), "/work/project/", home)
+        code, _, err = _check(_draft(tmp_path, rest=f"\n- `{PROJECT}/x.md`\n"), PROJECT + "/", home)
         assert code == 2 and "the project's folder" in json.loads(err)["message"]
 
-    @pytest.mark.parametrize("text", ["file:///work/project/x.md", "compiled in /work/project.",
-                                      "see /work/project. Then"], ids=["file-url", "sentence-end", "mid-sentence"])
+    @pytest.mark.parametrize("text", ["file:///" + PROJECT.lstrip("/") + "/x.md", f"compiled in {PROJECT}.",
+                                      f"see {PROJECT}. Then"], ids=["file-url", "sentence-end", "mid-sentence"])
     def test_a_file_url_or_a_sentence_end_still_names_the_folder(self, tmp_path, home, text):
-        code, _, err = _check(_draft(tmp_path, rest=f"\n{text}\n"), "/work/project", home)
+        code, _, err = _check(_draft(tmp_path, rest=f"\n{text}\n"), PROJECT, home)
         assert code == 2 and "the project's folder" in json.loads(err)["message"]
 
     @pytest.mark.parametrize("text", ["~/proj/x.md", "$HOME/proj/x.md", "${HOME}/proj/x.md",
@@ -2653,14 +2660,14 @@ class TestCheckDraft:
     @pytest.mark.parametrize("text", ["~/notes.md", "$HOME/notes.md", "${HOME}/notes.md", "%USERPROFILE%\\notes.md",
                                       "in $HOME."], ids=["tilde", "home-variable", "braced", "userprofile", "alone"])
     def test_the_home_folder_written_through_a_variable_is_named(self, tmp_path, home, text):
-        code, _, err = _check(_draft(tmp_path, rest=f"\n{text}\n"), "/work/project", home)
+        code, _, err = _check(_draft(tmp_path, rest=f"\n{text}\n"), PROJECT, home)
         assert code == 2 and "the home folder" in json.loads(err)["message"]
 
     @pytest.mark.parametrize("text", ["`$HOME/.skf/health-check-seen.json`", "`~/.skf/health-check-seen.json`",
                                       "a YAML null (`~`)", "~user/x", "$HOMEDIR/x"],
                              ids=["seen-cache", "seen-cache-tilde", "yaml-null", "another-users-home", "longer-name"])
     def test_skfs_own_home_folder_and_other_tildes_name_nobody(self, tmp_path, home, text):
-        code, out, err = _check(_draft(tmp_path, rest=f"\n{text}\n"), "/work/project", home)
+        code, out, err = _check(_draft(tmp_path, rest=f"\n{text}\n"), PROJECT, home)
         assert code == 0, err
 
     def test_the_project_folders_realpath_is_named_too(self, tmp_path, home):
@@ -2676,13 +2683,13 @@ class TestCheckDraft:
 
     def test_the_title_is_checked_too(self, tmp_path, home):
         body = _draft(tmp_path)
-        title = TITLE_PREFIX + "the rule misreads /work/project/notes"
+        title = TITLE_PREFIX + f"the rule misreads {PROJECT}/notes"
         code, out, err = _cli("check-draft", "--body-file", str(body), "--title", title, "--project-dir",
-                              "/work/project", env=_home_env(home))
+                              PROJECT, env=_home_env(home))
         assert code == 2 and out == ""
-        assert "the title holds the project's folder, /work/project" in json.loads(err)["message"]
+        assert f"the title holds the project's folder, {PROJECT}" in json.loads(err)["message"]
         code, out, err = _cli("check-draft", "--body-file", str(body), "--title", TITLE_PREFIX + DESCRIPTION,
-                              "--project-dir", "/work/project", env=_home_env(home))
+                              "--project-dir", PROJECT, env=_home_env(home))
         assert code == 0 and json.loads(out) == {"clean": True}, err
 
     @pytest.mark.parametrize("folder", ["/", "C:\\", "C:", "//"], ids=["root", "drive", "bare-drive", "slashes"])
@@ -2696,7 +2703,7 @@ class TestCheckDraft:
 
     def test_a_root_home_folder_is_skipped(self, tmp_path):
         body = _draft(tmp_path, rest="\n- `/usr/lib/x`\n")
-        code, out, err = _cli("check-draft", "--body-file", str(body), "--project-dir", "/work/project",
+        code, out, err = _cli("check-draft", "--body-file", str(body), "--project-dir", PROJECT,
                               env={**os.environ, "HOME": "/", "USERPROFILE": "/"})
         assert code == 0, err
 
@@ -2705,7 +2712,7 @@ class TestCheckDraft:
         assert code == 2 and out == "" and "--project-dir" in json.loads(err)["message"]
 
     def test_a_draft_that_cannot_be_read_exits_1(self, tmp_path, home):
-        code, out, err = _check(tmp_path / "bodies" / "missing.md", "/work/project", home)
+        code, out, err = _check(tmp_path / "bodies" / "missing.md", PROJECT, home)
         assert code == 1 and out == "" and "--body-file" in json.loads(err)["message"]
 
     def test_the_steps_call_checks_the_draft_it_wrote(self, tmp_path, home):
