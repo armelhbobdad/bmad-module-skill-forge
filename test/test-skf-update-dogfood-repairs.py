@@ -3,9 +3,9 @@
 
 Step prose is not executed by any test, so these checks pin the clauses and run the helpers they name:
 
-- Priority 8 places a zero-usage export's call where Test Skill's usage count reads it: a single-body skill's
-  first usage-synonym section, never a later one such as `## Common Workflows`, which `usage-scope` does not
-  count.
+- Priority 8 places a zero-usage export's call where Test Skill's usage count reads it: SKILL.md's first
+  usage-synonym section, which `usage-scope` counts in a single-body and a split-body read alike, or a new
+  `## Usage` section when there is none.
 - gap-spot-check.md §5 prints the reclassified and forwarded counts, so its numbers add up to `{gap_count}`.
 - write.md §4's Mode line names all three `update_mode` values and its Trigger line has a test-report form.
 - write.md §5's Gotchas changed trigger waits in gap-driven mode as Headline exports changed does.
@@ -63,31 +63,43 @@ def _load(path: Path, name: str):
 # Priority 8: a zero-usage export's call lands in the counted usage scope
 # --------------------------------------------------------------------------
 
-ZERO_USAGE_BULLET = "- **A zero-usage finding** (naive coherence:"
-SINGLE_BODY_SCOPE = ("In a single-body skill (no `*.md` file under `references/`), that is the section of SKILL.md's "
-                     "first heading whose full text, in any case, is a usage synonym")
-LATER_SECTION = ("a later usage section, such as a `## Common Workflows` after a `## Quick Start`, and the Key API "
-                 "Summary or Key Exports list are outside it, so a call there leaves the export unused")
-SPLIT_BODY_SCOPE = ("In a split-body skill, it is any usage section of SKILL.md, its `## Key API Summary`, "
-                    "`## Pattern Surface` or `## Key Exports` section, or any `references/*.md` file.")
+ZERO_USAGE_BULLET = "- **A zero-usage finding** (an entry whose `category` is `structural`"
+# 13.1.0 review: the change-manifest entry merge reads has no title, so the bullet keys on the entry's own fields and
+# reads the title's prefix from gaps.json, a prefix the test lane's rewording of the title keeps.
+RECOGNISED = ("(an entry whose `category` is `structural` and whose `name` is not null, the one structural gap Test "
+              "Skill gives an export; its title in `{run_dir}/gaps.json`, read by its `gap_id`, starts "
+              "`naive-coherence: exported`, then its kind and name, then `is not referenced`)")
+FIRST_SECTION = ("add one call of the export to the section of SKILL.md's first heading whose full text, in any case, "
+                 "is a usage synonym")
+EVERY_BODY = ("Test Skill's usage count (`skf-scan-skill-md-structure.py usage-scope`) reads that section whichever "
+              "body it reads the skill as, single or split")
+NO_HEADING = ("When SKILL.md has no usage-synonym heading, add a `## Usage` section just before `## Key API Summary` "
+              "and place the call there.")
 CALL_SOURCE = ("Take the call's form (its arguments and what it returns) from the export's provenance-map entry and "
-               "the source line that entry cites, never from the remediation's words")
+               "the source line that entry cites, never from the remediation's words; when "
+               "`{workspace_drift_status}` is `overridden`, take it from the provenance-map entry alone")
+DOCS_ONLY_CITATION = "the `[EXT:]` or `[QMD:]` citation of its source for a docs-only entry, which cites no source line"
 
 
 def test_priority_8_places_a_zero_usage_call_where_the_usage_count_reads_it():
-    """The bullet names the scope `usage-scope` counts, lists its usage synonyms, and cites the source line."""
+    """The bullet names the one section every body mode counts, lists the usage synonyms, adds a `## Usage` section
+    when there is none, and takes the call's form from the map (the map entry alone under a drift override)."""
     p8 = _slice(_read(MERGE), "**Priority 8: Process STRUCTURAL_FIX entries", "**If no STRUCTURAL_FIX entries:**")
     bullet = _slice(p8, ZERO_USAGE_BULLET, "\n")
-    for clause in (SINGLE_BODY_SCOPE, LATER_SECTION, SPLIT_BODY_SCOPE, CALL_SOURCE):
+    for clause in (RECOGNISED, FIRST_SECTION, EVERY_BODY, NO_HEADING, CALL_SOURCE, DOCS_ONLY_CITATION):
         assert clause in bullet, clause
     scan = _load(SCAN, "skf_scan_usage_scope_dogfood")
     for synonym in scan.REQUIRED_SYNONYMS["usage"]:
         assert f"`{synonym}`" in bullet, synonym
+    for gone in ("its title says", "In a single-body skill (no `*.md` file under `references/`)"):
+        assert gone not in bullet, gone
     assert EM_DASH not in bullet
     assert p8.index(ZERO_USAGE_BULLET) < p8.index("- **A split-body consistency finding**")
+    ledger = (REPO / "skills" / "skf-test-skill" / "scripts" / "gap-ledger.py").read_text(encoding="utf-8")
+    assert 'f"naive-coherence: exported {kind} `{name}` is not referenced' in ledger, "the prefix the bullet reads"
 
 
-SINGLE_BODY = """---
+SKILL_MD = """---
 name: demo
 description: Demo skill.
 ---
@@ -98,43 +110,71 @@ description: Demo skill.
 
 The demo library.
 
-## Quick Start
-
-```python
-import demo
-{quick_start}
-```
-
-## Common Workflows
-
-```python
-{workflows}
-```
-
+{usage}
 ## Key API Summary
 
-| Function | Purpose | Key parameters |
-| --- | --- | --- |
-| `parse` | Parse a value | `value` |
+| Function | Kind | Purpose | Key parameters |
+| --- | --- | --- | --- |
+| `parse` | function | Parse a value | `parse(text)` |
+
+## Full API Reference
+
+### parse(text)
+
+Parses `text` and returns a value, raising on bad input. Every option is listed here.
 """
+QUICK_START = "## Quick Start\n\n```python\nimport demo\n{call}\n```\n\n"
+WORKFLOWS = "## Common Workflows\n\n```python\n{call}\n```\n\n"
+USAGE = "## Usage\n\n```python\n{call}\n```\n\n"
 
 
-@pytest.mark.parametrize("quick_start, workflows, zero_usage", [
-    pytest.param("demo.load()", "demo.parse(text)", ["parse"], id="call-in-a-later-usage-section"),
-    pytest.param("demo.parse(text)", "demo.load()", [], id="call-in-the-first-usage-section"),
-])
-def test_usage_scope_counts_only_the_first_usage_section_of_a_single_body(tmp_path, quick_start, workflows,
-                                                                            zero_usage):
-    """The run behind the bullet: a call in `## Common Workflows`, the second usage-synonym section, leaves the
-    export in `zero_usage[]`; the same call in `## Quick Start`, the first, clears it."""
-    skill_md = tmp_path / "SKILL.md"
-    skill_md.write_text(SINGLE_BODY.format(quick_start=quick_start, workflows=workflows), encoding="utf-8")
-    proc = subprocess.run([sys.executable, str(SCAN), "usage-scope", str(skill_md), "--exports", "-"],
+def _usage_scope(tmp_path: Path, usage: str, body: str, reference: str | None = None) -> dict:
+    (tmp_path / "SKILL.md").write_text(SKILL_MD.format(usage=usage), encoding="utf-8")
+    if reference is not None:
+        (tmp_path / "references").mkdir(exist_ok=True)
+        (tmp_path / "references" / "api.md").write_text(f"# API\n\n```python\n{reference}\n```\n",
+                                                        encoding="utf-8")
+    proc = subprocess.run([sys.executable, str(SCAN), "usage-scope", str(tmp_path / "SKILL.md"), "--exports", "-",
+                           "--body", body],
                           input=json.dumps(["parse"]), capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    result = json.loads(proc.stdout)
-    assert [section["heading"] for section in result["scope"]["sections"]] == ["Quick Start"]
-    assert [export["name"] for export in result["zero_usage"]] == zero_usage
+    return json.loads(proc.stdout)
+
+
+def _unused(result: dict) -> list[str]:
+    return [export["name"] for export in result["zero_usage"]]
+
+
+@pytest.mark.parametrize("body", ["single", "split"])
+def test_a_call_in_the_first_usage_section_counts_in_either_body(tmp_path, body):
+    """The run behind the bullet: the call in `## Quick Start`, the first usage-synonym section, clears the finding
+    whether Test Skill reads the skill as single-body or split-body (a skill with a `references/` file and real
+    `## Full` content can be read either way, coherence-naive.md §2.4)."""
+    usage = QUICK_START.format(call="demo.load()") + WORKFLOWS.format(call="demo.load()")
+    usage = usage.replace("demo.load()", "demo.parse(text)", 1)
+    assert _unused(_usage_scope(tmp_path, usage, body, reference="demo.load()")) == []
+
+
+@pytest.mark.parametrize("where, body, unused", [
+    pytest.param("workflows", "single", ["parse"], id="a-later-usage-section-single-body"),
+    pytest.param("reference", "single", ["parse"], id="a-reference-file-single-body"),
+    pytest.param("reference", "split", [], id="a-reference-file-split-body"),
+])
+def test_a_call_elsewhere_counts_only_in_some_body(tmp_path, where, body, unused):
+    """Why the bullet names one section only: a call in `## Common Workflows` or in a `references/` file counts
+    for a split-body read but not a single-body one, and merge does not know which the next run makes."""
+    usage = QUICK_START.format(call="demo.load()") + WORKFLOWS.format(
+        call="demo.parse(text)" if where == "workflows" else "demo.load()")
+    reference = "demo.parse(text)" if where == "reference" else "demo.load()"
+    assert _unused(_usage_scope(tmp_path, usage, body, reference=reference)) == unused
+
+
+def test_a_usage_section_added_where_there_was_none_counts(tmp_path):
+    """No usage-synonym heading: usage-scope counts nothing until the repair adds `## Usage` before the Key API
+    Summary, as the bullet says."""
+    calling = "## Calling the API\n\n```python\ndemo.parse(text)\n```\n\n"
+    assert _unused(_usage_scope(tmp_path, calling, "single")) == ["parse"]
+    assert _unused(_usage_scope(tmp_path, calling + USAGE.format(call="demo.parse(text)"), "single")) == []
 
 
 # --------------------------------------------------------------------------
