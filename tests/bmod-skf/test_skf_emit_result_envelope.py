@@ -1725,13 +1725,21 @@ def test_a_kept_orphan_decision_names_no_collection():
 
 @pytest.mark.parametrize("flags,expected", [
     ({}, ["forge-tier.yaml"]),
-    # The envelope does not list preferences.yaml: step 2's skf-seed-sidecar.py creates it, and the
-    # payload's old preferences_yaml_created flag is ignored.
+    # The payload's old preferences_yaml_created flag is ignored: preferences.yaml is listed only when
+    # step 2's skf-seed-sidecar.py staged that it created the file (preferences_created).
     ({"preferences_yaml_created": True}, ["forge-tier.yaml"]),
     ({"settings_yml_written": True, "ccc_index": {"status": "created", "indexed_path": "/p", "file_count": 9}},
      ["forge-tier.yaml", "settings.yml", "ccc_index"]),
     ({"ccc_index": {"status": "fresh", "indexed_path": "/p", "file_count": 9}}, ["forge-tier.yaml"]),
-], ids=["minimal", "old-prefs-flag-ignored", "settings-and-new-index", "fresh-index"])
+    # #1315: what step 2's seeder wrote, folded from its staged result.
+    ({"preferences_created": True}, ["forge-tier.yaml", "preferences.yaml"]),
+    ({"sidecar_gitignore_added": True}, ["forge-tier.yaml", ".gitignore"]),
+    ({"gitignore_updated": True}, ["forge-tier.yaml", ".gitignore"]),
+    ({"preferences_created": True, "sidecar_gitignore_added": True, "gitignore_updated": True,
+      "settings_yml_written": True, "ccc_index": {"status": "created", "indexed_path": "/p", "file_count": 9}},
+     ["forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index"]),
+], ids=["minimal", "old-prefs-flag-ignored", "settings-and-new-index", "fresh-index", "preferences-created",
+        "sidecar-gitignore-line", "ccc-init-gitignore-line", "every-file"])
 def test_files_written_is_derived_when_the_payload_leaves_it_out(flags, expected):
     p = {k: v for k, v in _baseline_payload().items() if k != "files_written"}
     p.update(flags)
@@ -1786,6 +1794,10 @@ CLASSIFIED = {"status": "ok", "version": "v1", "live_names": ["a-docs"], "health
               "orphaned": [], "orphaned_paths": {}, "stale": [], "foreign_filtered_count": 0,
               "foreign_filtered_sample": []}
 # skf-merge-ccc-exclusions.py --build-index's result, as its --result-to file holds it.
+# skf-seed-sidecar.py's result on a first run, as step 2 stages it (#1315).
+SEED_RESULT = {"status": "ok", "preferences": "created",
+               "preferences_path": "/p/_bmad/_memory/forger-sidecar/preferences.yaml",
+               "gitignore": "added", "gitignore_path": "/p/.gitignore"}
 CCC_RESULT = {"status": "ok", "version": "v2", "written": True, "patterns_added": 3, "patterns_removed": 1,
               "gitignore_updated": True, "warnings": ["add /.cocoindex_code/ to the .gitignore at the project root"],
               "effective_patterns": ["**/_bmad", "skills"], "index_action": "index",
@@ -1793,15 +1805,28 @@ CCC_RESULT = {"status": "ok", "version": "v2", "written": True, "patterns_added"
                         "file_count": 12, "failed_reason": None}}
 
 
-def _stage(run_dir: Path, detect=None, classify=None, clean_stale=None, ccc=None, remove=None) -> Path:
+def _stage(run_dir: Path, detect=None, classify=None, clean_stale=None, ccc=None, remove=None, seed=None) -> Path:
     """A setup run folder: each helper output given (a string is written as it is)."""
     run_dir.mkdir(parents=True, exist_ok=True)
     for name, value in ((mod.STAGED_DETECT, detect), (mod.STAGED_CLASSIFY, classify),
                         (mod.STAGED_CLEAN_STALE, clean_stale), (mod.STAGED_CCC, ccc),
-                        (mod.STAGED_REMOVE, remove)):
+                        (mod.STAGED_REMOVE, remove), (mod.STAGED_SEED, seed)):
         if value is not None:
             (run_dir / name).write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
     return run_dir
+
+
+@pytest.mark.parametrize("seed,expected", [
+    (SEED_RESULT, (True, True)),
+    ({**SEED_RESULT, "preferences": "kept", "gitignore": "covered"}, (False, False)),
+    ({**SEED_RESULT, "preferences": "kept", "gitignore": "not-applicable", "gitignore_path": None}, (False, False)),
+    (None, (False, False)),
+], ids=["first-run", "re-run", "sidecar-elsewhere", "seeder-failed"])
+def test_fold_staged_reads_what_the_sidecar_seeder_wrote(seed, expected):
+    """#1315: step 2 stages skf-seed-sidecar.py's result, so the envelope and banner name what it wrote."""
+    folded = mod.fold_staged({}, {mod.STAGED_SEED: seed})
+    assert (folded["preferences_created"], folded["sidecar_gitignore_added"]) == expected
+    assert "preferences_created" not in mod.fold_staged({}, {}), "no staged file leaves the payload's own"
 
 
 def test_fold_staged_takes_every_detector_field_from_the_file():
@@ -1990,7 +2015,7 @@ def test_emit_reads_every_value_from_the_staged_files(tmp_path):
     run_dir = _stage(tmp_path / "skf-setup-RUN", detect=detect, classify=ORPHANS, ccc=CCC_RESULT,
                      remove={"status": "ok", "removed": ["a-brief", "b-docs", "c-temporal"], "failed": [],
                              "errors": {}},
-                     clean_stale={"qmd_removed": [], "ccc_removed": [], "wrote": False})
+                     clean_stale={"qmd_removed": [], "ccc_removed": [], "wrote": False}, seed=SEED_RESULT)
     context = {**REPORT_CONTEXT, "orphan_auto_resolution": {"action": "remove", "source": "orphan-action-flag"}}
     done = _cli_in(["emit", "--run-dir", str(run_dir)], json.dumps(context))
     assert done.returncode == 0, done.stderr
@@ -1998,7 +2023,7 @@ def test_emit_reads_every_value_from_the_staged_files(tmp_path):
     assert mod._validate_against_schema(env, _schema()) == []
     env = env["skf_setup"]
     assert env["status"] == "success"
-    assert env["files_written"] == ["forge-tier.yaml", "settings.yml", "ccc_index"]
+    assert env["files_written"] == ["forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index"]
     assert env["ccc_index"] == {"status": "created", "indexed_path": "/p", "file_count": 12}
     assert env["warnings"][-4:] == [
         "orphan_auto_resolution: remove 3 orphaned collection(s) (non-interactive, orphan-action-flag)",
@@ -2010,6 +2035,9 @@ def test_emit_reads_every_value_from_the_staged_files(tmp_path):
                  "  - add /.cocoindex_code/ to the .gitignore at the project root",
                  "  - .cocoindex_code/settings.yml: /p/.cocoindex_code/settings.yml (3 SKF exclusion pattern(s) "
                  "merged, 1 stale SKF pattern(s) removed)",
+                 "  - preferences.yaml: /p/_bmad/_memory/forger-sidecar/preferences.yaml (created from Skill Forge's "
+                 "defaults)",
+                 "  - .gitignore: /p/.gitignore (`_bmad/_memory/` added)",
                  "  - .cocoindex_code/ ccc index: 12 files indexed"):
         assert line in banner.stdout.splitlines(), line
 
@@ -2193,6 +2221,8 @@ BANNER_CASES = [
      "  indexing failed, semantic discovery unavailable this session (daemon down)"),
     ("ccc_exclusion_warnings is non-empty", _ccc(ccc_exclusion_warnings=["a note"]), _ccc(),
      "  CCC exclusion notes:"),
+    ("preferences_created is true", {"preferences_created": True}, {"preferences_created": False},
+     "  - preferences.yaml: /p/_bmad/_memory/forger-sidecar/preferences.yaml (created from Skill Forge's defaults)"),
     ("settings_yml_written is true", {"settings_yml_written": True, "settings_yml_patterns_added": 3}, {},
      "  - .cocoindex_code/settings.yml: /p/.cocoindex_code/settings.yml (3 SKF exclusion pattern(s) merged)"),
     ("settings_yml_patterns_removed > 0",
@@ -2202,6 +2232,8 @@ BANNER_CASES = [
      "2 stale SKF pattern(s) removed)"),
     ("gitignore_updated is true", {"gitignore_updated": True}, {},
      "  - .gitignore: /p/.gitignore (`/.cocoindex_code/` added by `ccc init`)"),
+    ("sidecar_gitignore_added is true", {"sidecar_gitignore_added": True}, {"gitignore_updated": True},
+     "  - .gitignore: /p/.gitignore (`_bmad/_memory/` added)"),
     ('ccc_index_result is "created"', _ccc(index="created", count=42), _ccc(),
      "  - .cocoindex_code/ ccc index: 42 files indexed"),
     ("tier_override is active", {"tier_override_active": True}, {},
@@ -2335,9 +2367,9 @@ def _shown(line: str, condition: str) -> str:
 
 
 def test_every_template_condition_has_its_case_in_template_order():
-    """The template is what render-report prints: 51 conditions, a case for each."""
+    """The template is what render-report prints: 53 conditions, a case for each."""
     entries = _template_entries()
-    assert len(entries) == 51
+    assert len(entries) == 53
     assert [condition for condition, _ in entries] == [case[0] for case in BANNER_CASES]
     assert "{headless_mode}" not in "\n".join(_template_lines())
 

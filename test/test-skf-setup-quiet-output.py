@@ -158,9 +158,10 @@ def _activation_halts() -> str:
 
 
 # Step files that display nothing outside their halts. write-config.md's
-# "Proceeding to ..." banner went with the other banners; its one display now
-# is the quiet-guarded line saying what the sidecar seeder created.
-NO_DISPLAY_STEPS: set[str] = set()
+# "Proceeding to ..." banner went with the other banners, and the line saying
+# what the sidecar seeder created went to FORGE STATUS, which reads the
+# seeder's staged result (#1315).
+NO_DISPLAY_STEPS: set[str] = {"write-config.md"}
 
 
 @pytest.mark.parametrize("name", STEP_FILES)
@@ -1565,8 +1566,8 @@ STAGED_RE = re.compile(r'(?:> "\{run_dir\}/([a-z-]+\.json)"(?: 2> "\{run_dir\}/[
 def test_every_staged_helper_output_is_one_the_emitter_reads():
     staged = {a or b for step in STEP_FILES for a, b in STAGED_RE.findall(_read(REFS / step))}
     declared = set(re.findall(r'^STAGED_[A-Z_]+ = "([a-z-]+\.json)"$', _read(EMIT_HELPER), re.MULTILINE))
-    assert staged == declared == {"detect-tools.json", "ccc-exclusions.json", "qmd-classify.json",
-                                  "qmd-remove.json", "clean-stale.json"}
+    assert staged == declared == {"detect-tools.json", "ccc-exclusions.json", "seed-sidecar.json",
+                                  "qmd-classify.json", "qmd-remove.json", "clean-stale.json"}
 
 
 # The options report.md section 1 names, which both report calls end with (#1119), and the
@@ -2046,8 +2047,8 @@ def test_a_tier_miss_skips_the_due_index_build_and_the_hygiene():
     assert "require_tier" not in _read(REFS / "write-config.md")
 
 
-SEED_CALL = ('uv run {seedSidecarHelper} --sidecar "{sidecar_path}" --project-root "{project-root}" '
-             '2> "{run_dir}/seed-sidecar.err"')
+SEED_CALL = ('uv run {seedSidecarHelper} --sidecar "{sidecar_path}" --project-root "{project-root}" \\\n'
+             '    > "{run_dir}/seed-sidecar.json" 2> "{run_dir}/seed-sidecar.err" && cat "{run_dir}/seed-sidecar.json"')
 
 
 def test_setup_creates_a_missing_preferences_yaml_and_never_edits_one():
@@ -2076,6 +2077,11 @@ def test_setup_creates_a_missing_preferences_yaml_and_never_edits_one():
     seed = _section(body, "### 2.")
     assert seed.startswith("### 2. Seed the Sidecar")
     assert [b.strip() for b in re.findall(r"```bash\n(.*?)```", seed, re.S) if "{seedSidecarHelper}" in b] == [SEED_CALL]
+    # #1315: step 4 names what the seeder wrote, from its staged result, so step 2 displays nothing of it.
+    assert ("Display nothing about it: step 4 reads `{run_dir}/seed-sidecar.json`, so FORGE STATUS lists "
+            "`preferences.yaml` and the `.gitignore` line under \"Files written this run\" when this run wrote "
+            "them, and the envelope's `files_written` names them.") in seed
+    assert "Created {sidecar_path}/preferences.yaml" not in write
     # After forge-tier.yaml is written, before step 3 loads.
     assert body.index("### 1. Write forge-tier.yaml") < body.index("### 2. Seed the Sidecar") < \
         body.index("### 3. Ensure the Forge Data Folder") < body.index("### 4. Auto-Proceed")
@@ -2107,6 +2113,7 @@ def test_the_seed_call_runs_as_written(tmp_path):
         assert done.returncode == 0, done.stdout + done.stderr
         assert (run_dir / "seed-sidecar.err").read_text(encoding="utf-8") == ""
         result = json.loads(done.stdout)
+        assert json.loads((run_dir / "seed-sidecar.json").read_text(encoding="utf-8")) == result
         seen.append((result["preferences"], result["gitignore"]))
     assert seen == [("created", "added"), ("kept", "covered")]
     assert (sidecar / "preferences.yaml").read_bytes() == (SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml").read_bytes()

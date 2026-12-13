@@ -48,9 +48,11 @@ Setup detects your installed tools and sets your tier automatically:
 
   Files written this run:
   - forge-tier.yaml: {project-root}/_bmad/_memory/forger-sidecar/forge-tier.yaml
+  - preferences.yaml: {project-root}/_bmad/_memory/forger-sidecar/preferences.yaml (created from Skill Forge's defaults)
   - {project-root}/forge-data/ (directory ensured)
   - .cocoindex_code/settings.yml: {project-root}/.cocoindex_code/settings.yml (6 SKF exclusion patterns merged)
   - .gitignore: {project-root}/.gitignore (`/.cocoindex_code/` added by `ccc init`)
+  - .gitignore: {project-root}/.gitignore (`_bmad/_memory/` added)
   - .cocoindex_code/ ccc index: 1 file indexed
 
 ═══════════════════════════════════════

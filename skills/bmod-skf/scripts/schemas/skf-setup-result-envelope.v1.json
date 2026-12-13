@@ -104,10 +104,10 @@
           "type": "array",
           "items": {
             "type": "string",
-            "enum": ["forge-tier.yaml", "settings.yml", "ccc_index"]
+            "enum": ["forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index"]
           },
           "uniqueItems": true,
-          "description": "Files written this run, as step 4 reports them. It never lists preferences.yaml, which step 2 creates when it is missing. A blocked envelope always carries an empty array, even when an earlier step had already written a file."
+          "description": "Files written this run, as step 4 reports them, in this order: forge-tier.yaml always; preferences.yaml when step 2 created it from the defaults Skill Forge ships (it never edits one that exists); settings.yml when step 1b changed .cocoindex_code/settings.yml; .gitignore when the run added a line to the project's .gitignore, `_bmad/_memory/` (step 2) or `/.cocoindex_code/` (`ccc init` in step 1b); ccc_index when step 1b built the index. A blocked envelope always carries an empty array, even when an earlier step had already written a file."
         },
         "tier_override_active": {
           "type": "boolean",

@@ -64,12 +64,18 @@
 
   Files written this run:
   - forge-tier.yaml: {sidecar_path}/forge-tier.yaml
+  {if preferences_created is true:}
+  - preferences.yaml: {sidecar_path}/preferences.yaml (created from Skill Forge's defaults)
+  {end if}
   - {forge_data_folder}/ (directory ensured)
   {if settings_yml_written is true:}
   - .cocoindex_code/settings.yml: {project-root}/.cocoindex_code/settings.yml ({settings_yml_patterns_added} SKF exclusion pattern(s) merged{if settings_yml_patterns_removed > 0:}, {settings_yml_patterns_removed} stale SKF pattern(s) removed{end if})
   {end if}
   {if gitignore_updated is true:}
   - .gitignore: {project-root}/.gitignore (`/.cocoindex_code/` added by `ccc init`)
+  {end if}
+  {if sidecar_gitignore_added is true:}
+  - .gitignore: {project-root}/.gitignore (`_bmad/_memory/` added)
   {end if}
   {if ccc_index_result is "created":}
   - .cocoindex_code/ ccc index: {ccc_file_count} files indexed

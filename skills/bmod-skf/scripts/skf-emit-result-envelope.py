@@ -261,6 +261,7 @@ back into a payload:
   detect-tools.json    step 1, skf-detect-tools.py
   ccc-exclusions.json  step 1b, skf-merge-ccc-exclusions.py --build-index
                        (its --result-to file: the result, or its error)
+  seed-sidecar.json    step 2, skf-seed-sidecar.py
   qmd-classify.json    step 3, skf-qmd-classify-collections.py classify
   qmd-remove.json      step 3, skf-qmd-classify-collections.py remove-orphans
   clean-stale.json     step 3, skf-forge-tier-rw.py clean-stale
@@ -313,9 +314,12 @@ Context payload shape (consumed by `emit` for skf-init-forge):
 
   The `tools` values may also be skf-detect-tools.py's own objects
   ({"available": bool, "version": ..., ...}), as detect-tools.json holds
-  them. Without `files_written`, the emitter derives it: forge-tier.yaml,
-  then settings.yml and ccc_index when `settings_yml_written` and a
-  ccc_index status of "created" say so (none when `error` is set).
+  them. Without `files_written`, the emitter derives it, in this order:
+  forge-tier.yaml; preferences.yaml when `preferences_created` says so;
+  settings.yml when `settings_yml_written` does; .gitignore when
+  `sidecar_gitignore_added` or `gitignore_updated` does (a line the
+  sidecar seeder or `ccc init` added); and ccc_index when the ccc_index
+  status is "created" (none when `error` is set).
 
   When the step-3 orphan-removal gate is resolved non-interactively
   (headless or quiet default Keep, or an explicit --orphan-action), the
@@ -356,9 +360,13 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   takes the same key.
 
   The banner keys, which `render-report` reads (`emit` reads only
-  "settings_yml_written", from which it derives files_written):
+  "settings_yml_written", "gitignore_updated", "preferences_created" and
+  "sidecar_gitignore_added", from which it derives files_written):
   "project_root" and "forge_data_folder" (resolved paths),
   "settings_yml_written" and "gitignore_updated" (bool),
+  "preferences_created" and "sidecar_gitignore_added" (bool: step 2's
+  seeder created preferences.yaml, and added `_bmad/_memory/` to the
+  project's .gitignore),
   "settings_yml_patterns_added" and "settings_yml_patterns_removed"
   (int), "hygiene_result" ("completed|qmd_unavailable|skipped"),
   "hygiene_healthy", "hygiene_empty", "hygiene_orphaned_removed",
@@ -440,17 +448,18 @@ ENVELOPE_PREFIX = "SKF_SETUP_RESULT_JSON: "
 SCHEMA_FILE = Path(__file__).parent / "schemas" / "skf-setup-result-envelope.v1.json"
 TOOL_KEYS = ("ast_grep", "gh_cli", "qmd", "ccc")
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
-VALID_FILES = ("forge-tier.yaml", "settings.yml", "ccc_index")
+VALID_FILES = ("forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index")
 VALID_CCC_STATUS = ("fresh", "created", "failed", "none", "skipped")
 # The helper outputs a skf-init-forge run stages in its run folder, each by the
 # step that runs the helper; `emit` and `render-report` read them from
 # --run-dir (see "skf-init-forge" in the module docstring).
 STAGED_DETECT = "detect-tools.json"
 STAGED_CCC = "ccc-exclusions.json"
+STAGED_SEED = "seed-sidecar.json"
 STAGED_CLASSIFY = "qmd-classify.json"
 STAGED_REMOVE = "qmd-remove.json"
 STAGED_CLEAN_STALE = "clean-stale.json"
-STAGED_FILES = (STAGED_DETECT, STAGED_CCC, STAGED_CLASSIFY, STAGED_REMOVE, STAGED_CLEAN_STALE)
+STAGED_FILES = (STAGED_DETECT, STAGED_CCC, STAGED_SEED, STAGED_CLASSIFY, STAGED_REMOVE, STAGED_CLEAN_STALE)
 # The index failure a run reports when ccc is available and step 1b staged no result.
 CCC_NO_RESULT = "the ccc settings helper wrote no result"
 # Why a registered QMD collection holds no indexed files, from the
@@ -694,9 +703,11 @@ def _normalize_files_written(maybe_files) -> list[str]:
 def _files_written(payload: dict, error) -> list[str]:
     """files_written as the payload gives it, else derived from the run's flags.
 
-    A finished run always wrote forge-tier.yaml; settings.yml and the ccc
-    index count when settings_yml_written and a ccc_index status of
-    "created" say so. An envelope with an error reports no file.
+    A finished run always wrote forge-tier.yaml; preferences.yaml counts
+    when step 2's seeder created it, settings.yml when settings_yml_written
+    says so, .gitignore when the seeder or `ccc init` added a line to it,
+    and the ccc index when its status is "created". An envelope with an
+    error reports no file.
     """
     if "files_written" in payload:
         return _normalize_files_written(payload["files_written"])
@@ -704,7 +715,9 @@ def _files_written(payload: dict, error) -> list[str]:
         return []
     return _normalize_files_written({
         "forge-tier.yaml": True,
+        "preferences.yaml": payload.get("preferences_created") is True,
         "settings.yml": payload.get("settings_yml_written") is True,
+        ".gitignore": payload.get("sidecar_gitignore_added") is True or payload.get("gitignore_updated") is True,
         "ccc_index": _dict(payload.get("ccc_index")).get("status") == "created",
     })
 
@@ -901,6 +914,10 @@ def fold_staged(payload: dict, staged: dict) -> dict:
                           failed, with the error as its reason, and so
                           does no file at all when detect-tools.json
                           reports ccc available (step 1b ran the helper)
+      seed-sidecar.json   preferences_created (its `preferences` is
+                          "created") and sidecar_gitignore_added (its
+                          `gitignore` is "added"); both false when the
+                          file holds no JSON object (the seeder failed)
       qmd-classify.json   hygiene_result ("completed", or "qmd_unavailable"
                           when the classifier failed), hygiene_healthy,
                           hygiene_empty and hygiene_empty_collections
@@ -977,6 +994,10 @@ def fold_staged(payload: dict, staged: dict) -> dict:
         # call its host stopped before the first write.
         out["ccc_index"] = {"status": "failed", "indexed_path": None, "file_count": None}
         out["ccc_indexing_failed_reason"] = CCC_NO_RESULT
+    if STAGED_SEED in staged:
+        seeded = _dict(staged[STAGED_SEED])
+        out["preferences_created"] = seeded.get("preferences") == "created"
+        out["sidecar_gitignore_added"] = seeded.get("gitignore") == "added"
     orphaned = _strings(_dict(staged.get(STAGED_CLASSIFY)).get("orphaned"))
     resolution = out.get("orphan_auto_resolution")
     if STAGED_CLASSIFY in staged:
@@ -1336,8 +1357,13 @@ def render_report(payload: dict, copy: dict) -> list[str]:
 
     config_path = inner["config_path"]
     forge_data = str(payload.get("forge_data_folder") or "{forge_data_folder}").rstrip("/\\")
-    files = ["  Files written this run:", f"  - forge-tier.yaml: {config_path}",
-             f"  - {forge_data}/ (directory ensured)"]
+    files = ["  Files written this run:", f"  - forge-tier.yaml: {config_path}"]
+    if payload.get("preferences_created") is True:
+        # preferences.yaml sits beside forge-tier.yaml, in the sidecar folder.
+        prefs = (config_path[:-len("forge-tier.yaml")] + "preferences.yaml"
+                 if config_path.endswith("forge-tier.yaml") else "{sidecar_path}/preferences.yaml")
+        files.append(f"  - preferences.yaml: {prefs} (created from Skill Forge's defaults)")
+    files.append(f"  - {forge_data}/ (directory ensured)")
     if settings_written is True:
         pruned = _count(payload.get("settings_yml_patterns_removed"))
         files.append(f"  - .cocoindex_code/settings.yml: {root}/.cocoindex_code/settings.yml "
@@ -1345,6 +1371,8 @@ def render_report(payload: dict, copy: dict) -> list[str]:
                      + (f", {pruned} stale SKF pattern(s) removed" if pruned > 0 else "") + ")")
     if payload.get("gitignore_updated") is True:
         files.append(f"  - .gitignore: {root}/.gitignore (`/.cocoindex_code/` added by `ccc init`)")
+    if payload.get("sidecar_gitignore_added") is True:
+        files.append(f"  - .gitignore: {root}/.gitignore (`_bmad/_memory/` added)")
     if index == "created":
         count = inner["ccc_index"]["file_count"]
         files.append("  - .cocoindex_code/ ccc index" + (f": {count} files indexed" if count is not None else ""))
