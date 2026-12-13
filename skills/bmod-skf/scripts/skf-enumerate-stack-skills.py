@@ -30,7 +30,7 @@ Subcommands:
   scope (--skills a,b,c | --inventory FILE) --in-scope a,b
       Split the unique pairs of an inventory's skills by the skills in
       scope (see Scope below).
-  terms --inventory FILE -o FILE
+  terms --inventory FILE [--only a,b] -o FILE
       Write the name and aliases of each skill of an enumerate result, the
       skill terms a mentions or verdicts reader takes (see Terms below).
 
@@ -310,17 +310,35 @@ Terms:
   "Cognee"). The `terms` subcommand reads an enumerate result saved as
   --inventory FILE and writes, to the -o FILE, then prints, a JSON array
   with one {"name", "aliases"} object per distinct skills[] `name`, in
-  inventory order. `aliases` holds the entry's `source_repo_basename` and
-  then its `source_root_basename`, each when it is a string, leaving out
-  one that equals the name or an earlier alias, ignoring case. An
-  inventory with no skills gives `[]`. The array is the --skills input of
-  skf-comention-pairs.py `mentions` and skf-check-preservation.py
-  `verdicts`.
+  inventory order. `aliases` holds, in this order, the entry's
+  `source_repo_basename`, its `source_root_basename` and, for a name that
+  ends in `-cli`, the name without that suffix (`gh` for `gh-cli`), each
+  when it is a string, leaving out:
+    - one that equals the name or an earlier alias, ignoring case;
+    - a generic repository or folder name, one of GENERIC_ALIASES
+      compared without case (`cli` from the repository `cli/cli`, `core`
+      from a source_root `packages/core`), which a document writes as a
+      plain word ("the ast-grep CLI") far more often than as the skill;
+    - a `source_repo_basename` that is the host of a source_repo URL with
+      no path (`docs.tessl.io` from `https://docs.tessl.io`), which names
+      a website, not the technology.
+  The skill's name is never left out: the stop list holds back aliases
+  only. An inventory with no skills gives `[]`. The array is the --skills
+  input of skf-comention-pairs.py `mentions` and `comention` and of
+  skf-check-preservation.py `verdicts`.
+
+  --only NAMES keeps the skills NAMES lists (comma-separated, trimmed,
+  empty items dropped; names compare exactly, as skills[] spells them),
+  still in inventory order, so a step that works on part of the inventory
+  (the confirmed skills of a compose-mode stack, say) matches no other
+  skill.
 
   FILE must hold a JSON object whose `skills` is a list, each entry an
   object with a `name` that is a string that is not empty; anything else,
-  a FILE that cannot be read, or an -o FILE that cannot be written exits
-  1 with one `error:` line naming the path, and writes nothing.
+  a FILE that cannot be read, an --only list that names no skill or names
+  one that is no skills[] entry, or an -o FILE that cannot be written exits
+  1 with one `error:` line naming the path or the names, and writes
+  nothing.
 
 Exit codes:
   0  enumeration succeeded (including zero skills found)
@@ -328,8 +346,9 @@ Exit codes:
      cannot be read or holds neither accepted shape, an --explicit or
      --bundle-entries list that names no skill, a scope --skills list or
      --inventory FILE that names no skill, or an --inventory FILE that
-     cannot be read as an enumerate result, or a terms -o FILE that cannot
-     be written
+     cannot be read as an enumerate result, a terms --only list that names
+     no skill or one that is no inventory skill, or a terms -o FILE that
+     cannot be written
   2  a malformed call (argparse), such as scope with both --skills and
      --inventory, or with neither
 
@@ -339,7 +358,7 @@ CLI:
   uv run skf-enumerate-stack-skills.py candidates <skills-root> [--explicit a,b]
   uv run skf-enumerate-stack-skills.py scope --skills a,b,c --in-scope a,b
   uv run skf-enumerate-stack-skills.py scope --inventory FILE --in-scope a,b
-  uv run skf-enumerate-stack-skills.py terms --inventory FILE -o FILE
+  uv run skf-enumerate-stack-skills.py terms --inventory FILE [--only a,b] -o FILE
 """
 
 from __future__ import annotations
@@ -354,6 +373,7 @@ import re
 import stat
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 # --------------------------------------------------------------------------
@@ -406,6 +426,22 @@ _AUTHORITIES = ("official", "community", "internal")
 # A source_repo or source_root path or URL splits into segments on either
 # separator.
 _PATH_SEPARATOR_RE = re.compile(r"[/\\]")
+
+# terms: the repository and folder names too generic to stand for one skill.
+# A document writes them as plain words ("the ast-grep CLI", "the core
+# services", "Python 3.11"), so as aliases they name a skill where the
+# document means something else: `cli` from the repository cli/cli made the
+# gh-cli skill a co-mention of every "CLI". Compared without case; a skill's
+# own name is never held back.
+GENERIC_ALIASES = frozenset({
+    "ai", "api", "app", "apps", "cli", "client", "cmd", "core", "crates", "docs",
+    "go", "java", "js", "lib", "libs", "packages", "pkg", "python", "rust", "sdk",
+    "server", "src", "ts", "web",
+})
+
+# terms: the suffix a CLI skill's name carries, which the document leaves off
+# when it names the tool (`gh` for the gh-cli skill).
+CLI_NAME_SUFFIX = "-cli"
 
 # candidates: the export manifest in the skills root, where each candidate
 # came from, and why a candidate was excluded.
@@ -1218,29 +1254,61 @@ def read_inventory_skills(path: str) -> list[dict]:
     return skills
 
 
-def compute_terms(skills: list[dict]) -> list[dict]:
+def _is_url_host(source_repo, basename: str) -> bool:
+    """Whether `basename` is the host of a source_repo URL with no path
+    (`docs.tessl.io` from `https://docs.tessl.io/`): a website, not a
+    repository name."""
+    if not isinstance(source_repo, str):
+        return False
+    parts = urlsplit(source_repo.strip())
+    return bool(parts.scheme and parts.netloc) and not parts.path.strip("/") \
+        and (parts.hostname or "").casefold() == basename.casefold()
+
+
+def _name_aliases(entry: dict) -> list:
+    """The alias candidates of a skills[] entry, in order: its
+    source_repo_basename (unless it is a URL's host), its
+    source_root_basename, then its name without a `-cli` suffix."""
+    candidates = []
+    repo = entry.get("source_repo_basename")
+    if not (isinstance(repo, str) and _is_url_host(entry.get("source_repo"), repo)):
+        candidates.append(repo)
+    candidates.append(entry.get("source_root_basename"))
+    name = entry["name"]
+    if name.casefold().endswith(CLI_NAME_SUFFIX):
+        candidates.append(name[:-len(CLI_NAME_SUFFIX)])
+    return candidates
+
+
+def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dict]:
     """One {"name", "aliases"} per distinct skills[] name, in inventory order.
 
-    `aliases` holds the entry's source_repo_basename, then its
-    source_root_basename, each when it is a string that is not blank, and
-    leaves out one equal to the name or to an earlier alias, ignoring case.
-    A repeated name keeps its first entry. See "Terms" in the module
-    docstring.
+    `aliases` holds the entry's source_repo_basename (unless it is the host
+    of a source_repo URL with no path), then its source_root_basename, then
+    its name without a `-cli` suffix, each when it is a string that is not
+    blank, and leaves out one equal to the name or to an earlier alias, or
+    one of GENERIC_ALIASES, ignoring case. A repeated name keeps its first
+    entry. With `only`, the skills of no other name are left out. See
+    "Terms" in the module docstring.
     """
+    kept = None if only is None else set(only)
     terms: list[dict] = []
     seen: set[str] = set()
     for entry in skills:
         name = entry["name"]
-        if name in seen:
+        if name in seen or (kept is not None and name not in kept):
             continue
         seen.add(name)
         taken = {name.casefold()}
         aliases: list[str] = []
-        for key in ("source_repo_basename", "source_root_basename"):
-            alias = entry.get(key)
-            if isinstance(alias, str) and alias.strip() and alias.casefold() not in taken:
-                taken.add(alias.casefold())
-                aliases.append(alias)
+        for alias in _name_aliases(entry):
+            if not isinstance(alias, str) or not alias.strip():
+                continue
+            folded = alias.casefold()
+            if folded in taken or folded in GENERIC_ALIASES:
+                continue
+            taken.add(folded)
+            aliases.append(alias)
         terms.append({"name": name, "aliases": aliases})
     return terms
 
@@ -1664,10 +1732,22 @@ def _write_whole(path: str, data: bytes) -> None:
 
 def _cmd_terms(args: argparse.Namespace) -> int:
     try:
-        terms = compute_terms(read_inventory_skills(args.inventory))
+        skills = read_inventory_skills(args.inventory)
     except InventoryError as exc:
         print(f"error: --inventory {exc}", file=sys.stderr)
         return 1
+    only = None
+    if args.only is not None:
+        only = _parse_explicit(args.only)
+        if not only:
+            print("error: --only names no skill", file=sys.stderr)
+            return 1
+        known = {entry["name"] for entry in skills}
+        unknown = [name for name in dict.fromkeys(only) if name not in known]
+        if unknown:
+            print(f"error: --only names no skill of {args.inventory}: {', '.join(unknown)}", file=sys.stderr)
+            return 1
+    terms = compute_terms(skills, only)
     text = json.dumps(terms, indent=2) + "\n"
     try:
         _write_whole(args.output, text.encode("utf-8"))
@@ -1796,6 +1876,14 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="FILE",
         help="an enumerate result saved as FILE",
+    )
+    p_terms.add_argument(
+        "--only",
+        metavar="NAMES",
+        help=(
+            "comma-separated names of the skills to write, each a skills[] name of "
+            "--inventory; the others are left out"
+        ),
     )
     p_terms.add_argument(
         "-o",

@@ -30,8 +30,9 @@ Plus:
     names that are no inventory skill, with the names given as --skills or
     read from a saved enumerate result with --inventory (one of the two)
   - terms: each skill's name and source basenames as aliases, deduped in
-    inventory order, written and printed, and the inputs that exit 1
-    writing nothing
+    inventory order, with generic repository and folder names and a URL's
+    host left out and a `-cli` name's stem added, the skills --only names,
+    written and printed, and the inputs that exit 1 writing nothing
   - CLI subprocess invocation produces valid JSON
   - Empty skills root → empty inventory, exit 0
   - Bad skills root → exit 1
@@ -2095,7 +2096,7 @@ class TestScope:
 
     def test_docstring_lists_the_inventory_forms(self) -> None:
         assert "scope --inventory FILE --in-scope a,b" in mod.__doc__
-        assert "terms --inventory FILE -o FILE" in mod.__doc__
+        assert "terms --inventory FILE [--only a,b] -o FILE" in mod.__doc__
 
 
 # --------------------------------------------------------------------------
@@ -2171,15 +2172,79 @@ class TestTerms:
         skills = [
             {"name": "zod", "source_repo_basename": None, "source_root_basename": None},
             {"name": "oms-cognee", "source_repo_basename": "Cognee", "source_root_basename": "cognee"},
-            {"name": "react", "source_repo_basename": "REACT", "source_root_basename": "packages"},
-            {"name": "loro", "source_repo_basename": "loro-crdt", "source_root_basename": "crates"},
+            {"name": "react", "source_repo_basename": "REACT", "source_root_basename": "react-dom"},
+            {"name": "loro", "source_repo_basename": "loro-crdt", "source_root_basename": "loro-wasm"},
         ]
         assert mod.compute_terms(skills) == [
             {"name": "zod", "aliases": []},
             {"name": "oms-cognee", "aliases": ["Cognee"]},
-            {"name": "react", "aliases": ["packages"]},
-            {"name": "loro", "aliases": ["loro-crdt", "crates"]},
+            {"name": "react", "aliases": ["react-dom"]},
+            {"name": "loro", "aliases": ["loro-crdt", "loro-wasm"]},
         ]
+
+    def test_a_generic_repository_or_folder_name_is_no_alias(self) -> None:
+        """hc source-repo-basename-alias, F-20: `cli` from the repository cli/cli made gh-cli a co-mention of
+        every "CLI", so a generic basename is left out, while a product name such as `cognee` stays."""
+        skills = [
+            {"name": "gh-cli", "source_repo": "https://github.com/cli/cli", "source_repo_basename": "cli",
+             "source_root_basename": "cli"},
+            {"name": "oms-cognee", "source_repo": "https://github.com/topoteretes/cognee",
+             "source_repo_basename": "cognee", "source_root_basename": "cognee"},
+            {"name": "acme-sdk", "source_repo_basename": "SDK", "source_root_basename": "packages"},
+            {"name": "nx-core", "source_repo_basename": "nx", "source_root_basename": "core"},
+        ]
+        assert mod.compute_terms(skills) == [
+            {"name": "gh-cli", "aliases": ["gh"]},
+            {"name": "oms-cognee", "aliases": ["cognee"]},
+            {"name": "acme-sdk", "aliases": []},
+            {"name": "nx-core", "aliases": ["nx"]},
+        ]
+        for word in ("cli", "core", "lib", "sdk", "app", "docs", "server", "client", "src", "ai"):
+            assert word in mod.GENERIC_ALIASES, word
+
+    def test_a_skill_whose_name_is_generic_keeps_its_name(self) -> None:
+        """The stop list holds back aliases only: a skill named `core` is still matched by its name."""
+        assert mod.compute_terms([{"name": "core", "source_repo_basename": "core"}]) == [
+            {"name": "core", "aliases": []}]
+
+    @pytest.mark.parametrize("source_repo",
+                             ["https://docs.tessl.io", "https://docs.tessl.io/", "HTTPS://Docs.Tessl.io"])
+    def test_the_host_of_a_url_with_no_path_is_no_alias(self, source_repo: str) -> None:
+        """F-20: `docs.tessl.io` names a website, not the technology; the `-cli` stem gives `tessl`."""
+        skills = [{"name": "tessl-cli", "source_repo": source_repo,
+                   "source_repo_basename": mod.source_repo_basename(source_repo), "source_root_basename": None}]
+        assert mod.compute_terms(skills) == [{"name": "tessl-cli", "aliases": ["tessl"]}]
+
+    def test_a_dotted_repository_name_with_a_path_stays_an_alias(self) -> None:
+        skills = [{"name": "nextjs", "source_repo": "https://github.com/vercel/next.js",
+                   "source_repo_basename": "next.js", "source_root_basename": None}]
+        assert mod.compute_terms(skills) == [{"name": "nextjs", "aliases": ["next.js"]}]
+
+    def test_a_cli_skill_is_also_named_without_its_suffix(self) -> None:
+        """F-20, S3-5: a document names the tool (`qmd`, `ast-grep`, `cocoindex-code`), not the skill."""
+        skills = [
+            {"name": "qmd-cli", "source_repo_basename": "qmd", "source_root_basename": "qmd"},
+            {"name": "ast-grep-cli", "source_repo_basename": "ast-grep"},
+            {"name": "cocoindex-code-cli", "source_repo_basename": "cocoindex-code"},
+            {"name": "skillspector-cli", "source_repo_basename": "SkillSpector"},
+            {"name": "acme-CLI"},
+            {"name": "core-cli"},
+            {"name": "-cli"},
+        ]
+        assert mod.compute_terms(skills) == [
+            {"name": "qmd-cli", "aliases": ["qmd"]},
+            {"name": "ast-grep-cli", "aliases": ["ast-grep"]},
+            {"name": "cocoindex-code-cli", "aliases": ["cocoindex-code"]},
+            {"name": "skillspector-cli", "aliases": ["SkillSpector"]},
+            {"name": "acme-CLI", "aliases": ["acme"]},
+            {"name": "core-cli", "aliases": []},
+            {"name": "-cli", "aliases": []},
+        ]
+
+    def test_only_keeps_the_skills_named_in_inventory_order(self) -> None:
+        skills = [{"name": "zod"}, {"name": "gh-cli", "source_repo_basename": "cli"}, {"name": "react"}]
+        assert mod.compute_terms(skills, ["react", "gh-cli"]) == [
+            {"name": "gh-cli", "aliases": ["gh"]}, {"name": "react", "aliases": []}]
 
     def test_a_repeated_name_keeps_its_first_entry_and_odd_aliases_are_skipped(self) -> None:
         skills = [
@@ -2209,6 +2274,31 @@ class TestTerms:
         assert json.loads(out.read_bytes().decode("utf-8")) == expected
         assert json.loads(result.stdout) == expected
         assert result.stderr == ""
+
+    def test_cli_only_narrows_the_terms_to_the_skills_named(self, tmp_path: Path) -> None:
+        inventory = _save_inventory(tmp_path, [
+            {"name": "zod", "exports": []},
+            {"name": "gh-cli", "exports": [], "source_repo": "https://github.com/cli/cli",
+             "source_repo_basename": "cli", "source_root_basename": "cli"},
+            {"name": "oms-cognee", "exports": [], "source_repo_basename": "cognee"}])
+        out = tmp_path / "skill-terms.json"
+        result = _run_cli("terms", "--inventory", str(inventory), "--only", " oms-cognee , gh-cli,,", "-o", str(out))
+        assert result.returncode == 0, result.stderr
+        expected = [{"name": "gh-cli", "aliases": ["gh"]}, {"name": "oms-cognee", "aliases": ["cognee"]}]
+        assert json.loads(out.read_bytes().decode("utf-8")) == expected == json.loads(result.stdout)
+
+    @pytest.mark.parametrize("only, needle", [(" , ", "--only names no skill"),
+                                              ("zod,nope,gone,nope", "nope, gone")], ids=["empty", "unknown"])
+    def test_cli_an_only_list_it_cannot_honor_exits_1_and_writes_nothing(
+        self, tmp_path: Path, only: str, needle: str
+    ) -> None:
+        inventory = _save_inventory(tmp_path, [{"name": "zod", "exports": []}])
+        out = tmp_path / "skill-terms.json"
+        result = _run_cli("terms", "--inventory", str(inventory), "--only", only, "-o", str(out))
+        assert result.returncode == 1 and result.stdout == ""
+        [line] = result.stderr.splitlines()
+        assert line.startswith("error: --only ") and needle in line, line
+        assert not out.exists()
 
     def test_cli_an_empty_inventory_writes_an_empty_list(self, tmp_path: Path) -> None:
         inventory = _save_inventory(tmp_path, [])

@@ -1298,14 +1298,21 @@ def _skf_skills(root: Path) -> None:
         (folder / "metadata.json").write_bytes(json.dumps(metadata).encode("utf-8"))
 
 
+# The generic repository and folder names `terms` leaves out (hc source-repo-basename-alias), a sample.
+GENERIC_WORDS = {"cli", "core", "lib", "sdk", "src", "docs", "packages"}
+
+
 def _hand_terms(inventory: dict) -> list[dict]:
     """The array gap analysis staged by hand before #1177: each entry's source basenames that are not null, with
-    the repeats the helper now drops (an alias equal to the name or to an earlier alias, ignoring case)."""
+    the repeats the helper now drops (an alias equal to the name or to an earlier alias, ignoring case) and the
+    generic names it leaves out, then a `-cli` name's stem."""
     terms = []
     for entry in inventory["skills"]:
         aliases: list[str] = []
-        for alias in (entry["source_repo_basename"], entry["source_root_basename"]):
-            if alias is not None and alias.casefold() not in {entry["name"].casefold(), *map(str.casefold, aliases)}:
+        stem = [entry["name"][:-4]] if entry["name"].endswith("-cli") else []
+        for alias in (entry["source_repo_basename"], entry["source_root_basename"], *stem):
+            if alias is not None and alias.casefold() not in {entry["name"].casefold(), *map(str.casefold, aliases),
+                                                               *GENERIC_WORDS}:
                 aliases.append(alias)
         terms.append({"name": entry["name"], "aliases": aliases})
     return terms
@@ -1335,6 +1342,8 @@ def test_the_documented_terms_and_scope_calls_run(tmp_path):
     by_name = {entry["name"]: entry["aliases"] for entry in written}
     assert by_name["oms-cognee"] == ["cognee"] and by_name["react"] == [] and by_name["zod"] == []
     assert by_name["loro"] == ["loro-internal"] and by_name["fastapi"] == []
+    # hc source-repo-basename-alias: a generic source_root such as `lib` names no skill.
+    assert by_name["surrealdb"] == []
 
     scope = _helper_call(_read(GAP), "enumerateStackSkillsHelper", "scope")
 

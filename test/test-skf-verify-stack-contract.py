@@ -963,6 +963,36 @@ def test_coverage_names_skills_through_the_mentions_helper(tmp_path):
     assert [(c["a"], c["b"]) for c in mentions["candidates"]] == [("oms-cognee", "react-query")]
 
 
+def test_a_generic_repository_name_names_no_skill(tmp_path):
+    """hc source-repo-basename-alias, F-20: the dogfood's gh-cli skill, built from the repository cli/cli, had the
+    alias `cli`, so the table row "ast-grep CLI" named it and made a false co-mention. The terms call leaves the
+    generic name out and adds the tool's own name, `gh`; a product name such as `cognee` stays an alias."""
+    coverage = _read(REFERENCES / "coverage.md")
+    extract = _section(coverage, "### 2. Extract Technology References", "### 3.")
+    assert "its name without a `-cli` suffix, less the generic repository and folder names a document writes as " \
+        "plain words (`cli` from the repository `cli/cli`, `core`, `docs`) and a website host" in extract
+    assert "with the persistent-fact names added (never one of those generic words)" in extract
+    skills = tmp_path / "skills"
+    _skill(skills, "gh-cli", "# gh\n", "https://github.com/cli/cli")
+    _skill(skills, "ast-grep-cli", "# ast-grep\n", "https://github.com/ast-grep/ast-grep")
+    _skill(skills, "oms-cognee", "# Cognee\n", "https://github.com/topoteretes/cognee.git")
+    enum = _run([ENUMERATE, "enumerate", skills, "--reliability"])
+    assert enum.returncode == 0, enum.stderr
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    inventory_file = run_dir / "skill-inventory.json"
+    inventory_file.write_bytes(enum.stdout.encode("utf-8"))
+    terms = _terms(inventory_file, run_dir)
+    assert terms == [{"name": "ast-grep-cli", "aliases": ["ast-grep"]}, {"name": "gh-cli", "aliases": ["gh"]},
+                     {"name": "oms-cognee", "aliases": ["cognee"]}]
+    doc = tmp_path / "architecture.md"
+    doc.write_bytes(b"# Tools\n\n| Tool | Wraps |\n|------|-------|\n| `ast_bridge` | ast-grep CLI |\n\n"
+                    b"Cognee keeps the graph.\n")
+    mentions = _mentions(MENTIONS_CALL, doc, run_dir, terms)
+    assert mentions["mentioned"] == ["ast-grep-cli", "oms-cognee"]
+    assert mentions["unmentioned"] == ["gh-cli"] and mentions["candidates"] == []
+
+
 def _with_alias(skills: list[dict], name: str, term: str) -> list[dict]:
     """The --skills array of coverage.md's second run: the model's term added to the skill's aliases."""
     return [{**s, "aliases": [*s["aliases"], term]} if s["name"] == name else s for s in skills]

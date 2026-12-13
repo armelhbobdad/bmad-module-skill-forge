@@ -304,10 +304,13 @@ def test_scope_gate_shows_only_for_a_derived_scope_to_confirm():
 
 
 def test_a_common_word_alias_makes_a_skill_ambiguous():
-    # A repository or folder basename such as `core` or `ai` is an alias, so
-    # "core services" names a skill built from vuejs/core: the gate lists it.
+    # A repository basename such as `router` is an alias, so "the router" names
+    # a skill built from vuejs/router: the gate lists it. The generic names
+    # (`core`, `ai`, `cli`) the terms call already leaves out (hc
+    # source-repo-basename-alias), and the gate names that rule.
     derive = _bullet(_gap_scope(), "**Otherwise derive:**")
-    assert "names only through a repository or folder alias that is also a common word" in derive
+    assert "names only through another alias that is also a common word" in derive
+    assert "The `terms` call already leaves out the generic repository and folder names" in _gap_scope()
     assert "the confirmation below lists it as ambiguous, not as named" in derive
     [in_scope] = [row for row in _scope_gate().splitlines() if row.startswith("| {skill} | In scope |")]
     assert "named as `{term}` in {paragraph_count} paragraph(s)" in in_scope
@@ -318,9 +321,9 @@ def test_a_common_word_alias_makes_a_skill_ambiguous():
     assert "`{doc_mentions}.skills[].terms[]`" in first and "paragraphs[]` show where" not in first
     assert "its `terms[]` holds only `alias` entries" in derive
     helper = _comention_helper()
-    skills = helper.parse_skills('[{"name": "vue-core", "aliases": ["core"]}]')
-    [skill] = helper.mentions("The core services start first.\n", skills)["skills"]
-    assert skill["terms"] == [{"term": "core", "kind": "alias", "paragraph_count": 1, "heading_count": 0,
+    skills = helper.parse_skills('[{"name": "vue-router", "aliases": ["router"]}]')
+    [skill] = helper.mentions("The router loads each page first.\n", skills)["skills"]
+    assert skill["terms"] == [{"term": "router", "kind": "alias", "paragraph_count": 1, "heading_count": 0,
                                "fenced_count": 0}]
 
 
