@@ -393,6 +393,8 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   marks clean-stale removed, its `qmd_pending_cleared`: QMD now lists
   files for them, so they get no warning),
   "ccc_index_deferred" (bool: --defer-index skipped a due index build),
+  "ccc_index_held" (bool: an interactive run held the first index at its
+  question and the user built it later, so it stays skipped),
   "ccc_embedder" ({"provider", "model", "local"} or null: the embedder
   ccc indexes with; one whose provider is not sentence-transformers is
   the warning `ccc_embedder_remote: <provider> <model>` and an Embedder
@@ -510,30 +512,6 @@ CCC_LARGE_INDEX_FILES = 1000
 # What applies an exclude_patterns change to an index already built: a setup
 # re-run keeps an index under a day old, so only `ccc index` re-reads settings.yml.
 REINDEX_ADVICE = "run `ccc index` in the project root"
-# ccc's one embedding provider that runs on this machine (skf-merge-ccc-exclusions.py).
-LOCAL_EMBEDDER = "sentence-transformers"
-VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
-VALID_FILES = ("forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index")
-VALID_CCC_STATUS = ("fresh", "created", "failed", "none", "skipped")
-# The helper outputs a skf-init-forge run stages in its run folder, each by the
-# step that runs the helper; `emit` and `render-report` read them from
-# --run-dir (see "skf-init-forge" in the module docstring).
-STAGED_DETECT = "detect-tools.json"
-STAGED_CCC = "ccc-exclusions.json"
-STAGED_SEED = "seed-sidecar.json"
-STAGED_CLASSIFY = "qmd-classify.json"
-STAGED_REMOVE = "qmd-remove.json"
-STAGED_CLEAN_STALE = "clean-stale.json"
-STAGED_FILES = (STAGED_DETECT, STAGED_CCC, STAGED_SEED, STAGED_CLASSIFY, STAGED_REMOVE, STAGED_CLEAN_STALE)
-# The index failure a run reports when ccc is available and step 1b staged no result.
-CCC_NO_RESULT = "the ccc settings helper wrote no result"
-# Why a registered QMD collection holds no indexed files, from the
-# classifier's folder check, in the order the banner names them.
-EMPTY_FOLDER_MISSING = "folder missing"
-EMPTY_FOLDER_PRESENT = "folder present"
-EMPTY_FOLDER_ELSEWHERE = "folder in another project"
-EMPTY_FOLDER_UNKNOWN = "folder unknown"
-EMPTY_CAUSES = (EMPTY_FOLDER_MISSING, EMPTY_FOLDER_PRESENT, EMPTY_FOLDER_ELSEWHERE, EMPTY_FOLDER_UNKNOWN)
 # ccc's one embedding provider that runs on this machine (skf-merge-ccc-exclusions.py).
 LOCAL_EMBEDDER = "sentence-transformers"
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
@@ -1049,7 +1027,8 @@ def fold_staged(payload: dict, staged: dict) -> dict:
                           and _removed, gitignore_updated,
                           ccc_exclusion_warnings (each entry verbatim),
                           ccc_index, ccc_indexing_failed_reason and
-                          ccc_index_deferred (index_action "defer"); a file
+                          ccc_index_deferred (index_action "defer"),
+                          ccc_index_held (its `index_held`); a file
                           that holds the helper's error, or no JSON
                           object, reads as nothing written and the index
                           failed, with the error as its reason, and so
@@ -1126,6 +1105,7 @@ def fold_staged(payload: dict, staged: dict) -> dict:
             "gitignore_updated": ok and result.get("gitignore_updated") is True,
             "ccc_exclusion_warnings": _strings(result.get("warnings")) if ok else [],
             "ccc_index_deferred": ok and result.get("index_action") == "defer",
+            "ccc_index_held": ok and result.get("index_held") is True,
             "ccc_embedder": _dict(result.get("embedder")) or None if ok else None,
             "ccc_index_estimate": result.get("index_estimate") if ok else None,
             "ccc_index_estimate_partial": ok and result.get("index_estimate_partial") is True,
@@ -1407,6 +1387,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
     settings_written = payload.get("settings_yml_written")
     # A run that missed --require-tier skipped a due index build: not --ccc-skip-index.
     deferred = payload.get("ccc_index_deferred") is True
+    held = payload.get("ccc_index_held") is True
     # A tool below its minimum is installed: its Tool upgrades line replaces
     # an install hint, and it is never called "no longer detected".
     below = _objects(payload.get("tools_below_minimum"))
@@ -1491,6 +1472,8 @@ def render_report(payload: dict, copy: dict) -> list[str]:
             ("created", "indexed this run, semantic discovery ready"),
             ("skipped", "skipped (--require-tier not met). The next `/skf-init-forge` run that meets the "
                         "required tier builds or refreshes the index" if deferred else
+                        "skipped at your choice before the first index. The next `/skf-init-forge` run asks "
+                        "again; a Create Skill or Create Stack Skill search builds it without asking" if held else
                         "skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to "
                         "build or refresh the index when you're ready"),
             ("failed", "indexing failed, semantic discovery unavailable this session"
@@ -1574,7 +1557,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
         same = [f"  {copy['same'].replace('{current}', tier)}"]
         if settings_written is False and index == "fresh":
             same.append("  Your ccc settings were left untouched, and the ccc index was already current.")
-        if settings_written is False and index == "skipped" and not deferred:
+        if settings_written is False and index == "skipped" and not deferred and not held:
             same.append("  Your ccc settings were left untouched; the ccc index was not checked "
                         "(--ccc-skip-index).")
         blocks.append(same)

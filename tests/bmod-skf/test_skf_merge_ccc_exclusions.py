@@ -107,7 +107,7 @@ V2_KEYS = {
     "settings_ready", "not_ready_reason", "patterns_added", "patterns_added_list",
     "patterns_removed", "patterns_removed_list", "patterns_already_present",
     "effective_patterns", "written", "gitignore_updated", "index_action", "index_estimate",
-    "index_estimate_partial", "embedder", "warnings",
+    "index_estimate_partial", "index_held", "embedder", "warnings",
 }
 
 
@@ -3342,12 +3342,34 @@ def test_ccc_index_step_stages_every_consumed_field_by_file(tmp_path):
 
 def test_ccc_index_step_invocation_passes_record_and_index_flags():
     text = CCC_INDEX_STEP.read_text(encoding="utf-8")
-    [invocation] = [b for b in _bash_blocks(text) if "{mergeCccExclusionsHelper}" in b]
+    [invocation] = [b for b in _bash_blocks(text) if "{mergeCccExclusionsHelper}" in b and "--from-config" in b]
     for flag in ("--from-config", "--prior-state-from", "--index-fresh", "--skip-index", "[--defer-index]",
-                 "--build-index", '--result-to "{run_dir}/ccc-exclusions.json"'):
+                 "[--hold-first-index]", "--build-index", '--result-to "{run_dir}/ccc-exclusions.json"'):
         assert flag in invocation, flag
     for gone in ("--no-ccc-init", "--skills-output-folder", "--forge-data-folder", "config.yaml"):
         assert gone not in invocation, gone
+
+
+def test_an_interactive_first_index_shows_its_size_before_the_build_call():
+    """Section 2 holds a first index only when nothing stops a question; section 3 shows the count, asks at
+    the size the emitter warns at, and only then runs the one call that builds it."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    prepare = text[text.index("### 2. Prepare"):text.index("### 3. Ask Before a First Index")]
+    assert ("Add `--hold-first-index` only when `{headless_mode}` and `{quiet_mode}` are both `false`"
+            in prepare)
+    ask = text[text.index("### 3. Ask Before a First Index"):text.index("### 4. Auto-Proceed")]
+    [build] = [b for b in _bash_blocks(ask) if "{mergeCccExclusionsHelper}" in b]
+    assert '--build-from "{run_dir}/ccc-exclusions.json"' in build and "--build-index" not in build
+    shown = ask.index('Display "First index: <size> files."')
+    assert shown < ask.index("**GATE [default: B]**") < ask.index("--build-from")
+    assert "`index_held` is `true`" in ask[:shown] and "Otherwise go to section 4 with no output." in ask[:shown]
+    assert f"Under {emit.CCC_LARGE_INDEX_FILES} files, run the build call below without asking." in ask
+    assert f"at {emit.CCC_LARGE_INDEX_FILES} files or more" in ask
+    answers = ask[ask.index("Wait for the user's choice."):]
+    assert answers.index("- **[B]**, or under 1000 files: run this call") < answers.index("--build-from")
+    assert "- **[S]**: go to section 4." in answers
+    assert "- **[X]**: halt with phase `step 1b:first-index-stopped`, no `path`" in answers
+    assert "If `{ccc}` (from step 1) is false, go to section 4 with no output." in text
 
 
 def test_ccc_index_step_never_runs_ccc_init():
@@ -4258,3 +4280,119 @@ def test_clone_and_check_results_name_the_embedder_too(tmp_path, monkeypatch, fa
     check, ccc = _check(monkeypatch, clone, [_languages_status({"python": 40}, project=clone.as_posix())])
     assert ccc.calls == [("status",)], "a faked ccc status: the test never runs ccc"
     assert check["embedder"] == expected and SECRET not in json.dumps(check)
+
+
+# ─── --hold-first-index and --build-from: the first index waits for the question ───
+
+
+def _cli(monkeypatch, capsys, *argv) -> dict:
+    monkeypatch.setattr(sys, "argv", ["merge", *argv])
+    mod.main()
+    return json.loads(capsys.readouterr().out)
+
+
+def _no_ccc(root, args, timeout):
+    raise AssertionError(f"ccc {args} must not run")
+
+
+def _setup_args(project: Path, result_to: Path, *extra: str) -> list[str]:
+    return ["--project-root", str(project), "--skills-output-folder", "skills", "--forge-data-folder", "forge-data",
+            "--index-fresh", "false", "--no-ccc-init", "--build-index", "--result-to", str(result_to), *extra]
+
+
+def test_a_held_first_index_is_built_by_the_second_call_only(tmp_project, tmp_path, monkeypatch, capsys):
+    """An interactive run shows the count before anything is embedded: the first call builds nothing and says
+    so, and --build-from builds the index it held, keeping the first call's record."""
+    _seed_ccc_settings(tmp_project)
+    _tree(tmp_project, ["a.py", "src/b.py"])
+    _not_listed(monkeypatch)
+    result_to = tmp_path / "run" / "ccc-exclusions.json"
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    held = _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
+    assert (held["index_action"], held["index_estimate"], held["index_held"]) == ("index", 2, True)
+    assert held["index"]["status"] == "skipped"
+    assert json.loads(result_to.read_text(encoding="utf-8")) == held
+    # The step folds a held index the user put off as skipped at the question.
+    folded = emit.fold_staged({}, {emit.STAGED_CCC: held})
+    assert (folded["ccc_index"]["status"], folded["ccc_index_held"], folded["ccc_index_estimate"]) == (
+        "skipped", True, 2)
+
+    fake = _FakeCcc([_status(2)])
+    monkeypatch.setattr(mod, "_run_ccc", fake)
+    built = _cli(monkeypatch, capsys, "--project-root", str(tmp_project), "--build-from", str(result_to))
+    assert fake.calls == [("index",), ("status",)]
+    assert (built["index"]["status"], built["index"]["file_count"], built["index_held"]) == ("created", 2, False)
+    assert {k: v for k, v in built.items() if k not in ("index", "index_held")} == {
+        k: v for k, v in held.items() if k not in ("index", "index_held")}
+    assert json.loads(result_to.read_text(encoding="utf-8")) == built
+    folded = emit.fold_staged({}, {emit.STAGED_CCC: built})
+    assert (folded["ccc_index"]["status"], folded["ccc_index_held"]) == ("created", False)
+
+
+def test_a_held_index_stopped_during_its_build_leaves_an_unfinished_record(tmp_project, tmp_path, monkeypatch,
+                                                                         capsys):
+    _seed_ccc_settings(tmp_project)
+    _tree(tmp_project, ["a.py"])
+    _not_listed(monkeypatch)
+    result_to = tmp_path / "ccc-exclusions.json"
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
+
+    def stopped(root, args, timeout):
+        raise KeyboardInterrupt  # the host stops the call during `ccc index`
+
+    monkeypatch.setattr(mod, "_run_ccc", stopped)
+    monkeypatch.setattr(sys, "argv", ["merge", "--project-root", str(tmp_project), "--build-from", str(result_to)])
+    with pytest.raises(KeyboardInterrupt):
+        mod.main()
+    staged = json.loads(result_to.read_text(encoding="utf-8"))
+    assert staged["index_held"] is False
+    assert (staged["index"]["status"], staged["index"]["failed_reason"]) == ("failed", mod.INDEX_UNFINISHED)
+
+
+@pytest.mark.parametrize("case", ["refresh", "no-includes", "skip"])
+def test_only_a_first_index_of_known_size_is_held(tmp_project, tmp_path, monkeypatch, capsys, case):
+    """A refresh, a first index whose size cannot be counted, and a run that builds nothing are not held."""
+    if case == "no-includes":
+        _write_yaml(_settings_path(tmp_project), {"exclude_patterns": CCC_DEFAULTS})
+    else:
+        _seed_ccc_settings(tmp_project)
+    if case == "refresh":
+        (tmp_project / ".cocoindex_code" / "target_sqlite.db").write_bytes(b"")
+    _tree(tmp_project, ["a.py"])
+    _not_listed(monkeypatch)
+    fake = _FakeCcc([_status(1)])
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc if case == "skip" else fake)
+    extra = ["--skip-index", "true"] if case == "skip" else []
+    result = _cli(monkeypatch, capsys, *_setup_args(tmp_project, tmp_path / "r.json", "--hold-first-index", *extra))
+    assert result["index_held"] is False
+    assert result["index"]["status"] == ("skipped" if case == "skip" else "created")
+
+
+def test_build_from_refuses_what_it_cannot_build(tmp_project, tmp_path, monkeypatch, capsys):
+    _seed_ccc_settings(tmp_project)
+    _tree(tmp_project, ["a.py"])
+    _not_listed(monkeypatch)
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    result_to = tmp_path / "ccc-exclusions.json"
+    _cli(monkeypatch, capsys, *_setup_args(tmp_project, result_to, "--hold-first-index"))
+    other = tmp_path / "other"
+    other.mkdir()
+    not_held = tmp_path / "not-held.json"
+    not_held.write_text(json.dumps({**json.loads(result_to.read_text(encoding="utf-8")), "index_held": False}),
+                        encoding="utf-8")
+    for argv, code, needle in (
+        (["--project-root", str(other), "--build-from", str(result_to)], 1, "another --project-root"),
+        (["--project-root", str(tmp_project), "--build-from", str(not_held)], 1, "holds no first index"),
+        (["--project-root", str(tmp_project), "--build-from", str(tmp_path / "none.json")], 1, "cannot read"),
+        (["--project-root", str(tmp_project), "--build-from", str(result_to), "--build-index"], 2,
+         "takes only --project-root"),
+        (["--clone-root", str(other), "--build-from", str(result_to)], 2, "--clone-root takes no setup flag"),
+        (_setup_args(tmp_project, result_to)[:-3] + ["--hold-first-index"], 2, "needs --build-index"),
+    ):
+        monkeypatch.setattr(sys, "argv", ["merge", *argv])
+        with pytest.raises(SystemExit) as exit_info:
+            mod.main()
+        assert exit_info.value.code == code, argv
+        assert needle in json.loads(capsys.readouterr().err)["message"], argv
+    assert json.loads(result_to.read_text(encoding="utf-8"))["index_held"] is True, "a refusal writes nothing"

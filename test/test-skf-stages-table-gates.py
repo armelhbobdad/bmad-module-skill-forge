@@ -183,7 +183,8 @@ def test_the_gate_scan_finds_the_known_gates():
     assert {"2", "3", "4", "5", "6"} <= found["skf-analyze-source"]
     assert {"1", "3"} <= found["skf-export-skill"]
     assert {"1", "3c", "3d"} <= found["skf-create-skill"]
-    assert found["skf-init-forge"] == {"3"}
+    # Setup asks before a large first ccc index (step 1b) and before removing orphaned QMD collections (step 3).
+    assert found["skf-init-forge"] == {"1b", "3"}
     assert {"1", "2", "4", "9"} <= found["skf-campaign"]
     # Stack Skill's rows 2 to 5 name a compose file beside the code one; both parse (#1151).
     assert found["skf-create-stack-skill"] == {"1", "2", "3", "6"}

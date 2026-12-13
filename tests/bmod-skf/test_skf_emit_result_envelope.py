@@ -2213,14 +2213,18 @@ BANNER_CASES = [
      "  up to date, semantic discovery ready"),
     ('ccc_index_result is "created"', _ccc(index="created", count=5), _ccc(),
      "  indexed this run, semantic discovery ready"),
-    ('ccc_index_result is "skipped" and ccc_index_deferred is false', _ccc(index="skipped"),
-     _ccc(index="skipped", ccc_index_deferred=True),
+    ('ccc_index_result is "skipped" and ccc_index_deferred is false and ccc_index_held is false',
+     _ccc(index="skipped"), _ccc(index="skipped", ccc_index_held=True),
      "  skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to build or refresh the "
      "index when you're ready"),
     ('ccc_index_result is "skipped" and ccc_index_deferred is true', _ccc(index="skipped", ccc_index_deferred=True),
      _ccc(index="skipped"),
      "  skipped (--require-tier not met). The next `/skf-init-forge` run that meets the required tier builds or "
      "refreshes the index"),
+    ('ccc_index_result is "skipped" and ccc_index_held is true', _ccc(index="skipped", ccc_index_held=True),
+     _ccc(index="skipped"),
+     "  skipped at your choice before the first index. The next `/skf-init-forge` run asks again; a Create Skill "
+     "or Create Stack Skill search builds it without asking"),
     ('ccc_index_result is "failed"', _ccc(index="failed", ccc_indexing_failed_reason="daemon down"), _ccc(),
      "  indexing failed, semantic discovery unavailable this session (daemon down)"),
     ('ccc_embedder.provider is not "sentence-transformers"', _ccc(ccc_embedder=VOYAGE), _ccc(ccc_embedder=LOCAL),
@@ -2283,8 +2287,9 @@ BANNER_CASES = [
     ('settings_yml_written is false and ccc_index_result is "fresh"',
      _ccc(), _ccc(settings_yml_written=True),
      "  Your ccc settings were left untouched, and the ccc index was already current."),
-    ('settings_yml_written is false and ccc_index_result is "skipped" and ccc_index_deferred is false',
-     _ccc(index="skipped"), _ccc(index="skipped", ccc_index_deferred=True),
+    ('settings_yml_written is false and ccc_index_result is "skipped" and ccc_index_deferred is false '
+     'and ccc_index_held is false',
+     _ccc(index="skipped"), _ccc(index="skipped", ccc_index_held=True),
      "  Your ccc settings were left untouched; the ccc index was not checked (--ccc-skip-index)."),
     ("{tier_changed} is false and ({tools_added} or {tools_removed} is non-empty) and {previous_tier} "
      "is non-null", GAINED_GH, {}, "  Tier unchanged: Forge."),
@@ -2390,9 +2395,9 @@ def _shown(line: str, condition: str) -> str:
 
 
 def test_every_template_condition_has_its_case_in_template_order():
-    """The template is what render-report prints: 57 conditions, a case for each."""
+    """The template is what render-report prints: 58 conditions, a case for each."""
     entries = _template_entries()
-    assert len(entries) == 57
+    assert len(entries) == 58
     assert [condition for condition, _ in entries] == [case[0] for case in BANNER_CASES]
     assert "{headless_mode}" not in "\n".join(_template_lines())
 
@@ -3870,7 +3875,8 @@ NOT_BUILT = ("  First index: about 2095 files, not built yet. To leave folders o
                    ".cocoindex_code/settings.yml"),
     ("skipped", {}, NOT_BUILT),
     ("skipped", {"ccc_index_deferred": True}, NOT_BUILT),
-], ids=["index", "index-failed", "skip", "defer"])
+    ("skipped", {"ccc_index_held": True}, NOT_BUILT),
+], ids=["index", "index-failed", "skip", "defer", "held"])
 def test_the_first_index_line_follows_how_the_index_ended(index, flags, line):
     lines = _banner(**_ccc(index=index, count=2096 if index == "created" else None, ccc_index_estimate=2095,
                            ccc_indexing_failed_reason="ccc index timed out" if index == "failed" else None, **flags))
@@ -3892,10 +3898,11 @@ def test_the_drop_advice_names_the_command_the_skip_lane_names():
 
 
 def test_fold_staged_takes_the_embedder_and_the_estimate_from_the_ccc_result():
-    result = {**CCC_RESULT, "index_estimate": 2095, "index_estimate_partial": True, "embedder": VOYAGE}
+    result = {**CCC_RESULT, "index_estimate": 2095, "index_estimate_partial": True, "index_held": True,
+              "embedder": VOYAGE}
     folded = mod.fold_staged({}, {mod.STAGED_CCC: result})
     assert (folded["ccc_embedder"], folded["ccc_index_estimate"]) == (VOYAGE, 2095)
-    assert folded["ccc_index_estimate_partial"] is True
+    assert (folded["ccc_index_estimate_partial"], folded["ccc_index_held"]) == (True, True)
     failed = mod.fold_staged({}, {mod.STAGED_CCC: {"status": "error", "message": "boom", "embedder": VOYAGE}})
     assert (failed["ccc_embedder"], failed["ccc_index_estimate"]) == (None, None)
     older = mod.fold_staged({}, {mod.STAGED_CCC: CCC_RESULT})

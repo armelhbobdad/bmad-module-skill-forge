@@ -45,7 +45,7 @@ You are a system executor: run each step in sequence, write the configuration fi
 
 ## Invocation Contract
 
-`references/invocation-contract.md` holds the flags, gate, outputs, `SKF_SETUP_RESULT_JSON` contract and failure modes for pipeline authors; no run loads it.
+`references/invocation-contract.md` holds the flags, gates, outputs, `SKF_SETUP_RESULT_JSON` contract and failure modes for pipeline authors; no run loads it.
 
 ## On Activation
 

@@ -1335,18 +1335,20 @@ def test_every_setup_guard_reads_quiet_mode_alone(path):
     and one switch for it: a display guard that tests both variables could
     drift into testing one of them and leak text into the envelope-only
     output. `headless_mode: true` in preferences.yaml sets `{headless_mode}`
-    alone (#1183), so only the gate that it resolves reads both."""
+    alone (#1183), so only the gates it resolves read both."""
     text = _read(path)
     # {headless_mode} is only bound (item 1), folded with preferences.yaml (item 5), resolves the step 3
-    # orphan gate (its case and its GATE line), and step 4 passes --headless so the emitter names that
-    # default (#1119).
+    # orphan gate (its case and its GATE line), step 1b's first-index question (the flag that holds the index
+    # for it, and its GATE line), and step 4 passes --headless so the emitter names that default (#1119).
     allowed = {"SKILL.md": ("Bind `{headless_mode}`, `{quiet_mode}`", "5. **Reconcile `{headless_mode}`**"),
                "auto-index.md": ("- `{headless_mode}` or `{quiet_mode}` is true → the default **Keep**",
                                  "**GATE [default: K]**: reached only when"),
+               "ccc-index.md": ("Pass `{ccc_index_fresh}` (from step 1)", "**GATE [default: B]**: at 1000 files"),
                "report.md": ("- `--orphan-action {orphan_action}` when",)}.get(path.name, ())
     readers = [line.strip() for line in text.splitlines() if "{headless_mode}" in line]
     assert [line[:60] for line in readers if not line.startswith(allowed)] == []
-    gate_lines = [line for line in readers if line.startswith(allowed[:2] if path.name == "auto-index.md" else ())]
+    gate_lines = [line for line in readers
+                  if line.startswith(allowed[:2] if path.name in ("auto-index.md", "ccc-index.md") else ())]
     for doubled in ("`{headless_mode}` or `{quiet_mode}`", "`{headless_mode}` and `{quiet_mode}`",
                     "`{quiet_mode}` or `{headless_mode}`"):
         assert sum(line.count(doubled) for line in gate_lines) == text.count(doubled), doubled
@@ -2071,7 +2073,8 @@ def test_a_tier_miss_skips_the_due_index_build_and_the_hygiene():
     removes no QMD collection, and the Failure modes row says so once."""
     ccc = _read(REFS / "ccc-index.md")
     assert "add `--defer-index` only when `{require_tier_satisfied}` (from step 1) is `false`" in ccc
-    [call] = [b for b in re.findall(r"```bash\n(.*?)```", ccc, re.S) if "{mergeCccExclusionsHelper}" in b]
+    [call] = [b for b in re.findall(r"```bash\n(.*?)```", ccc, re.S)
+              if "{mergeCccExclusionsHelper}" in b and "--from-config" in b]
     assert "[--defer-index]" in call and "--skip-index \"{ccc_skip_index}\"" in call
     first = _section(_read(REFS / "auto-index.md"), "### 1.")
     skip = "When `{require_tier_satisfied}` (from step 1) is `false`, go to section 5 with no output"

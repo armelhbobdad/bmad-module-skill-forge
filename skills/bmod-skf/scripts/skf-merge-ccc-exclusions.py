@@ -68,6 +68,13 @@ Flags:
   --no-ccc-init           never run ccc init (tests and diagnostics)
   --build-index           setup mode only: act on index_action and add the
                           `index` result (Index build, below)
+  --hold-first-index      with --build-index: build no first index yet,
+                          so the caller can show its size and ask first
+                          (Index build, below)
+  --build-from            setup mode only, instead of a merge: build the
+                          first index a --hold-first-index run held, as
+                          that run's --result-to file records it, and
+                          write the result back to that file
   --result-to             also write the JSON result, or the JSON error of a
                           run that fails, to this file, so the caller's
                           next steps read it from there; with
@@ -368,6 +375,15 @@ or types a timestamp:
          run's exclusion record for the next steps; the final result
          replaces it.
 
+With --hold-first-index, an "index" action on a first index whose size
+is known (index_estimate set) builds nothing yet: the index is "skipped"
+and index_held is true, so an interactive setup run can show the count
+and ask before anything is embedded. `--build-from <result file>` then
+builds it as "index" above, in a second call that writes the result,
+index_held false, back to that file; a held index the caller does not
+build stays "skipped". --build-from refuses a file that holds no held
+index, or one written for another --project-root.
+
 indexed_path is the --project-root value exactly as given, which is what
 skf-detect-tools.py compares the next run's --project-root with.
 
@@ -424,6 +440,8 @@ Output (single JSON document on stdout, ASCII only):
                                          ESTIMATE_WALK_CAP files or after
                                          ESTIMATE_WALK_SEC, so
                                          index_estimate is a lower bound
+    "index_held":                bool,   --hold-first-index left this first
+                                         index unbuilt (Index build, above)
     "embedder":                  {"provider": str, "model": str | null,
                                   "local": bool} | null,  the embedder
                                          ccc indexes with, from
@@ -2139,6 +2157,7 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
         "index_action": action,
         "index_estimate": estimate,
         "index_estimate_partial": partial,
+        "index_held": False,
         "embedder": read_embedder(),
         "warnings": [_payload_safe(w) for w in warnings],
     }
@@ -2584,6 +2603,23 @@ def build_index(root: Path, indexed_path: str, action: str, not_ready_reason,
             "file_count": count}
 
 
+def read_held_result(root: Path, held_from: Path) -> dict:
+    """The --hold-first-index result in held_from, for --build-from to build its index.
+
+    HelperError (exit 1) for a file that cannot be read, holds no held index,
+    or was written for another --project-root.
+    """
+    try:
+        payload = json.loads(held_from.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        raise HelperError(1, f"--build-from cannot read {held_from}: {e}") from e
+    if not isinstance(payload, dict) or payload.get("status") != "ok" or payload.get("index_held") is not True:
+        raise HelperError(1, f"--build-from: {held_from} holds no first index a --hold-first-index run left unbuilt")
+    if payload.get("settings_yml_path") != str(root / SETTINGS_DIR / SETTINGS_NAME):
+        raise HelperError(1, f"--build-from: {held_from} was written for another --project-root")
+    return payload
+
+
 # ─── Index check (--check-index) ───────────────────────────────────────────
 
 
@@ -2904,6 +2940,16 @@ def main() -> None:
              "the index result, stamped by this script, to the output.",
     )
     parser.add_argument(
+        "--hold-first-index", action="store_true",
+        help="With --build-index: build no first index whose size is known yet. Its index is skipped and "
+             "index_held true, so the caller can show index_estimate and ask before --build-from builds it.",
+    )
+    parser.add_argument(
+        "--build-from", type=Path, default=None, metavar="RESULT",
+        help="Setup mode, instead of a merge: build the first index the --hold-first-index result in "
+             "RESULT held, and write the result back to RESULT. Takes --project-root only.",
+    )
+    parser.add_argument(
         "--result-to", type=Path, default=None,
         help="Also write the JSON result, or the JSON error of a run that fails, to this file.",
     )
@@ -2935,6 +2981,8 @@ def main() -> None:
         ("--skip-index", args.skip_index),
         ("--build-index", args.build_index or None),
         ("--defer-index", args.defer_index or None),
+        ("--hold-first-index", args.hold_first_index or None),
+        ("--build-from", args.build_from),
     ) if value is not None]
     if args.language is not None and args.check_index is None:
         _die(2, "usage error: --language needs --check-index")
@@ -2972,6 +3020,35 @@ def main() -> None:
     if args.from_config and (args.skills_output_folder is not None or args.forge_data_folder is not None):
         _die(2, "usage error: --from-config replaces --skills-output-folder and --forge-data-folder")
 
+    if args.hold_first_index and not args.build_index:
+        _die(2, "usage error: --hold-first-index needs --build-index")
+    if args.build_from is not None:
+        others = [flag for flag in setup_flags if flag != "--build-from"] + (
+            ["--no-ccc-init"] if args.no_ccc_init else []) + (["--result-to"] if args.result_to else [])
+        if others:
+            _die(2, f"usage error: --build-from takes only --project-root ({', '.join(others)})")
+        root = Path(args.project_root)
+        if not root.is_dir():
+            _die(1, f"--project-root is not a directory: {args.project_root}")
+        try:
+            payload = read_held_result(root, args.build_from)
+            # As a first build does: a host that stops this call finds the
+            # run's record with an index that did not finish.
+            payload = {**payload, "index_held": False, "index": {
+                "status": "failed", "indexed_path": None, "last_indexed": None,
+                "file_count": None, "failed_reason": INDEX_UNFINISHED}}
+            _write_result(args.build_from, payload)
+            warnings = []
+            payload["index"] = build_index(root, args.project_root, "index", None, None, warnings)
+            payload["warnings"] = list(payload.get("warnings") or []) + [_payload_safe(w) for w in warnings]
+        except HelperError as e:
+            _die(e.code, str(e))
+        except Exception as e:  # noqa: BLE001 (every failure must stay stderr JSON)
+            _die(2, f"unexpected error: {type(e).__name__}: {e}")
+        _write_result(args.build_from, payload)
+        print(json.dumps(payload))
+        return
+
     root = Path(args.project_root)
     if not root.is_dir():
         fail(1, f"--project-root is not a directory: {args.project_root}")
@@ -2989,7 +3066,12 @@ def main() -> None:
             allow_ccc_init=not args.no_ccc_init,
             defer_index=args.defer_index,
         )
-        if args.build_index:
+        if args.build_index and args.hold_first_index and payload["index_action"] == "index" \
+                and payload["index_estimate"] is not None:
+            # A first index whose size is known waits for the caller's question.
+            payload["index_held"] = True
+            payload["index"] = build_index(root, args.project_root, "skip", None, None, [])
+        elif args.build_index:
             if args.result_to is not None and payload["index_action"] == "index":
                 # settings.yml is already rewritten, and `ccc index` can run for
                 # an hour: a host that stops the call must still find this run's

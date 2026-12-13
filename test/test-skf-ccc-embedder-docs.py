@@ -6,7 +6,9 @@
   QMD embeds locally unless its `models.embed` names a remote endpoint. It no
   longer says, unqualified, that code never leaves the machine.
 - Getting Started gives the order that keeps folders out of a first index:
-  run setup with `--ccc-skip-index`, add the exclusions, run it again.
+  run setup with `--ccc-skip-index`, add the exclusions, run it again; an
+  interactive run asks before a large first index, and a headless one never
+  does. Workflows says how a headless run gets the count first.
 """
 
 from __future__ import annotations
@@ -50,11 +52,16 @@ def test_getting_started_lets_a_user_exclude_folders_before_the_first_index():
     again = bullet.index("then run `/skf-init-forge` again", add)
     assert skip < add < again
     assert "`ccc_index_large`" in bullet and "1000 files or more" in bullet
+    # An interactive run asks before a large first index; a headless one gets the count from a skip run.
+    assert "asks whether to build it now, skip it for now or stop so you can add exclusions first" in bullet
+    assert "A `--headless` or `--quiet` run never asks" in bullet
+    assert "`--ccc-skip-index`, which reports the count and builds nothing" in bullet
     # Setup keeps a built index for a day, so only `ccc index` applies an exclusion to it.
     assert "takes effect at the next `ccc index` in the project root" in bullet
 
 
-def test_workflows_names_each_way_a_first_index_ends():
+def test_workflows_says_how_a_headless_run_gets_the_count_first():
     text = WORKFLOWS.read_text(encoding="utf-8")
-    for needle in ("`..., the build failed this run`", "`..., not built yet`", "`at least <n>`"):
+    for needle in ("`..., the build failed this run`", "`..., not built yet`", "`at least <n>`",
+                   "run it once with `--ccc-skip-index` to get that count before anything is built"):
         assert needle in text, needle

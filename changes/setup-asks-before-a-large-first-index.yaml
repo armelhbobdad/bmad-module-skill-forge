@@ -1,0 +1,5 @@
+type: added
+scope: skf-init-forge
+summary: |
+  An interactive setup run now shows the size of the project's first ccc index before anything is embedded and, at 1000 files or more, asks whether to build it now (the default), skip it for now, or stop so you can add folders to `exclude_patterns` in `.cocoindex_code/settings.yml` first (an interactive halt with phase `step 1b:first-index-stopped`, which no headless run reaches, so no envelope carries it). A skipped index is reported as skipped at your choice, and the next setup run asks again. Runs under `--headless`, `--quiet` or `headless_mode: true` never ask and build the index as before; a `--ccc-skip-index` run gives them the count first. `skf-merge-ccc-exclusions.py` gains `--hold-first-index`, which leaves a first index unbuilt and says so in a new `index_held` result field, and `--build-from`, which builds the index such a run held.
+prs: [1328]
