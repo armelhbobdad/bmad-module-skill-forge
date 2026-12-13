@@ -4000,7 +4000,7 @@ def test_check_index_cli_other_usage_errors(tmp_path, tmp_project):
     assert both.returncode == 2
 
 
-# ─── Embedder and first-index size (#1315) ──────────────────────────────────
+# ─── Embedder and first-index size ──────────────────────────────────────────
 
 
 SECRET = "sk-do-not-leak-0123456789"
@@ -4067,8 +4067,31 @@ def test_estimate_counts_the_files_ccc_would_index(tmp_project):
     assert mod.estimate_index_files(tmp_project, {"exclude_patterns": CCC_DEFAULTS}) is None, "no include_patterns"
 
 
-def test_estimate_is_none_outside_git(tmp_project):
+def test_outside_git_the_estimate_walks_the_folder_and_prunes_excluded_folders(tmp_project, monkeypatch):
+    """ccc walks the files itself, so a folder git cannot list is counted by a walk (reading no .gitignore)."""
+    for name in ("a.py", "src/b.py", "docs/c.md", "notes.txt", "node_modules/x/d.py", ".hidden/e.py",
+                 "ignored/f.py"):
+        (tmp_project / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_project / name).write_text("", encoding="utf-8")
+    (tmp_project / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+    walked: list[str] = []
+    real_walk = os.walk
+
+    def walk(top, *args, **kwargs):
+        for folder, dirs, files in real_walk(top, *args, **kwargs):
+            walked.append(Path(folder).relative_to(top).as_posix())
+            yield folder, dirs, files
+
+    monkeypatch.setattr(mod.os, "walk", walk)
+    data = {"include_patterns": ["**/*.py", "**/*.md"], "exclude_patterns": CCC_DEFAULTS}
+    # a.py, src/b.py, docs/c.md and ignored/f.py: the walk reads no .gitignore, so the count can be high.
+    assert mod.estimate_index_files(tmp_project, data) == 4
+    assert "node_modules" not in walked and ".hidden" not in walked, "excluded folders are pruned, not walked"
+
+
+def test_a_walk_past_its_time_budget_gives_no_estimate(tmp_project, monkeypatch):
     (tmp_project / "a.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(mod, "ESTIMATE_WALK_SEC", -1)
     assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) is None
 
 
@@ -4087,7 +4110,29 @@ def test_run_merge_estimates_only_a_first_index(tmp_project, tmp_path, monkeypat
     (tmp_project / ".cocoindex_code" / "target_sqlite.db").unlink()
     prior = _write_yaml(tmp_path / "forge-tier.yaml", {"ccc_index": {"status": "fresh", "file_count": 2}})
     assert _merge(tmp_project, prior=prior)["index_estimate"] is None
-    assert _merge(tmp_project, skip_index=True)["index_estimate"] is None, "no index this run"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+@pytest.mark.parametrize("skip,defer,action,estimate", [
+    (False, False, "index", 2),
+    (True, False, "skip", 2),
+    (False, True, "defer", 2),
+], ids=["index", "skip", "defer"])
+def test_a_run_that_leaves_the_first_index_for_later_still_reports_its_size(tmp_project, skip, defer, action,
+                                                                           estimate):
+    """The count comes before any build: a --ccc-skip-index or --require-tier miss run reports it too."""
+    _git_project(tmp_project, {"a.py": "", "b.md": ""})
+    _seed_ccc_settings(tmp_project)
+    result = mod.run_merge(tmp_project, "skills", "_bmad-output/forge-data", skip_index=skip,
+                           allow_ccc_init=False, defer_index=defer)
+    assert (result["index_action"], result["index_estimate"]) == (action, estimate)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_no_estimate_when_the_settings_are_not_ready(tmp_project):
+    _git_project(tmp_project, {"a.py": ""})
+    result = mod.run_merge(tmp_project, "skills", "_bmad-output/forge-data", allow_ccc_init=False)
+    assert (result["index_action"], result["index_estimate"]) == ("fail", None)
 
 
 def test_clone_and_check_results_name_the_embedder_too(tmp_path, monkeypatch, fake_init):

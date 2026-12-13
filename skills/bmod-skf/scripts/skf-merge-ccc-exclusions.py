@@ -404,17 +404,21 @@ Output (single JSON document on stdout, ASCII only):
     "index_action":              "index" | "keep" | "skip" | "defer"
                                  | "fail",
     "index_estimate":            int | null,  about how many files a
-                                         first index reads: set when
-                                         index_action is "index" and no
+                                         first index reads: set when no
                                          index exists yet (no
                                          .cocoindex_code/target_sqlite.db
-                                         and no file count on record);
-                                         the files git lists, filtered by
-                                         settings.yml's include_patterns
+                                         and no file count on record) and
+                                         index_action is "index", "skip"
+                                         or "defer", so a run that leaves
+                                         the index for later reports it
+                                         too; the files git lists (else,
+                                         outside git, a walk of the folder
+                                         that reads no .gitignore), filtered
+                                         by settings.yml's include_patterns
                                          and exclude_patterns as ccc reads
                                          them (`!` entries left out). Null
-                                         otherwise, or when git cannot
-                                         list the files
+                                         otherwise, or when the files
+                                         cannot be counted in time
     "embedder":                  {"provider": str, "model": str | null,
                                   "local": bool} | null,  the embedder
                                          ccc indexes with, from
@@ -542,6 +546,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -646,6 +651,11 @@ GLOBAL_SETTINGS_NAME = "global_settings.yml"
 # no value (ccc's default is litellm), builds the LiteLLM embedder.
 LOCAL_EMBEDDER = "sentence-transformers"
 DEFAULT_EMBEDDER = "litellm"
+# The index actions after which a first index's size is reported: the one that
+# builds it, and the two that leave it for a later run.
+FIRST_INDEX_ACTIONS = ("index", "skip", "defer")
+# How long the walk that counts a folder git cannot list may take, in seconds.
+ESTIMATE_WALK_SEC = 10
 BACKUP_NAME = "settings.yml.skf-repair"
 FIX_HINT = ("change it with bmad setup skf, or set it under [modules.skf] in "
             "_bmad/custom/config.toml at the project root")
@@ -2093,7 +2103,9 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
             "the project root or re-run /skf-init-forge without --ccc-skip-index"
         )
     estimate = None
-    if action == "index" and _first_index(root, prior_state_from):
+    # A run that skips or defers a first index reports its size too, while
+    # exclude_patterns can still keep folders out of it.
+    if action in FIRST_INDEX_ACTIONS and _first_index(root, prior_state_from):
         try:
             estimate = estimate_index_files(root, load_settings(target))
         except HelperError:
@@ -2230,39 +2242,62 @@ def _globs(patterns) -> list:
     return out
 
 
-def estimate_index_files(root: Path, data: dict) -> int | None:
-    """About how many files a `ccc index` of root reads, or None when git cannot list them.
+def _walk_files(root: Path, excluded) -> list[str] | None:
+    """The files under root, as `/`-joined relative paths, pruning folders `excluded` matches.
 
-    The files git lists (tracked, and untracked ones no .gitignore hides)
-    that exist, that an include_patterns entry matches, and that no
-    exclude_patterns entry matches, at any folder level above them
-    included, read as ccc reads its patterns. `!` entries are left out, so
-    the count can be low where one re-opens a folder. None, too, for a
-    settings file with no include_patterns list.
+    For a folder git cannot list. None when the walk takes longer than
+    ESTIMATE_WALK_SEC. Links to folders are not followed.
+    """
+    deadline = time.monotonic() + ESTIMATE_WALK_SEC
+    found: list[str] = []
+    for folder, dirs, files in os.walk(root):
+        if time.monotonic() > deadline:
+            return None
+        rel = Path(folder).relative_to(root).as_posix()
+        prefix = "" if rel == "." else rel + "/"
+        dirs[:] = [d for d in dirs if not excluded(prefix + d)]
+        found += [prefix + name for name in files]
+    return found
+
+
+def estimate_index_files(root: Path, data: dict) -> int | None:
+    """About how many files a `ccc index` of root reads, or None when they cannot be counted.
+
+    The files an include_patterns entry matches and no exclude_patterns
+    entry matches, at any folder level above them included, read as ccc
+    reads its patterns, out of the files git lists (tracked, and untracked
+    ones no .gitignore hides) that exist. Where git cannot list them (not a
+    git repository, or a listing past its timeout), out of a walk of the
+    folder that prunes the excluded folders and reads no .gitignore, so
+    the count can be high there; a walk past ESTIMATE_WALK_SEC gives None.
+    `!` entries are left out, so the count can be low where one re-opens a
+    folder. None, too, for a settings file with no include_patterns list.
     """
     includes, excludes = _globs(data.get("include_patterns")), _globs(data.get("exclude_patterns"))
     if not includes:
         return None
+    excluded_cache: dict[str, bool] = {}
+
+    def excluded(prefix: str) -> bool:
+        hit = excluded_cache.get(prefix)
+        if hit is None:
+            hit = excluded_cache[prefix] = any(rx.fullmatch(prefix) for rx in excludes)
+        return hit
+
     paths, _problem = _ls_files(root)
-    if paths is None:
-        return None
-    excluded: dict[str, bool] = {}
+    listed = paths is not None
+    if not listed:
+        paths = _walk_files(root, excluded)
+        if paths is None:
+            return None
     count = 0
     for path in paths:
         parts = path.split("/")
-        skip = False
-        for i in range(1, len(parts) + 1):
-            prefix = "/".join(parts[:i])
-            hit = excluded.get(prefix)
-            if hit is None:
-                hit = excluded[prefix] = any(rx.fullmatch(prefix) for rx in excludes)
-            if hit:
-                skip = True
-                break
-        if not skip and any(rx.fullmatch(path) for rx in includes) and os.path.lexists(root / path):
+        if any(excluded("/".join(parts[:i])) for i in range(1, len(parts) + 1)):
+            continue
+        if any(rx.fullmatch(path) for rx in includes) and (not listed or os.path.lexists(root / path)):
             count += 1
     return count
-
 
 # ─── Index build (--build-index) ────────────────────────────────────────────
 

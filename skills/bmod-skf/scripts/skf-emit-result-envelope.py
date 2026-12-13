@@ -396,9 +396,11 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   "ccc_embedder" ({"provider", "model", "local"} or null: the embedder
   ccc indexes with; one whose provider is not sentence-transformers is
   the warning `ccc_embedder_remote: <provider> <model>` and an Embedder
-  line), "ccc_index_estimate" (int or null: a first index's file count;
-  CCC_LARGE_INDEX_FILES or more is the warning `ccc_index_large: about
-  <n> files in a first index` and a First index line),
+  line), "ccc_index_estimate" (int or null: a first index's file count,
+  on a run that builds it or leaves it for later; CCC_LARGE_INDEX_FILES
+  or more is the warning `ccc_index_large: about <n> files in the first
+  index, built this run` when ccc_index is "created", else `..., not
+  built yet`, and a First index line that says the same),
   and "require_tier" (the tier --require-tier named, or null). The staged
   helper outputs supply every one of them but the two resolved paths,
   which the path options give with `config_path`: setup's
@@ -734,13 +736,15 @@ def _assemble_warnings(payload: dict) -> list[str]:
     failure_reason = payload.get("ccc_indexing_failed_reason")
     if failure_reason:
         warnings.append(f"ccc_indexing_failed: {failure_reason}")
-    # Code leaves the machine whenever ccc indexes with a LiteLLM model (#1315).
+    # Code can leave the machine whenever ccc indexes with a LiteLLM model.
     embedder = _remote_embedder(payload)
     if embedder is not None:
         warnings.append(f"ccc_embedder_remote: {_embedder_text(embedder)}")
     large = _large_first_index(payload)
     if large is not None:
-        warnings.append(f"ccc_index_large: about {large} files in a first index")
+        built = _dict(payload.get("ccc_index")).get("status") == "created"
+        warnings.append(f"ccc_index_large: about {large} files in the first index, "
+                        + ("built this run" if built else "not built yet"))
     if payload.get("require_tier_satisfied") is False:
         missing = payload.get("require_tier_failure_missing", []) or []
         warnings.append(
@@ -1461,10 +1465,13 @@ def render_report(payload: dict, copy: dict) -> list[str]:
                        "embedder, which can be a hosted API; to keep the code on this machine, name a "
                        "sentence-transformers model in ccc's global_settings.yml")
         large = _large_first_index(payload)
-        if large is not None:
-            ccc.append(f"  First index: about {large} files. To leave folders out of a first index, run "
-                       "`/skf-init-forge --ccc-skip-index`, add them to exclude_patterns in "
-                       ".cocoindex_code/settings.yml, then run `/skf-init-forge` again")
+        if large is not None and index == "created":
+            ccc.append(f"  First index: about {large} files, embedded this run. To drop folders from it, add them "
+                       "to exclude_patterns in .cocoindex_code/settings.yml and run `/skf-init-forge` again")
+        elif large is not None:
+            ccc.append(f"  First index: about {large} files, not built yet. To leave folders out of it, add them "
+                       "to exclude_patterns in .cocoindex_code/settings.yml before the `/skf-init-forge` run "
+                       "that builds it")
         notes = _strings(payload.get("ccc_exclusion_warnings"))
         if notes:
             # Shown as the merge helper wrote them, like the envelope: a note

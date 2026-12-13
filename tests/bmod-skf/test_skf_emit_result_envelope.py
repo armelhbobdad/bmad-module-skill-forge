@@ -2105,7 +2105,7 @@ def _empty(cause=None) -> dict:
                     hygiene_empty_causes={"a-docs": cause} if cause else {})
 
 
-# The embedder ccc indexes with, as skf-merge-ccc-exclusions.py reads it from global_settings.yml (#1315).
+# The embedder ccc indexes with, as skf-merge-ccc-exclusions.py reads it from global_settings.yml.
 VOYAGE = {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}
 LOCAL = {"provider": "sentence-transformers", "model": "Snowflake/snowflake-arctic-embed-xs", "local": True}
 QUICK = {"tier": "Quick", "previous_tier": "Quick", "tools": _probes(ast=NO_AST, gh=NO_GH),
@@ -2227,11 +2227,15 @@ BANNER_CASES = [
      "  Embedder: litellm voyage/voyage-4-large. ccc sends the chunks of every file it indexes to this embedder, "
      "which can be a hosted API; to keep the code on this machine, name a sentence-transformers model in ccc's "
      "global_settings.yml"),
-    ("ccc_index_estimate >= 1000", _ccc(index="created", count=2096, ccc_index_estimate=2095),
+    ('ccc_index_estimate >= 1000 and ccc_index_result is "created"',
+     _ccc(index="created", count=2096, ccc_index_estimate=2095),
      _ccc(index="created", count=999, ccc_index_estimate=999),
-     "  First index: about 2095 files. To leave folders out of a first index, run `/skf-init-forge "
-     "--ccc-skip-index`, add them to exclude_patterns in .cocoindex_code/settings.yml, then run `/skf-init-forge` "
-     "again"),
+     "  First index: about 2095 files, embedded this run. To drop folders from it, add them to exclude_patterns in "
+     ".cocoindex_code/settings.yml and run `/skf-init-forge` again"),
+    ('ccc_index_estimate >= 1000 and ccc_index_result is not "created"',
+     _ccc(index="skipped", ccc_index_estimate=2095), _ccc(index="created", count=2096, ccc_index_estimate=2095),
+     "  First index: about 2095 files, not built yet. To leave folders out of it, add them to exclude_patterns in "
+     ".cocoindex_code/settings.yml before the `/skf-init-forge` run that builds it"),
     ("ccc_exclusion_warnings is non-empty", _ccc(ccc_exclusion_warnings=["a note"]), _ccc(),
      "  CCC exclusion notes:"),
     ("preferences_created is true", {"preferences_created": True}, {"preferences_created": False},
@@ -2380,9 +2384,9 @@ def _shown(line: str, condition: str) -> str:
 
 
 def test_every_template_condition_has_its_case_in_template_order():
-    """The template is what render-report prints: 55 conditions, a case for each."""
+    """The template is what render-report prints: 56 conditions, a case for each."""
     entries = _template_entries()
-    assert len(entries) == 55
+    assert len(entries) == 56
     assert [condition for condition, _ in entries] == [case[0] for case in BANNER_CASES]
     assert "{headless_mode}" not in "\n".join(_template_lines())
 
@@ -3745,7 +3749,7 @@ def test_after_a_sweep_git_lists_nothing_under_the_run_root_and_still_lists_bmad
     assert status == ["?? _bmad-output/planning/prd.md"]
 
 
-# ─── tool versions, the ccc embedder and a large first index (#1315) ────────
+# ─── tool versions, the ccc embedder and a large first index ───────────────
 
 
 def test_tool_versions_come_from_the_detector_probes_and_validate(tmp_path):
@@ -3790,14 +3794,34 @@ def test_a_litellm_embedder_is_a_warning(embedder, warning):
     assert [w for w in warnings if w.startswith("ccc_embedder")] == ([warning] if warning else [])
 
 
-@pytest.mark.parametrize("estimate,warning", [
-    (2095, "ccc_index_large: about 2095 files in a first index"),
-    (1000, "ccc_index_large: about 1000 files in a first index"),
-    (999, None), (None, None), (True, None),
+@pytest.mark.parametrize("estimate,index,warning", [
+    (2095, "created", "ccc_index_large: about 2095 files in the first index, built this run"),
+    (2095, "skipped", "ccc_index_large: about 2095 files in the first index, not built yet"),
+    (2095, "failed", "ccc_index_large: about 2095 files in the first index, not built yet"),
+    (1000, "skipped", "ccc_index_large: about 1000 files in the first index, not built yet"),
+    (999, "skipped", None), (None, "skipped", None), (True, "skipped", None),
 ])
-def test_a_first_index_of_a_thousand_files_or_more_is_a_warning(estimate, warning):
-    warnings = mod.assemble_envelope({**_baseline_payload(), "ccc_index_estimate": estimate})["skf_setup"]["warnings"]
+def test_a_first_index_of_a_thousand_files_or_more_is_a_warning(estimate, index, warning):
+    """The warning says whether this run built the index, so its count is known before any build when setup skips it."""
+    payload = {**_baseline_payload(), "ccc_index_estimate": estimate,
+               "ccc_index": {"status": index, "indexed_path": None, "file_count": None}}
+    warnings = mod.assemble_envelope(payload)["skf_setup"]["warnings"]
     assert [w for w in warnings if w.startswith("ccc_index_large")] == ([warning] if warning else [])
+
+
+@pytest.mark.parametrize("index,deferred,line", [
+    ("created", False, "  First index: about 2095 files, embedded this run. To drop folders from it, add them to "
+                       "exclude_patterns in .cocoindex_code/settings.yml and run `/skf-init-forge` again"),
+    ("skipped", False, "  First index: about 2095 files, not built yet. To leave folders out of it, add them to "
+                       "exclude_patterns in .cocoindex_code/settings.yml before the `/skf-init-forge` run that builds it"),
+    ("skipped", True, "  First index: about 2095 files, not built yet. To leave folders out of it, add them to "
+                      "exclude_patterns in .cocoindex_code/settings.yml before the `/skf-init-forge` run that builds it"),
+], ids=["index", "skip", "defer"])
+def test_the_first_index_line_follows_the_index_action(index, deferred, line):
+    lines = _banner(**_ccc(index=index, count=2096 if index == "created" else None, ccc_index_estimate=2095,
+                           ccc_index_deferred=deferred))
+    assert line in lines
+    assert sum(entry.startswith("  First index:") for entry in lines) == 1
 
 
 def test_fold_staged_takes_the_embedder_and_the_estimate_from_the_ccc_result():

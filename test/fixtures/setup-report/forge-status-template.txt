@@ -57,7 +57,8 @@
   {if ccc_index_result is "skipped" and ccc_index_deferred is true: skipped (--require-tier not met). The next `/skf-init-forge` run that meets the required tier builds or refreshes the index}
   {if ccc_index_result is "failed": indexing failed, semantic discovery unavailable this session ({ccc_indexing_failed_reason})}
   {if ccc_embedder.provider is not "sentence-transformers": Embedder: {ccc_embedder.provider} {ccc_embedder.model}. ccc sends the chunks of every file it indexes to this embedder, which can be a hosted API; to keep the code on this machine, name a sentence-transformers model in ccc's global_settings.yml}
-  {if ccc_index_estimate >= 1000: First index: about {ccc_index_estimate} files. To leave folders out of a first index, run `/skf-init-forge --ccc-skip-index`, add them to exclude_patterns in .cocoindex_code/settings.yml, then run `/skf-init-forge` again}
+  {if ccc_index_estimate >= 1000 and ccc_index_result is "created": First index: about {ccc_index_estimate} files, embedded this run. To drop folders from it, add them to exclude_patterns in .cocoindex_code/settings.yml and run `/skf-init-forge` again}
+  {if ccc_index_estimate >= 1000 and ccc_index_result is not "created": First index: about {ccc_index_estimate} files, not built yet. To leave folders out of it, add them to exclude_patterns in .cocoindex_code/settings.yml before the `/skf-init-forge` run that builds it}
   {if ccc_exclusion_warnings is non-empty:}
   CCC exclusion notes:
   {for each entry in ccc_exclusion_warnings: - {entry}, as the merge helper wrote it}

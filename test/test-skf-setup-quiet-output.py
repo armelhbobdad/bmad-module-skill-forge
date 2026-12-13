@@ -1436,8 +1436,8 @@ def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_ou
                     "names, which may be a remote API that receives the project's files SKF does not exclude, and a "
                     "first index of a large project can take many minutes. To set up without building it, run it "
                     "with `--ccc-skip-index`; to leave folders out of the first index, run it with "
-                    "`--ccc-skip-index`, add them to `exclude_patterns` in `.cocoindex_code/settings.yml`, then run "
-                    "it again.")
+                    "`--ccc-skip-index`, which reports the size of a first index of 1000 files or more, add them to "
+                    "`exclude_patterns` in `.cocoindex_code/settings.yml`, then run it again.")
     assert first_run.index("then create or refresh the project ccc index") < first_run.index(line)
 
 
