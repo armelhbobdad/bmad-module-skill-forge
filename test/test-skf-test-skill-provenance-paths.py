@@ -570,13 +570,13 @@ def test_report_skill_dir_is_the_package_init_bound():
 
 
 def test_skill_check_always_runs_fresh():
-    """#599: the evidence-report reuse cache is gone; every test runs skill-check itself."""
+    """#599: the evidence-report reuse cache is gone; every test runs SKF Skill Check itself."""
     text = _read(EXTERNAL)
     for gone in ("### 1b.", "Auto-Reuse", "Staleness check", "reused from create-skill evidence report",
                  "{forge_evidence_report}", "git log -1", "§1b reused"):
         assert gone not in text, gone
-    run = _flow(_slice(text, "### 2. Run skill-check", "### 3."))
-    assert "Run skill-check fresh on every test" in run
+    run = _flow(_slice(text, "### 2. Run SKF Skill Check", "### 3."))
+    assert "Run SKF Skill Check fresh on every test" in run
 
 
 # --------------------------------------------------------------------------
@@ -4628,9 +4628,9 @@ SKILL_CHECK_RECORD = ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" 
                       '"skill-check-unavailable: $(cat "{run_dir}/skill-check-not-run.txt")"')
 WARNING_CODES = ("run-lock-replaced", "flat-skill-migrated", "metadata-missing", "workspace-drift-not-checked",
                  "test-mode-defaulted-naive", "skill-check-unavailable", "tessl-review")
-SKILL_CHECK_PROBE = 'timeout 15s npx --no-install skill-check -h > /dev/null 2>&1; echo "skill-check probe exited $?"'
-SKILL_CHECK_RUN = ('timeout 120s npx skill-check check "{skillDir}" --format json --no-security-scan > '
-                   '"{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"')
+SKILL_CHECK_RUN = ('uv run {skillCheckHelper} check "{skillDir}" --format json --profile parity --skill-dir-name '
+                   '{skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; '
+                   'echo "skill-check exited $?"')
 NO_POSIX_BASH = sys.platform == "win32" or shutil.which("bash") is None
 
 
@@ -4709,31 +4709,33 @@ def test_a_docs_only_flag_the_run_lost_is_refused_and_cap_2_still_fires(tmp_path
 
 
 def test_skill_check_s_probe_and_run_are_handled_in_one_passage():
-    """#1185 leanness-11: one probe, one run and one list of outcomes, each kept reason written to a file."""
-    section = _slice(_read(EXTERNAL), "### 2. Run skill-check", "### 3. Run Tessl Review")
-    assert re.findall(r"^```bash\n(.*?)\n```$", section, re.M | re.S) == [SKILL_CHECK_PROBE, SKILL_CHECK_RUN,
-                                                                         SKILL_CHECK_RECORD]
-    for gone in ("**Note:**", "fails entirely", "**Check availability", "**Run validation", "Skip to section"):
+    """#1185 leanness-11: one run and one list of outcomes, each kept reason written to a file. SKF Skill Check ships
+    with SKF, so no probe and no timeout come first, and the skill's name is passed, never read from the folder."""
+    text = _read(EXTERNAL)
+    assert yaml.safe_load(text.split("\n---\n", 1)[0].removeprefix("---\n"))["skillCheckHelper"] == \
+        "{project-root}/_bmad/skf/scripts/skf-skill-check.py"
+    section = _slice(text, "### 2. Run SKF Skill Check", "### 3. Run Tessl Review")
+    assert re.findall(r"^```bash\n(.*?)\n```$", section, re.M | re.S) == [SKILL_CHECK_RUN, SKILL_CHECK_RECORD]
+    for gone in ("**Note:**", "fails entirely", "**Check availability", "**Run validation", "Skip to section", "npx",
+                 "timeout", "not-available", "--no-security-scan", "-h "):
         assert gone not in section, gone
     flow = _flow(section)
-    assert "with `--no-install` so the probe never starts a slow download" in flow
-    # A 120-second timeout also leaves the file empty: the first outcome keeps `timeout-120s` alone.
-    assert "Act on the two calls together, by the first outcome below that applies:" in flow
-    for outcome in ("The probe exits non-zero, `124` (its 15-second timeout) included: skill-check is not available. "
-                    "Keep the reason `not-available (probe exited {code})` and skip the run",
-                    "The `skill-check exited` line names `124`, GNU timeout's code for the 120-second wall clock: keep "
-                    "the reason `timeout-120s`",
+    assert "a Python port of skill-check 1.2.0 that ships with SKF, so no probe or download comes first" in flow
+    assert "Act on the call by the first outcome below that applies:" in flow
+    for outcome in ("`{skillCheckHelper}` is missing: keep the reason `missing: skf-skill-check.py` and skip the call",
                     "No `skill-check exited` line came back, or `{run_dir}/skill-check.json` does not start with a "
-                    "JSON object: keep the reason `no-json: {the last line of {run_dir}/skill-check.stderr, or no "
-                    "output}`",
-                    "Otherwise the file holds skill-check's result, whatever the exit code"):
+                    "JSON object (on exit 2, a usage or internal error, it prints nothing on stdout): keep the reason "
+                    "`no-json: {the last line of {run_dir}/skill-check.stderr, or no output}`",
+                    "Otherwise the file holds SKF Skill Check's result, whatever the exit code (it exits 1 when it "
+                    "reports an error)"):
         assert outcome in flow, outcome
     assert ("Write the reason to `{run_dir}/skill-check-not-run.txt` with a file write, never `echo`") in flow
     record = _flow(_slice(_read(EXTERNAL), "### 5b. Record the External Validation Gaps", "### 6."))
     assert "When section 2 wrote `{run_dir}/skill-check-not-run.txt`, pass `--skill-check-not-run` with it" in record
     assert ' [--skill-check-not-run "{run_dir}/skill-check-not-run.txt"]' in _command(EXTERNAL, "--from external")
     row = [line for line in _read(SCORING).splitlines() if line.startswith("| Info     | `external-validator`")]
-    assert len(row) == 1 and "skill-check not run" in row[0] and "external-validators §5b" in row[0]
+    assert len(row) == 1 and "SKF Skill Check not run" in row[0] and "external-validators §5b" in row[0]
+    assert "(`missing` or `no-json`)" in row[0] and "timeout-120s" not in row[0]
 
 
 def test_a_capped_fail_names_the_tooling_to_restore(tmp_path):
@@ -4744,11 +4746,11 @@ def test_a_capped_fail_names_the_tooling_to_restore(tmp_path):
     nxt = _slice(score, "### 5. Determine Next Workflow Recommendation", "### 6.")
     assert nxt.index("**IF FAIL:**") < nxt.index("**IF FAIL with a cap**") < nxt.index("**IF INCONCLUSIVE:**")
     capped = _flow(_slice(nxt, "**IF FAIL with a cap**", "**IF INCONCLUSIVE:**"))
-    # Cap 2's skill-check may have run without scoring the skill, which records no `skill-check not run` gap.
+    # Cap 2's SKF Skill Check may have run without scoring the skill, which records no not-run gap.
     tooling = ("Cap 1 (`tooling degraded`): make the tool `toolingStatus` names work again; for "
                "`frontmatter-validator-timeout`, the frontmatter validator must finish within 30 seconds. Cap 2 "
-               "(`docs-only without external validators`): make skill-check run and score the skill (the Gap "
-               "Report's `skill-check not run` gap says how, when it did not run), or opt in to Tessl Review.")
+               "(`docs-only without external validators`): make SKF Skill Check score the skill (the Gap "
+               "Report's Info gap says how, when it did not run), or opt in to Tessl Review.")
     # Every capped FAIL names the tooling, a pre-cap FAIL included: the cap would fail its next run too.
     for needle in ("(`capReason` is non-null: a cap fired, and no run passes until the tooling it names is "
                    "restored)", "`nextWorkflow` stays `'update-skill'`, but no skill edit lifts a cap, so the step to "
@@ -4820,7 +4822,7 @@ RECORD_SITES = [
      ("record it as a warning: write `test-mode-defaulted-naive: metadata.json skill_type is {its value, or unset}` "
       "to `{run_dir}/warning.txt` with a file write",),
      WARNING_RECORD, "warning.txt", ""),
-    ("skill-check", EXTERNAL, "### 2. Run skill-check", "### 3.",
+    ("skill-check", EXTERNAL, "### 2. Run SKF Skill Check", "### 3.",
      ("Write the reason to `{run_dir}/skill-check-not-run.txt` with a file write",),
      SKILL_CHECK_RECORD, "skill-check-not-run.txt", "skill-check-unavailable: "),
     ("tessl-review", EXTERNAL, "### 3. Run Tessl Review (optional)", "### 4.",

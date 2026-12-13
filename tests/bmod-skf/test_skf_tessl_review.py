@@ -1111,13 +1111,13 @@ class TestWorkflowWiring:
 
     def test_skill_check_always_runs_fresh_before_tessl_review_and_the_combine(self):
         """#599: the evidence-report reuse cache (section 1b) is gone, so no
-        earlier skill-check score, and no earlier Tessl Review result, is reused."""
+        earlier SKF Skill Check score, and no earlier Tessl Review result, is reused."""
         text = _read(EXTERNAL)
         assert "### 1b." not in text and "Auto-Reuse" not in text and "reused from" not in text
-        section = _section(text, "### 2. Run skill-check", "### 3. Run Tessl Review")
-        assert "Run skill-check fresh on every test" in section
+        section = _section(text, "### 2. Run SKF Skill Check", "### 3. Run Tessl Review")
+        assert "Run SKF Skill Check fresh on every test" in section
         assert "Skip to section 5" not in text
-        assert text.index("### 2. Run skill-check") < text.index("### 3. Run Tessl Review") \
+        assert text.index("### 2. Run SKF Skill Check") < text.index("### 3. Run Tessl Review") \
             < text.index("### 4. Calculate Combined External Score")
 
     def test_description_check_prose(self):

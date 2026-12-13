@@ -1194,7 +1194,7 @@ class TestStagesRecordTheirGaps:
 
     def test_external_validation_findings_are_recorded(self) -> None:
         section = _flow(_slice(_read(EXT_VALIDATORS_FILE), "### 5b. Record", "### 6. Report Results"))
-        for source in ("each skill-check diagnostic", "`{tessl_validation}`", "`{tessl_description_suggestions}`",
+        for source in ("each SKF Skill Check diagnostic", "`{tessl_validation}`", "`{tessl_description_suggestions}`",
                        "`{tessl_content_suggestions}`", "`{run_dir}/external.json`"):
             assert source in section, source
         assert ('uv run {gapLedgerScript} append --ledger "{ledgerFile}" --stage external-validators --from external '
