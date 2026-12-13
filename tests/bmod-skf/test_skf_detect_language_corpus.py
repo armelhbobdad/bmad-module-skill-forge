@@ -2,7 +2,7 @@
 skf-detect-language.py settles manifests side by side, with the answer each one should get.
 
 Each row pins the language, the confidence and the cause detection_source gives. A row's id names the answer main
-(b55a8bf8) or round 1 (a63e4299) gave when it differs: `main-javascript` means main said javascript at the same
+(caa3bc77) or round 1 (a63e4299) gave when it differs: `main-javascript` means main said javascript at the same
 confidence, `main-high` means main said the same language at high confidence. A change to the family count that moves
 any row fails here, so the answers stop moving between rounds.
 """
