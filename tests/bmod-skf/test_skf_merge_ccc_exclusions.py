@@ -3352,7 +3352,7 @@ def test_ccc_index_step_invocation_passes_record_and_index_flags():
 
 def test_an_interactive_first_index_shows_its_size_before_the_build_call():
     """Section 2 holds a first index only when nothing stops a question; section 3 shows the count, asks at
-    the size the emitter warns at, and only then runs the one call that builds it."""
+    the size the emitter warns at and at any count cut short, and only then runs the one call that builds it."""
     text = CCC_INDEX_STEP.read_text(encoding="utf-8")
     prepare = text[text.index("### 2. Prepare"):text.index("### 3. Ask Before a First Index")]
     assert ("Add `--hold-first-index` only when `{headless_mode}` and `{quiet_mode}` are both `false`"
@@ -3363,13 +3363,33 @@ def test_an_interactive_first_index_shows_its_size_before_the_build_call():
     shown = ask.index('Display "First index: <size> files."')
     assert shown < ask.index("**GATE [default: B]**") < ask.index("--build-from")
     assert "`index_held` is `true`" in ask[:shown] and "Otherwise go to section 4 with no output." in ask[:shown]
-    assert f"Under {emit.CCC_LARGE_INDEX_FILES} files, run the build call below without asking." in ask
-    assert f"at {emit.CCC_LARGE_INDEX_FILES} files or more" in ask
+    # Only a full count under the threshold builds unasked: a count cut short ("at least") is an unknown size.
+    assert f"When `<size>` is `about <n>` under {emit.CCC_LARGE_INDEX_FILES} files, run the build call below " \
+           "without asking." in ask
+    assert (f"**GATE [default: B]**: at {emit.CCC_LARGE_INDEX_FILES} files or more, and at any `at least <n>`, a "
+            "count cut short") in ask
     answers = ask[ask.index("Wait for the user's choice."):]
-    assert answers.index("- **[B]**, or under 1000 files: run this call") < answers.index("--build-from")
+    assert answers.index("- **[B]**, or `about <n>` under 1000 files: `{quiet_mode}` is false here, so display") < \
+        answers.index("--build-from")
     assert "- **[S]**: go to section 4." in answers
     assert "- **[X]**: halt with phase `step 1b:first-index-stopped`, no `path`" in answers
     assert "If `{ccc}` (from step 1) is false, go to section 4 with no output." in text
+
+
+def test_no_advice_to_run_ccc_status_before_the_user_chose_to_build():
+    """`ccc status` starts an index build itself (ccc 0.2.44's daemon runs ensure_indexing_started for it), so
+    a held first index is never advised before the user chose to build it, and is advised once it builds."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    hint = "Run `ccc status` in another terminal to monitor progress."
+    prepare = text[text.index("### 2. Prepare"):text.index("### 3. Ask Before a First Index")]
+    assert (f'Add "**{hint}**" only when the call below goes without `--hold-first-index`: `ccc status` itself '
+            "starts an index build") in prepare
+    assert prepare.count(hint) == 1
+    ask = text[text.index("### 3. Ask Before a First Index"):text.index("### 4. Auto-Proceed")]
+    before_choice = ask[:ask.index("Wait for the user's choice.")]
+    assert hint not in before_choice, "never shown with the question up"
+    building = ask[ask.index("- **[B]**"):ask.index("- **[S]**")]
+    assert building.index(hint) < building.index("--build-from")
 
 
 def test_ccc_index_step_never_runs_ccc_init():

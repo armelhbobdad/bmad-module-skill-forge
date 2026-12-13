@@ -31,7 +31,7 @@ If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise con
 
 ### 2. Prepare the Settings and the Index
 
-Unless `{quiet_mode}` is true, display: "**Preparing the ccc settings, then the semantic index if it needs building: a first index can take several minutes on large codebases (1000+ files). Run `ccc status` in another terminal to monitor progress.**"
+Unless `{quiet_mode}` is true, display: "**Preparing the ccc settings, then the semantic index if it needs building: a first index can take several minutes on large codebases (1000+ files).**" Add "**Run `ccc status` in another terminal to monitor progress.**" only when the call below goes without `--hold-first-index`: `ccc status` itself starts an index build, so a run that holds a first index shows that line in section 3, once the user chose to build it.
 
 Pass `{ccc_index_fresh}` (from step 1) and `{ccc_skip_index}` as `true` or `false`, and add `--defer-index` only when `{require_tier_satisfied}` (from step 1) is `false`: a run that ends `tier_failure` then builds no index that is due, while a fresh index record still carries forward. Add `--hold-first-index` only when `{headless_mode}` and `{quiet_mode}` are both `false`: a first index then waits for section 3, which shows its size before anything is embedded. Run the call in the foreground with the shell's longest timeout (in an interactive run, an index that can outlast that timeout may run in the background instead, the step waiting for it to exit before it goes on; a headless run keeps it in the foreground); a call the shell stops at that timeout goes on as the paragraph after the command says:
 
@@ -52,9 +52,9 @@ Go on to section 3 however the call ends: a non-zero exit, or a call the shell s
 
 ### 3. Ask Before a First Index
 
-When the call printed a JSON object whose `index_held` is `true` (only a run with `{quiet_mode}` false holds one), no ccc index existed and none was built yet: go on below. Otherwise go to section 4 with no output. `<size>` is `about <n>`, or `at least <n>` when `index_estimate_partial` is `true`, where `<n>` is its `index_estimate`. Display "First index: <size> files." Under 1000 files, run the build call below without asking.
+When the call printed a JSON object whose `index_held` is `true` (only a run with `{quiet_mode}` false holds one), no ccc index existed and none was built yet: go on below. Otherwise go to section 4 with no output. `<size>` is `about <n>`, or `at least <n>` when `index_estimate_partial` is `true`, where `<n>` is its `index_estimate`. Display "First index: <size> files." When `<size>` is `about <n>` under 1000 files, run the build call below without asking.
 
-**GATE [default: B]**: at 1000 files or more. A headless or quiet run never reaches it, so there is no decision to record: section 2 passes `--hold-first-index` only when `{headless_mode}` and `{quiet_mode}` are both `false`, and without it the index is built there, as **[B]** builds it. Display:
+**GATE [default: B]**: at 1000 files or more, and at any `at least <n>`, a count cut short, so the size is unknown. A headless or quiet run never reaches it, so there is no decision to record: section 2 passes `--hold-first-index` only when `{headless_mode}` and `{quiet_mode}` are both `false`, and without it the index is built there, as **[B]** builds it. Display:
 
 "**ccc's first index of this project would embed <size> files.** ccc sends the chunks of each one to the embedder its global_settings.yml names, and a first index this size can take a long time.
 
@@ -64,7 +64,7 @@ When the call printed a JSON object whose `index_held` is `true` (only a run wit
 
 Wait for the user's choice.
 
-- **[B]**, or under 1000 files: run this call as section 2 runs its own (the foreground, the shell's longest timeout), then go to section 4 however it ends. It builds the held index and writes the result back to `{run_dir}/ccc-exclusions.json`:
+- **[B]**, or `about <n>` under 1000 files: `{quiet_mode}` is false here, so display "**Building ccc's first index of <size> files. Run `ccc status` in another terminal to monitor progress.**", then run this call in the foreground with the shell's longest timeout (in an interactive run, an index that can outlast that timeout may run in the background instead, the step waiting for it to exit before it goes on; a headless run keeps it in the foreground), and go to section 4 however it ends, as section 2 does. It builds the held index and writes the result back to `{run_dir}/ccc-exclusions.json`:
 
   ```bash
   uv run {mergeCccExclusionsHelper} \

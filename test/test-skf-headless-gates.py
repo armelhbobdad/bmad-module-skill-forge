@@ -559,7 +559,10 @@ FORMER_BACKGROUND_SITES = {
         f"Run the call in the foreground with the shell's longest timeout ({INTERACTIVE_INDEX}); a call the shell "
         "stops at that timeout goes on as the paragraph after the command says:",
         "Go on to section 3 however the call ends: a non-zero exit, or a call the shell stopped, is no workflow error "
-        "either (steps 2 and 4 report it as a failed index)."),
+        "either (steps 2 and 4 report it as a failed index).",
+        # Section 3 builds every interactive first index, so its call keeps the same allowance.
+        f"then run this call in the foreground with the shell's longest timeout ({INTERACTIVE_INDEX}), and go to "
+        "section 4 however it ends, as section 2 does."),
     "skf-create-stack-skill/references/parallel-extract.md": (
         "stop and return what it has after about 20 tool calls",
         "and wait for it in the foreground",
