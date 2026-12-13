@@ -1,0 +1,3 @@
+type: docs
+summary: |
+  The architecture guide no longer says source code never leaves the machine. It now says when it can: ccc indexes the project and every workspace clone with the embedder its own `global_settings.yml` names, and any provider but a local `sentence-transformers` model, including ccc's default when the file names none, is a LiteLLM model that can be a hosted API receiving the chunks of every file it indexes. QMD's embeddings stay local unless its `models.embed` names a remote endpoint. The Tessl Review and Snyk exceptions are unchanged.
