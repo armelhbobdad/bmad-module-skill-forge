@@ -69,7 +69,9 @@ Input (JSON object on stdin or via --json):
               and `normalized` holds it as a list of {url, label} objects
               (no `label` key without one). An entry that is no http(s) URL
               is an error, which a label or URL holding a comma causes: it
-              needs the list form.
+              needs the list form. The first `|` of an entry starts its
+              label, so a URL holding one writes it as %7C (or uses the
+              list form).
     include:  required when scope_type == "reference-app": no headless
               boundary default covers a reference app's pattern surface, so
               the run stops here instead of after step 2 reads the target
@@ -105,6 +107,10 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
+
+# The glob checks load sibling scripts by their path: leave no __pycache__ in
+# the user's _bmad/skf/scripts/.
+sys.dont_write_bytecode = True
 
 KNOWN_FIELDS = {
     "target_repo",

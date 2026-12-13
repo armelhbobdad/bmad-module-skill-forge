@@ -667,6 +667,11 @@ class TestDocUrlsString:
         out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a|Docs | v2"})
         assert out["normalized"]["doc_urls"] == [{"url": "https://a", "label": "Docs | v2"}]
 
+    def test_a_url_writes_its_own_bar_as_percent_7c(self):
+        """Review round 1 of PR #1329: the first `|` starts the label, so a URL keeps its bar escaped."""
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a.dev/q?x=1%7C2|Query docs"})
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a.dev/q?x=1%7C2", "label": "Query docs"}]
+
     @pytest.mark.parametrize("value", [
         ["https://a", "https://b"],
         [{"url": "https://a", "label": "Docs, v2"}],

@@ -1911,3 +1911,6 @@ def test_a_doc_urls_string_is_split_as_the_argument_table_says():
     assert out["halt_reason"] == "input-invalid" and "`input-invalid` (exit 2)" in note
     step = _section(_read(HEADLESS_ARGS), "### 2. Validate the Arguments")
     assert "or a `doc_urls` entry that is not an http(s) URL)" in step
+    # Review round 1 of PR #1329: the first bar starts the label, so a URL's own bar is %7C or the list form.
+    assert ("A URL that holds a vertical bar is written with `%7C` in its place, or passed in the list form: the "
+            "first bar of an entry starts its label.") in note
