@@ -416,14 +416,17 @@ def test_the_mentions_helper_decides_what_a_skill_covers():
 
 
 def test_an_alias_inside_a_longer_name_covers_nothing():
-    # Step 5b RA determinism-1: an `alias-contained` or `name-contained` entry leaves the technology
-    # unverified, as the derived scope judges common-word aliases, unless the document shows the term
-    # is that technology (run 2: React Native is not the `react` skill's).
-    rule = _unverified_rule()
-    for needle in ("`covered_by` entry of kind `alias-contained` or `name-contained`", "does not cover the technology",
-                   "stays in `{unverified_technologies}`", "the derived scope above judges common-word aliases",
+    # Step 5b RA determinism-1: an `alias-contained` or `name-contained` entry covers nothing, and section 2
+    # matches the technology only when the document shows the term is that technology (run 2: React Native is
+    # not the `react` skill's), adding the term as an alias before it runs the helper again (hc
+    # with-in-scope-skill).
+    assert "A `covered_by` entry of kind `alias-contained` or `name-contained` still covers nothing." \
+        in _unverified_rule()
+    match = _slice(_gap_claims(), "**Match the technologies left uncovered, then run the helper again.**", "\n\n")
+    for needle in ("`covered_by` entry of kind `alias-contained` or `name-contained`",
+                   "matches only when the document shows that term is that technology",
                    "React Native and React Query are not `react`"):
-        assert needle in rule, needle
+        assert needle in match, needle
     helper = _comention_helper()
     skills = helper.parse_skills(json.dumps([{"name": "oms-ai", "aliases": ["ai"]}]))
     out = helper.mentions("", skills, ["Azure AI Search"])

@@ -1419,3 +1419,52 @@ def test_the_path_settings_are_named_from_the_project_root():
     [copy] = [line for line in docs if line.startswith("- Refine Architecture `refinement_rules_path`:")]
     assert ("Keep it outside the skill folder, which every update overwrites, and name it as "
             "`{project-root}/<path to the copy>`, such as `{project-root}/_bmad/custom/refinement-rules.md`.") in copy
+
+
+COMENTION = SRC / "bmod-skf" / "scripts" / "skf-comention-pairs.py"
+
+
+def test_a_technology_matched_by_judgment_is_covered_after_the_rerun(tmp_path):
+    """hc with-in-scope-skill: the unverified list came from name and alias matches alone, so a technology whose
+    skill the document names another way ("BMAD" for bmad-method-modules) was reported as having no skill.
+    Section 2 judges each uncovered name against the inventory, adds the document's term to the matched skill's
+    aliases and runs the helper again, before section 2b sets `{unverified_technologies}` from it."""
+    gap = _read(GAP)
+    claims = _section(gap, "### 2. Extract Integration Claims from Architecture", "### 2b.")
+    lead = "**Match the technologies left uncovered, then run the helper again.**"
+    assert claims.index("Cache its JSON as `{doc_mentions}`") < claims.index(lead) < claims.index(
+        "**Documented pairs.**")
+    match = _section(claims, lead, "\n\n")
+    for needle in ("judge each name of `{doc_mentions}.unverified_technologies` against the inventory skills",
+                   '"PostgreSQL" for a `postgres` skill',
+                   "add the technology's term, as the document writes it, to that skill's `aliases` in "
+                   "`{run_dir}/skill-terms.json`",
+                   "run the command above once more and cache its JSON as `{doc_mentions}` in place of the first",
+                   "never add a generic word the `terms` call leaves out",
+                   "This judgment reads the inventory, not the scope"):
+        assert needle in match, needle
+    unverified = _section(gap, "**Technologies with no skill.**", "Store `{in_scope_skills}`")
+    assert "`{unverified_technologies}` = `{doc_mentions}.unverified_technologies`, from the last run of §2" \
+        in unverified
+    assert gap.index(lead) < gap.index("**Technologies with no skill.**")
+    # The documented call, before and after the rerun: "PostgreSQL" is covered once it is postgres's alias.
+    run_dir = _run_dir(tmp_path)
+    doc = run_dir / "analysis-doc.md"
+    doc.write_bytes(b"# Shop\n\n## Data\n\nOrders are stored in PostgreSQL by the api service.\n")
+    (run_dir / "technologies.json").write_bytes(b'["PostgreSQL"]')
+    terms = [{"name": "postgres", "aliases": []}, {"name": "api", "aliases": []}]
+    argv = _bind(_helper_call(gap, "comentionHelper", "mentions"),
+                 {"analysis_doc": doc.as_posix(), "run_dir": run_dir.as_posix()})
+
+    def mentions() -> dict:
+        (run_dir / "skill-terms.json").write_bytes(json.dumps(terms).encode("utf-8"))
+        proc = _run([COMENTION, *argv])
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    first = mentions()
+    assert first["unverified_technologies"] == ["PostgreSQL"] and "postgres" in first["unmentioned"]
+    terms[0]["aliases"].append("PostgreSQL")
+    second = mentions()
+    assert second["unverified_technologies"] == [] and "postgres" in second["mentioned"]
+    assert [(c["a"], c["b"]) for c in second["candidates"]] == [("api", "postgres")]
