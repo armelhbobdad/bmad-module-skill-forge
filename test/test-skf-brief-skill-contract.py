@@ -1881,3 +1881,25 @@ def test_an_include_glob_that_matches_no_file_reaches_the_envelope(tmp_path):
     envelope = _halt("target-inaccessible", run_dir)
     assert envelope["warnings"] == ["warn: include glob pkg/cmd/label/create/** matches no file at v2.40.0"]
 
+
+def test_a_doc_urls_string_is_split_as_the_argument_table_says():
+    """Dogfood finding doc-urls-list: the table's "List of `url` or `url,label`" gave a string no entry separator.
+    The note under the table names the form, and its examples are what the validator reads."""
+    table = _section(_read(HEADLESS_ARGS), "## Arguments")
+    [row] = [line for line in table.splitlines() if line.startswith("| `doc_urls` |")]
+    assert row.endswith("A JSON list of URLs or `{url, label}` objects, or one string of comma-separated entries, as "
+                        "**A `doc_urls` string** below the table says |")
+    [note] = [line for line in table.splitlines() if line.startswith("**A `doc_urls` string**")]
+    spec = importlib.util.spec_from_file_location("skf_validate_brief_inputs_contract", INPUTS_VALIDATOR)
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    [string] = re.findall(r"such as `([^`]+)`\. The validator", note)
+    assert validator.split_doc_urls(string) == ([{"url": "https://a.dev/docs"},
+                                                 {"url": "https://a.dev/api", "label": "API reference"}], [])
+    [listed] = re.findall(r"needs the list form, such as `([^`]+)`", note)
+    docs_only = {"target_repo": "https://a.dev", "skill_name": "a", "source_type": "docs-only"}
+    assert validator.validate({**docs_only, "doc_urls": json.loads(listed)})["valid"] is True
+    out = validator.validate({**docs_only, "doc_urls": "https://a.dev/docs|Docs, v2"})
+    assert out["halt_reason"] == "input-invalid" and "`input-invalid` (exit 2)" in note
+    step = _section(_read(HEADLESS_ARGS), "### 2. Validate the Arguments")
+    assert "or a `doc_urls` entry that is not an http(s) URL)" in step

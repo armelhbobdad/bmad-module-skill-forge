@@ -62,7 +62,14 @@ Input (JSON object on stdin or via --json):
     target_version — loose semver string (matches 1.2.3, 1.2.3-rc.1, 1.2.3+build.5)
 
   Conditional (derive route only):
-    doc_urls: required when source_type == "docs-only"
+    doc_urls: required when source_type == "docs-only". A JSON list (of
+              URLs or {url, label} objects) passes unchanged. A string is
+              split on commas into entries, each a URL with an optional
+              label after `|` (`https://a.dev/docs,https://a.dev/api|API`),
+              and `normalized` holds it as a list of {url, label} objects
+              (no `label` key without one). An entry that is no http(s) URL
+              is an error, which a label or URL holding a comma causes: it
+              needs the list form.
     include:  required when scope_type == "reference-app": no headless
               boundary default covers a reference app's pattern surface, so
               the run stops here instead of after step 2 reads the target
@@ -147,6 +154,9 @@ SEMVER_RE = re.compile(
 PARTIAL_PIN_RE = re.compile(r"^v?\d+(\.\d+)?$")
 FULL_FORM = "write the full X.Y.Z (for example 1.2.3, v1.2.3, 1.2.3-rc.1 or 1.2.3+build.5)"
 URL_RE = re.compile(r"^https?://", re.IGNORECASE)
+# A doc_urls string: entries split on commas, a label after this separator (a URL holds no `|` unescaped).
+DOC_URL_LABEL_SEP = "|"
+DOC_URLS_LIST_FORM = '[{"url": "https://a.dev/docs", "label": "Docs, v2"}]'
 
 
 def _err(field: str, message: str) -> dict[str, str]:
@@ -159,6 +169,25 @@ def _version_error(value: str) -> str:
         kind = "a major and minor version" if partial.group(1) else "a major version"
         return f"target_version {value!r} is {kind} only: {FULL_FORM}"
     return f"target_version {value!r} does not look like semver: {FULL_FORM}"
+
+
+def split_doc_urls(value: str) -> tuple[list[dict[str, str]], list[str]]:
+    """(the {url, label} entries, the entries that are no http(s) URL) of a
+    doc_urls string: split on commas, each entry a URL with an optional label
+    after `|`, blank entries skipped."""
+    entries: list[dict[str, str]] = []
+    bad: list[str] = []
+    for piece in value.split(","):
+        piece = piece.strip()
+        if not piece:
+            continue
+        url, _sep, label = piece.partition(DOC_URL_LABEL_SEP)
+        url, label = url.strip(), label.strip()
+        if not URL_RE.match(url) or len(url.split()) != 1:
+            bad.append(piece)
+            continue
+        entries.append({"url": url, "label": label} if label else {"url": url})
+    return entries, bad
 
 
 def _globs(value: Any) -> list[str]:
@@ -317,6 +346,19 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     # redundant `source_type: docs-only` arg must not HALT a run whose doc_urls
     # live in the brief rather than the args.
     doc_urls = inp.get("doc_urls")
+    doc_url_entries = None
+    if isinstance(doc_urls, str):
+        doc_url_entries, bad = split_doc_urls(doc_urls)
+        for piece in bad:
+            errors.append(
+                _err(
+                    "doc_urls",
+                    f"doc_urls entry {piece!r} is not an http(s) URL: separate the entries with commas and put "
+                    f"a label after {DOC_URL_LABEL_SEP!r} (https://a.dev/api|API reference); a URL or label that "
+                    f"holds a comma needs the list form, {DOC_URLS_LIST_FORM}",
+                )
+            )
+        doc_urls = doc_url_entries or bad
     if not ratify_route and source_type == "docs-only" and not doc_urls:
         errors.append(
             _err("doc_urls", "doc_urls is required when source_type is docs-only")
@@ -368,6 +410,8 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     # The docs-only branch below still forces `community` since detection cannot apply.
     normalized.setdefault("scripts_intent", "detect")
     normalized.setdefault("assets_intent", "detect")
+    if doc_url_entries is not None:
+        normalized["doc_urls"] = doc_url_entries  # a string becomes the list every step reads
 
     # Force community when docs-only
     if normalized.get("source_type") == "docs-only":

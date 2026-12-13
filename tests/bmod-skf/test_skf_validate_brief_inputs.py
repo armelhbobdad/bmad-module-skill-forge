@@ -644,6 +644,70 @@ class TestCLI:
 
 
 # --------------------------------------------------------------------------
+# doc_urls as a string (dogfood finding doc-urls-list): the argument table said
+# "List of `url` or `url,label`", so a string had no entry separator and
+# passed unsplit. A string is now split on commas, a label after `|`.
+# --------------------------------------------------------------------------
+
+DOCS_ONLY = {"target_repo": "https://docs.example.com", "skill_name": "foo", "source_type": "docs-only"}
+
+
+class TestDocUrlsString:
+    def test_a_string_becomes_a_list_of_url_and_label_objects(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a,https://b|Docs"})
+        assert out["valid"] is True, out["errors"]
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a"}, {"url": "https://b", "label": "Docs"}]
+
+    def test_spaces_and_blank_entries_are_dropped(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": " https://a.dev/docs , ,https://a.dev/api | API reference ,"})
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a.dev/docs"},
+                                                 {"url": "https://a.dev/api", "label": "API reference"}]
+
+    def test_a_label_keeps_a_later_bar(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a|Docs | v2"})
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a", "label": "Docs | v2"}]
+
+    @pytest.mark.parametrize("value", [
+        ["https://a", "https://b"],
+        [{"url": "https://a", "label": "Docs, v2"}],
+    ])
+    def test_a_list_passes_unchanged(self, value):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value})
+        assert out["valid"] is True and out["normalized"]["doc_urls"] == value
+
+    def test_a_label_holding_a_comma_is_refused_naming_the_list_form(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a|Docs, v2"})
+        assert out["valid"] is False and out["halt_reason"] == "input-invalid"
+        [error] = out["errors"]
+        assert error["field"] == "doc_urls"
+        assert error["message"].startswith("doc_urls entry 'v2' is not an http(s) URL: separate the entries with "
+                                           "commas and put a label after '|'")
+        assert '[{"url": "https://a.dev/docs", "label": "Docs, v2"}]' in error["message"]
+
+    @pytest.mark.parametrize("value", ["docs.example.com", "https://a b", "ftp://a"])
+    def test_an_entry_that_is_no_http_url_is_refused(self, value):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value})
+        assert [e["field"] for e in out["errors"]] == ["doc_urls"]
+        assert out["halt_reason"] == "input-invalid"
+
+    @pytest.mark.parametrize("value", ["", " , ,"])
+    def test_a_string_with_no_entry_is_missing_on_docs_only(self, value):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value})
+        assert [e["message"] for e in out["errors"]] == ["doc_urls is required when source_type is docs-only"]
+        assert out["halt_reason"] == "input-missing"
+
+    def test_a_supplemental_string_on_a_source_target_is_split_too(self):
+        out = mod.validate({"target_repo": "https://github.com/foo/bar", "skill_name": "foo",
+                            "doc_urls": "https://foo.dev|Guide"})
+        assert out["normalized"]["doc_urls"] == [{"url": "https://foo.dev", "label": "Guide"}]
+
+    def test_only_doc_urls_reports_the_split(self):
+        out = mod.validate_fields({"doc_urls": "https://a|A"}, ["doc_urls"])
+        assert out == {"valid": True, "errors": [], "warnings": [], "normalized": {"doc_urls": [
+            {"url": "https://a", "label": "A"}]}, "halt_reason": None}
+
+
+# --------------------------------------------------------------------------
 # --tree-file (dogfood findings include-glob-matching-nothing): the include
 # globs that match no listed file the excludes leave, by the fetch helper's
 # glob rules.

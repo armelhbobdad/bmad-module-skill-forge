@@ -19,7 +19,7 @@ Step 0 §1b loads this file when `{headless_mode}` is true outside `[auto]` mode
 | `skill_name` | yes¹ | none | HALT (exit 2, `halt_reason: "input-missing"`) if absent; HALT (exit 2, `halt_reason: "input-invalid"`) if not kebab-case. ¹Not required when `from_brief` is supplied: the ratify route takes the name from the brief and ignores `skill_name` (with a warning) if also passed |
 | `from_brief` | no | none | Path to a pre-authored `skill-brief.yaml` (a file, or a folder holding one) to **ratify** instead of deriving a brief (§3): schema-validate it, skip steps 2 and 3, write through the canonical writer to `{forge_data_folder}/{name}/skill-brief.yaml` (no `force` needed when the brief already lives at that path; otherwise `force` applies as on the derive route). `target_repo` and `skill_name` become optional and are ignored if also passed. HALT (exit 2, `halt_reason: "input-missing"`) if the value is empty or the path does not exist; HALT (exit 2, `halt_reason: "input-invalid"`) if the brief fails schema validation |
 | `source_type` | no | `source` | If `docs-only`, `doc_urls` becomes required |
-| `doc_urls` | conditional | none | Required when `source_type=docs-only` (HALT exit 2, `halt_reason: "input-missing"` if empty). List of `url` or `url,label` |
+| `doc_urls` | conditional | none | Required when `source_type=docs-only` (HALT exit 2, `halt_reason: "input-missing"` if empty). A JSON list of URLs or `{url, label}` objects, or one string of comma-separated entries, as **A `doc_urls` string** below the table says |
 | `source_authority` | no | detected | `official` / `community` / `internal`. When absent and `target_repo` is a GitHub URL, §4 compares the `gh api user` login with the URL owner: a match is `official`, anything else `community`. A local path, or a failed `gh api user`, is `community`. Forced to `community` when `source_type=docs-only` |
 | `target_version` | no | none | Auto-detected in step 2 if absent. Full X.Y.Z semver required (HALT exit 2, `halt_reason: "input-invalid"` on partial forms like `1`, `1.2`, `v2`) |
 | `scope_hint` | no | none | Free-text scope steering, classified with `intent` into the scope-type signals at step 3 §2c |
@@ -32,6 +32,8 @@ Step 0 §1b loads this file when `{headless_mode}` is true outside `[auto]` mode
 | `intent` | no | none | Free text the description is composed from (§5) |
 | `force` | no | none | Overwrite an existing brief without prompting (consumed in step 5 §2b) |
 | `preset` | no | none | Name of a preset YAML file at `{sidecar_path}/brief-presets/{preset}.yaml`, merged as defaults by §1: explicit arguments override preset values. Useful for repeated patterns (e.g. briefing 5 SaaS API SDKs with the same `source_authority`/`scope_type`/`scripts_intent`). The preset file is YAML holding any subset of the arguments above; unknown fields are ignored with a warning |
+
+**A `doc_urls` string** is split on commas into entries, each a URL with an optional label after a vertical bar, such as `https://a.dev/docs,https://a.dev/api|API reference`. The validator turns it into the list of `{url, label}` objects in `normalized` (no `label` key for an entry without one), which every later step reads. An entry that is not an http(s) URL halts with `input-invalid` (exit 2), so a URL or a label that holds a comma needs the list form, such as `[{"url": "https://a.dev/docs", "label": "Docs, v2"}]`.
 
 ## Sequence
 
@@ -54,7 +56,7 @@ uv run {validateBriefInputsHelper} < "{run_dir}/headless-args.json" > "{run_dir}
 
 It writes `{valid, errors[], warnings[], normalized, halt_reason}` to `{run_dir}/inputs-validation.json`:
 
-- **`valid: false`**: emit the halt envelope first, `uv run {emitEnvelopeHelper} emit-halt --workflow skf-brief-skill --run-dir "{run_dir}" --target stderr --halt-reason <halt_reason>` with the script's `halt_reason` (`input-missing` for an absent required argument, docs-only without `doc_urls`, or a `reference-app` `scope_type` without `include`; `input-invalid` for an enum violation, malformed semver or a `skill_name` that is not kebab-case), surface `errors[]` to the operator log, then HALT (exit code 2).
+- **`valid: false`**: emit the halt envelope first, `uv run {emitEnvelopeHelper} emit-halt --workflow skf-brief-skill --run-dir "{run_dir}" --target stderr --halt-reason <halt_reason>` with the script's `halt_reason` (`input-missing` for an absent required argument, docs-only without `doc_urls`, or a `reference-app` `scope_type` without `include`; `input-invalid` for an enum violation, malformed semver, a `skill_name` that is not kebab-case or a `doc_urls` entry that is not an http(s) URL), surface `errors[]` to the operator log, then HALT (exit code 2).
 - **`valid: true`**: `normalized`, the arguments with the table's defaults applied, is the source of truth for the rest of the run. Log each `warnings[]` entry and record them all: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/inputs-validation.json"`.
 
 On `valid: true` with no `normalized.from_brief`, the skill name is resolved: rewrite the halt state with it, so a later halt names the skill (a ratify run writes its own once §3 has read the brief):
