@@ -25,8 +25,7 @@ A workflow directory holds some or all of these files, and each has a specific j
 | `customize.toml`          | Settings a team or a person can override without editing SKF, such as facts to keep in mind for the whole run or a command to run when the workflow ends. Overrides go in `_bmad/custom/<workflow>.toml` (shared) or `_bmad/custom/<workflow>.user.toml` (personal), for example `_bmad/custom/skf-create-skill.toml`. The workflow reads them by running SKF's customization helper through `uv`, which runs BMAD's customization script, installed by `bmad setup` with BMAD v7's core tools. When that script cannot run, the workflow prints one warning, adds `customization_resolver_unavailable` to the run's warnings (an interactive Export Skill run only prints it) and applies the bundled settings | Read once, when the workflow starts |
 | `references/*.md` (step files)    | The workflow's stages, one file per step. Each names the next one in its `nextStepFile` front matter, and the last one hands off to the shared health check | One at a time (just-in-time)                      |
 | `references/*.md` (reference data) | Workflow-specific reference data: rules, patterns, protocols                                                       | Read by steps on demand                           |
-| `assets/*.md`             | Workflow-specific output formats: schemas, templates, heuristics                                                   | Read by steps on demand                           |
-| `templates/*.md`          | Output skeletons with placeholder variables. Steps fill these in to produce the final artifact                          | Read by steps when generating output              |
+| `assets/*`                | Workflow-specific output formats: schemas, heuristics, and templates (output skeletons with placeholder variables that steps fill in to produce the final artifact) | Read by steps on demand, or when generating output |
 | `scripts/*.py`            | Deterministic Python scripts for scoring, validation, structural diffing and manifest operations                         | Invoked by steps via `uv run` for reproducible computation |
 
 **Module-level shared files** (not per-workflow; loaded by the agent or referenced across workflows):
@@ -46,7 +45,7 @@ flowchart LR
   A --> W[Workflow Entry: SKILL.md]
   W --> S[Step Files: references/]
   S --> K[Knowledge Fragments<br/>skf-knowledge-index.csv → knowledge/*.md]
-  S --> D[References & Assets<br/>references/*.md, assets/*.md, templates/*.md]
+  S --> D[References & Assets<br/>references/*.md, assets/*]
   S --> P[Scripts<br/>scripts/*.py, module root skf-*.py]
   S --> O[Outputs: skills/, forge-data/, sidecar<br/>when a step writes output]
 ```

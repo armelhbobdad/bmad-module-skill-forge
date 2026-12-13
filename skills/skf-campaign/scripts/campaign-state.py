@@ -262,7 +262,7 @@ VALIDATE_SCRIPT = HERE / "campaign-validate-state.py"
 DEPS_SCRIPT = HERE / "campaign-deps.py"
 GATE_SCRIPT = HERE / "campaign-quality-gate.py"
 MANIFEST_SCRIPT = HERE / "campaign-parse-manifest.py"
-BRIEF_TEMPLATE = HERE.parent / "templates" / "campaign-brief-template.yaml"
+BRIEF_TEMPLATE = HERE.parent / "assets" / "campaign-brief-template.yaml"
 STATUSES = ("pending", "active", "completed", "failed", "skipped")
 SETTLED = ("completed", "failed", "skipped")
 # The statuses a skill's halt_reason explains; any other status removes it.
@@ -1301,7 +1301,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--directive-path", help="campaign directive file")
     p.add_argument("--architecture-doc-path", help="architecture document for verify and refine")
     p.add_argument("--brief-out", help="also write campaign-brief.yaml here, from the same targets")
-    p.add_argument("--brief-template", help="the brief template (default: templates/campaign-brief-template.yaml)")
+    p.add_argument("--brief-template", help="the brief template (default: assets/campaign-brief-template.yaml)")
     p.add_argument("--notes", help="the brief's notes (default: the --brief-file's notes, else empty)")
 
     command("set-stage", "write campaign.current_stage", stage="required")

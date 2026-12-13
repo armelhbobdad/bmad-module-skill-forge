@@ -50,7 +50,7 @@ persistent_facts = [
 # --- Optional overrides. An empty string means the default named below. ---
 
 # The test report template init copies to the run's report. Default:
-# templates/test-report-template.md, a path from the skill root. Keep a
+# assets/test-report-template.md, a path from the skill root. Keep a
 # house-style copy outside the skill folder, which every update overwrites,
 # and name it as {project-root}/<path to the copy>. The copy may reword the
 # prose, and must keep:
@@ -61,9 +61,10 @@ persistent_facts = [
 # Step 1 (init.md §6c) halts the run (`input-invalid`) on a copy that is
 # missing or lacks one of them, once it has found the skill and before it
 # creates the report, and the report check halts it (`report-anchor-missing`)
-# on a report a stage left without them.
+# on a report a stage left without them. A bare path under templates/,
+# where Skill Forge kept this template before 13.1, is read from assets/.
 
-test_report_template_path = "templates/test-report-template.md"
+test_report_template_path = "assets/test-report-template.md"
 
 # The scoring rules and the output formats are not overridable: scripts own
 # the weights and the verdict rules, and the hard gate reads the Gap Severity

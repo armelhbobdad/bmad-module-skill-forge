@@ -1009,10 +1009,12 @@ def test_campaign_path_settings_name_their_defaults_and_the_start_check():
             "folder.") in workspace
     [templates] = [line for line in lines if line.startswith("- **Template overrides**")]
     for key in ("report_template_path", "kickoff_template_path"):
-        assert f"`{key}`" in templates and workflow[key].startswith("templates/"), key
+        assert f"`{key}`" in templates and workflow[key].startswith("assets/"), key
     assert "brief_template_path" not in templates and "brief_template_path" not in workflow
-    for token in ("Each ships its bundled file under `templates/`, in the installed skill's folder, which every "
+    for token in ("Each ships its bundled file under `assets/`, in the installed skill's folder, which every "
                   "update overwrites: keep your copy outside it and name it as `{project-root}/<path to the copy>`.",
+                  "A bare path under `templates/`, where Skill Forge kept these templates before 13.1, is read from "
+                  "`assets/`.",
                   "When one names no readable file, the campaign stops as it starts, before Setup or a resume, with "
                   "exit code 2 (`invalid-input`), naming the setting and the path; `campaign status` does not check "
                   "them."):
@@ -1394,7 +1396,7 @@ def test_campaign_doc_follows_the_export_gate():
         assert token in rows["Export"], token
     assert "the completed skills that clear the quality gate" in rows["Capstone"]
     assert "`[E]xport all` exports only the `pass` and `fallback` skills" in doc
-    assert "## Export Gate" in _read(CAMPAIGN / "templates" / "campaign-report-template.md")
+    assert "## Export Gate" in _read(CAMPAIGN / "assets" / "campaign-report-template.md")
     assert "an Export Gate section" in doc
 
 

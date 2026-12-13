@@ -32,7 +32,7 @@ import pytest
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TS_DIR = REPO_ROOT / "skills" / "skf-test-skill"
 INIT_FILE = TS_DIR / "references" / "init.md"
-TEMPLATE_FILE = TS_DIR / "templates" / "test-report-template.md"
+TEMPLATE_FILE = TS_DIR / "assets" / "test-report-template.md"
 SCORE_FILE = TS_DIR / "references" / "score.md"
 HARD_GATE_FILE = TS_DIR / "references" / "step-hard-gate.md"
 SKILL_MD = TS_DIR / "SKILL.md"

@@ -12,7 +12,7 @@ Orchestrates the production of 15+ skills across multiple sessions by driving th
 ## Conventions
 
 - Bare paths (e.g. `references/step-01-setup.md`) resolve from the skill root, inside a `references/` file too: only a stage's frontmatter `nextStepFile` names a file beside it.
-- `references/` holds the stage-chained step files plus reference specs (e.g. the `_campaign-directive.md` contract at `references/campaign-directive-spec.md`); `templates/`, `scripts/`, and `assets/` hold templates, deterministic helpers, and the state schema.
+- `references/` holds the stage-chained step files plus reference specs (e.g. the `_campaign-directive.md` contract at `references/campaign-directive-spec.md`); `scripts/` holds deterministic helpers, and `assets/` the templates and the state schema.
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` resolves to the skill directory's basename.
@@ -43,13 +43,13 @@ Run these steps once, in order, before dispatching to Mode Routing.
 
    - `{campaignWorkspacePath}` ← `workflow.campaign_workspace_path` if non-empty, else `{forge_data_folder}/_campaign`
    - `{qualityGateSoftTarget}` / `{qualityGateSoftFallback}` ← the `quality_gate_*` scalars (defaults `90` / `80`): the base gate, which step-01 §2 and `scripts/campaign-quality-gate.py` adjust with the brief and the directive
-   - `{reportTemplatePath}` ← `workflow.report_template_path` if non-empty, else `templates/campaign-report-template.md`
-   - `{kickoffTemplatePath}` ← `workflow.kickoff_template_path` if non-empty, else `templates/kickoff-template.md`
+   - `{reportTemplatePath}` ← `workflow.report_template_path` if non-empty, else `assets/campaign-report-template.md`
+   - `{kickoffTemplatePath}` ← `workflow.kickoff_template_path` if non-empty, else `assets/kickoff-template.md`
    - `{onComplete}` ← `workflow.on_complete` (empty = no-op)
    - `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py
    - `{campaignStatusHelper}` ← {project-root}/_bmad/skf/scripts/skf-campaign-status.py
 
-   Bind each path as the path it names: `{forge_data_folder}` and `{project-root}` replaced by their values, a bare path (one that starts with neither and is not absolute) taken from `{skill-root}`. Unless the invocation is `campaign status`, check now that `{reportTemplatePath}` and `{kickoffTemplatePath}` are readable files (`test -f`, `test -r`). For each that is not, display "`<key>` names `<path>`, which is not a readable file. Point it at your copy in `{project-root}/_bmad/custom/skf-campaign.toml` or `.user.toml`, or re-install SKF when it is a bundled template.", then HALT (exit code 2, `invalid-input`) before Mode Routing, with the error envelope of `references/campaign-contracts.md` at phase `activation` and with every message displayed as its halt message: nothing is written. A run given `--brief` or `--manifest` is headless for this HALT, since step 4 makes it so.
+   Bind each path as the path it names: `{forge_data_folder}` and `{project-root}` replaced by their values, a bare path (one that starts with neither and is not absolute) taken from `{skill-root}`, and a bare template path read with `assets/` in place of a leading `templates/`, the folder Skill Forge kept these templates in before 13.1. Unless the invocation is `campaign status`, check now that `{reportTemplatePath}` and `{kickoffTemplatePath}` are readable files (`test -f`, `test -r`). For each that is not, display "`<key>` names `<path>`, which is not a readable file. Point it at your copy in `{project-root}/_bmad/custom/skf-campaign.toml` or `.user.toml`, or re-install SKF when it is a bundled template.", then HALT (exit code 2, `invalid-input`) before Mode Routing, with the error envelope of `references/campaign-contracts.md` at phase `activation` and with every message displayed as its halt message: nothing is written. A run given `--brief` or `--manifest` is headless for this HALT, since step 4 makes it so.
 
    Load `workflow.persistent_facts` (if the resolver ran, `--facts` has applied each `!` entry, which drops each earlier entry it names, and expanded each glob, so a `file:` entry names one file) and keep them in mind for the whole campaign: they are injected into every per-skill kickoff, whose loader runs the same drop and glob code. Run any `activation_steps_prepend` now, right after the resolve: the config and preferences of steps 1 and 2 are already loaded, so a prepend step can read them but cannot run before them. `activation_steps_append` runs at step 5, after step 3's template check has passed and step 4 has parsed the CLI overrides.
 
