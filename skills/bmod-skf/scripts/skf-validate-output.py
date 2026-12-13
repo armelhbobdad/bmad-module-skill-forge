@@ -145,11 +145,12 @@ def frontmatter_fields(fm_text):
     map such as `metadata:` and a uniformly indented block all read as YAML
     reads them. `problem` is the message for a block that is not valid YAML
     (a plain description continued on a line holding `: `) or is not a
-    mapping, the messages skf-validate-frontmatter.py gives. A value PyYAML
-    cannot build (`2025-02-29`, `!!int abc`, `!!timestamp foo`, flow
-    collections nested past the recursion limit) or a key that has no
-    string form (an int key of more than 4300 digits) reads as invalid YAML
-    too, so the helper still writes its JSON.
+    mapping, the messages skf-validate-frontmatter.py gives. Anything PyYAML
+    raises while it builds the block (`2025-02-29`, `!!int abc`, `!!bool
+    foo`, `!!int ''`, a float too large, flow collections nested past the
+    recursion limit), or a key that has no string form (an int key of more
+    than 4300 digits), reads as invalid YAML too, so the helper always
+    writes its JSON.
     """
     # Imported here: skf-scan-skill-md-structure.py loads this file for its
     # stack heading names in an environment without PyYAML.
@@ -162,7 +163,9 @@ def frontmatter_fields(fm_text):
         if not isinstance(data, dict):
             return None, "Frontmatter must be a YAML mapping"
         return {str(key): value for key, value in data.items()}, None
-    except (yaml.YAMLError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+    # Not a fixed list: SafeConstructor raises KeyError, IndexError,
+    # OverflowError, ValueError and more on blocks it parses.
+    except Exception as exc:  # noqa: BLE001
         return None, f"Invalid YAML in frontmatter: {exc}"
 
 

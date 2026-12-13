@@ -227,15 +227,22 @@ class TestSkfValidateOutput:
             else:
                 assert issues == expected, (case, newline, issues)
 
-    # Review round 2 of #1326: shapes PyYAML parses but cannot build, or a key with no string form. They raised
-    # ValueError, AttributeError or RecursionError past the YAMLError guard, so the CLI printed a traceback and
-    # no JSON. Each reads as invalid YAML now. The nesting stays small: 600 levels pass the recursion limit.
+    # Review rounds 2 and 3 of #1326: shapes PyYAML parses but cannot build. Each raised past the YAMLError
+    # guard (ValueError, AttributeError, RecursionError, KeyError, IndexError, OverflowError), so the CLI printed
+    # a traceback and no JSON. Each reads as invalid YAML now. The nesting stays small: 600 levels pass the
+    # recursion limit.
     CONSTRUCT_ERRORS = [
         ("impossible date", "name: demo\ndescription: 2025-02-29\n"),
         ("int tag on text", "name: demo\ndescription: !!int abc\n"),
         ("timestamp tag on text", "name: demo\ndescription: !!timestamp foo\n"),
         ("flow nesting past the recursion limit", "name: demo\ndescription: " + "[" * 600 + "]" * 600 + "\n"),
         ("int key of 4400 digits", "name: demo\ndescription: d\n? " + "1" * 4400 + "\n: x\n"),
+        ("bool tag on text", "name: demo\ndescription: d\nmetadata:\n  v: !!bool foo\n"),
+        ("int tag on an empty string", "name: demo\ndescription: d\nmetadata:\n  v: !!int ''\n"),
+        ("int tag on a sign alone", "name: demo\ndescription: d\nmetadata:\n  v: !!int '-'\n"),
+        ("float tag on an empty string", "name: demo\ndescription: d\nmetadata:\n  v: !!float ''\n"),
+        ("base 60 float too large", "name: demo\ndescription: d\nmetadata:\n  v: 1" + ":00" * 200 + ".5\n"),
+        ("control character", "name: demo\ndescription: bell \x07 here\n"),
     ]
 
     @pytest.mark.parametrize("case,fm_text", CONSTRUCT_ERRORS, ids=[c[0] for c in CONSTRUCT_ERRORS])
