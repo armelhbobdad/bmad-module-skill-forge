@@ -2,3 +2,4 @@ type: fixed
 scope: skf-verify-stack
 summary: |
   A stack skill in the skills folder is no longer reported as an Orphan with the advice to re-run [CS] or fix its metadata. A stack skill names no source repository by design, so the coverage analysis now lists it on its own Stack Skills line, as composed from other skills and not checked against the architecture, with no advice. It still does not affect the coverage verdict.
+prs: [1326]

@@ -2,3 +2,4 @@ type: fixed
 scope: skf-create-stack-skill
 summary: |
   A stack skill's `metadata.json` now always writes `dependencies` as one `{"name", "version"}` object per library, in the order of `libraries`: the constituent skill's version in compose mode, the manifest's version in code mode, and `null` when none is recorded. The shape used to be left to the run, so two stacks could disagree.
+prs: [1326]

@@ -2,3 +2,4 @@ type: fixed
 scope: skf-verify-stack
 summary: |
   The coverage analysis now counts a technology with no skill only when the architecture document presents it as something the system runs, calls or depends on, whether required or opt-in. A name given only as one example among others, a programming language, a protocol or data format, a package ecosystem the system only reads, or the AI assistant the system runs inside no longer reaches the Missing row with its [CS]/[QS] advice. The report's Coverage Analysis section lists each name left out, with the reason, on a Not counted line.
+prs: [1326]
