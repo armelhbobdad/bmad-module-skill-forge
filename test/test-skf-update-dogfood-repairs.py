@@ -67,16 +67,21 @@ def _load(path: Path, name: str):
 
 ZERO_USAGE_BULLET = "- **A zero-usage finding** (an entry whose `category` is `structural`"
 # 13.1.0 review: the change-manifest entry merge reads has no title, so the bullet keys on the entry's own fields and
-# reads the title's prefix from gaps.json, a prefix the test lane's rewording of the title keeps.
-RECOGNISED = ("(an entry whose `category` is `structural` and whose `name` is not null, the one structural gap Test "
-              "Skill gives an export; its title in `{run_dir}/gaps.json`, read by its `gap_id`, starts "
-              "`naive-coherence: exported`, then its kind and name, then `is not referenced`)")
-FIRST_SECTION = ("add one call of the export to the section of SKILL.md's first heading whose full text, in any case, "
-                 "is a usage synonym")
+# reads the title's prefix from gaps.json, a prefix the test lane's rewording of the title keeps. The prefix is
+# required: a structural entry with a name can also be another finding about that export (round 2 of the review).
+RECOGNISED = ("(an entry whose `category` is `structural`, whose `name` is not null and whose title in "
+              "`{run_dir}/gaps.json`, read by its `gap_id`, starts `naive-coherence: exported`, then its kind and "
+              "name, then `is not referenced`)")
+FIRST_SECTION = ("add one call of the export to a usage-synonym section of SKILL.md, the first one: the section of "
+                 "SKILL.md's first heading whose full text, in any case, is a usage synonym")
 EVERY_BODY = ("Test Skill's usage count (`skf-scan-skill-md-structure.py usage-scope`) reads that section whichever "
               "body it reads the skill as, single or split")
-NO_HEADING = ("When SKILL.md has no usage-synonym heading, add a `## Usage` section just before `## Key API Summary` "
-              "and place the call there.")
+# Round 2 of the review: a missing usage section and a zero-usage export can be found in one run.
+MISSING_USAGE_FIRST = ("Find that heading in SKILL.md as this priority's other edits leave it: when the entries also "
+                       "hold a `naive-coherence: missing required section: usage` gap, fix that one first, whatever "
+                       "the entries' order, and place the call in the section it adds.")
+NO_HEADING = ("When SKILL.md still has no usage-synonym heading, add a `## Usage` section just before "
+              "`## Key API Summary` and place the call there.")
 CALL_SOURCE = ("Take the call's form (its arguments and what it returns) from the export's provenance-map entry and "
                "the source line that entry cites, never from the remediation's words; when "
                "`{workspace_drift_status}` is `overridden`, take it from the provenance-map entry alone")
@@ -88,17 +93,21 @@ def test_priority_8_places_a_zero_usage_call_where_the_usage_count_reads_it():
     when there is none, and takes the call's form from the map (the map entry alone under a drift override)."""
     p8 = _slice(_read(MERGE), "**Priority 8: Process STRUCTURAL_FIX entries", "**If no STRUCTURAL_FIX entries:**")
     bullet = _slice(p8, ZERO_USAGE_BULLET, "\n")
-    for clause in (RECOGNISED, FIRST_SECTION, EVERY_BODY, NO_HEADING, CALL_SOURCE, DOCS_ONLY_CITATION):
+    for clause in (RECOGNISED, FIRST_SECTION, EVERY_BODY, MISSING_USAGE_FIRST, NO_HEADING, CALL_SOURCE,
+                   DOCS_ONLY_CITATION):
         assert clause in bullet, clause
+    assert bullet.index(MISSING_USAGE_FIRST) < bullet.index(NO_HEADING)
     scan = _load(SCAN, "skf_scan_usage_scope_dogfood")
     for synonym in scan.REQUIRED_SYNONYMS["usage"]:
         assert f"`{synonym}`" in bullet, synonym
-    for gone in ("its title says", "In a single-body skill (no `*.md` file under `references/`)"):
+    for gone in ("its title says", "In a single-body skill (no `*.md` file under `references/`)",
+                 "the one structural gap Test Skill gives an export", "a call in another section"):
         assert gone not in bullet, gone
     assert EM_DASH not in bullet
     assert p8.index(ZERO_USAGE_BULLET) < p8.index("- **A split-body consistency finding**")
     ledger = (REPO / "skills" / "skf-test-skill" / "scripts" / "gap-ledger.py").read_text(encoding="utf-8")
     assert 'f"naive-coherence: exported {kind} `{name}` is not referenced' in ledger, "the prefix the bullet reads"
+    assert 'f"naive-coherence: missing required section: {family}"' in ledger, "the gap the bullet fixes first"
 
 
 SKILL_MD = """---
@@ -157,18 +166,17 @@ def test_a_call_in_the_first_usage_section_counts_in_either_body(tmp_path, body)
     assert _unused(_usage_scope(tmp_path, usage, body, reference="demo.load()")) == []
 
 
-@pytest.mark.parametrize("where, body, unused", [
-    pytest.param("workflows", "single", ["parse"], id="a-later-usage-section-single-body"),
-    pytest.param("reference", "single", ["parse"], id="a-reference-file-single-body"),
-    pytest.param("reference", "split", [], id="a-reference-file-split-body"),
+@pytest.mark.parametrize("body, unused", [
+    pytest.param("single", ["parse"], id="a-reference-file-single-body"),
+    pytest.param("split", [], id="a-reference-file-split-body"),
 ])
-def test_a_call_elsewhere_counts_only_in_some_body(tmp_path, where, body, unused):
-    """Why the bullet names one section only: a call in `## Common Workflows` or in a `references/` file counts
-    for a split-body read but not a single-body one, and merge does not know which the next run makes."""
-    usage = QUICK_START.format(call="demo.load()") + WORKFLOWS.format(
-        call="demo.parse(text)" if where == "workflows" else "demo.load()")
-    reference = "demo.parse(text)" if where == "reference" else "demo.load()"
-    assert _unused(_usage_scope(tmp_path, usage, body, reference=reference)) == unused
+def test_a_call_in_a_reference_file_counts_only_in_a_split_body(tmp_path, body, unused):
+    """Why the bullet names a SKILL.md usage section: a call in a `references/` file counts for a split-body read
+    but not a single-body one, and merge does not know which the next run makes. How many usage sections a
+    single-body read counts is the scanner's to decide (the Test Skill lane widens it), so no case here rests on
+    a later usage section."""
+    usage = QUICK_START.format(call="demo.load()") + WORKFLOWS.format(call="demo.load()")
+    assert _unused(_usage_scope(tmp_path, usage, body, reference="demo.parse(text)")) == unused
 
 
 def test_a_usage_section_added_where_there_was_none_counts(tmp_path):
