@@ -1611,7 +1611,8 @@ LEFT_OFF_PRIOR_REMEDY = ("A left-off prior pitfall is different: this export tak
                          "`{resolved_skill_package}/context-snippet.md` in place of another pitfall before the next "
                          "export (a prior pitfall the current SKILL.md still states keeps its slot), or state it as a "
                          "bullet under a gotchas heading in `{resolved_skill_package}/SKILL.md`, from which it comes "
-                         "back as a new gotcha.\"")
+                         "back as a new gotcha when a slot is free: on a full line, also remove from the `|gotchas:` "
+                         "line a prior pitfall that SKILL.md states only in other prose.\"")
 CARRY_PROMISE = ("They will be DROPPED on the next export unless the current SKILL.md states them and no place in "
                  "it contradicts them with another version or name, except one that joins several pitfalls, such "
                  "as a whole older line, which is dropped unless one bullet of a section whose heading names "
@@ -1910,7 +1911,9 @@ def test_removing_a_prior_pitfall_gives_a_left_off_gotcha_its_slot():
 def test_a_left_off_prior_pitfall_comes_back_only_the_way_the_warning_says():
     """13.1.0 review: a first export of a 4-pitfall creator line SKILL.md states in prose leaves the 4th off. The
     remedy for new gotchas, removing a prior pitfall, frees a slot nothing refills; writing the 4th back in place
-    of another keeps it, and so does stating it as a gotchas bullet."""
+    of another keeps it. Stating it as a gotchas bullet brings it back only into a free slot: on the full line the
+    first export left, the bullet alone leaves it off, and removing a prose-only prior pitfall as well brings it
+    back (round 2 of the review)."""
     assert LEFT_OFF_PRIOR_REMEDY in _read(RULES)
     prose = [("Overview", p) for p in ("p1", "p2", "p3", "p4")]
     first = _resolve_gotchas("p1; p2; p3; p4", prose, is_first_export=True)
@@ -1920,8 +1923,10 @@ def test_a_left_off_prior_pitfall_comes_back_only_the_way_the_warning_says():
     assert _resolve_gotchas("p1; p2; p4", prose, is_first_export=False) == ("p1; p2; p4", [], [], []), \
         "written back in place of p3, p4 is a prior pitfall SKILL.md still states, and keeps its slot"
     bulleted = prose[:3] + [("gotchas bullet", "p4")]
+    assert _resolve_gotchas("p1; p2; p3", bulleted, is_first_export=False) == ("p1; p2; p3", [], [], ["p4"]), \
+        "the bullet alone, on the full line: p1 to p3 keep their slots and the new gotcha p4 is left off again"
     assert _resolve_gotchas("p2; p3", bulleted, is_first_export=False) == ("p2; p3; p4", [], [], []), \
-        "stated as a gotchas bullet, p4 comes back as a new gotcha"
+        "the bullet and p1 removed from the line: p4 comes back as a new gotcha in the slot p1 freed"
 
 
 # --------------------------------------------------------------------------
