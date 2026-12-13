@@ -109,7 +109,8 @@ Input (--input <json-file-or-'-'>, where '-' reads stdin):
       {"name": "<library>",
        "confidence": "T1|T1-low|T2|T3",          # per_library_extractions[].confidence
        "source_authority": "official|community|internal",   # optional
-       "file_count": N},                          # optional: the step 3 import count
+       "file_count": N,                           # optional: the step 3 import count
+       "version": "<version>"},                   # optional: its manifest or skill version
       ...
     ],
     "integrations": [{"a": "<library>", "b": "<library>"}, ...]   # optional
@@ -117,12 +118,13 @@ Input (--input <json-file-or-'-'>, where '-' reads stdin):
   Tier, mode, authority and qualifier tokens compare case-insensitively and
   are printed in their canonical spelling. Each library is named once, each
   pair names two different libraries of `libraries`, once in either order,
-  and a file_count is a whole number.
+  and a file_count is a whole number. A version that is no string that is
+  not blank reads as null.
 
 Or the extraction bundle (--bundle <json-file>, never stdin, in place of
 --input), which gives pair-tiers and metadata the same data: its mode, one
 library per per_library_extractions[] entry (its `library` as the name,
-with its confidence, source_authority and file_count) and the pairs of its
+with its confidence, source_authority, file_count and version) and the pairs of its
 integrations[] ({a, b}, other keys ignored). pair-tiers on a code-mode
 bundle takes the pairs from --pairs <json-file-or-'-'> instead, a JSON array
 of {a, b} (other keys ignored), because step 5 tiers its pairs before it
@@ -159,7 +161,10 @@ Subcommands:
   metadata    the computed fields of metadata.json (generate-output section
               6), with the libraries and pairs in the order given, then the
               hub libraries and the library order (detect-integrations
-              section 4, compile-stack sections 3 and 4):
+              section 4, compile-stack sections 3 and 4). `dependencies`
+              holds one {name, version} per library in the order given, its
+              version the library's (a constituent skill's in compose mode,
+              the manifest's in code mode), null when it records none:
                 {"mode": "<mode>",
                  "library_count": N,
                  "integration_count": M,
@@ -168,6 +173,7 @@ Subcommands:
                  "confidence_distribution": {"t1": 0, "t1_low": 0, "t2": 0, "t3": 0},
                  "confidence_tier": "<dominant tier>",
                  "source_authority": "<authority>",
+                 "dependencies": [{"name": "<library>", "version": "<version>"}, ...],
                  "integrations": [{"a": "<a>", "b": "<b>", "tier": "<tier>"}, ...],
                  "hubs": [{"library": "<library>", "partners": ["<library>", ...]}, ...],
                  "library_order": ["<library>", ...]}
@@ -576,9 +582,11 @@ def _parse_libraries(raw, owner: str, field: str, name_key: str) -> list[dict]:
         if "file_count" in item and (isinstance(file_count, bool) or not isinstance(file_count, int)
                                      or file_count < 0):
             raise InputError(f"{where}.file_count must be a whole number; got {file_count!r}")
+        version = item.get("version")
+        version = (version.strip() or None) if isinstance(version, str) else None
         seen.add(name)
         libraries.append({"name": name, "confidence": tier, "source_authority": authority,
-                          "file_count": file_count})
+                          "file_count": file_count, "version": version})
     return libraries
 
 
@@ -1027,6 +1035,7 @@ def stack_metadata(mode: str, libraries: list[dict], pairs: list[tuple[str, str]
         "confidence_distribution": distribution,
         "confidence_tier": dominant_tier(distribution),
         "source_authority": lowest_authority([library["source_authority"] for library in libraries]),
+        "dependencies": [{"name": library["name"], "version": library["version"]} for library in libraries],
         "integrations": pair_tiers(mode, libraries, pairs),
         "hubs": stack_hubs(mode, libraries, pairs),
         "library_order": library_order(mode, libraries, pairs),

@@ -1418,9 +1418,9 @@ def test_compose_skills_never_reads_metadata_json():
 def _stack_input(mode: str = "compose") -> dict:
     return {
         "mode": mode,
-        "libraries": [{"name": "react", "confidence": "T1", "source_authority": "community"},
-                      {"name": "express", "confidence": "T2", "source_authority": "internal"},
-                      {"name": "zod", "confidence": "T1-low"}],
+        "libraries": [{"name": "react", "confidence": "T1", "source_authority": "community", "version": "1.0.0"},
+                      {"name": "express", "confidence": "T2", "source_authority": "internal", "version": "1.0.0"},
+                      {"name": "zod", "confidence": "T1-low", "version": "1.0.0"}],
         "integrations": [{"a": "react", "b": "express"}, {"a": "react", "b": "zod"}],
     }
 
@@ -1484,7 +1484,7 @@ def test_step_7_writes_the_metadata_projection(run_dir):
     assert "`skf-render-stack-metadata.py`" in contract_note
     out = _run_stack_metadata(_metadata_call(), run_dir=run_dir)
     for field in ("library_count", "integration_count", "libraries", "integration_pairs",
-                  "confidence_distribution", "confidence_tier", "source_authority"):
+                  "confidence_distribution", "confidence_tier", "source_authority", "dependencies"):
         assert f"`{field}`" in contract_note and field in out, field
         assert f"`{field}`" not in six, f"§6 restates the contract's field {field}"
 
@@ -1514,6 +1514,8 @@ def test_the_metadata_call_runs_as_written(run_dir):
     assert out["confidence_tier"] == "T2"  # a tie goes to the weaker tier
     assert out["source_authority"] == "internal"  # community and internal give internal
     assert out["integration_pairs"] == [["react", "express"], ["react", "zod"]]
+    # hc dependencies: one {name, version} per constituent, in library order.
+    assert out["dependencies"] == [{"name": name, "version": "1.0.0"} for name in ("react", "express", "zod")]
     code = _run_stack_metadata(_metadata_call(), run_dir=run_dir, mode="code")
     assert code["confidence_tier"] == out["confidence_tier"]
     # The bundle form prints what the stack form prints for the same data, and --skf-root adds only skf_version.

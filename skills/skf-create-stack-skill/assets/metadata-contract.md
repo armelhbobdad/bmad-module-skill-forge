@@ -43,9 +43,9 @@ The `metadata.json` every stack package carries, which step 7 §6 writes. This f
     "scripts_count": 0,
     "assets_count": 0
   },
-  "dependencies": [],
+  "dependencies": [{"name": "lib1", "version": "{version-or-null}"}],
   "compatibility": "{semver-range}"
 }
 ```
 
-Step 7 §6 writes `library_count`, `integration_count`, `libraries`, `integration_pairs`, `confidence_distribution`, `confidence_tier` and `source_authority` verbatim from `skf-render-stack-metadata.py`, and `tool_versions.skf` from its `skf_version`: the installed Skill Forge's version, read as Quick Skill reads it, or `"unknown"` when nothing installed gives one. `confidence_distribution` counts libraries, each by its `per_library_extractions[].confidence`; the evidence report bins the provenance entries.
+Step 7 §6 writes `library_count`, `integration_count`, `libraries`, `integration_pairs`, `confidence_distribution`, `confidence_tier`, `source_authority` and `dependencies` verbatim from `skf-render-stack-metadata.py`, and `tool_versions.skf` from its `skf_version`: the installed Skill Forge's version, read as Quick Skill reads it, or `"unknown"` when nothing installed gives one. `confidence_distribution` counts libraries, each by its `per_library_extractions[].confidence`; the evidence report bins the provenance entries. `dependencies` holds one `{"name", "version"}` per library, in `libraries` order: the constituent skill's version in compose mode, the manifest's in code mode, `null` when the bundle records none.
