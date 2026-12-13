@@ -428,18 +428,64 @@ function renderAcknowledgements(tools, rows) {
   return formatTable([ACKNOWLEDGEMENTS_HEADER, ...body]);
 }
 
+const SEPARATOR_ROW = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
+
 /**
- * The [tool, role] cells of the table between the README markers `block`, or
- * null when the block holds no table. A row's first two cells are kept; a
- * third, the Tested on cell, is regenerated, so a table without one gains it.
+ * The table between the README markers `block`: { rows }, the [tool, role]
+ * cells of its rows in their order, { problem } when --write would lose
+ * something written there, or null when the block holds no table. A row's
+ * first two cells are kept; a third, the Tested on cell, is regenerated, so
+ * a table without one gains it. The block may hold the generated note (an
+ * HTML comment before the table), blank lines around the table and the
+ * table, nothing else: a line that is not a row, a second table, or a row
+ * with more cells than the header would be dropped, so it is a problem.
  */
 function acknowledgementsRows(lines, block) {
-  const table = lines.slice(block[0] + 1, block[1]).filter((line) => line.trim().startsWith('|'));
-  if (table.length < 2) return null;
-  return table.slice(2).map((line) => {
-    const cells = splitRow(line);
-    return [cells[0] ?? '', cells[1] ?? ''];
-  });
+  const inner = lines.slice(block[0] + 1, block[1]).map((text, index) => ({ text: text.trim(), line: block[0] + 2 + index }));
+  const filled = inner.filter(({ text }) => text !== '');
+  if (filled.length > 0 && /^<!--.*-->$/.test(filled[0].text)) filled.shift();
+  const stray = filled.find(({ text }) => !text.startsWith('|'));
+  if (stray) {
+    return {
+      problem: {
+        line: stray.line,
+        message: 'a line in the Acknowledgements block that is not a table row: start it with |, or move it out of the block',
+      },
+    };
+  }
+  if (filled.length === 0) return null;
+  const gap = filled.find((row, index) => index > 0 && row.line !== filled[index - 1].line + 1);
+  if (gap) {
+    return {
+      problem: {
+        line: gap.line,
+        message: 'a blank line inside the Acknowledgements table: the block holds one table, with no blank line between its rows',
+      },
+    };
+  }
+  const header = splitRow(filled[0].text).length;
+  if (header < 2 || header > 3) {
+    return {
+      problem: {
+        line: filled[0].line,
+        message: `an Acknowledgements table header of ${header} cells: it has Tool and Role in SKF, then the generated Tested on`,
+      },
+    };
+  }
+  if (filled.length < 2 || !SEPARATOR_ROW.test(filled[1].text)) {
+    return { problem: { line: filled[0].line, message: 'an Acknowledgements table header with no | --- | row under it' } };
+  }
+  const rows = filled.slice(2).map(({ text, line }) => ({ cells: splitRow(text), line }));
+  const wide = rows.find(({ cells }) => cells.length > header);
+  if (wide) {
+    return {
+      problem: {
+        line: wide.line,
+        message: `an Acknowledgements row of ${wide.cells.length} cells, more than the header's ${header}: write a | inside a cell as \\|`,
+      },
+    };
+  }
+  return { rows: rows.map(({ cells }) => [cells[0] ?? '', cells[1] ?? '']) };
 }
 
 function renderAcknowledgementsBlock(tools, rows, file = REQUIREMENTS) {
@@ -489,13 +535,22 @@ function readAcknowledgements(root, tools) {
       },
     };
   }
-  const rows = acknowledgementsRows(lines, block);
-  if (!rows) {
+  const table = acknowledgementsRows(lines, block);
+  if (!table) {
     return {
       finding: { file: README, line: block[0] + 1, message: `no Acknowledgements table between the ${ACKNOWLEDGEMENTS_START} markers` },
     };
   }
-  return { block, lines, rows, expected: renderAcknowledgementsBlock(tools, rows, requirementsFile(root)) };
+  if (table.problem) {
+    return {
+      finding: {
+        file: README,
+        ...table.problem,
+        message: `${table.problem.message} (--write changes nothing in README.md until this is fixed)`,
+      },
+    };
+  }
+  return { block, lines, rows: table.rows, expected: renderAcknowledgementsBlock(tools, table.rows, requirementsFile(root)) };
 }
 
 function checkAcknowledgementsTable(root, tools) {
@@ -507,7 +562,7 @@ function checkAcknowledgementsTable(root, tools) {
     {
       file: README,
       line: block[0] + 1,
-      message: `the Tested on column of the Acknowledgements table differs from ${requirementsFile(root)}: run node tools/tool-requirements.js --write (edit the Tool and Role in SKF cells by hand, not the Tested on column)`,
+      message: `the Acknowledgements table differs from what --write generates from ${requirementsFile(root)} (its Tested on column or its column padding): run node tools/tool-requirements.js --write, which keeps the Tool and Role in SKF cells as written`,
     },
   ];
 }

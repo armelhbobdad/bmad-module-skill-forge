@@ -521,7 +521,7 @@ test('a hand edit to the Tested on column is reported, and --write puts it back'
     root,
     'README.md',
     lineOf(root, 'README.md', ACKNOWLEDGEMENTS_START),
-    /the Tested on column of the Acknowledgements table differs from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml: run node tools\/tool-requirements\.js --write/,
+    /the Acknowledgements table differs from what --write generates from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml \(its Tested on column or its column padding\): run node tools\/tool-requirements\.js --write, which keeps the Tool and Role in SKF cells as written/,
   );
   const wrote = run(root, ['--write']);
   assert.strictEqual(wrote.status, 0, wrote.out);
@@ -562,6 +562,53 @@ test('--write keeps hand-written Tool and Role cells, adds the column to a table
     after.some((line) => line.startsWith('| [git](https://git-scm.com)') && line.includes(`| ${git} `)),
     after.join('\n'),
   );
+  assert.strictEqual(run(root).status, 0);
+});
+
+test('--write refuses an Acknowledgements block it would lose text from, and writes nothing', () => {
+  const rowOf = (root, name) =>
+    read(root, 'README.md')
+      .split('\n')
+      .find((line) => line.startsWith(`| [${name}](`));
+  const header = (root) => acknowledgementsBlock(root).find((line) => line.startsWith('| Tool '));
+  const cases = [
+    // A row with no leading pipe (valid GFM), on a tool no tested list names.
+    [(root) => [rowOf(root, 'BMAD Method'), rowOf(root, 'BMAD Method').slice(2)], null, /not a table row: start it with \|/],
+    // The header with no leading pipe.
+    [(root) => [header(root), header(root).slice(2)], null, /not a table row/],
+    // A | left unescaped in a Role cell.
+    [
+      (root) => [rowOf(root, 'QMD'), rowOf(root, 'QMD').replace('search engine for', 'search | engine for')],
+      null,
+      /row of 4 cells, more than the header's 3: write a \| inside a cell as \\\|/,
+    ],
+    // A fourth column.
+    [(root) => [header(root), `${header(root)} Notes |`], null, /header of 4 cells/],
+    // A blank line between two rows.
+    [(root) => [rowOf(root, 'QMD'), `${rowOf(root, 'QMD')}\n`], '| [skill-check](', /blank line inside the Acknowledgements table/],
+    // Prose inside the block.
+    [(root) => [rowOf(root, 'QMD'), `${rowOf(root, 'QMD')}\nSee also the docs.`], 'See also the docs.', /not a table row/],
+  ];
+  // Each finding is on the edited line (null), or on the line named.
+  for (const [change, at, pattern] of cases) {
+    const root = makeRoot();
+    const [from, to] = change(root);
+    edit(root, 'README.md', from, to);
+    const before = read(root, 'README.md');
+    expectFinding(root, 'README.md', lineOf(root, 'README.md', at ?? to), pattern);
+    const wrote = run(root, ['--write']);
+    assert.strictEqual(wrote.status, 1, wrote.out);
+    assert.match(wrote.out, /--write changes nothing in README\.md until this is fixed/);
+    assert.strictEqual(read(root, 'README.md'), before, String(pattern));
+  }
+});
+
+test('an escaped pipe in a Role cell is one cell, and --write keeps it', () => {
+  const root = makeRoot();
+  edit(root, 'README.md', 'search engine for', String.raw`search \| engine for`);
+  const wrote = run(root, ['--write']);
+  assert.strictEqual(wrote.status, 0, wrote.out);
+  assert.ok(acknowledgementsBlock(root).some((line) => line.includes(String.raw`search \| engine for`)));
   assert.strictEqual(run(root).status, 0);
 });
 
