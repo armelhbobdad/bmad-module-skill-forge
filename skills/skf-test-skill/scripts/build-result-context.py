@@ -174,8 +174,8 @@ CATEGORY_LABELS = {"exportCoverage": "Export Coverage", "signatureAccuracy": "Si
                    "externalValidation": "External Validation"}
 # combine-external-scores.py toolsUsed -> the External Validators line
 EXTERNAL_VALIDATORS = {
-    frozenset({"skill-check", "tessl"}): "skill-check and Tessl Review",
-    frozenset({"skill-check"}): "skill-check only",
+    frozenset({"skill-check", "tessl"}): "SKF Skill Check and Tessl Review",
+    frozenset({"skill-check"}): "SKF Skill Check only",
     frozenset({"tessl"}): "Tessl Review only",
     frozenset(): "none: weight redistributed",
 }

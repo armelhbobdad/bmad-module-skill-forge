@@ -13,11 +13,11 @@ run-to-run (an odd-sum average such as (80 + 73) / 2 = 76.5 is exactly where an
 in-prompt round swings).
 
 Rule (external-validators.md §4):
-  * both tools ran  -> mean of the skill-check and Tessl Review scores
+  * both tools ran  -> mean of the SKF Skill Check and Tessl Review scores
   * one tool ran    -> that tool's score
   * neither ran     -> null (scoring step redistributes the external weight)
 
-Both scores are on the same 0-100 scale (skill-check's quality score; the Tessl
+Both scores are on the same 0-100 scale (SKF Skill Check's quality score; the Tessl
 Review score, `review_score` from skf-tessl-review.py, when the user opted in). Rounding matches compute-score.py (JS-compatible half-up) so the
 number this script emits and the one compute-score.py weights agree to the digit.
 
@@ -30,7 +30,7 @@ Input schema (one JSON object; a tool that did not run is null or omitted):
 Output (stdout, one object):
   {
     "externalScore": <0-100 float | null>,   # null when neither tool ran
-    "toolsUsed":     ["skill-check", "tessl"],  # tools that contributed
+    "toolsUsed":     ["skill-check", "tessl"],  # tools that contributed (skill-check: SKF Skill Check)
     "available":     <bool>                    # at least one tool ran
   }
   or {"error": ..., "code": "INVALID_INPUT"} on a schema violation.
@@ -52,11 +52,11 @@ tools in place of a JSON input.
   uv run combine-external-scores.py --skill-check <file> --tessl <file>
       --skill-dir <dir> [--output <file>]
 
---skill-check is skill-check's `check --format json` stdout and --tessl the
-last skf-tessl-review.py JSON; --skill-dir, the skill folder skill-check
-checked, is needed with either. A file that is missing, or that does not
+--skill-check is SKF Skill Check's `check --format json` stdout and --tessl
+the last skf-tessl-review.py JSON; --skill-dir, the skill folder SKF Skill
+Check checked, is needed with either. A file that is missing, or that does not
 start with a JSON object (an empty file from a call the shell tool
-stopped), is a tool that did not run. The skill-check score is the one
+stopped), is a tool that did not run. The SKF Skill Check score is the one
 skf-summarize-validation.py's quality_score() picks for --skill-dir: this
 script loads that file from <its folder>/../../bmod-skf/scripts/, the
 record's scripts folder beside this skill in an agent skills folder and in
@@ -69,17 +69,18 @@ input are INVALID_INPUT (exit 2, a file left at --output removed).
 
 The result holds combine()'s three keys, then what the run's later steps
 read from external.json:
-  skillCheckScore          the skill-check score, or null
-  skillCheckErrorCount     summary.errorCount, null unless skill-check
-  skillCheckWarningCount   summary.warningCount  validated (wrote its JSON)
+  skillCheckScore          the SKF Skill Check score, or null
+  skillCheckErrorCount     summary.errorCount, null unless SKF Skill
+  skillCheckWarningCount   summary.warningCount  Check validated (wrote its JSON)
   descriptionIssues        true when a diagnostic's ruleId starts with
                            `description.` or is
                            `frontmatter.description_required`, the
-                           description rules of skill-check 1.2.0
+                           description rules SKF Skill Check ports from
+                           skill-check 1.2.0
   skillCheckDiagnostics    each diagnostic as {ruleId, severity, message,
                            file, line, suggestion}; `file` relative to
                            --skill-dir with `/` when it resolves inside it,
-                           else as skill-check gave it
+                           else as SKF Skill Check gave it
   tesslReviewScore         the Tessl scores above
   tesslDescriptionScore
   tesslValidationFindings  `validation.findings`
@@ -115,7 +116,7 @@ TESSL = "tessl"
 # skf-summarize-validation.py, whose quality_score() Quick Skill's validation summary also uses.
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 READER = "skf-summarize-validation.py"
-# skill-check 1.2.0's description rules (dist/rules/core/description.js, frontmatter.js).
+# The description rules SKF Skill Check ports from skill-check 1.2.0 (dist/rules/core/description.js, frontmatter.js).
 DESCRIPTION_RULE_PREFIX = "description."
 DESCRIPTION_RULES = frozenset({"frontmatter.description_required"})
 FILE_FLAGS = ("skill_check", "tessl", "skill_dir")
@@ -185,7 +186,7 @@ def _build_parser():
         prog="combine-external-scores",
         description=(
             "Deterministic combined external-validation score "
-            "(external-validators.md §4). Averages the skill-check and Tessl "
+            "(external-validators.md §4). Averages the SKF Skill Check and Tessl "
             "Review scores (or passes a single available score through) into the "
             "`externalValidation` scoring input."
         ),
@@ -214,9 +215,9 @@ def _build_parser():
     )
     parser.add_argument("--output", metavar="PATH", help="write the result to this file and print only its summary")
     files = parser.add_argument_group("file mode (in place of a JSON input)")
-    files.add_argument("--skill-check", metavar="FILE", help="skill-check's `check --format json` stdout")
+    files.add_argument("--skill-check", metavar="FILE", help="SKF Skill Check's `check --format json` stdout")
     files.add_argument("--tessl", metavar="FILE", help="skf-tessl-review.py's last JSON")
-    files.add_argument("--skill-dir", metavar="DIR", help="the skill folder skill-check checked")
+    files.add_argument("--skill-dir", metavar="DIR", help="the skill folder SKF Skill Check checked")
     return parser
 
 
@@ -257,7 +258,8 @@ def _number(value):
 
 
 def _relative_file(file, skill_dir):
-    """`file` (relative to the folder skill-check ran in) relative to the skill folder, with `/`, when it is in it."""
+    """`file` (relative to the folder SKF Skill Check ran in) relative to the skill folder, with `/`, when it is
+    in it."""
     if not isinstance(file, str) or not file:
         return None
     try:
@@ -334,7 +336,8 @@ def _file_mode(args):
     if args.skill_check is None and args.tessl is None:
         return refuse(make_error("--skill-dir goes with --skill-check or --tessl"))
     if args.skill_dir is None:
-        return refuse(make_error("--skill-check and --tessl need --skill-dir, the skill folder skill-check checked"))
+        return refuse(make_error("--skill-check and --tessl need --skill-dir, the skill folder SKF Skill Check "
+                                 "checked"))
     reader = _load_reader()
     if reader is None:
         return refuse({"error": f"{READER} is missing from {SHARED_SCRIPTS}: re-install SKF",

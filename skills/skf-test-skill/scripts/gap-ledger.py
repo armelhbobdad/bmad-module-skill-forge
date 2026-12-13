@@ -407,11 +407,11 @@ cites (never read; default `metadata.json`):
             `tesslContentSuggestions` (a JSON-input result) is INVALID_INPUT,
             as is a mark of another form or whose index that list does not
             have. --skill-check-not-run names the file in which §2 of
-            external-validators.md kept why skill-check did not run; a file
+            external-validators.md kept why SKF Skill Check did not run; a file
             with no non-blank line, or one that cannot be read, is
             INVALID_INPUT. In this order: each
             `skillCheckDiagnostics[]` entry is a Low `external-validator` gap
-            `skill-check: {ruleId}` at `{file}:{line}` (a line above 0), else
+            `SKF Skill Check: {ruleId}` at `{file}:{line}` (a line above 0), else
             `{file}`, else `SKILL.md`, its message the issue and its
             `suggestion`, when it has one, the remediation; each
             `tesslValidationFindings[]` entry a Low `external-validator` gap
@@ -421,9 +421,9 @@ cites (never read; default `metadata.json`):
             when the skill has one); and each content suggestion no mark
             names an Info `external-validator` gap titled with it at
             `SKILL.md`; then, with --skill-check-not-run, one Info
-            `external-validator` gap `skill-check not run: {the file's first
-            non-blank line}` at `SKILL.md`, whose remediation says how to
-            make skill-check run again.
+            `external-validator` gap `SKF Skill Check not run: {the file's
+            first non-blank line}` at `SKILL.md`, whose remediation says how
+            to make SKF Skill Check run again.
 
   render --ledger <path> [--heading]
       Print the Gap Report body in Markdown on stdout: the totals, the
@@ -568,7 +568,7 @@ CATEGORIES: dict[str, tuple[str, str]] = {
     "description": ("Discovery", "a description whose triggers need optimizing"),
     "external-validator": (
         "External",
-        "a skill-check diagnostic, a Tessl Review suggestion or a skill-check that did not run",
+        "an SKF Skill Check diagnostic, a Tessl Review suggestion or an SKF Skill Check that did not run",
     ),
 }
 
@@ -621,8 +621,8 @@ ACTIONS = {
     "discovery": "add to the description the trigger phrases each remediation names, or run the skipped discovery "
                  "test as its remediation says",
     "description": "edit the SKILL.md frontmatter description as each gap suggests",
-    "external-validator": "apply each skill-check diagnostic or Tessl Review suggestion to SKILL.md as its "
-                          "remediation says, or make skill-check run again when it did not run",
+    "external-validator": "apply each SKF Skill Check diagnostic or Tessl Review suggestion to SKILL.md as its "
+                          "remediation says, or make SKF Skill Check run again when it did not run",
 }
 
 _ID_RE = re.compile(r"^GAP-(\d{3,})$")
@@ -2511,12 +2511,12 @@ def _suggestions(result: dict, key: str) -> list[str]:
     return items
 
 
-# What restores a skill-check that did not run (external-validators.md §2 kept the reason).
+# What restores an SKF Skill Check that did not run (external-validators.md §2 kept the reason).
 SKILL_CHECK_NOT_RUN_FIX = (
-    "Make skill-check available: run `npx skill-check -h` once, so npx can run it without a download, or install "
-    "it. A probe that exited 127 found no `timeout` or no `npx` command: install GNU coreutils or Node.js first. "
-    "Check that `npx skill-check check` on the skill finishes within 120 seconds and prints JSON, then re-run "
-    "Test Skill.")
+    "Run SKF Skill Check on the skill yourself, from the project folder: `uv run "
+    "_bmad/skf/scripts/skf-skill-check.py check <skill folder> --format json`. It prints a JSON result on stdout, or "
+    "on exit 2 the error that stopped it on stderr: fix what that error names (when the script is missing, run "
+    "`bmad setup skf` again), then re-run Test Skill.")
 
 
 def _skill_check_not_run(path: str) -> str:
@@ -2533,7 +2533,7 @@ def _skill_check_not_run(path: str) -> str:
 
 def from_external(result: object, marks: list[str] | None = None, not_run: str | None = None) -> list[dict]:
     """combine-external-scores.py's file-mode result: the external validators' findings, and, with `not_run`, the
-    reason skill-check did not run."""
+    reason SKF Skill Check did not run."""
     result = _object(result, "--input (combine-external-scores.py --skill-check)", *_EXTERNAL_LISTS)
     reason = _skill_check_not_run(not_run) if not_run is not None else None
     content = _suggestions(result, "tesslContentSuggestions")
@@ -2559,8 +2559,9 @@ def from_external(result: object, marks: list[str] | None = None, not_run: str |
         message = diagnostic.get("message") if isinstance(diagnostic.get("message"), str) else None
         suggestion = diagnostic.get("suggestion") if isinstance(diagnostic.get("suggestion"), str) else ""
         records.append(_gap(
-            "Low", "external-validator", f"skill-check: {rule}", where,
-            suggestion.strip() or f"Fix what skill-check's `{rule}` rule reports at {where}, then re-run Test Skill.",
+            "Low", "external-validator", f"SKF Skill Check: {rule}", where,
+            suggestion.strip() or f"Fix what SKF Skill Check's `{rule}` rule reports at {where}, then re-run Test "
+                                  "Skill.",
             issue=message))
     for index, finding in enumerate(_list(result, "tesslValidationFindings", "--input")):
         if not isinstance(finding, dict):
@@ -2582,7 +2583,7 @@ def from_external(result: object, marks: list[str] | None = None, not_run: str |
                 "Info", "external-validator", suggestion, "SKILL.md",
                 "Apply this Tessl Review suggestion to SKILL.md only if you agree: it is advisory."))
     if reason is not None:
-        records.append(_gap("Info", "external-validator", f"skill-check not run: {reason}", "SKILL.md",
+        records.append(_gap("Info", "external-validator", f"SKF Skill Check not run: {reason}", "SKILL.md",
                             SKILL_CHECK_NOT_RUN_FIX))
     return records
 
@@ -2998,7 +2999,7 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="external: a Tessl Review content suggestion marked not applicable, by its index in "
                         "tesslContentSuggestions (from 0) and the tessl-review.md rule id; repeatable")
     p.add_argument("--skill-check-not-run", metavar="FILE",
-                   help="external: the file external-validators.md §2 wrote why skill-check did not run to")
+                   help="external: the file external-validators.md §2 wrote why SKF Skill Check did not run to")
     p.add_argument("--settlements", metavar="FILE",
                    help="split-body: the settlement of each split-body mismatch, in the inventory's order "
                         "(coverage-check.md §5b)")

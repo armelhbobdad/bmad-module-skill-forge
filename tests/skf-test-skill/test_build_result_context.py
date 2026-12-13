@@ -775,7 +775,7 @@ GOLDEN_SECTION = """## Completeness Score
 **Threshold Source:** pipeline default (forge-auto → 80%)
 **Weight Distribution:** naive (redistributed)
 **Tier Adjustment:** none
-**External Validators:** skill-check and Tessl Review
+**External Validators:** SKF Skill Check and Tessl Review
 **Analysis Confidence:** provenance-map
 **Tooling Status:** ok
 **Scoring Notes:** State 2 undercount risk acknowledged: 10-point deduction applied to Export Coverage (raw: 95%, \
@@ -913,8 +913,8 @@ def test_the_prior_report_ranks_by_its_run_id_stamp(tmp_path, names, latest):
     assert mod.prior_test_report(report) == latest
 
 
-@pytest.mark.parametrize("tools, label", [(["skill-check", "tessl"], "skill-check and Tessl Review"),
-                                          (["skill-check"], "skill-check only"), (["tessl"], "Tessl Review only"),
+@pytest.mark.parametrize("tools, label", [(["skill-check", "tessl"], "SKF Skill Check and Tessl Review"),
+                                          (["skill-check"], "SKF Skill Check only"), (["tessl"], "Tessl Review only"),
                                           ([], "none: weight redistributed")])
 def test_the_external_validators_line_names_the_tools_used(tmp_path, tools, label):
     report = _settle_report(tmp_path, forgeTier="'Quick'")
