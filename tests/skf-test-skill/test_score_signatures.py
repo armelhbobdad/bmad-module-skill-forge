@@ -3323,7 +3323,9 @@ def test_the_plan_s_not_compared_names_are_read_as_strings(tmp_path, value, name
     compared unless a string item names it."""
     inventory, surface = _lance(tmp_path, [LANCE_GAP])
     plan = json.loads(_run("plan", "--inventory", inventory, "--surface", surface).stdout)
+    # An older plan, written before `notCompared`, had no `overSurface` either (provenance-fold).
     plan.pop("notCompared", None)
+    plan.pop("overSurface", None)
     if value is not None:
         plan["notCompared"] = value
     path = _write(tmp_path / "plan.json", plan)
@@ -4052,7 +4054,8 @@ def test_without_doc_errors_the_plan_is_the_one_before(tmp_path):
     assert forge == {"compared": 1, "files": [{"file": SEARCH_PY, "checks": [
         {"name": "run", "line": 10, "signatureLine": "def run(query: str) -> list:", "documented": documented}]}],
         "batches": [{"files": [SEARCH_PY], "checks": 1}],
-        "notCompared": [], "documentedSignatures": {"run": documented}, "documentedAlternatives": {}}
+        "notCompared": [], "overSurface": True, "documentedSignatures": {"run": documented},
+        "documentedAlternatives": {}}
     assert json.loads(proc.stdout)["checks"] == 1
 
 
@@ -5693,3 +5696,53 @@ def test_a_cli_command_entry_is_never_compared_with_a_declaration(tmp_path):
     [check] = [c for group in both["files"] for c in group["checks"]]
     assert check["documented"] == mod.documented_signatures([function])["search"]
     assert "alternatives" not in check
+
+
+
+# provenance-fold (13.0.0 dogfood): §2 plans over surface.json, then §2b's provenance-fold rerun writes surface.json
+# again, from the provenance map alone, and score reads that one.
+FOLD_FORMS = [{"name": n, "kind": "function", "params": "x: int", "return_type": "int", "description": n.upper(),
+               "at": "SKILL.md:3"} for n in ("alpha", "beta", "gamma", "delta")]
+
+
+def _fold_surface(names: list[str]) -> dict:
+    records = [{"name": n, "kind": "function", "file": f"src/{n}.py", "line": 1, "signatureLine": f"def {n}(x: int):"}
+               for n in names]
+    return {"exports": records, "sets": {"all": names}, "otherDeclarations": [], "internalDeclarations": []}
+
+
+@pytest.mark.parametrize("over_surface, compared, warned", [
+    (True, ["alpha", "beta"], True),
+    (None, ["alpha", "beta", "delta", "gamma"], False),
+], ids=["a-plan-over-a-surface", "an-older-plan"])
+def test_a_name_the_surface_gained_after_the_plan_is_not_counted(tmp_path, over_surface, compared, warned):
+    """provenance-fold (13.0.0 dogfood): the plan was built over the surface §2 wrote (alpha and beta), the fold
+    rerun rewrote surface.json with gamma and delta too, and score counted those two as matching although no judge
+    read them, raising Signature Accuracy. A plan built over a surface now says so (`overSurface`), and score leaves
+    out each name it holds no check for, named in a warning; an older plan, with no such key, counts as before."""
+    inventory = _write(tmp_path / "inventory.json", {"exports": FOLD_FORMS, "cross_check_mismatches": []})
+    planned_over = _write(tmp_path / "surface-first.json", _fold_surface(["alpha", "beta"]))
+    plan = json.loads(_run("plan", "--inventory", inventory, "--surface", planned_over).stdout)
+    assert plan["overSurface"] is True and plan["compared"] == 2
+    if over_surface is None:
+        plan.pop("overSurface")
+    plan_path = _write(tmp_path / "signature-plan.json", plan)
+    folded = _write(tmp_path / "surface.json", _fold_surface(["alpha", "beta", "gamma", "delta"]))
+    results = _write(tmp_path / "s.txt", json.dumps([{"file": "src/alpha.py", "signature_mismatches": []},
+                                                     {"file": "src/beta.py", "signature_mismatches": []}]))
+    proc = _run("score", "--inventory", inventory, "--surface", folded, "--plan", plan_path, "--results", results)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert out["comparedNames"] == compared
+    assert (out["matchingSignatures"], out["totalDocumented"]) == (len(compared), len(compared))
+    unplanned = [w for w in out["warnings"] if "the plan holds no check for" in w]
+    assert bool(unplanned) is warned
+    if warned:
+        assert unplanned[0].endswith(": `delta`, `gamma`")
+
+
+def test_a_fallback_plan_is_over_no_surface(tmp_path):
+    """provenance-fold: the fallback scan's plan has no surface, so its judges' exports_found names stay compared."""
+    inventory = _write(tmp_path / "inventory.json", {"exports": FOLD_FORMS[:1], "cross_check_mismatches": []})
+    plan = json.loads(_run("plan", "--inventory", inventory).stdout)
+    assert plan["overSurface"] is False and plan["files"] == []

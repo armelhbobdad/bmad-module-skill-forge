@@ -403,7 +403,12 @@ Inputs, all files in the run folder:
                mismatch of each name may be recorded at and the declaration
                each bound form's mismatch is taken at, and whose
                `notCompared` lists the names with a documented signature it
-               gave no check, which Signature Accuracy leaves out
+               gave no check, which Signature Accuracy leaves out; a plan
+               built over a surface (`overSurface`) also has Signature
+               Accuracy leave out each name of the --surface it holds no
+               check for, one the surface gained after the plan (the
+               provenance-fold rerun rebuilds surface.json), which no judge
+               compared
   --source-root  score only: the local source tree the judges read (a
                drifted workspace included), where an annotation-contradicted
                mismatch's `evidence_line` is checked in its file
@@ -440,6 +445,9 @@ score write their result to that file and print only its summary):
           [] with no files[]),
           "notCompared": [the names with a documented signature given no
           check, sorted],
+          "overSurface": true when --surface was given, so each name
+          with a documented signature in its universe has a check or a
+          `notCompared` entry (false for the fallback scan's maps),
           "documentedSignatures": {...}, "documentedAlternatives": {name:
           [{...}], for each name with alternatives}}
          or, with --output, the summary {"compared": N, "files": the
@@ -811,6 +819,14 @@ def load_plan_bound(path: str) -> dict[str, dict[int, dict]]:
                         "file": _record_file(item), "line": item.get("line"),
                         **({"unrecorded": True} if item.get("unrecorded") is True else {})}
     return bound
+
+
+def load_plan_over_surface(path: str) -> bool:
+    """Whether plan was built over a surface (its `overSurface`), so a name
+    it holds no check for was not on that surface; false for a plan with
+    no such key, which an older plan is."""
+    data = _read_json(path, "--plan")
+    return isinstance(data, dict) and data.get("overSurface") is True
 
 
 def load_plan_not_compared(path: str) -> set[str]:
@@ -1510,6 +1526,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         "files": groups,
         "batches": batches(groups),
         "notCompared": not_compared,
+        # Built over a surface: each name it could compare has a check or a `notCompared` entry (score's unplanned).
+        "overSurface": names is not None,
         "documentedSignatures": {name: fs[0] for name, fs in named_forms.items()},
         # The fallback scan's alternatives: a name's form n is its nth entry here, as in a check's `alternatives`.
         "documentedAlternatives": {name: fs[1:] for name, fs in named_forms.items() if len(fs) > 1},
@@ -2574,7 +2592,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
           type_names: list[str] | None = None, offered: dict[str, list[str]] | None = None,
           source_root: str | None = None, planned: dict[str, list[dict]] | None = None,
           bound: dict[str, dict[int, dict]] | None = None, not_compared: set[str] | None = None,
-          internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None) -> dict:
+          internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None,
+          over_surface: bool = False) -> dict:
     """The two categories: Signature Accuracy over the signature universe of
     `names` (the `all` set), `exports` and `internal` (the surface's
     `internalDeclarations`, a name's records when `exports` holds none, as
@@ -2604,7 +2623,11 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     file no declaration of the owner is in, the member's own. A name in
     `not_compared` (read from --plan: the names it gave no check, #1061), a
     method's `{owner}.{name}` included, is left out of the compared names
-    and named in one warning. Each result's
+    and named in one warning. With `over_surface` (read from --plan: it
+    was built over a surface), a name that is no method's and that the plan
+    holds no check for was not on that surface (the provenance-fold rerun
+    rebuilt surface.json after it), so no judge read it: it is left out
+    too, named in a warning of its own. Each result's
     `doc_errors` items become Info observations after the mismatch records
     (_doc_error_records), each at a place `doc_places` (read from --plan,
     #1084) gives its name, else of a documented name; they change no
@@ -2649,6 +2672,16 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                         "record of it, or of a method's owner, names a file and no form of it is bound to a "
                         "declaration (such as an extraction gap the runner did not locate): "
                         + ", ".join(f"`{n}`" for n in left_out))
+    # A plan built over a surface has a check or a `notCompared` entry for each name it could compare, so a name it
+    # holds neither for joined the surface after it: no judge read it, and counted it would match.
+    if over_surface and offered is not None:
+        unplanned = sorted(n for n in compared if n not in methods and n not in offered)
+        if unplanned:
+            compared -= set(unplanned)
+            warnings.append("Signature Accuracy leaves out each documented name the plan holds no check for, since "
+                            "the surface the plan was built over did not hold it (surface.json was rebuilt after "
+                            "the plan, as the provenance-fold rerun does), so no judge compared it: "
+                            + ", ".join(f"`{n}`" for n in unplanned))
 
     graded: dict[tuple, dict] = {}
     seen = set()
@@ -2872,8 +2905,10 @@ def _cmd_score(args: argparse.Namespace) -> tuple[dict, int]:
     bound = load_plan_bound(args.plan) if args.plan is not None else None
     not_compared = load_plan_not_compared(args.plan) if args.plan is not None else None
     doc_places = load_plan_doc_places(args.plan) if args.plan is not None else None
+    over_surface = load_plan_over_surface(args.plan) if args.plan is not None else False
     out = score(inventory, names, exports, results, None if args.surface_set == "all" else chosen, offered,
-                args.source_root, planned, bound, not_compared, load_internal_declarations(args.surface), doc_places)
+                args.source_root, planned, bound, not_compared, load_internal_declarations(args.surface), doc_places,
+                over_surface)
     if args.output:
         _write_json(args.output, out)
     if args.gaps_output:

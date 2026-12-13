@@ -1843,3 +1843,12 @@ def test_no_signature_is_compared_or_scored_for_a_stack_or_a_reference_app():
     fallback = _flow(_read(COVERAGE_TIERS))
     assert ("For a stack or a reference app, whose signatures coverage-check.md §2 does not compare, run no `plan` "
             "and give the subagents empty maps, so each `signature_mismatches` stays empty.") in fallback
+
+
+def test_a_name_the_fold_added_after_the_plan_is_left_out_of_signature_accuracy():
+    """provenance-fold (13.0.0 dogfood): §2 plans over the surface the runner gave, and §2b's provenance-fold rerun
+    writes `surface.json` again before `score` reads it, so a name the fold added was counted as matching unread.
+    §2b says score leaves such a name out, as score-signatures.py does by the plan's `overSurface`."""
+    assert ("A name the plan holds no check for, one the provenance-fold rerun added to `surface.json` after §2 "
+            "planned, is left out of Signature Accuracy, since no judge read it.") in _flow(_read(COVERAGE))
+    assert '"overSurface": names is not None,' in _read(SCORE_SIGNATURES)
