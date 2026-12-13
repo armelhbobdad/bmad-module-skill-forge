@@ -267,45 +267,186 @@ def js_truthy(value: Any) -> bool:
 JS_MAX_STRING_LENGTH = (1 << 29) - 24
 
 
-class _JsJoin:
-    """One String(value) expansion: lists already joined are reused (a YAML
-    alias makes one list appear many times), so the work grows with the
-    document, not with the expanded text."""
+class _Fold:
+    """Fold a value made of YAML lists and mappings, children first, without
+    recursion (a chain of a thousand nested aliases is fine). An alias makes
+    one list or mapping appear many times, so a folded container is reused.
+    When no child's walk came back to it or above it, its result is the same
+    wherever it appears and is kept for the whole fold. Otherwise its result
+    depends on the containers being folded around it, so it is kept only
+    while the container holding it is folded, for its other appearances
+    there (an alias repeated in one list). Shared and cyclic shapes are then
+    folded once per container holding them, and nothing outlives the
+    container it was needed for. A subclass says which values are containers
+    and how results combine."""
 
     def __init__(self) -> None:
-        self.memo: dict[int, tuple[str, int]] = {}
-        self.active: dict[int, int] = {}  # id(list) -> depth, for lists being joined
+        self.memo: dict[int, Any] = {}
 
-    def join(self, value: Any, depth: int) -> tuple[str, int, int]:
-        """(text, UTF-16 length, shallowest active list the text depends on)."""
-        if not isinstance(value, list):
-            text = js_string(value)
-            return text, js_len(text), depth + 1
-        key = id(value)
-        if key in self.memo:
-            text, length = self.memo[key]
-            return text, length, depth + 1
-        if key in self.active:  # Array.prototype.join skips a list already being joined
-            return "", 0, self.active[key]
-        self.active[key] = depth
-        parts: list[str] = []
-        length, reach = max(len(value) - 1, 0), depth + 1
-        for item in value:
-            if item is None:
-                parts.append("")
+    def is_container(self, value: Any) -> bool:
+        raise NotImplementedError
+
+    def children(self, value: Any) -> list[tuple[str, Any]]:
+        raise NotImplementedError
+
+    def leaf(self, value: Any) -> Any:
+        raise NotImplementedError
+
+    def cycle(self) -> Any:
+        """The result for a container met again while it is being folded."""
+        raise NotImplementedError
+
+    def start(self, value: Any) -> Any:
+        raise NotImplementedError
+
+    def add(self, acc: Any, label: str, result: Any) -> Any:
+        raise NotImplementedError
+
+    def finish(self, acc: Any, value: Any) -> Any:
+        raise NotImplementedError
+
+    def run(self, root: Any) -> Any:
+        never = 1 << 62
+        if not self.is_container(root):
+            return self.leaf(root)
+        active: dict[int, int] = {}  # id(container) -> depth, for containers being folded
+        # A frame: [value, depth, children, next child, accumulator, shallowest depth a
+        #           child's walk reached, its own depth if it holds itself, results of
+        #           children that depend on the containers around them (id -> (result, reach))]
+        frames: list[list] = []
+
+        def visit(value: Any, depth: int, parent: list | None) -> tuple[Any, int] | None:
+            if not self.is_container(value):
+                return self.leaf(value), never
+            key = id(value)
+            if key in self.memo:
+                return self.memo[key], never
+            if key in active:
+                return self.cycle(), active[key]
+            if parent is not None and key in parent[7]:
+                return parent[7][key]
+            active[key] = depth
+            frames.append([value, depth, self.children(value), 0, self.start(value), never, never, {}])
+            return None
+
+        visit(root, 0, None)
+        while frames:
+            frame = frames[-1]
+            value, depth, kids, index, acc, reach, self_reach, _ = frame
+            if index < len(kids):
+                label, child = kids[index]
+                frame[3] = index + 1
+                result = visit(child, depth + 1, frame)
+                if result is None:
+                    continue  # the child's frame is on top now
+                child_result, child_reach = result
+                if child is value:
+                    frame[6] = depth  # a list that holds itself: its result never changes
+                else:
+                    frame[5] = min(reach, child_reach)
+                frame[4] = self.add(acc, label, child_result)
                 continue
-            text, item_length, item_reach = self.join(item, depth + 1)
-            parts.append(text)
-            length += item_length
-            reach = min(reach, item_reach)
-            if length > JS_MAX_STRING_LENGTH:
-                del self.active[key]
-                raise CliError("Invalid string length")
-        del self.active[key]
-        text = ",".join(parts)
-        if reach >= depth:  # no cycle reaches above this list: the text is the same wherever it appears
-            self.memo[key] = (text, length)
-        return text, length, reach
+            frames.pop()
+            del active[id(value)]
+            result = self.finish(acc, value)
+            out = (result, min(reach, self_reach))
+            if not frames:
+                return result
+            parent = frames[-1]
+            if reach > depth:
+                self.memo[id(value)] = result
+            else:
+                parent[7][id(value)] = out
+            parent[5] = min(parent[5], out[1])
+            parent[4] = self.add(parent[4], parent[2][parent[3] - 1][0], result)
+        raise AssertionError("unreachable")
+
+
+class _StringParts:
+    """A string being built from parts, with its length in UTF-16 code units
+    checked against V8's limit as each part is added."""
+
+    __slots__ = ("parts", "length")
+
+    def __init__(self, length: int = 0) -> None:
+        self.parts: list[str] = []
+        self.length = length
+
+    def add(self, text: str, length: int) -> None:
+        self.parts.append(text)
+        self.length += length
+        if self.length > JS_MAX_STRING_LENGTH:
+            raise CliError("Invalid string length")
+
+
+class _JsJoin(_Fold):
+    """String(list), as Array.prototype.join builds it: items joined with ",",
+    null as "", a list already being joined as "" (a recursive alias), and a
+    text past V8's string length limit is an error ("Invalid string length")
+    raised before it is built."""
+
+    def is_container(self, value: Any) -> bool:
+        return isinstance(value, list)
+
+    def children(self, value: Any) -> list[tuple[str, Any]]:
+        return [("", item) for item in value]
+
+    def leaf(self, value: Any) -> tuple[str, int]:
+        text = "" if value is None else js_string(value)
+        return text, js_len(text)
+
+    def cycle(self) -> tuple[str, int]:
+        return "", 0
+
+    def start(self, value: Any) -> _StringParts:
+        return _StringParts(max(len(value) - 1, 0))
+
+    def add(self, acc: _StringParts, label: str, result: tuple[str, int]) -> _StringParts:
+        acc.add(result[0], result[1])
+        return acc
+
+    def finish(self, acc: _StringParts, value: Any) -> tuple[str, int]:
+        return ",".join(acc.parts), acc.length
+
+
+class _JsKeyName(_Fold):
+    """The name a mapping gives a key that is a list or a mapping: "[ a, b ]"
+    or "{ k: v }", "[Circular]" for one met again inside itself. Capped at
+    V8's string length like String(), so an alias-built key cannot expand
+    without bound (1.2.0 names such a key from its YAML source)."""
+
+    def is_container(self, value: Any) -> bool:
+        return isinstance(value, (list, dict))
+
+    def children(self, value: Any) -> list[tuple[str, Any]]:
+        if isinstance(value, list):
+            return [("", item) for item in value]
+        return [(f"{name}: ", item) for name, item in value.items()]
+
+    def leaf(self, value: Any) -> tuple[str, int]:
+        if isinstance(value, str):
+            text = value
+        elif value is None:
+            text = ""
+        elif isinstance(value, (bool, int, float)):
+            text = js_number_string(value)
+        else:
+            text = str(value)
+        return text, js_len(text)
+
+    def cycle(self) -> tuple[str, int]:
+        return "[Circular]", 10
+
+    def start(self, value: Any) -> _StringParts:
+        return _StringParts(4 + 2 * max(len(value) - 1, 0))
+
+    def add(self, acc: _StringParts, label: str, result: tuple[str, int]) -> _StringParts:
+        acc.add(label + result[0], js_len(label) + result[1])
+        return acc
+
+    def finish(self, acc: _StringParts, value: Any) -> tuple[str, int]:
+        open_, close = ("[ ", " ]") if isinstance(value, list) else ("{ ", " }")
+        return open_ + ", ".join(acc.parts) + close, acc.length
 
 
 _JS_STRING_CACHE: dict[int, tuple[list, str]] = {}
@@ -328,7 +469,7 @@ def js_string(value: Any) -> str:
         cached = _JS_STRING_CACHE.get(id(value))
         if cached is not None and cached[0] is value:
             return cached[1]
-        text = _JsJoin().join(value, 0)[0]
+        text = _JsJoin().run(value)[0]
         _JS_STRING_CACHE[id(value)] = (value, text)
         return text
     return "[object Object]"
@@ -399,51 +540,119 @@ class Yaml12CoreLoader(yaml.SafeLoader):
         return None
 
     def compose_document(self):
-        # The anchor's current definition -> its [count, alias count]. Each
-        # definition gets its own list, and an alias keeps the list of the
-        # definition it points to, so a redefined anchor cannot reset the
-        # weight of aliases already made (the yaml package keys them by node).
-        self._alias_data: dict[str, list[int]] = {}
+        # Anchored nodes as they open and aliases as they are read, in
+        # document order: the order the yaml package converts the document
+        # in, which is when it counts aliases.
+        self._events: list = []
         self._children: dict[int, list[tuple[str, Any]]] = {}  # id(collection node) -> its items
-        return super().compose_document()
+        self._alias_keys: set[tuple[int, int]] = set()  # (id(mapping), pair index) of keys written as an alias
+        node = super().compose_document()
+        if node is not None:
+            self._check_unique_keys(node)
+        self._count_aliases()
+        return node
 
     def compose_node(self, parent, index):
         items = self._children.setdefault(id(parent), []) if parent is not None else None
         event = self.peek_event()
         if isinstance(event, yaml.AliasEvent):
-            name = event.anchor
-            if name in self.anchors:
-                data = self._alias_data[name]
-                if items is not None:
-                    items.append(("alias", data))
-                data[0] += 1
-                if data[1] == 0:
-                    data[1] = self._alias_weight(self.anchors[name])
-                if data[0] * data[1] > MAX_ALIAS_COUNT:  # yaml's message, which has no position
-                    raise yaml.YAMLError("Excessive alias count indicates a resource exhaustion attack")
-            return super().compose_node(parent, index)
+            node = super().compose_node(parent, index)  # the node the alias names (or an error)
+            self._events.append(("alias", node))
+            if items is not None:
+                if isinstance(parent, yaml.MappingNode) and index is None:
+                    self._alias_keys.add((id(parent), len(parent.value)))
+                items.append(("alias", node))
+            return node
         name = getattr(event, "anchor", None)
+        slot = None
         if name is not None:
             self.anchors.pop(name, None)  # YAML lets an anchor be defined again; the last one wins
-            self._alias_data[name] = [1, 0]
+            slot = len(self._events)
+            self._events.append(None)
         node = super().compose_node(parent, index)
+        if slot is not None:
+            self._events[slot] = ("node", node)
         if items is not None:
             items.append(("node", node))
         return node
 
-    def _alias_weight(self, node: yaml.Node) -> int:
+    def _check_unique_keys(self, root: yaml.Node) -> None:
+        """yaml's uniqueKeys check, a parse error the yaml package raises
+        before it converts anything: two keys of one mapping are the same
+        when both are scalars with equal values. A key written as an alias is
+        never a duplicate (yaml compares key nodes, and an alias is not a
+        scalar). Mappings are checked in document order."""
+        seen: set[int] = set()
+        stack: list[tuple[str, Any]] = [("visit", root)]
+        while stack:
+            step, item = stack.pop()
+            if step == "check":
+                mapping, index, identities = item
+                key_node = mapping.value[index][0]
+                if (id(mapping), index) in self._alias_keys or not isinstance(key_node, yaml.ScalarNode):
+                    continue
+                identity = _key_identity(self.construct_object(key_node, deep=True))
+                if identity is None:
+                    continue
+                if identity in identities:
+                    raise yaml.constructor.ConstructorError(
+                        None, None, "Map keys must be unique", key_node.start_mark
+                    )
+                identities.add(identity)
+                continue
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            if isinstance(item, yaml.SequenceNode):
+                stack.extend(("visit", child) for child in reversed(item.value))
+            elif isinstance(item, yaml.MappingNode):
+                identities: set = set()
+                for index in range(len(item.value) - 1, -1, -1):
+                    key_node, value_node = item.value[index]
+                    stack.append(("visit", value_node))
+                    stack.append(("check", (item, index, identities)))
+                    stack.append(("visit", key_node))
+
+    def _count_aliases(self) -> None:
+        """yaml's maxAliasCount check, replayed in document order. Each
+        anchored node counts its aliases (from 1, for itself); while its
+        weight is 0 an alias weighs the whole node with the counts so far, as
+        getAliasCount does when the yaml package converts the alias, and
+        count times weight may not pass 100."""
+        data: dict[int, list[int]] = {}  # id(anchored node) -> [count, alias count]
+        fixed: dict[int, int] = {}  # weights of nodes that hold no alias
+        for kind, node in self._events:
+            if kind == "node":
+                data[id(node)] = [1, 0]
+                continue
+            entry = data[id(node)]
+            entry[0] += 1
+            if entry[1] == 0:
+                entry[1] = self._alias_weight(node, data, fixed)
+            if entry[0] * entry[1] > MAX_ALIAS_COUNT:  # yaml's message, which has no position
+                raise yaml.YAMLError("Excessive alias count indicates a resource exhaustion attack")
+
+    def _alias_weight(self, node: yaml.Node, data: dict[int, list[int]], fixed: dict[int, int]) -> int:
         """yaml's getAliasCount: 1 for a scalar; for a collection the largest
         weight of its items, an alias weighing its anchor's count times its
-        anchor's own weight at this moment."""
+        anchor's weight at this moment (0 for an anchor not yet reached)."""
         if isinstance(node, yaml.ScalarNode):
             return 1
-        best = 0
+        if id(node) in fixed:
+            return fixed[id(node)]
+        best, has_alias = 0, False
         for kind, item in self._children.get(id(node), ()):
             if kind == "alias":
-                weight = item[0] * item[1]
+                has_alias = True
+                entry = data.get(id(item))
+                weight = entry[0] * entry[1] if entry else 0
             else:
-                weight = self._alias_weight(item)
+                weight = self._alias_weight(item, data, fixed)
+                if not isinstance(item, yaml.ScalarNode) and id(item) not in fixed:
+                    has_alias = True
             best = max(best, weight)
+        if not has_alias:
+            fixed[id(node)] = best
         return best
 
 
@@ -614,22 +823,11 @@ def _key_identity(key: Any) -> tuple | None:
     return None  # a collection key is never equal to another node
 
 
-def _js_property_name(key: Any, _active: frozenset[int] = frozenset()) -> str:
+def _js_property_name(key: Any) -> str:
     """The property name a JavaScript object gets for a YAML key."""
-    if isinstance(key, str):
-        return key
-    if key is None:
-        return ""
-    if isinstance(key, (bool, int, float)):
-        return js_number_string(key)
     if isinstance(key, (list, dict)):
-        if id(key) in _active:
-            return "[Circular]"
-        active = _active | {id(key)}
-        if isinstance(key, list):
-            return "[ " + ", ".join(_js_property_name(item, active) for item in key) + " ]"
-        return "{ " + ", ".join(f"{k}: {_js_property_name(v, active)}" for k, v in key.items()) + " }"
-    return str(key)
+        return _JsKeyName().run(key)[0]
+    return _JsKeyName().leaf(key)[0]
 
 
 _ARRAY_INDEX = re.compile(r"^(?:0|[1-9][0-9]*)$")
@@ -658,17 +856,9 @@ def _construct_mapping(loader: Yaml12CoreLoader, node: yaml.MappingNode, deep: b
         raise yaml.constructor.ConstructorError(
             None, None, f"expected a mapping node, but found {node.id}", node.start_mark
         )
-    seen: set = set()
     pairs: list[tuple[str, Any]] = []
-    for key_node, value_node in node.value:
+    for key_node, value_node in node.value:  # keys were found unique when the document was composed
         key = loader.construct_object(key_node, deep=True)
-        identity = _key_identity(key)
-        if identity is not None:
-            if identity in seen:
-                raise yaml.constructor.ConstructorError(
-                    None, None, "Map keys must be unique", key_node.start_mark
-                )
-            seen.add(identity)
         pairs.append((_js_property_name(key), loader.construct_object(value_node, deep=deep)))
     return js_object(pairs)
 
@@ -2477,51 +2667,51 @@ class FrontmatterEditor:
 _CANON_TABLE: dict[tuple, int] = {}
 
 
+def _canon_key(key: tuple) -> int:
+    return _CANON_TABLE.setdefault(key, len(_CANON_TABLE))
+
+
+class _Canon(_Fold):
+    """Numbers a YAML value's structure (see _canon)."""
+
+    def is_container(self, value: Any) -> bool:
+        return isinstance(value, (dict, list))
+
+    def children(self, value: Any) -> list[tuple[str, Any]]:
+        if isinstance(value, dict):
+            return list(value.items())
+        return [("", item) for item in value]
+
+    def leaf(self, item: Any) -> int:
+        if isinstance(item, float) and math.isnan(item):
+            return _canon_key(("nan",))
+        try:
+            return _canon_key((type(item).__name__, item))
+        except TypeError:  # an unhashable tagged value (!!set, !!omap): compare its text
+            return _canon_key(("repr", type(item).__name__, repr(item)))
+
+    def cycle(self) -> int:
+        return _canon_key(("cycle",))
+
+    def start(self, value: Any) -> list:
+        return []
+
+    def add(self, acc: list, label: str, result: int) -> list:
+        acc.append((label, result))
+        return acc
+
+    def finish(self, acc: list, value: Any) -> int:
+        if isinstance(value, dict):
+            return _canon_key(("dict", tuple(acc)))
+        return _canon_key(("list", tuple(number for _, number in acc)))
+
+
 def _canon(value: Any) -> int:
     """A number standing for a YAML value's structure: two values get the same
     number when they hold the same data. Shared lists and mappings (aliases)
-    are numbered once, so a small file cannot make the comparison exponential."""
-    memo: dict[int, int] = {}
-    active: dict[int, int] = {}
-
-    def intern(key: tuple) -> int:
-        return _CANON_TABLE.setdefault(key, len(_CANON_TABLE))
-
-    def walk(item: Any, depth: int) -> tuple[int, int]:
-        if isinstance(item, float) and math.isnan(item):
-            return intern(("nan",)), depth + 1
-        if not isinstance(item, (dict, list)):
-            try:
-                return intern((type(item).__name__, item)), depth + 1
-            except TypeError:  # an unhashable tagged value (!!set, !!omap): compare its text
-                return intern(("repr", type(item).__name__, repr(item))), depth + 1
-        key = id(item)
-        if key in memo:
-            return memo[key], depth + 1
-        if key in active:
-            return intern(("cycle",)), active[key]
-        active[key] = depth
-        reach = depth + 1
-        if isinstance(item, dict):
-            entries = []
-            for name, child in item.items():
-                number, child_reach = walk(child, depth + 1)
-                entries.append((name, number))
-                reach = min(reach, child_reach)
-            number = intern(("dict", tuple(entries)))
-        else:
-            numbers = []
-            for child in item:
-                child_number, child_reach = walk(child, depth + 1)
-                numbers.append(child_number)
-                reach = min(reach, child_reach)
-            number = intern(("list", tuple(numbers)))
-        del active[key]
-        if reach >= depth:
-            memo[key] = number
-        return number, reach
-
-    return walk(value, 0)[0]
+    are numbered once, so a small file cannot make the comparison exponential,
+    and a deep chain of aliases needs no recursion."""
+    return _Canon().run(value)
 
 
 @dataclass
