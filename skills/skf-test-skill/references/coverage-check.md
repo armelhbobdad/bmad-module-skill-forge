@@ -130,6 +130,8 @@ The surface holds what `{sourceAccessProtocol}` **What the Surface Holds** says.
 - In the Coverage Analysis section, list each `readByEye` file as read by eye, each `extraction.unread` file as unread.
 - `extractionGaps[]` names exports no recipe found: on the surface, judged below when documented and located; read none by eye.
 
+A stack or a reference app (`metadata.json` `skill_type` `stack` or `scope_type` `reference-app`) has no signature check, since score.md scores it with no `signatures.json`: for one, skip **Compare the signatures** below, at the Deep tier too, planning nothing and dispatching no judge, and go on to §2b.
+
 **Compare the signatures.** A script plans (pass `--doc-errors` at the Deep tier, below); subagents judge:
 
 ```bash
@@ -192,7 +194,7 @@ Export Coverage is undefined, and scoring would yield a vacuous PASS. Fix one of
 
 Do not write the Coverage Analysis section or attach a score: this is an indeterminate state, not a FAIL. **If `docs_only_mode == true` and the validated inventory documents no item:** HALT the same way with "docs-only skill declares zero items: no API surface to test".
 
-**Score the signatures** (Forge, Forge+ and Deep tier at State 1, once §2 compared them). Give `{scoreSignaturesScript}` `denominator.surfaceSet` as `--surface-set`. Give it one `--results` per batch, in batch order (the fallback scan's `per-file-<n>.txt`, else the `signatures-<n>.txt`), and `--source-root` whenever the source is local (State 1, Forge tier or above), under a drift override too, since the judges read that tree:
+**Score the signatures** (Forge, Forge+ and Deep tier at State 1, once §2 compared them; never for a stack or a reference app, whose signatures §2 does not compare, so no `signatures.json` or `signature-gaps.json` is written for one). Give `{scoreSignaturesScript}` `denominator.surfaceSet` as `--surface-set`. Give it one `--results` per batch, in batch order (the fallback scan's `per-file-<n>.txt`, else the `signatures-<n>.txt`), and `--source-root` whenever the source is local (State 1, Forge tier or above), under a drift override too, since the judges read that tree:
 
 ```bash
 uv run {scoreSignaturesScript} score --inventory "{run_dir}/inventory.json" --surface "{run_dir}/surface.json" --surface-set <set> --plan "{run_dir}/signature-plan.json" [--source-root "{source_path}"] --results "{run_dir}/signatures-<n>.txt" --output "{run_dir}/signatures.json" --gaps-output "{run_dir}/signature-gaps.json"

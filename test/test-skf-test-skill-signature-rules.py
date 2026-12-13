@@ -99,7 +99,10 @@ and none of the `difference` tags. These tests keep:
   name, inside the body of an undocumented declaration there, such as a
   function nested in another, bound to an `unrecorded` declaration there, which the judge finds from the cited line on and
   compares the form with alone, in §2 and the rules file
-  (cited-nested-declaration, 13.0.0 dogfood).
+  (cited-nested-declaration, 13.0.0 dogfood);
+- no signature plan, judge or score for a stack or a reference app, in §2,
+  §2b and the fallback per-file scan, the cases score.md says have no
+  `signatures.json` (reference-app-signatures, score-the-signatures).
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -1814,3 +1817,29 @@ def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
             "another): it is the declaration of the name in its `file` from its `line` on, and its mismatch is "
             "reported at the line where it is declared.") in rules
     assert '"unrecorded": True' in _read(SCORE_SIGNATURES)
+
+
+def test_no_signature_is_compared_or_scored_for_a_stack_or_a_reference_app():
+    """reference-app-signatures and score-the-signatures (13.0.0 dogfood): score.md says there is no
+    `signatures.json` for a stack or a reference app, and compute-score.py skips both categories for them, but §2
+    planned and judged their signatures and §2b scored them, so cocoindex-code-cli, a reference app, had a Critical
+    `signature-mismatch` in its ledger that blocked the hard gate. §2, §2b and the fallback per-file scan now skip
+    both, so no `signatures.json` or `signature-gaps.json` is written for one, and the cases match score.md's."""
+    score = _flow(_read(REFS / "score.md"))
+    assert ("(coverage-check §2b; there is none at Quick tier, for a docs-only skill, at States 2 to 5, or for a "
+            "stack or a reference app)") in score
+    coverage = _flow(_read(COVERAGE))
+    assert ("A stack or a reference app (`metadata.json` `skill_type` `stack` or `scope_type` `reference-app`) has "
+            "no signature check, since score.md scores it with no `signatures.json`: for one, skip **Compare the "
+            "signatures** below, at the Deep tier too, planning nothing and dispatching no judge, and go on to "
+            "§2b.") in coverage
+    assert coverage.index("has no signature check") < coverage.index("**Compare the signatures.** A script plans")
+    assert ("**Score the signatures** (Forge, Forge+ and Deep tier at State 1, once §2 compared them; never for a "
+            "stack or a reference app, whose signatures §2 does not compare, so no `signatures.json` or "
+            "`signature-gaps.json` is written for one).") in coverage
+    # §5b appends signature-gaps.json only when the run wrote it, and §5's render reads no --signatures then.
+    assert "Run each command whose `--input` file this run wrote" in coverage
+    assert "`--signatures` when §2b scored none" in coverage
+    fallback = _flow(_read(COVERAGE_TIERS))
+    assert ("For a stack or a reference app, whose signatures coverage-check.md §2 does not compare, run no `plan` "
+            "and give the subagents empty maps, so each `signature_mismatches` stays empty.") in fallback
