@@ -919,6 +919,7 @@ def _prepare_yaml(text: str) -> tuple[str, dict | None]:
 
 
 _SURROGATE_RE = re.compile("[\ud800-\udfff]")
+_SURROGATE_RUN_RE = re.compile("[\ud800-\udfff]+")
 
 
 def join_surrogate_pairs(text: str) -> str:
@@ -1380,19 +1381,108 @@ def _has_bad_utf8(path_text: str) -> bool:
 
 
 def _pattern_parts(pattern: str) -> list[str]:
-    """A pattern's path segments, as picomatch's scan splits it (not inside [])."""
-    if pattern.startswith("./"):
-        pattern = pattern[2:]
-    parts, depth, start = [], 0, 0
-    for idx, ch in enumerate(pattern):
-        if ch == "[":
-            depth += 1
-        elif ch == "]" and depth:
-            depth -= 1
-        elif ch == "/" and depth == 0:
-            parts.append(pattern[start:idx])
-            start = idx + 1
-    parts.append(pattern[start:])
+    """A pattern's path segments, as fast-glob's getPatternParts takes them from
+    picomatch 2.3.2's scan: a backslash hides the next character, and a "/"
+    inside a bracket expression, a brace or a parenthesis does not split. A
+    bracket ends at its first "]", without nesting; one never closed, like a
+    brace, runs to the end. A leading "./" is dropped."""
+    n = len(pattern)
+    last = n - 1
+    index, start, braces, brace_escaped = -1, 0, 0, False
+    code = prev = ""
+    slashes: list[int] = []
+
+    def advance() -> str:  # "" past the end; a NUL ends a loop too, as charCode 0 does in JavaScript
+        nonlocal index
+        index += 1
+        return pattern[index] if index < n else ""
+
+    while index < last:
+        prev, code = code, advance()
+        if code == "\\":
+            prev, code = code, advance()
+            if code == "{":
+                brace_escaped = True
+            continue
+        if brace_escaped or code == "{":
+            braces += 1
+            while index < last:
+                prev, code = code, advance()
+                if code in ("", "\0"):
+                    break
+                if code == "\\":
+                    prev, code = code, advance()
+                    continue
+                if code == "{":
+                    braces += 1
+                    continue
+                if not brace_escaped and code == ".":
+                    prev, code = code, advance()
+                    if code == ".":
+                        continue
+                if not brace_escaped and code == ",":
+                    continue
+                if code == "}":
+                    braces -= 1
+                    if braces == 0:
+                        brace_escaped = False
+                        break
+            continue
+        if code == "/":
+            slashes.append(index)
+            if prev == "." and index == start + 1:
+                start += 2
+            continue
+        if code in "+@*?!" and index + 1 < n and pattern[index + 1] == "(":  # an extglob
+            while index < last:
+                prev, code = code, advance()
+                if code in ("", "\0"):
+                    break
+                if code == "\\":
+                    prev, code = code, advance()
+                    continue
+                if code == ")":
+                    break
+            continue
+        if code == "[":
+            while index < last:
+                nxt = advance()  # like scan, code keeps the "["
+                prev = code
+                if nxt in ("", "\0"):
+                    break
+                if nxt == "\\":
+                    advance()
+                    continue
+                if nxt == "]":
+                    break
+            continue
+        if code == "!" and index == start:
+            start += 1
+            continue
+        if code == "(":
+            while index < last:
+                prev, code = code, advance()
+                if code in ("", "\0"):
+                    break
+                if code == "(":  # scan's own quirk: a "(" hides the next character
+                    prev, code = code, advance()
+                    continue
+                if code == ")":
+                    break
+            continue
+    parts: list[str] = []
+    prev_index = 0
+    for idx, slash in enumerate(slashes):
+        value = pattern[prev_index + 1 if prev_index else start:slash]
+        if idx != 0 or value != "":
+            parts.append(value)
+        prev_index = slash
+    if prev_index and prev_index + 1 < n:
+        parts.append(pattern[prev_index + 1:])
+    if not parts:  # fast-glob's fix-ups for picomatch#58
+        parts = [pattern]
+    if parts[0].startswith("/"):
+        parts[0:1] = ["", parts[0][1:]]
     return parts
 
 
@@ -1444,17 +1534,17 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     name that is not valid UTF-8 is skipped, as Node cannot open it either
     (the skf profile names it on stderr).
     """
-    # Each path keeps the text 1.2.0 sorts it by, in UTF-16 code units:
-    # fast-glob returns its finds with forward slashes on every platform, while
-    # a root that is a file stays as path.resolve gives it (backslashes on
-    # Windows). Sorting native paths put skills/s1200 before skills/s1 there.
+    # Each path keeps the text it is sorted by, in UTF-16 code units: its "/"
+    # form on every platform, a root that is a file too, so the order is the
+    # goldens' order on Windows as well. (1.2.0 sorts path.resolve's output,
+    # backslash paths on Windows, where skills/s1200 sorts before skills/s1.)
     found: dict[str, str] = {}
     problems: list[dict] = []
     skf = config.profile == "skf"
     include = [p for p in config.include if not p.startswith("!")]
     exclude = list(config.exclude) + [p[1:] for p in config.include if p.startswith("!")]
-    include_res = [glob_regex(p) for p in include]
-    exclude_res = [glob_regex(p) for p in exclude]
+    include_res: list[re.Pattern] = []
+    exclude_res: list[re.Pattern] = []
     folder_notes: list[tuple[str, str, str]] = []  # (skipped folder, its real path, folder checked)
     listings: dict[str, list[tuple[str, bool, bool, bool]] | OSError] = {}
     link_targets: dict[tuple[str, str], str] = {}
@@ -1502,16 +1592,18 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     for root in config.roots_abs:
         if os.path.isfile(root):
             if os.path.basename(root) == "SKILL.md":
-                found.setdefault(os.path.abspath(root), os.path.abspath(root))
+                found.setdefault(os.path.abspath(root), to_posix(os.path.abspath(root)))
             continue
         if not os.path.isdir(root):
             continue
-        # fast-glob expands every pattern's braces first (and may refuse a range).
-        matcher = _PartialMatcher([e for pattern in include for e in expand_braces(pattern)])
-        prune_res = [
-            glob_regex(p[:-3] if p.endswith("/**") else p)
-            for p in (e for pattern in exclude for e in expand_braces(pattern)) if _prunes_directories(p)
-        ]
+        # fast-glob expands every pattern's braces first (and may refuse a range),
+        # then reads and matches with the expanded patterns.
+        expanded_include = [e for pattern in include for e in expand_braces(pattern)]
+        expanded_exclude = [e for pattern in exclude for e in expand_braces(pattern)]
+        include_res[:] = [glob_regex(p) for p in expanded_include]
+        exclude_res[:] = [glob_regex(p) for p in expanded_exclude]
+        matcher = _PartialMatcher(expanded_include)
+        prune_res = [glob_regex(p[:-3] if p.endswith("/**") else p) for p in expanded_exclude if _prunes_directories(p)]
         root_real = os.path.realpath(root)
         # (path, path from the root, real path, real paths on the way, reached through a link)
         queue = deque([(root, "", root_real, frozenset([root_real]), False)])
@@ -3573,14 +3665,15 @@ def normalize_argv(argv: list[str]) -> list[str]:
 
 def _node_argv(arg: str) -> str:
     """An argument as Node's process.argv holds it: bytes that are not UTF-8
-    (which Python keeps as surrogate escapes) become U+FFFD."""
+    (which Python keeps as surrogate escapes) become U+FFFD, one for each
+    maximal invalid sequence, as Node's decoder counts them."""
     def replace(match: re.Match) -> str:
         run = match.group()
         if all("\udc80" <= ch <= "\udcff" for ch in run):
             return run.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
         return "\ufffd" * len(run)
 
-    return _SURROGATE_RE.sub(replace, arg) if _SURROGATE_RE.search(arg) else arg
+    return _SURROGATE_RUN_RE.sub(replace, arg) if _SURROGATE_RE.search(arg) else arg
 
 
 def _check_skill_dir_name(args: list[str]) -> None:
