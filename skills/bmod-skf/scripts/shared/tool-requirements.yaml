@@ -69,7 +69,7 @@ tools:
     used_for: Installation, npx commands
     minimum: "22"
     tested: ["22", "24", "26"]
-    basis: The minimum is package.json engines.node, which the install smoke test runs on Linux, Windows and macOS. CI runs the version in .nvmrc, 26 since the pull request that added it here. That branch ran npm run quality and the docs build on Node 26.15.0 on Linux, and the Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 ran its npx commands and Setup Forge on Node 26.15.0.
+    basis: The minimum is package.json engines.node, which the install smoke test runs on Linux, Windows and macOS. CI runs the version in .nvmrc, 26 since pull request 1330, whose Quality & Validation run 49076858793 (2026-12-13) ran every quality job on Node 26.15.0 on ubuntu-latest and windows-latest. That branch also ran npm run quality and the docs build on Node 26.15.0 on Linux, and the Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 (its harvest is recorded in pull request 1327) ran its npx commands and Setup Forge on Node 26.15.0.
     version_command: [node, --version]
     install_url: https://nodejs.org
     upgrade: Install the current LTS release from https://nodejs.org
@@ -82,7 +82,7 @@ tools:
     used_for: Deterministic scoring, validation, and utility scripts. The minimum is what the helpers that read package manifests need (used by Quick Skill, Brief Skill, Analyze Source and Stack Skill)
     minimum: "3.11"
     tested: ["3.11", "3.12", "3.15"]
-    basis: The minimum is set by the helpers that import tomllib, new in Python 3.11. The quality workflow runs the Python tests on 3.11 and again on 3.15, on ubuntu-latest and windows-latest, and the release workflow on 3.12. The pull request that added 3.15 here ran npm run quality's Python tests on Python 3.15.3 on Linux, and the Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 ran every helper on Python 3.15.3.
+    basis: The minimum is set by the helpers that import tomllib, new in Python 3.11. The quality workflow runs the Python tests on 3.11 and again on 3.15, on ubuntu-latest and windows-latest, and the release workflow on 3.12. Pull request 1330 added 3.15. Its Quality & Validation run 49076858793 (2026-12-13) ran the Python tests on Python 3.15.3 on ubuntu-latest and 3.15.2 on windows-latest, and the branch ran npm run quality's Python tests on Python 3.15.3 on Linux. The Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 (its harvest is recorded in pull request 1327) ran every helper on Python 3.15.3.
     version_command: [python3, --version]
     install_url: https://www.python.org
     upgrade: uv python install
