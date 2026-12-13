@@ -451,10 +451,12 @@ Run root hygiene (`sweep-runs`). Every workflow's run folders sit in one
 run root, `_bmad-output/.skf-run/`, and BMAD keeps planning output that
 belongs in git beside it in `_bmad-output/`, so the root is kept out of
 git by itself, never `_bmad-output/`. Setup's On Activation runs
-`sweep-runs` right after it makes its run folder:
+`sweep-runs` just before it makes its run folder, so a run's own folder
+is never a candidate:
 
   - --run-root must name a folder called `.skf-run`; it is created when
-    missing.
+    missing. A root that is itself a link or a junction is not followed:
+    nothing is written or removed, and `gitignore` reads "kept".
   - When the root has no `.gitignore`, one holding `*` is written, which
     ignores the root's every entry, itself included (`gitignore`:
     "created"; "kept" when one exists, whatever it holds; "failed" when
@@ -2691,9 +2693,15 @@ def _is_junction(path: str) -> bool:
 
 
 def sweep_runs(run_root: Path, prefix: str, days: int = STALE_RUN_DAYS, now: float | None = None) -> dict:
-    """Give the run root its self-ignoring .gitignore and remove `prefix` folders unchanged for `days` days."""
+    """Give the run root its self-ignoring .gitignore and remove `prefix` folders unchanged for `days` days.
+
+    A run root that is itself a link or a junction is not followed: nothing
+    is written or removed there, and `gitignore` reads "kept".
+    """
     now = time.time() if now is None else now
     result = {"status": "ok", "run_root": str(run_root), "gitignore": "kept", "removed": [], "failed": []}
+    if os.path.islink(run_root) or _is_junction(str(run_root)):
+        return result
     run_root.mkdir(parents=True, exist_ok=True)
     gitignore = run_root / ".gitignore"
     if not os.path.lexists(gitignore):

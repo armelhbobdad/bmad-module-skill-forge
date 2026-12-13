@@ -1468,8 +1468,10 @@ def test_run_folder_item_keeps_the_run_root_out_of_git_and_sweeps_old_setup_fold
     output) and old skf-setup-* folders go, a halted run's included; the sweep never stops the run."""
     item = _run_folder_item()
     assert item.count("sweep-runs") == 1
-    assert item.index("mktemp -d") < item.index("Bind `{run_dir}`") < item.index(SWEEP_CALL)
-    assert f"Then run `{SWEEP_CALL}`, display nothing about it, and go on however it ends." in item
+    # The sweep runs before mktemp makes this run's folder, so it can never take that folder (a share whose clock
+    # runs 7 days behind would make it look old at once).
+    assert item.index(SWEEP_CALL) < item.index("mktemp -d") < item.index("Bind `{run_dir}`")
+    assert f"Run `{SWEEP_CALL}`, display nothing about it, and go on however it ends. Then run:" in item
     outputs = next(line for line in _section(_read(INVOCATION_CONTRACT), "## Invocation Contract").splitlines()
                    if line.startswith("| **Outputs**"))
     assert "a later run removes it once nothing in it changed for 7 days" in outputs

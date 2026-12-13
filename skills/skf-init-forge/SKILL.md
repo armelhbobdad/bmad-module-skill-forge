@@ -74,15 +74,13 @@ On any halt that names a phase, load `references/halt-contract.md` and follow it
 
 5. **Reconcile `{headless_mode}`**: OR it with `derived.headless_mode` (`headless_mode: true` in `preferences.yaml`), which resolves the gates only: `{quiet_mode}` stays as item 1 set it.
 
-5b. **Create the run folder.** Run:
+5b. **Create the run folder.** Run `uv run {emitEnvelopeHelper} sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-`, display nothing about it, and go on however it ends. Then run:
 
    ```bash
    mkdir -p "{project-root}/_bmad-output/.skf-run" && mktemp -d "{project-root}/_bmad-output/.skf-run/skf-setup-XXXXXXXX"
    ```
 
    Bind `{run_dir}` ← the path it prints. If the folder cannot be created, halt with phase `on-activation:run-folder`.
-
-   Then run `uv run {emitEnvelopeHelper} sweep-runs --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-setup-`, display nothing about it, and go on however it ends.
 
 6. **Resolve workflow customization.** With `{resolveCustomizationHelper}` bound in item 4, run:
 

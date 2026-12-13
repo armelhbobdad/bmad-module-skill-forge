@@ -3717,6 +3717,19 @@ def test_sweep_runs_never_follows_a_link(tmp_path):
     assert (target / "detect-tools.json").is_file() and (root / "skf-setup-linked00").is_symlink()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
+def test_sweep_runs_leaves_a_linked_run_root_alone(tmp_path):
+    """A run root that is a link is not followed: no .gitignore is written there and nothing is removed."""
+    elsewhere = tmp_path / "elsewhere"
+    old = _run_folder(elsewhere, "skf-setup-old00000", 30)
+    root = tmp_path / "_bmad-output" / ".skf-run"
+    root.parent.mkdir()
+    root.symlink_to(elsewhere, target_is_directory=True)
+    assert mod.sweep_runs(root, "skf-setup-") == {"status": "ok", "run_root": str(root), "gitignore": "kept",
+                                                  "removed": [], "failed": []}
+    assert old.is_dir() and not (elsewhere / ".gitignore").exists()
+
+
 @pytest.mark.parametrize("args,message", [
     (["--run-root", "{tmp}/_bmad-output", "--prefix", "skf-setup-"], "--run-root must name the .skf-run folder"),
     (["--run-root", "{tmp}/.skf-run", "--prefix", "skf-"], "--prefix must be skf- plus a workflow name"),
