@@ -1282,8 +1282,34 @@ def test_rules_writes_extraction_rules_from_the_inventory(tmp_path):
     assert yaml.safe_load(target.read_text(encoding="utf-8")) == {
         "skill_name": "demo", "language": "python", "tier": "Deep", "extraction_mode": "source",
         "recipe_set": "standard", "recipes": ["py-function-defs", "py-class-defs"],
-        "scope": RUNNER_JSON["scope"], "ast_grep_version": "0.45.3"}
+        "scope": RUNNER_JSON["scope"], "ast_grep_version": "0.45.3", "supplementary_patterns": []}
     assert path.read_bytes() == before
+
+
+def test_rules_records_the_find_code_patterns_added_exports_carry(tmp_path):
+    """An export `add`ed at T1 from a find_code match records its pattern as its ast_recipe (extract.md §5):
+    extraction-rules.yaml lists each such pattern, with its node kind, under supplementary_patterns, so the file
+    holds every rule the extraction used. The runner's recipes and the exports read by eye stay out of it."""
+    runner = _write(tmp_path, RUNNER_JSON, "demo.extraction.json")
+    path = tmp_path / "demo.inventory.json"
+    _ok(_run("init", "--inventory", str(path), "--skill", "demo", "--mode", "source", "--tier", "Deep",
+             "--extraction", str(runner)))
+    pattern = "@mcp.tool()\ndef $NAME($$$ARGS): $$$BODY"
+    found = {"export_type": "function", "signature": "def search(q)", "params": None, "return_type": None,
+             "source_file": "pkg/server.py", "confidence": "T1", "extraction_method": "ast-grep",
+             "ast_node_type": "function_definition", "ast_recipe": pattern}
+    added = [
+        {**found, "export_name": "search", "source_line": 12, "citation": "[AST:pkg/server.py:L12]"},
+        {**found, "export_name": "fetch", "source_line": 20, "citation": "[AST:pkg/server.py:L20]"},
+        {"export_name": "by_eye", "export_type": "function", "signature": "def by_eye()", "params": None,
+         "return_type": None, "source_file": "pkg/other.py", "source_line": 3, "citation": "[SRC:pkg/other.py:L3]"},
+    ]
+    _ok(_run("add", "--inventory", str(path), "--field", "exports", stdin=json.dumps(added)))
+    target = tmp_path / "extraction-rules.yaml"
+    _ok(_run("rules", "--inventory", str(path), "--language", "python", "--target", str(target)))
+    rules = yaml.safe_load(target.read_text(encoding="utf-8"))
+    assert rules["recipes"] == ["py-function-defs", "py-class-defs"]
+    assert rules["supplementary_patterns"] == [{"ast_recipe": pattern, "ast_node_type": "function_definition"}]
 
 
 def test_rules_writes_a_source_read_extraction_too(tmp_path):
@@ -1292,7 +1318,8 @@ def test_rules_writes_a_source_read_extraction_too(tmp_path):
     target = tmp_path / "extraction-rules.yaml"
     _ok(_run("rules", "--inventory", str(path), "--language", "typescript", "--target", str(target)))
     assert yaml.safe_load(target.read_text(encoding="utf-8")) == {
-        "skill_name": "demo", "language": "typescript", "tier": "Quick", "extraction_mode": "docs-only"}
+        "skill_name": "demo", "language": "typescript", "tier": "Quick", "extraction_mode": "docs-only",
+        "supplementary_patterns": []}
 
 
 def test_the_yaml_writer_round_trips_nested_values():

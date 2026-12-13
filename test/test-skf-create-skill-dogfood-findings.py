@@ -8,6 +8,8 @@
   records the README at it.
 - validate.md §7a records the entries whose source line the verifier did not
   check (`summary.line_check_skipped`), so a skipped check is never silent.
+- generate-artifacts.md §2 says extraction-rules.yaml lists the find_code
+  patterns of the exports step 3 added at T1 (`supplementary_patterns`).
 """
 from __future__ import annotations
 
@@ -95,3 +97,9 @@ def test_the_provenance_record_names_the_entries_whose_line_was_not_checked():
     # The verifier reports the count the record reads.
     verifier = _read(REPO / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py")
     assert '"line_check_skipped": line_check_skipped,' in verifier
+
+
+def test_extraction_rules_name_the_supplementary_patterns():
+    section = _slice(_read(REFS / "generate-artifacts.md"), "### 2. Generate extraction-rules.yaml", "### 3.")
+    assert ("and `supplementary_patterns`: each `find_code` pattern, with its node kind, that an export step 3 "
+            "added at T1 records as its `ast_recipe`") in section

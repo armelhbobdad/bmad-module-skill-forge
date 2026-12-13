@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  `extraction-rules.yaml` now records every ast-grep rule the extraction used, as it says it does: a new `supplementary_patterns` list holds each `find_code` pattern, with its node kind, that an export added during extraction records as its `ast_recipe`. Until now the file named only the recipes the runner ran.
