@@ -3693,56 +3693,51 @@ class FrontmatterEditor:
         return True
 
 
-_CANON_TABLE: dict[tuple, int] = {}
+def _leaf_identity(item: Any) -> tuple:
+    """What makes two YAML leaves the same data: type and value, NaN equal to
+    NaN; an unhashable tagged value is compared by its text."""
+    if isinstance(item, float) and math.isnan(item):
+        return ("nan",)
+    try:
+        hash(item)
+    except TypeError:
+        return ("repr", type(item).__name__, repr(item))
+    return (type(item).__name__, item)
 
 
-def _canon_key(key: tuple) -> int:
-    return _CANON_TABLE.setdefault(key, len(_CANON_TABLE))
-
-
-class _Canon(_Fold):
-    """Numbers a YAML value's structure (see _canon)."""
-
-    def is_container(self, value: Any) -> bool:
-        return isinstance(value, (dict, list))
-
-    def children(self, value: Any) -> list[tuple[str, Any]]:
-        if isinstance(value, dict):
-            return list(value.items())
-        return [("", item) for item in value]
-
-    def leaf(self, item: Any) -> int:
-        if isinstance(item, float) and math.isnan(item):
-            return _canon_key(("nan",))
-        try:
-            return _canon_key((type(item).__name__, item))
-        except TypeError:  # an unhashable tagged value (!!set, !!omap): compare its text
-            return _canon_key(("repr", type(item).__name__, repr(item)))
-
-    def cycle(self) -> int:
-        return _canon_key(("cycle",))
-
-    def start(self, value: Any) -> list:
-        return []
-
-    def add(self, acc: list, label: str, result: int) -> list:
-        acc.append((label, result))
-        return acc
-
-    def finish(self, acc: list, value: Any) -> int:
-        if isinstance(value, dict):
-            return _canon_key(("dict", tuple(acc)))
-        return _canon_key(("list", tuple(number for _, number in acc)))
-
-
-def _canon(value: Any) -> int:
-    """A number standing for a YAML value's structure: two values get the same
-    number when they hold the same data. Shared lists and mappings (aliases)
-    are numbered once, so repeated aliases cannot make the comparison
-    exponential, and a deep chain of aliases needs no recursion. A cycle that
-    runs through many holders (a braid) is numbered once per path, as _Fold
-    folds it and as String() does in both tools."""
-    return _Canon().run(value)
+def _same_data(first: Any, second: Any, limit: int | None = None) -> bool:
+    """Whether two YAML values hold the same data: the same leaves in the
+    same lists and mappings, mapping keys in the same order. The values are
+    walked side by side, and a pair of lists or mappings met again counts as
+    equal (a bisimulation), so aliases and cycles, a braid included, cost one
+    visit per pair. Two values parsed from the same text pair each container
+    with its twin, so the walk is linear; with a limit, a walk that visits
+    more pairs than that gives False, which keeps a hostile pair of
+    look-alike graphs from making it quadratic."""
+    seen: set[tuple[int, int]] = set()
+    stack = [(first, second)]
+    while stack:
+        a, b = stack.pop()
+        a_box, b_box = isinstance(a, (dict, list)), isinstance(b, (dict, list))
+        if not (a_box or b_box):
+            if _leaf_identity(a) != _leaf_identity(b):
+                return False
+            continue
+        if not (a_box and b_box) or isinstance(a, dict) != isinstance(b, dict) or len(a) != len(b):
+            return False
+        pair = (id(a), id(b))
+        if pair in seen:
+            continue
+        seen.add(pair)
+        if limit is not None and len(seen) > limit:
+            return False
+        if isinstance(a, dict):
+            if list(a) != list(b):
+                return False
+            stack.extend((a[key], b[key]) for key in reversed(list(a)))
+        else:
+            stack.extend(zip(reversed(a), reversed(b)))
+    return True
 
 
 @dataclass
@@ -3837,16 +3832,20 @@ def _fix_frontmatter(skill: Skill, content: str, rule_ids: set[str], config: Con
     ok = check.frontmatter is not None and check.body == (parsed.body if match else check.body)
     if ok:
         after = check.frontmatter
-        if _canon(after.get("name")) != _canon(expected_name):
+        # The two parses come from nearly the same text, so each list or
+        # mapping pairs with its twin: more pairs than characters means the
+        # edit changed what the aliases name.
+        limit = len(content) + len(new_content)
+        if not _same_data(after.get("name"), expected_name, limit):
             ok = False
         got_desc = after.get("description")
         if expected_desc is not before.get("description"):
             ok = ok and isinstance(got_desc, str) and js_trim(got_desc) == expected_desc
-        elif _canon(got_desc) != _canon(expected_desc):
+        elif not _same_data(got_desc, expected_desc, limit):
             ok = False
         rest_after = {k: v for k, v in after.items() if k not in ("name", "description")}
         rest_before = {k: v for k, v in before.items() if k not in ("name", "description")}
-        if _canon(rest_after) != _canon(rest_before):
+        if not _same_data(rest_after, rest_before, limit):
             ok = False
         if ok and "frontmatter.field_order" in applied:
             probe = Skill(**{**skill.__dict__, "frontmatter": check.frontmatter, "frontmatter_raw": check.raw})
