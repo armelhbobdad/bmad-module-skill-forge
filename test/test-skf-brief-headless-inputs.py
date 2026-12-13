@@ -825,8 +825,12 @@ def test_include_globs_that_span_workspaces_select_none():
     workspaces = _section(_read(ANALYZE_TARGET), "### 1b. Detect Monorepo / Workspace Layout")
     [gate] = [line for line in workspaces.splitlines() if line.startswith("**GATE [default: the workspace an")]
     warning = "warn: include globs span workspaces {names}; analyzing at repo root"
-    for needle in ("those that begin with a workspace's path and a `/` (`packages/sdk/src/**` for `packages/sdk`) "
-                   "all name one workspace, auto-select that workspace",
+    # Review round 1 of PR #1329: with nested workspaces a glob names the innermost one, so a glob aimed at
+    # crates/core/macros does not also name crates/core and turn into a span.
+    for needle in ("each glob names the workspace whose path and a `/` begin it (`packages/sdk/src/**` names "
+                   "`packages/sdk`), the one with the longest such path when workspaces nest "
+                   "(`crates/core/macros/src/**` names `crates/core/macros`, not `crates/core`)",
+                   "When the globs that name a workspace all name the same one, auto-select it",
                    "When they name more than one, select none: leave `monorepo_workspace` unset and analyze at the "
                    "repo root, which every glob is relative to;",
                    f'log `"{warning}"`, with `{{names}}` the names of those workspaces joined by `, `',
@@ -836,6 +840,7 @@ def test_include_globs_that_span_workspaces_select_none():
     assert gate.index("When they name more than one") < gate.index("Otherwise")
     rules = _section(_read(ANALYZE_TARGET), "## Rules")
     [ratify] = [line for line in rules.splitlines() if line.startswith("- **Ratify run (`ratify_mode: true`):**")]
-    assert ("§1b selects, without asking, the workspace whose path begins the hydrated `scope.include` globs (the "
-            "repo root when none does, and the repo root when they begin with the paths of more than one workspace, "
-            "with `monorepo_workspace` unset and the warning §1b's GATE records for that case).") in ratify
+    assert ("§1b selects, without asking, the workspace the hydrated `scope.include` globs name by its GATE's rule, "
+            "each glob the workspace with the longest path that begins it (the repo root when no glob names one, and "
+            "the repo root when they name more than one, with `monorepo_workspace` unset and the warning §1b's GATE "
+            "records for that case).") in ratify

@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-brief-skill
 summary: |
-  A headless Brief Skill run on a monorepo whose `include` globs begin with the paths of more than one workspace no longer picks one of them: it selects no workspace, analyzes at the repository root, and records the warning `warn: include globs span workspaces <names>; analyzing at repo root`. A scope revision of a ratified brief whose `scope.include` spans workspaces does the same.
+  A headless Brief Skill run on a monorepo whose `include` globs name more than one workspace no longer picks one of them: it selects no workspace, analyzes at the repository root, and records the warning `warn: include globs span workspaces <names>; analyzing at repo root`. Each glob names the workspace whose path begins it, the innermost one when workspaces nest, so globs aimed at `crates/core/macros` still select it even though `crates/core` is a workspace too. A scope revision of a ratified brief whose `scope.include` spans workspaces does the same.
 prs: [1329]
