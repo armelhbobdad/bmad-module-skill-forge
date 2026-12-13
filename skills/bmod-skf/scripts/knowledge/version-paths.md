@@ -104,6 +104,7 @@ The inner `{skill-name}/` directory IS the agentskills.io-compliant skill packag
       manual-backup/SKILL-{timestamp}.md
       {workflow}-result-{timestamp}.json
       {workflow}-result-latest.json
+      skf-test-skill-halt-latest.json
   _campaign/
   improvement-queue/
 ```
