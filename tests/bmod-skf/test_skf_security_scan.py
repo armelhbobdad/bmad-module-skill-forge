@@ -337,7 +337,8 @@ def test_the_readme_credits_the_scan_to_snyk_agent_scan_not_skill_check():
     """SKF runs skill-check with the scan left out, so its Acknowledgements row names no scan, as the architecture
     page's tool table does."""
     readme = (REPO / "README.md").read_text(encoding="utf-8")
-    rows = dict(re.findall(r"^\| \[([^\]]+)\]\([^)]*\) *\| (.*?) *\|$", readme, re.M))
+    # Each row's link text and its Role in SKF cell, the second (a Tested on cell follows it).
+    rows = dict(re.findall(r"^\| \[([^\]]+)\]\([^)]*\) *\| ([^|]*?) *\|", readme, re.M))
     assert rows["skill-check"] == "Skill validation, auto-fix and quality scoring"
     assert "security" not in rows["skill-check"].lower()
     assert rows["Snyk Agent Scan"].startswith("Security scanning for prompt injection")

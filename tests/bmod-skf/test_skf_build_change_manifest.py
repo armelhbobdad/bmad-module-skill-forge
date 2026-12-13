@@ -46,6 +46,13 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).parents[2]
+
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
 SCRIPT_PATH = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-build-change-manifest.py"
 
 spec = importlib.util.spec_from_file_location("skf_build_change_manifest", SCRIPT_PATH)
@@ -2870,7 +2877,7 @@ def _run_runner(root: Path, out: Path, *extra: str) -> dict:
     return json.loads(out.read_bytes())
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="no ast-grep on PATH")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_the_oms_cognee_update_documents_its_public_surface_and_keeps_its_ast_labels(tmp_path: Path) -> None:
     """The two acceptance checks on cognee's shape: no added entry is off the public surface, so
     public_api_coverage stays at most 1 plus the map's internals; and each moved trace_context.py export the runner
@@ -2930,17 +2937,8 @@ def test_the_oms_cognee_update_documents_its_public_surface_and_keeps_its_ast_la
 
 
 def _pinned_ast_grep() -> bool:
-    """An ast-grep of the version package.json pins, the gate test-skf-extraction-inventory.py's runner tests use."""
-    scripts = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]
-    pin = re.search(r"--with ast-grep-cli==([\w.]+)", scripts["test:python"])
-    exe = shutil.which("ast-grep")
-    if pin is None or exe is None:
-        return False
-    try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return out.returncode == 0 and out.stdout.split()[-1:] == [pin.group(1)]
+    """True when the ast-grep on PATH is the version the real runs use."""
+    return AST_GREP_PIN.binary() is not None
 
 
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")

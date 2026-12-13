@@ -173,18 +173,23 @@ The docs are organized into three buckets: **Why** (start here), **Try** (do stu
 
 SKF builds on these excellent open-source tools:
 
-| Tool                                                             | Role in SKF                                                            |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [agentskills.io](https://github.com/agentskills/agentskills)     | Skill specification and ecosystem standard                             |
-| [GitHub CLI](https://cli.github.com/)                            | Source code access and repository intelligence (all tiers)             |
-| [ast-grep](https://github.com/ast-grep/ast-grep)                 | AST-based structural code extraction (Forge/Forge+/Deep tiers)         |
-| [ast-grep MCP](https://github.com/ast-grep/ast-grep-mcp)         | MCP server for memory-efficient AST queries (recommended)              |
-| [cocoindex-code](https://github.com/cocoindex-io/cocoindex-code) | Semantic code search and file pre-ranking (Forge+; optional on Deep)   |
-| [QMD](https://github.com/tobi/qmd)                               | Local hybrid search engine for knowledge indexing (Deep tier)          |
-| [skill-check](https://github.com/thedaviddias/skill-check)       | Skill validation, auto-fix and quality scoring                         |
-| [Snyk Agent Scan](https://github.com/snyk/agent-scan)            | Security scanning for prompt injection and data exposure (optional)    |
-| [tessl](https://tessl.io)                                        | Opt-in Tessl Review: AI-judge scoring of description and content       |
-| [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD)      | Agent-workflow framework that SKF extends as a module                  |
+<!-- tool-requirements:acknowledgements:start -->
+<!-- The Tested on column is generated from skills/bmod-skf/scripts/shared/tool-requirements.yaml by `node tools/tool-requirements.js --write`: edit the Tool and Role in SKF cells here, and the tested versions in that file. -->
+
+| Tool                                                             | Role in SKF                                                          | Tested on        |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------- |
+| [agentskills.io](https://github.com/agentskills/agentskills)     | Skill specification and ecosystem standard                           |                  |
+| [GitHub CLI](https://cli.github.com/)                            | Source code access and repository intelligence (all tiers)           | 2.102.0, 2.107.0 |
+| [ast-grep](https://github.com/ast-grep/ast-grep)                 | AST-based structural code extraction (Forge/Forge+/Deep tiers)       | 0.45.3, 0.51.3   |
+| [ast-grep MCP](https://github.com/ast-grep/ast-grep-mcp)         | MCP server for memory-efficient AST queries (recommended)            |                  |
+| [cocoindex-code](https://github.com/cocoindex-io/cocoindex-code) | Semantic code search and file pre-ranking (Forge+; optional on Deep) | 0.2.41, 0.2.44   |
+| [QMD](https://github.com/tobi/qmd)                               | Local hybrid search engine for knowledge indexing (Deep tier)        | 2.8.3, 2.9.0     |
+| [skill-check](https://github.com/thedaviddias/skill-check)       | Skill validation, auto-fix and quality scoring                       | 1.2.0            |
+| [Snyk Agent Scan](https://github.com/snyk/agent-scan)            | Security scanning for prompt injection and data exposure (optional)  | not recorded     |
+| [tessl](https://tessl.io)                                        | Opt-in Tessl Review: AI-judge scoring of description and content     | 0.111.0          |
+| [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD)      | Agent-workflow framework that SKF extends as a module                |                  |
+
+<!-- tool-requirements:acknowledgements:end -->
 
 ## Contributing
 

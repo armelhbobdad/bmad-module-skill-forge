@@ -163,6 +163,13 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
 SRC = REPO_ROOT / "skills"
 UPDATE = SRC / "skf-update-skill"
 REFS = UPDATE / "references"
@@ -1730,7 +1737,7 @@ def test_the_documented_relabel_call_relabels_the_stats_violations(tmp_path, cap
         (1, "ast_node_type", "kind-at-skipped")]
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="no ast-grep on PATH")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_the_documented_kind_at_call_runs(tmp_path, capsys):
     """§6 step 2's relabel call finds a recipe's kind at an entry's line with the probe-ordered patterns, through
     kind-at, when no record names the recipe (#584, #1191 determinism-5)."""
@@ -2117,7 +2124,7 @@ def test_gap_driven_reextracted_records_are_built_by_script(tmp_path, capsys):
         ("T1", "ast-grep", "function_declaration")
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="no ast-grep on PATH")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_located_export_takes_the_signature_the_runner_gives_at_its_line(tmp_path, capsys):
     """#804, #809: a signature-mismatch gap on an export the map holds, and a cited new export the map lacks, take
     their params and return type from the record §4a's runner gives at the line the spot-check located, never from
@@ -2322,7 +2329,7 @@ def test_the_runner_names_an_input_error_in_one_line(tmp_path):
         assert not (run_dir / output).exists(), output
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="no ast-grep on PATH")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_write_counts_call_runs(tmp_path):
     """write §3b's documented runner call, run as written: whole-scope counts, the brief's exclude applied."""
     src = tmp_path / "src tree"
@@ -2346,7 +2353,7 @@ def test_write_counts_call_runs(tmp_path):
     assert (counts["exports_public_api"], counts["exports_internal"]) == (1, 1)
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="no ast-grep on PATH")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_the_documented_runner_calls_run(tmp_path):
     """detect-changes Category B's runner call and gap-spot-check.md §4a's run as written (W2 handoff).
 

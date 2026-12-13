@@ -210,7 +210,6 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1689,26 +1688,21 @@ REAL_KINDS = {
 }
 
 
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
+
 def _pinned_ast_grep_version() -> str:
     """The ast-grep-cli version package.json's test:python installs."""
-    scripts = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]
-    match = re.search(r"--with ast-grep-cli==([\w.]+)", scripts["test:python"])
-    assert match, "package.json test:python pins no ast-grep-cli version"
-    return match.group(1)
+    return AST_GREP_PIN.pinned_version()
 
 
 def _pinned_ast_grep() -> str | None:
-    """The ast-grep on PATH when it is the pinned version, else None."""
-    exe = shutil.which("ast-grep")
-    if exe is None:
-        return None
-    try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True,
-                             timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    ok = out.returncode == 0 and out.stdout.split()[-1:] == [_pinned_ast_grep_version()]
-    return exe if ok else None
+    """The ast-grep on PATH when it is the version the real runs use, else None."""
+    return AST_GREP_PIN.binary()
 
 
 class FakeAstGrep:

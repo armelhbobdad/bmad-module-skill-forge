@@ -93,7 +93,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import shutil
 import subprocess
 import sys
 import time
@@ -102,6 +101,13 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
 SCRIPTS = REPO_ROOT / "skills" / "skf-test-skill" / "scripts"
 SCRIPT = SCRIPTS / "score-signatures.py"
 GAP_LEDGER = SCRIPTS / "gap-ledger.py"
@@ -2143,7 +2149,7 @@ STORYBOOK_TREE = {
 }
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_name_two_monorepo_packages_define_is_compared_with_the_cited_declaration(tmp_path):
     """#830 (oms-storybook composeStories): the runner holds core's composeStories as the public row and react's
     as an other definition, the surface gives each a record, and the plan compares the skill's react form with
@@ -3627,7 +3633,7 @@ HOMONYM_INVENTORY = [
 ]
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_function_only_a_lazy_re_export_reaches_is_compared_where_its_form_cites_it(tmp_path):
     """#918 (oms-cognee run_pipeline) end to end: the runner gives the orchestrator as the `pipelines` namespace's
     member and records the lightweight runner only in exports[]; the surface lists it as an other declaration. The
@@ -3696,7 +3702,7 @@ EXTRAS_TREE = {
 }
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_documented_extra_is_compared_end_to_end(tmp_path):
     """#1087 (oms-cocoindex detect_code_language) end to end: the runner lists the two names pkg/text.py declares as
     `internal`, the surface lists their declarations, the plan files both under pkg/text.py at their lines, and a

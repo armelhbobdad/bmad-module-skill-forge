@@ -100,6 +100,13 @@ import yaml
 from jsonschema import Draft202012Validator
 
 REPO = Path(__file__).resolve().parent.parent
+
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
 SRC = REPO / "skills"
 AN = SRC / "skf-analyze-source"
 REFS = AN / "references"
@@ -1932,7 +1939,7 @@ def _run_recipe_line(tmp_path: Path, env: dict | None = None) -> tuple[dict, dic
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs a POSIX shell")
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="no ast-grep on PATH")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_the_documented_recipe_line_gives_a_typescript_unit_its_record(tmp_path):
     """#1125: the recipe line on a real --mode full run, not a hand-written output: the namespace's members
     and the gap are in api_surface, and only the gap is left to read."""

@@ -45,7 +45,6 @@ from __future__ import annotations
 import importlib.util
 import itertools
 import json
-import shutil
 import subprocess
 import sys
 import time
@@ -54,6 +53,13 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Which ast-grep the real runs expect: package.json's test:python pin, or
+# ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (test/ast_grep_pin.py).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO_ROOT / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
+
 SCRIPTS = REPO_ROOT / "skills" / "skf-test-skill" / "scripts"
 SCRIPT = SCRIPTS / "load-coverage-inputs.py"
 COHERENCE = SCRIPTS / "check-metadata-coherence.py"
@@ -1694,7 +1700,7 @@ def test_a_namespace_gives_its_members_in_its_place(tmp_path):
     assert (umbrella["names"], umbrella["reexported"]) == (9, 6)
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_real_namespace_feeds_its_members(tmp_path):
     """The #703 fixture through the runner: the surface is foo and sub's baz, never the module sub."""
     source = tmp_path / "src"
@@ -1857,7 +1863,7 @@ def test_an_extraction_with_no_other_definition_gives_the_same_surface(tmp_path)
     assert {k: v for k, v in after.items() if k != "inputs"} == {k: v for k, v in before.items() if k != "inputs"}
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_real_monorepo_name_counts_through_its_other_definition(tmp_path):
     """#830 end to end: the runner over STORYBOOK_TREE, then the surface. The runner's tier A count and the
     surface's tier A set both hold composeStories through react's file, and the surface gives one record per
@@ -2871,7 +2877,7 @@ SHARED_MEMBER_TREE = {
 }
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 @pytest.mark.parametrize("imports", ["tools, start_server", "start_server, tools"],
                          ids=["another-namespace-first", "its-own-namespace-first"])
 @pytest.mark.parametrize("defined_at, scoped_out", [("pkg/api/visualize/start_server.py:1", False),
@@ -3367,7 +3373,7 @@ def test_a_star_two_inputs_list_is_one_star(tmp_path):
     ]
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_the_runners_external_star_reaches_the_surface(tmp_path):
     """#1005 end to end: the runner traces index.ts's `export * from './test/spy'` into spy.ts, whose `export type
     * from '@vitest/spy'` it leaves unresolved, and the surface lists that star at spy.ts."""
@@ -3960,7 +3966,7 @@ def test_help_names_every_subcommand():
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_real_extraction_feeds_the_surface(tmp_path):
     source = tmp_path / "src"
     _write(source / "package.json", '{"name": "demo", "version": "1.0.0", "exports": {".": "./src/index.ts"}}\n')
@@ -3991,7 +3997,7 @@ def test_a_real_extraction_feeds_the_surface(tmp_path):
     assert (config["file"], config["line"]) == ("src/impl.ts", 1)
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_real_local_list_item_feeds_its_declaration_line(tmp_path):
     """#836 end to end: the barrel re-exports NativeButton from a file that declares it at line 1 and lists it in
     `export { ... }` at line 4. The runner keeps the item at the list and records the declaration, and
@@ -4043,7 +4049,7 @@ COGNEE_TREE = {
 }
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_real_cognee_tree(tmp_path):
     """#677 end to end: the runner on the cognee v1.0.0 shape under its v0.5.8
     brief, then the surface: COGNEE above is this run's output."""
@@ -4079,7 +4085,7 @@ TIER_A_TREE = {
 }
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 @pytest.mark.parametrize(("include", "tier_a", "basis", "count"),
                          [(["src/**"], ["macro/**"], "scope.include", 2),
                           (["src/**"], ["src/utils/**", "macro/**"], "tier_a_include", 1),
@@ -4123,7 +4129,7 @@ TWO_FILE_TREE = {
 }
 
 
-@pytest.mark.skipif(shutil.which("ast-grep") is None, reason="ast-grep is not installed")
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 @pytest.mark.parametrize(("flags", "basis", "union", "records", "count"), [
     (["--tier-a-include", "src/**"], "tier_a_include", "tierAIncludeUnion",
      [("bar", "src/b.ts"), ("foo", "src/a.ts"), ("foo", "src/b.ts")], 2),

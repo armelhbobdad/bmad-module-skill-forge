@@ -15,7 +15,7 @@ recipe declares (#530). This test:
     languages the language notes run each recipe in, and the recipe sets
     (component-extraction.md names its recipes by id and holds no copy);
   - with the ast-grep version package.json's `test:python` pins on PATH
-    (`uv run --with ast-grep-cli==0.45.3`), runs each recipe over fixtures
+    (`uv run --with ast-grep-cli==<version>`), runs each recipe over fixtures
     holding the forms it must find and the forms it must skip (taken from
     the pass that designed the recipes and then tried to break them), also
     under each other language extraction-patterns.md's language notes run it
@@ -28,6 +28,16 @@ recipe declares (#530). This test:
     output, and the recipe runner over the fixtures, whose exports must be
     exactly the (file, first line, name, kind) the recipes' matches give.
     With no ast-grep binary, or another version, those runs are skipped.
+
+With SKF_AST_GREP_AT_MINIMUM=1 the runs use ast-grep's minimum from
+skills/bmod-skf/scripts/shared/tool-requirements.yaml instead of the pin, so
+the minimum keeps a run behind it, and when the ast-grep on PATH is another
+version the file fails to load, so the run cannot pass with every real run
+skipped. test/ast_grep_pin.py decides which version the runs expect, for this
+file and every other test file that runs a real ast-grep; the quality
+workflow's python job runs them all so after the Python tests. To do the same
+locally, run them with SKF_AST_GREP_AT_MINIMUM=1 and test:python's command,
+its `--with ast-grep-cli==<version>` set to the minimum.
 """
 
 from __future__ import annotations
@@ -35,7 +45,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -56,15 +65,11 @@ RUNNER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-extract-public-api.py"
 DETECT_REGISTRY = REPO / "skills" / "bmod-skf" / "scripts" / "skf-detect-registry.py"
 
 
-def _pinned_version() -> str:
-    """The ast-grep-cli version package.json's test:python installs."""
-    scripts = json.loads((REPO / "package.json").read_text(encoding="utf-8"))["scripts"]
-    match = re.search(r"--with ast-grep-cli==([\w.]+)", scripts["test:python"])
-    assert match, "package.json test:python pins no ast-grep-cli version"
-    return match.group(1)
-
-
-PINNED_VERSION = _pinned_version()
+# Which ast-grep the real runs below expect: package.json's test:python pin,
+# or ast-grep's minimum under SKF_AST_GREP_AT_MINIMUM=1 (see the docstring).
+_AST_GREP_PIN_SPEC = importlib.util.spec_from_file_location("ast_grep_pin", REPO / "test" / "ast_grep_pin.py")
+AST_GREP_PIN = importlib.util.module_from_spec(_AST_GREP_PIN_SPEC)
+_AST_GREP_PIN_SPEC.loader.exec_module(AST_GREP_PIN)
 
 FENCE_RE = re.compile(r"^```yaml\n(.*?)^```", re.M | re.S)
 # The inline example is a JSON string: `\n` a line break, `\"` a quote, `\\` a backslash.
@@ -74,7 +79,8 @@ CLI_TEMPLATE_RE = re.compile(
     re.M | re.S,
 )
 
-# id -> the kind of the node the recipe matches, verified on ast-grep 0.45.3
+# id -> the kind of the node the recipe matches, verified by the runs below on
+# the pinned ast-grep and on ast-grep's minimum
 KINDS = {
     "python-public-functions": "function_definition",
     "python-public-classes": "class_definition",
@@ -1757,20 +1763,8 @@ def test_cli_template_runs_a_recipe_and_prints_its_kind() -> None:
 # --------------------------------------------------------------------------
 
 
-def _ast_grep() -> str | None:
-    exe = shutil.which("ast-grep")
-    if exe is None:
-        return None
-    try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True,
-                             timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return exe if out.returncode == 0 and out.stdout.split()[-1:] == [PINNED_VERSION] else None
-
-
-AST_GREP = _ast_grep()
-needs_ast_grep = pytest.mark.skipif(AST_GREP is None, reason=f"no ast-grep {PINNED_VERSION} binary on PATH")
+AST_GREP = AST_GREP_PIN.binary()
+needs_ast_grep = pytest.mark.skipif(AST_GREP is None, reason=AST_GREP_PIN.skip_reason())
 
 # The Vue note's scratch config: maps .vue files to HTML.
 SGCONFIG = 'languageGlobs:\n  html: ["*.vue"]\n'
