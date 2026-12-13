@@ -158,7 +158,7 @@ The shared helper finds the newest finished test report of the version §2 chose
 uv run {findTestReportHelper} find --forge-data-folder "{forge_data_folder}" --skill-name {skill-name} [--version {resolved_version}]
 ```
 
-Pass `--version` with the `{resolved_version}` §2 chose, never the manifest's `active_version`, which lags a version created or updated since the last export; leave it out when `{resolved_version}` is null (a flat skill in a dry run). Build the message from its JSON (`{score}` reads `n/a` when it is null), and display each `warnings[]` line as it is (code `test_report_warning`):
+Pass `--version` with the `{resolved_version}` §2 chose, never the manifest's `active_version`, which lags a version created or updated since the last export; leave it out when `{resolved_version}` is null (a flat skill in a dry run). Build the message from its JSON, leaving out each `({score}%)` and `(score: {score}%)` clause below when its `score` is null (a report that records no score, as §5's Test column leaves it out), and display each `warnings[]` line as it is (code `test_report_warning`):
 
 - `status: "found"`: name the report the helper picked, the file name of its `path` (for example `test-report-my-base-ui-20260507T050917Z-487606-9b2f.md`), so an operator can open it from the log, with its verdict by `testResult`:
   - `pass`: note "Last test: **PASS** ({score}%)"
