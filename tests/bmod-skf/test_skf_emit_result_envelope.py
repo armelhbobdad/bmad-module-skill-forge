@@ -3730,6 +3730,32 @@ def test_sweep_runs_leaves_a_linked_run_root_alone(tmp_path):
     assert old.is_dir() and not (elsewhere / ".gitignore").exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows junctions")
+def test_sweep_runs_never_follows_a_junction(tmp_path):
+    """Python 3.11 has no os.path.isjunction and its islink is False for a junction: a real
+    junction as the run root is still left alone."""
+    import _winapi  # Windows only
+
+    elsewhere = tmp_path / "elsewhere"
+    old = _run_folder(elsewhere, "skf-setup-old00000", 30)
+    root = tmp_path / "_bmad-output" / ".skf-run"
+    root.parent.mkdir()
+    _winapi.CreateJunction(str(elsewhere), str(root))
+    assert mod._is_junction(str(root)) and not os.path.islink(root)
+    assert mod.sweep_runs(root, "skf-setup-")["gitignore"] == "kept"
+    assert old.is_dir() and not (elsewhere / ".gitignore").exists()
+
+    # A junction among the run folders is recognised too (Windows cannot age its own time to test the sweep).
+    _winapi.CreateJunction(str(old), str(tmp_path / "skf-setup-link0000"))
+    assert mod._is_junction(str(tmp_path / "skf-setup-link0000"))
+
+
+def test_is_junction_reads_no_junction_where_there_is_none(tmp_path):
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    assert not mod._is_junction(str(folder)) and not mod._is_junction(str(tmp_path / "missing"))
+
+
 @pytest.mark.parametrize("args,message", [
     (["--run-root", "{tmp}/_bmad-output", "--prefix", "skf-setup-"], "--run-root must name the .skf-run folder"),
     (["--run-root", "{tmp}/.skf-run", "--prefix", "skf-"], "--prefix must be skf- plus a workflow name"),

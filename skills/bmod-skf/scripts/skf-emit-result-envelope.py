@@ -2688,8 +2688,13 @@ def _newest_change(path: str) -> float:
 
 
 def _is_junction(path: str) -> bool:
-    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
-    return bool(isjunction and isjunction(path))
+    """True for a Windows junction on every Python SKF supports: os.path.isjunction
+    is 3.12+, and os.path.islink is False for a junction."""
+    try:
+        tag = getattr(os.lstat(path), "st_reparse_tag", 0)
+    except OSError:
+        return False
+    return tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
 
 
 def sweep_runs(run_root: Path, prefix: str, days: int = STALE_RUN_DAYS, now: float | None = None) -> dict:
