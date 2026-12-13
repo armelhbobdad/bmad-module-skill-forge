@@ -49,6 +49,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 import pytest
@@ -105,8 +106,8 @@ V2_KEYS = {
     "status", "version", "settings_yml_path", "settings_yml_existed", "ccc_init",
     "settings_ready", "not_ready_reason", "patterns_added", "patterns_added_list",
     "patterns_removed", "patterns_removed_list", "patterns_already_present",
-    "effective_patterns", "written", "gitignore_updated", "index_action", "index_estimate", "embedder",
-    "warnings",
+    "effective_patterns", "written", "gitignore_updated", "index_action", "index_estimate",
+    "index_estimate_partial", "embedder", "warnings",
 }
 
 
@@ -4063,17 +4064,24 @@ def test_estimate_counts_the_files_ccc_would_index(tmp_project):
     data = {"include_patterns": ["**/*.py", "**/*.{md,mdx}"],
             "exclude_patterns": CCC_DEFAULTS + ["skills", "!skills/keep"]}
     # a.py, docs/b.md, src/c.py: not d.txt (no include), node_modules, .hidden, skills, the gitignored folder.
-    assert mod.estimate_index_files(tmp_project, data) == 3
-    assert mod.estimate_index_files(tmp_project, {"exclude_patterns": CCC_DEFAULTS}) is None, "no include_patterns"
+    assert mod.estimate_index_files(tmp_project, data) == (3, False)
+    assert mod.estimate_index_files(tmp_project, {"exclude_patterns": CCC_DEFAULTS}) == (None, False), \
+        "no include_patterns"
 
 
-def test_outside_git_the_estimate_walks_the_folder_and_prunes_excluded_folders(tmp_project, monkeypatch):
-    """ccc walks the files itself, so a folder git cannot list is counted by a walk (reading no .gitignore)."""
-    for name in ("a.py", "src/b.py", "docs/c.md", "notes.txt", "node_modules/x/d.py", ".hidden/e.py",
-                 "ignored/f.py"):
-        (tmp_project / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_project / name).write_text("", encoding="utf-8")
-    (tmp_project / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+def _tree(root: Path, files) -> None:
+    for name in files:
+        text = files[name] if isinstance(files, dict) else ""
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+
+
+def _not_listed(monkeypatch, problem=None) -> None:
+    """git lists nothing here, as outside a git repository."""
+    monkeypatch.setattr(mod, "_ls_files", lambda root, *pathspec: (None, problem))
+
+
+def _walk_log(monkeypatch) -> list[str]:
     walked: list[str] = []
     real_walk = os.walk
 
@@ -4083,16 +4091,107 @@ def test_outside_git_the_estimate_walks_the_folder_and_prunes_excluded_folders(t
             yield folder, dirs, files
 
     monkeypatch.setattr(mod.os, "walk", walk)
-    data = {"include_patterns": ["**/*.py", "**/*.md"], "exclude_patterns": CCC_DEFAULTS}
-    # a.py, src/b.py, docs/c.md and ignored/f.py: the walk reads no .gitignore, so the count can be high.
-    assert mod.estimate_index_files(tmp_project, data) == 4
-    assert "node_modules" not in walked and ".hidden" not in walked, "excluded folders are pruned, not walked"
+    return walked
 
 
-def test_a_walk_past_its_time_budget_gives_no_estimate(tmp_project, monkeypatch):
-    (tmp_project / "a.py").write_text("", encoding="utf-8")
-    monkeypatch.setattr(mod, "ESTIMATE_WALK_SEC", -1)
-    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) is None
+# A tree ccc 0.2.44 indexes 6 files of (README.md, a.py, docs/i.md, logs/f.py, src/b.py, x/build/l.py) with these
+# patterns and no git: cocoindex_code.file_walk's own matcher and walk, run once by hand, counted the same 6.
+GITIGNORED_TREE = {
+    "a.py": "", "README.md": "", "src/b.py": "", "src/c.txt": "", "src/gen/d.py": "", "src/.gitignore": "gen/\n!keep.py\n",
+    "venv/x.py": "", "venv/.gitignore": "*\n", "build/o.py": "", ".gitignore": "/build\n*.log\n", "logs/e.log": "",
+    "logs/f.py": "", "node_modules/g.py": "", ".hidden/h.py": "", "docs/i.md": "", "docs/sub/j.md": "",
+    "docs/sub/.gitignore": "/j.md\n", "deep/a/b/c/k.py": "", "deep/a/.gitignore": "b/c/\n", "x/build/l.py": "",
+}
+GITIGNORED_DATA = {"include_patterns": ["**/*.py", "**/*.md"], "exclude_patterns": ["**/.*", "**/node_modules"]}
+
+
+def test_outside_git_the_estimate_walks_the_folder_as_ccc_does(tmp_project, monkeypatch):
+    """ccc walks the files itself and applies the root and every nested .gitignore with or without git,
+    so a folder git cannot list is counted by a walk that does the same."""
+    _tree(tmp_project, GITIGNORED_TREE)
+    _not_listed(monkeypatch)
+    walked = _walk_log(monkeypatch)
+    assert mod.estimate_index_files(tmp_project, GITIGNORED_DATA) == (6, False)
+    for pruned in ("node_modules", ".hidden", "build", "src/gen", "deep/a/b/c"):
+        assert pruned not in walked, f"{pruned}: an excluded or ignored folder is pruned, not walked"
+    assert "x/build" in walked, "the root .gitignore's /build is anchored at the root"
+
+
+@pytest.mark.parametrize("line,path,is_dir,ignored", [
+    ("venv/", "venv", True, True), ("venv/", "venv", False, False), ("*.log", "a/b.log", False, True),
+    ("/build", "x/build", True, False), ("/build", "build", True, True), ("docs/**/*.md", "docs/a/b/c.md", False, True),
+    ("a/**/b", "a/b", False, True), ("[!x]y.txt", "zy.txt", False, True), ("[!x]y.txt", "xy.txt", False, False),
+    ("\\#hash", "#hash", False, True), ("#hash", "#hash", False, False), ("e\\", "e", False, False),
+    ("**/", "a", True, True), ("**/", "a", False, False),
+])
+def test_the_gitignore_reading_matches_pathspec(tmp_project, line, path, is_dir, ignored):
+    """One root .gitignore line, read as pathspec 0.12's GitIgnoreSpec reads it (each pair checked against it
+    by hand); an invalid line such as a trailing backslash is skipped."""
+    (tmp_project / ".gitignore").write_text(line + "\n", encoding="utf-8")
+    assert mod._Gitignores(tmp_project).ignored(path, is_dir) is ignored
+
+
+def test_a_nested_gitignore_is_read_relative_to_its_folder(tmp_project):
+    _tree(tmp_project, {".gitignore": "*.tmp\n", "pkg/.gitignore": "/out\nlocal/\n*.cache\n!keep.tmp\n"})
+    ignores = mod._Gitignores(tmp_project)
+    assert ignores.ignored("pkg/out", True) and not ignores.ignored("pkg/sub/out", True), "/out is pkg/out only"
+    assert ignores.ignored("pkg/sub/x.cache", False), "a name with no slash matches at any depth under pkg"
+    # ccc counts a trailing slash as a slash, so it reads local/ as pkg/local only (git would not).
+    assert ignores.ignored("pkg/local", True) and not ignores.ignored("pkg/sub/local", True)
+    assert not ignores.ignored("x.cache", False), "pkg's lines leave the rest of the tree alone"
+    assert ignores.ignored("a.tmp", False) and not ignores.ignored("pkg/keep.tmp", False)
+
+
+@pytest.mark.parametrize("stub,expected_problem", [
+    ("echo 'fatal: detected dubious ownership in repository' >&2; exit 128", "git ls-files failed"),
+    (f"exec {shutil.which('sleep')} 5", "git ls-files timed out"),
+], ids=["git-fails", "git-times-out"])
+@pytest.mark.skipif(os.name == "nt", reason="a POSIX shell stub stands in for git")
+def test_a_git_repository_git_cannot_list_is_walked(tmp_project, tmp_path, monkeypatch, stub, expected_problem):
+    """A repository git refuses as unsafe, or a listing past its timeout, falls back to the walk."""
+    _tree(tmp_project, GITIGNORED_TREE)
+    (tmp_project / ".git").mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(f"#!/bin/sh\n{stub}\n", encoding="utf-8")
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setattr(mod, "GIT_TIMEOUT_SEC", 1)
+    assert mod._ls_files(tmp_project)[1].startswith(expected_problem)
+    assert mod.estimate_index_files(tmp_project, GITIGNORED_DATA) == (6, False)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a folder link needs privileges on Windows")
+def test_the_walk_does_not_follow_a_link_to_a_folder(tmp_project, monkeypatch):
+    _tree(tmp_project, ["src/a.py", "src/b.py"])
+    os.symlink(tmp_project / "src", tmp_project / "again", target_is_directory=True)
+    _not_listed(monkeypatch)
+    walked = _walk_log(monkeypatch)
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (2, False)
+    assert "again" not in walked
+
+
+def test_a_walk_cut_short_keeps_its_count_as_a_lower_bound(tmp_project, monkeypatch):
+    """The walk counts as it goes and keeps no path, so a cap or a deadline still leaves a count:
+    "at least N", which still warns at 1000 or more."""
+    _tree(tmp_project, ["a.py", "b.py", "c.py", "sub/d.py"])
+    _not_listed(monkeypatch)
+    data = {"include_patterns": ["**/*.py"]}
+    assert mod.estimate_index_files(tmp_project, data) == (4, False)
+    monkeypatch.setattr(mod, "ESTIMATE_WALK_CAP", 2)
+    assert mod.estimate_index_files(tmp_project, data) == (2, True)
+    monkeypatch.setattr(mod, "ESTIMATE_WALK_CAP", 100_000)
+    # The deadline is set at 0 and the root folder read at 0; sub/ comes after the deadline.
+    clock = iter([0.0, 0.0] + [100.0] * 8)
+    monkeypatch.setattr(mod, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
+    assert mod.estimate_index_files(tmp_project, data) == (3, True)
+
+
+def test_a_partial_count_reaches_the_result(tmp_project, monkeypatch):
+    _seed_ccc_settings(tmp_project)
+    monkeypatch.setattr(mod, "estimate_index_files", lambda root, data: (100_000, True))
+    result = _merge(tmp_project)
+    assert (result["index_estimate"], result["index_estimate_partial"]) == (100_000, True)
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git")
@@ -4133,6 +4232,19 @@ def test_no_estimate_when_the_settings_are_not_ready(tmp_project):
     _git_project(tmp_project, {"a.py": ""})
     result = mod.run_merge(tmp_project, "skills", "_bmad-output/forge-data", allow_ccc_init=False)
     assert (result["index_action"], result["index_estimate"]) == ("fail", None)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_no_estimate_when_the_index_is_blocked(tmp_project, monkeypatch):
+    """settings.yml is there and readable, but the index cannot be built: the action gate alone gives no count."""
+    _git_project(tmp_project, {"a.py": ""})
+    # No exclude_patterns list, and a ccc init that cannot rebuild the file: the index is blocked.
+    _write_yaml(_settings_path(tmp_project), {"include_patterns": ["**/*.py"]})
+    monkeypatch.setattr(mod, "run_ccc_init", lambda root: (False, "boom"))
+    result = _merge(tmp_project, allow_ccc_init=True)
+    assert result["settings_ready"] and result["not_ready_reason"]
+    assert (result["index_action"], result["index_estimate"]) == ("fail", None)
+    assert mod.estimate_index_files(tmp_project, _read_settings(tmp_project)) == (1, False), "only the gate"
 
 
 def test_clone_and_check_results_name_the_embedder_too(tmp_path, monkeypatch, fake_init):

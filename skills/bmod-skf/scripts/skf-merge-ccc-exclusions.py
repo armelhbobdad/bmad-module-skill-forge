@@ -411,14 +411,19 @@ Output (single JSON document on stdout, ASCII only):
                                          index_action is "index", "skip"
                                          or "defer", so a run that leaves
                                          the index for later reports it
-                                         too; the files git lists (else,
-                                         outside git, a walk of the folder
-                                         that reads no .gitignore), filtered
+                                         too; the files git lists, else
+                                         (outside git, or a listing that
+                                         fails) a walk of the folder that
+                                         applies the root and every nested
+                                         .gitignore as ccc does, filtered
                                          by settings.yml's include_patterns
                                          and exclude_patterns as ccc reads
                                          them (`!` entries left out). Null
-                                         otherwise, or when the files
-                                         cannot be counted in time
+                                         otherwise
+    "index_estimate_partial":    bool,   the walk stopped at
+                                         ESTIMATE_WALK_CAP files or after
+                                         ESTIMATE_WALK_SEC, so
+                                         index_estimate is a lower bound
     "embedder":                  {"provider": str, "model": str | null,
                                   "local": bool} | null,  the embedder
                                          ccc indexes with, from
@@ -654,8 +659,12 @@ DEFAULT_EMBEDDER = "litellm"
 # The index actions after which a first index's size is reported: the one that
 # builds it, and the two that leave it for a later run.
 FIRST_INDEX_ACTIONS = ("index", "skip", "defer")
-# How long the walk that counts a folder git cannot list may take, in seconds.
+# How long the walk that counts a folder git cannot list may take, in seconds,
+# and the count it stops at: either way its count is a lower bound.
 ESTIMATE_WALK_SEC = 10
+ESTIMATE_WALK_CAP = 100_000
+# The regex group a gitignore pattern's directory part matches (pathspec's name).
+GITIGNORE_DIR_MARK = "ps_d"
 BACKUP_NAME = "settings.yml.skf-repair"
 FIX_HINT = ("change it with bmad setup skf, or set it under [modules.skf] in "
             "_bmad/custom/config.toml at the project root")
@@ -2102,14 +2111,14 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
             f"-{len(state['removed'])}) but the index was not rebuilt; run ccc index in "
             "the project root or re-run /skf-init-forge without --ccc-skip-index"
         )
-    estimate = None
+    estimate, partial = None, False
     # A run that skips or defers a first index reports its size too, while
     # exclude_patterns can still keep folders out of it.
     if action in FIRST_INDEX_ACTIONS and _first_index(root, prior_state_from):
         try:
-            estimate = estimate_index_files(root, load_settings(target))
+            estimate, partial = estimate_index_files(root, load_settings(target))
         except HelperError:
-            estimate = None
+            estimate, partial = None, False
 
     return {
         "status": "ok",
@@ -2129,6 +2138,7 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
         "gitignore_updated": _read_bytes_or_none(gitignore) != gitignore_before,
         "index_action": action,
         "index_estimate": estimate,
+        "index_estimate_partial": partial,
         "embedder": read_embedder(),
         "warnings": [_payload_safe(w) for w in warnings],
     }
@@ -2242,62 +2252,234 @@ def _globs(patterns) -> list:
     return out
 
 
-def _walk_files(root: Path, excluded) -> list[str] | None:
-    """The files under root, as `/`-joined relative paths, pruning folders `excluded` matches.
+def _gitignore_segment(seg: str) -> str:
+    """The regex of one gitignore path segment, as pathspec 0.12 (ccc's
+    .gitignore library) translates it; ValueError for a trailing backslash."""
+    out, i, n, escape = [], 0, len(seg), False
+    while i < n:
+        ch = seg[i]
+        i += 1
+        if escape:
+            escape = False
+            out.append(re.escape(ch))
+        elif ch == "\\":
+            escape = True
+        elif ch == "*":
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        elif ch == "[":
+            j = i
+            if j < n and seg[j] in "!^":
+                j += 1
+            if j < n and seg[j] == "]":
+                j += 1
+            while j < n and seg[j] != "]":
+                j += 1
+            if j < n:
+                j += 1
+                expr = "["
+                if seg[i] in "!^":
+                    expr += "^"
+                    i += 1
+                out.append(expr + seg[i:j].replace("\\", "\\\\"))
+                i = j
+            else:
+                out.append("\\[")
+        else:
+            out.append(re.escape(ch))
+    if escape:
+        raise ValueError(seg)
+    return "".join(out)
 
-    For a folder git cannot list. None when the walk takes longer than
-    ESTIMATE_WALK_SEC. Links to folders are not followed.
+
+@functools.lru_cache(maxsize=1024)
+def _gitignore_pattern(line: str):
+    """(compiled regex, include) for one gitignore line as pathspec 0.12's
+    GitWildMatchPattern reads it; None for a blank, a comment or an invalid line."""
+    pattern = line.lstrip() if line.endswith("\\ ") else line.strip()
+    if not pattern or pattern.startswith("#") or pattern == "/":
+        return None
+    include = not pattern.startswith("!")
+    if not include:
+        pattern = pattern[1:]
+    segs = pattern.split("/")
+    is_dir = not segs[-1]
+    for i in range(len(segs) - 1, 0, -1):
+        if segs[i - 1] == "**" and segs[i] == "**":
+            del segs[i]
+    mark = GITIGNORE_DIR_MARK
+    if len(segs) == 2 and segs[0] == "**" and not segs[1]:
+        return re.compile(f"^.+(?P<{mark}>/).*$"), include
+    if not segs[0]:
+        del segs[0]
+    elif len(segs) == 1 or (len(segs) == 2 and not segs[1]):
+        if segs[0] != "**":
+            segs.insert(0, "**")
+    if not segs:
+        return None
+    if not segs[-1] and len(segs) > 1:
+        segs[-1] = "**"
+    out, need_slash, end = ["^"], False, len(segs) - 1
+    try:
+        for i, seg in enumerate(segs):
+            if seg == "**":
+                if i == 0 and i == end:
+                    out.append("[^/]+(?:/.*)?")
+                elif i == 0:
+                    out.append("(?:.+/)?")
+                    need_slash = False
+                elif i == end:
+                    out.append(f"(?P<{mark}>/).*" if is_dir else "/.*")
+                else:
+                    out.append("(?:/.+)?")
+                    need_slash = True
+                continue
+            if need_slash:
+                out.append("/")
+            out.append("[^/]+" if seg == "*" else _gitignore_segment(seg))
+            if i == end:
+                out.append(f"(?:(?P<{mark}>/).*)?")
+            need_slash = True
+        return re.compile("".join(out) + "$"), include
+    except (ValueError, re.error):
+        return None
+
+
+def _gitignore_lines(lines: list[str], folder: str) -> list[str]:
+    """A nested .gitignore's lines rewritten relative to the project root, as
+    ccc's file_walk._normalize_gitignore_lines writes them."""
+    prefix = folder.rstrip("/") + "/"
+    out = []
+    for line in lines:
+        line = line.rstrip("\n\r")
+        if not line or not line.lstrip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith(("\\#", "\\!")):
+            line = line[1:]
+        negated = line.startswith("!")
+        body = (line[1:] if negated else line).strip()
+        if not body:
+            continue
+        if body.startswith("/"):
+            pattern = prefix + body.lstrip("/")
+        else:
+            pattern = prefix + body if "/" in body else f"{prefix}**/{body}"
+        out.append(("!" if negated else "") + pattern)
+    return out
+
+
+class _Gitignores:
+    """The .gitignore files ccc applies to the files it walks, with or without
+    git: the root one as written and each nested one rewritten relative to the
+    root, a folder's own included (cocoindex_code file_walk.GitignoreAwareMatcher)."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.specs: dict[str, tuple] = {"": self._patterns("", raw=True)}
+
+    def _patterns(self, folder: str, raw: bool = False) -> tuple:
+        path = self.root / folder / ".gitignore" if folder else self.root / ".gitignore"
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        except (OSError, UnicodeDecodeError):
+            lines = []
+        lines = lines if raw else _gitignore_lines(lines, folder)
+        return tuple(p for line in lines if (p := _gitignore_pattern(line)) is not None)
+
+    def _spec(self, folder: str) -> tuple:
+        spec = self.specs.get(folder)
+        if spec is None:
+            spec = self.specs[folder] = self._spec(folder.rpartition("/")[0]) + self._patterns(folder)
+        return spec
+
+    def ignored(self, path: str, is_dir: bool) -> bool:
+        """Whether ccc's .gitignore matching skips the file or folder at `/`-joined path,
+        the last pattern that matches deciding as pathspec's GitIgnoreSpec decides."""
+        spec = self._spec(path if is_dir else path.rpartition("/")[0])
+        target = path + "/" if is_dir else path
+        out, out_priority = False, 0
+        for rx, include in spec:
+            match = rx.match(target)
+            if match is None:
+                continue
+            dir_mark = match.groupdict().get(GITIGNORE_DIR_MARK)
+            priority = 1 if dir_mark else 2
+            if (include and dir_mark) or priority >= out_priority:
+                out, out_priority = include, priority
+        return out
+
+
+def _walk_count(root: Path, included, excluded) -> tuple[int, bool]:
+    """How many files under root ccc would index, counted as the folder is
+    walked and never kept: ccc's include and exclude test and its .gitignore
+    matching applied to each file, excluded and ignored folders pruned, links
+    to folders not followed. For a folder git cannot list. (count, partial):
+    partial when the walk stopped at ESTIMATE_WALK_CAP files or after
+    ESTIMATE_WALK_SEC, so the count is a lower bound.
     """
     deadline = time.monotonic() + ESTIMATE_WALK_SEC
-    found: list[str] = []
+    ignores = _Gitignores(root)
+    count = seen = 0
     for folder, dirs, files in os.walk(root):
         if time.monotonic() > deadline:
-            return None
+            return count, True
         rel = Path(folder).relative_to(root).as_posix()
         prefix = "" if rel == "." else rel + "/"
-        dirs[:] = [d for d in dirs if not excluded(prefix + d)]
-        found += [prefix + name for name in files]
-    return found
+        dirs[:] = [d for d in dirs if not excluded(prefix + d) and not ignores.ignored(prefix + d, True)]
+        for name in files:
+            seen += 1
+            if seen % 1024 == 0 and time.monotonic() > deadline:
+                return count, True
+            path = prefix + name
+            if included(path) and not excluded(path) and not ignores.ignored(path, False):
+                count += 1
+                if count >= ESTIMATE_WALK_CAP:
+                    return count, True
+    return count, False
 
 
-def estimate_index_files(root: Path, data: dict) -> int | None:
-    """About how many files a `ccc index` of root reads, or None when they cannot be counted.
+def estimate_index_files(root: Path, data: dict) -> tuple[int | None, bool]:
+    """About how many files a `ccc index` of root reads, and whether that is a lower bound.
 
     The files an include_patterns entry matches and no exclude_patterns
     entry matches, at any folder level above them included, read as ccc
     reads its patterns, out of the files git lists (tracked, and untracked
     ones no .gitignore hides) that exist. Where git cannot list them (not a
-    git repository, or a listing past its timeout), out of a walk of the
-    folder that prunes the excluded folders and reads no .gitignore, so
-    the count can be high there; a walk past ESTIMATE_WALK_SEC gives None.
-    `!` entries are left out, so the count can be low where one re-opens a
-    folder. None, too, for a settings file with no include_patterns list.
+    git repository, or a listing that fails or passes its timeout), out of
+    a walk of the folder that applies the .gitignore files as ccc does
+    (_walk_count), which can stop early with a lower bound. `!` entries are
+    left out, so the count can be low where one re-opens a folder.
+    (None, False) for a settings file with no include_patterns list.
     """
     includes, excludes = _globs(data.get("include_patterns")), _globs(data.get("exclude_patterns"))
     if not includes:
-        return None
-    excluded_cache: dict[str, bool] = {}
+        return None, False
+    folder_cache: dict[str, bool] = {}
 
-    def excluded(prefix: str) -> bool:
-        hit = excluded_cache.get(prefix)
+    def excluded(path: str) -> bool:
+        return any(rx.fullmatch(path) for rx in excludes)
+
+    def excluded_folder(prefix: str) -> bool:
+        hit = folder_cache.get(prefix)
         if hit is None:
-            hit = excluded_cache[prefix] = any(rx.fullmatch(prefix) for rx in excludes)
+            hit = folder_cache[prefix] = excluded(prefix)
         return hit
 
+    def included(path: str) -> bool:
+        return any(rx.fullmatch(path) for rx in includes)
+
     paths, _problem = _ls_files(root)
-    listed = paths is not None
-    if not listed:
-        paths = _walk_files(root, excluded)
-        if paths is None:
-            return None
+    if paths is None:
+        return _walk_count(root, included, excluded)
     count = 0
     for path in paths:
         parts = path.split("/")
-        if any(excluded("/".join(parts[:i])) for i in range(1, len(parts) + 1)):
+        if any(excluded_folder("/".join(parts[:i])) for i in range(1, len(parts))) or excluded(path):
             continue
-        if any(rx.fullmatch(path) for rx in includes) and (not listed or os.path.lexists(root / path)):
+        if included(path) and os.path.lexists(root / path):
             count += 1
-    return count
+    return count, False
 
 # ─── Index build (--build-index) ────────────────────────────────────────────
 
