@@ -2,3 +2,4 @@ type: fixed
 scope: skf-export-skill, skf-update-skill
 summary: |
   Export Skill and Update Skill now read a bullet under any heading that names gotchas, pitfalls, caveats, warnings, deprecations, migration, breaking changes or import corrections, in any case and singular or plural, as a gotcha, so a `## Common Pitfalls` or `## Caveats` section feeds the `|gotchas:` line. Update Skill restates a prior joined gotcha at the end of the first section whose heading names gotchas, pitfalls, caveats or warnings.
+prs: [1333]

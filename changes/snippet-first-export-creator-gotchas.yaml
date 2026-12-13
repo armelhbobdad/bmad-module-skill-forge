@@ -2,3 +2,4 @@ type: fixed
 scope: skf-export-skill, skf-create-skill, skf-quick-skill
 summary: |
   A skill's first export no longer drops the `|gotchas:` line Create Skill or Quick Skill wrote when that line held more than 3 pitfalls. Export read such a line as one pitfall, found no single place in `SKILL.md` that stated it whole and dropped it as `no-slot`. Until an export has recorded the skill, it now judges each pitfall on its own, keeps the ones `SKILL.md` still states and names any it has no slot for in the `gotchas_left_off` warning. Create Skill and Quick Skill now write at most 3 pitfalls on that line, separated by `; `, the number export keeps.
+prs: [1333]

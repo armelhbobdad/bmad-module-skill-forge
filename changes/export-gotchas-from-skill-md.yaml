@@ -2,3 +2,4 @@ type: fixed
 scope: skf-export-skill, skf-create-skill, skf-update-skill
 summary: |
   Export Skill now takes a skill's gotchas from its current `SKILL.md` alone, and its gotchas warnings no longer tell you to add a pitfall to the evidence report's T2-future section, which the evidence report never had. A breaking change or deprecation from the T2-future annotations reaches the `|gotchas:` line through the `## Migration & Deprecation Warnings` section of `SKILL.md`, in plain words and with no T2 label or citation. The snippet rules Create Skill and Update Skill follow now say the same, where one said the snippet held no T2 content at all.
+prs: [1333]

@@ -2,3 +2,4 @@ type: fixed
 scope: skf-update-skill
 summary: |
   A gap-driven repair no longer rewrites an export's documentation from the wrong declaration when `SKILL.md` documents another declaration of the same name, such as an MCP tool and a client method both called `search`. When the documentation cites another file or declaration than the one the spot-check located, Update Skill keeps it and warns `gap-on-another-declaration`, naming the gap as probably a Test Skill false positive to check by running Test Skill again.
+prs: [1333]

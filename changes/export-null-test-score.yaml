@@ -2,3 +2,4 @@ type: fixed
 scope: skf-export-skill
 summary: |
   Export Skill's test-report note no longer prints `(score: n/a%)` for a test report that records no score: it leaves the score out, as the summary table's Test column already did.
+prs: [1333]

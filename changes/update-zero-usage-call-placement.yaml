@@ -2,3 +2,4 @@ type: fixed
 scope: skf-update-skill
 summary: |
   A gap-driven repair of a Test Skill zero-usage finding now adds the export's call where Test Skill counts usage: in a single-body skill, the first section whose heading is a usage synonym, such as `## Quick Start`, not a later `## Common Workflows`. The call's form comes from the export's provenance-map entry and the source line it cites. Before, the call could land outside the counted section, and the finding came back on the next test.
+prs: [1333]

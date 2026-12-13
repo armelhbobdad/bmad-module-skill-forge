@@ -2,3 +2,4 @@ type: fixed
 scope: skf-export-skill, skf-update-skill
 summary: |
   Export Skill and Update Skill now leave the `## CORRECTION` blocks of Create Skill's doc-rot check out of the gotchas: a block's Detail line quotes the changelog or other line it corrects rather than stating a pitfall. A change it records reaches the `|gotchas:` line only when a gotchas or migration bullet, or a deprecated Key API Summary row, states it.
+prs: [1333]
