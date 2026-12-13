@@ -270,6 +270,57 @@ class TestDetectDocsFolder:
         for entry in docs_entries:
             assert_result_shape(entry)
 
+    @pytest.mark.parametrize("ref, query", [
+        ("v1.2.0", "?ref=v1.2.0"),
+        ("release/2.x", "?ref=release%2F2.x"),
+        ("0123abc", "?ref=0123abc"),
+        (None, ""), ("", ""), ("HEAD", ""), ("head", ""), ("local", ""), ("null", ""),
+    ])
+    def test_docs_folder_and_readme_are_read_at_the_ref(self, ref, query):
+        """Create Skill step 5a passes the ref step 3 resolved: the docs/ listing and the README are read at
+        it, so a docs_folder entry's raw URL and hash are that ref's. No ref, HEAD or local: the default branch."""
+        calls = []
+
+        def gh_side(args):
+            calls.append(args[1])
+            return None
+
+        with patch.object(mod, "_run_gh", side_effect=gh_side):
+            with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
+                mod.detect(REPO_URL, skip_pages_api=True, ref=ref)
+
+        assert f"repos/example/repo/contents/docs{query}" in calls
+        assert f"repos/example/repo/readme{query}" in calls
+        # The homepage is repository metadata: it has no ref.
+        assert "repos/example/repo" in calls
+
+    def test_docs_folder_entries_take_the_listing_urls_at_the_ref(self):
+        listing = json.dumps([{"name": "api.md",
+                               "download_url": "https://raw.githubusercontent.com/example/repo/v1.2.0/docs/api.md"}])
+
+        def gh_side(args):
+            return listing if args[1] == "repos/example/repo/contents/docs?ref=v1.2.0" else None
+
+        with patch.object(mod, "_run_gh", side_effect=gh_side):
+            with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
+                results = mod.detect(REPO_URL, skip_pages_api=True, ref="v1.2.0")
+
+        assert [r["url"] for r in results if r["detected_via"] == "docs_folder"] == [
+            "https://raw.githubusercontent.com/example/repo/v1.2.0/docs/api.md"]
+
+    def test_cli_passes_ref_to_detect(self):
+        seen = {}
+
+        def fake_detect(repo_url, local_path=None, skip_pages_api=False, ref=None):
+            seen.update(repo_url=repo_url, ref=ref)
+            return []
+
+        argv = ["skf-detect-docs.py", "--repo-url", REPO_URL, "--skip-pages-api", "--ref", "v1.2.0"]
+        with patch.object(mod, "detect", side_effect=fake_detect), patch.object(sys, "argv", argv), \
+                patch.object(mod, "_check_gh_available", return_value=True):
+            assert mod.main() == 1
+        assert seen == {"repo_url": REPO_URL, "ref": "v1.2.0"}
+
     def test_docs_folder_local_path(self, tmp_path):
         docs_dir = tmp_path / "docs"
         docs_dir.mkdir()

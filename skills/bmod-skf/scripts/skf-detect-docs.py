@@ -17,12 +17,18 @@ Detection chain (all four methods attempted, results aggregated):
 
 CLI:
   uv run skills/bmod-skf/scripts/skf-detect-docs.py \\
-      --repo-url <url> [--local-path <path>] [--skip-pages-api]
+      --repo-url <url> [--local-path <path>] [--skip-pages-api] [--ref <ref>]
 
 Input:
   --repo-url        GitHub repository URL (required)
   --local-path      local clone path for docs/ folder scan (optional)
   --skip-pages-api  skip GitHub Pages API detection (optional flag)
+  --ref             the tag, branch or commit the skill is built from
+                    (optional): the README and the docs/ folder are read
+                    through the GitHub API at that ref, so a docs/ file's
+                    raw URL, and the hash recorded for it, are that ref's.
+                    Without it, or with HEAD, local or an empty value, they
+                    are read on the default branch.
 
 Output (JSON array on stdout):
   [
@@ -473,6 +479,15 @@ def _is_doc_url(url: str, link_text: str = "") -> bool:
 # gh CLI helper
 # ---------------------------------------------------------------------------
 
+def _ref_query(ref: Optional[str]) -> str:
+    """`?ref=<ref>` for a GitHub contents or readme call at `ref`; "" (the
+    default branch) for None, an empty value, null, none, HEAD or local."""
+    ref = (ref or "").strip()
+    if ref.lower() in ("", "null", "none", "head", "local"):
+        return ""
+    return "?ref=" + urllib.parse.quote(ref, safe="")
+
+
 def _run_gh(args: List[str]) -> Optional[str]:
     try:
         result = subprocess.run(
@@ -601,8 +616,8 @@ def _detect_homepage_url(owner: str, repo: str) -> List[Dict[str, Any]]:
 # Detection method 2 — README link scanning
 # ---------------------------------------------------------------------------
 
-def _detect_readme_links(owner: str, repo: str) -> List[Dict[str, Any]]:
-    raw = _run_gh(["api", f"repos/{owner}/{repo}/readme"])
+def _detect_readme_links(owner: str, repo: str, ref: Optional[str] = None) -> List[Dict[str, Any]]:
+    raw = _run_gh(["api", f"repos/{owner}/{repo}/readme{_ref_query(ref)}"])
     if not raw:
         return []
     try:
@@ -660,7 +675,9 @@ def _detect_pages_api(owner: str, repo: str) -> List[Dict[str, Any]]:
 # Detection method 4 — docs/ folder
 # ---------------------------------------------------------------------------
 
-def _detect_docs_folder(owner: str, repo: str, local_path: Optional[str] = None) -> List[Dict[str, Any]]:
+def _detect_docs_folder(
+    owner: str, repo: str, local_path: Optional[str] = None, ref: Optional[str] = None
+) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
     if local_path:
         docs_dir = Path(local_path) / "docs"
@@ -673,7 +690,7 @@ def _detect_docs_folder(owner: str, repo: str, local_path: Optional[str] = None)
                     "content_type": _classify_content_type(md_file.as_posix()),
                 })
     else:
-        raw = _run_gh(["api", f"repos/{owner}/{repo}/contents/docs"])
+        raw = _run_gh(["api", f"repos/{owner}/{repo}/contents/docs{_ref_query(ref)}"])
         if not raw:
             return []
         try:
@@ -704,6 +721,7 @@ def detect(
     repo_url: str,
     local_path: Optional[str] = None,
     skip_pages_api: bool = False,
+    ref: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     m = _GITHUB_URL_RE.match(repo_url.strip())
     if not m:
@@ -713,10 +731,10 @@ def detect(
 
     all_results: List[Dict[str, Any]] = []
     all_results.extend(_detect_homepage_url(owner, repo))
-    all_results.extend(_detect_readme_links(owner, repo))
+    all_results.extend(_detect_readme_links(owner, repo, ref))
     if not skip_pages_api:
         all_results.extend(_detect_pages_api(owner, repo))
-    all_results.extend(_detect_docs_folder(owner, repo, local_path))
+    all_results.extend(_detect_docs_folder(owner, repo, local_path, ref))
 
     filtered = [r for r in all_results if not _is_excluded(r["url"])]
 
@@ -1784,6 +1802,11 @@ def main() -> int:
     parser.add_argument("--repo-url", required=True, help="GitHub repository URL")
     parser.add_argument("--local-path", default=None, help="Local clone path for docs/ folder scan")
     parser.add_argument("--skip-pages-api", action="store_true", help="Skip GitHub Pages API detection")
+    parser.add_argument(
+        "--ref", default=None,
+        help="the tag, branch or commit the skill is built from: the README and docs/ folder are read at it "
+             "(default: the default branch; HEAD, local or an empty value mean the same)",
+    )
     args = parser.parse_args()
 
     if not _check_gh_available():
@@ -1798,7 +1821,7 @@ def main() -> int:
         return 2
 
     try:
-        results = detect(args.repo_url, args.local_path, args.skip_pages_api)
+        results = detect(args.repo_url, args.local_path, args.skip_pages_api, args.ref)
     except Exception as exc:
         json.dump({"error": str(exc), "code": "DETECTION_ERROR"}, sys.stderr)
         sys.stderr.write("\n")

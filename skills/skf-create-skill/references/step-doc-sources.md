@@ -47,10 +47,11 @@ Invoke the detect-docs script, saving what it prints:
 ```bash
 uv run {detectDocsHelper} \
   --repo-url {source_repo} \
+  --ref "{source_ref}" \
   [--skip-pages-api] > "{run_dir}/doc-detection.json"
 ```
 
-Pass no `--local-path`: step 3 read a remote source from a private tree that step 7 removes, and a `file://` URL into it could never be fetched again at audit time. Without it the helper lists the `docs/` folder through the GitHub API, whose raw file URLs `skf-audit-skill` can fetch again.
+`--ref` is the ref step 3 resolved, as §3 passes it to `record-sources`: the helper reads the README and the `docs/` folder at that ref, so a `docs/` page's raw URL, and the hash recorded for it, are the version the skill documents, not the default branch's. `HEAD` and `local` read the default branch. Pass no `--local-path`: step 3 read a remote source from a private tree that step 7 removes, and a `file://` URL into it could never be fetched again at audit time. Without it the helper lists the `docs/` folder through the GitHub API, whose raw file URLs `skf-audit-skill` can fetch again.
 
 **Handle exit codes:**
 - **Exit 0** (found ≥1 doc) or **Exit 1** (none found): `{run_dir}/doc-detection.json` holds the detected entries for §3.
