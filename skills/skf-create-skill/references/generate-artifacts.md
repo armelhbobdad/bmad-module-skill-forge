@@ -6,6 +6,7 @@ skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
 atomicWriteHelper: '{project-root}/_bmad/skf/scripts/skf-atomic-write.py'
 cccGitHygieneHelper: '{project-root}/_bmad/skf/scripts/skf-ccc-git-hygiene.py'
 forgeTierRwHelper: '{project-root}/_bmad/skf/scripts/skf-forge-tier-rw.py'
+qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py'
 mergeCccExclusionsHelper: '{project-root}/_bmad/skf/scripts/skf-merge-ccc-exclusions.py'
 extractionInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-extraction-inventory.py'
 promoteStagedHelper: '{project-root}/_bmad/skf/scripts/skf-promote-staged.py'
@@ -143,7 +144,7 @@ Index the generated skill artifacts into a QMD collection so that audit-skill an
 ```bash
 qmd collection remove {name}-extraction 2>/dev/null  # no-op if new
 if qmd collection add {skill_package} --name {name}-extraction --mask "**/*"; then
-  qmd embed --collection {name}-extraction
+  qmd embed --collection {name}-extraction > "{run_dir}/qmd-embed-extraction.log"
 else
   uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {name}-extraction
 fi
@@ -151,7 +152,15 @@ fi
 
 Scope the embed to this collection: an unscoped `qmd embed` re-embeds every collection. If the installed qmd CLI lacks `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name {name}-extraction`, skip the embed when its `fresh` is true, and warn in evidence-report.
 
-**Registry update:** only when `qmd collection add` succeeded, register the collection. The helper replaces the entry with the same `name`, or appends one, and stamps its `created_at` from the clock:
+**Check that the embed ran.** When the freshness check skipped the embed, bind `{extraction_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection "{name}-extraction" --embed-log "{run_dir}/qmd-embed-extraction.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection, which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{extraction_embed_pending}`:
+
+- `documents` above 0 and `embedded` true: false. Register the collection below with no `status`.
+- `embedded` false: true. Record the warning `QMD embed skipped for {name}-extraction: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {name}-extraction once it ends`.
+- Anything else (`documents` 0 or null, `embedded` null, a non-zero exit, no JSON, or no helper path): true. Record the warning `QMD embed verification failed for {name}-extraction: the collection may not be searchable yet. Run qmd embed -c {name}-extraction`.
+
+Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"`: step 8 lists it with the run's other warnings.
+
+**Registry update:** only when `qmd collection add` succeeded, register the collection. The helper replaces the entry with the same `name`, or appends one, and stamps its `created_at` from the clock. Add `"status": "pending"` to the object when `{extraction_embed_pending}` is true, as Brief Skill marks a brief whose embed check failed:
 
 ```bash
 uv run {forgeTierRwHelper} register-qmd-collection --target "{forgeTierConfig}" <<'SKF_REGISTRY_ENTRY'

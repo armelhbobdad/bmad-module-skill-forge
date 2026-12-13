@@ -3,6 +3,7 @@ nextStepFile: 'enrich.md'
 forgeTierConfig: '{sidecar_path}/forge-tier.yaml'
 # If `{forgeTierRwHelper}` is missing, §5b skips the registry change with a warning.
 forgeTierRwHelper: '{project-root}/_bmad/skf/scripts/skf-forge-tier-rw.py'
+qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py'
 deriveAssemblyShapeHelper: '{project-root}/_bmad/skf/scripts/skf-derive-assembly-shape.py'
 detectDocsHelper: '{project-root}/_bmad/skf/scripts/skf-detect-docs.py'
 extractionInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-extraction-inventory.py'
@@ -175,8 +176,16 @@ SKF_T3
    uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-docs
    ```
 
-3. Generate embeddings scoped to this collection (only if step 2 `add` succeeded): `qmd embed --collection {skill-name}-docs` (required for semantic `type:'vec'` and HyDE `type:'hyde'` sub-queries within the QMD `query` tool). If the installed `qmd` CLI does not accept `--collection`, gate the embed behind a freshness check: run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name "{skill-name}-docs"`, skip re-embedding when its `fresh` is true, and log the skip in the evidence report to prevent unbounded batch-mode re-embedding.
-4. Register the collection in the `qmd_collections` array (only if step 2 `add` succeeded). The helper replaces the entry with the same `name` or appends it, and stamps its `created_at` from the clock:
+3. Generate embeddings scoped to this collection (only if step 2 `add` succeeded), saving what the embed prints: `qmd embed --collection {skill-name}-docs > "{run_dir}/qmd-embed-docs.log"` (required for semantic `type:'vec'` and HyDE `type:'hyde'` sub-queries within the QMD `query` tool). If the installed `qmd` CLI does not accept `--collection`, gate the embed behind a freshness check: run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name "{skill-name}-docs"`, skip re-embedding when its `fresh` is true, and log the skip in the evidence report to prevent unbounded batch-mode re-embedding.
+
+   **Check that the embed ran.** When the freshness check skipped the embed, bind `{docs_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-docs" --embed-log "{run_dir}/qmd-embed-docs.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection, which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{docs_embed_pending}`:
+
+   - `documents` above 0 and `embedded` true: false. Register the collection below with no `status`.
+   - `embedded` false: true. Record the warning `QMD embed skipped for {skill-name}-docs: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {skill-name}-docs once it ends`.
+   - Anything else (`documents` 0 or null, `embedded` null, a non-zero exit, no JSON, or no helper path): true. Record the warning `QMD embed verification failed for {skill-name}-docs: the collection may not be searchable yet. Run qmd embed -c {skill-name}-docs`.
+
+   Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"` and keep it for the evidence report's Remaining Warnings (step 6 adds it there).
+4. Register the collection in the `qmd_collections` array (only if step 2 `add` succeeded). The helper replaces the entry with the same `name` or appends it, and stamps its `created_at` from the clock. Add `"status": "pending"` to the object when `{docs_embed_pending}` is true, as Brief Skill marks a brief whose embed check failed:
 
    ```bash
    uv run {forgeTierRwHelper} register-qmd-collection --target "{forgeTierConfig}" <<'SKF_REGISTRY_ENTRY'

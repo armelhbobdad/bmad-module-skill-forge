@@ -3,6 +3,8 @@ nextStepFile: 'fetch-docs.md'
 forgeTierConfig: '{sidecar_path}/forge-tier.yaml'
 forgeTierRwHelper: '{project-root}/_bmad/skf/scripts/skf-forge-tier-rw.py'
 fetchTemporalHelper: '{project-root}/_bmad/skf/scripts/skf-fetch-temporal.py'
+qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py'
+emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
 ---
 
 # Step 3b: Fetch Temporal Context
@@ -83,7 +85,7 @@ if ! qmd collection add "{temporal_feeder}" --name {skill-name}-temporal --mask 
   uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-temporal
   echo "WARN: qmd add failed after remove; registry entry for {skill-name}-temporal removed to keep forge-tier.yaml consistent with QMD state."
 else
-  qmd embed --collection {skill-name}-temporal
+  qmd embed --collection {skill-name}-temporal > "{run_dir}/qmd-embed-temporal.log"
 fi
 ```
 
@@ -91,7 +93,15 @@ fi
 
 **Scope the embed:** always pass `--collection {skill-name}-temporal` to `qmd embed`: an unscoped embed re-embeds every collection. If the installed `qmd` CLI does not accept `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name "{skill-name}-temporal"`, and when its `fresh` is true skip the embed and log the skip in the evidence report.
 
-**Register the collection** only when `qmd collection add` succeeded. The helper replaces the entry with `name: "{skill-name}-temporal"` or appends it, stamps its `created_at` from the clock, and its lock keeps concurrent batch runs from losing each other's entries:
+**Check that the embed ran.** When the freshness check skipped the embed, bind `{temporal_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-temporal" --embed-log "{run_dir}/qmd-embed-temporal.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection, which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{temporal_embed_pending}`:
+
+- `documents` above 0 and `embedded` true: false. Register the collection below with no `status`.
+- `embedded` false: true. Record the warning `QMD embed skipped for {skill-name}-temporal: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {skill-name}-temporal once it ends`.
+- Anything else (`documents` 0 or null, `embedded` null, a non-zero exit, no JSON, or no helper path): true. Record the warning `QMD embed verification failed for {skill-name}-temporal: the collection may not be searchable yet. Run qmd embed -c {skill-name}-temporal`.
+
+Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"` and keep it for the evidence report's Remaining Warnings (step 6 adds it there).
+
+**Register the collection** only when `qmd collection add` succeeded, adding `"status": "pending"` to the object when `{temporal_embed_pending}` is true, as Brief Skill marks a brief whose embed check failed. The helper replaces the entry with `name: "{skill-name}-temporal"` or appends it, stamps its `created_at` from the clock, and its lock keeps concurrent batch runs from losing each other's entries:
 
 ```bash
 uv run {forgeTierRwHelper} register-qmd-collection --target "{forgeTierConfig}" <<'SKF_REGISTRY_ENTRY'
