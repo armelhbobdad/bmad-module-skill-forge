@@ -1814,3 +1814,70 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
     for needle in ("a non-zero exit, no JSON, or no helper path", 'include `status: "pending"` in the entry', RECORD):
         assert needle in pending, needle
     assert "HALT" not in verify
+
+
+# --------------------------------------------------------------------------
+# Dogfood findings include-glob-matching-nothing: step 3 §3's headless GATE took the include globs as given and
+# never matched them to the file list, so a glob that names no file reached the brief unremarked.
+# --------------------------------------------------------------------------
+
+INPUTS_VALIDATOR = REPO / "skills" / "bmod-skf" / "scripts" / "skf-validate-brief-inputs.py"
+INCLUDE_CHECK = "**Include globs that match no file**"
+
+
+def _include_check() -> str:
+    boundaries = _section(_read(SCOPE_DEFINITION), "### 3. Define Boundaries Based on Selection")
+    return boundaries[boundaries.index(INCLUDE_CHECK):boundaries.index("- **Component library detection**")]
+
+
+def test_the_headless_gate_checks_each_include_glob_against_the_file_list():
+    boundaries = _section(_read(SCOPE_DEFINITION), "### 3. Define Boundaries Based on Selection")
+    [gate] = [line for line in boundaries.splitlines() if line.startswith("**GATE [default: the scope type's bound")]
+    assert (f"split on commas (`exclude` empty when absent), and check each `include` glob against the file list as "
+            f"{INCLUDE_CHECK} below says. Otherwise") in gate
+    check = _include_check()
+    assert "when `{run_dir}/tree.json` exists: a docs-only run has none" in check
+    assert ("```bash\nuv run {validateBriefInputsHelper} --only include --only exclude --tree-file "
+            '"{run_dir}/tree.json" < "{run_dir}/headless-args.json" > "{run_dir}/include-match.json"\n```') in check
+    for needle in ("For each one, in turn, log `warn: include glob <glob> matches no file at {analysis_ref}`",
+                   "ending it with ` (GitHub cut the file list short)` when `include_match.truncated` is true",
+                   f"write it to `{{run_dir}}/warning.txt` with a file write, never `echo`, then run {RECORD_FILE}",
+                   "nothing here halts",
+                   "log `warn: include globs not checked against the file list ({its stderr, or "
+                   "skf-validate-brief-inputs.py is missing})`, record it the same way, and go on"):
+        assert needle in check, needle
+    assert "HALT" not in check
+    front = _frontmatter(SCOPE_DEFINITION)
+    assert front["validateBriefInputsHelper"] == "{project-root}/_bmad/skf/scripts/skf-validate-brief-inputs.py"
+
+
+@pytest.mark.skipif(not POSIX_BASH, reason="runs the documented commands in a POSIX bash")
+def test_an_include_glob_that_matches_no_file_reaches_the_envelope(tmp_path):
+    """Item F-18's case: gh's tree has no pkg/cmd/label/create/, so that glob gives the warn line, which the
+    documented record command carries to the envelope's warnings; the glob that matches stays silent."""
+    run_dir = _run_folder(tmp_path, {"interactive": False, "mode": None, "skill_name": "gh-label"})
+    tree = ["cmd/gh/main.go", "pkg/cmd/label/list/list.go", "pkg/cmd/label/list/list_test.go", "go.mod"]
+    (run_dir / "tree.json").write_bytes(json.dumps({"tree": tree, "truncated": False}).encode("utf-8"))
+    args = {"target_repo": "https://github.com/cli/cli", "skill_name": "gh-label",
+            "include": "pkg/cmd/label/list/**,pkg/cmd/label/create/**", "exclude": "**/*_test.go"}
+    (run_dir / "headless-args.json").write_bytes(json.dumps(args).encode("utf-8"))
+    check = _include_check()
+    [block] = re.findall(r"```bash\n(.*?)\n```", check, re.DOTALL)
+    runner = f'"{sys.executable}" "{INPUTS_VALIDATOR}"'
+    command = block.replace("uv run {validateBriefInputsHelper}", runner).replace("{run_dir}", run_dir.as_posix())
+    proc = subprocess.run([BASH, "-c", command], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          check=False)
+    assert proc.returncode == 0, proc.stderr
+    match = json.loads((run_dir / "include-match.json").read_text(encoding="utf-8"))["include_match"]
+    assert match == {"unmatched": ["pkg/cmd/label/create/**"], "truncated": False}
+    [template] = re.findall(r"log `(warn: include glob <glob> matches no file at \{analysis_ref\})`", check)
+    record = RECORD_FILE.strip("`").replace("uv run {emitEnvelopeHelper}", f'"{sys.executable}" "{EMITTER}"')
+    for glob in match["unmatched"]:
+        line = template.replace("<glob>", glob).replace("{analysis_ref}", "v2.40.0")
+        (run_dir / "warning.txt").write_bytes(line.encode("utf-8"))
+        proc = subprocess.run([BASH, "-c", record.replace("{run_dir}", run_dir.as_posix())], capture_output=True,
+                              text=True, encoding="utf-8", timeout=30, check=False)
+        assert proc.returncode == 0, proc.stderr
+    envelope = _halt("target-inaccessible", run_dir)
+    assert envelope["warnings"] == ["warn: include glob pkg/cmd/label/create/** matches no file at v2.40.0"]
+

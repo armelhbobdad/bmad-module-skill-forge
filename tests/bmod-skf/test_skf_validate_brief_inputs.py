@@ -641,3 +641,50 @@ class TestCLI:
         normalized = json.loads(proc.stdout)["normalized"]
         assert normalized["intent"] == payload["intent"]
         assert normalized["target_repo"] == payload["target_repo"]
+
+
+# --------------------------------------------------------------------------
+# --tree-file (dogfood findings include-glob-matching-nothing): the include
+# globs that match no listed file the excludes leave, by the fetch helper's
+# glob rules.
+# --------------------------------------------------------------------------
+
+TREE = ["cmd/gh/main.go", "pkg/cmd/label/list/list.go", "pkg/cmd/label/list/list_test.go", "README.md"]
+
+
+class TestIncludeMatch:
+    @pytest.mark.parametrize("args,unmatched", [
+        pytest.param({"include": "pkg/cmd/label/list/**,pkg/cmd/label/create/**"}, ["pkg/cmd/label/create/**"],
+                     id="string"),
+        pytest.param({"include": ["pkg/cmd/label/create/**", "cmd/**"]}, ["pkg/cmd/label/create/**"], id="list"),
+        pytest.param({"include": " cmd/** , ,**/*.go "}, [], id="spaces-and-blanks"),
+        pytest.param({"include": "pkg/cmd/label/**/*_test.go", "exclude": "**/*_test.go"},
+                     ["pkg/cmd/label/**/*_test.go"], id="excluded-away"),
+        pytest.param({"include": "pkg/cmd/label/create/"}, ["pkg/cmd/label/create/"], id="folder-with-slash"),
+        pytest.param({"include": "./README.md"}, [], id="dot-slash"),
+        pytest.param({}, [], id="no-include"),
+    ])
+    def test_the_globs_that_match_no_file_are_named_as_given(self, args, unmatched):
+        assert mod.match_include(args, TREE) == {"unmatched": unmatched, "truncated": False}
+
+    def test_the_cli_adds_include_match_without_changing_the_verdict(self, tmp_path):
+        tree = tmp_path / "tree.json"
+        tree.write_text(json.dumps({"tree": TREE, "truncated": True}), encoding="utf-8")
+        args = {"include": "pkg/cmd/label/create/**", "exclude": "**/*_test.go"}
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--only", "include", "--only", "exclude",
+                               "--tree-file", str(tree)], input=json.dumps(args), capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["valid"] is True and out["normalized"] == args
+        assert out["include_match"] == {"unmatched": ["pkg/cmd/label/create/**"], "truncated": True}
+
+    def test_without_tree_file_there_is_no_include_match(self):
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--only", "include"],
+                              input='{"include": "x/**"}', capture_output=True, text=True)
+        assert proc.returncode == 0 and "include_match" not in json.loads(proc.stdout)
+
+    def test_an_unreadable_tree_file_exits_2(self, tmp_path):
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--tree-file", str(tmp_path / "missing.json")],
+                              input='{"include": "x/**"}', capture_output=True, text=True)
+        assert proc.returncode == 2 and proc.stdout == ""
+        assert proc.stderr.startswith("skf-validate-brief-inputs: cannot read --tree-file ")

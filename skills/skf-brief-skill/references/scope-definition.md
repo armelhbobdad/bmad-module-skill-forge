@@ -4,6 +4,7 @@ recommendScopeTypeHelper: '{project-root}/_bmad/skf/scripts/skf-recommend-scope-
 detectRegistryHelper: '{project-root}/_bmad/skf/scripts/skf-detect-registry.py'
 githubFetchHelper: '{project-root}/_bmad/skf/scripts/skf-github-fetch.py'
 checkUrlsHelper: '{project-root}/_bmad/skf/scripts/skf-check-urls.py'
+validateBriefInputsHelper: '{project-root}/_bmad/skf/scripts/skf-validate-brief-inputs.py'
 analyzeStepFile: 'analyze-target.md'
 draftCheckpointFile: 'references/draft-checkpoint.md'
 tierASurfaceFile: 'references/tier-a-surface.md'
@@ -158,7 +159,15 @@ Wait for user selection. Empty input or just Enter accepts the recommendation; a
 
 Show the selected type's flow from `{scopeTemplatesPath}` in one message: its defaults, what detection found and each phase's question, and take the user's picks and adjustments from one answer. [F] asks nothing, so its defaults stand until step 4. For [C], run the component library detection below first: the flow's phases 1 and 2 present what it found.
 
-**GATE [default: the scope type's boundary default]**: **Headless:** no boundary prompt runs. When an `include` argument was supplied, use `include` and `exclude` as given, split on commas (`exclude` empty when absent). Otherwise (`{headless_mode}` true and no `include` argument), load `{headlessBoundaryDefaultsFile}` and take the resolved scope type's default it gives, with the globs of an `exclude` argument, when one was supplied, added to its exclusions. Log what was chosen as `warn: headless boundary default <type>: <what was chosen>`, naming any `exclude` globs added, and record that line, so the envelope's `warnings` names the boundary nobody confirmed: write it to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
+**GATE [default: the scope type's boundary default]**: **Headless:** no boundary prompt runs. When an `include` argument was supplied, use `include` and `exclude` as given, split on commas (`exclude` empty when absent), and check each `include` glob against the file list as **Include globs that match no file** below says. Otherwise (`{headless_mode}` true and no `include` argument), load `{headlessBoundaryDefaultsFile}` and take the resolved scope type's default it gives, with the globs of an `exclude` argument, when one was supplied, added to its exclusions. Log what was chosen as `warn: headless boundary default <type>: <what was chosen>`, naming any `exclude` globs added, and record that line, so the envelope's `warnings` names the boundary nobody confirmed: write it to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
+
+**Include globs that match no file** (headless, with an `include` argument, when `{run_dir}/tree.json` exists: a docs-only run has none). Use `{validateBriefInputsHelper}` (SKF's `skf-validate-brief-inputs.py` helper under the module root) on the arguments step 1 staged, to match each `include` glob against the file list less the files an `exclude` glob takes, by the glob rules every later workflow reads the brief's scope with:
+
+```bash
+uv run {validateBriefInputsHelper} --only include --only exclude --tree-file "{run_dir}/tree.json" < "{run_dir}/headless-args.json" > "{run_dir}/include-match.json"
+```
+
+Its `include_match.unmatched` lists the globs that match no file, each as given. For each one, in turn, log `warn: include glob <glob> matches no file at {analysis_ref}`, ending it with ` (GitHub cut the file list short)` when `include_match.truncated` is true, write it to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. Keep every glob as given and go on: nothing here halts. When the call exits 2, prints no JSON or the helper is missing, log `warn: include globs not checked against the file list ({its stderr, or skf-validate-brief-inputs.py is missing})`, record it the same way, and go on.
 
 - **Component library detection** (scope type `component-library`, interactive or headless). Use `{detectRegistryHelper}` (SKF's `skf-detect-registry.py` helper under the module root) and, from `{project-root}`, list the demo files and score the registry candidates of step 2's file list. For a GitHub source, the second and third lines fetch the candidates into `{run_dir}/files` and `<source folder>` is `{run_dir}/files`; for a local source or step 2's clone, drop those two lines and pass `{source_path}`:
 

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Validate Brief Inputs — pre-pass validation for brief-skill headless invocation.
 
@@ -13,6 +13,8 @@ CLI:
   uv run skf-validate-brief-inputs.py --json '{...}'
   echo '{...}' | uv run skf-validate-brief-inputs.py
   echo '{"target_version": "18"}' | uv run skf-validate-brief-inputs.py --only target_version
+  uv run skf-validate-brief-inputs.py --only include --only exclude \\
+      --tree-file tree.json < args.json
 
 Field-only mode (--only FIELD, repeatable): checks only the named fields, each
 as the full check would, and skips every other field's check; the required
@@ -20,6 +22,18 @@ target_repo and skill_name checks apply only when one of them is named.
 `normalized` holds only the named fields that were given. The interactive
 step 1 checks a typed or pre-filled `target_version` this way, with the same
 SEMVER_RE as a headless argument.
+
+Include match (--tree-file FILE): the output gains `include_match`,
+{"unmatched": [...], "truncated": bool}: the `include` globs that match no
+file of the listing FILE names once the `exclude` globs have taken theirs,
+each as given, and whether the listing was cut short (a GitHub listing
+that may lack a file the repository has). FILE is any listing
+skf-detect-language.py's --tree-file reads, and the globs are matched by
+skf-github-fetch.py's rules (skf-resolve-authoritative-files.py's: `**`
+spans any number of folders, none included, `*` and `?` stay inside one),
+the rules every later workflow reads the brief's scope with. `include` and
+`exclude` are each a string of comma-separated globs or a list of them. An
+unmatched glob is no error: Brief Skill's step 3 warns about each one.
 
 Input (JSON object on stdin or via --json):
   Required (derive route — deriving a new brief from a repo/docs target):
@@ -64,21 +78,25 @@ Output (JSON on stdout):
     "errors":   [{"field": "...", "message": "..."}, ...],
     "warnings": [{"field": "...", "message": "..."}, ...],
     "normalized": { ...input dict with defaults applied... },
-    "halt_reason": "input-missing" | "input-invalid" | null
+    "halt_reason": "input-missing" | "input-invalid" | null,
+    "include_match": {"unmatched": [...], "truncated": bool}  (--tree-file only)
   }
 
 Exit codes:
   0 — valid (errors empty)
   1 — invalid (errors present); halt_reason is set
   2 — internal error (bad JSON input, IO failure)
+  A --tree-file that cannot be read is an IO failure: exit 2.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 KNOWN_FIELDS = {
@@ -141,6 +159,32 @@ def _version_error(value: str) -> str:
         kind = "a major and minor version" if partial.group(1) else "a major version"
         return f"target_version {value!r} is {kind} only: {FULL_FORM}"
     return f"target_version {value!r} does not look like semver: {FULL_FORM}"
+
+
+def _globs(value: Any) -> list[str]:
+    """The globs of an `include` or `exclude` value: a comma-separated string or a list."""
+    items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else []
+    return [item.strip() for item in items if isinstance(item, str) and item.strip()]
+
+
+def _sibling(filename: str):
+    path = Path(__file__).resolve().parent / filename
+    spec = importlib.util.spec_from_file_location(filename[:-3].replace("-", "_"), path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def match_include(inp: dict[str, Any], listing: list[str], truncated: bool = False) -> dict[str, Any]:
+    """{unmatched, truncated}: the `include` globs of `inp` that match no path
+    of `listing` the `exclude` globs leave, each as given, by
+    skf-github-fetch.py's rules."""
+    select = _sibling("skf-github-fetch.py").select
+    excludes = _globs(inp.get("exclude"))
+    unmatched = [glob for glob in _globs(inp.get("include")) if select(listing, [glob], excludes=excludes)[1]]
+    return {"unmatched": unmatched, "truncated": truncated}
 
 
 def _halt_reason(errors: list[dict[str, str]]) -> str | None:
@@ -375,6 +419,12 @@ def main() -> int:
         help=("Check only this field (repeatable); the required target_repo and skill_name "
               "checks apply only to a named one."),
     )
+    p.add_argument(
+        "--tree-file",
+        metavar="FILE",
+        help=("The source's file listing (skf-detect-language.py --tree-file's forms): the output gains "
+              "include_match, the include globs that match no listed file the exclude globs leave."),
+    )
     args = p.parse_args()
 
     raw = args.json
@@ -396,6 +446,13 @@ def main() -> int:
         return 2
 
     result = validate_fields(inp, args.only) if args.only else validate(inp)
+    if args.tree_file is not None:
+        try:
+            listing, truncated = _sibling("skf-detect-language.py").read_tree_file(args.tree_file)
+        except ValueError as e:
+            sys.stderr.write(f"skf-validate-brief-inputs: {e}\n")
+            return 2
+        result["include_match"] = match_include(inp, listing, truncated)
     json.dump(result, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
     return 0 if result["valid"] else 1

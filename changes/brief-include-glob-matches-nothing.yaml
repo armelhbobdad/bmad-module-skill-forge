@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-brief-skill
+summary: |
+  A headless Brief Skill run now checks each `include` glob it is given against the source's file list, less the files the `exclude` globs take, and records the warning `warn: include glob <glob> matches no file at <ref>` for each one that matches nothing, without stopping the run. Before, a mistyped or stale glob reached the brief unremarked and surfaced only when Create Skill extracted nothing from it. The check uses the same glob rules the later workflows read the brief's scope with, through a new `--tree-file` option of `skf-validate-brief-inputs.py`.
