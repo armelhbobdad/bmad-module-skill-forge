@@ -1751,7 +1751,15 @@ def _bracket(pattern: str, i: int) -> tuple[str, int] | None:
     return None
 
 
-def _glob_source(pattern: str) -> str:
+# JavaScript's "." (no s flag): any character but a line terminator.
+_JS_DOT = "[^\\n\\r\\u2028\\u2029]"
+# picomatch's REGEX_SPECIAL_CHARS: a bracket holding none of them also matches its own text.
+_PICOMATCH_SPECIAL = re.compile(r"[-*+?.^${}(|)\[\]]")
+
+
+def _glob_source(pattern: str, picomatch: bool = True) -> str:
+    """A glob as a regex: picomatch's reading for fast-glob patterns,
+    minimatch's for the allowlist (no bracket matches its own text there)."""
     out, i, n = [], 0, len(pattern)
     while i < n:
         ch = pattern[i]
@@ -1763,10 +1771,10 @@ def _glob_source(pattern: str) -> str:
             seg_end = j == n or pattern[j] == "/"
             if j - i >= 2 and seg_start and seg_end:
                 if j == n:
-                    out.append(".*")
+                    out.append(_JS_DOT + "*")
                     i = j
                 else:
-                    out.append("(?:.*/)?")
+                    out.append(f"(?:{_JS_DOT}*/)?")
                     i = j + 1
                 continue
             out.append("[^/]*")
@@ -1780,7 +1788,13 @@ def _glob_source(pattern: str) -> str:
                 out.append(re.escape(ch))
                 i += 1
                 continue
-            out.append(bracket[0])
+            content = pattern[i + 1:bracket[1] - 1]
+            if picomatch and not (content.startswith("!") or "\\" in content or _PICOMATCH_SPECIAL.search(content)):
+                # picomatch's "match both": [x] is the class or the text "[x]" (a leading "!" is "^",
+                # special; a backslash goes through JavaScript's escapes, not ported: class only)
+                out.append("(?:" + re.escape(pattern[i:bracket[1]]) + "|" + bracket[0] + ")")
+            else:
+                out.append(bracket[0])
             i = bracket[1]
         elif ch == "{":
             depth, j = 0, i
@@ -1797,7 +1811,7 @@ def _glob_source(pattern: str) -> str:
                 out.append(re.escape(ch))
                 i += 1
                 continue
-            out.append("(?:" + "|".join(_glob_source(opt) for opt in options) + ")")
+            out.append("(?:" + "|".join(_glob_source(opt, picomatch) for opt in options) + ")")
             i = j + 1
         elif ch == "\\" and i + 1 < n:
             out.append(re.escape(pattern[i + 1]))
@@ -1811,12 +1825,41 @@ def _glob_source(pattern: str) -> str:
 _NEVER = re.compile(r"(?!)")
 
 
-def glob_regex(pattern: str) -> re.Pattern:
+def _unclosed_brace(pattern: str) -> bool:
+    """Whether picomatch leaves a "{" open (outside a bracket, not escaped):
+    its regex then holds an unbalanced "(" and matches nothing."""
+    depth, i, n = 0, 0, len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "[" and "]" in pattern[i + 1:]:
+            j = i + 1
+            if j < n and pattern[j] in "!^":
+                j += 1
+            if j < n and pattern[j] == "]":  # a "]" first is part of the class
+                j += 1
+            while j < n and pattern[j] != "]":
+                j += 2 if pattern[j] == "\\" else 1
+            i = j + 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+        i += 1
+    return depth > 0
+
+
+def glob_regex(pattern: str, picomatch: bool = True) -> re.Pattern:
     if pattern.startswith("./"):
         pattern = pattern[2:]
     pattern = re.sub(r"/{2,}", "/", pattern)
-    try:
-        return re.compile("^(?:" + _glob_source(pattern) + ")$", re.DOTALL)
+    if picomatch and _unclosed_brace(pattern):
+        return _NEVER
+    try:  # no "*" or "**" crosses a line break in a name, as in JavaScript
+        return re.compile("^(?:" + _glob_source(pattern, picomatch) + ")\\Z")
     except re.error:  # an invalid class such as [z-a] matches nothing, as in picomatch
         return _NEVER
 
@@ -1825,7 +1868,7 @@ def glob_match(path_text: str, pattern: str) -> bool:
     negate = False
     while pattern.startswith("!") and not pattern.startswith("!("):
         negate, pattern = not negate, pattern[1:]
-    return bool(glob_regex(pattern).match(path_text)) != negate
+    return bool(glob_regex(pattern, picomatch=False).match(path_text)) != negate
 
 
 # fast-glob's tests for a pattern with glob characters (utils/pattern.js).
@@ -1834,7 +1877,6 @@ _DYNAMIC_RES = (
     re.compile(r"\[[^\[]*\]"),
     re.compile(r"(?:^|[^!*+?@])\([^(]*\|[^|]*\)"),
     re.compile(r"[!*+?@]\([^(]*\)"),
-    re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}"),
 )
 # Extglobs (!(x), +(x), *(x), ?(x), @(x)) and regex groups ((a|b)) were not ported.
 _UNSUPPORTED_GLOB_RES = (re.compile(r"[!*+?@]\("), re.compile(r"(?:^|[^!*+?@])\([^(]*\|[^|]*\)"))
@@ -1862,8 +1904,166 @@ def check_globs(patterns: list[str], where: str) -> None:
             )
 
 
+def _has_brace_expansion(pattern: str) -> bool:
+    """fast-glob's hasBraceExpansion: the first "{...}" holds "," or ".."."""
+    start = pattern.find("{")
+    end = pattern.find("}", start + 1) if start != -1 else -1
+    return end != -1 and ("," in pattern[start:end] or ".." in pattern[start:end])
+
+
 def _is_dynamic(pattern: str) -> bool:
-    return "\\" in pattern or any(rx.search(pattern) for rx in _DYNAMIC_RES)
+    """fast-glob's isDynamicPattern: whether a pattern (or one segment of it)
+    holds glob characters, so it must be matched rather than looked up."""
+    if pattern == "":
+        return False
+    return "\\" in pattern or any(rx.search(pattern) for rx in _DYNAMIC_RES) or _has_brace_expansion(pattern)
+
+
+_IS_GLOB_CLOSERS = {"{": "}", "(": ")", "[": "]"}
+_EXTGLOB_RE = re.compile(r"(\\)[^\n\r\u2028\u2029]|([@?!+*]\([^\n\r\u2028\u2029]*\))")
+
+
+def _is_extglob(text: str) -> bool:
+    """is-extglob 2.1.1."""
+    while True:
+        match = _EXTGLOB_RE.search(text)
+        if match is None:
+            return False
+        if match.group(2):
+            return True
+        text = text[match.end():]
+
+
+def _is_glob(text: str) -> bool:
+    """is-glob 4.0.3 in its strict mode, on UTF-16 code units, as glob-parent
+    calls it."""
+    if not text:
+        return False
+    if _is_extglob(text) or text[0] == "!":
+        return True
+    n = len(text)
+
+    def at(k: int) -> str:
+        return text[k] if 0 <= k < n else ""
+
+    index, pipe, close_square, close_curly, close_paren, backslash = 0, -2, -2, -2, -2, -2
+    while index < n:
+        ch = text[index]
+        if ch == "*":
+            return True
+        if at(index + 1) == "?" and ch in "].+)":
+            return True
+        if close_square != -1 and ch == "[" and at(index + 1) != "]":
+            if close_square < index:
+                close_square = text.find("]", index)
+            if close_square > index:
+                if backslash == -1 or backslash > close_square:
+                    return True
+                backslash = text.find("\\", index)
+                if backslash == -1 or backslash > close_square:
+                    return True
+        if close_curly != -1 and ch == "{" and at(index + 1) != "}":
+            close_curly = text.find("}", index)
+            if close_curly > index:
+                backslash = text.find("\\", index)
+                if backslash == -1 or backslash > close_curly:
+                    return True
+        if (close_paren != -1 and ch == "(" and at(index + 1) == "?" and at(index + 2) != ""
+                and at(index + 2) in ":!=" and at(index + 3) != ")"):
+            close_paren = text.find(")", index)
+            if close_paren > index:
+                backslash = text.find("\\", index)
+                if backslash == -1 or backslash > close_paren:
+                    return True
+        if pipe != -1 and ch == "(" and at(index + 1) != "|":
+            if pipe < index:
+                pipe = text.find("|", index)
+            if pipe != -1 and at(pipe + 1) != ")":
+                close_paren = text.find(")", pipe)
+                if close_paren > pipe:
+                    backslash = text.find("\\", pipe)
+                    if backslash == -1 or backslash > close_paren:
+                        return True
+        if ch == "\\":
+            close = _IS_GLOB_CLOSERS.get(at(index + 1))
+            index += 2
+            if close:
+                end = text.find(close, index)
+                if end != -1:
+                    index = end + 1
+            if at(index) == "!":
+                return True
+        else:
+            index += 1
+    return False
+
+
+def _posix_dirname(path: str) -> str:
+    """Node's path.posix.dirname."""
+    if not path:
+        return "."
+    has_root = path[0] == "/"
+    end, matched_slash = -1, True
+    for k in range(len(path) - 1, 0, -1):
+        if path[k] == "/":
+            if not matched_slash:
+                end = k
+                break
+        else:
+            matched_slash = False
+    if end == -1:
+        return "/" if has_root else "."
+    if has_root and end == 1:
+        return "//"
+    return path[:end]
+
+
+_GLOB_PARENT_ENCLOSURE = re.compile("[{\\[][^\n\r\u2028\u2029]*[}\\]]\\Z")
+_GLOB_PARENT_GLOBBY = re.compile(r"(?:^|[^\\])(?:[{\[]|\([^)]+\Z)")
+_GLOB_PARENT_ESCAPED = re.compile(r"\\([!*?|\[\](){}])")
+
+
+def glob_parent(pattern: str) -> str:
+    """glob-parent 5.1.2 as fast-glob calls it (backslashes kept): the folder
+    a pattern's walk starts from, its escapes of glob characters removed."""
+    text = _utf16_units(pattern)
+    if _GLOB_PARENT_ENCLOSURE.search(text):
+        text += "/"
+    text += "a"
+    while True:
+        text = _posix_dirname(text)
+        if not (_is_glob(text) or _GLOB_PARENT_GLOBBY.search(text)):
+            break
+    return join_surrogate_pairs(_GLOB_PARENT_ESCAPED.sub(r"\1", text))
+
+
+def glob_tasks(patterns: list[str]) -> list[tuple[str, list[str], bool]]:
+    """fast-glob's tasks (managers/tasks.js) for brace-expanded include
+    patterns: (base folder, patterns, dynamic). A dynamic task walks from its
+    base; a static one (no glob characters) looks each pattern up. Patterns
+    are grouped by base, those starting with ".." apart; when one base inside
+    the current folder is ".", every pattern inside it shares that task."""
+    tasks: list[tuple[str, list[str], bool]] = []
+    for dynamic in (False, True):
+        kind = [p for p in patterns if _is_dynamic(p) == dynamic]
+        outside = [p for p in kind if p.startswith(("..", "./.."))]
+        inside = [p for p in kind if not p.startswith(("..", "./.."))]
+        for group in (outside, inside):
+            bases: dict[str, list[str]] = {}
+            for pattern in group:
+                bases.setdefault(glob_parent(pattern), []).append(pattern)
+            if group is inside and "." in bases:
+                bases = {".": inside}
+            tasks.extend((base, members, dynamic) for base, members in bases.items())
+    return tasks
+
+
+_DUPLICATE_SLASHES = re.compile(r"(?!^)/{2,}")  # fast-glob's removeDuplicateSlashes
+
+
+def _strip_dot_segment(path_text: str) -> str:
+    """fast-glob's removeLeadingDotSegment: one leading "./" (or ".\\") goes."""
+    return path_text[2:] if path_text[:1] == "." and path_text[1:2] in ("/", "\\") else path_text
 
 
 def expand_braces(pattern: str) -> list[str]:
@@ -2066,17 +2266,19 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     """SKILL.md files under the roots, as fast-glob finds them (dot: true, links
     followed), and the diagnostics discovery itself raises (skf profile).
 
-    Folders are read breadth first, as fast-glob reads them, and only those an
-    include pattern can still reach. Each path is checked as found: a skill
-    folder reached through a symlink is checked once per path, as 1.2.0 does,
-    except that a link back to a folder already on the walk (a cycle) is not
-    followed again; a folder's listing is read once whatever the number of
-    paths to it. The skf profile walks each real folder once instead, its own
-    path before any link to it, keeps one path per real file and says so on
-    stderr. A folder that cannot be read ends the run with exit 2, as in
+    The include patterns become fast-glob's tasks: a pattern with no glob
+    characters is looked up, the others are walked from their base folder
+    (glob_tasks). Folders are read breadth first, as fast-glob reads them, and
+    only those an include pattern can still reach. Each path is checked as
+    found: a skill folder reached through a symlink is checked once per path,
+    as 1.2.0 does, except that a link back to a folder already on the walk (a
+    cycle) is not followed again; a folder's listing is read once whatever the
+    number of paths to it. The skf profile walks each real folder once instead,
+    its own path before any link to it, keeps one path per real file and says
+    so on stderr. A folder that cannot be read ends the run with exit 2, as in
     1.2.0; the skf profile reports it as skf.unreadable_path and goes on. A
-    name that is not valid UTF-8 is skipped, as Node cannot open it either
-    (the skf profile names it on stderr).
+    name that is not valid UTF-8 is skipped, as Node cannot open it either (the
+    skf profile names it on stderr).
     """
     # Each path keeps the text it is sorted by, in UTF-16 code units: its "/"
     # form on every platform, a root that is a file too, so the order is the
@@ -2087,7 +2289,6 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     skf = config.profile == "skf"
     include = [p for p in config.include if not p.startswith("!")]
     exclude = list(config.exclude) + [p[1:] for p in config.include if p.startswith("!")]
-    include_res: list[re.Pattern] = []
     exclude_res: list[re.Pattern] = []
     folder_notes: list[tuple[str, str, str]] = []  # (skipped folder, its real path, folder checked)
     listings: dict[str, list[tuple[str, bool, bool, bool]] | OSError] = {}
@@ -2115,23 +2316,41 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
             listings[real_dir] = cached
         return cached
 
-    def unreadable(exc: OSError, dirpath: str, real: str) -> None:
-        if isinstance(exc, FileNotFoundError):  # gone since it was listed; fast-glob skips it too
+    def unreadable(exc: OSError, dirpath: str, real: str, syscall: str = "scandir") -> None:
+        if isinstance(exc, FileNotFoundError):  # missing, or gone since it was listed; fast-glob skips it too
             return
         exc = OSError(exc.errno, exc.strerror, dirpath)
         if not skf:
-            raise CliError(_node_error(exc))
+            raise CliError(_node_error(exc, syscall))
         if real in reported:
             return
         reported.add(real)
         rel = relative_path(config.cwd, dirpath)
+        what = "folder" if syscall == "scandir" else "path"
         sys.stderr.write(f"skf-skill-check: cannot read {safe_text(rel)}: {exc.strerror}\n")
         problems.append(make_diagnostic(
             "skf.unreadable_path", "error",
-            Finding(f"cannot read folder: {rel} ({exc.strerror})",
+            Finding(f"cannot read {what}: {rel} ({exc.strerror})",
                     "Fix the folder's permissions, or exclude it with --exclude."),
             rel,
         ))
+
+    def look_up(root: str, pattern: str, include_res: list[re.Pattern]) -> None:
+        """A static task: the pattern is a path, stat()ed as fast-glob does."""
+        path = os.path.normpath(os.path.join(root, pattern))
+        syscall = "lstat"
+        try:
+            info = os.lstat(path)
+            if stat.S_ISLNK(info.st_mode):
+                syscall = "stat"
+                info = os.stat(path)
+        except OSError as exc:
+            unreadable(exc, path, path, syscall)
+            return
+        rel = _strip_dot_segment(pattern)
+        if (stat.S_ISREG(info.st_mode) and any(rx.match(rel) for rx in include_res)
+                and not any(rx.match(rel) for rx in exclude_res)):
+            found.setdefault(path, to_posix(path))
 
     for root in config.roots_abs:
         if os.path.isfile(root):
@@ -2142,56 +2361,64 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
             continue
         # fast-glob expands every pattern's braces first (and may refuse a range),
         # then reads and matches with the expanded patterns.
-        expanded_include = [e for pattern in include for e in expand_braces(pattern)]
+        expanded_include = [_DUPLICATE_SLASHES.sub("/", e) for pattern in include for e in expand_braces(pattern)]
         expanded_exclude = [e for pattern in exclude for e in expand_braces(pattern)]
-        include_res[:] = [glob_regex(p) for p in expanded_include]
         exclude_res[:] = [glob_regex(p) for p in expanded_exclude]
-        matcher = _PartialMatcher(expanded_include)
         prune_res = [glob_regex(p[:-3] if p.endswith("/**") else p) for p in expanded_exclude if _prunes_directories(p)]
-        root_real = os.path.realpath(root)
-        # (path, path from the root, real path, real paths on the way, reached through a link)
-        queue = deque([(root, "", root_real, frozenset([root_real]), False)])
-        later: deque = deque()  # skf: folders reached through a link wait for the real tree
-        walked: dict[str, str] = {}  # skf: real folder -> the path it was walked as
-        while queue or later:
-            dirpath, rel_dir, real, chain, via_link = queue.popleft() if queue else later.popleft()
-            if skf:
-                if real in walked:
-                    folder_notes.append((dirpath, real, walked[real]))
-                    continue
-                walked[real] = dirpath
-            entries = listing(real)
-            if isinstance(entries, OSError):
-                unreadable(entries, dirpath, real)
+        for base, patterns, dynamic in glob_tasks(expanded_include):
+            include_res = [glob_regex(p) for p in patterns]
+            if not dynamic:
+                for pattern in patterns:
+                    look_up(root, pattern, include_res)
                 continue
-            prefix = rel_dir + "/" if rel_dir else ""
-            for name, is_dir, is_file, is_link in entries:
-                if _has_bad_utf8(name):
-                    if skf:
-                        shown = name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
-                        sys.stderr.write(
-                            f"skf-skill-check: skipped {safe_text(prefix + shown)}: the name is not valid UTF-8\n"
-                        )
+            matcher = _PartialMatcher(patterns)
+            start = root if base == "." else os.path.normpath(os.path.join(root, base))
+            start_real = os.path.realpath(start)
+            # (path, path from the root as fast-glob gives it, real path, real paths on the way,
+            #  reached through a link)
+            queue = deque([(start, "" if base == "." else base, start_real, frozenset([start_real]), False)])
+            later: deque = deque()  # skf: folders reached through a link wait for the real tree
+            walked: dict[str, str] = {}  # skf: real folder -> the path it was walked as
+            while queue or later:
+                dirpath, rel_dir, real, chain, via_link = queue.popleft() if queue else later.popleft()
+                if skf:
+                    if real in walked:
+                        folder_notes.append((dirpath, real, walked[real]))
+                        continue
+                    walked[real] = dirpath
+                entries = listing(real)
+                if isinstance(entries, OSError):
+                    unreadable(entries, dirpath, real)
                     continue
-                rel = prefix + name
-                if is_dir:
-                    if not matcher.match(rel) or any(rx.match(rel) for rx in prune_res):
+                prefix = rel_dir + "/" if rel_dir else ""
+                for name, is_dir, is_file, is_link in entries:
+                    if _has_bad_utf8(name):
+                        if skf:
+                            shown = name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+                            sys.stderr.write(
+                                f"skf-skill-check: skipped {safe_text(prefix + shown)}: the name is not valid UTF-8\n"
+                            )
                         continue
-                    path = os.path.join(dirpath, name)
-                    if is_link or _IS_WINDOWS:  # resolved once per real folder, however many paths lead to it
-                        child_real = link_targets.get((real, name))
-                        if child_real is None:
-                            child_real = link_targets[(real, name)] = os.path.realpath(os.path.join(real, name))
-                    else:
-                        child_real = os.path.join(real, name)
-                    if child_real in chain:  # a link back to a folder on this walk: do not loop
-                        continue
-                    child = (path, rel, child_real, chain | {child_real}, via_link or is_link)
-                    (later if skf and child[4] else queue).append(child)
-                elif is_file:
-                    if any(rx.match(rel) for rx in include_res) and not any(rx.match(rel) for rx in exclude_res):
+                    rel = prefix + name
+                    matched = _strip_dot_segment(rel)
+                    if is_dir:
+                        if not matcher.match(matched) or any(rx.match(matched) for rx in prune_res):
+                            continue
                         path = os.path.join(dirpath, name)
-                        found.setdefault(path, to_posix(path))
+                        if is_link or _IS_WINDOWS:  # resolved once per real folder, however many paths lead to it
+                            child_real = link_targets.get((real, name))
+                            if child_real is None:
+                                child_real = link_targets[(real, name)] = os.path.realpath(os.path.join(real, name))
+                        else:
+                            child_real = os.path.join(real, name)
+                        if child_real in chain:  # a link back to a folder on this walk: do not loop
+                            continue
+                        child = (path, rel, child_real, chain | {child_real}, via_link or is_link)
+                        (later if skf and child[4] else queue).append(child)
+                    elif is_file:
+                        if any(rx.match(matched) for rx in include_res) and not any(rx.match(matched) for rx in exclude_res):
+                            path = os.path.join(dirpath, name)
+                            found.setdefault(path, to_posix(path))
     files = sorted(found, key=lambda path: js_sort_key(found[path]))
     if skf:
         files = _one_path_per_real_file(files, config)
