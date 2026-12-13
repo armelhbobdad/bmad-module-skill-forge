@@ -495,6 +495,10 @@ def test_the_indeterminate_surface_halt_records_itself_and_export_says_so():
             "Write tool, replacing any earlier one. It writes no result file: `skf-test-skill-result-latest.json` "
             "keeps the last run that reached a verdict") in coverage
     assert "--result-dir" not in coverage
+    # The docs-only halt's message ends a sentence and names a fix, so the export note's "It said: {reason} Fix what
+    # it names" reads (review round 2 of #1334, halt F2).
+    assert ("HALT the same way with \"docs-only skill declares zero items: no API surface to test. Document at "
+            "least one item in SKILL.md, or build the skill from source.\"") in coverage
     load = _flow((root / "skf-export-skill" / "references" / "load-skill.md").read_text(encoding="utf-8"))
     assert ("so a test did run: warn (code `test_report_halted`) \"**Note:** This skill's last test halted before a "
             "verdict: {last_halt.halt_reason} (at {last_halt.phase}). It said: {last_halt.reason} Fix what it names "
