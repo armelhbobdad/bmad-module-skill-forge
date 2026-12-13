@@ -2308,12 +2308,28 @@ def test_an_interactive_halt_after_the_seeder_names_what_it_wrote():
     after the seeder ran never reaches FORGE STATUS, so the halt itself names them (interactive runs only)."""
     contract = _read(REFS / "halt-contract.md")
     sentence = next(s for s in contract.split(". An ") if s.startswith("interactive halt after step 2 seeded"))
-    phases = set(re.findall(r"`(step [0-9b]+:[a-z-]+)`", sentence))
+    listed = sentence[:sentence.index(";")]
+    phases = set(re.findall(r"`(step [0-9b]+:[a-z-]+)`", listed))
     every = set()
     for ref in sorted(REFS.glob("*.md")):
         every |= set(re.findall(r"phase `(step [0-9b]+:[a-z-]+)`", _read(ref)))
+    # Step 2 halts after its seeder in every section from "Seed the Sidecar" on, except the seeder's own.
+    write = _read(REFS / "write-config.md")
+    step_2 = set(re.findall(r"phase `(step 2:[a-z-]+)`", write[write.index("### 2. Seed the Sidecar"):]))
+    # Report.md's one halt is section 4's, and section 4 runs only when {quiet_mode} is true.
+    report = _read(REFS / "report.md")
+    assert "- If section 4 finds `{emitEnvelopeHelper}` missing, halt with phase `step 4:helper-missing`" in report
+    assert _section(report, "### 4.").split("\n\n")[1].startswith("When `{quiet_mode}` is `true`, run")
+    quiet_only = {"step 4:helper-missing"}
     after_seeder = {phase for phase in every if phase.startswith(("step 3:", "step 4:", "step 5:"))}
-    assert phases == after_seeder | {"step 2:forge-data-dir"}, "every named halt that can follow the seeder"
+    assert phases == (after_seeder - quiet_only) | (step_2 - {"step 2:seed-sidecar"}), "every interactive halt after it"
+    assert "`step 4:helper-missing` comes only from a quiet run" in sentence
+    # An interactive run whose FORGE STATUS cannot render shows the same line there.
+    fallback = _section(report, "### 2.")
+    assert fallback.index("FORGE STATUS could not be rendered") < fallback.index(
+        "`{run_dir}/seed-sidecar.json` holds `\"preferences\": \"created\"` or `\"gitignore\": \"added\"`")
+    assert ("`Created {sidecar_path}/preferences.yaml from Skill Forge's defaults. Added _bmad/_memory/ to "
+            ".gitignore.`") in fallback
     assert "`{run_dir}/seed-sidecar.json` holds `\"preferences\": \"created\"` or `\"gitignore\": \"added\"`" in contract
     assert ("`Created {sidecar_path}/preferences.yaml from Skill Forge's defaults. Added _bmad/_memory/ to "
             ".gitignore.`") in contract
