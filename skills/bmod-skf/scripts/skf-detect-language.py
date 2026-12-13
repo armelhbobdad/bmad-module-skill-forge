@@ -55,26 +55,37 @@ pyproject.toml), rule order alone does not decide: the source files settle
 it. They are counted per language family (JavaScript and TypeScript are
 one, so a package.json without tsconfig.json counts for .ts files too, and
 .ts, .tsx, .mts and .cts count together, as do .js, .mjs, .vue, .svelte and
-.astro), over the project's own files only: not below a first folder that
-is hidden or non-core (docs/, examples/, scripts/, tools/, ...), and not in
-a folder at any depth that holds tests, fixtures, a vendored copy or built
-or served files (test/, tests/, __tests__/, spec/, fixtures/, e2e/,
-vendor/, third_party/, node_modules/, dist/, build/, static/), nor a
-*.min.js file. A package's own tools/ or integration/ subpackage counts.
-When one family holds more of them than any other and at least half, the
-first of the manifests in that family decides. Otherwise
-(a tie, no family with half, no source file, or a family none of the
-manifests is in) the first in rule order decides at low confidence, so the
-caller asks; detection_source says which. A manifest at the root decides
+.astro; .pyi counts as Python), over the project's own files only. Below
+the tree's root these are left out:
+  - anything under a first folder that is hidden or non-core (docs/,
+    examples/, scripts/, tools/, ...), a tool's output (build/, dist/) or
+    a test suite (spec/, specs/);
+  - at any depth, a hidden folder, tests and fixtures (test/, tests/,
+    __tests__/, fixtures/, e2e/), a vendored copy (vendor/, third_party/,
+    ...) or node_modules/, and a *.min.js file;
+  - below the first folder, served files (static/), a tool's output
+    directly beside a manifest (packages/ui/dist/), and a docs site,
+    examples, demos or a playground (docs/, examples/, ...) that holds a
+    manifest of its own or whose parent folder holds no source file.
+So a package's own tools/, integration/, build/ or spec/ subpackage counts
+(Go's internal/build, Java's com/acme/spec), and so does src/pkg/docs/ in
+a package with modules of its own. When one family holds more of them
+than any other, at least half and more than one file, the first of the
+manifests in that family decides. Otherwise (a tie, no family with half,
+a single file, no source file, or a family none of the manifests is in)
+the first in rule order decides at low confidence, so the caller asks;
+detection_source says which. tests/bmod-skf/test_skf_detect_language_corpus.py
+pins the answer for every layout PR #1329's reviews tried. A manifest at the root decides
 at its rule's confidence. When none sits at
 the root (CPython's listing holds only Platforms/ and PCbuild/ ones), the
 shallowest manifest below it decides at medium confidence, and
-detected_languages ends with source_language, the language most of the
-tree's source files are written in, so the caller sees both answers.
-source_language is rule 11's count: every source file of the tree by its
-extension, tests and vendored files included, never by family. It can
-name another language than a tie the source files settled (TypeScript
-settled over a tree whose single most common extension is .py). The
+detected_languages ends with source_language, the language of the
+tree's single most common source extension, so the caller sees both
+answers. source_language is rule 11's count: every source file of the
+tree by its extension, tests and vendored files included, never by
+family. It can name another language than a tie the source files settled
+(TypeScript settled over a tree whose single most common extension is
+.py). The
 tsconfig.json check reads every core folder (every folder when no
 manifest is core), so a docs site's tsconfig.json does not make a root
 package.json typescript.
@@ -127,7 +138,9 @@ Output (JSON on stdout):
   fallback_to_extension_frequency: bool (true when rule 11 fired)
   source_language:  the extension-frequency answer over the full tree
                        (rule 11's language, or unknown), whatever decided
-                       `language`: the language most source files are in
+                       `language`: the language of the single most
+                       common source extension (by extension, not by
+                       family)
   detected_languages — ordered, deduplicated list of EVERY manifest-level
                        match: `language` first, then the others ranked as
                        the winner walk ranks them (folder depth, then rule
@@ -175,7 +188,10 @@ with clients/ and packages/ beside it). Then only a later conventional
 folder that matches at any depth (`**/src/main/java`) may still answer,
 and otherwise the whole tree does.
 `include` lists `<folder>/**/*<ext>` for each extension the source folders
-hold (every extension of the language when they hold none); `exclude` lists
+hold (every extension of the language when they hold none); for TypeScript
+and JavaScript that also takes .mts and .cts (TypeScript) and .vue, .svelte
+and .astro, the extensions the family count reads, but only when the
+source folders hold them; `exclude` lists
 the language's test, benchmark and vendored-code globs, then the left-out
 folders. Output: {language, source_folders, include, exclude}, with
 `source_folders` repo-relative (`.` for the repository root). Exit 2 on an
@@ -252,10 +268,12 @@ _EXTENSION_TO_LANGUAGE: dict[str, str] = {
     ".php": "php",
 }
 
-# The family count also reads the extensions of TypeScript's module files
-# and of single-file components, which rule 11 leaves out.
+# The family count also reads the extensions of Python's stub files,
+# TypeScript's module files and single-file components, which rule 11
+# leaves out.
 _FAMILY_EXTENSIONS: dict[str, str] = {
     **_EXTENSION_TO_LANGUAGE,
+    ".pyi": "python",
     ".mts": "typescript",
     ".cts": "typescript",
     ".vue": "javascript",
@@ -283,14 +301,31 @@ _NON_CORE_PATH_SEGMENTS = frozenset({
 # and its files are none of the project's source.
 _VENDORED_SEGMENTS = frozenset({"vendor", "vendored", "third_party", "third-party", "thirdparty"})
 
-# Folders whose files are none of the project's own source at any depth:
-# tests and their fixtures, a vendored copy, and built or served files. The
-# rest of _NON_CORE_PATH_SEGMENTS (tools/, scripts/, integration/, ...) is
-# left out of the family count only as the first folder below the tree's
-# root, since a package's own subpackage may carry such a name.
+# The family count's folder rules (_is_own_source). A folder named here
+# holds none of the project's own source at any depth: tests and their
+# fixtures, a vendored copy, installed packages.
 _NOT_SOURCE_SEGMENTS = _VENDORED_SEGMENTS | frozenset({
-    "test", "tests", "__tests__", "spec", "specs", "fixture", "fixtures", "e2e",
-    "node_modules", "dist", "build", "static",
+    "test", "tests", "__tests__", "fixture", "fixtures", "e2e", "node_modules",
+})
+# A tool's output: left out as the first folder below the tree's root, or
+# directly beside a manifest (packages/ui/dist/ next to packages/ui's
+# package.json). Anywhere else it is a package of the project's own, as Go's
+# internal/build or a Python build subpackage.
+_OUTPUT_SEGMENTS = frozenset({"build", "dist"})
+# Left out only as the first folder: a root spec/ is a test suite, while
+# com/acme/spec/ is a Java package.
+_FIRST_FOLDER_SEGMENTS = frozenset({"spec", "specs"})
+# Served files: left out below the first folder (a Django or Flask package's
+# static/), while a root static/ may hold the project's own frontend.
+_SERVED_SEGMENTS = frozenset({"static"})
+# A docs site, examples, demos or a playground: below the first folder they
+# are left out when the folder holds its own manifest (a site of its own) or
+# its parent holds no source file (sdk-js/examples/ beside sdk-js/src/); a
+# package's own subpackage of that name (src/pkg/docs/ in a package with
+# modules of its own) counts.
+_CONTENT_SEGMENTS = frozenset({
+    "docs", "doc", "website", "websites", "www", "example", "examples", "demo", "demos",
+    "sample", "samples", "playground", "playgrounds",
 })
 
 
@@ -519,27 +554,44 @@ def _detected_languages(payload: dict[str, Any], winner: dict[str, Any]) -> list
 _FAMILY = {"typescript": "javascript"}
 
 
-def _is_own_source(parts: list[str]) -> bool:
+def _is_own_source(parts: list[str], manifest_folders: set[tuple[str, ...]],
+                   source_folders: set[tuple[str, ...]]) -> bool:
     """Whether a file, its path given below the tree's root, is the project's
-    own source for the family count: its first folder is neither hidden nor
-    non-core, no folder holds tests, fixtures, a vendored copy or built or
-    served files, and it is no minified bundle."""
+    own source for the family count (see the module docstring). The sets
+    hold the folders, below the root, that directly hold a manifest and a
+    source file."""
     folders = parts[:-1]
-    if folders and not _is_core(folders[:1]):
+    if parts[-1].lower().endswith(".min.js"):
         return False
-    if any(seg.startswith(".") or seg.lower() in _NOT_SOURCE_SEGMENTS for seg in folders):
-        return False
-    return not parts[-1].lower().endswith(".min.js")
+    for i, seg in enumerate(folders):
+        name = seg.lower()
+        if seg.startswith(".") or name in _NOT_SOURCE_SEGMENTS:
+            return False
+        if i == 0 and (not _is_core([seg]) or name in _OUTPUT_SEGMENTS or name in _FIRST_FOLDER_SEGMENTS):
+            return False
+        if i == 0:
+            continue
+        if name in _SERVED_SEGMENTS:
+            return False
+        if name in _OUTPUT_SEGMENTS and tuple(folders[:i]) in manifest_folders:
+            return False
+        if name in _CONTENT_SEGMENTS and (tuple(folders[:i + 1]) in manifest_folders
+                                          or tuple(folders[:i]) not in source_folders):
+            return False
+    return True
 
 
 def _source_families(tree: list[str]) -> Counter[str]:
     """The project's own source files (_is_own_source) counted per language
     family, so .ts and .tsx, or .js and .mjs, count as one."""
     root = _tree_root(tree)
+    below = [parts for parts in (_parts(path)[len(root):] for path in tree) if parts]
+    manifest_folders = {tuple(parts[:-1]) for parts in below if _rule_of(parts[-1]) is not None}
+    source_folders = {tuple(parts[:-1]) for parts in below if _extension(parts[-1]) in _FAMILY_EXTENSIONS}
     counts: Counter[str] = Counter()
-    for path in tree:
-        language = _FAMILY_EXTENSIONS.get(_extension(path))
-        if language is not None and _is_own_source(_parts(path)[len(root):]):
+    for parts in below:
+        language = _FAMILY_EXTENSIONS.get(_extension(parts[-1]))
+        if language is not None and _is_own_source(parts, manifest_folders, source_folders):
             counts[_FAMILY.get(language, language)] += 1
     return counts
 
@@ -571,6 +623,8 @@ def _settle(deciding: list[tuple[int, int, str, dict[str, Any]]],
             why = f"{' and '.join(sorted(ties))} tie at {count} of {total} source files"
         elif count / total < _DOMINANCE_THRESHOLD:
             why = f"no language holds half of the source files: {family} has {count} of {total}"
+        elif count == 1:
+            why = f"a single source file of the project's own, a {family} one, is too few"
         else:
             for _depth, _rank, m_path, m_result in shallowest:
                 if _FAMILY.get(m_result["language"], m_result["language"]) == family:
@@ -663,6 +717,15 @@ _SCOPE_RULES: dict[str, tuple[tuple[str, ...], tuple[str, ...] | None, tuple[str
     "unknown": ((), (), ("**/test/**", "**/tests/**")),
 }
 
+# Extensions an include also lists when the chosen files hold them: the ones
+# the family count reads for TypeScript and JavaScript beyond _SCOPE_RULES'
+# own, so a brief settled by .mts or .vue files includes them. A tree with
+# none of them keeps the include _SCOPE_RULES gives.
+_SCOPE_EXTRA_EXTENSIONS: dict[str, tuple[str, ...]] = {
+    "typescript": (".mts", ".cts", ".vue", ".svelte", ".astro"),
+    "javascript": (".vue", ".svelte", ".astro"),
+}
+
 
 def _depth_below(parts: list[str], folder: str) -> int:
     """How many of a file's folder segments reach down to `folder` (whose
@@ -702,10 +765,11 @@ def scope_patterns(tree: list[str], language: str) -> dict[str, Any]:
     """A brief's include and exclude patterns for `language` from the file
     list alone (see the module docstring)."""
     exts, conventional, excludes = _SCOPE_RULES[language]
+    every_ext = exts + _SCOPE_EXTRA_EXTENSIONS.get(language, ())
     root = _tree_root(tree)
     prefix = "".join(f"{seg}/" for seg in root)
     paths = [parts for parts in (_parts(p)[len(root):] for p in tree) if parts]
-    files = [parts for parts in paths if not exts or _extension(parts[-1]) in exts]
+    files = [parts for parts in paths if not exts or _extension(parts[-1]) in every_ext]
     sources = [parts for parts in files if _is_core(parts[:-1])]
     folders: list[str] = []
     merged = False  # a source folder held files but left a package's out
@@ -726,7 +790,7 @@ def scope_patterns(tree: list[str], language: str) -> dict[str, Any]:
         left_out = sorted({parts[0] for parts in files if len(parts) > 1 and not _is_core(parts[:1])})
     chosen = ([parts for parts in files if any(_depth_below(parts, f) for f in folders)] if folders
               else sources)
-    held = [ext for ext in exts if any(_extension(parts[-1]) == ext for parts in chosen)] or list(exts)
+    held = [ext for ext in every_ext if any(_extension(parts[-1]) == ext for parts in chosen)] or list(exts)
     names = [f"*{ext}" for ext in held] or ["*"]
     bases = [f"{prefix}{folder}/" for folder in folders] or [prefix]
     exclude: list[str] = []

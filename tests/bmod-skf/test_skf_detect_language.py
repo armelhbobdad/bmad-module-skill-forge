@@ -837,7 +837,7 @@ def test_a_src_tools_folder_counts_for_its_own_language():
 
 def test_tools_as_the_first_folder_and_tests_at_any_depth_still_drop_out():
     result = _tie([*[f"tools/t{i}.js" for i in range(9)], *[f"pkg/sub/tests/t{i}.js" for i in range(9)],
-                   *[f"pkg/sub/spec/s{i}.js" for i in range(9)], *[f"pkg/m{i}.py" for i in range(3)]])
+                   *[f"spec/s{i}.js" for i in range(9)], *[f"pkg/m{i}.py" for i in range(3)]])
     assert (result["language"], result["confidence"]) == ("python", "high")
     assert "the language of 3 of the 3 source files" in result["detection_source"]
 
@@ -866,9 +866,12 @@ def test_a_python_package_s_static_admin_scripts_do_not_count():
     assert "the language of 26 of the 26 source files" in result["detection_source"]  # with setup.py
 
 
-@pytest.mark.parametrize("folder", ["vendor", "third_party", "node_modules", "dist", "build"])
+@pytest.mark.parametrize("folder", ["pkg/vendor", "pkg/third_party", "pkg/node_modules", "dist", "build",
+                                    "packages/ui/dist"])
 def test_vendored_and_built_files_do_not_count(folder):
-    result = _tie([*[f"pkg/{folder}/b{i}.js" for i in range(9)], "pkg/app.min.js", "pkg/m0.py", "pkg/m1.py"])
+    """A vendored copy or node_modules at any depth; a tool's output as the first folder or beside a manifest."""
+    result = _tie([*[f"{folder}/b{i}.js" for i in range(9)], "packages/ui/package.json", "pkg/app.min.js",
+                   "pkg/m0.py", "pkg/m1.py"])
     assert (result["language"], result["confidence"]) == ("python", "high")
     assert "the language of 2 of the 2 source files" in result["detection_source"]
 
@@ -968,7 +971,8 @@ def test_rule_order_decides_within_one_depth():
     assert (result["language"], result["confidence"]) == ("typescript", "low")
     assert result["detected_languages"] == ["typescript", "rust"]
     # Sources below the root settle it, at the medium confidence of a manifest below the root.
-    result = mod.detect({"tree": ["x/Cargo.toml", "x/src/lib.rs", "y/package.json", "y/tsconfig.json"]})
+    result = mod.detect({"tree": ["x/Cargo.toml", "x/src/lib.rs", "x/src/main.rs", "y/package.json",
+                                  "y/tsconfig.json"]})
     assert (result["language"], result["confidence"]) == ("rust", "medium")
     assert result["detected_languages"] == ["rust", "typescript"]
     assert "x/Cargo.toml" in result["detection_source"]
@@ -1180,3 +1184,21 @@ def test_scope_patterns_refuse_bad_input_with_2(tmp_path, args, message):
     listing.write_bytes(b"" if "--empty" in args else b"src/a.py\n")
     proc = run_cli("scope-patterns", "--tree-file", str(listing), *[a for a in args if a != "--empty"])
     assert proc.returncode == 2 and message in proc.stderr, proc.stderr
+
+
+@pytest.mark.parametrize("tree,language,include", [
+    pytest.param(["package.json", "tsconfig.json", *[f"src/m{i}.mts" for i in range(3)], "src/c.cts"], "typescript",
+                 ["src/**/*.mts", "src/**/*.cts"], id="mts-cts"),
+    pytest.param(["package.json", "tsconfig.json", "src/main.ts", "src/App.vue", "src/Card.svelte",
+                  "src/pages/index.astro"], "typescript",
+                 ["src/**/*.ts", "src/**/*.vue", "src/**/*.svelte", "src/**/*.astro"], id="components-ts"),
+    pytest.param(["package.json", "src/main.js", "src/App.vue"], "javascript", ["src/**/*.js", "src/**/*.vue"],
+                 id="components-js"),
+    # A tree with none of them keeps the include _SCOPE_RULES gives.
+    pytest.param(["package.json", "tsconfig.json", "README.md"], "typescript", ["**/*.ts", "**/*.tsx"],
+                 id="none-held"),
+])
+def test_scope_patterns_include_the_extensions_the_family_count_reads(tree, language, include):
+    """Review round 3 of PR #1329: a tree settled as TypeScript by its .mts or .vue files got an include that matched
+    none of them."""
+    assert mod.scope_patterns(tree, language)["include"] == include

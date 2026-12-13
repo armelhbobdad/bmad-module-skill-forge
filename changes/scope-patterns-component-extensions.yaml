@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-brief-skill, skf-quick-skill, skf-analyze-source
+summary: |
+  A brief's suggested `scope.include` for a TypeScript or JavaScript project now lists `.mts` and `.cts` files (TypeScript) and `.vue`, `.svelte` and `.astro` components when its source folders hold them. Before, a project written in `.mts` files or Vue components got an include that matched none of them. A project without such files keeps the include it had.
+prs: [1329]
