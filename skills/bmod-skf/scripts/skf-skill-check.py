@@ -70,7 +70,9 @@ nothing on stdout).
 
 --fix edits lines in place: it never re-serializes the frontmatter, never
 discards frontmatter it cannot parse, verifies each edit by parsing the result
-and writes atomically (a fresh temp file named .skf-<12 hex digits>.tmp beside
+(the same data, each alias naming the same list: moving the name key past an
+anchor name used twice, so that an alias names another list, is not applied,
+where 1.2.0 renames the anchors) and writes atomically (a fresh temp file named .skf-<12 hex digits>.tmp beside
 the real file, its mode kept).
 It changes `description` only with --fix-description. A symlinked SKILL.md is
 written through when its real path is inside a scanned root (a SKILL.md given
@@ -3845,15 +3847,17 @@ def _leaf_identity(item: Any) -> tuple:
 
 
 def _same_data(first: Any, second: Any, limit: int | None = None) -> bool:
-    """Whether two YAML values hold the same data: the same leaves in the
-    same lists and mappings, mapping keys in the same order. The values are
-    walked side by side, and a pair of lists or mappings met again counts as
-    equal (a bisimulation), so aliases and cycles, a braid included, cost one
-    visit per pair. Two values parsed from the same text pair each container
-    with its twin, so the walk is linear; with a limit, a walk that visits
-    more pairs than that gives False, which keeps a hostile pair of
-    look-alike graphs from making it quadratic."""
-    seen: set[tuple[int, int]] = set()
+    """Whether two YAML values are the same data: the same leaves in the same
+    lists and mappings, mapping keys in the same order, and the same sharing.
+    The values are walked side by side and each list or mapping is paired
+    with one partner for good (an isomorphism): one met again with its
+    partner is not walked twice, so aliases and cycles, a braid included,
+    cost one visit each, and one met with another partner is a difference
+    (a ring of 7 lists is not a ring of 11, and String() can tell an alias
+    to one from an alias to the other). With a limit, a walk that pairs more
+    lists and mappings than that gives False."""
+    forward: dict[int, int] = {}
+    backward: dict[int, int] = {}
     stack = [(first, second)]
     while stack:
         a, b = stack.pop()
@@ -3864,11 +3868,13 @@ def _same_data(first: Any, second: Any, limit: int | None = None) -> bool:
             continue
         if not (a_box and b_box) or isinstance(a, dict) != isinstance(b, dict) or len(a) != len(b):
             return False
-        pair = (id(a), id(b))
-        if pair in seen:
+        a_id, b_id = id(a), id(b)
+        if a_id in forward or b_id in backward:
+            if forward.get(a_id) != b_id or backward.get(b_id) != a_id:
+                return False
             continue
-        seen.add(pair)
-        if limit is not None and len(seen) > limit:
+        forward[a_id], backward[b_id] = b_id, a_id
+        if limit is not None and len(forward) > limit:
             return False
         if isinstance(a, dict):
             if list(a) != list(b):
