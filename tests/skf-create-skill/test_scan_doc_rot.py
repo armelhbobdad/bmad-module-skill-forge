@@ -159,6 +159,33 @@ def test_only_a_heading_at_or_above_the_release_level_ends_it(heading, release):
     assert match["section"] == (None if heading.endswith("1.9.0") else heading)
 
 
+@pytest.mark.parametrize("line, named", [
+    ("Session handling changed in this PR.", []),          # the word, not the export
+    ("The session pool is closed now.", []),
+    ("`Session` was reworked.", ["Session"]),               # in backticks
+    ("Session() now takes a timeout.", ["Session"]),        # a call
+    ("Use `Session.open()` instead.", ["Session", "Session.open"]),  # dotted, in backticks
+    ("Session.open gained a timeout.", ["Session", "Session.open"]),  # dotted: matched as before
+    ("Added close_all to the pool.", ["close_all"]),         # not a plain word: an underscore
+    ("Client.close_all gained a timeout.", ["Client", "Client.close_all", "close_all"]),
+    ("HTTPClient now retries.", ["HTTPClient"]),             # an inner capital
+    ("parse2 replaces the old one.", ["parse2"]),            # a digit
+])
+def test_a_plain_word_names_its_export_only_in_backticks_or_as_a_call(line, named):
+    exports = frozenset({"Session", "Session.open", "close_all", "Client", "Client.close_all", "HTTPClient",
+                         "parse2"})
+    found = scan_text(f"## [3.1.0]\n\n### Added\n\n- {line}\n", "changelog.md", exports, True)
+    assert [m["exports"] for m in found if m["line_number"] == 5] == ([named] if named else [])
+
+
+def test_a_keyword_line_still_lists_a_plain_word_export():
+    """The guard decides only whether a line with no keyword is a candidate:
+    a keyword line is one already, and its `exports` tell the judgment pass
+    what it may touch."""
+    (match,) = scan_text("- Session was deprecated in 3.0.\n", "changelog.md", frozenset({"Session"}), True)
+    assert (match["pattern"], match["exports"]) == ("deprecated", ["Session"])
+
+
 def test_without_provenance_only_keywords_are_candidates():
     """The scan as it was: the sample gives only `### Deprecated`'s lines."""
     assert [m["line_number"] for m in scan_text(KEEP_A_CHANGELOG, "changelog.md")] == [7, 8]

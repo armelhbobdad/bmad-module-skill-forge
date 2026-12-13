@@ -55,7 +55,7 @@ The script prints `{scanned, scanned_skipped, matches, match_count, excluded_cou
 - `context_line`: the line itself
 - `pattern`: the correction keyword the line holds, or null for a changelog, release or pull request line that only names an export
 - `candidate_category`: the kind of change that keyword suggests, such as `Deprecation`, `Removal` or `Rename` (null with `pattern`); a ranking hint to check, not a verdict
-- `exports`: the provenance map's export names the line names
+- `exports`: the provenance map's export names the line names. A name that reads as a plain word (`Session`: letters only, no `_`, digit or inner capital) makes a line with no keyword a candidate only when the line writes it in backticks or as a call (`Session(`), since "Session handling changed" uses the word; a keyword line lists it wherever it says it
 - `release` and `section`: the nearest heading above the line that names a version (`## [2.3.0] - 2024-05-01`, `## v2.3.0`), and the nearest one under it (`### Removed`), each null when there is none. A release ends at the next heading of its level or a higher one that names no version (a pull request's `## #11: Rename Client`): the lines under that heading have no `release`, and the heading is their `section`
 - `occurrences` and `duplicate_of`: how many keyword hits collapsed into this candidate (two keywords of one kind on one line count twice), and where the others are
 

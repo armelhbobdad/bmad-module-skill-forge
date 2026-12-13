@@ -17,16 +17,18 @@ bullet that names `Client.close_all`, or "Renamed `load` to `read`", holds
 none. So with --provenance (the staged provenance map), a line of the
 project's own announcements (the temporal feeder's changelog.md,
 releases.md and prs.md) that names an export the map lists is a candidate
-too. Every candidate carries the nearest headings above it: `release`, the
-nearest one naming a version (`## [2.3.0] - 2024-05-01`, `## v2.3.0`), and
-`section`, the nearest one under that (`### Removed`). A release ends at the
-next heading of its level or a higher one (fewer `#`s): one that names no
-version (a pull request's `## #11: Rename Client`) leaves the lines under it
-with no release. The step's judgment
-pass decides which candidates are live corrections, then caps the blocks at
-10. Running the scan here (instead of in-prompt) keeps the candidate list
-identical for identical feeders: the model never hand-greps multi-KB
-artifacts.
+too; an export whose name reads as a plain word (`Session`) only when the
+line writes it in backticks or as a call (`Session(`), since "Session
+handling changed" uses the word. Every candidate carries the nearest
+headings above it: `release`, the nearest one naming a version
+(`## [2.3.0] - 2024-05-01`, `## v2.3.0`), and `section`, the nearest one
+under that (`### Removed`). A release ends at the next heading of its level
+or a higher one (fewer `#`s): one that names no version (a pull request's
+`## #11: Rename Client`) leaves the lines under it with no release. The
+step's judgment pass decides which candidates are live corrections, then
+caps the blocks at 10. Running the scan here (instead of in-prompt) keeps
+the candidate list identical for identical feeders: the model never
+hand-greps multi-KB artifacts.
 
 Before it returns, the script drops matches that land inside the compiled
 SKILL.md's own YAML frontmatter or its own `## Migration & Deprecation
@@ -171,6 +173,11 @@ _CHANGE_SECTION = re.compile(
 # The marks around a heading's words: `[Removed]`, `Removed:`, `⚠ BREAKING CHANGES`.
 _HEADING_MARKS = re.compile(r"^[\W_]+|[\W_]+$")
 _IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*")
+# An export name that reads as a plain word (letters only, no inner capital:
+# `Session`, `parse`), which prose uses as the word as often as for the export.
+_PLAIN_WORD = re.compile(r"[A-Za-z][a-z]*")
+# An inline code span: `Session`, `Session.close()`.
+_CODE_SPAN = re.compile(r"`[^`]+`")
 
 # Cap on the candidate pool one run hands the judgment pass (step-doc-rot.md §2).
 # The pass keeps at most 10 corrections (step 5b budgets the compiled body at 400
@@ -179,12 +186,24 @@ _IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*")
 DEFAULT_MAX_CANDIDATES = 50
 
 
-def named_exports(line: str, exports: frozenset[str]) -> list[str]:
+def named_exports(line: str, exports: frozenset[str], plain_words: bool = False) -> list[str]:
     """The known export names `line` names: each dotted identifier on it
     (`Client.close_all`) and each of its parts (`close_all`), checked
-    against the set. Sorted, each once."""
+    against the set. A one-word identifier that reads as a plain word
+    (`Session`: letters only, no `_`, digit or inner capital) names its
+    export only when the line writes it in backticks or as a call
+    (`Session(`): "Session handling changed" uses the word. With
+    `plain_words` (a line a keyword already makes a candidate, where the
+    list only tells the judgment pass what it may touch) such a word counts
+    wherever the line says it. Sorted, each once."""
+    spans = [m.span() for m in _CODE_SPAN.finditer(line)]
     found: set[str] = set()
-    for token in _IDENTIFIER.findall(line):
+    for match in _IDENTIFIER.finditer(line):
+        token = match.group()
+        if not plain_words and "." not in token and _PLAIN_WORD.fullmatch(token):
+            in_code = any(start < match.start() and match.end() < end for start, end in spans)
+            if not in_code and not line.startswith("(", match.end()):
+                continue
         for name in (token, *token.split(".")):
             if name in exports:
                 found.add(name)
@@ -224,17 +243,15 @@ def scan_text(
                 if release is not None and level <= release_level:
                     release, release_level = None, 0
                 section = title
-        named = named_exports(line, exports) if exports else []
         lowered = line.lower()
+        hits = [(pattern, category) for pattern, category in PATTERN_TABLE if pattern.lower() in lowered]
+        named = named_exports(line, exports, plain_words=bool(hits)) if exports else []
         context = {"context_line": line.strip(), "line_number": idx, "exports": named,
                    "release": release, "section": None if heading else section}
-        hit = False
-        for pattern, candidate_category in PATTERN_TABLE:
-            if pattern.lower() in lowered:
-                hit = True
-                matches.append({"source": source, "pattern": pattern,
-                                "candidate_category": candidate_category, **context})
-        if not hit and export_feeder and named:
+        for pattern, candidate_category in hits:
+            matches.append({"source": source, "pattern": pattern,
+                            "candidate_category": candidate_category, **context})
+        if not hits and export_feeder and named:
             matches.append({"source": source, "pattern": None, "candidate_category": None, **context})
     return matches
 
