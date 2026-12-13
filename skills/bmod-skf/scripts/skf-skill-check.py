@@ -99,7 +99,11 @@ Differences from skill-check 1.2.0 that hold in both profiles:
     ported;
   - extglobs and (a|b) groups in any pattern, and POSIX classes in include
     and exclude patterns, are refused with exit 2 (1.2.0's picomatch misreads
-    POSIX classes; the allowlist, read by minimatch, accepts them);
+    POSIX classes; the allowlist, read by minimatch, accepts them); so is, in
+    an include or exclude, a "|", a double quote or an escape such as
+    "\\d", "\\b", "\\n" or "\\1" outside a bracket, which picomatch passes
+    into its regex as alternation, quoting, a class or a control character
+    ("\\a" stays the letter, as in JavaScript);
   - a symlink back to a folder already on the walk is not followed again
     (fast-glob follows it until the system refuses the path: on Linux 41
     copies of each skill below it, or exit 2 with "ELOOP: too many symbolic
@@ -124,8 +128,9 @@ Differences from skill-check 1.2.0 that hold in both profiles:
   - output.reportPath is written the same way: in a read-only folder that
     already holds the report, 1.2.0 writes it in place and the port exits 2;
     a hard-linked report is replaced, not written through; a bind-mounted
-    report (EBUSY) is exit 2, and so is a device such as /dev/null or a FIFO
-    ("it is not a regular file"), where 1.2.0 writes into them; when the
+    report (EBUSY) is exit 2, and so is a device such as /dev/null, a FIFO
+    or /dev/stdout on a pipe ("it is not a regular file"), where 1.2.0
+    writes into them; when the
     report cannot be written, 1.2.0 prints it on stdout and then exits 2,
     the port prints nothing (exit 2 never prints on stdout); after a report
     it wrote, 1.2.0 prints "Wrote <path>" on stdout, and the port prints
@@ -148,23 +153,42 @@ Differences from skill-check 1.2.0 that hold in both profiles:
     - a core tag on a node of the wrong kind (!!str, !!int, !!float, !!bool
       or !!null on a list or mapping, !!seq on a scalar or on nothing, !!map
       on a list, a scalar or nothing, and !!binary, !!timestamp, !!set,
-      !!omap or !!pairs on the wrong kind) is frontmatter.required, where
-      yaml keeps the plain value with a warning; !!binary with unpadded or
-      invalid base64 is frontmatter.required, where yaml decodes it
-      leniently; and !!timestamp on text that is not a date is read as
-      text, where 1.2.0 gives frontmatter.required;
+      !!omap or !!pairs on the wrong kind) in a value is
+      frontmatter.required, where yaml keeps the plain value with a warning
+      (inside a key it is no error: the key is named, see below); !!binary
+      with unpadded or invalid base64 is frontmatter.required, where yaml
+      decodes it leniently; and !!timestamp on text that is not a date is
+      read as text, where 1.2.0 gives frontmatter.required;
     - String() of a value tagged !!binary, !!timestamp, !!set or !!omap is
       "[object Object]" (an !!omap joins its pairs), where 1.2.0 decodes the
       binary as UTF-8 and gives a local date, "[object Set]" or "[object
       Map]", so duplicates.name and duplicates.description group such skills
-      differently; a !!timestamp key is named "[object Object]" too (a list
-      or mapping used as a key is named from its source as yaml prints it,
-      but without the comments inside it, which PyYAML does not keep);
-    - a list or mapping whose lists reach back through aliases to one that
-      holds them, each list held by different lists (a braid), is folded once
-      per path in both tools: the time grows exponentially with the depth,
-      faster in the port (20 levels: 8 s against 1.3 s; 22 levels: 31 s
-      against 3.7 s); repeated aliases within one list are folded once;
+      differently; a !!timestamp key is named "[object Object]" too;
+    - a list or mapping used as a key is named from its source as yaml
+      prints it, except for the comments inside it (PyYAML keeps none), blank
+      lines between its items, the non-specific tag "!" on a list or mapping
+      ("!!seq" in yaml), tags written with %-escapes or a %TAG handle, which
+      the port prints resolved, !!binary and !!timestamp scalars ("[object
+      Object]"), a core tag on text it does not match ("!!null x", "!!bool
+      yes") or on the wrong kind of node, !!omap and !!pairs items that are
+      not single pairs, and !!set entries written with a null value; only
+      the frontmatter.unknown_fields or metadata message changes;
+    - a name or description whose lists reach back through aliases to one
+      that holds them, each list held by different lists (a braid), is
+      joined by String() once per path in both tools: the time grows
+      exponentially with the depth, faster in the port (20 levels: 8 s
+      against 1.3 s; 22 levels: 31 s against 3.7 s); repeated aliases within
+      one list are joined once, and a braid in any other field costs nothing
+      (--fix compares the fields it did not change pair by pair, in time
+      linear in the frontmatter);
+    - a few hand-made flow shapes are read differently: a ":" with no key
+      before it ("[: v]", "{:}"), a key over two lines in a flow mapping or a
+      tag or anchor right after a quoted scalar ("{'q'!t }") is
+      frontmatter.required in the port only, and a "#" right after a closing
+      bracket or a "-" alone in a flow collection is frontmatter.required in
+      1.2.0 only ("?" and ":" inside or at the start of a plain flow scalar,
+      as in "[what is X?]" or "[:rocket:, fast]", are read as yaml reads
+      them);
     - NUL and the other characters PyYAML refuses are carried by stand-in
       characters the frontmatter does not use; a frontmatter that leaves
       fewer than four of the about 858000 candidates unused (3.4 MB) is
@@ -186,18 +210,25 @@ Differences from skill-check 1.2.0 that hold in both profiles:
     "}" in an option that is not the last ("{e\\},a}") ends the braces; a
     comma inside a bracket inside braces ("{a,[b,c]}") splits, where braces
     keeps the bracket whole; options whose first starts with ".." ("{..a,b}",
-    "{..,a}") are expanded, where braces keeps them as text; a range with a
+    "{..,a}") are expanded, where braces keeps them as text and picomatch
+    then reads "{..,a}" as a character range from "," to "a" that drops part
+    of the segment ("skills/{..,a}/**" excludes "skills/?" and "skills/["
+    in 1.2.0); a range with a
     trailing ".." ("{a..b..}") stays text, where braces expands it; and in
     the allowlist minimatch also expands braces inside brackets and stops at
     100000 results, which the port does not;
   - a "!" left at the start of an exclude ("!x" in exclude, "!!x" in
     include) is a literal character, where fast-glob drops one "!" and reads
     a second as negation; "(x)" with no "|" is literal text, where picomatch
-    reads it as a group; and "?" or a bracket matches one code point, where
-    JavaScript matches one UTF-16 code unit (half of an emoji);
-  - diagnostics are ordered as localeCompare orders them only for ASCII and
-    precomposed Latin letters; other characters (emoji, fullwidth letters,
-    "\u00df", "\u00e6", symbols) sort after them by code point;
+    reads it as a group; a "$" before more text or a ")" before "?", "*"
+    or "+" is literal text, where picomatch passes it into its regex (an end
+    of text, a quantifier); and "?" or a bracket matches one code point,
+    where JavaScript matches one UTF-16 code unit (half of an emoji);
+  - diagnostics are ordered as localeCompare orders them only for printable
+    ASCII and precomposed Latin letters; control characters (a tab or line
+    break in a folder name) sort first in 1.2.0 and after the letters in
+    the port, and other characters (emoji, fullwidth letters, "\u00df",
+    "\u00e6", symbols) sort after them by code point;
   - on POSIX a folder whose name holds a backslash is checked under its own
     name, where fast-glob turns the backslash into "/": 1.2.0 reads
     "skills/\\a/SKILL.md" as "skills/a/SKILL.md", so it checks that file
@@ -207,13 +238,15 @@ Differences from skill-check 1.2.0 that hold in both profiles:
     skills from there.
 Like 1.2.0, the parity profile writes output.reportPath through a symlink
 planted there, creates only the folders of reportPath itself (a folder it
-cannot make is Node's mkdir error, such as ENOENT for a link there to a
-folder that does not exist, exit 2), and words a report it cannot write as
-1.2.0 does (EISDIR for a folder, EACCES for a read-only folder or report
-file). It treats an argument that is not valid UTF-8 as Node does: the bad
-bytes become U+FFFD, one for each maximal invalid sequence (--skill-dir-name
-is refused instead, exit 2); a lone surrogate escape in reportPath becomes
-U+FFFD too.
+cannot make is Node's mkdir error, as MKDirpSync words it: ENOENT for a
+link there to a folder that does not exist, ELOOP for a link loop, EEXIST
+for a file, exit 2), and words a report it cannot write as 1.2.0 does
+(EISDIR for a folder, EACCES for a read-only folder or report file, EROFS on
+a read-only mount, ELOOP for a link loop; a NUL in reportPath gets Node's
+"must be a string ... without null bytes"). It treats an argument or a
+config file that is not valid UTF-8 as Node does: the bad bytes become
+U+FFFD, one for each maximal invalid sequence (--skill-dir-name is refused
+instead, exit 2); a lone surrogate escape in reportPath becomes U+FFFD too.
 The skf profile also: walks each real folder once, its own path before any
 link to it, keeps one path per real file and names the links it skipped on
 stderr; reports an unreadable folder as skf.unreadable_path and goes on
