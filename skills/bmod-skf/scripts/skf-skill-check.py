@@ -343,15 +343,19 @@ JS_MAX_STRING_LENGTH = (1 << 29) - 24
 class _Fold:
     """Fold a value made of YAML lists and mappings, children first, without
     recursion (a chain of a thousand nested aliases is fine). An alias makes
-    one list or mapping appear many times, so a folded container is reused.
-    When no child's walk came back to it or above it, its result is the same
-    wherever it appears and is kept for the whole fold. Otherwise its result
-    depends on the containers being folded around it, so it is kept only
-    while the container holding it is folded, for its other appearances
-    there (an alias repeated in one list). Shared and cyclic shapes are then
-    folded once per container holding them, and nothing outlives the
-    container it was needed for. A subclass says which values are containers
-    and how results combine."""
+    one container appear many times, and a container met again while it is
+    being folded (a cycle) gives cycle(), so a container's result can depend
+    on which containers are being folded when it is reached. It can only
+    depend on those that both reach it and are reached from it: the
+    containers of its strongly connected component. A result computed while
+    none of them was being folded is the same wherever that holds again, so
+    it is kept for the whole fold; any other result is kept while the
+    container holding it is folded, for its other appearances there. Shared
+    shapes and cycles private to one container are folded once; a cycle that
+    runs through many holders, such as lists that each reach back to the
+    outermost one, is folded once per path, as String() folds it in
+    JavaScript: its time grows exponentially with its depth, in both tools.
+    A subclass says which values are containers and how results combine."""
 
     def __init__(self) -> None:
         self.memo: dict[int, Any] = {}
@@ -378,60 +382,106 @@ class _Fold:
     def finish(self, acc: Any, value: Any) -> Any:
         raise NotImplementedError
 
-    def run(self, root: Any) -> Any:
-        never = 1 << 62
-        if not self.is_container(root):
-            return self.leaf(root)
-        active: dict[int, int] = {}  # id(container) -> depth, for containers being folded
-        # A frame: [value, depth, children, next child, accumulator, shallowest depth a
-        #           child's walk reached, its own depth if it holds itself, results of
-        #           children that depend on the containers around them (id -> (result, reach))]
-        frames: list[list] = []
+    def _components(self, root: Any) -> tuple[dict[int, list], dict[int, int]]:
+        """The children of every container under root, and the strongly
+        connected component each belongs to (Tarjan's algorithm, iterative)."""
+        kids: dict[int, list] = {}
+        order: dict[int, int] = {}
+        low: dict[int, int] = {}
+        component: dict[int, int] = {}
+        stack: list[int] = []
+        on_stack: set[int] = set()
 
-        def visit(value: Any, depth: int, parent: list | None) -> tuple[Any, int] | None:
-            if not self.is_container(value):
-                return self.leaf(value), never
+        def open_(value: Any) -> list:
             key = id(value)
-            if key in self.memo:
-                return self.memo[key], never
-            if key in active:
-                return self.cycle(), active[key]
-            if parent is not None and key in parent[7]:
-                return parent[7][key]
-            active[key] = depth
-            frames.append([value, depth, self.children(value), 0, self.start(value), never, never, {}])
-            return None
+            order[key] = low[key] = len(order)
+            stack.append(key)
+            on_stack.add(key)
+            kids[key] = self.children(value)
+            return [value, 0]
 
-        visit(root, 0, None)
+        frames = [open_(root)]
         while frames:
             frame = frames[-1]
-            value, depth, kids, index, acc, reach, self_reach, _ = frame
-            if index < len(kids):
-                label, child = kids[index]
-                frame[3] = index + 1
-                result = visit(child, depth + 1, frame)
-                if result is None:
-                    continue  # the child's frame is on top now
-                child_result, child_reach = result
-                if child is value:
-                    frame[6] = depth  # a list that holds itself: its result never changes
-                else:
-                    frame[5] = min(reach, child_reach)
-                frame[4] = self.add(acc, label, child_result)
+            value, index = frame
+            key = id(value)
+            children = kids[key]
+            while index < len(children):
+                child = children[index][1]
+                index += 1
+                if not self.is_container(child):
+                    continue
+                if id(child) not in order:
+                    frame[1] = index
+                    frames.append(open_(child))
+                    break
+                if id(child) in on_stack:
+                    low[key] = min(low[key], order[id(child)])
+            else:
+                frames.pop()
+                if frames:
+                    parent = id(frames[-1][0])
+                    low[parent] = min(low[parent], low[key])
+                if low[key] == order[key]:
+                    while True:
+                        member = stack.pop()
+                        on_stack.discard(member)
+                        component[member] = key  # named after its root
+                        if member == key:
+                            break
+        return kids, component
+
+    def run(self, root: Any) -> Any:
+        if not self.is_container(root):
+            return self.leaf(root)
+        kids, component = self._components(root)
+        active: set[int] = set()  # ids of the containers being folded
+        busy: dict[int, int] = {}  # component -> how many of its containers are being folded
+        # A frame: [value, children, next child, accumulator, folded with none of its component
+        #           being folded, results of children that depend on the containers around them]
+        frames: list[list] = []
+
+        def visit(value: Any, parent: list | None) -> tuple[Any] | None:
+            if not self.is_container(value):
+                return (self.leaf(value),)
+            key = id(value)
+            if key in active:
+                return (self.cycle(),)
+            group = component[key]
+            fresh = not busy.get(group)
+            if fresh and key in self.memo:
+                return (self.memo[key],)
+            if parent is not None and key in parent[5]:
+                return (parent[5][key],)
+            active.add(key)
+            busy[group] = busy.get(group, 0) + 1
+            frames.append([value, kids[key], 0, self.start(value), fresh, {}])
+            return None
+
+        visit(root, None)
+        while frames:
+            frame = frames[-1]
+            value, children, index, acc, fresh, _ = frame
+            if index < len(children):
+                label, child = children[index]
+                frame[2] = index + 1
+                result = visit(child, frame)
+                if result is not None:
+                    frame[3] = self.add(acc, label, result[0])
                 continue
             frames.pop()
-            del active[id(value)]
+            key = id(value)
+            active.discard(key)
+            busy[component[key]] -= 1
             result = self.finish(acc, value)
-            out = (result, min(reach, self_reach))
             if not frames:
                 return result
             parent = frames[-1]
-            if reach > depth:
-                self.memo[id(value)] = result
+            if fresh:
+                self.memo[key] = result
             else:
-                parent[7][id(value)] = out
-            parent[5] = min(parent[5], out[1])
-            parent[4] = self.add(parent[4], parent[2][parent[3] - 1][0], result)
+                parent[5][key] = result
+            parent[3] = self.add(parent[3], parent[1][parent[2] - 1][0], result)
         raise AssertionError("unreachable")
 
 
@@ -480,46 +530,6 @@ class _JsJoin(_Fold):
 
     def finish(self, acc: _StringParts, value: Any) -> tuple[str, int]:
         return ",".join(acc.parts), acc.length
-
-
-class _JsKeyName(_Fold):
-    """The name a mapping gives a key that is a list or a mapping: "[ a, b ]"
-    or "{ k: v }", "[Circular]" for one met again inside itself. Capped at
-    V8's string length like String(), so an alias-built key cannot expand
-    without bound (1.2.0 names such a key from its YAML source)."""
-
-    def is_container(self, value: Any) -> bool:
-        return isinstance(value, (list, dict))
-
-    def children(self, value: Any) -> list[tuple[str, Any]]:
-        if isinstance(value, list):
-            return [("", item) for item in value]
-        return [(f"{name}: ", item) for name, item in value.items()]
-
-    def leaf(self, value: Any) -> tuple[str, int]:
-        if isinstance(value, str):
-            text = value
-        elif value is None:
-            text = ""
-        elif isinstance(value, (bool, int, float)):
-            text = js_number_string(value)
-        else:
-            text = str(value)
-        return text, js_len(text)
-
-    def cycle(self) -> tuple[str, int]:
-        return "[Circular]", 10
-
-    def start(self, value: Any) -> _StringParts:
-        return _StringParts(4 + 2 * max(len(value) - 1, 0))
-
-    def add(self, acc: _StringParts, label: str, result: tuple[str, int]) -> _StringParts:
-        acc.add(label + result[0], js_len(label) + result[1])
-        return acc
-
-    def finish(self, acc: _StringParts, value: Any) -> tuple[str, int]:
-        open_, close = ("[ ", " ]") if isinstance(value, list) else ("{ ", " }")
-        return open_ + ", ".join(acc.parts) + close, acc.length
 
 
 _JS_STRING_CACHE: dict[int, tuple[list, str]] = {}
@@ -617,8 +627,12 @@ class Yaml12CoreLoader(yaml.SafeLoader):
         # document order: the order the yaml package converts the document
         # in, which is when it counts aliases.
         self._events: list = []
-        self._children: dict[int, list[tuple[str, Any]]] = {}  # id(collection node) -> its items
-        self._alias_keys: set[tuple[int, int]] = set()  # (id(mapping), pair index) of keys written as an alias
+        # id(collection node) -> its items: ("node", node, None) or ("alias", the node it names, its name)
+        self._children: dict[int, list[tuple[str, Any, str | None]]] = {}
+        self._alias_keys: dict[tuple[int, int], str] = {}  # (id(mapping), pair index) -> alias name of the key
+        self._anchor_of: dict[int, str] = {}  # id(node) -> its anchor
+        self._tag_of: dict[int, str] = {}  # id(node) -> its explicit tag
+        self._no_value: set[int] = set()  # ids of the empty values of keys written with no value
         node = super().compose_document()
         if node is not None:
             self._check_unique_keys(node)
@@ -633,8 +647,8 @@ class Yaml12CoreLoader(yaml.SafeLoader):
             self._events.append(("alias", node))
             if items is not None:
                 if isinstance(parent, yaml.MappingNode) and index is None:
-                    self._alias_keys.add((id(parent), len(parent.value)))
-                items.append(("alias", node))
+                    self._alias_keys[(id(parent), len(parent.value))] = event.anchor
+                items.append(("alias", node, event.anchor))
             return node
         name = getattr(event, "anchor", None)
         slot = None
@@ -645,9 +659,36 @@ class Yaml12CoreLoader(yaml.SafeLoader):
         node = super().compose_node(parent, index)
         if slot is not None:
             self._events[slot] = ("node", node)
+            self._anchor_of[id(node)] = name
+        if getattr(event, "tag", None) is not None:
+            self._tag_of[id(node)] = event.tag
+        if getattr(event, "no_value", False):
+            self._no_value.add(id(node))
         if items is not None:
-            items.append(("node", node))
+            items.append(("node", node, None))
         return node
+
+    # A key written with no value (`? a`, or `a` alone in a flow mapping) gets
+    # an empty value, as from `a:`; yaml keeps no value for it, which changes
+    # how a mapping holding it is printed as a key name.
+    def parse_block_mapping_value(self):
+        return self._mark_no_value(super().parse_block_mapping_value, yaml.tokens.ValueToken)
+
+    def parse_flow_mapping_value(self):
+        return self._mark_no_value(super().parse_flow_mapping_value, yaml.tokens.ValueToken)
+
+    def parse_flow_sequence_entry_mapping_value(self):
+        return self._mark_no_value(super().parse_flow_sequence_entry_mapping_value, yaml.tokens.ValueToken)
+
+    def parse_flow_mapping_empty_value(self):
+        return self._mark_no_value(super().parse_flow_mapping_empty_value, None)
+
+    def _mark_no_value(self, parse, value_token):
+        no_value = value_token is None or not self.check_token(value_token)
+        event = parse()
+        if no_value:
+            event.no_value = True
+        return event
 
     def _check_unique_keys(self, root: yaml.Node) -> None:
         """yaml's uniqueKeys check, a parse error the yaml package raises
@@ -714,7 +755,7 @@ class Yaml12CoreLoader(yaml.SafeLoader):
         if id(node) in fixed:
             return fixed[id(node)]
         best, has_alias = 0, False
-        for kind, item in self._children.get(id(node), ()):
+        for kind, item, _ in self._children.get(id(node), ()):
             if kind == "alias":
                 has_alias = True
                 entry = data.get(id(item))
@@ -896,11 +937,441 @@ def _key_identity(key: Any) -> tuple | None:
     return None  # a collection key is never equal to another node
 
 
-def _js_property_name(key: Any) -> str:
-    """The property name a JavaScript object gets for a YAML key."""
-    if isinstance(key, (list, dict)):
-        return _JsKeyName().run(key)[0]
-    return _JsKeyName().leaf(key)[0]
+def _js_json_quote(text: str) -> str:
+    """JSON.stringify of a string: lone surrogates escaped as \\udXXX."""
+    return _SURROGATE_RE.sub(
+        lambda m: f"\\u{ord(m.group()):04x}", json.dumps(join_surrogate_pairs(text), ensure_ascii=False)
+    )
+
+
+def _trampoline(gen: Any) -> Any:
+    """Run a generator that yields the generators it calls and gets their
+    results back: a call chain as deep as the data, without recursion."""
+    stack = [gen]
+    value = None
+    while True:
+        try:
+            child = stack[-1].send(value)
+        except StopIteration as stop:
+            stack.pop()
+            if not stack:
+                return stop.value
+            value = stop.value
+            continue
+        stack.append(child)
+        value = None
+
+
+# yaml 2.9.1's stringifier, as stringifyKey runs it on a key that is a list or
+# a mapping (src/stringify/*.ts): flow style, 80 columns, 2-space indent.
+_KEY_LINE_WIDTH = 80
+_KEY_MIN_CONTENT_WIDTH = 20
+_KEY_INDENT_STEP = "  "
+_KEY_DQ_MIN_MULTILINE = 40
+_KEY_STYLES = {None: "PLAIN", "'": "QUOTE_SINGLE", '"': "QUOTE_DOUBLE", "|": "BLOCK_LITERAL", ">": "BLOCK_FOLDED"}
+_KEY_FORCE_DOUBLE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
+_KEY_DOC_MARKER = re.compile("(?:\\A|(?<=[\n\r  ]))(?:%|---|\\.\\.\\.)")
+_KEY_FLOW_INDICATOR = re.compile(r"[\[\]{},]")
+_KEY_PLAIN_REFUSED = re.compile(
+    r"\A[\n\t ,\[\]{}#&*!|>'\"%@`]|\A[?-]\Z|\A[?-][ \t]|[\n:][ \t]|[ \t]\n|[\n\t ]#|[\n\t :]\Z"
+)
+_KEY_NULL_SOURCE = re.compile(r"(?:~|[Nn]ull|NULL)?")
+# The core schema's tests other than str's: a plain string they match would
+# read back as another type, so yaml quotes it (stringifyString's actualString).
+_KEY_OTHER_TYPES = re.compile(
+    r"(?:~|[Nn]ull|NULL)?|[Tt]rue|TRUE|[Ff]alse|FALSE|0o[0-7]+|[-+]?[0-9]+|0x[0-9a-fA-F]+"
+    r"|[-+]?\.(?:inf|Inf|INF)|\.nan|\.NaN|\.NAN"
+    r"|[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+|[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*)"
+)
+_KEY_BOOL_SOURCE = re.compile(r"(?:[Tt]rue|TRUE|[Ff]alse|FALSE)")
+_KEY_OCT = re.compile(r"0o[0-7]+")
+_KEY_HEX = re.compile(r"0x[0-9a-fA-F]+")
+_KEY_EXP = re.compile(r"[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+")
+_KEY_DOUBLE_ESCAPES = {"0000": "\\0", "0007": "\\a", "000b": "\\v", "001b": "\\e",
+                       "0085": "\\N", "00a0": "\\_", "2028": "\\L", "2029": "\\P"}
+_KEY_TAG_ESCAPES = {"!": "%21", ",": "%2C", "[": "%5B", "]": "%5D", "{": "%7B", "}": "%7D"}
+
+
+def _utf16_units(text: str) -> str:
+    """The text with each astral character split into its surrogate pair, so
+    indexes count UTF-16 code units as JavaScript's do."""
+    if all(ord(ch) < 0x10000 for ch in text):
+        return text
+    return "".join(
+        ch if ord(ch) < 0x10000 else chr(0xD7C0 + (ord(ch) >> 10)) + chr(0xDC00 + (ord(ch) & 0x3FF)) for ch in text
+    )
+
+
+def _fold_flow_lines(text: str, indent: str, quoted: bool, indent_at_start: int | None) -> str:
+    """yaml's foldFlowLines in its flow and quoted modes."""
+    t = _utf16_units(text)
+    n = len(t)
+    min_content = _KEY_MIN_CONTENT_WIDTH
+    end_step = max(1 + min_content, 1 + _KEY_LINE_WIDTH - len(indent))
+    if n <= end_step:
+        return text
+    folds: list[int] = []
+    escaped: set[int] = set()
+    end = _KEY_LINE_WIDTH - len(indent)
+    if indent_at_start is not None:
+        if indent_at_start > _KEY_LINE_WIDTH - max(2, min_content):
+            folds.append(0)
+        else:
+            end = _KEY_LINE_WIDTH - indent_at_start
+    split = None
+    prev = None
+    i = -1
+    esc_start = esc_end = -1
+    while True:
+        i += 1
+        if i >= n:
+            break
+        ch = t[i]
+        if quoted and ch == "\\":
+            esc_start = i
+            following = t[i + 1] if i + 1 < n else None
+            i += {"x": 3, "u": 5, "U": 9}.get(following, 1)
+            esc_end = i
+        if ch == "\n":
+            end = i + len(indent) + end_step
+            split = None
+        else:
+            if ch == " " and prev and prev not in " \n\t":
+                following = t[i + 1] if i + 1 < n else None
+                if following and following not in " \n\t":
+                    split = i
+            if i >= end:
+                if split:
+                    folds.append(split)
+                    end = split + end_step
+                    split = None
+                elif quoted:
+                    while prev in (" ", "\t"):
+                        prev = ch
+                        i += 1
+                        ch = t[i] if 0 <= i < n else None
+                    j = i - 2 if i > esc_end + 1 else esc_start - 1
+                    if j in escaped:
+                        return text
+                    folds.append(j)
+                    escaped.add(j)
+                    end = j + end_step
+                    split = None
+        prev = ch
+    if not folds:
+        return text
+    res = t[: folds[0]]
+    for k, fold in enumerate(folds):
+        stop = (folds[k + 1] if k + 1 < len(folds) else 0) or n
+        if fold == 0:
+            res = f"\n{indent}{t[:stop]}"
+        else:
+            if quoted and fold in escaped:
+                res += f"{t[fold]}\\"
+            res += f"\n{indent}{t[fold + 1:stop]}"
+    return join_surrogate_pairs(res)
+
+
+def _key_double_quoted(value: str, ctx: dict) -> str:
+    text = _js_json_quote(value)
+    implicit = ctx["implicitKey"]
+    indent = ctx["indent"] or ("  " if _KEY_DOC_MARKER.search(value) else "")
+    out: list[str] = []
+    start = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == " " and text[i + 1:i + 2] == "\\" and text[i + 2:i + 3] == "n":
+            out.append(text[start:i] + "\\ ")  # a space before a line break is escaped so folding keeps it
+            i += 1
+            start = i
+            ch = "\\"
+        if ch == "\\":
+            following = text[i + 1:i + 2]
+            if following == "u":
+                out.append(text[start:i])
+                code = text[i + 2:i + 6]
+                if code in _KEY_DOUBLE_ESCAPES:
+                    out.append(_KEY_DOUBLE_ESCAPES[code])
+                elif code[:2] == "00":
+                    out.append("\\x" + code[2:])
+                else:
+                    out.append(text[i:i + 6])
+                i += 5
+                start = i + 1
+            elif following == "n":
+                if implicit or text[i + 2:i + 3] == '"' or js_len(text) < _KEY_DQ_MIN_MULTILINE:
+                    i += 1
+                else:  # folding eats the first line break
+                    out.append(text[start:i] + "\n\n")
+                    while text[i + 2:i + 3] == "\\" and text[i + 3:i + 4] == "n" and text[i + 4:i + 5] != '"':
+                        out.append("\n")
+                        i += 2
+                    out.append(indent)
+                    if text[i + 2:i + 3] == " ":
+                        out.append("\\")
+                    i += 1
+                    start = i + 1
+            else:
+                i += 1
+        i += 1
+    result = "".join(out) + text[start:] if start else text
+    return result if implicit else _fold_flow_lines(result, indent, True, ctx["indentAtStart"])
+
+
+def _key_single_quoted(value: str, ctx: dict) -> str:
+    if (ctx["implicitKey"] and "\n" in value) or re.search(r"[ \t]\n|\n[ \t]", value):
+        return _key_double_quoted(value, ctx)
+    indent = ctx["indent"] or ("  " if _KEY_DOC_MARKER.search(value) else "")
+    text = "'" + re.sub(r"\n+", lambda m: f"{m.group()}\n{indent}", value.replace("'", "''")) + "'"
+    return text if ctx["implicitKey"] else _fold_flow_lines(text, indent, False, ctx["indentAtStart"])
+
+
+def _key_quoted(value: str, ctx: dict) -> str:
+    if "'" in value and '"' not in value:
+        return _key_double_quoted(value, ctx)
+    if '"' in value and "'" not in value:
+        return _key_single_quoted(value, ctx)
+    return _key_double_quoted(value, ctx)
+
+
+def _key_plain(value: str, ctx: dict) -> str:
+    implicit, indent = ctx["implicitKey"], ctx["indent"]
+    if (implicit and "\n" in value) or _KEY_FLOW_INDICATOR.search(value) or _KEY_PLAIN_REFUSED.search(value):
+        return _key_quoted(value, ctx)  # in flow, a plain scalar that would not read back is quoted
+    if _KEY_DOC_MARKER.search(value) and implicit and indent == _KEY_INDENT_STEP:
+        return _key_quoted(value, ctx)
+    text = re.sub(r"\n+", lambda m: f"{m.group()}\n{indent}", value)
+    if _KEY_OTHER_TYPES.fullmatch(text):
+        return _key_quoted(value, ctx)
+    return text if implicit else _fold_flow_lines(text, indent, False, ctx["indentAtStart"])
+
+
+def _key_string(value: str, style: str | None, ctx: dict) -> str:
+    kind = _KEY_STYLES.get(style, "PLAIN")
+    if kind != "QUOTE_DOUBLE" and _KEY_FORCE_DOUBLE.search(value):
+        kind = "QUOTE_DOUBLE"
+    if kind in ("BLOCK_LITERAL", "BLOCK_FOLDED"):
+        return _key_quoted(value, ctx)  # block scalars are not valid in flow
+    if kind == "QUOTE_DOUBLE":
+        return _key_double_quoted(value, ctx)
+    if kind == "QUOTE_SINGLE":
+        return _key_single_quoted(value, ctx)
+    return _key_plain(value, ctx)
+
+
+def _js_to_exponential(value: float) -> str:
+    """Number.prototype.toExponential() with no argument: the shortest digits."""
+    if value == 0:
+        return "0e+0"
+    sign = "-" if value < 0 else ""
+    _, digit_tuple, exponent = Decimal(repr(abs(value))).as_tuple()
+    digits = "".join(map(str, digit_tuple)).lstrip("0")
+    while len(digits) > 1 and digits.endswith("0"):
+        digits, exponent = digits[:-1], exponent + 1
+    e = len(digits) + exponent - 1
+    return sign + digits[0] + ("." + digits[1:] if len(digits) > 1 else "") + "e" + ("+" if e >= 0 else "-") + str(abs(e))
+
+
+def _key_number(source: str, value: int | float, tag: str) -> str:
+    """yaml's int and float stringifiers: hex and octal kept, an exponent
+    written as toExponential() writes it, and a float's trailing zeros kept."""
+    number = js_number(value)
+    if isinstance(number, int):
+        try:
+            number = float(number)
+        except OverflowError:
+            number = math.inf if number > 0 else -math.inf
+    if math.isnan(number):
+        return ".nan"
+    if math.isinf(number):
+        return "-.inf" if number < 0 else ".inf"
+    if number == 0 and source.startswith("-"):
+        number = -0.0
+    if tag == "tag:yaml.org,2002:int" and number >= 0 and number.is_integer():
+        if _KEY_OCT.fullmatch(source):
+            return "0o" + format(int(number), "o")
+        if _KEY_HEX.fullmatch(source):
+            return "0x" + format(int(number), "x")
+    if tag == "tag:yaml.org,2002:float" and _KEY_EXP.fullmatch(source):
+        return _js_to_exponential(number)
+    text = "-0" if number == 0 and math.copysign(1, number) < 0 else js_number_string(number)
+    dot = source.find(".")
+    if tag == "tag:yaml.org,2002:float" and dot != -1 and source.endswith("0") and re.match(r"-?\d", text) and "e" not in text:
+        digits = len(source) - dot - 1
+        point = text.find(".")
+        if point < 0:
+            point = len(text)
+            text += "."
+        text += "0" * (digits - (len(text) - point - 1))
+    return text
+
+
+def _key_tag(tag: str) -> str:
+    """Directives.tagString: !! for the core tags, local tags as written."""
+    prefix = "tag:yaml.org,2002:"
+    if tag.startswith(prefix):
+        return "!!" + re.sub(r"[!,\[\]{}]", lambda m: _KEY_TAG_ESCAPES[m.group()], tag[len(prefix):])
+    return tag if tag.startswith("!") else f"!<{tag}>"
+
+
+_KEY_PAIRS_TAGS = ("tag:yaml.org,2002:omap", "tag:yaml.org,2002:pairs")
+
+
+class _KeyName:
+    """The name a JavaScript object gives a key that is a list or a mapping,
+    as yaml's stringifyKey makes it: the key's nodes printed in flow style, an
+    alias as *name, anchors and explicit tags kept, scalars in their source
+    style, long lines folded at 80 columns. The name is bounded by the key's
+    source and its nesting, whatever its aliases expand to. PyYAML keeps no
+    comments, so a comment inside such a key is not printed."""
+
+    def __init__(self, loader: "Yaml12CoreLoader") -> None:
+        self.loader = loader
+
+    def name(self, node: yaml.Node) -> str:
+        ctx = {"indent": "", "inFlow": True, "implicitKey": False, "allNullValues": False, "indentAtStart": None}
+        text = _trampoline(self._collection(node, ctx))
+        if js_len(text) > JS_MAX_STRING_LENGTH:
+            raise CliError("Invalid string length")
+        return text
+
+    def _scalar(self, node: yaml.ScalarNode, ctx: dict) -> str:
+        source = self.loader.construct_scalar(node)
+        value = self.loader.construct_object(node)
+        if isinstance(value, bool):
+            if source and _KEY_BOOL_SOURCE.fullmatch(source) and (source[0] in "tT") == value:
+                return source
+            return "true" if value else "false"
+        if value is None:
+            return source if _KEY_NULL_SOURCE.fullmatch(source) else "null"
+        if isinstance(value, (int, float)):
+            return _key_number(source, value, node.tag)
+        if isinstance(value, str):
+            return _key_string(value, node.style, ctx)
+        return js_string(value)  # !!binary, !!timestamp: see the difference list
+
+    def _stringify(self, item: tuple, ctx: dict):
+        kind, node, alias = item
+        if kind == "alias":
+            return f"*{alias} " if ctx["implicitKey"] else f"*{alias}"
+        props = []
+        anchor = self.loader._anchor_of.get(id(node))
+        if anchor is not None:
+            props.append("&" + anchor)
+        tag = self.loader._tag_of.get(id(node))
+        if tag is not None:
+            props.append(_key_tag(tag))
+        prefix = " ".join(props)
+        if prefix:
+            ctx["indentAtStart"] = (ctx["indentAtStart"] or 0) + js_len(prefix) + 1
+        if isinstance(node, yaml.ScalarNode):
+            text = self._scalar(node, ctx)
+        else:
+            text = yield self._collection(node, ctx)
+        if not prefix:
+            return text
+        if isinstance(node, yaml.ScalarNode) or text.startswith(("{", "[")):
+            return f"{prefix} {text}"
+        return f"{prefix}\n{ctx['indent']}{text}"
+
+    def _collection(self, node: yaml.Node, ctx: dict):
+        items = self.loader._children.get(id(node), [])
+        if isinstance(node, yaml.SequenceNode):
+            start, end = "[", "]"
+            item_indent = (ctx["indent"] or "") + "  "
+            entries = [("item", item) for item in items]
+            if node.tag in _KEY_PAIRS_TAGS:  # yaml holds these items as pairs, not single-pair maps
+                for k, (kind, item, _) in enumerate(items):
+                    kids = self.loader._children.get(id(item), []) if kind == "node" else []
+                    if isinstance(item, yaml.MappingNode) and len(kids) == 2:
+                        entries[k] = ("pair", (kids[0], kids[1]))
+        else:
+            start, end = "{", "}"
+            pairs = [(items[k], items[k + 1]) for k in range(0, len(items), 2)]
+            if not ctx["allNullValues"] and all(self._no_value(value) for _, value in pairs):
+                ctx = dict(ctx, allNullValues=True)
+            item_indent = ctx["indent"] or ""
+            entries = [("pair", pair) for pair in pairs]
+        indent = ctx["indent"]
+        item_ctx = dict(ctx, indent=item_indent + _KEY_INDENT_STEP, inFlow=True)
+        new_line = False
+        lines: list[str] = []
+        for k, (kind, entry) in enumerate(entries):
+            text = yield (self._pair(entry, item_ctx) if kind == "pair" else self._stringify(entry, item_ctx))
+            new_line = new_line or "\n" in text
+            if k < len(entries) - 1:
+                text += ","
+            lines.append(text)
+        if not lines:
+            return start + end
+        if not new_line:
+            new_line = sum(js_len(line) + 2 for line in lines) + 2 > _KEY_LINE_WIDTH
+        if not new_line:
+            return f"{start} {' '.join(lines)} {end}"
+        parts = [start]
+        parts.extend(f"\n{_KEY_INDENT_STEP}{indent}{line}" if line else "\n" for line in lines)
+        parts.append(f"\n{indent}{end}")
+        return "".join(parts)
+
+    def _no_value(self, item: tuple) -> bool:
+        return item[0] != "alias" and id(item[1]) in self.loader._no_value
+
+    def _pair(self, pair: tuple, ctx: dict):
+        key, value = pair
+        all_null, indent = ctx["allNullValues"], ctx["indent"]
+        explicit = key[0] == "alias" or not isinstance(key[1], yaml.ScalarNode) or key[1].style in ("|", ">")
+        ctx = dict(ctx, allNullValues=False, implicitKey=not explicit and not all_null,
+                   indent=indent + _KEY_INDENT_STEP)
+        text = yield self._stringify(key, ctx)
+        if all_null or self._no_value(value):
+            return "?" if text == "" else (f"? {text}" if explicit else text)
+        text = f"? {text}\n{indent}:" if explicit else f"{text}:"
+        ctx["implicitKey"] = False
+        value_node = None if value[0] == "alias" else value[1]
+        if not explicit and isinstance(value_node, yaml.ScalarNode):
+            ctx["indentAtStart"] = js_len(text) + 1
+        value_text = yield self._stringify(value, ctx)
+        space = " "
+        if not explicit and value_node is not None and not isinstance(value_node, yaml.ScalarNode):
+            line_end = value_text.find("\n")
+            if line_end != -1:
+                props_line = False
+                if value_text[:1] in ("&", "!"):
+                    gap = value_text.find(" ")
+                    if value_text[:1] == "&" and gap != -1 and gap < line_end and value_text[gap + 1:gap + 2] == "!":
+                        gap = value_text.find(" ", gap + 1)
+                    props_line = gap == -1 or line_end < gap
+                if not props_line:
+                    space = "\n" + ctx["indent"]
+        elif value_text == "" or value_text.startswith("\n"):
+            space = ""
+        return text + space + value_text
+
+
+def _key_property_name(loader: Yaml12CoreLoader, mapping: yaml.MappingNode, index: int) -> str:
+    """The property name a JavaScript object gets for a mapping's key, as
+    yaml's stringifyKey gives it: a scalar's String() ("" for null), an alias
+    of a list or mapping as *name, and a list or mapping printed from its
+    nodes. A collection key is never built as a value, so its aliases are not
+    expanded and a key holding a cycle is named like any other."""
+    key_node = mapping.value[index][0]
+    alias = loader._alias_keys.get((id(mapping), index))
+    if isinstance(key_node, yaml.ScalarNode):
+        value = loader.construct_object(key_node, deep=True)
+        if isinstance(value, (dict, list)):
+            if alias is not None:
+                return f"*{alias}"
+            if key_node.tag == "tag:yaml.org,2002:binary":  # a Buffer: its bytes read as UTF-8
+                return bytes(value.values()).decode("utf-8", "replace")
+            return js_string(value)
+        if value is None:
+            return ""
+        return value if isinstance(value, str) else js_number_string(value)
+    if alias is not None:
+        return f"*{alias}"
+    return _KeyName(loader).name(key_node)
 
 
 _ARRAY_INDEX = re.compile(r"^(?:0|[1-9][0-9]*)$")
@@ -930,9 +1401,8 @@ def _construct_mapping(loader: Yaml12CoreLoader, node: yaml.MappingNode, deep: b
             None, None, f"expected a mapping node, but found {node.id}", node.start_mark
         )
     pairs: list[tuple[str, Any]] = []
-    for key_node, value_node in node.value:  # keys were found unique when the document was composed
-        key = loader.construct_object(key_node, deep=True)
-        pairs.append((_js_property_name(key), loader.construct_object(value_node, deep=deep)))
+    for index, (_, value_node) in enumerate(node.value):  # keys were found unique when the document was composed
+        pairs.append((_key_property_name(loader, node, index), loader.construct_object(value_node, deep=deep)))
     return js_object(pairs)
 
 
@@ -2703,7 +3173,7 @@ def render_scalar(text: str) -> str:
         return text
     # A lone surrogate (from a YAML "\ud800" escape) goes back as that escape,
     # as the yaml package writes it, so the file stays valid UTF-8.
-    return _SURROGATE_RE.sub(lambda m: f"\\u{ord(m.group()):04x}", json.dumps(join_surrogate_pairs(text), ensure_ascii=False))
+    return _js_json_quote(text)
 
 
 def ensure_use_when(description: str) -> str:
