@@ -176,10 +176,17 @@ function generatedNote(file) {
 }
 
 /** The note above the README Acknowledgements table, naming the list its Tested on column comes from. */
-const ACKNOWLEDGEMENTS_NOTE_START = '<!-- The Tested on column is generated from ';
-
 function acknowledgementsNote(file) {
-  return `${ACKNOWLEDGEMENTS_NOTE_START}${file} by \`node tools/tool-requirements.js --write\`: edit the Tool and Role in SKF cells here, and the tested versions in that file. -->`;
+  return `<!-- The Tested on column is generated from ${file} by \`node tools/tool-requirements.js --write\`: edit the Tool and Role in SKF cells here, and the tested versions in that file. -->`;
+}
+
+// The note's text on either side of its path: in a README only the path may differ.
+const [NOTE_BEFORE_PATH, NOTE_AFTER_PATH] = acknowledgementsNote('\0').split('\0');
+
+/** Whether `text` is the generated note, for any path: --write rewrites it, so any other text in it would be lost. */
+function isAcknowledgementsNote(text) {
+  const path = text.slice(NOTE_BEFORE_PATH.length, text.length - NOTE_AFTER_PATH.length);
+  return text.startsWith(NOTE_BEFORE_PATH) && text.endsWith(NOTE_AFTER_PATH) && /^\S+$/.test(path);
 }
 
 function argValue(argv, flag) {
@@ -431,8 +438,10 @@ function renderAcknowledgements(tools, rows) {
 }
 
 const SEPARATOR_ROW = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
-// A Tested on cell --write could have written: blank, "not recorded", or versions.
-const TESTED_CELL = /^(?:|not recorded|\d[\w.+-]*(?:, \d[\w.+-]*)*)$/;
+// A Tested on cell as written by --write or by hand: blank, "not recorded", or
+// comma-separated versions in any spacing, each with an optional leading v.
+// --write rewrites it from the list; anything else is text it would lose.
+const TESTED_CELL = /^(?:|not recorded|v?\d[\w.+-]*(?:\s*,\s*v?\d[\w.+-]*)*)$/i;
 
 /**
  * The table between the README markers `block`: { rows }, the [tool, role]
@@ -443,21 +452,22 @@ const TESTED_CELL = /^(?:|not recorded|\d[\w.+-]*(?:, \d[\w.+-]*)*)$/;
  * HTML comment before the table), blank lines around the table and the
  * table, nothing else: a line that is not a row, a second table, or a row
  * with more cells than the header would be dropped, so it is a problem. So
- * are the text --write would silently rewrite: another HTML comment, a
- * header that is not Tool | Role in SKF (| Tested on), alignment colons, and
- * a third cell that is not one --write writes (the rest of a Role cell
- * whose | was left unescaped).
+ * are the text --write would silently rewrite: an HTML comment that is not
+ * the generated note word for word (its path aside), a header that is not
+ * Tool | Role in SKF (| Tested on), a | --- | row of another width or with
+ * alignment colons, and a third cell that is not versions, blank or "not
+ * recorded" (the rest of a Role cell whose | was left unescaped).
  */
 function acknowledgementsRows(lines, block) {
   const inner = lines.slice(block[0] + 1, block[1]).map((text, index) => ({ text: text.trim(), line: block[0] + 2 + index }));
   const filled = inner.filter(({ text }) => text !== '');
   if (filled.length > 0 && /^<!--.*-->$/.test(filled[0].text)) {
-    if (!filled[0].text.startsWith(ACKNOWLEDGEMENTS_NOTE_START)) {
+    if (!isAcknowledgementsNote(filled[0].text)) {
       return {
         problem: {
           line: filled[0].line,
           message:
-            'an HTML comment in the Acknowledgements block that is not the generated note, which --write rewrites: move it out of the block',
+            'an HTML comment in the Acknowledgements block that is not the generated note word for word (only its path may differ): --write rewrites it, so move a remark of your own out of the block',
         },
       };
     }
@@ -500,17 +510,11 @@ function acknowledgementsRows(lines, block) {
       },
     };
   }
-  if (filled.length < 2 || !SEPARATOR_ROW.test(filled[1].text) || splitRow(filled[1].text).length !== header) {
-    return { problem: { line: filled[0].line, message: 'an Acknowledgements table header with no | --- | row of its width under it' } };
+  if (filled.length < 2 || !SEPARATOR_ROW.test(filled[1].text)) {
+    return { problem: { line: filled[0].line, message: 'an Acknowledgements table header with no | --- | row under it' } };
   }
-  if (filled[1].text.includes(':')) {
-    return {
-      problem: {
-        line: filled[1].line,
-        message: 'alignment colons in the Acknowledgements | --- | row: --write writes plain dashes, so remove them',
-      },
-    };
-  }
+  // Rows before the | --- | row's width: a formatter widens that row to a
+  // row with a stray |, and the row is what to fix.
   const rows = filled.slice(2).map(({ text, line }) => ({ cells: splitRow(text), line }));
   const wide = rows.find(({ cells }) => cells.length > header);
   if (wide) {
@@ -521,12 +525,29 @@ function acknowledgementsRows(lines, block) {
       },
     };
   }
+  const width = splitRow(filled[1].text).length;
+  if (width !== header) {
+    return {
+      problem: {
+        line: filled[1].line,
+        message: `an Acknowledgements | --- | row of ${width} cells under a header of ${header}: --write writes one cell for each header cell`,
+      },
+    };
+  }
+  if (filled[1].text.includes(':')) {
+    return {
+      problem: {
+        line: filled[1].line,
+        message: 'alignment colons in the Acknowledgements | --- | row: --write writes plain dashes, so remove them',
+      },
+    };
+  }
   const foreign = rows.find(({ cells }) => cells.length === 3 && !TESTED_CELL.test(cells[2]));
   if (foreign) {
     return {
       problem: {
         line: foreign.line,
-        message: `an Acknowledgements Tested on cell, "${foreign.cells[2]}", that --write would not write (blank, not recorded, or versions): if it is the end of the Role cell, write its | as \\|`,
+        message: `an Acknowledgements third cell, "${foreign.cells[2]}", that is not versions, blank or not recorded, so --write would drop it: if it ends the Role cell, write its | as \\|`,
       },
     };
   }

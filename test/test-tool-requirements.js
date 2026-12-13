@@ -511,23 +511,38 @@ test("the README Acknowledgements table shows every acknowledged tool's tested v
 });
 
 test('a hand edit to the Tested on column is reported, and --write puts it back', () => {
-  const root = makeRoot();
-  const row = read(root, 'README.md')
-    .split('\n')
-    .find((line) => line.startsWith('| [QMD]('));
-  const tested = loadRequirements(root).data.tools.qmd.tested.join(', ');
-  edit(root, 'README.md', row, row.replace(`| ${tested}`, `| ${'9.9.9'.padEnd(tested.length)}`));
-  expectFinding(
-    root,
-    'README.md',
-    lineOf(root, 'README.md', ACKNOWLEDGEMENTS_START),
-    /the Acknowledgements table differs from what --write generates from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml \(its Tested on column or its column padding\): run node tools\/tool-requirements\.js --write, which keeps the Tool and Role in SKF cells as written/,
-  );
-  const wrote = run(root, ['--write']);
-  assert.strictEqual(wrote.status, 0, wrote.out);
-  assert.match(wrote.out, /Wrote the Tested on column of the Acknowledgements table in README\.md\./);
-  assert.match(wrote.out, /The prerequisites table in docs\/getting-started\.md is up to date\./);
-  assert.strictEqual(read(root, 'README.md'), read(REPO, 'README.md'));
+  const qmdRow = (root) =>
+    read(root, 'README.md')
+      .split('\n')
+      .find((line) => line.startsWith('| [QMD]('));
+  const noteLine = (root) => acknowledgementsBlock(root).find((line) => line.startsWith('<!-- The Tested on column'));
+  // Versions as a hand might write them (any spacing, any case, a leading v),
+  // and the note with another path, the one part of it a README may change.
+  const edits = [
+    ...['9.9.9', '2.8.3,2.9.0', '2.8.3 , 2.9.0', 'Not recorded', 'v2.8.3, v2.9.0', ''].map((cell) => (root) => {
+      const row = qmdRow(root);
+      const tested = loadRequirements(root).data.tools.qmd.tested.join(', ');
+      return [row, row.replace(`| ${tested}`, `| ${cell.padEnd(tested.length)}`)];
+    }),
+    (root) => [noteLine(root), noteLine(root).replace('skills/bmod-skf/scripts/shared/', 'src/shared/')],
+  ];
+  for (const change of edits) {
+    const root = makeRoot();
+    const [from, to] = change(root);
+    edit(root, 'README.md', from, to);
+    expectFinding(
+      root,
+      'README.md',
+      lineOf(root, 'README.md', ACKNOWLEDGEMENTS_START),
+      /the Acknowledgements table differs from what --write generates from skills\/bmod-skf\/scripts\/shared\/tool-requirements\.yaml \(its Tested on column or its column padding\): run node tools\/tool-requirements\.js --write, which keeps the Tool and Role in SKF cells as written/,
+    );
+    assert.match(run(root).out, /^1 finding\(s\)/m, to);
+    const wrote = run(root, ['--write']);
+    assert.strictEqual(wrote.status, 0, wrote.out);
+    assert.match(wrote.out, /Wrote the Tested on column of the Acknowledgements table in README\.md\./);
+    assert.match(wrote.out, /The prerequisites table in docs\/getting-started\.md is up to date\./);
+    assert.strictEqual(read(root, 'README.md'), read(REPO, 'README.md'), to);
+  }
 });
 
 test('--write keeps hand-written Tool and Role cells, adds the column to a table without one, and fills a new row', () => {
@@ -600,7 +615,28 @@ test('--write refuses an Acknowledgements block it would lose text from, and wri
     [
       (root) => [note(root), '<!-- Kept in sync by hand. -->'],
       null,
-      /HTML comment in the Acknowledgements block that is not the generated note/,
+      /HTML comment in the Acknowledgements block that is not the generated note word for word/,
+    ],
+    // A remark added inside the generated note, which --write would drop.
+    [
+      (root) => [note(root), note(root).replace(' -->', ' Keep BMAD Method last: it is the host framework, not a tool. -->')],
+      null,
+      /HTML comment in the Acknowledgements block that is not the generated note word for word/,
+    ],
+    // A | --- | row narrower than the header.
+    [(root) => [separator(root), separator(root).replace(/ \| -+ \|$/, ' |')], null, /\| --- \| row of 2 cells under a header of 3/],
+    // A | left unescaped in a Role cell, with the | --- | row widened to it, as
+    // a formatter does: the row is named, not the header.
+    [
+      (root) => {
+        const first = acknowledgementsBlock(root)[acknowledgementsBlock(root).indexOf(separator(root)) + 1];
+        return [
+          `${separator(root)}\n${first}`,
+          `${separator(root)} --- |\n${first.replace('Skill specification and', 'Skill specification | and')}`,
+        ];
+      },
+      'Skill specification | and',
+      /row of 4 cells, more than the header's 3/,
     ],
     // Alignment colons, which --write would drop.
     [(root) => [separator(root), separator(root).replace('| -', '| :')], null, /alignment colons/],
@@ -608,7 +644,7 @@ test('--write refuses an Acknowledgements block it would lose text from, and wri
     [
       (root) => [rowOf(root, 'QMD'), '| [QMD](https://github.com/tobi/qmd) | Local hybrid | search engine |'],
       null,
-      /Tested on cell, "search engine", that --write would not write/,
+      /third cell, "search engine", that is not versions, blank or not recorded, so --write would drop it: if it ends the Role cell, write its \| as \\\|/,
     ],
   ];
   // Each finding is on the edited line (null), or on the line named.
