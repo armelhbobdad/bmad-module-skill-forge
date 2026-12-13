@@ -264,15 +264,27 @@ class TestSkfValidateOutput:
             {"severity": "high", "field": "name", "message": "name field missing or empty"},
             *self.MISSING_DESCRIPTION]
 
-    def test_the_helper_declares_pyyaml_and_loads_without_it(self):
-        """Every caller runs the helper with `uv run`, which installs the header's dependencies.
-        skf-scan-skill-md-structure.py loads this file for its stack heading names without PyYAML, so the
-        import stays inside frontmatter_fields."""
-        text = (Path(__file__).parents[2] / "skills" / "bmod-skf" / "scripts"
-                / "skf-validate-output.py").read_text(encoding="utf-8")
-        assert '# dependencies = ["pyyaml"]' in text.split('"""', 1)[0]
-        top_level = [line for line in text.splitlines() if line.startswith(("import ", "from "))]
-        assert not any("yaml" in line for line in top_level), top_level
+    def test_the_helper_declares_pyyaml_and_loads_without_it(self, monkeypatch):
+        """Every caller runs the helper with `uv run`, which installs the header's dependencies, at 6.0.4 or later
+        (6.0.2 and 6.0.3 flatten `<<` merge chains exponentially). skf-scan-skill-md-structure.py, whose header
+        declares none, loads this file for its stack heading names, so the helper must load with PyYAML missing:
+        load it, and run the scan's own loader, with `import yaml` failing."""
+        text = SCRIPT.read_text(encoding="utf-8")
+        assert '# dependencies = ["pyyaml>=6.0.4"]' in text.split('"""', 1)[0]
+        monkeypatch.setitem(sys.modules, "yaml", None)
+        with pytest.raises(ImportError):
+            import yaml  # noqa: F401
+        blocked_spec = importlib.util.spec_from_file_location("skf_validate_output_no_yaml", SCRIPT)
+        blocked = importlib.util.module_from_spec(blocked_spec)
+        blocked_spec.loader.exec_module(blocked)
+        names = ("_INTEGRATION_PATTERNS", "_PAIR_INTEGRATIONS", "_CROSS_CUTTING_PATTERNS")
+        assert all(isinstance(getattr(blocked, name), str) and getattr(blocked, name) for name in names)
+        scan_path = SCRIPT.with_name("skf-scan-skill-md-structure.py")
+        assert "# dependencies = []" in scan_path.read_text(encoding="utf-8").split('"""', 1)[0]
+        scan_spec = importlib.util.spec_from_file_location("skf_scan_no_yaml", scan_path)
+        scan = importlib.util.module_from_spec(scan_spec)
+        scan_spec.loader.exec_module(scan)
+        assert set(scan.stack_headings()) == set(names)
 
     def test_missing_description_section_flagged(self):
         """SKILL.md without a Description section should log a medium body issue."""
