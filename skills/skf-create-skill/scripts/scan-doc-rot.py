@@ -164,6 +164,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import bisect
 import itertools
 import json
 import re
@@ -338,13 +339,17 @@ def named_exports(line: str, exports: frozenset[str], plain_words: bool = False)
     announce a change or sit in code, see there) such a word counts wherever
     the line says it. Sorted, each once."""
     code = [m.span() for m in _CODE_SPAN.finditer(line)]
+    # The spans are sorted and disjoint, so only the last one that opens
+    # before an identifier can hold it: bisect finds it in log time.
+    code_starts = [start for start, _ in code]
     names = {_bare_span(line, *m.span(group)) for m in _NAME_SPAN.finditer(line) for group in (1, 2, 3)
              if m.group(group)}
     found: set[str] = set()
     for match in _IDENTIFIER.finditer(line):
         token = match.group()
         if not plain_words and "." not in token and _PLAIN_WORD.fullmatch(token):
-            marked = match.span() in names or any(start < match.start() and match.end() < end for start, end in code)
+            enclosing = bisect.bisect_left(code_starts, match.start()) - 1
+            marked = match.span() in names or (enclosing >= 0 and match.end() < code[enclosing][1])
             if not marked and not _CALL.match(line, match.end()):
                 continue
         for name in (token, *token.split(".")):

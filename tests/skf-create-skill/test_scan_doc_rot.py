@@ -1188,11 +1188,14 @@ def _seconds(call) -> float:
     "See __" + " " * 20000 + "x",
     "[" * 20000 + "x",
     "**a](" * 4000 + "x",
+    "`y`a" * 2500,                     # R3-F2: many code spans, many words
 ])
 def test_an_unclosed_name_mark_is_read_in_linear_time(line):
     """R2-F1: the link and bold patterns backtracked cubically on an
     unclosed mark (17 s for 3,000 spaces); each line now takes
-    milliseconds, so a second is a wide margin."""
+    milliseconds, so a second is a wide margin. R3-F2: the code span
+    around each word was looked for in every span (0.9 s for 10,000
+    characters); bisect now finds it."""
     assert _seconds(lambda: mod.named_exports(line, frozenset({"x", "Session"}))) < 1
 
 
@@ -1225,6 +1228,34 @@ def test_a_long_line_is_scanned_in_linear_time(tmp_path):
                         + "".join(f"- `Client.open` gained option {i}.\n" for i in range(4)), encoding="utf-8")
     assert _seconds(lambda: scan_files([str(prs), str(releases)], None, provenance=str(provenance),
                                        version="3.2.1", max_candidates=1)) < 1
+
+
+def _named_exports_by_scan(line, exports, plain_words=False):
+    """named_exports as it read before R3-F2, checking every code span for
+    each word, to prove the bisect reads every line the same."""
+    code = [m.span() for m in mod._CODE_SPAN.finditer(line)]
+    names = {mod._bare_span(line, *m.span(group)) for m in mod._NAME_SPAN.finditer(line) for group in (1, 2, 3)
+             if m.group(group)}
+    found = set()
+    for match in mod._IDENTIFIER.finditer(line):
+        token = match.group()
+        if not plain_words and "." not in token and mod._PLAIN_WORD.fullmatch(token):
+            marked = match.span() in names or any(start < match.start() and match.end() < end for start, end in code)
+            if not marked and not mod._CALL.match(line, match.end()):
+                continue
+        for name in (token, *token.split(".")):
+            if name in exports:
+                found.add(name)
+    return sorted(found)
+
+
+def test_named_exports_finds_a_code_span_as_the_scan_of_every_span_did():
+    rng = random.Random(3)
+    alphabet = ["`", "`", "Session", "parse", "Client.open", " ", "(", "**", "[", "](u)", "x", "_"]
+    exports = frozenset({"Session", "parse", "Client.open", "open", "x"})
+    for _ in range(20000):
+        line = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 12)))
+        assert mod.named_exports(line, exports) == _named_exports_by_scan(line, exports), line
 
 
 # A run of more digits than int() reads (4,300) after a version's dot.
