@@ -68,8 +68,8 @@ tools:
     workflows: [all]
     used_for: Installation, npx commands
     minimum: "22"
-    tested: ["22", "24"]
-    basis: The minimum is package.json engines.node, which the install smoke test runs on Linux, Windows and macOS. CI runs the version in .nvmrc.
+    tested: ["22", "24", "26"]
+    basis: The minimum is package.json engines.node, which the install smoke test runs on Linux, Windows and macOS. CI runs the version in .nvmrc, 26 since the pull request that added it here. That branch ran npm run quality and the docs build on Node 26.15.0 on Linux, and the Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 ran its npx commands and Setup Forge on Node 26.15.0.
     version_command: [node, --version]
     install_url: https://nodejs.org
     upgrade: Install the current LTS release from https://nodejs.org

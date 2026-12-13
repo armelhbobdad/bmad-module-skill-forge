@@ -2029,7 +2029,7 @@ def test_no_step_installs_npm_so_the_publish_uses_the_one_node_ships():
 
 def test_no_comment_describes_node_22_or_its_npm():
     # The side-prefix install was written for Node 22.22.2 and its npm
-    # 10.9.7; .nvmrc selects Node 24 now.
+    # 10.9.7; .nvmrc selects Node 26 now.
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "22.22.2" not in text
     assert "10.9.7" not in text
