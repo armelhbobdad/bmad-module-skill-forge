@@ -535,8 +535,7 @@ def test_a_skill_md_binds_the_helper_it_resolves_for_every_stage():
 # that drops the map, misspells a flag or names no real shape fails.
 FLAG_ONLY_MUST_FIND = [
     ("skills/skf-create-skill/references/compile.md", "skf-render-metadata-stats.py", ()),
-    ("skills/skf-create-skill/references/validate.md", "skf-render-metadata-stats.py",
-     ("--check", "--fix", "[--validation-status")),
+    ("skills/skf-create-skill/references/validate.md", "skf-render-metadata-stats.py", ("--check", "--fix")),
     # Step 8 reads the headline confidence, and writes validation_status when the emitter is missing (#1145).
     ("skills/skf-create-skill/references/report.md", "skf-render-metadata-stats.py", ("--check",)),
     ("skills/skf-create-skill/references/report.md", "skf-render-metadata-stats.py",

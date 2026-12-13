@@ -300,7 +300,7 @@ t2_future_count: {N}
 - Notes: {one-sentence detail or —}
 
 ## Auto-Fixed Issues
-- {"skill-check --fix rewrote SKILL.md" when §2 recorded `skill_check_fix_changed: true`, "SKILL.md may have been rewritten (not hashed) by skill-check --fix" when it recorded `skill_check_fix_changed: unchecked`, otherwise "none"}
+- {"SKF Skill Check --fix rewrote SKILL.md" when §2 recorded `skill_check_fix_changed: true`, "SKILL.md may have been rewritten (not hashed) by SKF Skill Check --fix" when it recorded `skill_check_fix_changed: unchecked`, otherwise "none"}
 
 ## Remaining Warnings
 - {each warning from extraction and validation, the security findings among them, then each entry of {tessl_warnings}; "none" when there is none}

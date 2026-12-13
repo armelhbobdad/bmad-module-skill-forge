@@ -8,6 +8,7 @@ descriptionGuardHelper: '{project-root}/_bmad/skf/scripts/skf-description-guard.
 hashContentHelper: '{project-root}/_bmad/skf/scripts/skf-hash-content.py'
 frontmatterValidatorHelper: '{project-root}/_bmad/skf/scripts/skf-validate-frontmatter.py'
 shardBodyHelper: '{project-root}/_bmad/skf/scripts/skf-shard-body.py'
+skillCheckHelper: '{project-root}/_bmad/skf/scripts/skf-skill-check.py'
 renderMetadataStatsHelper: '{project-root}/_bmad/skf/scripts/skf-render-metadata-stats.py'
 verifyProvenanceCompletenessHelper: '{project-root}/_bmad/skf/scripts/skf-verify-provenance-completeness.py'
 tesslReviewHelper: '{project-root}/_bmad/skf/scripts/skf-tessl-review.py'
@@ -26,25 +27,25 @@ emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.p
 
 ## STEP GOAL:
 
-To validate the compiled SKILL.md content against the agentskills.io specification using skill-check, auto-fix any validation failures, confirm that the frontmatter description holds no angle brackets, and confirm spec compliance before artifact generation. When the user has opted in to Tessl Review, also record Tessl's review of the skill as advice; it never gates the step.
+To validate the compiled SKILL.md content against the agentskills.io specification using SKF Skill Check, auto-fix any validation failures, confirm that the frontmatter description holds no angle brackets, and confirm spec compliance before artifact generation. When the user has opted in to Tessl Review, also record Tessl's review of the skill as advice; it never gates the step.
 
 ## Rules
 
 - Focus only on validating compiled content against spec — only fix spec compliance issues
 - Validation and auto-fix modify files in the staging directory
-- `<staging-skill-dir>` resolves to `_bmad-output/.skf-stage/{skill-name}/` as created by step 5. Its last folder name must match the skill's frontmatter `name` field exactly — `skill-check`'s `frontmatter.name_matches_directory` rule rejects any suffix.
-- If skill-check unavailable: skip validation, add warning to evidence report
-- For the validation verdict, ignore non-zero exit codes from skill-check if JSON output shows 0 errors; the security scan's row follows the result `skf-security-scan.py` prints (§5)
+- `<staging-skill-dir>` resolves to `_bmad-output/.skf-stage/{skill-name}/` as created by step 5. Its last folder name must match the skill's frontmatter `name` field exactly, and every SKF Skill Check call passes that name as `--skill-dir-name {skill-name}`: its `frontmatter.name_matches_directory` rule rejects any suffix.
+- SKF Skill Check ships with SKF, so it validates on every pass; when a call prints no JSON (§1), §3 checks the frontmatter in its place
+- For the validation verdict, ignore non-zero exit codes from SKF Skill Check if JSON output shows 0 errors; the security scan's row follows the result `skf-security-scan.py` prints (§5)
 - Tessl Review (§6b) is optional and advisory: it never halts, never asks the user anything and never changes the staged files, and SKF applies none of its suggestions
 - A HARD HALT, once step 3 §2a has bound `{source_tree}`, first runs `uv run {sourceTreeHelper} close --tree "{source_tree}"` from `{project-root}` and goes on whatever it prints, and emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound: it stages `{"phase": "<phase>", "halt_reason": "<halt_reason>", "reason": "<the halt message, one line>", "summary": {"halt_reason": "<halt_reason>", "evidence_report": null}}`, plus `"path"` when the HALT names a file or folder, as `{run_dir}/halt.json`, runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"`, displays the line it prints (the halt message alone when the emitter is missing) and stops with the HALT's exit code. After its envelope, under `--batch` it ends only this brief: return to `references/batch-mode.md` §3, even when the halt reads as the end of the run.
 
 ## MANDATORY SEQUENCE
 
-**Helpers.** Resolve `{atomicWriteHelper}`, `{descriptionGuardHelper}` and `{frontmatterValidator}` now, each from its frontmatter key. If one is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot validate the staged skill: {the missing script} is missing. Re-install SKF, then re-run create-skill."
+**Helpers.** Resolve `{atomicWriteHelper}`, `{descriptionGuardHelper}`, `{skillCheckHelper}` and `{frontmatterValidator}` now, each from its frontmatter key. If one is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot validate the staged skill: {the missing script} is missing. Re-install SKF, then re-run create-skill."
 
 ### 0. Description Guard Protocol
 
-**Used by:** §2 (`skill-check check --fix`) and §4 (the body split).
+**Used by:** §2 (SKF Skill Check's `check --fix`) and §4 (the body split).
 
 The deterministic phases are executed via `{descriptionGuardHelper}`: the calling sections (§2 and §4) invoke the helper at the capture and verify-restore points.
 
@@ -54,32 +55,17 @@ The deterministic phases are executed via `{descriptionGuardHelper}`: the callin
 
 **This skill's post-restore re-validation hook:** after `{descriptionGuardHelper}` reports `restored: true`, resolve `{frontmatterValidator}` from `{frontmatterValidatorHelper}` (SKF's `skf-validate-frontmatter.py` helper under the module root), run `uv run {frontmatterValidator} <staging-skill-dir>/SKILL.md` and capture `schema_revalidation_result` in context. If the validator exits non-zero OR reports failure for the `description` field, flip the Schema result back to `FAIL` in the evidence report (overriding any prior PASS/WARN from §2), record `description_guard_revalidation: FAIL` with the validator's diagnostic message, and continue; do not halt (step 9 health-check and result contract still need to run so the failure is surfaced through the normal artifact path).
 
-### 1. Check Tool Availability
+### 1. SKF Skill Check
 
-Run: `timeout 30s npx skill-check -h` — the short timeout protects against a cold `npx` download blocking the workflow indefinitely on a slow network.
+SKF Skill Check validates the staged skill on every pass: `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first. It checks the frontmatter, the description, the body limits, the links and the file layout against the agentskills.io specification, scores them out of 100 and, with `--fix`, fixes what has one answer. Each of its calls in §2 and §4 runs with `--format json --profile parity --skill-dir-name {skill-name}` and writes its JSON to `{run_dir}/skill-check.json` and its stderr to `{run_dir}/skill-check.stderr`.
 
-- If succeeds: Continue to automated validation (section 2)
-- If fails or times out: Perform manual fallback (section 3); add note to evidence-report: "Spec validation performed manually: skill-check tool unavailable". Validation is then manual-only: §7's call passes `--validation-status manual-only`, which records `validation_status: manual-only` in `metadata.json`. In the evidence-report's `Validation Results` section mark the Body row explicitly as `skipped: skill-check unavailable` (§5, §6 and §6b do not depend on skill-check). Downstream consumers (pipeline, forger, test-skill) check `validation_status` to decide how much weight to put on the artifact; leaving it unset would make a manual-only run look equivalent to a fully automated PASS.
+**Read the JSON, not the exit code.** SKF Skill Check exits 1 when `summary.errorCount` is above 0, and prints nothing after its JSON. Take the quality score (0-100) from `scores[].score`, matching the entry by `relativePath`/`skillId`, and the remaining issues from `diagnostics[]`. When `{run_dir}/skill-check.json` does not start with a JSON object, SKF Skill Check stopped before it validated (exit 2 on a usage or internal error, which prints nothing on stdout): record "Schema: not scored (SKF Skill Check failed: {the stderr line that names the cause, or its last line})" in the evidence report and check the frontmatter by §3.
 
-### 2. Validate & Auto-Fix (skill-check check --fix)
+### 2. Validate & Auto-Fix (SKF Skill Check `check --fix`)
 
-Run the external skill-check tool against the compiled skill staging directory.
+Run SKF Skill Check with `--fix` against the compiled skill staging directory, where the Description Guard block below holds it (its Phase 2), never before that block's first `hash` and its `capture`, and read its JSON by §1's rule. `--fix` leaves the staged `description` alone (only `--fix-description` rewrites it, and this step never passes that flag), so the guard is a safety net here; the two `hash` calls below tell whether `--fix` changed SKILL.md.
 
-**Flag probe (run once, cache the result for §4's re-validation):**
-
-```bash
-npx skill-check check --help 2>/dev/null | grep -- --no-security-scan
-```
-
-- If the probe matches `--no-security-scan`: set `{security_scan_flag} = "--no-security-scan"`.
-- Else run a second probe — `npx skill-check check --help 2>/dev/null | grep -- --skip-security` — and if it matches, set `{security_scan_flag} = "--skip-security"`.
-- If neither flag exists: set `{security_scan_flag} = ""` (empty) AND set `{skill_check_flag_fallback} = true`. Skip §2 and §4 automated flows entirely — fall through to §3 manual frontmatter validation. Record in evidence-report: `skill_check_flag_probe: neither --no-security-scan nor --skip-security supported by installed skill-check; validation performed manually`.
-
-**If a security-scan-disable flag was resolved (probe succeeded):** run the `skill-check check --fix` call where the Description Guard block below holds it (its Phase 2), never before that block's first `hash` and its `capture`.
-
-**Parse the JSON output** of the Phase 2 call below for: `scores[].score` (0-100; match the entry by `relativePath`/`skillId`; falls back to a top-level `qualityScore` on older skill-check builds) and `diagnostics[]` (remaining issues). skill-check's JSON lists no fix: the two `hash` calls below tell whether `--fix` changed SKILL.md.
-
-**Description Guard Protocol:** This invocation may modify SKILL.md. Wrap the `skill-check check --fix` call in the four-phase guard defined in §0 by invoking `{descriptionGuardHelper}` at the capture and verify-restore points, and hash SKILL.md with `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root) before the capture and after the verify-restore:
+**Description Guard Protocol:** This invocation may modify SKILL.md. Wrap the `check --fix` call in the four-phase guard defined in §0 by invoking `{descriptionGuardHelper}` at the capture and verify-restore points, and hash SKILL.md with `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root) before the capture and after the verify-restore:
 
 ```bash
 # Before the guard: hash SKILL.md
@@ -90,8 +76,8 @@ uv run {hashContentHelper} hash <staging-skill-dir>/SKILL.md
 uv run {descriptionGuardHelper} capture <staging-skill-dir>/SKILL.md > "{run_dir}/description-guard.json"
 # the snapshot lands in the run folder; read its `description` as `guarded_description`
 
-# Phase 2: run skill-check
-npx skill-check check <staging-skill-dir> --fix --format json {security_scan_flag}
+# Phase 2: run SKF Skill Check
+uv run {skillCheckHelper} check <staging-skill-dir> --fix --format json --profile parity --skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"
 
 # Phases 3+4: verify and restore after the tool call
 uv run {descriptionGuardHelper} verify-restore <staging-skill-dir>/SKILL.md \
@@ -106,17 +92,15 @@ If `restored: true` in the verify-restore output, apply §0's post-restore re-va
 
 Run the second `hash` call after the last `verify-restore`, a §0 re-run included. When `skill_md_hash_before` and `skill_md_hash_after` differ, record `skill_check_fix_changed: true` for §8. When `{hashContentHelper}` is missing (skip both `hash` calls) or a `hash` call prints no `content_hash`, record `skill_check_fix_changed: unchecked` whatever the other call printed, so §8 says SKILL.md may have been rewritten.
 
-**Note:** `skill-check` may return non-zero exit code even when `summary.errorCount` is 0. Always rely on parsed JSON, not the shell exit code.
-
 - **Score ≥ 70:** Record "Schema: PASS (score: {score}/100)" in evidence-report
 - **Score < 70:** Log remaining diagnostics as warnings, record "Schema: WARN — score {score}/100, {count} remaining issues", proceed
 - **Unfixable errors:** Record specific rule IDs and suggestions, proceed with warnings
 
 ### 3. Validate Frontmatter (Fallback)
 
-**If skill-check was available:** Skip — already validated in step 2.
+**If §2's call printed its JSON:** Skip: SKF Skill Check already validated the frontmatter.
 
-**If skill-check not available (fallback):** check the frontmatter with `{frontmatterValidator}`. It checks the delimiters, the `name` rule and its match with the staging folder's name, the `description` length and the fields the specification allows (`version` and `author` belong in metadata.json). §4 and §6 check the body and the angle brackets, so pass neither flag:
+**If it printed no JSON (§1):** check the frontmatter with `{frontmatterValidator}`. It checks the delimiters, the `name` rule and its match with the staging folder's name, the `description` length and the fields the specification allows (`version` and `author` belong in metadata.json). §4 and §6 check the body and the angle brackets, so pass neither flag:
 
 ```bash
 uv run {frontmatterValidator} "<staging-skill-dir>/SKILL.md"
@@ -126,7 +110,7 @@ Rely on the parsed JSON, not the exit code. Fix in the staged SKILL.md what each
 
 ### 4. Split Oversized Body (if needed)
 
-**If step 2 reported `body.max_lines` failure:** split the body with `{shardBodyHelper}`, the splitter step 5b auto-shard runs (SKF's `skf-shard-body.py` helper under the module root), inside the §0 guard, since a split may rewrite the frontmatter. Never run `npx skill-check split-body --write`: it moves every `##` section to `references/`, Tier 1 included.
+**If step 2 reported `body.max_lines` failure:** split the body with `{shardBodyHelper}`, the splitter step 5b auto-shard runs (SKF's `skf-shard-body.py` helper under the module root), inside the §0 guard, since a split may rewrite the frontmatter. It keeps every Tier 1 section inline.
 
 ```bash
 # Phase 1: capture before the split
@@ -149,31 +133,33 @@ The splitter extracts the Tier 2 sections, those whose heading starts `## Full`,
 - **`xref_ok` is false:** **HARD HALT** (exit code 5, `shard-xref-broken`, phase `validate`): "The body split left a cross-reference that does not resolve. Aborting."
 - **`under_budget` is false** (rare: Tier 1 alone runs past about 300 lines): trim `## Key API Summary` and `## Architecture at a Glance` until the body fits, never moving a Tier 1 section to `references/`, then run the split again, guard included, and take `body_lines_after` from it.
 
-Then re-validate: `npx skill-check check <staging-skill-dir> --format json {security_scan_flag}`, with the flag cached from §2's probe. If `{skill_check_flag_fallback}` is true, skip re-validation and rely on the §3 manual check.
+Then re-validate: the score refresh below is that call.
 
-**If skill-check unavailable or no body size issue:** Skip.
+**If no body size issue:** Skip the split.
 
-**Score refresh.** A split or a §0 restore changes SKILL.md after §2 scored it. Unless skill-check is unavailable or `{skill_check_flag_fallback}` is true, run `npx skill-check check <staging-skill-dir> --format json {security_scan_flag} > "{run_dir}/skill-check.json"` once §4 is done, split or not; after a split, this call is the re-validation above. stdout can go on after the JSON (a `Wrote <path>` line when the project config sets a report path), so read only the JSON object at the start of `{run_dir}/skill-check.json`. If its quality score differs from section 2's, update the evidence-report with the newer score. When the file does not start with a JSON object (exit 2 on a config, option or plugin error, or a stopped call), keep section 2's score.
+**Score refresh.** A split or a §0 restore changes SKILL.md after §2 scored it. Once §4 is done, split or not, run SKF Skill Check again, without `--fix`; after a split, this call is the re-validation above:
+
+```bash
+uv run {skillCheckHelper} check <staging-skill-dir> --format json --profile parity --skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"
+```
+
+If its quality score differs from section 2's, update the evidence-report with the newer score. When the file does not start with a JSON object (exit 2, or a stopped call), keep section 2's score.
 
 ### 5. Security Scan
 
-Run the scan whether or not skill-check is available. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the staged skill, with the longest timeout your shell tool takes (it ends within two minutes):
+Run the scan whether or not SKF Skill Check printed a result. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the staged skill, with the longest timeout your shell tool takes (it ends within two minutes):
 
 ```bash
 uv run {securityScanHelper} run --package "<staging-skill-dir>"
 ```
 
-The helper scans only when `SNYK_TOKEN` is set; rely on the JSON it prints, never on an exit code. Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{security_note}` ← its `note`, and record each `findings[]` entry's `text` under the evidence report's Remaining Warnings as an advisory warning: security findings do not block artifact generation. For `skipped`, log "security scan skipped: {security_note}" there. When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and `{security_note}` ← `skf-security-scan.py missing`; when the call prints no JSON object, bind `skipped` and `skf-security-scan.py printed no result`. Log either one as a skipped scan.
+It runs SKF's built-in security checks, which need no account or token, so every run scans the staged skill; rely on the JSON it prints, never on an exit code. Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{security_note}` ← its `note`, and record each `findings[]` entry's `text` under the evidence report's Remaining Warnings as an advisory warning: security findings do not block artifact generation. For `skipped`, log "security scan skipped: {security_note}" there. When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and `{security_note}` ← `skf-security-scan.py missing`; when the call prints no JSON object, bind `skipped` and `skf-security-scan.py printed no result`. Log either one as a skipped scan.
 
-**Security row.** §8 writes the `- Security:` row as `{security_result}`, then `{security_note}` in parentheses, such as `skipped (SNYK_TOKEN not configured)` or `pass (the scanner reported no risk)`, with each finding after the note for `warn`. Step 8 takes the row's first word as `security_result`.
-
-**If `{security_note}` is `SNYK_TOKEN not configured`:**
-
-Display: "Security scan requires a Snyk Enterprise API token ([docs](https://docs.snyk.io/snyk-api/authentication-for-api)). Set `SNYK_TOKEN=your-token` in the environment SKF runs in, then run Create Skill again: the scan reads it on every run. Security scanning is optional and does not block skill compilation."
+**Security row.** §8 writes the `- Security:` row as `{security_result}`, then `{security_note}` in parentheses, such as `skipped (skf-security-scan.py missing)`, with each finding after the note for `warn`. Step 8 takes the row's first word as `security_result`.
 
 ### 6. Description Angle-Bracket Check
 
-The frontmatter `description` holds no angle brackets, by the Frontmatter rules of `shared/references/compile-assembly-rules.md`, and this section checks the staged description for them after every tool in this step has run, whether or not skill-check was available.
+The frontmatter `description` holds no angle brackets, by the Frontmatter rules of `shared/references/compile-assembly-rules.md`, and this section checks the staged description for them after every tool in this step has run, whether or not SKF Skill Check printed a result.
 
 `{frontmatterValidator}` is `{frontmatterValidatorHelper}`, SKF's `skf-validate-frontmatter.py` helper under the module root. If it is missing, or the command below prints no JSON object, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot check the staged description: skf-validate-frontmatter.py is missing or did not run. Re-install SKF, then re-run create-skill." Run:
 
@@ -213,10 +199,8 @@ Rely on the JSON, not the exit code: bind `{tessl_status}` ← `status`, `{tessl
 
 ```bash
 uv run {renderMetadataStatsHelper} <staging-skill-dir>/provenance-map.json \
-    --check <staging-skill-dir>/metadata.json --fix [--validation-status manual-only]
+    --check <staging-skill-dir>/metadata.json --fix
 ```
-
-Pass `--validation-status manual-only` when §1 found skill-check unavailable: the helper writes `validation_status` into `metadata.json` in the same write as its fixes, whatever it finds.
 
 It takes the judgment values from `metadata.json` and infers the shape (`--shape` overrides it). Parse its JSON, not the exit code:
 
@@ -275,7 +259,7 @@ Fill the `## Validation Results`, `## Quality Score Breakdown`, `## Description 
 
 **Auto-Decisions:** keep the `## Auto-Decisions` section step 5 §7 rendered from the run sink as it is.
 
-**Description Guard population:** fill the block's four fields from §0's records: `Restored` is `true` when `description_guard_restored` is true, else `false`; `Triggering tool` is the tool name §0 recorded (`skill-check --fix` in §2, `skf-shard-body.py` in §4); `Original description preserved` is `true` when the restore succeeded (the file on disk matches the pre-tool snapshot) and `false` when the restore itself failed; and `Notes` is one sentence on what the tool had changed, based on the recorded `description_guard_diff_kind` (`replaced`, `truncated` or `deleted`), such as `"replaced with generic summary"` or `"truncated at N chars"`. When the guard did not fire, `Restored: false` and the other three fields keep the template's no-fire value. One exception: when `description_guard_refused` is `empty-capture` (§0's empty-snapshot rule: `verify-restore` exited 1 and no in-context copy allowed a re-run), the guard did fire and must not read as a clean run: set `Restored: false`, `Triggering tool` to the recorded tool name, `Original description preserved: false` and `Notes: guard refused {an em dash} empty captured snapshot (empty-capture)`.
+**Description Guard population:** fill the block's four fields from §0's records: `Restored` is `true` when `description_guard_restored` is true, else `false`; `Triggering tool` is the tool name §0 recorded (SKF Skill Check `--fix` in §2, `skf-shard-body.py` in §4); `Original description preserved` is `true` when the restore succeeded (the file on disk matches the pre-tool snapshot) and `false` when the restore itself failed; and `Notes` is one sentence on what the tool had changed, based on the recorded `description_guard_diff_kind` (`replaced`, `truncated` or `deleted`), such as `"replaced with generic summary"` or `"truncated at N chars"`. When the guard did not fire, `Restored: false` and the other three fields keep the template's no-fire value. One exception: when `description_guard_refused` is `empty-capture` (§0's empty-snapshot rule: `verify-restore` exited 1 and no in-context copy allowed a re-run), the guard did fire and must not read as a clean run: set `Restored: false`, `Triggering tool` to the recorded tool name, `Original description preserved: false` and `Notes: guard refused {an em dash} empty captured snapshot (empty-capture)`.
 
 ### 9. Auto-Proceed
 

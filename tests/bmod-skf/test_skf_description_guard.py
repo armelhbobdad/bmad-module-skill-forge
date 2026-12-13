@@ -552,7 +552,7 @@ SNAPSHOT_REWRITE = ("re-run `verify-restore` with that value: write `{\"descript
 GUARD_STEPS = {
     "create-skill": (
         REPO_ROOT / "skills" / "skf-create-skill" / "references" / "validate.md",
-        "### 1. Check Tool Availability",
+        "### 1. SKF Skill Check",
         "§8",
         "compiled",
     ),
@@ -1292,12 +1292,13 @@ class TestCreateUpdateGuardCall:
 
 
 CS_VALIDATE = REPO_ROOT / "skills" / "skf-create-skill" / "references" / "validate.md"
-CS_FIX_CALL = "npx skill-check check <staging-skill-dir> --fix --format json {security_scan_flag}"
+CS_FIX_CALL = ('uv run {skillCheckHelper} check <staging-skill-dir> --fix --format json --profile parity '
+               '--skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"')
 
 
 def test_create_skill_runs_its_fix_call_inside_the_guard() -> None:
     """Create Skill's §2 holds its one `--fix` call inside the guard block, between the capture and the
-    verify-restore, so a run read top to bottom hashes and captures SKILL.md before skill-check can rewrite it."""
+    verify-restore, so a run read top to bottom hashes and captures SKILL.md before SKF Skill Check can rewrite it."""
     text = _read(CS_VALIDATE)
     assert text.count(CS_FIX_CALL) == 1, "the --fix call appears once in the file"
     two = _slice(text, "### 2. Validate & Auto-Fix", "### 3. ")
@@ -1305,7 +1306,7 @@ def test_create_skill_runs_its_fix_call_inside_the_guard() -> None:
     marks = [two.index(hash_call), two.index("uv run {descriptionGuardHelper} capture"), two.index(CS_FIX_CALL),
              two.index("uv run {descriptionGuardHelper} verify-restore"), two.rindex(hash_call)]
     assert marks == sorted(marks), "hash, capture, --fix, verify-restore, hash"
-    assert f"# Phase 2: run skill-check\n{CS_FIX_CALL}\n" in two
+    assert f"# Phase 2: run SKF Skill Check\n{CS_FIX_CALL}\n" in two
     assert "see command block above" not in text
     # the call sits in the guard's own fenced block, the only bash block that names it
     blocks = [block for block in two.split("```bash\n")[1:] if CS_FIX_CALL in block.split("```", 1)[0]]

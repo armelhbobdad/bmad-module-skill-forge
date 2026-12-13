@@ -453,16 +453,14 @@ def test_validate_checks_frontmatter_with_the_validator():
 
 
 def test_validate_writes_metadata_through_the_stats_helper():
-    """#1145: §1 and §7 write no metadata.json field by hand: --fix and --validation-status do."""
+    """#1145: §7 writes no metadata.json field by hand: --fix does. SKF Skill Check always validates, so no run
+    is manual-only any more: §7 passes no --validation-status."""
     validate = _read(REFS / "validate.md")
-    one = _section(validate, "### 1. Check Tool Availability", "### 2.")
-    assert "§7's call passes `--validation-status manual-only`" in one
+    assert "manual-only" not in validate and "--validation-status" not in validate
     seven = _section(validate, "### 7. Validate metadata.json", "### 7a.")
     [fence] = re.findall(r"```bash\n(.*?)```", seven, re.DOTALL)
     assert fence.split() == ["uv", "run", "{renderMetadataStatsHelper}", "<staging-skill-dir>/provenance-map.json",
-                             "\\", "--check", "<staging-skill-dir>/metadata.json", "--fix",
-                             "[--validation-status", "manual-only]"]
-    assert "Pass `--validation-status manual-only` when §1 found skill-check unavailable" in seven
+                             "\\", "--check", "<staging-skill-dir>/metadata.json", "--fix"]
     assert "lists those fields in `fixed`" in seven
     assert 'record "Metadata: auto-fixed {N} computed-value discrepanc(y|ies)" listing its fields' in seven
     # A fix the first --fix call wrote before a relabel re-run is still recorded.
@@ -1225,7 +1223,7 @@ def test_validate_splits_the_body_by_one_rule_set():
     halts (the context-snippet anchors are Tier 1 headings, so the same halt
     covers them), and so does a cross-reference that does not resolve, as in
     step 5b; an over-budget Tier 1 is trimmed and split again; and the
-    split-everything `split-body --write` never runs. No hand-check list, no
+    split-everything `split-body` of upstream skill-check is gone. No hand-check list, no
     second guard and no copy of the splitter's statistics remain."""
     four = _section(_read(REFS / "validate.md"), "### 4. Split Oversized Body", "### 5. ")
     capture = four.index("uv run {descriptionGuardHelper} capture")
@@ -1243,31 +1241,63 @@ def test_validate_splits_the_body_by_one_rule_set():
     # the evidence report names the split that ran, never the split-body it no longer runs
     validate = _read(REFS / "validate.md")
     assert "- Body: {pass/fail} {body split applied if applicable}" in _read(SHARED_REFS / "skill-sections.md")
-    assert "(`skill-check --fix` in §2, `skf-shard-body.py` in §4)" in validate
-    assert "skill-check split-body" not in validate.replace("Never run `npx skill-check split-body --write`", "")
+    assert "(SKF Skill Check `--fix` in §2, `skf-shard-body.py` in §4)" in validate
+    assert "split-body" not in validate and "npx" not in validate
     assert "`#quick-start` and `#key-types` anchors name two of them" in four
     assert "trim `## Key API Summary` and `## Architecture at a Glance`" in four
-    assert "Never run `npx skill-check split-body --write`" in four
+    assert "It keeps every Tier 1 section inline." in four
     for stale in ("last resort", "last-resort", "Vercel", "Tier 1 preservation check:", "Anchor validation",
                   "Restoring from staging backup", "restore it immediately"):
         assert stale not in four, stale
 
 
 def test_validate_refreshes_the_score_after_section_4():
-    """#892: §5 no longer calls skill-check, so §4 ends with the call that scores the staged SKILL.md once a split
-    or a §0 restore has changed it, and the evidence report takes its score over §2's when the two differ."""
+    """#892: §5 runs no validator, so §4 ends with the SKF Skill Check call that scores the staged SKILL.md once a
+    split or a §0 restore has changed it, and the evidence report takes its score over §2's when the two differ."""
     four = _section(_read(REFS / "validate.md"), "### 4. Split Oversized Body", "### 5. ")
     refresh = _section(four, "**Score refresh.**", None)
-    assert four.index("**If skill-check unavailable or no body size issue:** Skip.") < four.index("**Score refresh.**")
+    assert four.index("**If no body size issue:** Skip the split.") < four.index("**Score refresh.**")
+    assert "Then re-validate: the score refresh below is that call." in four
     for needle in ("A split or a §0 restore changes SKILL.md after §2 scored it.",
-                   "Unless skill-check is unavailable or `{skill_check_flag_fallback}` is true, run "
-                   '`npx skill-check check <staging-skill-dir> --format json {security_scan_flag} > '
-                   '"{run_dir}/skill-check.json"` once §4 is done, split or not',
-                   "read only the JSON object at the start of `{run_dir}/skill-check.json`",
+                   "Once §4 is done, split or not, run SKF Skill Check again, without `--fix`",
+                   '```bash\nuv run {skillCheckHelper} check <staging-skill-dir> --format json --profile parity '
+                   '--skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"\n```',
                    "If its quality score differs from section 2's, update the evidence-report with the newer score.",
-                   "When the file does not start with a JSON object (exit 2 on a config, option or plugin error, or a "
-                   "stopped call), keep section 2's score."):
+                   "When the file does not start with a JSON object (exit 2, or a stopped call), keep section 2's "
+                   "score."):
         assert needle in refresh, needle
+    for stale in ("{security_scan_flag}", "{skill_check_flag_fallback}", "Wrote <path>", "npx"):
+        assert stale not in four, stale
+
+
+def test_validate_runs_skf_skill_check_on_every_pass():
+    """SKF Skill Check ships with SKF: §1 states how every call runs and reads it, with no probe, no flag probe
+    and no manual-only path; a call that prints no JSON falls back to §3's frontmatter check."""
+    validate = _read(REFS / "validate.md")
+    assert _frontmatter(REFS / "validate.md")["skillCheckHelper"] == (
+        "{project-root}/_bmad/skf/scripts/skf-skill-check.py")
+    one = _section(validate, "### 1. SKF Skill Check", "### 2. ")
+    for needle in ("a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first",
+                   "Each of its calls in §2 and §4 runs with `--format json --profile parity --skill-dir-name "
+                   "{skill-name}`",
+                   "**Read the JSON, not the exit code.** SKF Skill Check exits 1 when `summary.errorCount` is above 0",
+                   'record "Schema: not scored (SKF Skill Check failed: {the stderr line that names the cause, or its '
+                   'last line})" in the evidence report and check the frontmatter by §3'):
+        assert needle in one, needle
+    calls = re.findall(r"uv run \{skillCheckHelper\} check [^\n`]*", validate)
+    assert len(calls) == 2, calls
+    for call in calls:
+        assert call.startswith("uv run {skillCheckHelper} check <staging-skill-dir> ")
+        assert "--format json --profile parity --skill-dir-name {skill-name}" in call
+        assert "--fix-description" not in call
+    assert sum("--fix " in call for call in calls) == 1
+    three = _section(validate, "### 3. Validate Frontmatter (Fallback)", "### 4. ")
+    assert "**If it printed no JSON (§1):** check the frontmatter with `{frontmatterValidator}`." in three
+    for stale in ("npx", "skill-check -h", "timeout 30s", "Check Tool Availability", "skill-check unavailable",
+                  "security_scan_flag", "skill_check_flag_fallback", "qualityScore", "manual-only"):
+        assert stale not in validate, stale
+    assert ("**Helpers.** Resolve `{atomicWriteHelper}`, `{descriptionGuardHelper}`, `{skillCheckHelper}` and "
+            "`{frontmatterValidator}` now") in validate
 
 
 def test_validate_tells_a_fix_from_the_file_hash():
@@ -1298,8 +1328,8 @@ def test_validate_tells_a_fix_from_the_file_hash():
                    "When `{hashContentHelper}` is missing (skip both `hash` calls) or a `hash` call prints no "
                    "`content_hash`, record `skill_check_fix_changed: unchecked`"):
         assert needle in two, needle
-    line = ('- {"skill-check --fix rewrote SKILL.md" when §2 recorded `skill_check_fix_changed: true`, "SKILL.md may '
-            'have been rewritten (not hashed) by skill-check --fix" when it recorded `skill_check_fix_changed: '
+    line = ('- {"SKF Skill Check --fix rewrote SKILL.md" when §2 recorded `skill_check_fix_changed: true`, "SKILL.md '
+            'may have been rewritten (not hashed) by SKF Skill Check --fix" when it recorded `skill_check_fix_changed: '
             'unchecked`, otherwise "none"}\n')
     # §8 fills skill-sections.md's `## Auto-Fixed Issues` block by name (#1147)
     assert f"## Auto-Fixed Issues\n{line}" in sections and line not in validate
@@ -1316,16 +1346,17 @@ def _scan_reading(text: str) -> str:
 
 
 def test_the_security_scan_reads_the_helpers_result():
-    """#892: §5 runs skf-security-scan.py on the staged skill whether or not skill-check is available, since
-    skill-check 1.2.0 passes none of the scanner's findings on, and binds the Security row from the helper's
-    JSON: its `security_result` and `note`, each finding an advisory warning, a missing helper `skipped`."""
+    """#892: §5 runs skf-security-scan.py on the staged skill whether or not SKF Skill Check printed a result,
+    since SKF Skill Check runs no scan, and binds the Security row from the helper's JSON: its `security_result`
+    and `note`, each finding an advisory warning, a missing helper `skipped`. The checks are SKF's own and keyless."""
     validate = _read(REFS / "validate.md")
     five = _section(validate, "### 5. Security Scan", "### 6. ")
-    assert five.startswith("### 5. Security Scan\n\nRun the scan whether or not skill-check is available.")
+    assert five.startswith("### 5. Security Scan\n\nRun the scan whether or not SKF Skill Check printed a result.")
     assert '```bash\nuv run {securityScanHelper} run --package "<staging-skill-dir>"\n```\n' in five
-    assert "npx skill-check" not in five, "skill-check runs no scan"
+    assert "{skillCheckHelper}" not in five, "SKF Skill Check runs no scan"
     assert _scan_reading(five) == _scan_reading(_read(QUICK_WRITE)), "read as Quick Skill reads it"
-    assert "The helper scans only when `SNYK_TOKEN` is set;" in five
+    assert ("It runs SKF's built-in security checks, which need no account or token, so every run scans the staged "
+            "skill;") in five
     for needle in ("Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and "
                    "`{security_note}` ← its `note`",
                    "record each `findings[]` entry's `text` under the evidence report's Remaining Warnings as an "
@@ -1336,23 +1367,18 @@ def test_the_security_scan_reads_the_helpers_result():
         assert needle in five, needle
     row = _section(five, "**Security row.**", "\n")
     assert ("§8 writes the `- Security:` row as `{security_result}`, then `{security_note}` in parentheses, such as "
-            "`skipped (SNYK_TOKEN not configured)` or `pass (the scanner reported no risk)`") in row
+            "`skipped (skf-security-scan.py missing)`, with each finding after the note for `warn`.") in row
     assert "Step 8 takes the row's first word as `security_result`." in row
-    # No token: the Display text, keyed on the helper's note, without the old `.env` and skip-flag advice.
-    display = _section(five, "**If `{security_note}` is `SNYK_TOKEN not configured`:**", None)
-    assert 'Display: "Security scan requires a Snyk Enterprise API token' in display
-    assert ".env" not in display and "--no-security-scan" not in display
-    # §1 marks only the Body row when skill-check is missing; the scan does not depend on it.
-    one = _section(validate, "### 1. Check Tool Availability", "### 2. ")
-    assert "mark the Body row explicitly as `skipped: skill-check unavailable` (§5, §6 and §6b do not depend on " \
-        "skill-check)" in one
+    # The scan needs no token, so no step tells the user to set one.
+    for stale in ("Snyk", "SNYK", "token is set", "not configured", "Display:"):
+        assert stale not in five, stale
     for stale in ("finding code", "skill-check.stderr", "mcp-scan", "(#892)", "**If skill-check unavailable:**",
                   "security[]"):
         assert stale not in five, stale
     assert "\u2014" not in five and "\u2013" not in five
     rules = _rules(REFS / "validate.md")
-    assert ("- For the validation verdict, ignore non-zero exit codes from skill-check if JSON output shows 0 errors; "
-            "the security scan's row follows the result `skf-security-scan.py` prints (§5)\n") in rules
+    assert ("- For the validation verdict, ignore non-zero exit codes from SKF Skill Check if JSON output shows 0 "
+            "errors; the security scan's row follows the result `skf-security-scan.py` prints (§5)\n") in rules
 
 
 # --------------------------------------------------------------------------
