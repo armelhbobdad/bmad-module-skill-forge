@@ -232,9 +232,62 @@ def js_truthy(value: Any) -> bool:
     return True  # arrays and objects are truthy in JavaScript, even empty ones
 
 
-def js_string(value: Any, _active: set[int] | None = None) -> str:
+# V8's String::kMaxLength on 64-bit hosts: a longer string throws RangeError
+# "Invalid string length", which 1.2.0's CLI prints before it exits 2.
+JS_MAX_STRING_LENGTH = (1 << 29) - 24
+
+
+class _JsJoin:
+    """One String(value) expansion: lists already joined are reused (a YAML
+    alias makes one list appear many times), so the work grows with the
+    document, not with the expanded text."""
+
+    def __init__(self) -> None:
+        self.memo: dict[int, tuple[str, int]] = {}
+        self.active: dict[int, int] = {}  # id(list) -> depth, for lists being joined
+
+    def join(self, value: Any, depth: int) -> tuple[str, int, int]:
+        """(text, UTF-16 length, shallowest active list the text depends on)."""
+        if not isinstance(value, list):
+            text = js_string(value)
+            return text, js_len(text), depth + 1
+        key = id(value)
+        if key in self.memo:
+            text, length = self.memo[key]
+            return text, length, depth + 1
+        if key in self.active:  # Array.prototype.join skips a list already being joined
+            return "", 0, self.active[key]
+        self.active[key] = depth
+        parts: list[str] = []
+        length, reach = max(len(value) - 1, 0), depth + 1
+        for item in value:
+            if item is None:
+                parts.append("")
+                continue
+            text, item_length, item_reach = self.join(item, depth + 1)
+            parts.append(text)
+            length += item_length
+            reach = min(reach, item_reach)
+            if length > JS_MAX_STRING_LENGTH:
+                del self.active[key]
+                raise CliError("Invalid string length")
+        del self.active[key]
+        text = ",".join(parts)
+        if reach >= depth:  # no cycle reaches above this list: the text is the same wherever it appears
+            self.memo[key] = (text, length)
+        return text, length, reach
+
+
+_JS_STRING_CACHE: dict[int, tuple[list, str]] = {}
+
+
+def js_string(value: Any) -> str:
     """String(value) for a value YAML.parse produced. Like Array.prototype.join,
-    a list that contains itself (a recursive alias) joins as ""."""
+    a list that contains itself (a recursive alias) joins as "". A list whose
+    text would pass V8's string length limit raises CliError("Invalid string
+    length") at once, as 1.2.0 stops with that message (exit 2). A list's text
+    is kept (with the list, so its id stays unique), so the rules and the
+    duplicates check that both need it expand it once."""
     if value is None:
         return "null"
     if isinstance(value, str):
@@ -242,14 +295,12 @@ def js_string(value: Any, _active: set[int] | None = None) -> str:
     if isinstance(value, (bool, int, float)):
         return js_number_string(value)
     if isinstance(value, list):
-        active = set() if _active is None else _active
-        if id(value) in active:
-            return ""
-        active.add(id(value))
-        try:
-            return ",".join("" if item is None else js_string(item, active) for item in value)
-        finally:
-            active.discard(id(value))
+        cached = _JS_STRING_CACHE.get(id(value))
+        if cached is not None and cached[0] is value:
+            return cached[1]
+        text = _JsJoin().join(value, 0)[0]
+        _JS_STRING_CACHE[id(value)] = (value, text)
+        return text
     return "[object Object]"
 
 
@@ -318,7 +369,11 @@ class Yaml12CoreLoader(yaml.SafeLoader):
         return None
 
     def compose_document(self):
-        self._alias_data: dict[str, list[int]] = {}  # anchor -> [count, alias count]
+        # The anchor's current definition -> its [count, alias count]. Each
+        # definition gets its own list, and an alias keeps the list of the
+        # definition it points to, so a redefined anchor cannot reset the
+        # weight of aliases already made (the yaml package keys them by node).
+        self._alias_data: dict[str, list[int]] = {}
         self._children: dict[int, list[tuple[str, Any]]] = {}  # id(collection node) -> its items
         return super().compose_document()
 
@@ -328,9 +383,9 @@ class Yaml12CoreLoader(yaml.SafeLoader):
         if isinstance(event, yaml.AliasEvent):
             name = event.anchor
             if name in self.anchors:
-                if items is not None:
-                    items.append(("alias", name))
                 data = self._alias_data[name]
+                if items is not None:
+                    items.append(("alias", data))
                 data[0] += 1
                 if data[1] == 0:
                     data[1] = self._alias_weight(self.anchors[name])
@@ -355,8 +410,7 @@ class Yaml12CoreLoader(yaml.SafeLoader):
         best = 0
         for kind, item in self._children.get(id(node), ()):
             if kind == "alias":
-                data = self._alias_data.get(item)
-                weight = data[0] * data[1] if data else 0
+                weight = item[0] * item[1]
             else:
                 weight = self._alias_weight(item)
             best = max(best, weight)
@@ -611,20 +665,34 @@ Yaml12CoreLoader.construct_mapping = _construct_mapping  # type: ignore[assignme
 
 # YAML 1.2 dropped NEL, LS and PS from the line breaks; PyYAML (YAML 1.1)
 # still breaks lines on them, and it reads NUL as the end of its input. Each is
-# swapped for a stand-in (a noncharacter the text does not hold) while parsing
-# and swapped back in every scalar.
+# swapped for a stand-in (a noncharacter or private-use character the text does
+# not hold) while parsing and swapped back in every scalar.
 _SWAPPED = "\x00\x85\u2028\u2029"
-_STAND_IN_POOL = [chr(c) for c in (*range(0xFDD0, 0xFDF0), *range(0xF8F0, 0xF900))]
+# Noncharacters first, then private-use and unassigned planes: over 800000
+# code points, more than any frontmatter can hold, so a stand-in is always free.
+_STAND_IN_RANGES = ((0xFDD0, 0xFDF0), (0xF8F0, 0xF900), (0xE000, 0xF8F0), (0xF0000, 0xFFFFE),
+                    (0x100000, 0x10FFFE), (0x30000, 0xE0000))
+
+
+def _stand_ins(text: str) -> str:
+    present = set(text)
+    found = []
+    for start, stop in _STAND_IN_RANGES:
+        for code in range(start, stop):
+            if chr(code) not in present:
+                found.append(chr(code))
+                if len(found) == len(_SWAPPED):
+                    return "".join(found)
+    raise ValueError("no stand-in left: the frontmatter holds every candidate character")
 
 
 def _prepare_yaml(text: str) -> tuple[str, dict | None]:
     """The text PyYAML should read, and the table that undoes the swap."""
     unswap = None
     if any(ch in text for ch in _SWAPPED):
-        stand_ins = "".join([ch for ch in _STAND_IN_POOL if ch not in text][: len(_SWAPPED)])
-        if len(stand_ins) == len(_SWAPPED):
-            text = text.translate(str.maketrans(_SWAPPED, stand_ins))
-            unswap = str.maketrans(stand_ins, _SWAPPED)
+        stand_ins = _stand_ins(text)
+        text = text.translate(str.maketrans(_SWAPPED, stand_ins))
+        unswap = str.maketrans(stand_ins, _SWAPPED)
     if not text.endswith(("\n", "\r")):
         text += "\n"
     return text, unswap
@@ -667,9 +735,9 @@ def load_yaml(text: str) -> Any:
     Input that does not end in a line break gets one, since the yaml package
     reads the end of input as one (a last `key: |` block keeps its newline).
     """
-    prepared, unswap = _prepare_yaml(text)
     loader = None
     try:
+        prepared, unswap = _prepare_yaml(text)
         loader = Yaml12CoreLoader(prepared)
         loader.unswap = unswap
         return loader.get_single_data()
@@ -710,9 +778,9 @@ def top_level_key_order(raw: str | None) -> list[str]:
     """Top-level keys in source order (before JavaScript's index-first order)."""
     if raw is None:
         return []
-    prepared, unswap = _prepare_yaml(raw)
     loader = None
     try:
+        prepared, unswap = _prepare_yaml(raw)
         loader = Yaml12CoreLoader(prepared)
         root = loader.get_single_node()
     except (yaml.YAMLError, RecursionError, ValueError):
@@ -2221,17 +2289,54 @@ class FrontmatterEditor:
         return True
 
 
-def _canon(value: Any, _active: frozenset[int] = frozenset()) -> Any:
-    if isinstance(value, float) and math.isnan(value):
-        return ("nan",)
-    if isinstance(value, (dict, list)):
-        if id(value) in _active:
-            return ("cycle",)
-        active = _active | {id(value)}
-        if isinstance(value, dict):
-            return tuple((k, _canon(v, active)) for k, v in value.items())
-        return tuple(_canon(v, active) for v in value)
-    return (type(value).__name__, value)
+_CANON_TABLE: dict[tuple, int] = {}
+
+
+def _canon(value: Any) -> int:
+    """A number standing for a YAML value's structure: two values get the same
+    number when they hold the same data. Shared lists and mappings (aliases)
+    are numbered once, so a small file cannot make the comparison exponential."""
+    memo: dict[int, int] = {}
+    active: dict[int, int] = {}
+
+    def intern(key: tuple) -> int:
+        return _CANON_TABLE.setdefault(key, len(_CANON_TABLE))
+
+    def walk(item: Any, depth: int) -> tuple[int, int]:
+        if isinstance(item, float) and math.isnan(item):
+            return intern(("nan",)), depth + 1
+        if not isinstance(item, (dict, list)):
+            try:
+                return intern((type(item).__name__, item)), depth + 1
+            except TypeError:  # an unhashable tagged value (!!set, !!omap): compare its text
+                return intern(("repr", type(item).__name__, repr(item))), depth + 1
+        key = id(item)
+        if key in memo:
+            return memo[key], depth + 1
+        if key in active:
+            return intern(("cycle",)), active[key]
+        active[key] = depth
+        reach = depth + 1
+        if isinstance(item, dict):
+            entries = []
+            for name, child in item.items():
+                number, child_reach = walk(child, depth + 1)
+                entries.append((name, number))
+                reach = min(reach, child_reach)
+            number = intern(("dict", tuple(entries)))
+        else:
+            numbers = []
+            for child in item:
+                child_number, child_reach = walk(child, depth + 1)
+                numbers.append(child_number)
+                reach = min(reach, child_reach)
+            number = intern(("list", tuple(numbers)))
+        del active[key]
+        if reach >= depth:
+            memo[key] = number
+        return number, reach
+
+    return walk(value, 0)[0]
 
 
 @dataclass
