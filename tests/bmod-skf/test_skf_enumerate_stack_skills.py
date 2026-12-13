@@ -2305,6 +2305,69 @@ class TestTerms:
         assert out["mentioned"] == ["express", "stripe"] and out["unmentioned"] == ["stripe-cli"]
         assert [(c["a"], c["b"]) for c in out["candidates"]] == [("express", "stripe")]
 
+    ANGULAR = [
+        {"name": "angular-core", "source_repo": "https://github.com/angular/angular",
+         "source_repo_basename": "angular", "source_root_basename": "core"},
+        {"name": "angular-cli", "source_repo": "https://github.com/angular/angular-cli",
+         "source_repo_basename": "angular-cli", "source_root_basename": None},
+        {"name": "express", "source_repo": "https://github.com/expressjs/express",
+         "source_repo_basename": "express", "source_root_basename": None},
+    ]
+    NEST = [
+        {"name": "nestjs", "source_repo": "https://github.com/nestjs/nest",
+         "source_repo_basename": "nest", "source_root_basename": "core"},
+        {"name": "nest-cli", "source_repo": "https://github.com/nestjs/nest-cli",
+         "source_repo_basename": "nest-cli", "source_root_basename": None},
+        {"name": "prisma", "source_repo": "https://github.com/prisma/prisma",
+         "source_repo_basename": "prisma", "source_root_basename": None},
+    ]
+
+    def test_a_cli_stem_yields_to_another_skills_source_alias(self) -> None:
+        """Review round 2 of #1326: a library skill named otherwise than its repository (angular-core from
+        angular/angular, nestjs from nestjs/nest) holds the word as a source alias, and the `-cli` stem gave the
+        CLI skill the same word. The stem yields, so the library skill keeps the word, as on main."""
+        assert mod.compute_terms(self.ANGULAR) == [
+            {"name": "angular-core", "aliases": ["angular"]}, {"name": "angular-cli", "aliases": []},
+            {"name": "express", "aliases": []}]
+        assert mod.compute_terms(self.NEST) == [
+            {"name": "nestjs", "aliases": ["nest"]}, {"name": "nest-cli", "aliases": []},
+            {"name": "prisma", "aliases": []}]
+        # --only narrows the output, never the words the other skills hold.
+        assert mod.compute_terms(self.ANGULAR, ["angular-cli"]) == [{"name": "angular-cli", "aliases": []}]
+
+    @pytest.mark.parametrize("fixture,doc,pair,cli", [
+        ("ANGULAR", "Angular renders the dashboard and calls the Express API for each order.",
+         ("angular-core", "express"), "angular-cli"),
+        ("NEST", "Nest serves the REST API and reads orders through Prisma.", ("nestjs", "prisma"), "nest-cli"),
+    ])
+    def test_the_cli_skill_is_not_named_by_the_library_word(self, tmp_path: Path, fixture: str, doc: str,
+                                                            pair: tuple, cli: str) -> None:
+        """The reviewer's documents end to end: the terms file fed to `mentions` leaves the CLI skill
+        unmentioned and gives the one pair the sentence holds, as main does."""
+        inventory = tmp_path / "inventory.json"
+        inventory.write_text(json.dumps({"skills": getattr(self, fixture)}), encoding="utf-8")
+        terms = tmp_path / "skill-terms.json"
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "terms", "--inventory", str(inventory),
+                               "-o", str(terms)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        doc_file = tmp_path / "architecture.md"
+        doc_file.write_text(f"# Architecture\n\n## Part\n\n{doc}\n", encoding="utf-8")
+        comention = SCRIPT_PATH.with_name("skf-comention-pairs.py")
+        proc = subprocess.run([sys.executable, str(comention), "mentions", "--doc", str(doc_file), "--skills",
+                               str(terms)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout)
+        assert out["unmentioned"] == [cli] and sorted(out["mentioned"]) == sorted(pair)
+        assert [(c["a"], c["b"]) for c in out["candidates"]] == [pair]
+
+    def test_two_skills_of_one_repository_both_keep_its_name(self) -> None:
+        """Only the stem yields: two skills built from one repository keep its basename, as on main, and
+        `mentions` names both where a document writes it."""
+        skills = [{"name": "react-dom", "source_repo_basename": "react"},
+                  {"name": "react-native", "source_repo_basename": "react"}]
+        assert mod.compute_terms(skills) == [{"name": "react-dom", "aliases": ["react"]},
+                                             {"name": "react-native", "aliases": ["react"]}]
+
     @pytest.mark.parametrize("source_repo", ["https://[oops/bad-repo", "http://[::1/x/bad-repo"])
     def test_a_malformed_source_repo_url_keeps_its_basename(self, source_repo: str) -> None:
         """Review of #1326: urlsplit raises on an unclosed IPv6 bracket, which stopped `terms` with a traceback.

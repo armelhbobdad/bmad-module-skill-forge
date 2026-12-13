@@ -328,10 +328,13 @@ Terms:
     - a `source_repo_basename` that is the host of a source_repo URL with
       no path (`docs.tessl.io` from `https://docs.tessl.io`), which names
       a website, not the technology;
-    - the name of another skill of the inventory, ignoring case and read
-      before --only narrows it (`stripe` for `stripe-cli` when the
-      inventory holds a `stripe` skill), since a document that writes
-      that word names the other skill.
+    - another skill's name, ignoring case and read before --only narrows
+      the inventory (`react` for `react-dom` beside a `react` skill);
+    - a `-cli` stem that another skill holds as its name or as its
+      repository or folder alias (`stripe` for `stripe-cli` beside a
+      `stripe` skill, `angular` for `angular-cli` beside an
+      `angular-core` skill built from angular/angular): the stem yields,
+      so the other skill keeps the word a document writes for it.
   The skill's name is never left out: these rules hold back aliases
   only. An inventory with no skills gives `[]`. The array is the --skills
   input of skf-comention-pairs.py `mentions` and `comention` and of
@@ -1281,19 +1284,23 @@ def _is_url_host(source_repo, basename: str) -> bool:
         and bool(parts.hostname) and (basename_host or "").casefold() == parts.hostname.casefold()
 
 
-def _name_aliases(entry: dict) -> list:
-    """The alias candidates of a skills[] entry, in order: its
-    source_repo_basename (unless it is a URL's host), its
-    source_root_basename, then its name without a `-cli` suffix."""
+def _source_aliases(entry: dict) -> list:
+    """The source alias candidates of a skills[] entry, in order: its
+    source_repo_basename (unless it is a URL's host), then its
+    source_root_basename, each when it is a string that is not blank."""
     candidates = []
     repo = entry.get("source_repo_basename")
     if not (isinstance(repo, str) and _is_url_host(entry.get("source_repo"), repo)):
         candidates.append(repo)
     candidates.append(entry.get("source_root_basename"))
-    name = entry["name"]
-    if name.casefold().endswith(CLI_NAME_SUFFIX):
-        candidates.append(name[:-len(CLI_NAME_SUFFIX)])
-    return candidates
+    return [c for c in candidates if isinstance(c, str) and c.strip()]
+
+
+def _cli_stem(name: str) -> str | None:
+    """The name without a `-cli` suffix (`gh` for `gh-cli`), or None."""
+    if name.casefold().endswith(CLI_NAME_SUFFIX) and len(name) > len(CLI_NAME_SUFFIX):
+        return name[:-len(CLI_NAME_SUFFIX)]
+    return None
 
 
 def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dict]:
@@ -1303,13 +1310,22 @@ def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dic
     of a source_repo URL with no path), then its source_root_basename, then
     its name without a `-cli` suffix, each when it is a string that is not
     blank, and leaves out one equal to the name or to an earlier alias, one
-    of GENERIC_ALIASES, or the name of another skill of `skills`, ignoring
-    case. A repeated name keeps its first entry. With `only`, the skills of
-    no other name are left out, but every skill's name still holds back
-    the aliases. See "Terms" in the module docstring.
+    of GENERIC_ALIASES, or another skill's name, ignoring case; the stem is
+    left out too when another skill holds it as a source alias candidate.
+    A repeated name keeps its first entry. With `only`, the skills of no
+    other name are left out, but every skill still holds back its name
+    and source aliases. See "Terms" in the module docstring.
     """
     kept = None if only is None else set(only)
-    names = {entry["name"].casefold() for entry in skills}
+    first: dict[str, dict] = {}
+    for entry in skills:
+        first.setdefault(entry["name"], entry)
+    names: dict[str, set[str]] = {}
+    sources: dict[str, set[str]] = {}
+    for name, entry in first.items():
+        names.setdefault(name.casefold(), set()).add(name)
+        for alias in _source_aliases(entry):
+            sources.setdefault(alias.casefold(), set()).add(name)
     terms: list[dict] = []
     seen: set[str] = set()
     for entry in skills:
@@ -1318,13 +1334,15 @@ def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dic
             continue
         seen.add(name)
         taken = {name.casefold()}
-        others = names - taken
         aliases: list[str] = []
-        for alias in _name_aliases(entry):
-            if not isinstance(alias, str) or not alias.strip():
-                continue
+        stem = _cli_stem(name)
+        candidates = [(alias, False) for alias in _source_aliases(entry)]
+        candidates += [(stem, True)] if stem else []
+        for alias, is_stem in candidates:
             folded = alias.casefold()
-            if folded in taken or folded in GENERIC_ALIASES or folded in others:
+            if folded in taken or folded in GENERIC_ALIASES or names.get(folded, set()) - {name}:
+                continue
+            if is_stem and sources.get(folded, set()) - {name}:
                 continue
             taken.add(folded)
             aliases.append(alias)
