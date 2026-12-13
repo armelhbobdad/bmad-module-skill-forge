@@ -3967,7 +3967,8 @@ def atomic_write_text(real_target: str, text: str, real_roots: list[str] | None 
 
     The temporary file gets an unpredictable name and is created
     exclusively, so nothing planted beside the target can redirect the write,
-    and it is removed when the write fails. The target's mode is copied, so
+    and it is removed when the write fails, unless the folder itself can no
+    longer be written. The target's mode is copied, so
     the umask cannot change it; a new file gets 0o666 minus the umask.
     Raises WriteRefused with the reason when the folder is read-only or the
     folder or file changed.
@@ -4329,12 +4330,36 @@ def require_roots(config: Config) -> None:
             raise CliError(f"Target not found: {root}")
 
 
+def _js_inspect_string(text: str) -> str:
+    """A string as Node's util.inspect quotes it in an error: in single
+    quotes, or double quotes or backticks when that spares escaping a "'",
+    with control characters, the quote and the backslash escaped."""
+    quote = "'"
+    if "'" in text:
+        if '"' not in text:
+            quote = '"'
+        elif "`" not in text and "${" not in text:
+            quote = "`"
+    named = {"\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r", "\\": "\\\\", quote: "\\" + quote}
+    return quote + "".join(
+        named.get(ch) or (f"\\x{ord(ch):02X}" if ord(ch) < 0x20 or ord(ch) == 0x7F else ch) for ch in text
+    ) + quote
+
+
+def _refuse_nul(report: str) -> None:
+    """A NUL in output.reportPath: Node refuses the path before any call."""
+    if "\0" in report:
+        raise CliError("The argument 'path' must be a string, Uint8Array, or URL without null bytes. "
+                       f"Received {safe_text(_js_inspect_string(report))}")
+
+
 def check_report_path(config: Config) -> None:
     """skf profile: refuse an output.reportPath that resolves outside the
     current folder, directly or through a symlink (exit 2). It depends only
     on the config, so cmd_check runs it before any fix is written."""
     if config.profile != "skf" or not config.report_path:
         return
+    _refuse_nul(config.report_path)
     if not _is_within(os.path.realpath(config.report_path), os.path.realpath(config.cwd)):
         raise CliError(
             f"output.reportPath resolves outside the current folder: "
@@ -4349,23 +4374,26 @@ def write_report(config: Config, text: str) -> None:
     there. The skf profile writes the report only inside the current folder."""
     report = config.report_path
     shown = safe_text(report)
+    _refuse_nul(report)
     check_report_path(config)
     roots = [os.path.realpath(config.cwd)] if config.profile == "skf" else None
     _make_report_folders(os.path.dirname(report))
     try:
         real = os.path.realpath(report)
-        if os.path.isdir(real):
+        try:  # what the path names, through its links as open() follows them (ELOOP for a loop)
+            found: os.stat_result | None = os.stat(report)
+        except FileNotFoundError:
+            found = None
+        if found is not None and stat.S_ISDIR(found.st_mode):
             if config.profile == "skf":
                 raise CliError(f"Cannot write the report {shown}: it is a folder.")
             raise CliError(f"EISDIR: illegal operation on a directory, open '{shown}'")
-        if not os.path.isdir(os.path.dirname(real)):  # a link to a folder that does not exist
-            raise FileNotFoundError(errno.ENOENT, "No such file or directory")
-        if os.path.exists(real) and not stat.S_ISREG(os.stat(real).st_mode):  # a device, a FIFO
+        if found is not None and not stat.S_ISREG(found.st_mode):  # a device, a FIFO, a pipe as /dev/stdout
             raise CliError(f"Cannot write the report {shown}: it is not a regular file.")
-        if os.path.exists(real) and not os.access(real, os.W_OK):  # 1.2.0's open for writing is refused
-            if config.profile == "skf":
-                raise CliError(f"Cannot write the report {shown}: it is read-only.")
-            raise CliError(f"EACCES: permission denied, open '{shown}'")
+        if found is None and not os.path.isdir(os.path.dirname(real)):  # a link to a folder that does not exist
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+        if found is not None:
+            _open_report_for_writing(real, shown, config.profile)
         atomic_write_text(real, text, roots)
     except WriteRefused as exc:
         if str(exc) == _FOLDER_READ_ONLY and config.profile != "skf":
@@ -4376,18 +4404,63 @@ def write_report(config: Config, text: str) -> None:
         raise CliError(f"{code}: {_node_text(code, exc)}, open '{shown}'") from exc
 
 
+def _open_report_for_writing(real: str, shown: str, profile: str) -> None:
+    """Open the existing report for writing, as 1.2.0's writeFileSync does,
+    without truncating it, so a refusal carries the system's own code
+    (EACCES for a read-only file, EROFS on a read-only mount)."""
+    try:
+        fd = os.open(real, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0))
+    except PermissionError as exc:
+        if profile == "skf":
+            raise CliError(f"Cannot write the report {shown}: it is read-only.") from exc
+        raise
+    os.close(fd)
+
+
+def _mkdirp(folder: str) -> int | None:
+    """Node's MKDirpSync (mkdirSync with recursive: true): the errno it
+    fails with, or None. A folder that cannot be made for another reason
+    than EACCES, ENOSPC, ENOTDIR, EPERM or ENOENT is looked at: stat's own
+    error is the answer (ELOOP for a link loop, EACCES behind a closed
+    folder, ENOENT for a link to nothing), and EEXIST when it is no folder."""
+    pending = [folder]
+    while pending:
+        path = pending.pop()
+        try:
+            os.mkdir(path)
+            continue
+        except OSError as exc:
+            code = exc.errno
+        if code in (errno.EACCES, errno.ENOSPC, errno.ENOTDIR, errno.EPERM):
+            return code
+        if code == errno.ENOENT:
+            cut = max(path.rfind(os.sep), path.rfind(os.altsep) if os.altsep else -1)
+            parent = path[:cut] if cut >= 0 else path
+            if parent != path:
+                pending += [path, parent]
+                continue
+            if pending:
+                continue
+            code = errno.EEXIST
+        try:
+            found = os.stat(path)
+        except OSError as exc:
+            return exc.errno
+        if not stat.S_ISDIR(found.st_mode):
+            return errno.ENOTDIR if code == errno.EEXIST and pending else errno.EEXIST
+    return None
+
+
 def _make_report_folders(folder: str) -> None:
     """The report's folders, made as Node's mkdirSync(folder, {recursive:
-    true}) makes them, and its failure worded as Node words it: the folder
-    asked for, and ENOENT for a link there to nothing."""
-    try:
-        os.makedirs(folder, exist_ok=True)
-    except OSError as exc:
-        code = errno.errorcode.get(exc.errno or 0, "EIO")
-        failed = exc.filename or folder
-        if exc.errno == errno.EEXIST and os.path.islink(failed) and not os.path.exists(failed):
-            code = "ENOENT"  # Node looks at what the link names
-        raise CliError(f"{code}: {_node_text(code, exc)}, mkdir '{safe_text(folder)}'") from exc
+    true}) makes them, and its failure worded as Node words it, with the
+    folder asked for."""
+    failed = _mkdirp(folder)
+    if failed is not None:
+        code = errno.errorcode.get(failed, "EIO")
+        text = _LIBUV_TEXTS.get(code) or os.strerror(failed).lower()
+        raise CliError(f"{code}: {text}, mkdir '{safe_text(folder)}'")
 
 
 def cmd_check(opts: argparse.Namespace) -> int:
