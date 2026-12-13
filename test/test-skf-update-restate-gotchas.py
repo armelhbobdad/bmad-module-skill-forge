@@ -61,10 +61,13 @@ RESOLVE_CLAUSE = ("use `{rebuildManagedSectionsHelper}` (SKF's `skf-rebuild-mana
 BINDING_CLAUSE = "bind `prior_gotchas` ← its `prior_gotchas`"
 CARRY_THEN_DROP_CLAUSE = ("otherwise the line carries it once and the next export drops it, although SKILL.md may "
                           "still state each pitfall it joins")
+# The four forms of a prior pitfall that joins several, word for word the same in §3a, merge.md Priority 9 and
+# detect-changes.md §4 (13.1.0 review: the three lists had drifted apart).
+FOUR_FORMS = ("a pitfall `gotchas prior` marks `read_whole`; the one pitfall such a value reads back as once §3a has "
+              "written it (its `; ` written as `, `); an older export's line that joined its pitfalls with `, `; or "
+              "one whose `and` joins two warnings that each stand on their own")
 WHICH_CLAUSE = ("each entry, already carried or not, that joins several pitfalls as snippet-content-rules.md §3a "
-                "defines it, in one of its four forms: one it marks `read_whole`, the one pitfall such a value reads "
-                "back as once a run wrote it (its `; ` written as `, `), an older line's pitfalls joined with `, `, "
-                "or one whose `and` joins two warnings that each stand on their own")
+                "defines it, in one of its four forms: " + FOUR_FORMS)
 HEADS = "gotchas, pitfalls, caveats, warnings, deprecations, migration, breaking changes or import corrections"
 STATED_WHOLE_CLAUSE = ("Take it only when no one bullet of a section under a gotchas heading (§3a: one whose text "
                        "names, in any case, " + HEADS + "), no one `## Key API Summary` row whose purpose says "
@@ -166,6 +169,17 @@ def test_merge_declares_the_rebuild_helper():
     assert comment == ("`{rebuildManagedSectionsHelper}`: §3 Priority 9 reads the prior snippet's gotchas line with "
                        "its `gotchas prior` action, and skips when it is missing (write.md §5 halts on the same "
                        "helper)."), comment
+
+
+def test_the_four_forms_read_the_same_in_every_place():
+    """13.1.0 review: §3a, merge.md Priority 9 and detect-changes.md §4 give the four forms of a pitfall that joins
+    several in the same words, and none of them a shorter list."""
+    rules = (REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md")
+    detect = UPDATE_REFS / "detect-changes.md"
+    for path in (rules, MERGE, detect):
+        assert _read(path).count(FOUR_FORMS) == 1, path.name
+    for gone in ("an older line's pitfalls joined with", "(one marked `read_whole`, pitfalls joined with"):
+        assert gone not in _read(MERGE) + _read(detect), gone
 
 
 def test_priority_9_restates_a_joined_prior_pitfalls_parts():
@@ -422,8 +436,7 @@ SNIPPET = REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "
 GATE_HEADING = "**A joined gotchas value goes on to merge.**"
 GATE_HOLDS = "The gate holds when its `prior_gotchas`"
 GATE_JOINS = ("holds a pitfall that joins several pitfalls, in one of the four forms "
-              "shared/references/snippet-content-rules.md §3a lists (one marked `read_whole`, pitfalls joined with "
-              "`, `, or two warnings that each stand on their own joined with `and`; not one pitfall whose own "
+              "shared/references/snippet-content-rules.md §3a lists (" + FOUR_FORMS + "; not one pitfall whose own "
               "wording holds a `, ` or an `and` that only adds detail)")
 GATE_WHOLE = ("that no one bullet of a section under a gotchas heading (§3a: one whose text names, in any case, "
               + HEADS + "), no one `## Key API Summary` row whose purpose says deprecated or removed and not the "

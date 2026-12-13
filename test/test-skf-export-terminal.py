@@ -1581,7 +1581,7 @@ MAIN_CLAIM_CLAUSE = ("SKILL.md still says a pitfall when it states the pitfall's
 NEW_GOTCHAS_CLAUSE = ("New gotchas come only from source 1's places: a pitfall SKILL.md states only elsewhere is "
                       "kept when the prior line holds it, never added as a new one.")
 # 13.1.0 dogfood: one closed list of the forms of a prior pitfall that joins several, an `and` among them.
-JOINS_SEVERAL_CLAUSE = ("A prior pitfall **joins several** pitfalls exactly when it is one of these: a pitfall "
+JOINS_SEVERAL_CLAUSE = ("A prior pitfall **joins several** pitfalls exactly when it is one of these four: a pitfall "
                         "`gotchas prior` marks `read_whole`; the one pitfall such a value reads back as once §3a has "
                         "written it (its `; ` written as `, `); an older export's line that joined its pitfalls with "
                         "`, `; or one whose `and` joins two warnings that each stand on their own, as \"`start_ui` "
