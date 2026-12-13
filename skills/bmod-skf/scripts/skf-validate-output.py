@@ -1345,7 +1345,7 @@ def validate_skill_package(skill_dir, generated_by=None, skip_frontmatter=False,
     """Validate a complete skill package directory.
 
     When `skip_frontmatter` is True, the SKILL.md frontmatter pass is omitted —
-    intended for callers that already validated frontmatter via skill-check or
+    intended for callers that already validated frontmatter via SKF Skill Check or
     skf-validate-frontmatter.py and only want body / snippet / metadata checks.
 
     `skill_type` selects the package schema (default "individual", unchanged for

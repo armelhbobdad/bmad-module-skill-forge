@@ -10,7 +10,7 @@ writes and the blockquote replacements of `skf-create-skill`'s
 `references/step-auto-shard.md` §0 (which runs it on every pass and keeps no
 by-hand fallback) and `references/validate.md` §4, and of
 `skf-update-skill`'s `references/body-split.md`, which
-`references/verify-publish.md` §7 loads when skill-check reports
+`references/verify-publish.md` §7 loads when SKF Skill Check reports
 `body.max_lines` or `body.max_tokens`: counted by eye, an over-budget body
 ships silently or the step halts for nothing.
 
@@ -22,9 +22,9 @@ What it does (single positional invocation):
      trailing blank lines  → `body_lines_before`, and body words: the
      parts left after splitting the body on JavaScript's `\\s` whitespace
      (`/\\s+/`), empty parts dropped → `body_words_before`: the same split
-     skill-check's `body.max_tokens` estimate makes
+     SKF Skill Check's `body.max_tokens` estimate makes
      (`text.split(/\\s+/).filter(Boolean)`), which update-skill's
-     body-split.md holds under a budget below skill-check's limit.
+     body-split.md holds under a budget below SKF Skill Check's limit.
   3. If `body_lines_before` <= `--budget` (default 400) and, when
      `--word-budget` is set (default 0, off), `body_words_before` <=
      `--word-budget`: emit `action: "skip"`, write nothing.
@@ -56,7 +56,7 @@ What it does (single positional invocation):
      A file is never overwritten: when `references/{kebab}.md` already
      holds other content, or an earlier extracted section of this run took
      the name, the next free `{kebab}-2.md`, `{kebab}-3.md`, … is used (as
-     skill-check's split-body names them), in document order, and the
+     skill-check 1.2.0's split-body names them), in document order, and the
      blockquote points at it. The rewritten SKILL.md is itself written via
      `skf-atomic-write.py`.
   7. Verify every Tier-1 heading that was inline before extraction is still
@@ -240,7 +240,7 @@ def _headings(body: list[str]) -> list[tuple[int, int, str]]:
     return out
 
 
-# JavaScript's `\s`, what skill-check's `/\s+/` splits on: tab, LF, VT, FF,
+# JavaScript's `\s`, what SKF Skill Check's `/\s+/` splits on: tab, LF, VT, FF,
 # CR, space, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F,
 # U+3000 and U+FEFF. Python's `str.split()` differs: it also splits on
 # U+001C-U+001F and U+0085, and never on U+FEFF.
@@ -625,7 +625,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=0,
         help=(
             "body word budget (words split as JavaScript's /\\s+/ splits them, "
-            "as skill-check's body.max_tokens estimate does); 0 turns it off "
+            "as SKF Skill Check's body.max_tokens estimate does); 0 turns it off "
             "(default 0)"
         ),
     )

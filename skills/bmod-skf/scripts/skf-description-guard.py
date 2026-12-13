@@ -5,7 +5,8 @@
 """SKF Description Guard — defend SKILL.md frontmatter description against
 well-meaning tool rewrites.
 
-External validators (`skill-check check --fix`, `skill-check split-body`) may
+Validators that rewrite a SKILL.md (SKF Skill Check's `check --fix`, and
+skill-check's `check --fix` and `split-body` before it) may
 rewrite the frontmatter `description` field — replace it with a generic
 version, truncate it, or re-introduce angle-bracket tokens that earlier
 sanitization removed. The compiled/merged description on disk is the

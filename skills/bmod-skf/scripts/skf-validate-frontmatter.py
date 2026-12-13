@@ -32,11 +32,11 @@ Input:
   Optional --max-body-lines N: when set, emit a high-severity `body` issue
   if the SKILL.md body (lines after the closing frontmatter delimiter)
   exceeds N lines. Opt-in — when omitted, body size is never checked and
-  the verdict is unchanged. Callers pass the skill-check `body.max_lines`
+  the verdict is unchanged. Callers pass SKF Skill Check's `body.max_lines`
   default (500) to pre-catch that hard reject before commit.
   Optional --max-body-tokens N: when set, emit a low-severity (advisory)
   `body` issue if the estimated body token count exceeds N. Token count is
-  estimated as ceil(character_count / 4). skill-check treats
+  estimated as ceil(character_count / 4). SKF Skill Check treats
   `body.max_tokens` as a non-blocking warning, so this is advisory — the
   hard body pre-check is --max-body-lines.
   Optional --forbid-angle-brackets: when set, count the `<` and `>` in the
@@ -163,9 +163,9 @@ def body_line_count(content: str) -> int | None:
     """Count the SKILL.md body lines — every line after the closing
     frontmatter delimiter.
 
-    Mirrors skill-check's `body.max_lines` definition (body = content past
+    Mirrors SKF Skill Check's `body.max_lines` definition (body = content past
     the frontmatter block) so a pre-commit gate keyed on this count agrees
-    with the post-commit `npx skill-check` verdict. Returns None when the
+    with the post-commit SKF Skill Check verdict. Returns None when the
     frontmatter delimiters are absent or unclosed — the body boundary is
     then undefined and size cannot be assessed. Uses splitlines() to match
     the line-counting convention used elsewhere in the SKF scripts (handles
@@ -301,7 +301,7 @@ def validate_frontmatter(
     When `max_body_lines` is set, additionally emit a high-severity `body`
     issue if the body exceeds that many lines. When `max_body_tokens` is
     set, emit a low-severity (advisory) `body` issue if the estimated token
-    count exceeds that limit — skill-check treats body.max_tokens as a
+    count exceeds that limit: SKF Skill Check treats body.max_tokens as a
     non-blocking warning. When `forbid_angle_brackets` is true, count the
     `<` and `>` in the description as `description_angle_brackets` and emit
     a high-severity `description` issue when there are any. All three are
@@ -323,10 +323,10 @@ def validate_frontmatter(
     body_tokens = body_token_estimate(content)
     if max_body_tokens is not None and body_tokens is not None and body_tokens > max_body_tokens:
         issues.append({
-            # skill-check treats body.max_tokens as a non-blocking warning, so
+            # SKF Skill Check treats body.max_tokens as a non-blocking warning, so
             # this is advisory (low), not a hard reject; --max-body-lines is the
             # hard body pre-check. The char/4 estimate also runs high versus
-            # skill-check's own whitespace-split count, so keep it soft.
+            # SKF Skill Check's own whitespace-split count, so keep it soft.
             "severity": "low",
             "field": "body",
             "message": f"body token estimate {body_tokens} exceeds max {max_body_tokens}",
@@ -445,7 +445,7 @@ def main() -> int:
         help=(
             "when set, emit a high-severity 'body' issue if the SKILL.md body "
             "exceeds N lines (opt-in; omitted = body size not checked). Pass "
-            "the skill-check body.max_lines default (500) to pre-catch that reject."
+            "SKF Skill Check's body.max_lines default (500) to pre-catch that reject."
         ),
     )
     parser.add_argument(
@@ -457,7 +457,7 @@ def main() -> int:
             "when set, emit a low-severity (advisory) 'body' issue if the "
             "estimated body token count exceeds N (opt-in; omitted = body "
             "tokens not checked). Token estimate uses ceil(char_count / 4). "
-            "skill-check treats body.max_tokens as a non-blocking warning."
+            "SKF Skill Check treats body.max_tokens as a non-blocking warning."
         ),
     )
     parser.add_argument(
