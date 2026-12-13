@@ -1298,8 +1298,10 @@ def _source_aliases(entry: dict) -> list:
 
 
 def _cli_stem(name: str) -> str | None:
-    """The name without a `-cli` suffix (`gh` for `gh-cli`), or None."""
-    if name.casefold().endswith(CLI_NAME_SUFFIX) and len(name) > len(CLI_NAME_SUFFIX):
+    """The name without a `-cli` suffix (`gh` for `gh-cli`), or None when
+    nothing but blanks precedes the suffix (` -cli`): the comention helper
+    refuses a blank alias."""
+    if name.casefold().endswith(CLI_NAME_SUFFIX) and name[:-len(CLI_NAME_SUFFIX)].strip():
         return name[:-len(CLI_NAME_SUFFIX)]
     return None
 

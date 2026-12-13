@@ -2243,6 +2243,8 @@ class TestTerms:
             {"name": "acme-CLI"},
             {"name": "core-cli"},
             {"name": "-cli"},
+            {"name": " -cli"},
+            {"name": "\t-CLI"},
         ]
         assert mod.compute_terms(skills) == [
             {"name": "qmd-cli", "aliases": ["qmd"]},
@@ -2252,6 +2254,9 @@ class TestTerms:
             {"name": "acme-CLI", "aliases": ["acme"]},
             {"name": "core-cli", "aliases": []},
             {"name": "-cli", "aliases": []},
+            # Review round 3 of #1326: a blank stem is no alias; the comention helper refuses one.
+            {"name": " -cli", "aliases": []},
+            {"name": "\t-CLI", "aliases": []},
         ]
 
     STRIPE_TRIO = [
