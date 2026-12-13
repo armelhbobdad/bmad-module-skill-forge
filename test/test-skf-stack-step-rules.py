@@ -1704,6 +1704,19 @@ def test_compose_candidates_are_judged_on_their_evidence():
     assert "the pairs `references/compose-pairs.md` wrote qualify" in _sections(_body(_read(DETECT)))["3"]
 
 
+def _run_comention_call(call: str, doc: Path, terms: list, run_dir: Path) -> subprocess.CompletedProcess:
+    """compose-pairs.md's comention call as written, reading the `{run_dir}/skill-terms.json` the terms call
+    before it writes, here staged as given."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "skill-terms.json").write_text(json.dumps(terms), encoding="utf-8")
+    argv = _argv(call, "comentionHelper", {"{architecture_doc_path}": str(doc), "{run_dir}": str(run_dir)})
+    return subprocess.run([sys.executable, str(COMENTION), *argv], capture_output=True, text=True)
+
+
+def _bare_terms(*names: str) -> list[dict]:
+    return [{"name": name, "aliases": []} for name in names]
+
+
 def test_the_comention_call_runs_as_written(tmp_path):
     call = _call(_compose_branch(), "comentionHelper", "comention")
     doc = tmp_path / "architecture.md"
@@ -1714,9 +1727,7 @@ def test_the_comention_call_runs_as_written(tmp_path):
         b"## Data Flow\n\nThe react client posts forms to express, which validates them with zod.\n\n"
         b"Every express handler parses its body with zod before it runs.\n"
     )
-    argv = _argv(call, "comentionHelper", {"{architecture_doc_path}": str(doc)})
-    result = subprocess.run([sys.executable, str(COMENTION), *argv], input='["react", "express", "zod", "prisma"]',
-                            capture_output=True, text=True)
+    result = _run_comention_call(call, doc, _bare_terms("react", "express", "zod", "prisma"), tmp_path / "run")
     assert result.returncode == 0, result.stderr
     out = json.loads(result.stdout)
     pairs = {(p["a"], p["b"]): p for p in out["pairs"]}
@@ -1742,9 +1753,7 @@ def test_the_comention_guards_are_fields_the_step_weighs(tmp_path):
     call = _call(branch, "comentionHelper", "comention")
     doc = tmp_path / "architecture.md"
     doc.write_bytes(b"# Shop\n\n## Overview\n\nThe React client calls the Express API for every page.\n")
-    argv = _argv(call, "comentionHelper", {"{architecture_doc_path}": str(doc)})
-    result = subprocess.run([sys.executable, str(COMENTION), *argv], input='["react", "express"]',
-                            capture_output=True, text=True)
+    result = _run_comention_call(call, doc, _bare_terms("react", "express"), tmp_path / "run")
     assert result.returncode == 0, result.stderr
     out = json.loads(result.stdout)
     (pair,) = out["pairs"]
@@ -1759,9 +1768,7 @@ def test_a_diagram_edge_is_a_co_mention(tmp_path):
     call = _call(_compose_branch(), "comentionHelper", "comention")
     doc = tmp_path / "architecture.md"
     doc.write_bytes(b"# Architecture\n\n## Flow\n\n```mermaid\ngraph LR\n  A[react] --> B[express]\n```\n")
-    argv = _argv(call, "comentionHelper", {"{architecture_doc_path}": str(doc)})
-    result = subprocess.run([sys.executable, str(COMENTION), *argv], input='["react", "express"]',
-                            capture_output=True, text=True)
+    result = _run_comention_call(call, doc, _bare_terms("react", "express"), tmp_path / "run")
     assert result.returncode == 0, result.stderr
     (pair,) = json.loads(result.stdout)["pairs"]
     assert [(e["kind"], e["unit_excerpt"]) for e in pair["evidence"]][0] == ("co-mention", "A[react] --> B[express]")
@@ -2735,7 +2742,8 @@ HELPER_MISSING_PHASES = {
     "init:emitter", "init:stack-name", "init:mode", "init:run-state", "compose-skills:enumerate",
     "detect-manifests:scan",
     "rank-and-confirm:count", "compose-scope:scope", "compose-extract:enumerate", "parallel-extract:library-tiers",
-    "detect-integrations:pair-intersect", "compose-pairs:comention", "detect-integrations:pair-tiers",
+    "detect-integrations:pair-intersect", "compose-pairs:comention", "compose-pairs:terms",
+    "detect-integrations:pair-tiers",
     "compile-stack:stats", "generate-output:atomic-writer",
 }
 HALT_COMMAND = ('uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-stack-skill --run-dir "{run_dir}" '
@@ -3895,7 +3903,8 @@ def test_the_compose_halts_name_their_stage():
         (3, "helper-missing", "compose-extract:enumerate"), (3, "resolution-failure", "compose-extract:constituent-gone"),
         (3, "resolution-failure", "compose-extract:cycle")]
     assert _halts(_body(_read(COMPOSE_PAIRS))) == [
-        (3, "helper-missing", "compose-pairs:comention"), (2, "schema-version-mismatch", "compose-pairs:vs-report"),
+        (3, "helper-missing", "compose-pairs:comention"), (3, "helper-missing", "compose-pairs:terms"),
+        (3, "resolution-failure", "compose-pairs:terms"), (2, "schema-version-mismatch", "compose-pairs:vs-report"),
         (2, "unknown-verdict-token", "compose-pairs:vs-report")]
     # #1153: compose-scope.md takes the scope from the import counter, so a missing one halts there.
     assert _halts(_body(_read(COMPOSE_SCOPE))) == [(3, "helper-missing", "compose-scope:scope")]
@@ -4297,7 +4306,7 @@ def test_a_rerun_keeps_the_published_libraries_the_counts_find(tmp_path):
 UNKNOWN_OVERRIDE_WARNING = ("Append one `workflow_warnings[]` entry per `unknown_overrides[]` key (`step: \"step-03\"`, "
                             "`severity: \"warn\"`, `code: \"scope-override-unknown\"`, `message`: \"scope_override: "
                             "unknown dependency '{key}', skipped\"); an unknown key never halts the run.")
-MENTIONS_CALL = 'uv run {comentionHelper} mentions --doc "{architecture_doc_path}" --skills -'
+MENTIONS_CALL = 'uv run {comentionHelper} mentions --doc "{architecture_doc_path}" --skills "{run_dir}/skill-terms.json"'
 
 
 def _scope_paragraph(path: Path) -> str:
@@ -4394,20 +4403,62 @@ def test_the_gate_shows_and_records_the_scope_file():
     assert gate.index("copies `{scopeFile}`'s") < gate.index('stage `{"gate"')
 
 
+ROSTER_CALL = 'uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} > "{run_dir}/skill-roster.json"'
+SCOPE_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-roster.json" '
+                    '--only "<raw_dependencies names>" -o "{run_dir}/skill-terms.json"')
+PAIRS_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{stackInventoryFile}" '
+                    '--only "<confirmed names>" -o "{run_dir}/skill-terms.json"')
+COMENTION_CALL = 'uv run {comentionHelper} comention --doc "{architecture_doc_path}" --skills "{run_dir}/skill-terms.json"'
+
+
+def _roster(root: Path, skills: dict[str, str | None]) -> Path:
+    """A skills folder of flat SKF packages, each {name: source_repo or None}."""
+    for name, source_repo in skills.items():
+        folder = root / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
+        metadata = {"name": name, "generated_by": "create-skill", "skill_type": "single", "version": "1.0.0",
+                    "exports": [f"{name}_export"], "language": "python"}
+        if source_repo is not None:
+            metadata["source_repo"] = source_repo
+        (folder / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+    return root
+
+
+def _run_documented(call: str, helper: str, script: Path, values: dict[str, str]) -> str:
+    """A documented call run as written, its `> FILE` redirect done here; returns its stdout."""
+    command, _, target = call.partition(" > ")
+    for placeholder, value in values.items():
+        if placeholder.startswith("<"):
+            command = command.replace(placeholder, value)
+    result = subprocess.run([sys.executable, str(script), *_argv(command, helper, values)],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, f"{command}: {result.stderr}"
+    if target:
+        path = target.strip().strip('"')
+        for placeholder, value in values.items():
+            path = path.replace(placeholder, value)
+        Path(path).write_text(result.stdout, encoding="utf-8")
+    return result.stdout
+
+
 def test_compose_layers_come_from_the_mentions_helper(tmp_path):
     """determinism-11, leanness-7: compose-scope.md takes each skill's layer candidates from the co-mention
     helper's `mentions`, warns when it cannot run, and states goals rather than a parse to emulate."""
     text = _read(COMPOSE_SCOPE)
     assert _helper_script(text, "comention") == COMENTION
     assert _helper_script(text, "countImports") == COUNT_IMPORTS
+    assert _helper_script(text, "enumerateStackSkills") == ENUMERATE
     one = _sections(_body(text))["1"]
     assert _call(one, "comentionHelper", "mentions") == MENTIONS_CALL
+    assert _call(one, "enumerateStackSkillsHelper", "enumerate").strip() == ROSTER_CALL
+    assert _call(one, "enumerateStackSkillsHelper", "terms").strip() == SCOPE_TERMS_CALL
     # Every skill step 2 picked gets its candidates, so one the user adds at the gate has a layer too.
-    assert "pipe the `raw_dependencies` names on stdin as a JSON array, so a skill the user adds at the gate has " \
-        "its layer too" in one
+    assert "write the terms of every `raw_dependencies` skill, so a skill the user adds at the gate has its layer " \
+        "too" in one
     layers = _paragraph(one, "A skill's layer candidates are")
     for token in ("the non-null `paragraphs[].header` values of its `skills[]` entry", "`Unclassified`",
-                  "When the helper is missing or the call exits non-zero, list the skills by name",
+                  "When a helper is missing or a call exits non-zero, list the skills by name",
                   "With no `architecture_doc_path`, or a document whose paragraphs have no header, list the skills "
                   "by name, with no warning."):
         assert token in layers, token
@@ -4417,17 +4468,21 @@ def test_compose_layers_come_from_the_mentions_helper(tmp_path):
         in one
     for stale in ("try/except", "MUST", "alphabetical", "Validate override keys", "Log any overrides applied"):
         assert stale not in text, stale
-    # The call as written, on a document with two sections: one header candidate each, and none for zod. The
-    # path holds a space, which the quoted placeholder keeps in one argument.
+    # The calls as written, on a document with two sections: one header candidate each, and none for zod. The
+    # paths hold a space, which the quoted placeholders keep in one argument.
     doc = tmp_path / "docs dir" / "architecture.md"
     doc.parent.mkdir()
     doc.write_text("# Web Stack\n\n## Frontend\n\nThe pages render with react.\n\n## API\n\n"
                    "The server runs express and returns JSON.\n", encoding="utf-8")
-    argv = _argv(MENTIONS_CALL, "comentionHelper", {"{architecture_doc_path}": str(doc)})
-    result = subprocess.run([sys.executable, str(COMENTION), *argv], input=json.dumps(["zod", "express", "react"]),
-                            capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    skills = json.loads(result.stdout)["skills"]
+    run_dir = tmp_path / "run dir"
+    run_dir.mkdir()
+    values = {"{skills_output_folder}": str(_roster(tmp_path / "skills", {"zod": None, "express": None,
+                                                                         "react": None})),
+              "{run_dir}": str(run_dir), "{architecture_doc_path}": str(doc),
+              "<raw_dependencies names>": "zod,express,react"}
+    _run_documented(ROSTER_CALL, "enumerateStackSkillsHelper", ENUMERATE, values)
+    _run_documented(SCOPE_TERMS_CALL, "enumerateStackSkillsHelper", ENUMERATE, values)
+    skills = json.loads(_run_documented(MENTIONS_CALL, "comentionHelper", COMENTION, values))["skills"]
     candidates = {s["name"]: list(dict.fromkeys(p["header"] for p in s["paragraphs"] if p["header"])) for s in skills}
     headed = [(p["header"], p["line"]) for s in skills for p in s["paragraphs"] if p["header"]]
     first_line = {header: min(line for h, line in headed if h == header) for header, _ in headed}
@@ -4438,9 +4493,61 @@ def test_compose_layers_come_from_the_mentions_helper(tmp_path):
     assert [(name, layer[name]) for name in order] == [
         ("react", "Frontend"), ("express", "API"), ("zod", "Unclassified")]
     # A document the helper cannot read exits non-zero: the stage lists by name and records the warning.
-    argv = _argv(MENTIONS_CALL, "comentionHelper", {"{architecture_doc_path}": str(tmp_path / "missing.md")})
-    failed = subprocess.run([sys.executable, str(COMENTION), *argv], input='["react"]', capture_output=True, text=True)
+    argv = _argv(MENTIONS_CALL, "comentionHelper", {**values, "{architecture_doc_path}": str(tmp_path / "missing.md")})
+    failed = subprocess.run([sys.executable, str(COMENTION), *argv], capture_output=True, text=True)
     assert failed.returncode == 1 and failed.stdout == ""
+
+
+def test_compose_steps_match_the_skills_by_their_terms(tmp_path):
+    """hc aliases, S3-5: compose mode passed only skill folder names to the co-mention helper, so a document that
+    names the product (`Cognee`, `ast-grep`) named no skill: the dogfood stack found 0 integration patterns.
+    Both steps now write `{name, aliases}` terms with the enumerate helper and pass that file, never bare names,
+    and `cli` from the repository cli/cli is no alias, so "the ast-grep CLI" does not name gh-cli."""
+    scope, pairs = _read(COMPOSE_SCOPE), _read(COMPOSE_PAIRS)
+    for text in (scope, pairs):
+        for stale in ("names on stdin as a JSON array", "names as a JSON array", '`["react", "express"]`',
+                      "--skills -\n"):
+            assert stale not in text, stale
+    assert _helper_script(pairs, "enumerateStackSkills") == ENUMERATE
+    assert "stackInventoryFile: '{run_dir}/stack-inventory.json'" in _frontmatter(pairs)
+    three = _sections(_body(pairs))["1"]
+    assert _call(three, "enumerateStackSkillsHelper", "terms").strip() == PAIRS_TERMS_CALL
+    assert _call(three, "comentionHelper", "comention").strip() == COMENTION_CALL
+    assert three.index(PAIRS_TERMS_CALL) < three.index(COMENTION_CALL)
+    assert "`<confirmed names>` are the `skill_dir`s of `confirmed_dependencies`, comma-separated" in three
+    for text in (_sections(_body(scope))["1"], three):
+        assert "its name without a `-cli` suffix, with generic names such as `cli` or `core` left out" in text
+
+    root = _roster(tmp_path / "skills", {"oms-cognee": "https://github.com/topoteretes/cognee.git",
+                                         "ast-grep-cli": "https://github.com/ast-grep/ast-grep",
+                                         "gh-cli": "https://github.com/cli/cli", "zod": None})
+    doc = tmp_path / "architecture.md"
+    doc.write_text("# Memory Service\n\n## Knowledge Layer\n\nCognee stores the graph that ast-grep fills "
+                   "from the parsed code.\n\n## Tooling\n\nThe ast-grep CLI scans each file.\n", encoding="utf-8")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    values = {"{skills_output_folder}": str(root), "{run_dir}": str(run_dir), "{architecture_doc_path}": str(doc),
+              "{stackInventoryFile}": str(run_dir / "stack-inventory.json"),
+              "<raw_dependencies names>": "ast-grep-cli,gh-cli,oms-cognee,zod",
+              "<confirmed names>": "ast-grep-cli,gh-cli,oms-cognee", "<names>": "ast-grep-cli,gh-cli,oms-cognee"}
+    # Step 3: the layer of a skill the document names only by its product.
+    _run_documented(ROSTER_CALL, "enumerateStackSkillsHelper", ENUMERATE, values)
+    _run_documented(SCOPE_TERMS_CALL, "enumerateStackSkillsHelper", ENUMERATE, values)
+    mentions = json.loads(_run_documented(MENTIONS_CALL, "comentionHelper", COMENTION, values))
+    headers = {s["name"]: [p["header"] for p in s["paragraphs"]] for s in mentions["skills"]}
+    assert headers["oms-cognee"] == ["Knowledge Layer"]
+    assert headers["ast-grep-cli"] == ["Knowledge Layer", "Tooling"]
+    assert mentions["unmentioned"] == ["gh-cli", "zod"], "the word CLI named gh-cli"
+    # Step 5: the confirmed skills' pair, from the inventory step 4 saved.
+    extract_call = _call(_sections(_body(_read(COMPOSE_EXTRACT)))["1"], "enumerateStackSkillsHelper", "enumerate")
+    _run_documented(extract_call.strip(), "enumerateStackSkillsHelper", ENUMERATE, values)
+    terms = json.loads(_run_documented(PAIRS_TERMS_CALL, "enumerateStackSkillsHelper", ENUMERATE, values))
+    assert terms == [{"name": "ast-grep-cli", "aliases": ["ast-grep"]}, {"name": "gh-cli", "aliases": ["gh"]},
+                     {"name": "oms-cognee", "aliases": ["cognee"]}]
+    out = json.loads(_run_documented(COMENTION_CALL, "comentionHelper", COMENTION, values))
+    assert [(p["a"], p["b"]) for p in out["pairs"]] == [("ast-grep-cli", "oms-cognee")]
+    (evidence,) = out["pairs"][0]["evidence"]
+    assert evidence["kind"] == "co-mention" and "Cognee stores the graph that ast-grep fills" in evidence["unit_excerpt"]
 
 
 # --- #1155: Deep-tier findings, a lean step 4 and cited conventions ------------------
