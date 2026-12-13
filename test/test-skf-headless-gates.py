@@ -45,6 +45,12 @@ printed no result line. So:
   command is waited for, and no turn ends while either still runs; the rule
   has every Agent call pass `run_in_background: false`, since Claude Code
   runs a subagent in the background when the flag is left out (#1037);
+- Create Skill's staged-file cleanup (fetch-docs.md §3 and §5c, extract.md
+  §2a, compile.md §1a) runs `skf-clear-staged.py`, never an `rm` on a
+  placeholder path, which an agent that binds the placeholder to a shell
+  variable turns into an `rm` Claude Code refuses (13.0.0 dogfood F-7);
+  each documented call, run against a project folder, removes only what it
+  names;
 - no .md, .py, .yaml, .toml, .json or .csv file under src/, read one
   paragraph at a time with its wrapped lines joined, holds
   `run_in_background: true`, a "background agent", "subagent" or
@@ -674,6 +680,103 @@ def test_every_skill_md_keeps_subagents_and_long_commands_waited_for(skill):
     block = text.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
     assert block.splitlines().count(FOREGROUND_RULE) == 1, f"{skill}: the {heading} block lacks the foreground rule"
     assert text.count(FOREGROUND_RULE) == 1, skill
+
+
+# ─── Create Skill clears its staged files through a helper, never an rm on a placeholder path ──
+
+CREATE_REFS = SRC / "skf-create-skill" / "references"
+CLEAR_HELPER = "{project-root}/_bmad/skf/scripts/skf-clear-staged.py"
+CLEAR_SCRIPT = SRC / "bmod-skf" / "scripts" / "skf-clear-staged.py"
+# Each step that clears staged files, and the helper call it documents.
+CLEAR_CALLS = {
+    "fetch-docs.md": (
+        'uv run {clearStagedHelper} clear --project-root "{project-root}" --matching "{docs_staging}/*.md" '
+        '--mkdir "{docs_staging}"',
+        'uv run {clearStagedHelper} clear --project-root "{project-root}" '
+        '--tree "{project-root}/_bmad-output/{skill-name}-docs"'),
+    "extract.md": (
+        'uv run {clearStagedHelper} clear --project-root "{project-root}" --file "{extraction_inventory}" '
+        '--file "{detected_json}" --file "{extraction_json}" --file "{co_imports_json}" --file "{components_json}" '
+        '--file "{read_by_eye_json}" --file "{project-root}/_bmad-output/.skf-stage/{skill-name}.language-guide.json"',),
+    "compile.md": (
+        'uv run {clearStagedHelper} clear --project-root "{project-root}" '
+        '--tree "{project-root}/_bmad-output/.skf-stage/{skill-name}" '
+        '--mkdir "{project-root}/_bmad-output/.skf-stage/{skill-name}/references"',),
+}
+# An rm whose path is a placeholder followed by a glob or a recursive rm of a path built from placeholders: the
+# shapes an agent turns into `rm -f "$D"/*.md` or `rm -rf "$ROOT/..."`.
+PLACEHOLDER_RM_RE = re.compile(r'\brm\s+-[a-z]*\s+"?\{[^}]+\}"?/\*|\brm\s+-[a-z]*r[a-z]*\s+"\{project-root\}/')
+
+
+def _clear_values(project: Path) -> dict[str, str]:
+    stage = project / "_bmad-output" / ".skf-stage"
+    return {
+        "{clearStagedHelper}": f'"{CLEAR_SCRIPT.as_posix()}"', "{project-root}": project.as_posix(),
+        "{skill-name}": "demo", "{docs_staging}": (project / "_bmad-output" / "demo-docs").as_posix(),
+        **{f"{{{name}}}": (stage / f"demo.{suffix}.json").as_posix() for name, suffix in (
+            ("extraction_inventory", "inventory"), ("detected_json", "detected"), ("extraction_json", "extraction"),
+            ("co_imports_json", "co-imports"), ("components_json", "components"),
+            ("read_by_eye_json", "read-by-eye"))},
+    }
+
+
+def _run_clear(call: str, project: Path) -> dict:
+    line = call.replace("uv run ", f'"{sys.executable}" ', 1)
+    for name, value in _clear_values(project).items():
+        line = line.replace(name, value)
+    assert "{" not in line, line
+    proc = subprocess.run(["bash", "-c", line], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          cwd=project)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+@pytest.mark.parametrize("name", sorted(CLEAR_CALLS))
+def test_create_skill_clears_its_staged_files_through_the_helper(name):
+    text = _read(CREATE_REFS / name)
+    front = text.split("\n---\n", 1)[0]
+    assert f"clearStagedHelper: '{CLEAR_HELPER}'" in front.splitlines()
+    for call in CLEAR_CALLS[name]:
+        assert f"`{call}`" in text or f"\n{call}\n" in text, call
+    assert "refuses an empty path or one outside `_bmad-output`" in " ".join(text.split())
+    assert PLACEHOLDER_RM_RE.findall(text) == [], name
+
+
+def test_no_create_skill_step_runs_an_rm_on_a_placeholder_path_with_a_glob_or_recursively():
+    found = [f"{path.name}: {m.group(0)}" for path in sorted(CREATE_REFS.glob("*.md"))
+             for m in PLACEHOLDER_RM_RE.finditer(_read(path))]
+    assert found == []
+    for shape in ('rm -f "{docs_staging}"/*.md', 'rm -rf "{project-root}/_bmad-output/.skf-stage/{skill-name}"',
+                  'rm -rf "{project-root}/_bmad-output/{skill-name}-docs/"'):
+        assert PLACEHOLDER_RM_RE.search(shape), shape
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_the_documented_calls_remove_only_what_each_step_names(tmp_path):
+    project = tmp_path / "project"
+    out = project / "_bmad-output"
+    stage = out / ".skf-stage"
+    docs = out / "demo-docs"
+    for rel in ("demo-docs/page-1.md", "demo-docs/subpage-1-1.md", "demo-docs/notes.txt",
+                ".skf-stage/demo/SKILL.md", ".skf-stage/demo/references/full-api.md",
+                ".skf-stage/demo.inventory.json", ".skf-stage/demo.extraction.json",
+                ".skf-stage/demo.language-guide.json", ".skf-stage/other.inventory.json", "skf-skills/demo/SKILL.md"):
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        (out / rel).write_text("x", encoding="utf-8")
+    # fetch-docs §3 empties the docs folder of its pages and keeps every other file.
+    _run_clear(CLEAR_CALLS["fetch-docs.md"][0], project)
+    assert sorted(p.name for p in docs.iterdir()) == ["notes.txt"]
+    # extract §2a removes this skill's staged files beside the staging folder, and nothing of another skill.
+    cleared = _run_clear(CLEAR_CALLS["extract.md"][0], project)
+    assert len(cleared["removed"]) == 3 and len(cleared["absent"]) == 4
+    assert sorted(p.name for p in stage.iterdir() if p.is_file()) == ["other.inventory.json"]
+    # compile §1a leaves an empty staging folder with its references/.
+    _run_clear(CLEAR_CALLS["compile.md"][0], project)
+    assert [p.relative_to(stage / "demo").as_posix() for p in (stage / "demo").rglob("*")] == ["references"]
+    # fetch-docs §5c removes the docs folder alone.
+    _run_clear(CLEAR_CALLS["fetch-docs.md"][1], project)
+    assert not docs.exists() and (out / "skf-skills" / "demo" / "SKILL.md").is_file()
+    assert (stage / "other.inventory.json").is_file()
 
 
 def test_ferris_ends_a_headless_failure_on_its_result_line():

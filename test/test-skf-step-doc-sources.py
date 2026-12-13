@@ -280,8 +280,10 @@ class TestDocsOnlyCorpusRetention:
         cleanup_lines = [
             line
             for line in text.splitlines()
-            if "rm -rf" in line and "{skill-name}-docs" in line
+            if '--tree "{project-root}/_bmad-output/{skill-name}-docs"' in line
         ]
+        # The folder goes through skf-clear-staged.py, never an `rm -rf` on a placeholder path (13.1, dogfood F-7).
+        assert not [line for line in text.splitlines() if "rm -rf" in line and "{skill-name}-docs" in line]
         assert len(cleanup_lines) == 1, (
             "expected exactly one staging-directory cleanup instruction in fetch-docs.md"
         )
