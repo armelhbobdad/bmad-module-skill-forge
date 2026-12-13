@@ -461,6 +461,9 @@ Clone mode output (single JSON document on stdout, ASCII only):
     "includes_covered_list":     [str],  extensions an include_patterns
                                          entry already matched
     "written":                   bool,   settings.yml changed this run
+    "embedder":                  {"provider", "model", "local"} | null,
+                                         the embedder ccc indexes the clone
+                                         with, as setup mode reports it
     "warnings":                  [str]
   }
 
@@ -480,7 +483,9 @@ Check mode output (single JSON document on stdout, ASCII only):
                        "is_root": bool,     that project is the folder itself
                        "settings_yml": bool},  the folder has its own
                                                .cocoindex_code/settings.yml
-    "unmatched_exts": [str] | null
+    "unmatched_exts": [str] | null,
+    "embedder":       {"provider", "model", "local"} | null,  the embedder
+                      ccc indexes with, as setup mode reports it
   }
 
 Payload safety: setup's steps once embedded these strings in
@@ -2462,6 +2467,7 @@ def check_index(root: Path, language: str, include_exts=()) -> dict:
         "project": {"path": path, "is_root": path is not None and _same_folder(path, root),
                     "settings_yml": settings.is_file()},
         "unmatched_exts": unmatched,
+        "embedder": read_embedder(),
     }
 
 
@@ -2566,6 +2572,7 @@ def run_clone_merge(clone_root, include_exts=(), allow_ccc_init: bool = True) ->
         "includes_added_list": includes_added,
         "includes_covered_list": covered,
         "written": written,
+        "embedder": read_embedder(),
         "warnings": [_payload_safe(w) for w in warnings],
     }
 

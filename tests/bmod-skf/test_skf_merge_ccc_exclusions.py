@@ -3566,7 +3566,7 @@ CLONE_KEYS = {
     "status", "version", "settings_yml_path", "settings_yml_existed", "ccc_init",
     "settings_ready", "not_ready_reason", "patterns_added", "patterns_added_list",
     "patterns_already_present", "includes_added_list", "includes_covered_list", "written",
-    "warnings",
+    "embedder", "warnings",
 }
 
 
@@ -3812,7 +3812,7 @@ def test_clone_write_goes_through_a_temp_file_of_its_own(tmp_clone, monkeypatch)
 
 
 CHECK_KEYS = {"status", "version", "verdict", "reason", "counts", "labels", "threshold", "project",
-              "unmatched_exts"}
+              "unmatched_exts", "embedder"}
 
 
 def _languages_status(languages: dict | None, project: str = "/p", in_progress: bool = False) -> str:
@@ -4088,3 +4088,16 @@ def test_run_merge_estimates_only_a_first_index(tmp_project, tmp_path, monkeypat
     prior = _write_yaml(tmp_path / "forge-tier.yaml", {"ccc_index": {"status": "fresh", "file_count": 2}})
     assert _merge(tmp_project, prior=prior)["index_estimate"] is None
     assert _merge(tmp_project, skip_index=True)["index_estimate"] is None, "no index this run"
+
+
+def test_clone_and_check_results_name_the_embedder_too(tmp_path, monkeypatch, fake_init):
+    """Create Skill's clone index and its check report the embedder as setup does; its workflow surfaces it."""
+    _global_settings(tmp_path, monkeypatch, {"provider": "litellm", "model": "voyage/voyage-4-large"})
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    expected = {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}
+    clone_result = mod.run_clone_merge(clone)
+    assert clone_result["embedder"] == expected and SECRET not in json.dumps(clone_result)
+    check, ccc = _check(monkeypatch, clone, [_languages_status({"python": 40}, project=clone.as_posix())])
+    assert ccc.calls == [("status",)], "a faked ccc status: the test never runs ccc"
+    assert check["embedder"] == expected and SECRET not in json.dumps(check)
