@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  A gap-driven repair of a docs-only skill no longer stops at the source path check or runs the workspace drift guard: such a skill has no source folder and no pinned commit, so the repair skips both and records the drift status as `skipped`.

@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-export-skill, skf-update-skill
+summary: |
+  A Quick Start that awaits several of the skill's calls now gives the `|gotchas:` line one async gotcha that names them all, instead of one gotcha per call, and that gotcha comes after the bullets of the gotchas and migration sections and the deprecated Key API Summary rows. Before, three awaited calls could take all 3 slots and leave a breaking change off the line.

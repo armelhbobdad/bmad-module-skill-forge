@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill, skf-update-skill
+summary: |
+  The Key API Summary table of a generated skill is now headed `| Function | Purpose | Key parameters |`, with `Export` in the first cell for a table that mixes functions with other kinds, a header Test Skill's coverage floor reads. The rules gave no header before, and a table headed `Name` left the floor empty.
