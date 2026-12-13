@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-create-skill
 summary: |
-  A skill built from a tag, branch or commit now records its `docs/` folder pages, and their hashes, at that ref, as it already recorded the README. They used to come from the repository's default branch, so an audit of a pinned skill compared its docs pages with the wrong version. `skf-detect-docs.py` takes a new optional `--ref` for this. When the GitHub API answers that the ref is no commit of the repository, the README and `docs/` are read on the default branch, as before, and the evidence report says so.
+  A skill built from a tag, branch or commit now records its `docs/` folder pages, and their hashes, at that ref, as it already recorded the README. They used to come from the repository's default branch, so an audit of a pinned skill compared its docs pages with the wrong version. `skf-detect-docs.py` takes a new optional `--ref` for this. When the GitHub API answers that the ref is no commit of a repository it can read, the README and `docs/` are read on the default branch, as before, and the evidence report says so.
 prs: [1332]

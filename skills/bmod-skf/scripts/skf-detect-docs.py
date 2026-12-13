@@ -30,12 +30,15 @@ Input:
                     Without it, or with HEAD, local or an empty value, they
                     are read on the default branch. A ref the GitHub API
                     answers is no commit (`repos/<o>/<r>/commits/<ref>`
-                    fails with HTTP 404 or 422) is read on the default
-                    branch too, with a stderr JSON line
+                    fails with HTTP 404 or 422 while `repos/<o>/<r>`
+                    answers) is read on the default branch too, with a
+                    stderr JSON line
                     `{"warning": ..., "code": "REF_FALLBACK", "ref": ...}`;
                     the exit code still follows what was found. When that
                     check fails any other way (no auth, a network error, a
-                    rate limit), the ref is read as given. A ref that
+                    rate limit), or the repository does not answer either
+                    (GitHub answers 404 for a private repository the token
+                    cannot see), the ref is read as given. A ref that
                     resolves but has no docs/ folder finds none there.
 
 Output (JSON array on stdout):
@@ -505,7 +508,7 @@ def _gh_api_error(path: str) -> Optional[str]:
     """None when `gh api <path>` succeeds, else what gh printed on stderr
     ("" when gh is not installed)."""
     try:
-        result = subprocess.run(["gh", "api", path, "--jq", ".sha"], capture_output=True, text=True)
+        result = subprocess.run(["gh", "api", path, "--silent"], capture_output=True, text=True)
     except FileNotFoundError:
         return ""
     return None if result.returncode == 0 else (result.stderr or "")
@@ -513,17 +516,22 @@ def _gh_api_error(path: str) -> Optional[str]:
 
 def _ref_resolves(owner: str, repo: str, ref: Optional[str]) -> bool:
     """False only when the GitHub API answers that `ref` is no commit of
-    the repository (HTTP 404 or 422): a garbled or unfilled ref, which
-    detect() then reads on the default branch. True when `ref` reads the
-    default branch (_ref_query gives ""), when it resolves, and when the
-    check itself fails some other way (no gh, no auth, a network error, a
-    rate limit), so the README and docs/ are read at the ref and fail there
-    as they would without this check."""
+    the repository (HTTP 404 or 422) while it answers for the repository
+    itself: a garbled or unfilled ref, which detect() then reads on the
+    default branch. True when `ref` reads the default branch (_ref_query
+    gives ""), when it resolves, when the check itself fails some other
+    way (no gh, no auth, a network error, a rate limit), and when the
+    repository does not answer either (GitHub answers 404 for a private
+    repository the token cannot see, whatever the ref), so the README and
+    docs/ are read at the ref and fail there as they would without this
+    check."""
     if not _ref_query(ref):
         return True
     path = f"repos/{owner}/{repo}/commits/{urllib.parse.quote((ref or '').strip(), safe='')}"
     error = _gh_api_error(path)
-    return error is None or not _REF_NOT_FOUND.search(error)
+    if error is None or not _REF_NOT_FOUND.search(error):
+        return True
+    return _gh_api_error(f"repos/{owner}/{repo}") is not None
 
 
 def _run_gh(args: List[str]) -> Optional[str]:
@@ -763,9 +771,9 @@ def detect(
     warnings: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Every doc source of the repository. A `ref` the GitHub API answers
-    is no commit (_ref_resolves) reads the README and docs/ on the default
-    branch instead, and appends a REF_FALLBACK warning to `warnings` when
-    given."""
+    is no commit of a repository it can read (_ref_resolves) reads the
+    README and docs/ on the default branch instead, and appends a
+    REF_FALLBACK warning to `warnings` when given."""
     m = _GITHUB_URL_RE.match(repo_url.strip())
     if not m:
         return []

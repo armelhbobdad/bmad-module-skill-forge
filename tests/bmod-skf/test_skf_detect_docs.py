@@ -63,13 +63,14 @@ def assert_result_shape(entry: Dict[str, Any]) -> None:
 # Mock helpers
 # --------------------------------------------------------------------------
 
-def _ref_check(calls: List[str], error: Optional[str] = None):
-    """A stand-in for _gh_api_error: it records the commits path it is asked
-    about and answers `error` (None: the ref resolves). No test reaches the
-    live GitHub API."""
+def _ref_check(calls: List[str], error: Optional[str] = None, repo_error: Optional[str] = None):
+    """A stand-in for _gh_api_error: it records each path it is asked about
+    and answers `error` for the commits path (None: the ref resolves) and
+    `repo_error` for the repository's own (None: it answers). No test
+    reaches the live GitHub API."""
     def check(path):
         calls.append(path)
-        return error
+        return repo_error if path.count("/") == 2 else error
     return check
 
 
@@ -332,6 +333,8 @@ class TestDetectDocsFolder:
 
         quoted = mod.urllib.parse.quote(ref, safe="")
         assert f"repos/example/repo/commits/{quoted}" in calls
+        # The repository itself answered (once for the check, once for the homepage), so the ref is what is wrong.
+        assert calls.count("repos/example/repo") == 2
         assert not any("?ref=" in c for c in calls)
         assert "repos/example/repo/readme" in calls
         assert [r["url"] for r in results] == ["https://raw.githubusercontent.com/example/repo/main/docs/api.md"]
@@ -364,6 +367,31 @@ class TestDetectDocsFolder:
         assert "repos/example/repo/readme?ref=v1.2.0" in calls
         assert "repos/example/repo/contents/docs" not in calls and warnings == []
 
+    @pytest.mark.parametrize("repo_error", [
+        "gh: Not Found (HTTP 404)\n",                              # a private repository the token cannot see
+        "gh: Resource protected by organization SAML enforcement. (HTTP 403)\n",
+    ])
+    def test_a_ref_unresolved_in_a_repository_the_api_cannot_read_keeps_the_ref(self, repo_error):
+        """Review round 2 of PR #1332, rest F4: GitHub answers 404 to every call about a repository the token
+        cannot see, so a 404 on the commits check says nothing of the ref there. The README and docs/ are read at
+        the ref, as before the check, and no REF_FALLBACK note claims a default-branch read."""
+        calls = []
+
+        def gh_side(args):
+            calls.append(args[1])
+            return None
+
+        warnings = []
+        with patch.object(mod, "_run_gh", side_effect=gh_side), \
+                patch.object(mod, "_gh_api_error",
+                             side_effect=_ref_check(calls, "gh: Not Found (HTTP 404)\n", repo_error)):
+            with patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
+                assert mod.detect(REPO_URL, skip_pages_api=True, ref="v1.2.0", warnings=warnings) == []
+        assert calls[:2] == ["repos/example/repo/commits/v1.2.0", "repos/example/repo"]
+        assert "repos/example/repo/contents/docs?ref=v1.2.0" in calls
+        assert "repos/example/repo/readme?ref=v1.2.0" in calls
+        assert "repos/example/repo/contents/docs" not in calls and warnings == []
+
     @pytest.mark.parametrize("returncode, stderr, expected", [
         (0, "", None),
         (1, "gh: Not Found (HTTP 404)\n", "gh: Not Found (HTTP 404)\n"),
@@ -373,7 +401,7 @@ class TestDetectDocsFolder:
         completed = subprocess.CompletedProcess(["gh"], returncode, stdout="0123abc\n", stderr=stderr)
         with patch.object(mod.subprocess, "run", return_value=completed) as run:
             assert mod._gh_api_error("repos/o/r/commits/v1") == expected
-        assert run.call_args.args[0] == ["gh", "api", "repos/o/r/commits/v1", "--jq", ".sha"]
+        assert run.call_args.args[0] == ["gh", "api", "repos/o/r/commits/v1", "--silent"]
         with patch.object(mod.subprocess, "run", side_effect=FileNotFoundError):
             assert mod._gh_api_error("repos/o/r/commits/v1") == ""
 
