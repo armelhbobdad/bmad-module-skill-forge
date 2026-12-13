@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   Test Skill's inventory now has a `command` kind for a command-line command a skill documents (`tessl review run`). The inventory had no such kind, so a CLI skill's commands were recorded as functions, and a docs-only CLI skill had every command counted incomplete for lacking a return type a command never has: tessl-cli scored 13.79% documentation completeness. A `command` is complete with its description and its synopsis (`usage_signature`) or its arguments and flags (`params`), needs no return type, and is never compared with a source declaration by the signature check. Scoring a CLI skill by its command surface instead of its library exports is a separate design for a later release.
+prs: [1334]

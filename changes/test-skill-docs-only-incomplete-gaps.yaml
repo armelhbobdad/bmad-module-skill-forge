@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill
 summary: |
   Test Skill now records a gap for each incomplete item of a docs-only skill. Its Export Coverage is the share of documented items that are complete, but the gap ledger recorded none of the incomplete ones, so the report, the hard gate and Update Skill saw nothing of what lowered the score (tessl-cli: 50 incomplete items, no gap). Each is now a Medium `missing-export` gap `Incomplete documentation: {name} ({kind})` at the place the skill documents it, naming the fields it lacks.
+prs: [1334]

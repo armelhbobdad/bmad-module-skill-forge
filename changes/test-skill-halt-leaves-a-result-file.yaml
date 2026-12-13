@@ -2,3 +2,4 @@ type: fixed
 scope: skf-test-skill, skf-export-skill
 summary: |
   A Test Skill run that halts on an indeterminate API surface (no exports found, so no score can be attached) now writes its result files, in headless and interactive runs alike, and Export Skill says so: "This skill's last test halted before a verdict: indeterminate-surface (at coverage-check:denominator)", under the new warning code `test_report_halted`, with `halted (indeterminate-surface)` in its Test column. Export used to say no test report was found, as if Test Skill had never run. The shared `skf-find-test-report.py` gives such a halt as `last_halt` (its reason, phase, run id and time) when no report was found or the halt came after the report it found; its `status` still says whether a report was found. Since the halt's record is now `skf-test-skill-result-latest.json`, Ferris's forge status no longer shows the verdict of the run before it.
+prs: [1334]
