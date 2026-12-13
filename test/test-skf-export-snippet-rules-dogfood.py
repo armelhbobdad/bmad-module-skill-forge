@@ -109,13 +109,22 @@ def test_no_gotcha_source_reads_the_evidence_report():
 # One gotchas format
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("path", [SECTIONS, QUICK_TEMPLATE, SNIPPET_FORMAT, COMPONENT_LIBRARY, STACK_TEMPLATE],
-                         ids=lambda p: p.name)
-def test_every_snippet_template_caps_the_gotchas_line(path):
-    """A creator line of more than 3 pitfalls is what a first export had to read whole and drop."""
+@pytest.mark.parametrize("path, placeholder", [
+    *(pytest.param(path, GOTCHAS_PLACEHOLDER, id=path.name)
+      for path in (SECTIONS, QUICK_TEMPLATE, SNIPPET_FORMAT, COMPONENT_LIBRARY)),
+    # The stack template keeps its generate step's count, one or two, inside the cap (round 2 of the review).
+    pytest.param(STACK_TEMPLATE, "|gotchas: {1-2 most critical integration pitfalls, separated by `; `}",
+                 id=STACK_TEMPLATE.name),
+])
+def test_every_snippet_template_caps_the_gotchas_line(path, placeholder):
+    """A creator line of more than 3 pitfalls is what a first export had to read whole and drop, and a line with
+    no `; ` between its pitfalls is one `gotchas prior` reads as a single pitfall."""
     lines = [line for line in _read(path).splitlines() if line.startswith("|gotchas:")]
-    assert lines and set(lines) == {GOTCHAS_PLACEHOLDER}, lines
+    assert lines and set(lines) == {placeholder}, lines
     assert "2-3 most critical pitfalls" not in _read(path)
+    if path == STACK_TEMPLATE:
+        step = _read(SKILLS / "skf-create-stack-skill" / "references" / "generate-output.md")
+        assert "the one or two most critical integration pitfalls on one line separated by `; `" in step
 
 
 def test_compile_drafts_at_most_the_slots_the_helper_keeps():
