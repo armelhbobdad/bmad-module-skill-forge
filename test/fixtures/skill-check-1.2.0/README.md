@@ -59,7 +59,12 @@ commas, so those two goldens use config files). Its fourth round added the
 goldens from `glob-bracket-include-matches-both` on: a bracket that matches
 its class or its own text (a Next.js `app/[locale]/` tree, as an include and
 as an exclude), includes with escaped braces, includes with no glob
-characters, and list and mapping keys named from their source.
+characters, and list and mapping keys named from their source. Its fifth
+round added the goldens from `yaml-flow-question-marks-and-colons` on: `?`
+and `:` inside and at the start of plain scalars in flow collections, tagged
+lists and mappings that hold themselves, the non-specific tag `!`, a quoted
+key nested past 80 columns, and a negated class and a segment starting with
+`!` in include and exclude patterns.
 
 ## Layout
 
@@ -151,8 +156,9 @@ on the walk and checks each skill once per path.
 Unit tests, not goldens, cover what the corpus cannot hold: folders that
 cannot be read (1.2.0's `EACCES` message, reproduced), names and arguments
 that are not valid UTF-8, files and folders swapped for symlinks during a
-write, read-only folders, report paths that are folders or links to missing
-folders, and the inputs 1.2.0 takes many seconds on (a 4-level fan of empty
+write, temporary names already taken, read-only folders and mounts, report
+paths that are folders, link loops or links to missing folders, absolute
+patterns, and the inputs 1.2.0 takes many seconds on (a 4-level fan of empty
 list aliases, 26 s; a 5-level one, which stops with "Invalid string length",
 exit 2; and lists that reach back to the outermost one, 40 s at 5 levels of
 100). Every test that could grow without bound runs in a child process with a

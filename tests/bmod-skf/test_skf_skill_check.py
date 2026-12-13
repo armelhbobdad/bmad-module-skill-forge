@@ -148,7 +148,13 @@ def normalize_sarif(data: dict) -> dict:
 
 def split_skill(text: str) -> tuple[object, str]:
     parsed = sc.parse_frontmatter(text)
-    return (sc._canon(parsed.frontmatter) if parsed.frontmatter is not None else parsed.error), parsed.body
+    return (parsed.frontmatter if parsed.frontmatter is not None else parsed.error), parsed.body
+
+
+def same_skill(mine: str, expected: str) -> bool:
+    """The same frontmatter data (aliases and cycles compared pair by pair) and the same body."""
+    (mine_fm, mine_body), (expected_fm, expected_body) = split_skill(mine), split_skill(expected)
+    return mine_body == expected_body and sc._same_data(mine_fm, expected_fm)
 
 
 @pytest.fixture(scope="session")
@@ -261,7 +267,7 @@ def test_parity_fix_golden(entry, tmp_path):
             fm, body = split_skill(text)
             assert body.startswith("\n")
             text = text.replace("---\n\n", "---\n", 1)
-        assert split_skill(mine) == split_skill(text), rel
+        assert same_skill(mine, text), rel
     assert not list(root.rglob(".skf-*.tmp"))  # no temporary file is left, whatever its random name
     if entry["id"] in FLIPS_EACH_RUN:
         return
@@ -1386,17 +1392,26 @@ assert sc.js_string(sc.load_yaml("&d [a, [b, *d]]")) == "a,b,"
 """, timeout=30)
 
 
-def test_canon_numbers_shared_structure_once():
+def test_same_data_compares_shared_structure_once():
     check_in_child(f"""
 level = []
 for _ in range(6):
     level = [level] * 100
 started = time.monotonic()
-assert sc._canon(level) == sc._canon(sc.load_yaml({empty_alias_levels(6).replace("description", "z")!r})["z"])
+assert sc._same_data(level, sc.load_yaml({empty_alias_levels(6).replace("description", "z")!r})["z"])
 assert time.monotonic() - started < 5
-assert sc._canon({{"a": [1, 2]}}) == sc._canon({{"a": [1, 2]}}) != sc._canon({{"a": [1, "2"]}})
-assert sc._canon([True]) != sc._canon([1]) and sc._canon(float("nan")) == sc._canon(float("nan"))
-assert sc._canon(sc.load_yaml("!!set {{a: null}}")) == sc._canon(sc.load_yaml("!!set {{a: null}}"))
+assert sc._same_data({{"a": [1, 2]}}, {{"a": [1, 2]}}) and not sc._same_data({{"a": [1, 2]}}, {{"a": [1, "2"]}})
+assert not sc._same_data({{"a": 1, "b": 2}}, {{"b": 2, "a": 1}})  # key order is data
+assert not sc._same_data([True], [1]) and sc._same_data(float("nan"), float("nan"))
+assert not sc._same_data([1], [[1]]) and not sc._same_data([], {{}}) and not sc._same_data([1], [1, 1])
+assert sc._same_data(sc.load_yaml("!!set {{a: null}}"), sc.load_yaml("!!set {{a: null}}"))
+loop, other = ["a"], ["a"]
+loop.append(loop)
+other.append(other)
+assert sc._same_data(loop, other) and not sc._same_data(loop, ["a", ["b"]])
+# a pair of look-alike cycles of coprime lengths: the limit stops the walk
+ring = lambda n: (lambda cells: [cells[i].append(cells[(i + 1) % n]) for i in range(n)] and cells[0])([[] for _ in range(n)])
+assert sc._same_data(ring(7), ring(11)) and not sc._same_data(ring(7), ring(11), limit=50)
 """, timeout=30)
 
 
@@ -1725,7 +1740,7 @@ def test_string_of_mutually_recursive_lists_follows_the_active_lists():
     c += [a, "c"]
     assert sc.js_string([a, b3, c]) == ",c,b,a,,a,c,b,,b,a,c"
     assert sc.js_string(sc.load_yaml("[ &B [ &X [ *B, x ], b ], *X ]")) == ",x,b,,b,x"
-    assert sc._canon([b, x]) == sc._canon([b, x]) != sc._canon([x, b])
+    assert sc._same_data([b, x], [b, x]) and not sc._same_data([b, x], [x, b])
 
 
 def test_lists_that_reach_the_outermost_list_are_joined_in_linear_time(tmp_path):
@@ -1786,12 +1801,24 @@ KEY_NAMES = [
     ("? [a b, \"" + "x" * 120 + "\", null]\n: v",
      "[\n  a b,\n  \"" + "x" * 74 + "\\\n    " + "x" * 46 + "\",\n  null\n]"),
     ("? [" + ", ".join(f"word{k}" for k in range(30)) + "]\n: v", "[\n" + ",\n".join(f"  word{k}" for k in range(30)) + "\n]"),
+    ("? " + "[" * 20 + '"' + "a" * 30 + '"' + "]" * 20 + "\n: v", None),  # deep_quoted_key_name()
+    ("? [! 1]\n: v", '[ ! "1" ]'),  # the non-specific tag keeps a scalar a string
 ]
+
+
+def deep_quoted_key_name(levels: int = 20) -> str:
+    """yaml 2.9.1's name for 20 lists around a 30-character quoted string: the
+    indent passes 80 columns, so the first fold index falls before the text
+    and JavaScript prints text[-2] as "undefined"."""
+    opens = "[" + "".join("\n" + " " * (4 * k - 2) + "[" for k in range(1, levels))
+    pad = " " * (4 * levels - 2)
+    text = f'\n{pad}"' + "a" * 29 + "undefined\\\n" + pad + "  a\\\n" + pad + "  " + "a" * 13 + '"'
+    return opens + text + "".join("\n" + " " * (4 * k - 4) + "]" for k in range(levels, 0, -1))
 
 
 @pytest.mark.parametrize("frontmatter, name", KEY_NAMES)
 def test_a_collection_key_is_named_as_yaml_prints_it(frontmatter, name):
-    assert [k for k in sc.load_yaml(frontmatter) if k not in ("l", "a")] == [name]
+    assert [k for k in sc.load_yaml(frontmatter) if k not in ("l", "a")] == [name or deep_quoted_key_name()]
 
 
 def test_key_of_shared_lists_keeps_its_aliases(tmp_path):
@@ -2410,7 +2437,8 @@ def test_a_lone_surrogate_in_the_report_path_is_a_replacement_character(tmp_path
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX links and folder modes")
-@pytest.mark.parametrize("case", ["dangling", "file", "under-dangling", "under-file", "read-only", "read-only-deep"])
+@pytest.mark.parametrize("case", ["dangling", "file", "under-dangling", "under-file", "read-only", "read-only-deep",
+                                  "loop", "link-behind-closed"])
 def test_a_report_folder_that_cannot_be_made_is_worded_as_node_does(tmp_path, case):
     skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
     report, folder, expected = {
@@ -2420,15 +2448,23 @@ def test_a_report_folder_that_cannot_be_made_is_worded_as_node_does(tmp_path, ca
         "under-file": ("out/sub/r.json", "out/sub", "ENOTDIR: not a directory"),
         "read-only": ("ro/new/r.json", "ro/new", "EACCES: permission denied"),
         "read-only-deep": ("ro/new/sub/r.json", "ro/new/sub", "EACCES: permission denied"),
+        "loop": ("out/r.json", "out", "ELOOP: too many symbolic links encountered"),
+        "link-behind-closed": ("out/r.json", "out", "EACCES: permission denied"),
     }[case]
     if "dangling" in case:
         os.symlink("missing", tmp_path / "out")
     elif "file" in case:
         write(tmp_path / "out", "x\n")
+    elif case == "loop":
+        os.symlink("out", tmp_path / "out")
     else:
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             pytest.skip("root writes anywhere")
-        (tmp_path / "ro").mkdir(mode=0o555)
+        if case == "link-behind-closed":  # a link into a folder that cannot be searched
+            (tmp_path / "ro").mkdir(mode=0o000)
+            os.symlink("ro/d", tmp_path / "out")
+        else:
+            (tmp_path / "ro").mkdir(mode=0o555)
     write(tmp_path / "c.json", json.dumps({"output": {"reportPath": report}}))
     try:
         code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json"], tmp_path)
@@ -2446,3 +2482,253 @@ def test_a_report_path_that_is_not_a_regular_file_gets_a_plain_reason(tmp_path, 
     write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "r.json"}}))
     code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
     assert (code, out, err) == (2, "", f"Cannot write the report {tmp_path / 'r.json'}: it is not a regular file.\n")
+
+
+# ---------------------------------------------------------------------------
+# review of #1323, round 5
+# ---------------------------------------------------------------------------
+
+# (frontmatter, what yaml 2.9.1 reads as x)
+FLOW_MARKS = [
+    ("x: [what is X?, how to Y?]", ["what is X?", "how to Y?"]),
+    ("x: {homepage: https://example.com/docs?page=1}", {"homepage": "https://example.com/docs?page=1"}),
+    ("x: [?a, a ?b, a?b]", ["?a", "a ?b", "a?b"]),
+    ("x: {q: why?}", {"q": "why?"}),
+    ("x: {? a : b}", {"a": "b"}),
+    ("x: [:rocket:, fast]", [{":rocket": None}, "fast"]),
+    ("x: {k: :a, j: [:b]}", {"k": ":a", "j": [":b"]}),
+    ('x: {"a":b}', {"a": "b"}),
+    ("x: [a:b, 'q':c]", ["a:b", {"q": "c"}]),
+    ("x: [a, ?]", ["a", {"": None}]),
+    ("x: ! 12", "12"),
+    ("x: [! true, ! ~]", ["true", "~"]),
+]
+
+
+def test_question_marks_and_colons_in_flow_are_read_as_yaml_reads_them():
+    # in a child: a scanner that stops on a character it cannot consume loops and grows without bound
+    check_in_child(f"""
+for text, value in {FLOW_MARKS!r}:
+    assert sc.load_yaml(text)["x"] == value, (text, sc.load_yaml(text)["x"])
+""", timeout=30)
+
+
+def test_a_tagged_list_or_mapping_can_hold_itself():
+    data = sc.load_yaml("a: &a !t [*a]\nb: &b !t {k: *b}\nc: &c !!omap [k: *c]\nd: &d !!pairs [k: *d]\n")
+    assert data["a"][0] is data["a"] and data["b"]["k"] is data["b"]
+    assert sc.js_string(data["a"]) == "" and set(data) == {"a", "b", "c", "d"}
+
+
+def fixbraid(levels: int) -> str:
+    """Two lists at each level, each holding both lists below it, down to the
+    outer list again: the paths through it double with every level."""
+    def a(k: int) -> str:
+        return f"&A{k} [*R]" if k == levels else f"&A{k} [{a(k + 1)}, {b(k + 1)}]"
+
+    def b(k: int) -> str:
+        return f"&B{k} [*R]" if k == levels else f"&B{k} [*B{k + 1}, *A{k + 1}]"
+
+    return f"name: wrong\n{DESC_OK}\nz: &R [{a(1)}, {b(1)}]"
+
+
+def test_fix_compares_a_braid_pair_by_pair(tmp_path):
+    # round 4 unfolded every path to check the fields --fix did not change: 44 s here, 1.2.0 0.3 s
+    path = skill(tmp_path, "x", fixbraid(22))
+    code, out, err, seconds = run_bounded(["check", "skills", "--fix", "--format", "json"], tmp_path, timeout=60)
+    assert (code, err) == (0, "") and seconds < 5
+    assert json.loads(out)["filesUpdated"] == ["skills/x/SKILL.md"] and "\nname: x\n" in path.read_text()
+
+
+def test_fix_bounds_the_comparison_by_the_source(tmp_path, monkeypatch):
+    # two look-alike graphs could pair every list with every other: the walk stops at one pair per character
+    path = skill(tmp_path, "x", fixbraid(4))
+    content, same_data, limits = path.read_text(encoding="utf-8"), sc._same_data, []
+
+    def spy(first, second, limit=None):
+        limits.append(limit)
+        return same_data(first, second, limit)
+
+    monkeypatch.setattr(sc, "_same_data", spy)
+    assert fix(tmp_path)["filesUpdated"] == ["skills/x/SKILL.md"]
+    fixed = path.read_text(encoding="utf-8")
+    assert limits and all(limit == len(content) + len(fixed) for limit in limits)
+
+
+def _taken_temp_names(monkeypatch, folder: Path, victim: Path) -> list[str]:
+    """The first two temporary names are taken: a link to the victim, then a file."""
+    os.symlink(os.path.relpath(victim, folder), folder / ".skf-taken-link.tmp")
+    write(folder / ".skf-taken-file.tmp", "planted\n")
+    taken, given, real = iter([".skf-taken-link.tmp", ".skf-taken-file.tmp"]), [], sc._temp_name
+
+    def name() -> str:
+        given.append(next(taken, None) or real())
+        return given[-1]
+
+    monkeypatch.setattr(sc, "_temp_name", name)
+    return given
+
+
+def _temp_open_flags(monkeypatch) -> list[int]:
+    real_open, seen = os.open, []
+
+    def spy(path, flags, *args, **kwargs):
+        if os.path.basename(str(path)).startswith(".skf-"):
+            seen.append(flags)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(sc.os, "open", spy)
+    return seen
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
+@pytest.mark.parametrize("target", ["fix", "report"])
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_a_taken_temporary_name_is_left_alone_and_the_next_is_tried(tmp_path, monkeypatch, dir_fd, target):
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    victim = write(tmp_path / "victim.txt", "keep\n")
+    if target == "fix":
+        path = write(tmp_path / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+        args = ["--fix"]
+    else:
+        skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+        path = tmp_path / "out" / "r.json"
+        path.parent.mkdir()
+        write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "out/r.json"}}))
+        args = ["--config", "c.json"]
+    given = _taken_temp_names(monkeypatch, path.parent, victim)
+    flags = _temp_open_flags(monkeypatch)
+    code, out, err = run(["check", "skills", *args, "--format", "json"], tmp_path)
+    assert (code, err) == (0, "")
+    assert victim.read_text(encoding="utf-8") == "keep\n" and (path.parent / ".skf-taken-link.tmp").is_symlink()
+    assert (path.parent / ".skf-taken-file.tmp").read_text(encoding="utf-8") == "planted\n"
+    assert given[:2] == [".skf-taken-link.tmp", ".skf-taken-file.tmp"] and len(given) == 3
+    if target == "fix":
+        assert json.loads(out)["filesUpdated"] == ["skills/x/SKILL.md"] and path.read_bytes().endswith(b"# B\n")
+    else:
+        assert path.read_text(encoding="utf-8") == out
+    exclusive = os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    assert len(flags) == 3 and all(f & exclusive == exclusive and not f & os.O_TRUNC for f in flags)
+
+
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_no_free_temporary_name_keeps_the_file(tmp_path, monkeypatch, dir_fd):
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    path = write(tmp_path / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    write(path.parent / ".skf-taken.tmp", "planted\n")
+    calls: list[int] = []
+    monkeypatch.setattr(sc, "_temp_name", lambda: calls.append(1) or ".skf-taken.tmp")
+    report = fix(tmp_path)
+    assert path.read_text(encoding="utf-8") == NEEDS_FIX.format("x") and len(calls) == 100
+    assert (path.parent / ".skf-taken.tmp").read_text(encoding="utf-8") == "planted\n"
+    (entry,) = report["fixes"]
+    assert (entry["applied"], entry["reason"]) == (False, "no free temporary file name beside the file; it is kept as is")
+
+
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_a_report_on_a_read_only_mount_keeps_the_system_code(tmp_path, monkeypatch, profile):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    report = write(tmp_path / "r.json", "old\n")
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "r.json"}}))
+    real_open = os.open
+
+    def read_only_mount(path, flags, *args, **kwargs):  # the report opens for writing as on a read-only mount
+        if os.path.basename(str(path)) == "r.json" and flags & (os.O_WRONLY | os.O_RDWR):
+            raise OSError(errno.EROFS, os.strerror(errno.EROFS), str(path))
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(sc.os, "open", read_only_mount)
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
+    assert (code, out, err) == (2, "", f"EROFS: read-only file system, open '{report}'\n")
+    assert report.read_text(encoding="utf-8") == "old\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_a_report_path_that_is_a_link_loop_is_eloop(tmp_path, profile):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    os.symlink("r.json", tmp_path / "r.json")
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "r.json"}}))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
+    assert (code, out, err) == (2, "", f"ELOOP: too many symbolic links encountered, open '{tmp_path / 'r.json'}'\n")
+
+
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_a_nul_in_the_report_path_gets_the_node_message(tmp_path, profile):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    write(tmp_path / "c.json", '{"output": {"reportPath": "r\\u0000.json"}}')
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
+    shown = str(tmp_path / "r").replace("\\", "\\\\") + "\\x00.json"  # Node's util.inspect of the path
+    assert (code, out) == (2, "") and not list(tmp_path.glob("r*"))
+    assert err == f"The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received '{shown}'\n"
+
+
+def test_a_config_file_that_is_not_utf8_is_read_as_node_reads_it(tmp_path):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    (tmp_path / "c.json").write_bytes(b'{"output": {"reportPath": "r\xe9.json"}}')
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json"], tmp_path)
+    assert (code, err) == (0, "") and (tmp_path / "r�.json").read_text(encoding="utf-8") == out
+
+
+def test_a_negated_class_never_matches_a_slash(tmp_path):
+    skill_tree(tmp_path, "x/y", "xby")
+    assert found_paths(tmp_path, ["**/x[!a]y/SKILL.md"])[:2] == (0, ["xby/SKILL.md"])
+    assert found_paths(tmp_path, None, ["**/x[!a]y/**"])[1] == ["x/y/SKILL.md"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX absolute paths")
+def test_an_absolute_exclude_matches_the_absolute_path(tmp_path):
+    root = skill_tree(tmp_path / "root", "skills/a", "skills/b", "skills/c")
+    exclude = [(root / "skills" / "b").as_posix() + "/**", (root / "skills" / "c" / "SKILL.md").as_posix()]
+    assert found_paths(root, None, exclude)[1] == ["skills/a/SKILL.md"]
+    assert found_paths(root, ["skills/c/SKILL.md"], exclude)[1] == []  # a static include too
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX absolute paths")
+def test_an_include_that_starts_with_two_slashes_keeps_them(tmp_path):
+    root = skill_tree(tmp_path / "root", "skills/a", "skills/b")
+    assert found_paths(root, ["/" + root.as_posix() + "/skills/*/SKILL.md"])[1] == ["skills/a/SKILL.md", "skills/b/SKILL.md"]
+    assert found_paths(root, ["/" + root.as_posix() + "/skills/a/SKILL.md"])[1] == ["skills/a/SKILL.md"]
+
+
+def test_a_segment_that_starts_with_a_bang_is_negated_while_walking(tmp_path):
+    # fast-glob tests each folder against the segment alone, where picomatch reads "!" as "not"
+    skill_tree(tmp_path, "skills/!n", "skills/n", "skills/m")
+    assert found_paths(tmp_path, ["skills/!*/SKILL.md"])[1] == []
+    assert found_paths(tmp_path, ["skills/!n*/SKILL.md"])[1] == ["skills/!n/SKILL.md"]
+    assert found_paths(tmp_path, ["skills/!(n)/SKILL.md"])[0] == 2  # an extglob stays refused
+
+
+@pytest.mark.parametrize("where", ["include", "exclude"])
+@pytest.mark.parametrize("pattern, what", [
+    ("skills/a|b/SKILL.md", 'a "|"'), ('skills/"q"/SKILL.md', "a double quote"), ("skills/\\d/SKILL.md", '"\\d"'),
+    ("skills/a/\\S*.md", '"\\S"'),
+])
+def test_regular_expression_text_in_a_pattern_is_refused(tmp_path, where, pattern, what):
+    skill_tree(tmp_path, "skills/a")
+    code, found, err = found_paths(tmp_path, *([[pattern]] if where == "include" else [None, [pattern]]))
+    assert (code, found) == (2, None)
+    assert err == (f'Unsupported {where} pattern "{pattern}": skill-check 1.2.0 reads {what} there as regular-expression'
+                   " syntax, which skf-skill-check does not support; use {a,b} braces for alternatives, or a bracket"
+                   " such as [|] for the character itself.\n")
+
+
+@pytest.mark.skipif(os.name == "nt", reason='"|" and \'"\' in folder names')
+def test_a_bracket_or_an_escape_keeps_the_character_itself(tmp_path):
+    skill_tree(tmp_path, "skills/a|b", 'skills/"q"', "skills/a")
+    assert found_paths(tmp_path, ["skills/a[|]b/SKILL.md"])[1] == ["skills/a|b/SKILL.md"]
+    assert found_paths(tmp_path, ['skills/["]q["]/SKILL.md'])[1] == ['skills/"q"/SKILL.md']
+    assert found_paths(tmp_path, ["skills/*/S*.md"], ["skills/a\\|b/**"])[1] == [
+        'skills/"q"/SKILL.md', "skills/a/SKILL.md"]  # an escaped "|" is the character itself, as in picomatch
+
+
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_an_include_that_leaves_the_folder_never_fixes_outside(tmp_path, profile):
+    outside = write(tmp_path / "outside" / "o" / "SKILL.md", NEEDS_FIX.format("o"))
+    (tmp_path / "repo").mkdir()
+    cfg = write(tmp_path / "c.json", json.dumps({"include": ["../outside/*/SKILL.md"]}))
+    code, out, err = run(["check", ".", "--fix", "--format", "json", "--config", str(cfg), "--profile", profile],
+                         tmp_path / "repo")
+    report = json.loads(out)
+    assert outside.read_text(encoding="utf-8") == NEEDS_FIX.format("o") and report["filesUpdated"] == []
+    assert [(f["applied"], f["reason"]) for f in report["fixes"]] == [
+        (False, "its real path is outside the scanned root; the file is kept as is")]

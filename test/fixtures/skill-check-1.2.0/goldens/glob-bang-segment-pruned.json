@@ -1,0 +1,14 @@
+{
+ "id": "glob-bang-segment-pruned",
+ "args": [
+  "check",
+  "cases/negforms",
+  "--format",
+  "json",
+  "--config",
+  "configs/bang-segment-pruned.json"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 0,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/negforms\"\n    ],\n    \"include\": [\n      \"skills/!*/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": []\n}\n",
+ "stderr": ""
+}

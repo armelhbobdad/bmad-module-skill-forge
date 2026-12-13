@@ -1761,6 +1761,68 @@
     "--format",
     "json"
    ]
+  },
+  {
+   "id": "yaml-flow-question-marks-and-colons",
+   "args": [
+    "check",
+    "cases/flowmarks",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "yaml-recursive-tags-and-nonspecific",
+   "args": [
+    "check",
+    "cases/tagforms",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "glob-negated-class-include",
+   "args": [
+    "check",
+    "cases/negforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/negated-class-include.json"
+   ]
+  },
+  {
+   "id": "glob-negated-class-exclude",
+   "args": [
+    "check",
+    "cases/negforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/negated-class-exclude.json"
+   ]
+  },
+  {
+   "id": "glob-bang-segment-pruned",
+   "args": [
+    "check",
+    "cases/negforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/bang-segment-pruned.json"
+   ]
+  },
+  {
+   "id": "glob-bang-segment-reached",
+   "args": [
+    "check",
+    "cases/negforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/bang-segment-reached.json"
+   ]
   }
  ]
 }
