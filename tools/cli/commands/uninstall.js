@@ -282,7 +282,7 @@ module.exports = {
         log.info(`Skill Forge 13 or later is in this project:\n${here.join('\n')}\nRemove it with the bmad skill and the skills CLI:`);
         for (const line of removeSteps()) console.log(line);
         if (state.v12Leftovers || state.v12) {
-          log.warn(`Skill Forge 12 files are left too: move them into a backup first with ${commands().migrateCli}.`);
+          log.warn(`Skill Forge 12 files are left too: move them into a backup first. Run ${commands().migrateByHand}.`);
         }
         log.info('Nothing was changed.');
         process.exit(0);
@@ -297,8 +297,8 @@ module.exports = {
             'No manifest found: uninstall removes a Skill Forge 12 install by its manifest.\n' +
               'In a BMAD v6 project, reinstall to write one, then run uninstall again:\n' +
               'npx bmad-module-skill-forge@12 install\n' +
-              'In a BMAD v7 project, install Skill Forge 13 and move these files into a backup with:\n' +
-              commands().migrateCli,
+              'In a BMAD v7 project, install Skill Forge 13, then move these files into a backup. Run:\n' +
+              commands().migrateByHand,
           );
         } else {
           log.warn('SKF is not installed in this directory.');

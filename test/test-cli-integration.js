@@ -3198,7 +3198,8 @@ async function testUninstallCleansUp() {
     assert(
       run.output.includes('No manifest found') &&
         run.output.includes('npx bmad-module-skill-forge@12 install') &&
-        run.output.includes(MIGRATE_CLI),
+        run.output.includes('In a BMAD v7 project, install Skill Forge 13, then move these files into a backup. Run:') &&
+        run.output.includes(MIGRATE_BY_HAND),
       'no manifest, SKF folder: the action says no manifest was found, how to reinstall on BMAD v6 and how to migrate on v7',
       run.output,
     );
@@ -4235,7 +4236,7 @@ async function testUninstallWithSkillsCliInstall() {
     const leftovers = runCli(preload, ['uninstall'], withLeftovers, env);
     assert(
       leftovers.status === 0 &&
-        leftovers.output.includes(`Skill Forge 12 files are left too: move them into a backup first with ${MIGRATE_CLI}.`),
+        leftovers.output.includes(`Skill Forge 12 files are left too: move them into a backup first. Run ${MIGRATE_BY_HAND}.`),
       'Skill Forge 13 with Skill Forge 12 files: uninstall names this release in the migrate command it prints',
       `${leftovers.status} ${leftovers.output}`,
     );
@@ -4258,7 +4259,7 @@ async function testUninstallWithSkillsCliInstall() {
     assert(
       refused.output.includes('Skill Forge 13 or later is installed or set up for this project:') &&
         refused.output.includes('  .agents/skills/bmod-skf/bmod.toml') &&
-        refused.output.includes(`"${MIGRATE_CLI}" instead`) &&
+        refused.output.includes(`Move the Skill Forge 12 files into a backup instead: run ${MIGRATE_BY_HAND}.`) &&
         refused.output.includes('Nothing was changed.'),
       'Skill Forge 12 beside a 13 record: uninstall names the record and points to migrate',
       refused.output,
@@ -4322,7 +4323,7 @@ async function testUninstallWithSkillsCliInstall() {
     const fakeHome = path.join(root, 'fake-home');
     await fs.outputFile(path.join(fakeHome, '.claude', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
     const homeBefore = await projectSnapshot(fakeHome);
-    const migrateInstead = `"${MIGRATE_CLI}" instead`;
+    const migrateInstead = `Move the Skill Forge 12 files into a backup instead: run ${MIGRATE_BY_HAND}.`;
     for (const [label, add, signal, runEnv, says, saysNot] of [
       [
         'a record in the home folder',
@@ -5355,16 +5356,37 @@ async function testMigrateLeftoversAndUserFiles() {
     );
     // The docs give the same command and steps (test/test-skf-user-docs.py, MIGRATE_DRY_RUN, which pins the docs to
     // it), so steps.js, skf-preflight.py and the docs cannot drift apart (#1315).
-    const docsTest = await fs.readFile(path.join(__dirname, 'test-skf-user-docs.py'), 'utf8');
-    const docsDryRun = [...docsTest.matchAll(/^MIGRATE_DRY_RUN = "([^"]+)"$/gm)].map((match) => match[1]);
-    const docsForm = `${docsDryRun[0]}, then the same with --yes, from the project folder`;
+    const docsDryRun = docsConstant('MIGRATE_DRY_RUN');
+    const docsForm = `${docsDryRun}, then the same with --yes, from the project folder`;
     assert(
-      docsDryRun.length === 1 &&
+      docsDryRun?.startsWith('npx bmad-module-skill-forge@') &&
         require('../tools/cli/lib/steps').commands().migrateByHand === docsForm &&
         lowerHint.includes(`Run ${docsForm}:`) &&
         lowerPreflight.error?.includes(`(${docsForm}), and retry.`),
       "the docs' migrate command (MIGRATE_DRY_RUN), then --yes, from the project folder: steps.js, status and skf-preflight.py give it",
       JSON.stringify({ docsDryRun, preflight: lowerPreflight.error }),
+    );
+    // uninstall gives it as well: beside a Skill Forge 13 install with Skill Forge 12 files left, and in its refusal to
+    // remove a Skill Forge 12 install that Skill Forge 13 uses. No bare migrate command is left to drift (#1315).
+    const driftRefused = path.join(root, 'drift-uninstall-refused');
+    await makeV13Project(driftRefused);
+    const driftRefusedRun = runCli(preload, ['uninstall'], driftRefused);
+    const driftLeft = path.join(root, 'drift-uninstall-left');
+    await makeV13Project(driftLeft);
+    await fs.remove(path.join(driftLeft, '_bmad', '_config', 'skf-manifest.yaml'));
+    const driftLeftRun = runCli(preload, ['uninstall'], driftLeft);
+    const { SkillsCliInstallError } = require('../tools/cli/lib/ide-skills');
+    const driftRefusal = new SkillsCliInstallError(['.claude/skills/bmod-skf/bmod.toml']).message;
+    const bareMigrate = (output) => /bmad-module-skill-forge(?:@\S+)? migrate/.test(output.replaceAll(docsForm, ''));
+    assert(
+      driftRefusedRun.status === 1 &&
+        driftRefusedRun.output.includes(`Move the Skill Forge 12 files into a backup instead: run ${docsForm}.`) &&
+        driftLeftRun.status === 0 &&
+        driftLeftRun.output.includes(`Skill Forge 12 files are left too: move them into a backup first. Run ${docsForm}.`) &&
+        driftRefusal.includes(`run ${docsForm}.`) &&
+        ![driftRefusedRun.output, driftLeftRun.output, driftRefusal].some(bareMigrate),
+      "the docs' migrate command: uninstall and its refusal give it, and no other migrate command",
+      `${driftRefusedRun.output}\n${driftLeftRun.output}\n${driftRefusal}`,
     );
     // The same, with Skill Forge 12 files to move: the migration runs, and its preflight check fails, so it exits 1.
     const userV12 = path.join(root, 'user-layer-v12');

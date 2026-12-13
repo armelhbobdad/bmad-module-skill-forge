@@ -48,8 +48,8 @@ function commands(version = PACKAGE_VERSION) {
     skfThroughBmad: `npx bmad-method install -m ${REPOSITORY}/skills#v${version}`,
     setup: 'bmad setup skf',
     migrate: 'bmad migrate skf',
-    migrateCli,
-    // The one way every message says to run migrate by hand (docs/troubleshooting.md and skf-preflight.py give the same).
+    // The one way every message says to run migrate by hand (docs/troubleshooting.md and skf-preflight.py give the same):
+    // no bare migrate command is given, so none can drift from it.
     migrateByHand: `${migrateCli} --dry-run, then the same with --yes, from the project folder`,
     helperInstall: `npx bmad-module-skill-forge@${version} install`,
     helperStatus: `npx bmad-module-skill-forge@${version} status`,
