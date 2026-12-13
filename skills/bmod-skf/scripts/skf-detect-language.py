@@ -51,12 +51,16 @@ run over the shallowest of the remaining manifests first: the manifests of
 the least deep folder that holds one decide, in rule order, so a root
 pyproject.toml beats docs/package.json and pydantic-core/Cargo.toml. When
 those manifests name more than one language (a root package.json beside a
-pyproject.toml), rule order alone does not decide: the first of them in
-source_language (below), the language most of the tree's source files are
-written in, decides (a package.json without tsconfig.json counts for
-TypeScript files too), and when none is in it, the first in rule order
-decides at low confidence, so the caller asks. A manifest at the root
-decides at its rule's confidence. When none sits at
+pyproject.toml), rule order alone does not decide: the source files settle
+it. They are counted per language family (JavaScript and TypeScript are
+one, so a package.json without tsconfig.json counts for .ts files too, and
+.ts and .tsx count together), in the tree's own folders only, never in the
+non-core ones above. When one family holds more of them than any other and
+at least half, the first of the manifests in that family decides. Otherwise
+(a tie, no family with half, no source file, or a family none of the
+manifests is in) the first in rule order decides at low confidence, so the
+caller asks; detection_source says which. A manifest at the root decides
+at its rule's confidence. When none sits at
 the root (CPython's listing holds only Platforms/ and PCbuild/ ones), the
 shallowest manifest below it decides at medium confidence, and
 detected_languages ends with source_language, the language most of the
@@ -474,32 +478,61 @@ def _detected_languages(payload: dict[str, Any], winner: dict[str, Any]) -> list
 
 
 # A manifest and the source files agree when they name one family: a
-# package.json without tsconfig.json says javascript over .ts files too.
+# package.json without tsconfig.json says javascript over .ts files too, and
+# one with it says typescript over .js files.
 _FAMILY = {"typescript": "javascript"}
+
+
+def _source_families(tree: list[str]) -> Counter[str]:
+    """The source files of the tree's own folders (the core ones: not tests,
+    docs, examples, scripts, tools or a hidden folder) counted per language
+    family, so .ts and .tsx, or .js and .mjs, count as one."""
+    root = _tree_root(tree)
+    counts: Counter[str] = Counter()
+    for path in tree:
+        language = _EXTENSION_TO_LANGUAGE.get(_extension(path))
+        if language is not None and _is_core(_parts(path)[len(root):-1]):
+            counts[_FAMILY.get(language, language)] += 1
+    return counts
 
 
 def _settle(deciding: list[tuple[int, int, str, dict[str, Any]]],
             tree: list[str]) -> tuple[int, str, dict[str, Any]]:
     """(depth, path, result) of the manifest that decides (see the module
     docstring): the first ranked one, unless the manifests of the shallowest
-    folder depth name several languages. Then the first of them whose
-    language most of the tree's source files are written in decides, and
-    when none is, the first ranked one decides at low confidence."""
+    folder depth name several languages. Then the source files settle it:
+    when one language family holds more source files than any other and at
+    least half of them, the first of those manifests in that family decides
+    at its rule's confidence. Otherwise (a tie, no majority, no source file,
+    or a family none of them is in) the first ranked one decides at low
+    confidence, so the caller asks."""
     depth, _rank, path, result = deciding[0]
     shallowest = [m for m in deciding if m[0] == depth]
     languages = list(dict.fromkeys(m[3]["language"] for m in shallowest))
     if len(languages) < 2:
         return depth, path, result
-    source = _frequency_fallback(tree)["language"]
     named = " and ".join(f"{m[2]} ({m[3]['language']})" for m in shallowest)
-    for _depth, _rank, m_path, m_result in shallowest:
-        if _FAMILY.get(m_result["language"], m_result["language"]) == _FAMILY.get(source, source):
-            return depth, m_path, {**m_result, "detection_source": (
-                f"{m_result['detection_source']}, the language most source files are in, "
-                f"of the manifests side by side: {named}")}
+    ranked = _source_families(tree).most_common()
+    total = sum(count for _family, count in ranked)
+    if not ranked:
+        why = "no source file outside tests, docs, examples and scripts"
+    else:
+        family, count = ranked[0]
+        ties = [f for f, c in ranked if c == count]
+        if len(ties) > 1:
+            why = f"{' and '.join(sorted(ties))} tie at {count} of {total} source files"
+        elif count / total < _DOMINANCE_THRESHOLD:
+            why = f"no language holds half of the source files: {family} has {count} of {total}"
+        else:
+            for _depth, _rank, m_path, m_result in shallowest:
+                if _FAMILY.get(m_result["language"], m_result["language"]) == family:
+                    return depth, m_path, {**m_result, "detection_source": (
+                        f"{m_result['detection_source']}, the language of {count} of the {total} source files, "
+                        f"of the manifests side by side: {named}")}
+            why = f"{count} of the {total} source files are {family}, which none of them is"
     return depth, path, {**result, "confidence": "low", "detection_source": (
-        f"{result['detection_source']}, first in rule order of the manifests side by side, none of them in "
-        f"the language most source files are in ({source}): {named}")}
+        f"{result['detection_source']}, first in rule order of the manifests side by side, which the source "
+        f"files do not settle ({why}): {named}")}
 
 
 def detect(payload: dict[str, Any]) -> dict[str, Any]:

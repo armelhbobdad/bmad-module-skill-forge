@@ -1139,3 +1139,26 @@ def test_the_customization_surface_is_what_the_stages_read():
     assert "workflow_warnings" not in comments and "never fails the run" in comments
     assert "right after the customization resolve" in comments
     assert "before the standard activation (uv probe, config load)" not in comments
+
+
+def test_a_low_unit_language_names_both_causes_the_detector_gives_it():
+    """Review round 1 of PR #1329: the detector now also gives `low` when a unit's top folder holds manifests of
+    several languages that its source files do not settle, so "the extension-frequency fallback fired" no longer
+    covers every low result. The sentence names both causes and points at `detection_source`."""
+    import importlib.util
+    text = _read(IDENTIFY)
+    [low] = [s for s in re.split(r"(?<=\.) ", text) if s.startswith("When `language_detection.confidence` is low")]
+    assert "extension-frequency fallback fired" not in low
+    for needle in ("with the cause `language_detection.detection_source` gives",
+                   "no manifest matched and no language holds half of the source files",
+                   "the unit's top folder holds manifests of several languages that its source files do not settle"):
+        assert needle in low, needle
+    spec = importlib.util.spec_from_file_location("skf_detect_language_identify_units",
+                                                  SCRIPTS / "skf-detect-language.py")
+    detector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(detector)
+    no_manifest = detector.detect({"tree": ["a.py", "b.js", "c.go"]})
+    assert (no_manifest["confidence"], no_manifest["fallback_to_extension_frequency"]) == ("low", True)
+    tie = detector.detect({"tree": ["package.json", "pyproject.toml", "a.py", "b.js"]})
+    assert (tie["confidence"], tie["fallback_to_extension_frequency"]) == ("low", False)
+    assert "manifests side by side" in tie["detection_source"]

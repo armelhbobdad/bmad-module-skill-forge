@@ -726,7 +726,8 @@ def test_a_root_package_json_beside_a_pyproject_over_python_sources_is_python():
     assert_result_shape(result)
     assert (result["language"], result["confidence"], result["source_language"]) == ("python", "high", "python")
     assert result["detected_languages"] == ["python", "javascript"]
-    assert result["detection_source"].startswith("pyproject.toml present, the language most source files are in")
+    # tests/ is no project folder: the four package files decide, and scripts/build.js does not count either.
+    assert result["detection_source"].startswith("pyproject.toml present, the language of 3 of the 3 source files")
     assert "package.json (javascript) and pyproject.toml (python)" in result["detection_source"]
 
 
@@ -747,7 +748,8 @@ def test_manifests_side_by_side_that_the_sources_match_neither_give_low_confiden
     assert_result_shape(result)
     assert (result["language"], result["confidence"], result["source_language"]) == ("javascript", "low", "go")
     assert result["detected_languages"] == ["javascript", "python"]
-    assert "none of them in the language most source files are in (go)" in result["detection_source"]
+    assert "which the source files do not settle (3 of the 3 source files are go, which none of them is)" in \
+        result["detection_source"]
 
 
 def test_manifests_of_one_language_side_by_side_keep_their_confidence():
@@ -763,6 +765,59 @@ def test_a_shallower_manifest_still_beats_a_deeper_one_in_the_source_language():
     result = mod.detect({"tree": ["package.json", "py/pyproject.toml", *PY_SOURCES]})
     assert (result["language"], result["confidence"]) == ("javascript", "high")
     assert result["detected_languages"] == ["javascript", "python"]
+
+
+# Review round 1 of PR #1329: the tie was settled by the single most common
+# extension, over every folder, and listing order broke a 1:1 tie. The source
+# files now count per language family in the project's own folders, and only
+# a family with more files than any other and at least half of them settles it.
+
+
+def _tie(sources: list[str], typescript: bool = False) -> dict:
+    manifests = ["package.json", *(["tsconfig.json"] if typescript else []), "pyproject.toml"]
+    return mod.detect({"tree": [*manifests, *sources]})
+
+
+def test_ts_and_tsx_count_as_one_family_against_python():
+    result = _tie([*[f"src/a{i}.ts" for i in range(30)], *[f"src/b{i}.tsx" for i in range(30)],
+                   *[f"pkg/m{i}.py" for i in range(35)]], typescript=True)
+    assert (result["language"], result["confidence"]) == ("typescript", "high")
+    assert "the language of 60 of the 95 source files" in result["detection_source"]
+
+
+def test_js_and_mjs_count_as_one_family_and_tests_do_not_count():
+    result = _tie([*[f"src/a{i}.js" for i in range(40)], *[f"src/b{i}.mjs" for i in range(30)],
+                   *[f"tests/t{i}.py" for i in range(45)]])
+    assert (result["language"], result["confidence"]) == ("javascript", "high")
+    assert "the language of 70 of the 70 source files" in result["detection_source"]
+
+
+def test_a_family_without_half_of_the_source_files_settles_nothing():
+    result = _tie([*[f"p{i}.py" for i in range(10)], *[f"j{i}.js" for i in range(9)],
+                   *[f"r{i}.rb" for i in range(9)], *[f"g{i}.go" for i in range(9)]])
+    assert (result["language"], result["confidence"]) == ("javascript", "low")
+    assert "(no language holds half of the source files: python has 10 of 37)" in result["detection_source"]
+
+
+@pytest.mark.parametrize("sources", [["a.py", "b.js"], ["b.js", "a.py"]])
+def test_a_tie_between_families_is_low_whatever_the_listing_order(sources):
+    for tree in (["package.json", "pyproject.toml", *sources], [*sources, "pyproject.toml", "package.json"]):
+        result = mod.detect({"tree": tree})
+        assert (result["language"], result["confidence"]) == ("javascript", "low"), tree
+        assert "(javascript and python tie at 1 of 2 source files)" in result["detection_source"]
+        assert result["detected_languages"] == ["javascript", "python"]
+
+
+def test_no_source_file_in_the_project_folders_is_low():
+    result = _tie(["docs/conf.py", "scripts/build.js", "README.md"])
+    assert (result["language"], result["confidence"]) == ("javascript", "low")
+    assert "(no source file outside tests, docs, examples and scripts)" in result["detection_source"]
+
+
+def test_a_settled_tie_below_the_root_stays_medium():
+    result = mod.detect({"tree": ["lib/package.json", "lib/pyproject.toml", "lib/src/a.py", "lib/src/b.py",
+                                  "other/x.txt"]})
+    assert (result["language"], result["confidence"]) == ("python", "medium")
 
 
 # python/cpython at the root: no manifest, so the shallowest one below
