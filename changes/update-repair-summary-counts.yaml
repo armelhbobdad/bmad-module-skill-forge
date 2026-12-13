@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-update-skill
 summary: |
-  The summary a gap-driven repair prints now counts the gaps it reclassified as internal and the ones it forwarded to the merge without a spot-check (structural fixes and metadata updates), so its numbers add up to the number of gaps in the test report.
+  The summary a gap-driven repair prints now counts the gaps it reclassified as internal and the ones it forwarded to the merge without a spot-check (structural fixes and metadata updates), so its numbers add up to the number of gaps the repair routed. Gaps it could not route are still listed apart.
 prs: [1333]
