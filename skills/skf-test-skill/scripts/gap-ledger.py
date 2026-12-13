@@ -2666,14 +2666,19 @@ def from_structure(results: list[object], served: list[str] | None = None) -> li
                     issue=f"{where}{row.get('row')}" if row.get("row") else None))
             records += _scripts_assets_gap(data, "naive-coherence")
         elif shape == "usage-scope":
+            # A single body's scope is SKILL.md's usage sections alone (skf-scan-skill-md-structure.py), so its
+            # title names no reference file and no Key API Summary; a split body's names both, as before. The
+            # title's opening, up to `is not referenced`, is what Update Skill reads a zero-usage gap by.
+            scope = data.get("scope") if isinstance(data.get("scope"), dict) else {}
+            where = ("any usage section of SKILL.md" if scope.get("body") == "single"
+                     else "any usage-family section or reference file")
             for export in _list(data, "zero_usage", "--input"):
                 if not isinstance(export, dict) or not isinstance(export.get("name"), str):
                     continue
                 name, kind = export["name"], export.get("kind") or "export"
                 records.append(_gap(
                     "Medium", "structural",
-                    f"naive-coherence: exported {kind} `{name}` is not referenced in any usage-family "
-                    "section or reference file",
+                    f"naive-coherence: exported {kind} `{name}` is not referenced in {where}",
                     "SKILL.md",
                     f"Add an example that calls `{name}` to SKILL.md's usage section (or to a references/ file "
                     "for a split body).",

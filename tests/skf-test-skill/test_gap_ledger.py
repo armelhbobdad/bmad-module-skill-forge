@@ -915,6 +915,11 @@ def COVERAGE_ROWS() -> list[str]:
             if line.startswith("| ")]
 
 
+def _flow_text(text: str) -> str:
+    """`text` with its line breaks and runs of spaces read as one space."""
+    return " ".join(text.split())
+
+
 def write_json(path: Path, data) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(json.dumps(data).encode("utf-8"))
@@ -3596,6 +3601,26 @@ class TestStructureAdapter:
              "naive-coherence: exported function `fetchData` is not referenced in any usage-family section or "
              "reference file", "SKILL.md", "fetchData"),
         ]
+
+    @pytest.mark.parametrize("body, where", [
+        ("single", "any usage section of SKILL.md"),
+        ("split", "any usage-family section or reference file"),
+        (None, "any usage-family section or reference file"),
+    ], ids=["single", "split", "no-body"])
+    def test_a_zero_usage_title_names_the_scope_its_body_reads(self, body, where):
+        """body-single (13.0.0 dogfood): a single-body scope reads SKILL.md's usage sections alone, never a reference
+        file or the Key API Summary, so its zero-usage gap no longer says "usage-family section or reference file";
+        a split body's title is as before. Each keeps the opening Update Skill reads a zero-usage gap by:
+        `naive-coherence: exported`, its kind and name, then `is not referenced`."""
+        usage = {"scope": {} if body is None else {"body": body}, "exports": [],
+                 "zero_usage": [{"name": "fetchData", "kind": "function"}]}
+        [record] = mod.from_structure([usage])
+        assert record["title"] == f"naive-coherence: exported function `fetchData` is not referenced in {where}"
+        assert record["title"].startswith("naive-coherence: exported function `fetchData` is not referenced")
+        naive = _flow_text(COHERENCE_NAIVE.read_text(encoding="utf-8"))
+        assert ("or, when the output's `scope.body` is `single` (whose scope is SKILL.md's usage sections alone: "
+                "every one of them, but no reference file and no Key API Summary, Pattern Surface or Key Exports "
+                "list), `... is not referenced in any usage section of SKILL.md`.") in naive
 
     def test_the_frontmatter_description_satisfies_its_family(self):
         required = {family: {"satisfied": False, "tried": []} for family in mod.FAMILIES}

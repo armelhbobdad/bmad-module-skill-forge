@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill's naive coherence check now counts an export called in any usage section of a single-body skill, not only in the first one. The usage scan read the first usage-synonym section alone, so an export called only under `Common Workflows` or `Examples` got a Medium `structural` gap, titled as if no usage-family section or reference file named it, though a single-body scope reads neither the reference files nor the Key API Summary. Every usage-synonym section of SKILL.md now counts (the Key API Summary, Pattern Surface and Key Exports lists still do not), and a single body's gap is titled `naive-coherence: exported {kind} {name} is not referenced in any usage section of SKILL.md`. Its opening is unchanged, so Update Skill still recognizes it.
