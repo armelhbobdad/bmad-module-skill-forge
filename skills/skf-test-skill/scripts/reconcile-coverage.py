@@ -68,7 +68,8 @@ It covers the four branches §2c enumerates:
     access): no source to compare against, so Export Coverage measures
     documentation completeness: complete items / documented items * 100,
     one item per name and kind of the §1 inventory, complete when it has a
-    description and, for a function or method, params and a return type
+    description and, for a function or method, params and a return type,
+    for a command, params or a usage synopsis and no return type
     (validate-inventory.py's rule).
 
 The two lookup branches (and a scalar set larger than its stored count)
@@ -187,9 +188,7 @@ header lines, from the run files:
                        fold summary (`canonical.summary`) when it has one,
                        the Denominator Candidates block, and a blank line.
                        Its annotation: `docs-only completeness` on the
-                       docsOnly branch; `pattern-surface (N)` when
-                       --coverage-inputs `scopeType` is `reference-app`
-                       (its `patternSurfacesDocumented`); on the stack
+                       docsOnly branch; on the stack
                        branch `stack composition (N cited contracts)` or
                        `(N libraries + integration pairs)` by
                        --coverage-inputs `stack.basis` (a stack without
@@ -197,10 +196,16 @@ header lines, from the run files:
                        `denominator.clause`'s (DENOMINATOR_ANNOTATIONS),
                        its counts from `candidates` (`absent` for a null
                        one), with ` ({absentSet} set absent: all set
-                       used)` when the surface lacked its set and
+                       used)` when the surface lacked its set,
                        `; effective_denominator used unverified: ...` on
                        the scalar branch of a surface not read from the
-                       source (`guards.deflation.applicable` not true).
+                       source (`guards.deflation.applicable` not true), and
+                       `; reference app: this set is counted, not its N
+                       documented pattern surfaces` when --coverage-inputs
+                       `scopeType` is `reference-app` (N its
+                       `patternSurfacesDocumented`, left out when it is
+                       null): no clause counts those surfaces yet, so the
+                       line names the set the coverage counts.
                        A stratified-scope or multi-entry clause adds the
                        Denominator Candidates block, its chosen count
                        marked. No line without a --surface `denominator`
@@ -861,8 +866,6 @@ def denominator_record(coverage, surface=None, inputs=None):
     picked = surface.get("denominator") if isinstance(surface, dict) else None
     if branch == "docsOnly":
         annotation = "docs-only completeness"
-    elif inputs is not None and inputs.get("scopeType") == "reference-app":
-        annotation = f"pattern-surface ({_n(inputs.get('patternSurfacesDocumented'))})"
     elif branch == "stack":
         if inputs is None:
             raise RenderError("a stack's denominator is named by `stack.basis`: pass --coverage-inputs")
@@ -874,14 +877,18 @@ def denominator_record(coverage, surface=None, inputs=None):
         annotation = f"stack composition ({_n(coverage.get('denominator'))} {unit})"
     elif isinstance(picked, dict):
         annotation = _clause_annotation(surface, picked)
+        if inputs is not None and inputs.get("scopeType") == "reference-app":
+            # No clause counts a reference app's pattern surfaces yet: the line says which set it counted instead.
+            count = inputs.get("patternSurfacesDocumented")
+            documented = f"{count} " if isinstance(count, int) and not isinstance(count, bool) else ""
+            annotation += f"; reference app: this set is counted, not its {documented}documented pattern surfaces"
     else:
         return []
     lines = [f"**Denominator:** {annotation}"]
     canonical = surface.get("canonical") if isinstance(surface, dict) else None
     if isinstance(canonical, dict) and isinstance(canonical.get("summary"), str) and canonical["summary"].strip():
         lines.append(canonical["summary"])
-    # The clause's audit trail, whichever annotation the line took (a reference app in a curated monorepo picks
-    # stratified-scope).
+    # The clause's audit trail.
     if isinstance(picked, dict) and picked.get("clause") in AUDITED_CLAUSES:
         lines += _candidates_block(surface, picked)
     return lines + [""]
@@ -1026,8 +1033,8 @@ def _render_main(argv):
     parser.add_argument("--surface", metavar="PATH", help="load-coverage-inputs.py surface output (surface.json)")
     parser.add_argument("--signatures", metavar="PATH", help="score-signatures.py score output (signatures.json)")
     parser.add_argument("--coverage-inputs", metavar="PATH",
-                        help="load-coverage-inputs.py metadata output (coverage-inputs.json): a stack's basis and a "
-                             "reference app's pattern-surface count")
+                        help="load-coverage-inputs.py metadata output (coverage-inputs.json): a stack's basis, "
+                             "and a reference app's scope type and pattern-surface count for its Denominator line")
     args = parser.parse_args(argv)
     try:
         text = render(_read_json_file(args.coverage, "--coverage"),

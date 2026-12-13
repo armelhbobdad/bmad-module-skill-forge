@@ -101,7 +101,31 @@ documentation errors a Deep-tier judge returns.
          compares it with that declaration alone, whatever the check's
          location and candidates; a form whose citations name none or two,
          and a form that writes only a `return_type` (it gives no `at`), is
-         compared as before. An other declaration is never the planned
+         compared as before, except a form (of a name that is no method's
+         `{owner}.{name}`) of a name with other than one surface record that
+         names a file (none, or two or more, which the check's candidates
+         leave to the judge; its `otherDeclarations` do not count) whose
+         citations name none and cite exactly one file, which holds no
+         declaration of the name, each inside the span of one declaration
+         the surface records there (a line after its first, or a range whose
+         lines after its first that span holds: from its line to the line
+         before the next one, or the file's end), of a name no inventory
+         entry documents at the form's own places: the declaration it cites
+         is one the extraction does not record, such as a function nested
+         in another, since the recipes record top-level declarations alone.
+         It is bound to that file as an unrecorded declaration ({"form",
+         "file", "line", "signatureLine": null, "unrecorded": true}, its
+         `line` that enclosing declaration's), where the judge finds the
+         name's declaration in that declaration's span, so it is never
+         compared with a same-named declaration in a file it does not cite
+         while that span declares the name. A name with one such record
+         keeps it: a form citing a call or a re-export of it elsewhere is
+         compared with that one. A single-line citation at a declaration's
+         first line is that declaration's, a range that reaches the spans
+         of two binds nothing, one at a name's declaration or in its span is
+         that name's when the form's own place documents it too (a line that
+         documents two names), and one with no line binds nothing. An other
+         declaration is never the planned
          record and never a candidate: it reaches the judge only as a bound
          form's declaration. With no form bound the plan is the one a
          surface without `otherDeclarations` gives. A `method` entry that
@@ -149,6 +173,11 @@ documentation errors a Deep-tier judge returns.
              one whose owner has a surface record, a documented extra's
              included), with --plan less each name the plan's `notCompared`
              lists, a method's included (named in `warnings`, #1061), and
+             less each name whose check is at no file and whose bound forms
+             are all `unrecorded` when no result reports a mismatch of it
+             or an `unrecorded` item of it at a bound file (its judge had
+             nothing else to compare with, so it compared nothing: named
+             in `warnings`), and
              matching those no result names in a Critical
              mismatch: a wrong signature is wrong whichever set the
              denominator counts
@@ -266,7 +295,9 @@ documentation errors a Deep-tier judge returns.
          mismatch of a form the plan bound (`bound`, #918) is taken at its
          bound declaration's file and line instead, whatever file the judge
          names (a method's at the judge's file and `line`, the member's,
-         since its bound declaration is its owner's), and a judge that names
+         since its bound declaration is its owner's, and an unrecorded
+         declaration's at the judge's `line` when the judge names its file,
+         the line it found the declaration at), and a judge that names
          another one (or none, from a group in
          another file) is listed in `warnings`; the declaration joins no
          name, set or count, and the gap's title and form index are the
@@ -342,7 +373,8 @@ Inputs, all files in the run folder:
                      "difference", "file", "evidence_line", "form"}],
                   "undecided": [{"export", "at", "rule", "reading",
                                  "other_gap"}],
-                  "doc_errors": [{"name", "at", "source", "issue"}]}
+                  "doc_errors": [{"name", "at", "source", "issue"}],
+                  "unrecorded": [{"name", "file", "line"}]}
                                       (difference optional: one of
                                        DIFFERENCES, absent or null for none;
                                        file optional: the candidate the
@@ -366,6 +398,15 @@ Inputs, all files in the run folder:
                                        inventory's, a malformed item
                                        dropped with a warning: absent or
                                        null for none)
+                                      (unrecorded optional: each
+                                       declaration of a check's name the
+                                       judge found in the span of a bound
+                                       `unrecorded` declaration, matching or
+                                       not, at that `file` and the line it
+                                       found it at, a malformed item or one
+                                       at a file no form of its name is
+                                       bound in dropped with a warning:
+                                       absent or null for none)
                                       (doc_errors optional, #1084: each
                                        import or member a check's `imports`
                                        or `members` gives that differs from
@@ -386,7 +427,12 @@ Inputs, all files in the run folder:
                mismatch of each name may be recorded at and the declaration
                each bound form's mismatch is taken at, and whose
                `notCompared` lists the names with a documented signature it
-               gave no check, which Signature Accuracy leaves out
+               gave no check, which Signature Accuracy leaves out; a plan
+               built over a surface (`overSurface`) also has Signature
+               Accuracy leave out each name of the --surface it holds no
+               check for, one the surface gained after the plan (the
+               provenance-fold rerun rebuilds surface.json), which no judge
+               compared
   --source-root  score only: the local source tree the judges read (a
                drifted workspace included), where an annotation-contradicted
                mismatch's `evidence_line` is checked in its file
@@ -423,6 +469,9 @@ score write their result to that file and print only its summary):
           [] with no files[]),
           "notCompared": [the names with a documented signature given no
           check, sorted],
+          "overSurface": true when --surface was given, so each name
+          with a documented signature in its universe has a check or a
+          `notCompared` entry (false for the fallback scan's maps),
           "documentedSignatures": {...}, "documentedAlternatives": {name:
           [{...}], for each name with alternatives}}
          or, with --output, the summary {"compared": N, "files": the
@@ -776,8 +825,10 @@ def load_plan_forms(path: str) -> dict[str, list[dict]]:
 
 def load_plan_bound(path: str) -> dict[str, dict[int, dict]]:
     """{name: {form index: the declaration plan bound that form to, {"file",
-    "line"}}} from each check's `bound` (#918); a name with none is left
-    out, and so is an item with no form index or no file."""
+    "line"}, with "unrecorded": true for one the extraction does not record
+    (_unrecorded_place)}} from each check's `bound` (#918); a name
+    with none is left out, and so is an item with no form index or no
+    file."""
     data = _read_json(path, "--plan")
     groups = data.get("files") if isinstance(data, dict) else None
     bound: dict[str, dict[int, dict]] = {}
@@ -788,8 +839,18 @@ def load_plan_bound(path: str) -> dict[str, dict[int, dict]]:
             for item in items if isinstance(items, list) else []:
                 form = item.get("form") if isinstance(item, dict) else None
                 if isinstance(form, int) and not isinstance(form, bool) and form >= 0 and _record_file(item):
-                    bound.setdefault(check["name"], {})[form] = {"file": _record_file(item), "line": item.get("line")}
+                    bound.setdefault(check["name"], {})[form] = {
+                        "file": _record_file(item), "line": item.get("line"),
+                        **({"unrecorded": True} if item.get("unrecorded") is True else {})}
     return bound
+
+
+def load_plan_over_surface(path: str) -> bool:
+    """Whether plan was built over a surface (its `overSurface`), so a name
+    it holds no check for was not on that surface; false for a plan with
+    no such key, which an older plan is."""
+    data = _read_json(path, "--plan")
+    return isinstance(data, dict) and data.get("overSurface") is True
 
 
 def load_plan_not_compared(path: str) -> set[str]:
@@ -951,6 +1012,36 @@ def load_results(paths: list[str]) -> tuple[list[dict], list[str], list[tuple[st
     return results, violations, responses
 
 
+def _found_unrecorded(results: list[dict], bound: dict[str, dict[int, dict]]) -> tuple[set[str], list[str]]:
+    """(the names a judge found an unrecorded declaration of, the notes on
+    each item it drops): each result's `unrecorded` items, {"name", "file",
+    "line"}, the place in a body a form of `name` is bound to (`bound`,
+    read from --plan) where the judge found the name's declaration. An
+    item that is no object, leaves `name` or `file` blank, gives no line
+    number, or names a file no form of its name is bound to an unrecorded
+    declaration in is dropped with a note, never a schema breach: it only
+    keeps its name compared."""
+    found, notes = set(), []
+    for result in results:
+        items = result.get("unrecorded")
+        if items is None:
+            continue
+        for i, item in enumerate(items if isinstance(items, list) else [items]):
+            where = f"the result for `{result.get('file')}`: unrecorded[{i}]"
+            name = item.get("name") if isinstance(item, dict) else None
+            file = item.get("file") if isinstance(item, dict) else None
+            if not (isinstance(name, str) and name.strip() and isinstance(file, str) and file.strip()
+                    and _is_line(item.get("line"))):
+                notes.append(f"{where} is no {{\"name\", \"file\", \"line\"}} object with a line number: dropped")
+            elif not any(at.get("unrecorded") and _path(at["file"]) == _path(file)
+                         for at in bound.get(name, {}).values()):
+                notes.append(f"{where} names `{file}`, where no form of `{name}` is bound to an unrecorded "
+                             "declaration: dropped")
+            else:
+                found.add(name)
+    return found, notes
+
+
 # --------------------------------------------------------------------------
 # Plan and score
 # --------------------------------------------------------------------------
@@ -960,7 +1051,11 @@ def _has_signature(entry: dict) -> bool:
     """`params`, `return_type` or `usage_signature` as a list or a non-blank
     string, or, for a kind the inventory contract gives `params`
     (validate-inventory.py's SIGNATURE_KINDS), an empty `params` string: the
-    form of one that takes none."""
+    form of one that takes none. A `command` (a command-line command) has
+    none: no source declaration is its form (validate-inventory.py's
+    COMMAND_KIND)."""
+    if entry.get("kind") == _inventory().COMMAND_KIND:
+        return False
     if entry.get("kind") in _inventory().SIGNATURE_KINDS and isinstance(entry.get("params"), str):
         return True
     return any(
@@ -1269,7 +1364,8 @@ def _span_end(located: list[dict], file: str, line: object) -> int | None:
 
 def _bindings(name: str, records: list[dict], others: list[dict], places: list[list[tuple[str, int]]],
               every: set[tuple[str, int]], texts: dict[str, list[str]], shared: set[tuple[str, int]],
-              located: list[dict]) -> list[dict]:
+              located: list[dict], unrecorded: bool = False,
+              documented_at: dict[tuple[str, int], set[str]] | None = None) -> list[dict]:
     """The forms of `name` bound to a declaration (#918): {"form": its index
     (0 `documented`, n the nth alternative), "file", "line",
     "signatureLine"} for each form whose own citations name exactly one of
@@ -1290,7 +1386,22 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     cites_declaration says: its file, with no line, or at a line or in a
     range that holds a line of its span, from its line to the line before
     the next declaration `located` records in that file (_span_end). A form
-    whose citations name none, or two, is bound to nothing."""
+    whose citations name none, or two, is bound to nothing, except, with
+    `unrecorded` (a name that is no method's `{owner}.{name}`) for a name
+    with other than one surface record that names a file (none, or two or
+    more, so the form could mean none of them; its `others` are never a
+    check's location or candidates, so they do not count), a form whose
+    citations name none and cite, inside the span of one declaration of a
+    name no entry documents at the form's own places (`documented_at`: the
+    names each place of the inventory documents), one file that holds none
+    of the name's declarations: a declaration the extraction does not
+    record, such as a function nested in another (the recipes record
+    top-level declarations alone). That form is bound to the declaration
+    whose span it cites as an unrecorded declaration (_unrecorded_place),
+    so it is never compared with a same-named declaration in a file it
+    does not cite while that body declares the name. A name with one such
+    record keeps it: a form that cites a call or a re-export of it in
+    another file means that declaration."""
     inventory = _inventory()
     declarations, seen = [], set()
     for declaration in [r for r in _lined_records(records) if _record_file(r)] + others:
@@ -1298,6 +1409,10 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
         if key not in seen:
             seen.add(key)
             declarations.append(declaration)
+    declared = {_path(_record_file(d)) for d in declarations}
+    documented_at = documented_at or {}
+    # The check's location and candidates come from the surface records alone: an other declaration never counts.
+    recorded = {(_path(_record_file(r)), r.get("line")) for r in _lined_records(records) if _record_file(r)}
     ends = [_span_end(located, _record_file(d), d.get("line")) for d in declarations]
     # declared once (one file, at most one line in it, a per-file record with no line beside it, one kept only when
     # no surface record there has a line): no other declaration a shared place's citation could bind a form to, so
@@ -1316,7 +1431,68 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
                  if inventory.cites_declaration(citations, _record_file(d), d.get("line"), end)]
         if len(named) == 1:
             bound.append({"form": index, **_candidate(named[0])})
+        elif unrecorded and not named and len(recorded) != 1:
+            here = set().union(*(documented_at.get(place, set()) for place in at))
+            place = _unrecorded_place(citations, declared, located, here)
+            if place is not None:
+                bound.append({"form": index, **place})
     return bound
+
+
+def _enclosing(located: list[dict], file: str, first: int, last: int) -> list[dict] | None:
+    """The declarations `located` records in `file` at the line of the one whose span (from its line to the next
+    one there, _span_end) holds the citation of lines `first` to `last`, or None. A single line: the last one before
+    it, None when one starts at that line (a citation of a declaration's first line is that declaration's, not the
+    place of one nested in another). A range: the one whose span holds each of its lines after its first, so a range
+    that starts at a declaration's own line or at its decorator line (the line before it, which the extraction
+    leaves in the span before) is that declaration's; None when those lines reach the spans of two."""
+    lines = sorted({r["line"] for r in located if _record_file(r) and _path(_record_file(r)) == _path(file)
+                    and _is_line(r.get("line"))})
+    start = first if last <= first else first + 1
+    upto = [n for n in lines if n <= start]
+    if not upto or (last <= first and upto[-1] == first) or any(start < n <= last for n in lines):
+        return None
+    return [r for r in located if _record_file(r) and _path(_record_file(r)) == _path(file)
+            and r.get("line") == upto[-1]]
+
+
+def _unrecorded_place(citations: set[tuple[str, int | None, int | None]], declared: set[str],
+                      located: list[dict], documented: set[str]) -> dict | None:
+    """The unrecorded declaration a form whose own `citations` name no
+    declaration of its name is bound to: {"file", "line", "signatureLine":
+    None, "unrecorded": True} when they cite exactly one file, which
+    `declared` (the files of the name's declarations, as _path reads them)
+    does not hold, each inside the span of one declaration `located`
+    records there (_enclosing: a line after its first, or a range whose
+    lines after its first its span holds), the same for each, of a name
+    none of `documented` (the names the form's own places document) gives:
+    the place of a declaration nested in that one, such as an MCP tool or a
+    route handler a factory function defines, which the recipes do not
+    record. Its `file` is the cited one and its `line` that enclosing
+    declaration's, so a citation of the nested function's body alone,
+    below its own first line, still has it in reach; the judge finds the
+    declaration of the name in that declaration's span. None otherwise:
+    citations of no file or of two, of a file a declaration of the name is
+    in (a stale line in that file stays the record's to compare), with no
+    line, of a declaration's first line alone, over the spans of two
+    declarations, or in a span no declaration holds or one of a name the
+    form's own places document (a line that documents two names: its
+    citation is the other name's)."""
+    files = {path for path, _, _ in citations}
+    if len(files) != 1 or files & declared:
+        return None
+    [file] = files
+    enclosing = set()
+    for _, first, last in citations:
+        if first is None:
+            return None
+        outer = _enclosing(located, file, first, last if last is not None else first)
+        if outer is None or any(r.get("name") in documented for r in outer):
+            return None
+        enclosing.add(outer[0]["line"])
+    if len(enclosing) != 1:
+        return None
+    return {"file": file, "line": enclosing.pop(), "signatureLine": None, "unrecorded": True}
 
 
 def batches(files: list[dict]) -> list[dict]:
@@ -1375,6 +1551,14 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
     spots = _places_by_name(inventory)
     shared = _shared_places(inventory)
     methods = method_keys(inventory)
+    # The names each place documents, a method's bare name and owner too: a form's citation in the body of one of
+    # its own places' names is that name's (_unrecorded_place).
+    documented_at: dict[tuple[str, int], set[str]] = {}
+    for entry in inventory:
+        place = _inventory().parse_at(entry.get("at"))
+        if place is not None:
+            documented_at.setdefault(place, set()).update(
+                n for n in (entry.get("name"), _entry_key(entry), entry.get("owner")) if isinstance(n, str) and n)
     files: dict[str, list[dict]] = {}
     not_compared: list[str] = []
     compared = 0
@@ -1403,7 +1587,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
                 check["candidates"] = candidates
             bound = (_bindings(member, by_name.get(owner) or [], others_by_name.get(owner) or [],
                                [at for _, at in forms[name]], spots.get(name, set()), texts,
-                               shared.get(name, set()), exports + (others or []) + (internal or []))
+                               shared.get(name, set()), exports + (others or []) + (internal or []),
+                               unrecorded=name not in methods, documented_at=documented_at)
                      if texts is not None else [])
             if bound:
                 check["bound"] = bound
@@ -1426,6 +1611,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         "files": groups,
         "batches": batches(groups),
         "notCompared": not_compared,
+        # Built over a surface: each name it could compare has a check or a `notCompared` entry (score's unplanned).
+        "overSurface": names is not None,
         "documentedSignatures": {name: fs[0] for name, fs in named_forms.items()},
         # The fallback scan's alternatives: a name's form n is its nth entry here, as in a check's `alternatives`.
         "documentedAlternatives": {name: fs[1:] for name, fs in named_forms.items() if len(fs) > 1},
@@ -2490,7 +2677,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
           type_names: list[str] | None = None, offered: dict[str, list[str]] | None = None,
           source_root: str | None = None, planned: dict[str, list[dict]] | None = None,
           bound: dict[str, dict[int, dict]] | None = None, not_compared: set[str] | None = None,
-          internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None) -> dict:
+          internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None,
+          over_surface: bool = False) -> dict:
     """The two categories: Signature Accuracy over the signature universe of
     `names` (the `all` set), `exports` and `internal` (the surface's
     `internalDeclarations`, a name's records when `exports` holds none, as
@@ -2505,9 +2693,17 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     documented_forms, or of `planned` (read from --plan) for a name it
     holds, with a warning where the two differ. `bound` (read from --plan,
     #918) gives the declaration each bound form of a name is compared with:
-    that form's mismatch is taken at its file and line, with a warning when
-    the judge names another file, and its line bounds the next declaration
-    in that file as a surface record's does. A bound declaration joins no
+    that form's mismatch is taken at its file and line (an unrecorded
+    declaration's at the judge's line when the judge names its file or
+    names none at a line no record of the name holds in the result's file;
+    when the judge names a file the plan offered the check at instead, or
+    names none at the line of a record there, as for a form bound to
+    nothing, with a warning: the body the form cites declared no such name;
+    when it names a file nothing offered, at the check's location, its
+    record's line, with a warning), with a warning when the judge names
+    another file, and its line, an unrecorded
+    one's aside, bounds the next declaration in that file as a surface
+    record's does. A bound declaration joins no
     name, set or count. A method's `{owner}.{name}` (method_keys, #1088) is
     compared when `offered` holds its check, else, with no plan, when its
     owner has a record, its `internal` entries for a documented extra (as
@@ -2518,7 +2714,15 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     file no declaration of the owner is in, the member's own. A name in
     `not_compared` (read from --plan: the names it gave no check, #1061), a
     method's `{owner}.{name}` included, is left out of the compared names
-    and named in one warning. Each result's
+    and named in one warning. With `over_surface` (read from --plan: it
+    was built over a surface), a name that is no method's and that the plan
+    holds no check for was not on that surface (the provenance-fold rerun
+    rebuilt surface.json after it), so no judge read it: it is left out
+    too, named in a warning of its own. So is a name whose check is at no
+    file and whose bound forms are all unrecorded declarations, unless a
+    result reports a mismatch of it or lists it in `unrecorded` at a bound
+    file (_found_unrecorded): its judge had nothing else to compare with, so
+    without either it compared nothing. Each result's
     `doc_errors` items become Info observations after the mismatch records
     (_doc_error_records), each at a place `doc_places` (read from --plan,
     #1084) gives its name, else of a documented name; they change no
@@ -2533,8 +2737,10 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     offer_by = {**records, **{key: records.get(owner) or [] for key, (owner, _) in methods.items()}}
     # The declarations a line is located among: the surface's records, its internal declarations, and each one a form
     # is bound to (an other declaration only through a binding).
-    located = exports + (internal or []) + [{"name": name, **at} for name, forms in bound.items()
-                                            for at in forms.values()]
+    # An unrecorded one (_unrecorded_place) is not: its line is the enclosing declaration's, not its own.
+    located = exports + (internal or []) + [{"name": name, "file": at["file"], "line": at["line"]}
+                                            for name, forms in bound.items() for at in forms.values()
+                                            if not at.get("unrecorded")]
     # A fallback scan reports its own names and types.
     fallback_types = {n for r in results for n in r.get("types_found") or []}
     surface = set(names) | {n for r in results for n in r.get("exports_found") or []}
@@ -2561,6 +2767,31 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                         "record of it, or of a method's owner, names a file and no form of it is bound to a "
                         "declaration (such as an extraction gap the runner did not locate): "
                         + ", ".join(f"`{n}`" for n in left_out))
+    # A plan built over a surface has a check or a `notCompared` entry for each name it could compare, so a name it
+    # holds neither for joined the surface after it: no judge read it, and counted it would match.
+    if over_surface and offered is not None:
+        unplanned = sorted(n for n in compared if n not in methods and n not in offered)
+        if unplanned:
+            compared -= set(unplanned)
+            warnings.append("Signature Accuracy leaves out each documented name the plan holds no check for, since "
+                            "the surface the plan was built over did not hold it (surface.json was rebuilt after "
+                            "the plan, as the provenance-fold rerun does), so no judge compared it: "
+                            + ", ".join(f"`{n}`" for n in unplanned))
+    # A check at no file whose forms are all bound to unrecorded declarations had nothing else to compare them with:
+    # unless its judge reported a mismatch of it or listed where it found it (`unrecorded`), it compared nothing.
+    found, found_notes = _found_unrecorded(results, bound)
+    warnings.extend(found_notes)
+    if offered is not None:
+        reported = {entry["name"] for result in results for entry in result["signature_mismatches"]}
+        unfound = sorted(n for n in compared if n not in methods and bound.get(n) and n not in found | reported
+                         and all(at.get("unrecorded") for at in bound[n].values())
+                         and not any(_path(f) for f in offered.get(n, [""])))
+        if unfound:
+            compared -= set(unfound)
+            warnings.append("Signature Accuracy leaves out each documented name no surface record of which names a "
+                            "file, whose judge found no declaration of it in the body its forms are bound to (it "
+                            "listed none in `unrecorded` and reported no mismatch), so no judge compared it: "
+                            + ", ".join(f"`{n}`" for n in unfound))
 
     graded: dict[tuple, dict] = {}
     seen = set()
@@ -2594,10 +2825,46 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             # method's is its owner's, so the mismatch keeps the judge's file and line, the member's (#1088): the
             # bound file with the judge's line would cite a line of another file.
             at = bound.get(name, {}).get(index)
+            judged_at = named if named is not None else result["file"]
+            taken = False
+            if (at is not None and at.get("unrecorded") and not elsewhere
+                    and _path(judged_at) != _path(at["file"])):
+                # The lines of the name's surface records in the file the judge reports at: a file-less mismatch at
+                # one of them is the check's location's or a candidate's.
+                planned_lines = {r["line"] for r in records.get(name) or [] if _record_file(r)
+                                 and _path(_record_file(r)) == _path(judged_at) and _is_line(r.get("line"))}
+                body = f"an unrecorded declaration in the body at {_path(at['file'])}:{at['line']}"
+                if _is_offered_file(files, judged_at) and (named is not None or line in planned_lines):
+                    # The body the form cites declares no such name (a call of it there, say): the judge compared
+                    # the form with the check's location or a candidate, as for a form bound to nothing, so it is
+                    # taken there, and named, since a judge that never read that body reports the same way.
+                    warnings.append(f"{result['file']}:{entry['line']}: a signature mismatch for `{name}` names "
+                                    f"`{_path(judged_at)}`, though its form {index} is bound to {body}: taken at "
+                                    f"`{_path(judged_at)}`, as for a body that declares no `{name}`")
+                    at = None
+                elif named is not None and not _is_offered_file(files, named) and files and _path(files[0]):
+                    # A file nothing offered (a private namesake the body calls, say): taken at the check's location,
+                    # its record's line there, as for a form bound to nothing; never at the body's declaration.
+                    file = _path(files[0])
+                    line = next((r["line"] for r in _lined_records(records.get(name) or []) if _record_file(r)
+                                 and _path(_record_file(r)) == file and _is_line(r.get("line"))), line)
+                    warnings.append(f"{result['file']}:{entry['line']}: a signature mismatch for `{name}` names "
+                                    f"`{named}`, no file the plan offered its check at, though its form {index} is "
+                                    f"bound to {body}: recorded at the check's location, {file}:{line}")
+                    at, taken = None, True
             if at is not None and not elsewhere:
                 judged = _path(named if named is not None else result["file"])
                 if name in methods:
                     file = judged
+                elif at.get("unrecorded") and (judged == _path(at["file"]) or named is None):
+                    # The judge found the unrecorded declaration in the file the form cites, or gave no file at a line
+                    # no record of the name holds there: its line stands, in that file.
+                    file = _path(at["file"])
+                    if judged != file:
+                        warnings.append(f"{result['file']}:{entry['line']}: a signature mismatch for `{name}` names "
+                                        f"no file, and its form {index} is bound to an unrecorded declaration in "
+                                        f"the body at {file}:{at['line']}: recorded at {file}:{line}")
+                    judged = file
                 else:
                     file, line = _path(at["file"]), at["line"] if _is_line(at["line"]) else line
                 if judged != _path(at["file"]):
@@ -2605,7 +2872,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                             else f"its owner's declaration in {_path(at['file'])}: recorded at {file}:{line}")
                     warnings.append(f"{result['file']}:{entry['line']}: a signature mismatch for `{name}` names "
                                     f"`{judged}`, but its form {index} is bound to {held}")
-            elif named is not None and not _is_offered_file(files, named):
+            elif named is not None and not _is_offered_file(files, named) and not taken:
                 warnings.append(f"{result['file']}:{entry['line']}: a signature mismatch for `{name}` names "
                                 f"`{named}`, no file the plan offered its check at: recorded at "
                                 "the result's file")
@@ -2781,8 +3048,10 @@ def _cmd_score(args: argparse.Namespace) -> tuple[dict, int]:
     bound = load_plan_bound(args.plan) if args.plan is not None else None
     not_compared = load_plan_not_compared(args.plan) if args.plan is not None else None
     doc_places = load_plan_doc_places(args.plan) if args.plan is not None else None
+    over_surface = load_plan_over_surface(args.plan) if args.plan is not None else False
     out = score(inventory, names, exports, results, None if args.surface_set == "all" else chosen, offered,
-                args.source_root, planned, bound, not_compared, load_internal_declarations(args.surface), doc_places)
+                args.source_root, planned, bound, not_compared, load_internal_declarations(args.surface), doc_places,
+                over_surface)
     if args.output:
         _write_json(args.output, out)
     if args.gaps_output:

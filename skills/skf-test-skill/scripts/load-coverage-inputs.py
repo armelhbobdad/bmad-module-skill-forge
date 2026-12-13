@@ -265,7 +265,8 @@ reading files and writing one JSON object:
             stack branch takes them; and a reference app's pattern-surface
             count, `stats.pattern_surfaces_documented`
             (`patternSurfacesDocumented`, null when it is no count), which
-            reconcile-coverage.py render names in its `Denominator:` line.
+            reconcile-coverage.py render names in its `Denominator:` line
+            as the surfaces the clause's set, which it counts, is not.
 
   surface   the enumerated source surface, from every input given (their
             union):
@@ -745,8 +746,8 @@ CLAUSE_LADDERS = {
 }
 # --barrel: what the workflow read of the entry points, where surface cannot tell -> the extractor's status.
 BARREL_FLAG = {"barrel": "barrel", "empty": "empty-barrel", "none": "no-entry-point"}
-# The scope types the pattern-reference clause never applies to (a reference app's brief carries its own
-# pattern-surface denominator).
+# The scope types the pattern-reference clause never applies to (a reference app takes the clause its entry points
+# pick: no clause counts its pattern surfaces yet, and reconcile-coverage.py render says so on its Denominator line).
 NOT_PATTERN_REFERENCE = frozenset({"specific-modules", "component-library", "docs-only", "reference-app"})
 # The languages skf-extract-public-api.py's recipes read (its LANGUAGE_FAMILIES).
 RECIPE_LANGUAGES = frozenset({"python", "rust", "go", "golang", "typescript", "ts", "tsx", "javascript", "js",

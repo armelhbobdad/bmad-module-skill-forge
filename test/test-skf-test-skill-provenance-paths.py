@@ -380,6 +380,24 @@ def test_only_the_line_check_names_the_version_folders_map():
     assert "{forge_data_folder}" not in section
 
 
+def test_the_line_check_notes_the_entries_it_did_not_check():
+    """line-check-skipped (13.0.0 dogfood): the verifier checks no line of an entry its rules do not read (a Rust or
+    Go file, an unreadable one, a module or package entry) and counts it in `summary.line_check_skipped`; §4c read
+    only `stale[]`, so a Rust skill whose 92 entries were all skipped read as a clean line check. §4c now adds a
+    Coverage Analysis note with the count, in Create Skill's words for its own record, and §5 places the notes §4c
+    adds."""
+    section = _flow(_slice(_read(COVERAGE), "### 4c. Provenance Line Check",
+                           "### 5. Write the Coverage Analysis Section"))
+    assert ("when that count is above 0, add the note `Provenance line check: source lines not checked for {N} of "
+            "{M} entries: no definition-line rule for their file or export type` to the Coverage Analysis section, "
+            "`{N}` that count and `{M}` its `summary.entries_checked`.") in section
+    assert "counts each in `summary.line_check_skipped`" in section
+    verifier = _read(REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py")
+    assert '"line_check_skipped": line_check_skipped,' in verifier
+    assert '"entries_checked": len(raw_entry_names),' in verifier
+    assert "{the notes §1a to §4c add to this section}" in _read(COVERAGE)
+
+
 @pytest.mark.parametrize("path, start, end", [
     (MIGRATION, "## Gate Check", "## Scope of Section 4b"),
 ], ids=["migration-gate"])
@@ -2872,7 +2890,7 @@ def test_the_floor_runs_before_the_inventory_subagent():
             f"that says \"{unbound}\" names a form whose place (`at`) is missing or bad, dropped so §2 binds it to no "
             "declaration: list their count and names in §5's notes, the forms left unbound for want of a "
             "place.") in section1a
-    assert "{the notes §1a to §4b add to this section}" in text
+    assert "{the notes §1a to §4c add to this section}" in text
     contract = _flow(_read(INVENTORY_CONTRACT))
     # after the rule for a name documented in several places and #1038's removed forms, which follow it
     assert ("and a `signature` the floor gives there stays that place's form. An entry whose `params` or "

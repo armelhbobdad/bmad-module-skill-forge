@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill no longer compares or scores the signatures of a stack skill or a reference app. The score already skips Signature Accuracy and Type Coverage for both, but the coverage check still planned the comparison, dispatched its judges and wrote `signature-gaps.json`, whose gaps went into the ledger: a reference app could fail the hard gate on a Critical `signature-mismatch` that no score counted. The coverage check, and its fallback per-file scan, now skip the comparison for both, so no `signatures.json` or `signature-gaps.json` is written for one.
+prs: [1334]

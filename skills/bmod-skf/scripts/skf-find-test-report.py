@@ -48,9 +48,23 @@ Output (stdout):
     "run_id": "<run id>" | null,
     "test_date": "<testDate>" | null,
     "result_path": "<skf-test-skill-result-latest.json>" | null,
+    "last_halt": {"halt_reason", "phase", "reason", "run_id", "time",
+                  "path"} | null,
     "skipped": [{"path", "reason": "unfinished"}],
     "warnings": ["..."]
   }
+
+`last_halt` is the halt skf-test-skill-halt-latest.json records, in the
+versioned folder, then the flat one: a Test Skill run that halted before
+a verdict (an `indeterminate-surface` halt writes that file, and no
+result file, so skf-test-skill-result-latest.json keeps the last run that
+reached one: coverage-check.md, Halt envelope), with its `halt_reason`,
+`phase`, `reason` (the halt message) and `run_id`, its `time` the run
+id's leading stamp and `path` the file's. It is given when no report was
+found, or when the halt is later than the report found (its `time`
+against the report's time as --newer-than reads it), so a halted run is
+never read as no test at all. The `status` and every other key are the
+report's alone: a halt is no report. null otherwise.
 
 `testResult` and `score` come from the report frontmatter. For latest-json,
 when the report the result file names is gone, they come from the result
@@ -107,6 +121,8 @@ _RUN_ID_STAMP_RE = re.compile(r"^(\d{8}T\d{6}Z)")
 # The easternmost zone (UTC+14): a day there starts 14 hours before UTC's.
 _EARLIEST_ZONE_OFFSET = timedelta(hours=14)
 _CAP_LINE_RE = re.compile(r"^\*\*Cap:\*\*[ \t]*(\S.*?)[ \t]*$")
+# Test Skill's record of its last halt before a verdict (coverage-check.md, Halt envelope): no result file.
+HALT_POINTER_NAME = "skf-test-skill-halt-latest.json"
 
 
 # --------------------------------------------------------------------------
@@ -413,8 +429,41 @@ def _latest_json_lookup(result: dict, folder: Path, skill_name: str) -> bool:
     return True
 
 
+def read_last_halt(folder: Path) -> dict | None:
+    """The halt `folder`'s skf-test-skill-halt-latest.json records, or None
+    (no file, one that cannot be read, or one with no `halt_reason`)."""
+    pointer = folder / HALT_POINTER_NAME
+    try:
+        data = json.loads(pointer.read_text(encoding="utf-8")) if pointer.is_file() else None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    reason = data.get("halt_reason") if isinstance(data, dict) else None
+    if not isinstance(reason, str) or not reason.strip():
+        return None
+    run_id = data.get("run_id") if isinstance(data.get("run_id"), str) else None
+    moment = parse_time(run_id)
+    return {
+        "halt_reason": reason.strip(),
+        "phase": data.get("phase") if isinstance(data.get("phase"), str) else None,
+        "reason": data.get("reason") if isinstance(data.get("reason"), str) else None,
+        "run_id": run_id,
+        "time": moment.strftime("%Y-%m-%dT%H:%M:%SZ") if moment is not None else None,
+        "path": str(pointer),
+    }
+
+
+def last_halt(result: dict, folders: list[Path]) -> dict | None:
+    """The first halt of `folders` (read_last_halt) when no report was found or it is later than the report."""
+    halt = next((h for h in (read_last_halt(f) for f in folders) if h is not None), None)
+    if halt is None or result["status"] != "found":
+        return halt
+    halted = parse_time(halt["time"])
+    times = [t for t in (parse_time(result["run_id"]), parse_time(result["test_date"])) if t is not None]
+    return halt if halted is not None and times and halted > max(times) else None
+
+
 def find_test_report(forge_data_folder: Path, skill_name: str, version: str | None) -> dict:
-    """Run the three lookups in order and return the result object."""
+    """Run the three lookups in order and return the result object, with the run's `last_halt`."""
     result: dict = {
         "status": "not-found",
         "skill_name": skill_name,
@@ -428,18 +477,20 @@ def find_test_report(forge_data_folder: Path, skill_name: str, version: str | No
         "run_id": None,
         "test_date": None,
         "result_path": None,
+        "last_halt": None,
         "skipped": [],
         "warnings": [],
     }
     flat = forge_data_folder / skill_name
     versioned = flat / version if version else None
-    if versioned is not None and _glob_lookup(result, versioned, skill_name, "versioned-glob"):
-        return result
-    if _glob_lookup(result, flat, skill_name, "flat-glob"):
-        return result
-    for folder in (versioned, flat):
-        if folder is not None and _latest_json_lookup(result, folder, skill_name):
-            return result
+    folders = [f for f in (versioned, flat) if f is not None]
+    globbed = ((versioned is not None and _glob_lookup(result, versioned, skill_name, "versioned-glob"))
+               or _glob_lookup(result, flat, skill_name, "flat-glob"))
+    if not globbed:
+        for folder in folders:
+            if _latest_json_lookup(result, folder, skill_name):
+                break
+    result["last_halt"] = last_halt(result, folders)
     return result
 
 

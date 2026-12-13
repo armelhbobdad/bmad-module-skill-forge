@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill's report now says when its provenance line check did not check some entries. The verifier has definition-line rules for Python, TypeScript and JavaScript only, and skips module and package entries, counting every entry it skips in `summary.line_check_skipped`; the coverage check read only the stale list, so a Rust or Go skill whose entries were all skipped read as a clean line check. When that count is above 0, the Coverage Analysis section gains the note `Provenance line check: source lines not checked for {N} of {M} entries: no definition-line rule for their file or export type`.
+prs: [1334]

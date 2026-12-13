@@ -1100,6 +1100,7 @@ FORGE_FILES = (
     "tslock/1.0.0/.test-skill.lock",
     "tsdone/1.0.0/.test-skill.lock", "tsdone/1.0.0/test-report-tsdone-r1.md",
     "tsdone/1.0.0/skf-test-skill-result-latest.json", "tsdone/1.0.0/test-findings-r1.json",
+    "tsdone/1.0.0/skf-test-skill-halt-latest.json",
     "renamedrep/1.0.0/test-report-oldname-r1.md",
     "renamedrep/1.0.0/skf-test-skill-result-latest.json",
     "resnotes/1.0.0/skf-test-skill-result-latest.json", "resnotes/1.0.0/NOTES.md",

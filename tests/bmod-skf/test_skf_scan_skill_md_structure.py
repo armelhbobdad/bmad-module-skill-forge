@@ -23,8 +23,9 @@ Covers:
   - line model: grep-compatible line numbers (a lone `\\r` and a byte
     order mark included), backtick and tilde fences, CommonMark ATX
     headings outside the frontmatter and fenced code
-  - usage-scope: the single-body scope (the first usage section, so a
-    quick skill's Key Exports list does not count as use) and the
+  - usage-scope: the single-body scope (every usage section, so a call
+    under Common Workflows counts while a quick skill's Key Exports list
+    does not count as use) and the
     split-body scope (usage-family sections plus references/**/*.md),
     --body, exports named `$state` and `a.b` counted as fixed strings,
     identifier boundaries, --kinds, the accepted --exports shapes
@@ -1000,12 +1001,14 @@ class TestUsageScope:
             ],
             "reference_files": [],
         }
-        # no reference file: single-body, the first usage section alone
+        # no reference file: single-body, every usage section (body-single, 13.0.0 dogfood: the first alone)
         single = mod.usage_scope(USAGE_SKILL, [], exports)
         assert single["scope"] == {
             "body": "single",
             "sections": [
                 {"heading": "Quick Start", "line": 12, "end_line": 19},
+                {"heading": "Common Workflows", "line": 24, "end_line": 31},
+                {"heading": "Examples", "line": 29, "end_line": 31},
             ],
             "reference_files": [],
         }
@@ -1087,24 +1090,37 @@ class TestUsageScope:
         split = mod.usage_scope(QUICK_SKILL, [], exports, body="split")
         assert split["zero_usage"] == []
 
-    def test_single_body_counts_the_first_usage_section_only(self) -> None:
+    def test_single_body_counts_every_usage_section_and_no_list(self) -> None:
+        # body-single (13.0.0 dogfood): the scope was the first usage
+        # section alone, so an export called only under Common Workflows
+        # was a zero-usage gap. Every usage-synonym section now counts; the
+        # Key API Summary and Key Exports lists and the references still do
+        # not.
         text = (
             "## Key API Summary\nlisted()\n"
             "## Quick Start\nstart()\n"
             "## Common Workflows\nlater()\n"
+            "## Key Exports\nexported()\n"
         )
         exports = [
-            {"name": n, "kind": None} for n in ("listed", "start", "later")
+            {"name": n, "kind": None}
+            for n in ("listed", "start", "later", "exported", "elsewhere")
         ]
-        refs = [("references/api.md", "later()\n")]
+        refs = [("references/api.md", "elsewhere()\n")]
         result = mod.usage_scope(text, refs, exports, body="single")
         assert result["scope"] == {
             "body": "single",
-            "sections": [{"heading": "Quick Start", "line": 3, "end_line": 4}],
+            "sections": [
+                {"heading": "Quick Start", "line": 3, "end_line": 4},
+                {"heading": "Common Workflows", "line": 5, "end_line": 6},
+            ],
             "reference_files": [],
         }
+        by_name = {e["name"]: e["count"] for e in result["exports"]}
+        assert (by_name["start"], by_name["later"]) == (1, 1)
         assert result["zero_usage"] == [
-            {"name": "later", "kind": None},
+            {"name": "elsewhere", "kind": None},
+            {"name": "exported", "kind": None},
             {"name": "listed", "kind": None},
         ]
 
@@ -1290,8 +1306,9 @@ class TestUsageScopeCli:
         payload = json.loads(result.stdout)
         assert payload["scope"]["body"] == "single"
         assert payload["scope"]["reference_files"] == []
-        # line 16 in Quick Start; references/api.md is not read
-        assert payload["exports"][0]["count"] == 1
+        # lines 16 (Quick Start), 27 (Common Workflows) and 31 (Examples);
+        # references/api.md, which writes it too, is not read
+        assert payload["exports"][0]["count"] == 3
 
     def test_unknown_body_exits_2(self, tmp_path: Path) -> None:
         skill = self._package(tmp_path)

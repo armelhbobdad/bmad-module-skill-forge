@@ -637,6 +637,66 @@ def test_a_missing_description_is_incomplete_not_invalid():
     ]}
 
 
+@pytest.mark.parametrize("fields, missing", [
+    ({"usage_signature": "ccc search <query> [--limit N]"}, []),
+    ({"usage_signature": ["ccc search <query>", "ccc search --refresh <query>"]}, []),
+    ({"params": ["<query>", "--limit N", "--path PATH"]}, []),
+    ({"params": ""}, []),
+    ({}, ["params"]),
+    ({"usage_signature": "  "}, ["params"]),
+], ids=["a-synopsis", "two-synopses", "its-arguments", "no-arguments", "neither", "a-blank-synopsis"])
+def test_a_cli_command_is_complete_with_its_synopsis_and_no_return_type(fields, missing):
+    """cli-command-entry (13.0.0 dogfood): the contract had no kind for a command-line command, so a CLI skill's
+    inventory recorded each `ccc search` as a `function`, complete only with a `return_type` a command never
+    documents: docs-only Export Coverage counted every command incomplete. A `command` is complete with its
+    description and its synopsis (`usage_signature`) or its arguments and flags (`params`), never asked for a
+    `return_type`, and carries no `at`: score-signatures.py compares no source declaration with it. A `function`
+    with the same fields still lacks its `return_type`."""
+    command = {"name": "ccc search", "kind": "command", "description": "Searches the index.", **fields}
+    assert mod.missing_fields(command) == missing
+    assert mod.compared_form(command) is False
+    function = {**command, "name": "search", "kind": "function"}
+    assert mod.missing_fields(function) == [*missing, "return_type"]
+    r = mod.validate_inventory(json.dumps({"exports": [command, function], "cross_check_mismatches": []}))
+    assert r["valid"] is True
+    assert (r["completeness"]["total"], r["completeness"]["complete"]) == (2, 0 if missing else 1)
+    assert not any("ccc search" in w for w in r["warnings"]), r["warnings"]
+    assert mod.missing_fields({**command, "description": ""}) == ["description", *missing]
+    branches = (SCRIPT.parent.parent / "references" / "coverage-check-branches.md").read_text(encoding="utf-8")
+    assert ("A `command` item (a command-line command) is complete with its description and its synopsis or its "
+            "arguments: it has no return type to lack.") in branches
+
+
+def test_a_command_s_return_type_is_named_and_a_bare_name_is_no_synopsis():
+    """Review of #1334 (signatures F4): a `command` has no return type, so one an inventory gives it is a warning
+    that names it, never a reason to refuse the inventory or a field completeness counts; and the contract says a
+    bare command name in a table or a sentence is no synopsis unless the skill says the command takes no
+    arguments."""
+    command = {"name": "ccc mcp", "kind": "command", "description": "Serves MCP.", "usage_signature": "ccc mcp",
+               "return_type": "int"}
+    r = mod.validate_inventory(json.dumps({"exports": [command], "cross_check_mismatches": []}))
+    assert r["valid"] is True and (r["completeness"]["total"], r["completeness"]["complete"]) == (1, 1)
+    assert r["warnings"] == ["exports[0] (`ccc mcp`): a `command` has no return type, so its `return_type` is "
+                             "not read"]
+    # Review round 2, SIG-R1-G: a list `return_type` (a union, #914) writes one too; a blank one or an empty list
+    # writes none.
+    listed = [{**command, "name": "ccc daemon", "return_type": ["int"]},
+              {**command, "name": "ccc grep", "return_type": [" "]}, {**command, "name": "ccc dup", "return_type": []},
+              {**command, "name": "ccc index", "return_type": "  "}]
+    r = mod.validate_inventory(json.dumps({"exports": listed, "cross_check_mismatches": []}))
+    assert r["warnings"] == ["exports[0] (`ccc daemon`): a `command` has no return type, so its `return_type` is "
+                             "not read"]
+    coverage = " ".join((SCRIPT.parent.parent / "references" / "coverage-check.md").read_text(
+        encoding="utf-8").split())
+    assert ("List there too each warning that says \"a `command` has no return type\": its `return_type` is not "
+            "read.") in coverage
+    contract = " ".join((SCRIPT.parent.parent / "references" / "inventory-contract.md").read_text(
+        encoding="utf-8").split())
+    assert ("A bare command name in a table or a sentence is no synopsis: give it as `usage_signature`, or `params` "
+            "`\"\"`, only when the skill writes it alone as the command's usage or says the command takes no "
+            "arguments;") in contract
+
+
 def test_no_completeness_for_an_invalid_inventory():
     assert "completeness" not in mod.validate_inventory("not json")
 

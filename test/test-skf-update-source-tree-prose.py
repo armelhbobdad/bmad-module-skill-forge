@@ -4222,7 +4222,7 @@ def test_the_not_routed_list_gives_the_helpers_reasons():
     assert set(items) == set(helper.NOT_ROUTED_REASONS), set(items) ^ set(helper.NOT_ROUTED_REASONS)
     for slug, reason in items.items():
         assert reason == helper.NOT_ROUTED_REASONS[slug], slug
-    for reason in (helper.NO_REPAIR, helper.NO_EXPORT, helper.NO_METHOD):
+    for reason in (helper.NO_REPAIR, helper.NO_EXPORT, helper.NO_METHOD, helper.INCOMPLETE_DOCS):
         assert f'"{reason}"' in section, reason
     # a method's signature gap (#1088) names the category and the name shape the helper keys on
     assert ("a signature mismatch whose export is a method's form, `{owner}.{member}` (a dotted name no map "

@@ -170,6 +170,8 @@ Pass `--version` with the `{resolved_version}` §2 chose, never the manifest's `
 
 If the helper is missing, or it exits non-zero, warn (code `test_report_unchecked`) "**Note:** SKF could not check this skill's test report: {reason}." instead.
 
+When its `last_halt` is set, the skill's last Test Skill run halted before a verdict (an `indeterminate-surface` halt records itself, and the helper reads it), so a test did run: warn (code `test_report_halted`) "**Note:** This skill's last test halted before a verdict: {last_halt.halt_reason} (at {last_halt.phase}). It said: {last_halt.reason} Fix what it names and run `@Ferris TS` again before export." Leave out its `It said:` sentence when `last_halt.reason` is null. With `status: "not-found"` this note replaces the not-found note's own two sentences and keeps its `skipped[]` addendum after it; with `status: "found"` the halt came after that report, and the note follows its verdict.
+
 Continue to §5 regardless: this is advisory, not blocking.
 
 ### 5. Present Skill Summary
@@ -204,7 +206,7 @@ Fill the capitalized cells of each skill's row from its §2 to §4b results:
 - **Confidence:** `{confidence_tier}`, with ` (forge {forge_tier})` when `{forge_tier}` is set.
 - **Exports:** `{exports_count}`, then `{top_exports}`, comma-joined, in parentheses when it names one, as in `42 (z, ZodType, parse, safeParse, infer)`.
 - **References:** `{references_count}`, or `none` when it is 0.
-- **Test:** §4b's verdict: `{testResult} ({score}%)` for a report with a verdict, `{testResult}` alone when its score is null, `no verdict` for one that records none, `none` when no report was found, or `not checked` when §4b could not check.
+- **Test:** §4b's verdict: `{testResult} ({score}%)` for a report with a verdict, `{testResult}` alone when its score is null, `no verdict` for one that records none, `halted ({last_halt.halt_reason})` when no report was found but a test halted, `none` when no report was found, or `not checked` when §4b could not check.
 - **Warnings:** the `field` of each `validation.metadata.recommended_missing` entry, each path in `validation.crossref_7b.orphans`, and the message of each low issue in `validation.metadata.issues`, such as an empty `exports` array or a forge tier in an older stack's `confidence_tier`. Each **Warnings for {name}** line is a warning (code `export_gate_warnings`).
 
 ### 6. Confirmation Gate
@@ -222,5 +224,5 @@ uv run {emitEnvelopeHelper} record --workflow skf-export-skill --run-dir "{run_d
 SKF_JSON
 ```
 
-`{test_results}` is a JSON array with one `{"skill", "verdict", "score", "report"}` object per skill of the batch, from §4b: `verdict` is its `testResult` (`pass`, `fail`, `pass-with-drift` or `inconclusive`), `no-verdict` for a report that records none, `not-found` or `not-checked`; `score` its score as a number, else null; `report` the file name of its `path`, else null.
+`{test_results}` is a JSON array with one `{"skill", "verdict", "score", "report"}` object per skill of the batch, from §4b: `verdict` is its `testResult` (`pass`, `fail`, `pass-with-drift` or `inconclusive`), `no-verdict` for a report that records none, `not-found` or `not-checked`, but `halted` in place of `not-found` when `last_halt` is set; `score` its score as a number, else null; `report` the file name of its `path`, else null.
 

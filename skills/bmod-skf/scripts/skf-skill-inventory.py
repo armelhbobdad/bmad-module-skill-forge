@@ -402,9 +402,12 @@ FORGE_VERSION_ANCHORS = frozenset({"provenance-map.json", "evidence-report.md", 
 # manual-backup/ holds the earlier SKILL.md that skf-promote-staged.py
 # --carry-manual keeps when a re-run's SKILL.md lacks one of its [MANUAL]
 # blocks; it is no `.skf-` name, which would read as an interrupted run's.
+# skf-test-skill-halt-latest.json records test-skill's last
+# indeterminate-surface halt (coverage-check.md, Halt envelope); no later
+# run removes it, so it must never make the folder foreign.
 FORGE_VERSION_FILES = FORGE_VERSION_ANCHORS | frozenset({
     "evidence-report-fallback.md", "extraction-snapshot.json", ".manual-inventory.json",
-    ".test-skill.lock", "manual-backup"})
+    ".test-skill.lock", "manual-backup", "skf-test-skill-halt-latest.json"})
 FORGE_REPORT_RE = re.compile(r"^(test-report|drift-report)(-.+)?\.md$")
 # test-skill's gap ledger, one per run (skf-test-skill scripts/gap-ledger.py).
 TEST_FINDINGS_RE = re.compile(r"^test-findings-.+\.json$")

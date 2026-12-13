@@ -262,8 +262,13 @@ cites (never read; default `metadata.json`):
             them, one Medium `missing-export` gap `{residual} of
             {denominator} exports not documented beyond the {surfaceSet}
             set` at `{meta}`. A scalar result with `staleApplicable` true
-            records its `stale` names as the barrel branch does. Every
-            per-name gap carries `export`.
+            records its `stale` names as the barrel branch does. docsOnly
+            branch: each `incomplete` item (validate-inventory.py's
+            completeness: a name and kind lacking fields) is one Medium
+            `missing-export` gap `Incomplete documentation: {name}
+            ({kind})` at the first --inventory `at` of the name (SKILL.md's
+            first), else SKILL.md, its issue naming the fields it lacks.
+            Every per-name gap carries `export`.
   guards    --input load-coverage-inputs.py's surface result; --metadata.
             `guards.deflation.fires` is a Medium `metadata-drift` gap at
             `{meta}` (else the result's `inputs.metadata`): on the
@@ -1948,8 +1953,46 @@ def from_coverage(cov: object, surface: object = None, signatures: object = None
                           f"the {branch} denominator counts"))
         if stale_named:
             records += _stale_gaps(cov, surface, stale, scored, skill_dir, inventory)
-    elif branch != "docsOnly":
+    elif branch == "docsOnly":
+        records += _incomplete_gaps(cov, inventory)
+    else:
         raise AdapterError(f"--input (reconcile-coverage.py): unknown branch {branch!r}")
+    return records
+
+
+# The fields an incomplete docs-only item lacks (validate-inventory.py's missing_fields), as its gap names them.
+INCOMPLETE_FIELDS = {"description": "a description", "params": "its parameters or a usage synopsis",
+                     "return_type": "its return type"}
+
+
+def _incomplete_gaps(cov: dict, inventory: object = None) -> list[dict]:
+    """The docsOnly branch's `incomplete` items, one Medium `missing-export` gap each: the documentation
+    completeness Export Coverage scores, which no gap recorded, so the hard gate's ledger and Update Skill saw
+    none of what lowered it. Each is at the first --inventory `at` of its name (_inventory_places), else SKILL.md."""
+    items = cov.get("incomplete")
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        raise AdapterError("--input (reconcile-coverage.py): 'incomplete' must be a list")
+    placed = _inventory_places(_inventory_forms(inventory))
+    records = []
+    for item in items:
+        if not (isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"]
+                and isinstance(item.get("missing"), list)):
+            raise AdapterError("--input (reconcile-coverage.py): each 'incomplete' item needs a `name` and a "
+                               "`missing` list")
+        name, kind = item["name"], item.get("kind") or "item"
+        lacks = [INCOMPLETE_FIELDS.get(field, f"`{field}`") for field in item["missing"]]
+        what = lacks[0] if len(lacks) == 1 else ", ".join(lacks[:-1]) + " and " + lacks[-1]
+        where = placed.get(name)
+        records.append(_gap(
+            "Medium", "missing-export", f"Incomplete documentation: {name} ({kind})", where or "SKILL.md",
+            f"Add {what} to the documentation of `{name}`"
+            + (f" at `{where}`" if where else " in SKILL.md")
+            + ", from the documentation its citations name.",
+            issue=f"the {kind} `{name}` is documented without {what}, so docs-only Export Coverage counts it "
+                  "incomplete",
+            export=name))
     return records
 
 
@@ -2623,14 +2666,19 @@ def from_structure(results: list[object], served: list[str] | None = None) -> li
                     issue=f"{where}{row.get('row')}" if row.get("row") else None))
             records += _scripts_assets_gap(data, "naive-coherence")
         elif shape == "usage-scope":
+            # A single body's scope is SKILL.md's usage sections alone (skf-scan-skill-md-structure.py), so its
+            # title names no reference file and no Key API Summary; a split body's names both, as before. The
+            # title's opening, up to `is not referenced`, is what Update Skill reads a zero-usage gap by.
+            scope = data.get("scope") if isinstance(data.get("scope"), dict) else {}
+            where = ("any usage section of SKILL.md" if scope.get("body") == "single"
+                     else "any usage-family section or reference file")
             for export in _list(data, "zero_usage", "--input"):
                 if not isinstance(export, dict) or not isinstance(export.get("name"), str):
                     continue
                 name, kind = export["name"], export.get("kind") or "export"
                 records.append(_gap(
                     "Medium", "structural",
-                    f"naive-coherence: exported {kind} `{name}` is not referenced in any usage-family "
-                    "section or reference file",
+                    f"naive-coherence: exported {kind} `{name}` is not referenced in {where}",
                     "SKILL.md",
                     f"Add an example that calls `{name}` to SKILL.md's usage section (or to a references/ file "
                     "for a split body).",

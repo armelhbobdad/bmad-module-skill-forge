@@ -36,6 +36,8 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --run-dir "{run_
 
 Display the line it prints, as the run's last line, then stop. If the emitter exits non-zero or prints no line, display the halt message alone. An interactive HALT displays its message and emits nothing.
 
+An `indeterminate-surface` HALT (§2b) also records itself, so Export Skill reads that the last test halted, not that none ran: before it displays anything, in either mode, write `{"halt_reason": "indeterminate-surface", "phase": "coverage-check:denominator", "reason": "<the halt message>", "run_id": "{run_id}"}` to `{forge_version}/skf-test-skill-halt-latest.json` with the Write tool, replacing any earlier one. It writes no result file: `skf-test-skill-result-latest.json` keeps the last run that reached a verdict, which Ferris's status and the pipeline read.
+
 **Run files.** Every script below writes its result into the run folder `{run_dir}` that init.md §6b created, where the next one reads it by path. A subagent's response is saved there exactly as it came back, fence and all (the subagent writes it to the path it is given, or the parent saves it, with the Write tool), and passed by path, so a quote or an apostrophe in it never meets a shell. Every count, name list and score a script computes is read from the file it wrote, never re-derived by hand or copied between commands. Each command runs from `{project-root}`; a `{...Script}` path resolves relative to the skill root.
 
 ### 0. Check for Docs-Only Mode
@@ -92,7 +94,7 @@ Before anything consumes the inventory, `{validateInventoryScript}` checks it ag
 uv run {validateInventoryScript} --input "{run_dir}/inventory-response.txt" --skill-package "{resolved_skill_package}" --output "{run_dir}/inventory.json" --floor "{run_dir}/inventory-floor.json"
 ```
 
-- `valid` true (exit 0): every later command reads `{run_dir}/inventory.json`. Each of its `warnings` that says "the form is compared as one whose citations name no declaration" names a form whose place (`at`) is missing or bad, dropped so §2 binds it to no declaration: list their count and names in §5's notes, the forms left unbound for want of a place.
+- `valid` true (exit 0): every later command reads `{run_dir}/inventory.json`. Each of its `warnings` that says "the form is compared as one whose citations name no declaration" names a form whose place (`at`) is missing or bad, dropped so §2 binds it to no declaration: list their count and names in §5's notes, the forms left unbound for want of a place. List there too each warning that says "a `command` has no return type": its `return_type` is not read.
 - `valid` false (exit 2), or exit 1: load `{coverageBranchesFile}` and follow its **Inventory Failures** section. Invalid a second time: HALT (`halt_reason: "inventory-invalid"`, phase `coverage-check:inventory`): "coverage-check: the subagent inventory failed {schema validation | the ground-truth spot-check | the floor check} twice: {the violations joined}."
 
 ### 1b. Cross-Check Split-Body Consistency
@@ -130,6 +132,8 @@ The surface holds what `{sourceAccessProtocol}` **What the Surface Holds** says.
 - In the Coverage Analysis section, list each `readByEye` file as read by eye, each `extraction.unread` file as unread.
 - `extractionGaps[]` names exports no recipe found: on the surface, judged below when documented and located; read none by eye.
 
+A stack or a reference app (`metadata.json` `skill_type` `stack` or `scope_type` `reference-app`) has no signature check, since score.md scores it with no `signatures.json`: for one, skip **Compare the signatures** below, at the Deep tier too, planning nothing and dispatching no judge, and go on to §2b.
+
 **Compare the signatures.** A script plans (pass `--doc-errors` at the Deep tier, below); subagents judge:
 
 ```bash
@@ -148,7 +152,7 @@ A check with `candidates` reads each as above and reports a mismatch only when t
 
 A check with `alternatives` (the other forms the skill documents for the name) is compared with each of them too, as `{signatureRulesFile}` says, each mismatch naming its form as `form`.
 
-A check's `bound` lists each form (its `form` index) whose own citations name one declaration of the name: one of its surface records, or of its `surface.json` `otherDeclarations` (a same-named declaration no entry point exports). Its own citations are the `[AST:]` and `[SRC:]` citations `{validateInventoryScript}` reads at the inventory's `at`: on that line, after it unless it is a table row, and around its fenced block, as its `form_citations` says. A citation names a declaration when it cites the declaration's file at a line or in an `L` range that holds its line or a later one before the next declaration the surface records in its file; one with no line names every declaration in its file. The `files[]` entry `""` names no file: its judge compares only bound forms, `imports` and `members`, and gives its result the first check's first `bound` `file` as `file`. Compare a bound form with its bound declaration alone, read in full at its `file` and `line` as above, whatever the check's `candidates`, and report its mismatch there, `file` and `line` on the mismatch object.
+A check's `bound` lists each form (its `form` index) whose own citations name one declaration of the name: one of its surface records, or of its `surface.json` `otherDeclarations` (a same-named declaration no entry point exports). Its own citations are the `[AST:]` and `[SRC:]` citations `{validateInventoryScript}` reads at the inventory's `at`: on that line, after it unless it is a table row, and around its fenced block, as its `form_citations` says. A citation names a declaration when it cites the declaration's file at a line or in an `L` range that holds its line or a later one before the next declaration the surface records in its file; one with no line names every declaration in its file. For a name with other than one surface record that names a file, a form whose own citations name no declaration and cite one file that holds none of the name's, inside the span of one declaration the surface records there of a name its own place does not document (a function nested in another, say, which the extraction does not record), is bound to an `unrecorded` declaration in that file, its `line` that enclosing declaration's: find the name's declaration in that span (from its `line` to the next declaration the surface records in that file, or the file's end) and compare the form with it alone, never with the check's location or candidates; give its mismatch the line you found it at, and list each one you find, matching or not, in the result's `unrecorded` as `{"name", "file", "line"}`. When that span declares no such name (it calls or re-exports it), compare the form as one bound to nothing, with the check's location and candidates, and report its mismatch there; with neither (no surface record of the name names a file), report none for it, leave it out of `unrecorded` and list it in `undecided`, its `at` null. The `files[]` entry `""` names no file: its judge compares only bound forms, `imports` and `members`, and gives its result the first check's first `bound` `file` as `file`. Compare a bound form with its bound declaration alone, read in full at its `file` and `line` as above, whatever the check's `candidates`, and report its mismatch there, `file` and `line` on the mismatch object, except an unrecorded one whose span declares no such name, as above.
 
 A check with `member` is a `method`'s, named `{owner}.{member}`: its `file`, `line`, `candidates` and `bound` entries are its owner's declarations. Compare its forms with its owner's `member`, as `{signatureRulesFile}` says, and report each mismatch under the check's `name`, at the member's `file` and `line`, a bound form's and a candidate's too.
 
@@ -190,15 +194,15 @@ Export Coverage is undefined, and scoring would yield a vacuous PASS. Fix one of
   - Verify the skill's source_root / source_ref resolve to the intended tree
 ```
 
-Do not write the Coverage Analysis section or attach a score: this is an indeterminate state, not a FAIL. **If `docs_only_mode == true` and the validated inventory documents no item:** HALT the same way with "docs-only skill declares zero items: no API surface to test".
+Do not write the Coverage Analysis section or attach a score: this is an indeterminate state, not a FAIL. **If `docs_only_mode == true` and the validated inventory documents no item:** HALT the same way with "docs-only skill declares zero items: no API surface to test. Document at least one item in SKILL.md, or build the skill from source."
 
-**Score the signatures** (Forge, Forge+ and Deep tier at State 1, once §2 compared them). Give `{scoreSignaturesScript}` `denominator.surfaceSet` as `--surface-set`. Give it one `--results` per batch, in batch order (the fallback scan's `per-file-<n>.txt`, else the `signatures-<n>.txt`), and `--source-root` whenever the source is local (State 1, Forge tier or above), under a drift override too, since the judges read that tree:
+**Score the signatures** (Forge, Forge+ and Deep tier at State 1, once §2 compared them; never for a stack or a reference app, whose signatures §2 does not compare, so no `signatures.json` or `signature-gaps.json` is written for one). Give `{scoreSignaturesScript}` `denominator.surfaceSet` as `--surface-set`. Give it one `--results` per batch, in batch order (the fallback scan's `per-file-<n>.txt`, else the `signatures-<n>.txt`), and `--source-root` whenever the source is local (State 1, Forge tier or above), under a drift override too, since the judges read that tree:
 
 ```bash
 uv run {scoreSignaturesScript} score --inventory "{run_dir}/inventory.json" --surface "{run_dir}/surface.json" --surface-set <set> --plan "{run_dir}/signature-plan.json" [--source-root "{source_path}"] --results "{run_dir}/signatures-<n>.txt" --output "{run_dir}/signatures.json" --gaps-output "{run_dir}/signature-gaps.json"
 ```
 
-It grades each mismatch of a compared name by facts it checks, never a `difference` alone, into `signature-gaps.json`, which §5b appends to the ledger. A bound form's mismatch is recorded at its bound declaration, a judge that names another file listed in `warnings`; a bound declaration joins no name, set or count. §5's render lists its `warnings`.
+It grades each mismatch of a compared name by facts it checks, never a `difference` alone, into `signature-gaps.json`, which §5b appends to the ledger. A bound form's mismatch is recorded at its bound declaration, a judge that names another file listed in `warnings`; a bound declaration joins no name, set or count. A name the plan holds no check for, one the provenance-fold rerun added to `surface.json` after §2 planned, is left out of Signature Accuracy, since no judge read it. §5's render lists its `warnings`.
 
 ### 2c. Reconcile Documented vs Source Surface (Deterministic Intersection)
 
@@ -253,7 +257,7 @@ uv run {verifyProvenanceCompletenessHelper} verify \
     -o "{run_dir}/provenance-verify.json"
 ```
 
-Rely on the file, not the exit code (exit 1 means findings); on exit 2 the helper writes no file: skip to section 5. §5b records each `stale[]` item from that file.
+Rely on the file, not the exit code (exit 1 means findings); on exit 2 the helper writes no file: skip to section 5. §5b records each `stale[]` item from that file. The helper checks no line of an entry in a file that is not Python, TypeScript or JavaScript, which its line rules do not read, or that it cannot read, nor of an entry whose `export_type` is `module` or `package`, which has no definition line, and counts each in `summary.line_check_skipped`, so a stale count of 0 says nothing about those lines: when that count is above 0, add the note `Provenance line check: source lines not checked for {N} of {M} entries: no definition-line rule for their file or export type` to the Coverage Analysis section, `{N}` that count and `{M}` its `summary.entries_checked`.
 
 This section reports none of the helper's `missing`, `orphaned` or `citations` findings, and no gap it records blocks the gate.
 
@@ -276,7 +280,7 @@ Exit 0: write its output unchanged where the section below places it. Exit 2 is 
 **Workspace Layout:** {source_workspace_kind | single package | unknown (no local source, or the §0b helper failed)}
 {the render output}
 
-{the notes §1a to §4b add to this section}
+{the notes §1a to §4c add to this section}
 ```
 
 ### 5b. Record the Coverage Gaps

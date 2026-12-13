@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill's report no longer names one denominator for a reference app and scores another. The Coverage Analysis section's `Denominator:` line wrote `pattern-surface (N)`, the count of the pattern surfaces the skill documents, while Export Coverage counted the set its denominator clause picked (for most reference apps the package barrel). The line now names that clause and set, as for any skill, and adds `reference app: this set is counted, not its N documented pattern surfaces`. Scoring a reference app by its pattern surfaces is a design question for a later release; this change only makes the report say what it counted.
+prs: [1334]

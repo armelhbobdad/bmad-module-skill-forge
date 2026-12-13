@@ -242,12 +242,13 @@ reference-check, integration-scan):
   runs to the line before the next heading of the same or a higher level.
 
 Usage scope:
-  Single-body (no `*.md` file under `references/`): the section of the
-  first heading whose text is a usage synonym (REQUIRED_SYNONYMS["usage"],
-  the anchor coherence-naive.md §2.1 matches), fenced code inside it
-  included. The Key Exports list is outside it, so listing an export
-  there does not count as using it. With no such heading the scope is
-  empty and every export is zero-usage.
+  Single-body (no `*.md` file under `references/`): the section of every
+  heading whose text is a usage synonym (REQUIRED_SYNONYMS["usage"], the
+  anchors coherence-naive.md §2.1 matches: `Quick Start`, `Common
+  Workflows` and `Examples` alike), fenced code inside them included.
+  The Key API Summary, Pattern Surface and Key Exports lists are outside
+  it, so listing an export there does not count as using it. With no
+  such heading the scope is empty and every export is zero-usage.
   Split-body (a `*.md` file under `references/`): every usage-family
   section of SKILL.md (the headings in USAGE_FAMILY_HEADINGS: every usage
   synonym plus `Key API Summary`, `Pattern Surface` and `Key Exports`,
@@ -767,9 +768,10 @@ def _bounded(term: str, word_chars: str) -> str:
 # coherence-naive.md §2.4 counts a split-body skill over every usage-family
 # heading: the usage synonyms above plus the api-surface headings that carry
 # call examples in the SKF templates. A single-body skill counts over its
-# first usage-synonym section alone, so an export does not count as used
-# because Key Exports lists it. Derived from REQUIRED_SYNONYMS so a usage
-# synonym added there joins both scopes.
+# usage-synonym sections alone, every one of them (a call under `Common
+# Workflows` is a use as one under `Quick Start` is), so an export does not
+# count as used because Key Exports lists it. Derived from REQUIRED_SYNONYMS
+# so a usage synonym added there joins both scopes.
 USAGE_FAMILY_HEADINGS: list[str] = [
     *REQUIRED_SYNONYMS["usage"],
     "Key API Summary",
@@ -815,7 +817,7 @@ def usage_scope(
         usage = {h.lower() for h in REQUIRED_SYNONYMS["usage"]}
         spans = _section_spans(
             headings, len(lines), lambda text: text.lower() in usage
-        )[:1]
+        )
         reference_texts = []
     else:
         family = {h.lower() for h in USAGE_FAMILY_HEADINGS}
@@ -1944,7 +1946,7 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("auto", *_BODIES),
         default="auto",
         help=(
-            "single: the first usage-synonym section; split: every "
+            "single: every usage-synonym section; split: every "
             "usage-family section plus references/**/*.md; auto (the "
             "default): split when the package has a references/**/*.md "
             "file, else single"

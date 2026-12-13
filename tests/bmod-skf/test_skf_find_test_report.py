@@ -22,6 +22,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -392,9 +393,124 @@ def test_not_found(forge: Path):
         "run_id": None,
         "test_date": None,
         "result_path": None,
+        "last_halt": None,
         "skipped": [],
         "warnings": [],
     }
+
+
+# ts-halt-leaves-no-result-file (13.0.0 dogfood): Test Skill's indeterminate-surface HALT now records itself in
+# skf-test-skill-halt-latest.json (coverage-check.md, Halt envelope), never in its result files, which keep the last
+# run that reached a verdict (review of #1334).
+HALT_REASON = "Error: indeterminate API surface: 0 exports discovered in source for demo."
+HALT_RUN = "20261213T045734Z-9e69db02"
+
+
+def write_halt(folder: Path, run_id: str = HALT_RUN, halt_reason: str = "indeterminate-surface") -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "skf-test-skill-halt-latest.json"
+    path.write_text(json.dumps({"halt_reason": halt_reason, "phase": "coverage-check:denominator",
+                                "reason": HALT_REASON, "run_id": run_id}), encoding="utf-8")
+    return path
+
+
+def test_a_halted_run_with_no_report_is_its_last_halt(forge: Path):
+    """ts-halt-leaves-no-result-file: skillspector-cli's Test Skill halted on `indeterminate-surface` and left no
+    record, so Export Skill said no test report was found, as if TS had never run. The halt's own file is now
+    `last_halt` beside a `not-found` status (a halt is no report), its time read from its run id."""
+    pointer = write_halt(forge / SKILL / VERSION)
+    out = find(forge)
+    assert (out["status"], out["path"], out["warnings"]) == ("not-found", None, [])
+    assert out["last_halt"] == {"halt_reason": "indeterminate-surface", "phase": "coverage-check:denominator",
+                                "reason": HALT_REASON, "run_id": HALT_RUN, "time": "2026-12-13T04:57:34Z",
+                                "path": str(pointer)}
+    assert run_cli(forge)[1]["last_halt"]["halt_reason"] == "indeterminate-surface"
+
+
+@pytest.mark.parametrize("run_id, halted", [(HALT_RUN, True), ("20260930T090000Z-1-bbbb", False)],
+                         ids=["a-later-halt", "an-earlier-halt"])
+def test_a_halt_is_given_beside_a_report_only_when_it_is_later(forge: Path, run_id: str, halted: bool):
+    """ts-halt-leaves-no-result-file: a finished report keeps its status and verdict; the halt is `last_halt` beside
+    it only when the halt came after it (the report's run id and test date read 2026-09-30T10:10:10Z)."""
+    write_report(forge / SKILL / VERSION, "20260930T101010Z-1-aaaa")
+    write_halt(forge / SKILL / VERSION, run_id)
+    out = find(forge)
+    assert (out["status"], out["testResult"], out["source"]) == ("found", "fail", "versioned-glob")
+    assert (out["last_halt"] is not None) is halted
+
+
+def test_a_halt_leaves_the_result_copy_s_verdict_in_place(forge: Path):
+    """Review of #1334 (halt F1 to F3): the halt is no result record, so skf-test-skill-result-latest.json still
+    gives the last verdict (here a PASS whose report is gone), beside the later halt; Ferris's status and the
+    pipeline journal read that copy, never the halt's file, so a halted test neither clears the verdict nor counts
+    as a test run."""
+    write_latest(forge / SKILL / VERSION, [{"type": "report", "path": "test-report-demo-20260930T101010Z-1-aaaa.md"}],
+                 {"result": "PASS", "score": 95})
+    write_halt(forge / SKILL / VERSION)
+    out = find(forge)
+    assert (out["status"], out["source"], out["testResult"]) == ("found", "latest-json", "pass")
+    assert out["last_halt"]["halt_reason"] == "indeterminate-surface"
+    forger = SCRIPT.parents[2] / "skf-forger" / "scripts"
+    status, journal = _load(forger / "forge-status.py"), _load(forger / "pipeline-journal.py")
+    assert status.read_verdict(forge, SKILL, VERSION) == "PASS"
+    assert status.TEST_RESULT == journal.TEST_RESULT == "skf-test-skill-result-latest.json"
+    halt_only = forge.parent / "halt-only"
+    write_halt(halt_only / SKILL / VERSION)
+    assert status.read_verdict(halt_only, SKILL, VERSION) is None
+    assert journal.tested_after(halt_only, SKILL, datetime(2026, 1, 1, tzinfo=timezone.utc)) is False
+
+
+def _load(path: Path):
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("content", [{"phase": "x"}, {"halt_reason": " "}, "not json"],
+                         ids=["no-halt-reason", "a-blank-halt-reason", "unreadable"])
+def test_a_halt_file_with_no_halt_reason_is_no_halt(forge: Path, content):
+    folder = forge / SKILL / VERSION
+    folder.mkdir(parents=True)
+    (folder / "skf-test-skill-halt-latest.json").write_text(
+        content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+    assert find(forge)["last_halt"] is None
+
+
+def _flow(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_the_indeterminate_surface_halt_records_itself_and_export_says_so():
+    """ts-halt-leaves-no-result-file: the halt writes its own file in either mode, and no result file (review of
+    #1334), and Export Skill reads the finder's `last_halt` as a halted test, its message shown, never as no test at
+    all."""
+    root = SCRIPT.parents[3] / "skills"
+    coverage = _flow((root / "skf-test-skill" / "references" / "coverage-check.md").read_text(encoding="utf-8"))
+    assert ("An `indeterminate-surface` HALT (§2b) also records itself, so Export Skill reads that the last test "
+            "halted, not that none ran: before it displays anything, in either mode, write `{\"halt_reason\": "
+            "\"indeterminate-surface\", \"phase\": \"coverage-check:denominator\", \"reason\": \"<the halt "
+            "message>\", \"run_id\": \"{run_id}\"}` to `{forge_version}/skf-test-skill-halt-latest.json` with the "
+            "Write tool, replacing any earlier one. It writes no result file: `skf-test-skill-result-latest.json` "
+            "keeps the last run that reached a verdict") in coverage
+    assert "--result-dir" not in coverage
+    # The docs-only halt's message ends a sentence and names a fix, so the export note's "It said: {reason} Fix what
+    # it names" reads (review round 2 of #1334, halt F2).
+    assert ("HALT the same way with \"docs-only skill declares zero items: no API surface to test. Document at "
+            "least one item in SKILL.md, or build the skill from source.\"") in coverage
+    load = _flow((root / "skf-export-skill" / "references" / "load-skill.md").read_text(encoding="utf-8"))
+    assert ("so a test did run: warn (code `test_report_halted`) \"**Note:** This skill's last test halted before a "
+            "verdict: {last_halt.halt_reason} (at {last_halt.phase}). It said: {last_halt.reason} Fix what it names "
+            "and run `@Ferris TS` again before export.\"") in load
+    # #1333's skipped[] addendum to the not-found note survives the halt note that replaces it (review of #1334)
+    assert ("With `status: \"not-found\"` this note replaces the not-found note's own two sentences and keeps its "
+            "`skipped[]` addendum after it;") in load
+    assert "`halted ({last_halt.halt_reason})` when no report was found but a test halted" in load
+    assert "`not-found` or `not-checked`, but `halted` in place of `not-found` when `last_halt` is set" in load
+    schema = (root / "bmod-skf" / "scripts" / "schemas" / "skf-export-result-envelope.v1.json").read_text(
+        encoding="utf-8")
+    assert "or halted in place of not-found for a skill whose last test halted before a verdict" in schema
 
 
 def test_cli_prints_the_result(forge: Path):

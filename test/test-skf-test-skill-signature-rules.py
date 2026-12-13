@@ -94,7 +94,16 @@ and none of the `difference` tags. These tests keep:
   whatever the names (#916);
 - a method's form compared with the member of its name its owner declares,
   checked as `{owner}.{member}`, in the rules file and §2, its `at` asked
-  for as any compared form's is (#1088).
+  for as any compared form's is (#1088);
+- a form whose own citations cite one file that holds no declaration of its
+  name, inside the body of an undocumented declaration there, such as a
+  function nested in another, bound to an `unrecorded` declaration there, which the judge finds in the enclosing
+  declaration's span and compares the form with alone, listing it in `unrecorded`, else compares it as a form bound
+  to nothing, or, with no file to compare at, reports it `undecided`, in §2 and the rules file
+  (cited-nested-declaration, 13.0.0 dogfood);
+- no signature plan, judge or score for a stack or a reference app, in §2,
+  §2b and the fallback per-file scan, the cases score.md says have no
+  `signatures.json` (reference-app-signatures, score-the-signatures).
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -737,7 +746,8 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
             "line names every declaration in its file.") in bound
     assert bound.endswith("Compare a bound form with its bound declaration alone, read in full at its `file` and "
                           "`line` as above, whatever the check's `candidates`, and report its mismatch there, `file` "
-                          "and `line` on the mismatch object."), bound
+                          "and `line` on the mismatch object, except an unrecorded one whose span declares no such "
+                          "name, as above."), bound
     section2b = _flow(_slice(coverage, "### 2b.", "### 2c."))
     assert ("A bound form's mismatch is recorded at its bound declaration, a judge that names another file listed "
             "in `warnings`; a bound declaration joins no name, set or count.") in section2b
@@ -1790,3 +1800,78 @@ def test_the_coherence_judge_reads_the_rules_file():
         in flowed
     [row] = [line for line in _read(SCORING).splitlines() if line.startswith("| High     | `inaccurate-reference`")]
     assert "a signature that differs" in row
+
+
+def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
+    """cited-nested-declaration (13.0.0 dogfood): the MCP tool `search`, an `async def` nested in create_mcp_server,
+    is no surface record, so a form citing it was compared with the same-named functions of other files and gave a
+    false Critical. plan now binds such a form, of a name declared other than once, to an `unrecorded` declaration
+    at the enclosing declaration it cites; §2's judge and the rules file read it in that body, alone, and report its
+    mismatch where they find it. A body that declares no such name (a call of it, review of #1334) leaves the form
+    compared as one bound to nothing, never silently matched."""
+    bound = _paragraph(_read(COVERAGE), "A check's `bound` lists each form")
+    assert ("For a name with other than one surface record that names a file, a form whose own citations name no "
+            "declaration and cite one file that holds none of the name's, inside the span of one declaration the "
+            "surface records there of a name its own place does not document (a function nested in another, say, "
+            "which the extraction does not record), is bound to an `unrecorded` declaration in that file, its "
+            "`line` that enclosing declaration's: find the name's declaration in that span (from its `line` to the "
+            "next declaration the surface records in that file, or the file's end) and compare the form with it "
+            "alone, never with the check's location or candidates; give its mismatch the line you found it at, and "
+            "list each one you find, matching or not, in the result's `unrecorded` as `{\"name\", \"file\", "
+            "\"line\"}`. When that span declares no such name (it calls or re-exports it), compare the form as one "
+            "bound to nothing, with the check's location and candidates, and report its mismatch there; with "
+            "neither (no surface record of the name names a file), report none for it, leave it out of "
+            "`unrecorded` and list it in `undecided`, its `at` null.") in bound
+    # Review round 2, SIG-R1-D: the paragraph's last sentence no longer overrides the fallback before it.
+    assert bound.endswith("`file` and `line` on the mismatch object, except an unrecorded one whose span declares "
+                          "no such name, as above.")
+    rules = _flow(_read(RULES))
+    assert ("A bound declaration marked `unrecorded` is one the surface does not record (a function nested in "
+            "another): it is the declaration of the name in the span of the declaration at its `file` and `line` "
+            "(from that line to the next declaration the surface records in that file, or the file's end), its "
+            "mismatch is reported at the line where it is declared, and the result lists each one found, matching "
+            "or not, in `unrecorded` as `{\"name\", \"file\", \"line\"}`") in rules
+    # The judge reads the rules file itself, so the case of a name with no file is spelled out there too.
+    assert ("When that span declares no such name (it calls or re-exports it), the form is compared as one bound to "
+            "nothing, with the check's location and candidates. When no surface record of the name names a file, "
+            "there are none: no mismatch is reported for it, it is left out of `unrecorded`, and the result gives "
+            "the `undecided` item `{\"export\", \"at\", \"rule\", \"reading\", \"other_gap\"}` with the name, "
+            "`at` null") in rules
+    score = _read(SCORE_SIGNATURES)
+    assert '"unrecorded": True' in score
+    assert "def _found_unrecorded(" in score and "whose judge found no declaration of it" in score
+
+
+def test_no_signature_is_compared_or_scored_for_a_stack_or_a_reference_app():
+    """reference-app-signatures and score-the-signatures (13.0.0 dogfood): score.md says there is no
+    `signatures.json` for a stack or a reference app, and compute-score.py skips both categories for them, but §2
+    planned and judged their signatures and §2b scored them, so cocoindex-code-cli, a reference app, had a Critical
+    `signature-mismatch` in its ledger that blocked the hard gate. §2, §2b and the fallback per-file scan now skip
+    both, so no `signatures.json` or `signature-gaps.json` is written for one, and the cases match score.md's."""
+    score = _flow(_read(REFS / "score.md"))
+    assert ("(coverage-check §2b; there is none at Quick tier, for a docs-only skill, at States 2 to 5, or for a "
+            "stack or a reference app)") in score
+    coverage = _flow(_read(COVERAGE))
+    assert ("A stack or a reference app (`metadata.json` `skill_type` `stack` or `scope_type` `reference-app`) has "
+            "no signature check, since score.md scores it with no `signatures.json`: for one, skip **Compare the "
+            "signatures** below, at the Deep tier too, planning nothing and dispatching no judge, and go on to "
+            "§2b.") in coverage
+    assert coverage.index("has no signature check") < coverage.index("**Compare the signatures.** A script plans")
+    assert ("**Score the signatures** (Forge, Forge+ and Deep tier at State 1, once §2 compared them; never for a "
+            "stack or a reference app, whose signatures §2 does not compare, so no `signatures.json` or "
+            "`signature-gaps.json` is written for one).") in coverage
+    # §5b appends signature-gaps.json only when the run wrote it, and §5's render reads no --signatures then.
+    assert "Run each command whose `--input` file this run wrote" in coverage
+    assert "`--signatures` when §2b scored none" in coverage
+    fallback = _flow(_read(COVERAGE_TIERS))
+    assert ("For a stack or a reference app, whose signatures coverage-check.md §2 does not compare, run no `plan` "
+            "and give the subagents empty maps, so each `signature_mismatches` stays empty.") in fallback
+
+
+def test_a_name_the_fold_added_after_the_plan_is_left_out_of_signature_accuracy():
+    """provenance-fold (13.0.0 dogfood): §2 plans over the surface the runner gave, and §2b's provenance-fold rerun
+    writes `surface.json` again before `score` reads it, so a name the fold added was counted as matching unread.
+    §2b says score leaves such a name out, as score-signatures.py does by the plan's `overSurface`."""
+    assert ("A name the plan holds no check for, one the provenance-fold rerun added to `surface.json` after §2 "
+            "planned, is left out of Signature Accuracy, since no judge read it.") in _flow(_read(COVERAGE))
+    assert '"overSurface": names is not None,' in _read(SCORE_SIGNATURES)
