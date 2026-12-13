@@ -692,6 +692,16 @@ class Yaml12CoreLoader(yaml.SafeLoader):
             items.append(("node", node, None))
         return node
 
+    def compose_scalar_node(self, anchor):
+        # The non-specific tag "!" makes a scalar a string, as in the yaml
+        # package; PyYAML resolves it by its text (`! 123` a number). The
+        # tag itself stays recorded for naming keys.
+        explicit = self.peek_event().tag == "!"
+        node = super().compose_scalar_node(anchor)
+        if explicit:
+            node.tag = "tag:yaml.org,2002:str"
+        return node
+
     # A key written with no value (`? a`, or `a` alone in a flow mapping) gets
     # an empty value, as from `a:`; yaml keeps no value for it, which changes
     # how a mapping holding it is printed as a key name.
@@ -855,8 +865,103 @@ def _scan_plain_spaces(self, indent, start_mark):
     return chunks
 
 
+_YAML_SPACE = "\0 \t\r\n\x85  "
+_YAML_FLOW_INDICATORS = ",[]{}"
+
+
+def _scan_plain(self):
+    """PyYAML's scan_plain, except that in a flow collection a plain scalar
+    ends only at , [ ] { } and at a ':' before a space or one of those, as in
+    the yaml package: PyYAML also ends it at '?', so `[what is X?]` or
+    `{url: https://x.io/?q=1}` failed to parse."""
+    chunks = []
+    start_mark = self.get_mark()
+    end_mark = start_mark
+    indent = self.indent + 1
+    spaces = []
+    while True:
+        length = 0
+        if self.peek() == "#":
+            break
+        while True:
+            ch = self.peek(length)
+            if (
+                ch in _YAML_SPACE
+                or (ch == ":" and self.peek(length + 1)
+                    in _YAML_SPACE + (_YAML_FLOW_INDICATORS if self.flow_level else ""))
+                or (self.flow_level and ch in _YAML_FLOW_INDICATORS)
+            ):
+                break
+            length += 1
+        if length == 0:
+            break
+        self.allow_simple_key = False
+        chunks.extend(spaces)
+        chunks.append(self.prefix(length))
+        self.forward(length)
+        end_mark = self.get_mark()
+        spaces = self.scan_plain_spaces(indent, start_mark)
+        if not spaces or self.peek() == "#" or (not self.flow_level and self.column < indent):
+            break
+    if not chunks:  # check_plain let in a character this scan stops at: an empty token would repeat forever
+        raise yaml.scanner.ScannerError("while scanning a plain scalar", start_mark,
+                                        "found unexpected character %r" % self.peek(), self.get_mark())
+    return yaml.tokens.ScalarToken("".join(chunks), True, start_mark, end_mark)
+
+
+def _check_key(self) -> bool:
+    """'?' starts an explicit key before a space, a line break or the end, and
+    in a flow collection also before , [ ] { }, as in the yaml package
+    (PyYAML takes any '?' in a flow collection for one)."""
+    return self.peek(1) in _YAML_SPACE + (_YAML_FLOW_INDICATORS if self.flow_level else "")
+
+
+def _check_value(self) -> bool:
+    """':' is a value indicator before a space, a line break or the end, and
+    in a flow collection also before , [ ] { } or right after a quoted
+    scalar or a closed collection (a JSON-like key, `{"a":b}`), as in the
+    yaml package; any other ':' in a flow collection starts a plain scalar
+    (`[:rocket:, fast]`), where PyYAML takes every ':' there for one."""
+    if not self.flow_level:
+        return self.peek(1) in _YAML_SPACE
+    return self._flow_key or self.peek(1) in _YAML_SPACE + _YAML_FLOW_INDICATORS
+
+
+def _check_plain(self) -> bool:
+    """PyYAML's check_plain, except that a '?' or ':' that is not an
+    indicator starts a plain scalar in a flow collection too (`[?a]` is the
+    text "?a", `[:a]` the text ":a")."""
+    ch = self.peek()
+    if ch not in _YAML_SPACE + "-?:,[]{}#&*!|>'\"%@`":
+        return True
+    following = self.peek(1)
+    if following in _YAML_SPACE:
+        return False
+    if ch == "-" or (not self.flow_level and ch in "?:"):
+        return True
+    return bool(self.flow_level) and ch in "?:" and following not in _YAML_FLOW_INDICATORS
+
+
+def _tracking_flow_key(fetch: Any, flow_key: bool) -> Any:
+    """A fetch method that records whether the token it reads can be a
+    JSON-like key: the yaml lexer's flowKey."""
+    def tracked(self, *args, **kwargs):
+        fetch(self, *args, **kwargs)
+        self._flow_key = flow_key
+    return tracked
+
+
+Yaml12CoreLoader._flow_key = False
+for _name, _flow_key in (("fetch_flow_collection_start", False), ("fetch_flow_collection_end", True),
+                         ("fetch_flow_entry", False), ("fetch_key", False), ("fetch_value", False),
+                         ("fetch_block_entry", False), ("fetch_flow_scalar", True), ("fetch_plain", False)):
+    setattr(Yaml12CoreLoader, _name, _tracking_flow_key(getattr(yaml.scanner.Scanner, _name), _flow_key))
 Yaml12CoreLoader.scan_to_next_token = _scan_to_next_token  # type: ignore[assignment]
 Yaml12CoreLoader.scan_plain_spaces = _scan_plain_spaces  # type: ignore[assignment]
+Yaml12CoreLoader.scan_plain = _scan_plain  # type: ignore[assignment]
+Yaml12CoreLoader.check_key = _check_key  # type: ignore[assignment]
+Yaml12CoreLoader.check_value = _check_value  # type: ignore[assignment]
+Yaml12CoreLoader.check_plain = _check_plain  # type: ignore[assignment]
 Yaml12CoreLoader.yaml_implicit_resolvers = {}
 Yaml12CoreLoader.add_implicit_resolver(
     "tag:yaml.org,2002:null", re.compile(r"^(?:~|null|Null|NULL|)$"), ["~", "n", "N", ""]
@@ -938,12 +1043,27 @@ def _construct_opaque(loader: Yaml12CoreLoader, node: yaml.Node) -> dict:
 
 
 def _construct_unknown(loader: Yaml12CoreLoader, node: yaml.Node):
-    """An unknown tag keeps the plain value of its node, as the yaml package does."""
+    """An unknown tag keeps the plain value of its node, as the yaml package
+    does. A list or mapping is made empty first and filled later, as PyYAML
+    makes an untagged one, so it can hold an alias to itself."""
     if isinstance(node, yaml.ScalarNode):
-        return loader.construct_scalar(node)
-    if isinstance(node, yaml.SequenceNode):
-        return loader.construct_sequence(node, deep=True)
-    return _construct_mapping(loader, node, deep=True)
+        yield loader.construct_scalar(node)
+    elif isinstance(node, yaml.SequenceNode):
+        items: list = []
+        yield items
+        items.extend(loader.construct_sequence(node))
+    else:
+        data: dict = {}
+        yield data
+        data.update(_construct_mapping(loader, node))
+
+
+def _construct_pairs(loader: Yaml12CoreLoader, node: yaml.Node):
+    """!!omap and !!pairs keep their list of single-pair mappings, filled
+    after it is made, so it can hold an alias to itself."""
+    items: list = []
+    yield items
+    items.extend(loader.construct_sequence(node))
 
 
 def _key_identity(key: Any) -> tuple | None:
@@ -1090,8 +1210,8 @@ def _fold_flow_lines(text: str, indent: str, quoted: bool, indent_at_start: int 
         if fold == 0:
             res = f"\n{indent}{t[:stop]}"
         else:
-            if quoted and fold in escaped:
-                res += f"{t[fold]}\\"
+            if quoted and fold in escaped:  # text[fold] past either end is undefined in JavaScript
+                res += f"{t[fold] if 0 <= fold < n else 'undefined'}\\"
             res += f"\n{indent}{t[fold + 1:stop]}"
     return join_surrogate_pairs(res)
 
@@ -1445,7 +1565,7 @@ Yaml12CoreLoader.add_constructor("tag:yaml.org,2002:binary", _construct_binary)
 Yaml12CoreLoader.add_constructor("tag:yaml.org,2002:timestamp", _construct_opaque)
 Yaml12CoreLoader.add_constructor("tag:yaml.org,2002:set", _construct_opaque)
 for _tag in ("tag:yaml.org,2002:omap", "tag:yaml.org,2002:pairs"):
-    Yaml12CoreLoader.add_constructor(_tag, lambda loader, node: loader.construct_sequence(node, deep=True))
+    Yaml12CoreLoader.add_constructor(_tag, _construct_pairs)
 Yaml12CoreLoader.add_constructor(None, _construct_unknown)
 Yaml12CoreLoader.construct_mapping = _construct_mapping  # type: ignore[assignment]
 
