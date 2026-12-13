@@ -668,7 +668,8 @@ class TestDocUrlsString:
         assert out["normalized"]["doc_urls"] == [{"url": "https://a", "label": "Docs | v2"}]
 
     def test_a_url_writes_its_own_bar_as_percent_7c(self):
-        """Review round 1 of PR #1329: the first `|` starts the label, so a URL keeps its bar escaped."""
+        """The behavior headless-args.md's note describes (review round 1 of PR #1329): the first `|` starts the
+        label, so a URL writes its own bar as %7C. The validator already split so; this pins it, it guards no fix."""
         out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a.dev/q?x=1%7C2|Query docs"})
         assert out["normalized"]["doc_urls"] == [{"url": "https://a.dev/q?x=1%7C2", "label": "Query docs"}]
 
