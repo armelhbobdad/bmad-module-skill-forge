@@ -11,7 +11,7 @@ SKF is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) module. For BMAD p
 - **Forger assets** (`skills/bmod-skf/scripts/forger/`, `skills/bmod-skf/scripts/shared/`): shared agent memory, preferences, or helpers (e.g. tier detection, health-check templates).
 - **Validators** (`tools/validate-*.js`) — deterministic checks that run in `npm run quality`. Example: a new validator that flags `{installed_path}` leaks in step files.
 - **Docs** (`docs/`, `website/`): tutorial / reference / explanation content surfaced at [armelhbobdad.github.io/bmad-module-skill-forge](https://armelhbobdad.github.io/bmad-module-skill-forge/). The site is deployed from the latest stable release, not from `main`, so a merged docs change goes live with the next stable release.
-- **Ecosystem integrations** — new tool bridges (ast-grep, cocoindex, QMD, tessl, Snyk, graphify-style indexers) wired through the tier-aware discovery path.
+- **Ecosystem integrations**: new tool bridges (ast-grep, cocoindex, QMD, tessl, graphify-style indexers) wired through the tier-aware discovery path.
 - **Bug reports** — always useful, especially if they come in via the workflow health-check loop (see below).
 
 If you're not sure where a change belongs, open an issue and ask before writing code.
@@ -91,7 +91,7 @@ Write no em dashes (U+2014) in anything you add, including commit messages: use 
 
 ### Tool Versions
 
-[`skills/bmod-skf/scripts/shared/tool-requirements.yaml`](skills/bmod-skf/scripts/shared/tool-requirements.yaml) is the one list of the tools SKF uses (Node.js, Python, uv, git, gh, ast-grep, ccc, qmd, tessl, skill-check, snyk-agent-scan), with each tool's minimum and tested versions. Its header says how those numbers are set: `tested` names versions a run actually used, and a minimum starts at a tested version and comes down only after a run on an older one passes. The prerequisites table in `docs/getting-started.md` and the Tested on column of the README Acknowledgements table are generated from it, so to change a version:
+[`skills/bmod-skf/scripts/shared/tool-requirements.yaml`](skills/bmod-skf/scripts/shared/tool-requirements.yaml) is the one list of the tools SKF uses (Node.js, Python, uv, git, gh, ast-grep, ccc, qmd, tessl), with each tool's minimum and tested versions. Its header says how those numbers are set: `tested` names versions a run actually used, and a minimum starts at a tested version and comes down only after a run on an older one passes. The prerequisites table in `docs/getting-started.md` and the Tested on column of the README Acknowledgements table are generated from it, so to change a version:
 
 1. Edit `skills/bmod-skf/scripts/shared/tool-requirements.yaml`, not the tables.
 2. Run `node tools/tool-requirements.js --write` to regenerate the table and the column. The README rows' Tool and Role in SKF cells are written by hand, and `--write` keeps them.

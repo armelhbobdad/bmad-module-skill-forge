@@ -9,13 +9,11 @@
  *
  * Each probe runs a binary resolved on PATH outside the project folder, with
  * no shell and fixed arguments, and never npx, which can download. A .cmd or
- * .bat shim on Windows runs through cmd.exe. tessl and skill-check are never
- * run: tessl's version is read from the name of the binary it installs, and
- * skill-check's, which has no --version, from its package.json.
- * snyk-agent-scan is never probed: SKF runs it through uvx at the version
- * skf-security-scan.py pins, so its row always reads optional. A missing,
- * hanging or failing probe reads as unknown: nothing here throws or changes
- * an exit code.
+ * .bat shim on Windows runs through cmd.exe. tessl is never run: its version
+ * is read from the name of the binary it installs. A tool the list gives no
+ * version_command, which the check has no other way to read, is neither
+ * probed nor reported. A missing, hanging or failing probe reads as unknown:
+ * nothing here throws or changes an exit code.
  */
 
 const { spawn } = require('node:child_process');
@@ -41,17 +39,20 @@ const RECORD_REQUIREMENTS = path.join(RECORD_FOLDER, 'scripts', 'shared', 'tool-
 const MINIMUM = /^\d+(?:\.\d+)*$/;
 // SKF runs these through npx when they are not installed, so a probe reads a
 // binary on PATH only, and a missing one is no gap.
-const NPX_TOOLS = new Set(['tessl', 'skill_check']);
-// SKF runs these through uvx at the version its helper pins, so an installed
-// copy is not the one that runs: nothing is probed, and the row reads optional.
-const UVX_TOOLS = new Set(['snyk_agent_scan']);
+const NPX_TOOLS = new Set(['tessl']);
+// The tools the check reads without a version_command (tessl, by the name of
+// its binary). Any other tool needs one to be checked: one with none gets no
+// row. The lists of Skill Forge 12 and 13.0 name two such tools, the skill
+// validator and the security scanner those releases ran, which SKF has since
+// replaced with checks of its own (SKF Skill Check and the built-in security
+// checks), so the report never offers to install either. Those releases ran
+// both without an install (one through npx, the other through uvx and only
+// with a token), so neither was ever a gap.
+const READ_WITHOUT_COMMAND = new Set(['tessl']);
 // ccc has no --version: `uv tool list` names each package uv installed, with its version.
 const CCC_PACKAGE = /^cocoindex-code v(\S+)/m;
-// skill-check has no --version either (1.2.0 exits 2 on it). Its version is
-// read from the package.json of the install its binary belongs to. A
-// package.json is looked for at most this many folders above a binary's real
-// path.
-const SKILL_CHECK_PACKAGE = 'skill-check';
+// A launcher's package.json (see packageOf) is looked for at most this many
+// folders above a binary's real path.
 const PACKAGE_DEPTH = 4;
 const MAX_PACKAGE_JSON = 1024 * 1024;
 // tessl is not run either: on a tessl that has never run, any command,
@@ -78,6 +79,14 @@ function readTools(file) {
   } catch {
     return null;
   }
+}
+
+/** The tools the check can read (see READ_WITHOUT_COMMAND), or null for null. */
+function checkable(tools) {
+  if (!tools) return null;
+  const readable = ([key, tool]) =>
+    READ_WITHOUT_COMMAND.has(key) || (Array.isArray(tool.version_command) && tool.version_command.length > 0);
+  return Object.fromEntries(Object.entries(tools).filter((entry) => readable(entry)));
 }
 
 /** An environment variable, its name matched case-insensitively on Windows. */
@@ -336,7 +345,6 @@ function tesslVersion(file, env) {
 
 /** One tool: { found, version }, the version null when it cannot be read. */
 async function probe(key, tool, context) {
-  if (UVX_TOOLS.has(key)) return { found: false };
   if (key === 'node') return { found: true, version: process.versions.node };
   if (key === 'python') {
     // The interpreter uv runs SKF's helpers with. --system leaves out a
@@ -352,12 +360,6 @@ async function probe(key, tool, context) {
     const { ok, stdout } = command ? await run(command, context) : { ok: false, stdout: '' };
     const match = ok ? CCC_PACKAGE.exec(stdout) : null;
     return { found: true, version: match ? findVersion(match[1]) : null };
-  }
-  if (key === 'skill_check') {
-    const file = resolveOutsideProject(SKILL_CHECK_PACKAGE, context);
-    return file
-      ? { found: true, version: findVersion(packageOf(file, SKILL_CHECK_PACKAGE, [SKILL_CHECK_PACKAGE])?.version) }
-      : { found: false };
   }
   if (key === 'tessl') {
     const file = resolveOutsideProject('tessl', context);
@@ -416,7 +418,6 @@ function minimums(projectDir, tools, { homeDir } = {}) {
 function rowsFor(tools, answers, floors) {
   return Object.entries(tools).map(([key, tool]) => {
     const row = { key, name: String(tool.name || key), version: null, minimum: floors[key] };
-    if (UVX_TOOLS.has(key)) return { ...row, status: 'optional', label: 'optional, runs through uvx' };
     const answer = answers.get(key) || { found: true, version: null };
     if (!answer.found) {
       const tiers = Array.isArray(tool.tiers) ? tool.tiers : [];
@@ -462,7 +463,7 @@ function formatReport(rows) {
  */
 function beginCheck({ projectDir = process.cwd(), env = process.env, timeoutMs = TIMEOUT_MS, requirements, homeDir } = {}) {
   const list = requirements ?? installedRequirements(projectDir, { homeDir });
-  const tools = list ? readTools(list) : null;
+  const tools = list ? checkable(readTools(list)) : null;
   // Probes run from the filesystem root, so no tool reads the project's own
   // configuration or runs its virtual environment.
   const context = { env, projectDir, timeoutMs, cwd: path.parse(path.resolve(projectDir)).root, running: new Set(), stopped: false };

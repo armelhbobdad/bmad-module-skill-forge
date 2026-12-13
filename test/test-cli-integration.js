@@ -26,9 +26,9 @@
  *   from the installed tool-requirements.yaml, a stub that hangs, a stub in
  *   the project folder that never runs, .cmd shims on Windows, status
  *   returning (not exiting) so the update notice prints after it, a run that
- *   prints no report leaving no probe running, and the versions of
- *   skill-check (from its package.json) and tessl (from the name of the
- *   binary it installed), read without running either
+ *   prints no report leaving no probe running, tessl's version (from the
+ *   name of the binary it installed), read without running it, and no row
+ *   for a tool an older list names with no version_command
  * - uninstall of a Skill Forge 12 install, built from the fixture: run
  *   through its real action with its confirm prompt stubbed, declined it
  *   removes nothing, accepted it removes the install; it removes only what
@@ -133,46 +133,6 @@ async function writeStub(dir, name, { out = [], posix, windows } = {}) {
   const file = path.join(dir, name);
   await fs.writeFile(file, ['#!/bin/sh', ...(posix ?? out.map((line) => `echo '${line}'`)), ''].join('\n'));
   await fs.chmod(file, 0o755);
-}
-
-/**
- * A skill-check install in `dir` that, like skill-check 1.2.0, answers no
- * --version: run with any arguments, it writes `ran` to `marker` and exits 2.
- * The `link` layout is npm's global one on POSIX: the binary on PATH is a
- * symlink into `<dir>/../<install>/lib/node_modules/skill-check/bin/`. The
- * `shim` layout is npm's on Windows: the binary sits next to
- * `node_modules/skill-check/`. `name`, `version` and `bin` fill the
- * package.json, which `name: null` leaves out; `nameless` adds a
- * package.json with no name next to the linked binary, as a
- * `{"type": "module"}` file is.
- */
-async function writeSkillCheck(
-  dir,
-  {
-    marker,
-    layout = IS_WINDOWS ? 'shim' : 'link',
-    name = 'skill-check',
-    version = '1.2.0',
-    bin = 'bin/skill-check.js',
-    nameless = false,
-    install = 'global',
-  },
-) {
-  const body = { posix: [`echo ran > '${marker}'`, 'exit 2'], windows: [`echo ran> "${marker}"`, 'exit /b 2'] };
-  const manifest = name === null ? null : JSON.stringify({ name, version, bin: { 'skill-check': bin } });
-  if (layout === 'shim') {
-    await writeStub(dir, 'skill-check', body);
-    const pkg = path.join(dir, 'node_modules', 'skill-check');
-    await fs.ensureDir(pkg);
-    if (manifest) await fs.writeFile(path.join(pkg, 'package.json'), manifest);
-    return;
-  }
-  const pkg = path.join(path.dirname(dir), install, 'lib', 'node_modules', 'skill-check');
-  await writeStub(path.join(pkg, 'bin'), 'skill-check.js', body);
-  if (manifest) await fs.writeFile(path.join(pkg, 'package.json'), manifest);
-  if (nameless) await fs.writeFile(path.join(pkg, 'bin', 'package.json'), JSON.stringify({ type: 'module' }));
-  await fs.ensureDir(dir);
-  await fs.symlink(path.join(pkg, 'bin', 'skill-check.js'), path.join(dir, 'skill-check'));
 }
 
 /** process.env with PATH replaced (every spelling of its name, for Windows). */
@@ -291,7 +251,6 @@ async function writeToolStubs(dir) {
   await writeStub(dir, 'gh', { out: ['gh: no version here'] });
   await writeStub(dir, 'ast-grep', { out: ['ast-grep 0.1.0'] });
   await writeStub(dir, 'ccc', { posix: ['exit 0'], windows: ['exit /b 0'] });
-  await writeSkillCheck(dir, { marker: path.join(path.dirname(dir), 'skill-check-ran') });
 }
 
 /**
@@ -2682,10 +2641,6 @@ async function testToolReport() {
     check('ccc', '0.2.41', 'ok', 'ok');
     check('qmd', null, 'optional', `optional, ${list.tools.qmd.tiers[0]} tier`);
     check('tessl', null, 'optional', 'optional, runs through npx');
-    check('skill_check', '1.2.0', 'ok', 'ok');
-    assert(!(await fs.pathExists(path.join(root, 'skill-check-ran'))), 'skill-check is not run: its version comes from its package.json');
-    // SKF runs the scanner through uvx at the version skf-security-scan.py pins, so nothing is probed (#892).
-    check('snyk_agent_scan', null, 'optional', 'optional, runs through uvx');
     assert(found.ast_grep.hint === list.tools.ast_grep.upgrade, 'a tool below its minimum names its upgrade command');
     assert(found.qmd.hint === list.tools.qmd.install_url, 'a missing tier tool names its install page');
     assert(found.gh_cli.hint === undefined, 'a tool with no minimum and an unreadable version gets no upgrade line');
@@ -2712,6 +2667,23 @@ async function testToolReport() {
     await fs.outputFile(v13Copy, 'schema_version: 1\ntools:\n  ast_grep:\n    minimum: "9.0"\n');
     const newer = byKey(await checkTools({ projectDir: project, env: envWithPath(stubs), timeoutMs: 10_000, requirements: TOOL_LIST }));
     assert(newer.ast_grep.status === 'upgrade', "SKF 13's installed list sets the minimums first", JSON.stringify(newer.ast_grep));
+    // A Skill Forge 12 or 13.0 list also names the validator and the security scanner SKF has since replaced
+    // with checks of its own. Neither has a version_command, so neither gets a row or a probe, and the report
+    // never offers to install one.
+    const olderList = path.join(FIXTURE_SOURCE, '@_bmad', 'skf', 'shared', 'tool-requirements.yaml');
+    const older = yaml.load(await fs.readFile(olderList, 'utf8'));
+    const commandless = Object.keys(older.tools).filter((key) => key !== 'tessl' && !older.tools[key].version_command);
+    assert(
+      commandless.includes('skill_check') && commandless.length === 2,
+      'the older list names two tools with no version_command',
+      commandless.join(','),
+    );
+    const olderRows = await checkTools({ projectDir: project, env: envWithPath(stubs), timeoutMs: 10_000, requirements: olderList });
+    assert(
+      olderRows.map((row) => row.key).join(',') === Object.keys(list.tools).join(','),
+      "an older list's tools with no version_command get no row: the report lists the current tools",
+      olderRows.map((row) => row.key).join(','),
+    );
     // With no installed list and none given, there is nothing to check.
     const bare = path.join(root, 'bare');
     await fs.ensureDir(bare);
@@ -2893,57 +2865,8 @@ async function testCompareVersions() {
   console.log('');
 }
 
-async function testSkillCheckVersionFromPackage() {
-  console.log(`${colors.yellow}Test Suite 14: skill-check's Version Comes From Its package.json, Never From a Run${colors.reset}\n`);
-
-  const root = await makeTempDir('tools-skill-check');
-  try {
-    const { checkTools } = require('../tools/cli/lib/tool-check');
-    const marker = path.join(root, 'skill-check-ran');
-    const project = path.join(root, 'project');
-    await fs.ensureDir(project);
-    const rowFor = async (dir) =>
-      byKey(await checkTools({ projectDir: project, env: envWithPath(dir), timeoutMs: 10_000, requirements: TOOL_LIST })).skill_check;
-    const cases = [
-      { label: 'the package next to the shim (npm on Windows)', layout: 'shim', expected: '1.3.4' },
-      { label: 'another package named in the package.json', name: 'skill-checker', expected: null },
-      { label: 'no package.json', name: null, expected: null },
-    ];
-    // The link layout needs a symlink, which Windows runners may not allow.
-    if (!IS_WINDOWS) {
-      cases.unshift(
-        { label: 'the package the linked binary is in (npm, yarn and bun)', layout: 'link', expected: '1.3.4' },
-        { label: 'a package.json with no name next to the binary is skipped', layout: 'link', nameless: true, expected: '1.3.4' },
-        { label: 'a skill-check package that does not declare this binary', layout: 'link', bin: 'bin/other.js', expected: null },
-      );
-    }
-    for (const [index, { label, layout, name, bin, nameless, expected }] of cases.entries()) {
-      const dir = path.join(root, `case-${index}`, 'bin');
-      await writeSkillCheck(dir, { marker, layout, name, bin, nameless, version: '1.3.4', install: `install-${index}` });
-      const row = await rowFor(dir);
-      const ok = expected
-        ? row.version === expected && row.status === 'ok'
-        : row.version === null && row.label === 'installed, version unknown';
-      assert(ok, `${label}: ${expected ?? 'version unknown'}`, JSON.stringify(row));
-    }
-    const missing = await rowFor(path.join(root, 'empty'));
-    assert(
-      missing.status === 'optional' && missing.label === 'optional, runs through npx',
-      'no skill-check on PATH reads as optional',
-      JSON.stringify(missing),
-    );
-    assert(!(await fs.pathExists(marker)), 'skill-check never runs');
-  } catch (error) {
-    assert(false, 'skill-check version test completes without error', error.stack);
-  } finally {
-    await fs.remove(root);
-  }
-
-  console.log('');
-}
-
 async function testTesslVersionFromItsBinary() {
-  console.log(`${colors.yellow}Test Suite 15: tessl's Version Comes From the Binary It Installed, Never From a Run${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 14: tessl's Version Comes From the Binary It Installed, Never From a Run${colors.reset}\n`);
 
   const root = await makeTempDir('tools-tessl');
   try {
@@ -2980,8 +2903,13 @@ async function testTesslVersionFromItsBinary() {
     // The npm or Homebrew launcher package `name` at `version` in `dir`: its
     // binary next to node_modules/<name>/ (npm's layout on Windows), or, with
     // `link`, a symlink into <package>/bin/tessl.js (npm and Homebrew on Linux and macOS).
-    const launcher = async (dir, { name = '@tessl/cli', version = '0.119.0', link = false } = {}) => {
-      const manifest = JSON.stringify({ name, version, bin: { tessl: 'bin/tessl.js' } });
+    // `bin` is the file its package.json declares; `nameless` adds a package.json
+    // with no name next to the linked binary, as a `{"type": "module"}` file is.
+    const launcher = async (
+      dir,
+      { name = '@tessl/cli', version = '0.119.0', link = false, bin = 'bin/tessl.js', nameless = false } = {},
+    ) => {
+      const manifest = JSON.stringify({ name, version, bin: { tessl: bin } });
       if (!link) {
         await writeStub(dir, 'tessl', runs);
         await fs.ensureDir(path.join(dir, 'node_modules', name));
@@ -2991,6 +2919,7 @@ async function testTesslVersionFromItsBinary() {
       const pkg = path.join(dir, 'lib', 'node_modules', name);
       await writeStub(path.join(pkg, 'bin'), 'tessl.js', runs);
       await fs.writeFile(path.join(pkg, 'package.json'), manifest);
+      if (nameless) await fs.writeFile(path.join(pkg, 'bin', 'package.json'), JSON.stringify({ type: 'module' }));
       await fs.ensureDir(path.join(dir, 'bin'));
       await fs.symlink(path.join(pkg, 'bin', 'tessl.js'), path.join(dir, 'bin', 'tessl'));
       return path.join(dir, 'bin');
@@ -3028,6 +2957,14 @@ async function testTesslVersionFromItsBinary() {
         },
       },
       { label: 'a launcher that has not installed its binary yet', expected: null, setup: (dir) => launcher(path.join(dir, 'npm')) },
+      {
+        label: 'a package of another name next to the binary is no launcher',
+        expected: null,
+        setup: async (dir, home) => {
+          await native(home, '0.111.0');
+          return launcher(path.join(dir, 'npm'), { name: 'tessl-other' });
+        },
+      },
       {
         label: '@tessl/cli before 0.63.0 is the CLI itself',
         expected: '0.62.2',
@@ -3071,6 +3008,22 @@ async function testTesslVersionFromItsBinary() {
           },
         },
         {
+          label: 'a package.json with no name next to the linked launcher is skipped',
+          expected: '0.111.0',
+          setup: async (dir, home) => {
+            await native(home, '0.111.0');
+            return launcher(path.join(dir, 'npm'), { link: true, nameless: true });
+          },
+        },
+        {
+          label: 'a launcher package that does not declare this binary',
+          expected: null,
+          setup: async (dir, home) => {
+            await native(home, '0.111.0');
+            return launcher(path.join(dir, 'npm'), { link: true, bin: 'bin/other.js' });
+          },
+        },
+        {
           label: 'the Homebrew launcher',
           expected: '0.111.0',
           setup: async (dir, home) => {
@@ -3106,7 +3059,7 @@ async function testTesslVersionFromItsBinary() {
 }
 
 async function testUninstallCleansUp() {
-  console.log(`${colors.yellow}Test Suite 16: Uninstall a Skill Forge 12 Install, Through Its Real Action${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 15: Uninstall a Skill Forge 12 Install, Through Its Real Action${colors.reset}\n`);
 
   const { readManifest, MANIFEST_DIR, MANIFEST_FILE } = require('../tools/cli/lib/manifest');
   // Every file and folder under `dir`, at any depth, sorted.
@@ -3265,7 +3218,7 @@ async function testUninstallCleansUp() {
   console.log('');
 }
 async function testProjectRootFolderValues() {
-  console.log(`${colors.yellow}Test Suite 17: Uninstall and Status With Folder Values That Start With {project-root}${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 16: Uninstall and Status With Folder Values That Start With {project-root}${colors.reset}\n`);
 
   const { readManifest } = require('../tools/cli/lib/manifest');
   // What the 12.x installer left after an update over a BMAD Method install's
@@ -3503,7 +3456,7 @@ async function testProjectRootFolderValues() {
 }
 
 async function testUninstallGuardedRemoval() {
-  console.log(`${colors.yellow}Test Suite 18: Uninstall Removes Only What the Installer Wrote${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 17: Uninstall Removes Only What the Installer Wrote${colors.reset}\n`);
 
   const { MANIFEST_DIR, MANIFEST_FILE } = require('../tools/cli/lib/manifest');
   const skfConfig = path.join('_bmad', 'skf', 'config.yaml');
@@ -3792,7 +3745,7 @@ async function testUninstallGuardedRemoval() {
 }
 
 async function testIdeSkillFoldersKeepUserFiles() {
-  console.log(`${colors.yellow}Test Suite 19: Uninstall Keeps the User's Files in IDE shared/ and knowledge/ Folders${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 18: Uninstall Keeps the User's Files in IDE shared/ and knowledge/ Folders${colors.reset}\n`);
 
   const { MANIFEST_DIR, MANIFEST_FILE } = require('../tools/cli/lib/manifest');
   const skfConfig = path.join('_bmad', 'skf', 'config.yaml');
@@ -4202,7 +4155,7 @@ async function testIdeSkillFoldersKeepUserFiles() {
 // ============================================================
 
 async function testUninstallWithSkillsCliInstall() {
-  console.log(`${colors.yellow}Test Suite 20: Uninstall With Skill Forge 13 From the Skills CLI${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 19: Uninstall With Skill Forge 13 From the Skills CLI${colors.reset}\n`);
 
   const root = await makeTempDir('skills-cli');
   try {
@@ -4562,7 +4515,7 @@ async function backupsIn(dir) {
 }
 
 async function testMigrateFailures() {
-  console.log(`${colors.yellow}Test Suite 21: Migrate Failures Say What Moved, and a Resumed Run Finishes${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 20: Migrate Failures Say What Moved, and a Resumed Run Finishes${colors.reset}\n`);
 
   if (!PYTHON) {
     console.log(`${colors.dim}  skipped, no Python 3.11 or later${colors.reset}\n`);
@@ -4941,7 +4894,7 @@ async function testMigrateFailures() {
 }
 
 async function testMigrateLeftoversAndUserFiles() {
-  console.log(`${colors.yellow}Test Suite 22: Migrate Leaves the User's Files and Names What It Cannot Move${colors.reset}\n`);
+  console.log(`${colors.yellow}Test Suite 21: Migrate Leaves the User's Files and Names What It Cannot Move${colors.reset}\n`);
 
   if (!PYTHON) {
     console.log(`${colors.dim}  skipped, no Python 3.11 or later${colors.reset}\n`);
@@ -5483,7 +5436,6 @@ async function runTests() {
     await testToolReportIgnoresProjectBinaries();
     await testToolReportWindowsShims();
     await testCompareVersions();
-    await testSkillCheckVersionFromPackage();
     await testTesslVersionFromItsBinary();
     await testUninstallCleansUp();
     await testProjectRootFolderValues();

@@ -2,8 +2,7 @@
  * Tool Requirements
  *
  * src/shared/tool-requirements.yaml is the one list of the external tools SKF
- * uses (Node, Python, uv, git, gh, ast-grep, ccc, qmd, tessl, skill-check,
- * snyk-agent-scan),
+ * uses (Node, Python, uv, git, gh, ast-grep, ccc, qmd, tessl),
  * at skills/bmod-skf/scripts/shared/tool-requirements.yaml in the SKF 13
  * layout (tools/layout.js; a checkout's own layout picks the file),
  * with each one's minimum and tested versions. Its header says how those
@@ -90,16 +89,10 @@ const KINDS = ['runtime', 'tier', 'optional'];
 // compares the copies with.
 const REQUIRED_TOOLS = ['node', 'python', 'ast_grep'];
 const REQUIRED_MINIMUMS = ['node', 'python'];
-// The tools tools/cli/lib/tool-check.js never runs, with why: skill-check has
-// no --version and its version is read from its package.json, tessl's first
-// run accepts its Terms for the user, and snyk-agent-scan runs through uvx at
-// the version skf-security-scan.py pins. Their entries leave version_command
-// out; every other tool needs one.
-const NO_VERSION_COMMAND = new Map([
-  ['skill_check', 'the tool check reads its version from its package.json'],
-  ['tessl', 'the tool check reads its version from the name of the binary tessl installs'],
-  ['snyk_agent_scan', 'SKF runs it through uvx at the version skf-security-scan.py pins, and the tool check never runs it'],
-]);
+// The tools tools/cli/lib/tool-check.js never runs, with why: tessl, whose
+// first run accepts its Terms for the user. Their entries leave
+// version_command out; every other tool needs one.
+const NO_VERSION_COMMAND = new Map([['tessl', 'the tool check reads its version from the name of the binary tessl installs']]);
 const TOOL_KEYS = {
   name: 'string',
   summary: 'optional-string',
@@ -125,13 +118,6 @@ const FIXED_ROWS = [
     '',
     '',
     '<https://github.com/ast-grep/ast-grep-mcp>',
-  ],
-  [
-    '`SNYK_TOKEN` (Snyk API token, **Enterprise plan required**)',
-    'Optional security scan',
-    '',
-    '',
-    '<https://docs.snyk.io/snyk-api/authentication-for-api>',
   ],
 ];
 

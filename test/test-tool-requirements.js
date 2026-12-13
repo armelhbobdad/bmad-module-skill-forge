@@ -195,7 +195,7 @@ test('renderTable: one row per tool with its minimum and tested versions, then t
   const table = renderTable(tools);
   assert.match(table[0], /^\| Tool +\| Used for +\| Minimum +\| Tested on +\| Install +\|$/);
   assert.match(table[1], /^\| -+ \| -+ \| -+ \| -+ \| -+ \|$/);
-  assert.strictEqual(table.length, 2 + Object.keys(tools).length + 2);
+  assert.strictEqual(table.length, 2 + Object.keys(tools).length + 1);
   const astGrep = table.find((row) => row.startsWith('| `ast-grep` (CLI'));
   const cells = astGrep.split(' | ').map((cell) => cell.trim());
   assert.deepStrictEqual(cells.slice(2, 4), [tools.ast_grep.minimum, tools.ast_grep.tested.join(', ')]);
@@ -205,13 +205,15 @@ test('renderTable: one row per tool with its minimum and tested versions, then t
     unrecorded.find((row) => row.startsWith('| `qmd`')),
     /\| none +\| not recorded +\|/,
   );
-  for (const name of ['`git`', '`tessl`', '`skill-check`']) {
+  for (const name of ['`git`', '`tessl`']) {
     assert.ok(
       table.some((row) => row.startsWith(`| ${name}`)),
       `no ${name} row`,
     );
   }
-  assert.match(table.at(-1), /SNYK_TOKEN/);
+  // SKF runs its validator and its security checks itself: neither is a tool to install.
+  assert.ok(!table.some((row) => row.startsWith('| `skill-check`')), 'a skill-check row');
+  assert.match(table.at(-1), /ast-grep-mcp/);
   assert.ok(new Set(table.map((row) => row.length)).size === 1, 'rows are not padded to the same width');
 });
 
@@ -482,10 +484,10 @@ function acknowledgementsBlock(root) {
 
 test("renderAcknowledgements: each row keeps its Tool and Role cells and gains its tool's tested versions", () => {
   const tools = loadRequirements(REPO).data.tools;
-  const table = renderAcknowledgements(tools, [
+  const table = renderAcknowledgements({ ...tools, tessl: { ...tools.tessl, tested: [] } }, [
     ['[QMD](https://github.com/tobi/qmd)', 'Search (Deep tier)'],
     ['[BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD)', 'Framework'],
-    ['[Snyk Agent Scan](https://github.com/snyk/agent-scan)', String.raw`Scanner \| optional`],
+    ['[tessl](https://tessl.io)', String.raw`Review \| optional`],
   ]);
   assert.match(table[0], /^\| Tool +\| Role in SKF +\| Tested on +\|$/);
   assert.match(table[1], /^\| -+ \| -+ \| -+ \|$/);
@@ -498,11 +500,7 @@ test("renderAcknowledgements: each row keeps its Tool and Role cells and gains i
   // A row no tool names (no acknowledged_as) has a blank Tested on cell.
   assert.deepStrictEqual(cells(table[3]).at(-1), '');
   // A tool with no tested version reads `not recorded`; an escaped pipe stays in its cell.
-  assert.deepStrictEqual(cells(table[4]), [
-    '[Snyk Agent Scan](https://github.com/snyk/agent-scan)',
-    String.raw`Scanner \| optional`,
-    'not recorded',
-  ]);
+  assert.deepStrictEqual(cells(table[4]), ['[tessl](https://tessl.io)', String.raw`Review \| optional`, 'not recorded']);
   assert.ok(new Set(table.map((row) => row.length)).size === 1, 'rows are not padded to the same width');
 });
 
@@ -817,27 +815,15 @@ test('schema: a tier tool with no Acknowledgements row name, and a tool the chec
   assert.match(out, /tools\.node is missing: the copy checks need it/);
 });
 
-test('schema: every tool needs a version_command but skill-check, tessl and snyk-agent-scan, which must leave it out', () => {
+test('schema: every tool needs a version_command but tessl, which must leave it out', () => {
   const root = makeRoot();
   edit(root, V13_REQUIREMENTS, '    version_command: [qmd, --version]\n', '');
   edit(root, V13_REQUIREMENTS, 'version_command: [gh, --version]', 'version_command: []');
   edit(
     root,
     V13_REQUIREMENTS,
-    '    upgrade: npm install -g skill-check@latest\n',
-    '    upgrade: npm install -g skill-check@latest\n    version_command: [skill-check, --version]\n',
-  );
-  edit(
-    root,
-    V13_REQUIREMENTS,
     '    upgrade: tessl cli update\n',
     '    upgrade: tessl cli update\n    version_command: [tessl, --version]\n',
-  );
-  edit(
-    root,
-    V13_REQUIREMENTS,
-    '    acknowledged_as: Snyk Agent Scan\n',
-    '    acknowledged_as: Snyk Agent Scan\n    version_command: [snyk-agent-scan, --version]\n',
   );
   const { status, out } = run(root);
   assert.strictEqual(status, 1, out);
@@ -846,20 +832,26 @@ test('schema: every tool needs a version_command but skill-check, tessl and snyk
   expectFinding(
     root,
     V13_REQUIREMENTS,
-    lineOf(root, V13_REQUIREMENTS, 'version_command: [skill-check, --version]'),
-    /tools\.skill_check\.version_command must be left out: the tool check reads its version from its package\.json/,
-  );
-  expectFinding(
-    root,
-    V13_REQUIREMENTS,
     lineOf(root, V13_REQUIREMENTS, 'version_command: [tessl, --version]'),
     /tools\.tessl\.version_command must be left out: the tool check reads its version from the name of the binary tessl installs/,
   );
+});
+
+test('schema: a skill-check entry, as the lists before SKF Skill Check held it, needs a version_command like any tool', () => {
+  const root = makeRoot();
+  const v12 = fs.readFileSync(
+    path.join(REPO, 'test', 'fixtures', 'v12-install', '@_bmad', 'skf', 'shared', 'tool-requirements.yaml'),
+    'utf8',
+  );
+  const start = v12.indexOf('\n  skill_check:\n') + 1;
+  const entry = v12.slice(start, v12.indexOf('\n\n', start) + 1);
+  assert.match(entry, /^ {2}skill_check:\n/);
+  write(root, V13_REQUIREMENTS, `${read(root, V13_REQUIREMENTS).trimEnd()}\n\n${entry}`);
   expectFinding(
     root,
     V13_REQUIREMENTS,
-    lineOf(root, V13_REQUIREMENTS, 'version_command: [snyk-agent-scan, --version]'),
-    /tools\.snyk_agent_scan\.version_command must be left out: SKF runs it through uvx at the version skf-security-scan\.py pins/,
+    lineOf(root, V13_REQUIREMENTS, 'name: skill-check'),
+    /tools\.skill_check\.version_command is missing/,
   );
 });
 

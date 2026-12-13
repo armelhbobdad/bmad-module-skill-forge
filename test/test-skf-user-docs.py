@@ -670,12 +670,14 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
     """Every status the docs list is a label tool-check.js prints, and the report follows install, update and status."""
     check = _read(REPO_ROOT / "tools" / "cli" / "lib" / "tool-check.js")
     for label in ("'ok'", "`upgrade to >= ${row.minimum}`", "'missing'", "'installed, version unknown'",
-                  "`optional, ${tiers[0]} tier`", "'optional, runs through uvx'"):
+                  "`optional, ${tiers[0]} tier`", "'optional, runs through npx'"):
         assert label in check, label
     report = _slice(_read(GETTING_STARTED), "### The tool report", "\n---\n")
     for token in ("`ok`", "`upgrade to >= <minimum>`", "`missing`", "`optional`", "`installed, version unknown`",
                   "never changes the command's exit code", "never runs `npx`",
-                  "upgrade to >= " + _ast_grep_minimum(), "`optional, runs through uvx`"):
+                  "upgrade to >= " + _ast_grep_minimum(), "`optional, runs through npx`",
+                  "The report has no line for skill-check or for a security scanner, even in a project whose older SKF "
+                  "still lists them"):
         assert token in report, token
     commands = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
     install = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
