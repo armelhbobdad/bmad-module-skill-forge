@@ -152,9 +152,9 @@ Append update operation section to `{forge_version}/evidence-report.md` (create 
 ```markdown
 ## Update Operation — {current_date}
 
-**Trigger:** {manual / audit-skill chain}
+**Trigger:** {manual / audit-skill chain / test report {test_report_run_id}}
 **Forge Tier:** {tier}
-**Mode:** {normal / degraded}
+**Mode:** {normal / gap-driven / degraded}
 **Source commit:** {source_commit_line}
 
 ### Changes Detected
@@ -203,6 +203,8 @@ Append update operation section to `{forge_version}/evidence-report.md` (create 
 - Triggers fired: {list or —}
 - Notes: {one-sentence detail or —}
 ```
+
+**Trigger and Mode:** `Mode` is `{update_mode}`. A gap-driven run writes the test-report Trigger, with the `{test_report_run_id}` of the report it applied, whether `--from-test-report` or load-baseline.md §4b's [G] started it; any other run writes `audit-skill chain` when audit-skill started it, else `manual`.
 
 **Scope and Targeted Re-Extraction population:** read `{run_dir}/evidence-records.jsonl`, where reconcile-scope.md §1b and §1c, detect-changes.md §2.2 and gap-spot-check.md §4 appended their records, one JSON line each. Write each record under its key as it was recorded, and `none` for a key no line holds (or when the file does not exist), so a headless decision such as a deletion-ratio continue stays visible after the run.
 
