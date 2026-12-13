@@ -62,7 +62,7 @@ Load `{integrationRulesData}` for the cross-reference verification protocol.
 
 <!-- Subagent delegation: read SKILL.md files in parallel, each writes its compact JSON to a file -->
 
-For every skill step 2 matched to a Covered technology (the Skill Match column), in an integration pair or not, delegate SKILL.md reading to a parallel subagent: step 4 maps requirements from these summaries, so no later stage reads a SKILL.md in this context. Create the folder `{run_dir}/summaries/` first. Launch up to **8 subagents concurrently**, in batches of 8 when more skills need reading (the cap keeps the aggregate token window manageable while still parallelizing typical stack sizes). Each subagent receives one skill's SKILL.md path and its summary file, `{run_dir}/summaries/<skill>.json` named for the skill as `{inventoryFile}` names it, and:
+For every skill step 2 matched to a Covered technology (the Skill Match column), in an integration pair or not, delegate SKILL.md reading to a parallel subagent: step 4 maps requirements from these summaries, so no later stage reads a SKILL.md in this context. Create the folder `{run_dir}/summaries/` first. Launch up to **8 subagents concurrently**, in batches of 8 when more skills need reading (the cap keeps the aggregate token window manageable while still parallelizing typical stack sizes). Launch the next batch, or run the merge below, only once every subagent of the batch has reported its completion result or notification (a launch acknowledgement is no report); one with none within an hour failed, and the merge rejects the summary it did not write. Each subagent receives one skill's SKILL.md path and its summary file, `{run_dir}/summaries/<skill>.json` named for the skill as `{inventoryFile}` names it, and:
 1. Reads the SKILL.md file
 2. Extracts the API surface and what the library can do
 3. Writes only this compact JSON to the summary file, with no prose and no extra commentary, and replies with nothing else:
@@ -88,7 +88,7 @@ For every skill step 2 matched to a Covered technology (the Skill Match column),
 
 **These two lists are inferred from prose, not declared** (no skill's `metadata.json` has `protocols` or `data_formats`), so they are weak evidence: Check 2 reads them as `{integrationRulesData}` says.
 
-**Merge the summaries.** Run the helper with `--skills` naming every skill this section reads and `--subagent-skills` the ones a subagent read, each list comma-separated as `{inventoryFile}` names the skills, and empty when no skill is read; the fallback leaves out `--subagent-skills`:
+**Merge the summaries.** Once every subagent has reported, as above, run the helper with `--skills` naming every skill this section reads and `--subagent-skills` the ones a subagent read, each list comma-separated as `{inventoryFile}` names the skills, and empty when no skill is read; the fallback leaves out `--subagent-skills`:
 
 ```bash
 uv run {skillSummariesScript} merge --dir "{run_dir}/summaries" --inventory "{inventoryFile}" --skills "<every name>" --subagent-skills "<names>" -o "{run_dir}/skill-summaries.json"

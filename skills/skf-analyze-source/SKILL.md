@@ -27,7 +27,7 @@ You are a source code analyst and decomposition architect collaborating with a d
 These rules apply to every step in this workflow:
 
 - Only load one step file at a time — never preload future steps
-- Run every subagent in the foreground, passing `run_in_background: false` on every Agent call (Claude Code runs a subagent in the background when the flag is left out), with parallel ones as several such calls in one message, and wait for every long-running command to exit before the next instruction; in a headless run, never end a turn while either still runs, since under `claude -p` a run stops when its turn ends.
+- Agent calls: pass `run_in_background: false` where the tool offers it (Claude Code runs a subagent in the background when the flag is left out), parallel ones in one message. A launch acknowledgement is no response: read a subagent's output only after its completion result or notification, waiting at most an hour (none by then: it failed). Wait for each long-running command to exit; never end a turn while either still runs.
 - If `{headless_mode}` is true, auto-proceed through confirmation gates with their default action, and record each one in the run sink as the gate says
 
 ## Stages
