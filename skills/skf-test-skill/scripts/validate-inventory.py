@@ -1366,6 +1366,12 @@ def _filled(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def _gives_return_type(value):
+    """Whether a `return_type` writes one: a string with text, or a list (score-signatures.py reads one as a union,
+    #914) that holds one."""
+    return _filled(value) or (isinstance(value, list) and any(_filled(v) for v in value))
+
+
 def missing_fields(entry):
     """The fields a documented item lacks to be complete (docs-only rule)."""
     missing = []
@@ -1791,7 +1797,7 @@ def validate_inventory(raw, skill_package_path=None, floor=None):
     warnings.extend(f"exports[{idx}] (`{entry['name']}`): a `command` has no return type, so its `return_type` is "
                     "not read" for idx, entry in enumerate(exports)
                     if isinstance(entry, dict) and entry.get("kind") == COMMAND_KIND
-                    and isinstance(entry.get("name"), str) and _filled(entry.get("return_type")))
+                    and isinstance(entry.get("name"), str) and _gives_return_type(entry.get("return_type")))
 
     # Each reading the rules leave open (#1021) names its export, rule, reading and other gap; the inventory keeps
     # the list for reconcile-coverage.py to carry to the report. It grades nothing, so a malformed item is a warning

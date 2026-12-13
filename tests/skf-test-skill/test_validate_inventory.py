@@ -678,6 +678,18 @@ def test_a_command_s_return_type_is_named_and_a_bare_name_is_no_synopsis():
     assert r["valid"] is True and (r["completeness"]["total"], r["completeness"]["complete"]) == (1, 1)
     assert r["warnings"] == ["exports[0] (`ccc mcp`): a `command` has no return type, so its `return_type` is "
                              "not read"]
+    # Review round 2, SIG-R1-G: a list `return_type` (a union, #914) writes one too; a blank one or an empty list
+    # writes none.
+    listed = [{**command, "name": "ccc daemon", "return_type": ["int"]},
+              {**command, "name": "ccc grep", "return_type": [" "]}, {**command, "name": "ccc dup", "return_type": []},
+              {**command, "name": "ccc index", "return_type": "  "}]
+    r = mod.validate_inventory(json.dumps({"exports": listed, "cross_check_mismatches": []}))
+    assert r["warnings"] == ["exports[0] (`ccc daemon`): a `command` has no return type, so its `return_type` is "
+                             "not read"]
+    coverage = " ".join((SCRIPT.parent.parent / "references" / "coverage-check.md").read_text(
+        encoding="utf-8").split())
+    assert ("List there too each warning that says \"a `command` has no return type\": its `return_type` is not "
+            "read.") in coverage
     contract = " ".join((SCRIPT.parent.parent / "references" / "inventory-contract.md").read_text(
         encoding="utf-8").split())
     assert ("A bare command name in a table or a sentence is no synopsis: give it as `usage_signature`, or `params` "
