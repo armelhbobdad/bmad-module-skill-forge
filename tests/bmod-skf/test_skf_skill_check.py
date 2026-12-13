@@ -1839,7 +1839,8 @@ def test_fix_refuses_a_folder_moved_out_after_it_was_opened(tmp_path, monkeypatc
 @pytest.mark.parametrize("when", ["after-check", "before-rename"])
 def test_fix_write_cannot_follow_a_parent_folder_swapped_for_a_link(tmp_path, monkeypatch, dir_fd, when):
     write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
-    victim = write(tmp_path / "outside" / "skills" / "x" / "SKILL.md", "VICTIM DATA\n")
+    # The same bytes outside, so the check that the file is unchanged cannot catch the swap.
+    victim = write(tmp_path / "outside" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
 
     def swap():
         os.rename(tmp_path / "root" / "skills", tmp_path / "root" / "skills.old")
@@ -1865,7 +1866,8 @@ def test_fix_write_cannot_follow_a_parent_folder_swapped_for_a_link(tmp_path, mo
         monkeypatch.setattr(sc, "_write_all", hooked_write)
     code, out, err = run(["check", "root", "--fix", "--format", "json"], tmp_path)
     (entry,) = json.loads(out)["fixes"]
-    assert victim.read_bytes() == b"VICTIM DATA\n" and not list((tmp_path / "outside").rglob("*.skf-tmp"))
+    assert victim.read_text(encoding="utf-8") == NEEDS_FIX.format("x")
+    assert not list((tmp_path / "outside").rglob("*.skf-tmp"))
     if when == "before-rename" and dir_fd:  # the folder opened is the one inside the tree, wherever it moved
         assert entry["applied"] is True
         assert (tmp_path / "root" / "skills.old" / "x" / "SKILL.md").read_bytes().startswith(b"---\nname: x\n")
@@ -1887,6 +1889,31 @@ def test_fix_writes_in_a_folder_it_can_search_but_not_read(tmp_path, monkeypatch
         os.chmod(real.parent, 0o755)
     assert (code, err) == (0, "") and json.loads(out)["filesUpdated"] == ["skills/a/SKILL.md"]
     assert real.read_bytes().startswith(b"---\nname: a\n")
+
+
+@POSIX_MODES
+@pytest.mark.skipif(not sc._DIR_FD_WRITES, reason="folder descriptors")
+def test_fix_without_o_path_falls_back_to_the_path_for_a_folder_it_cannot_read(tmp_path, monkeypatch):
+    # macOS and the BSDs have no O_PATH: opening a 0300 folder fails, so the write goes by path.
+    real = write(tmp_path / "x" / "b" / "SKILL.md", NEEDS_FIX.format("wrong"))
+    symlink_or_skip("../../x/b/SKILL.md", tmp_path / "skills" / "a" / "SKILL.md")
+    monkeypatch.setattr(sc, "_O_PATH", 0)
+    by_path = sc._atomic_write_by_path
+    used: list[str] = []
+
+    def spy(folder, *args):
+        used.append(folder)
+        return by_path(folder, *args)
+
+    monkeypatch.setattr(sc, "_atomic_write_by_path", spy)
+    os.chmod(real.parent, 0o300)
+    try:
+        code, out, err = run(["check", ".", "--include", "skills/*/SKILL.md", "--fix", "--format", "json"],
+                             tmp_path)
+    finally:
+        os.chmod(real.parent, 0o755)
+    assert (code, err) == (0, "") and json.loads(out)["filesUpdated"] == ["skills/a/SKILL.md"]
+    assert used == [os.path.realpath(real.parent)] and real.read_bytes().startswith(b"---\nname: a\n")
 
 
 @pytest.mark.parametrize("profile", ["parity", "skf"])
