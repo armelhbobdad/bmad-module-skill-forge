@@ -135,8 +135,55 @@ from pathlib import Path
 from urllib.parse import unquote
 
 
+# A top-level frontmatter key: a line at column 0 holding a colon, other than a
+# comment or a sequence entry (`- item`), which continue the key above them.
+_FM_KEY_RE = re.compile(r"^(?!-(?:\s|$))([^\s#][^:]*):(.*)$")
+# A block scalar indicator (`>`, `|`, with a chomping and an indentation
+# indicator in either order), optionally followed by a comment.
+_FM_BLOCK_RE = re.compile(r"^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$")
+
+
+def frontmatter_fields(fm_text):
+    """The top-level keys of a frontmatter block, each with its value on one line.
+
+    A line at column 0 that holds a colon opens a key; every line after it that
+    is indented, blank, a comment or a column-0 sequence entry continues that
+    key: the lines of a folded (`>`) or literal (`|`) block scalar, the rest of
+    a plain scalar written over several lines, or the entries of a nested map
+    such as `metadata:`. So a continuation line that holds a colon (the
+    stack template's `NOT for: ...` description line) never reads as a key. A
+    block scalar's value is its non-blank lines joined by spaces, empty when
+    the block is; a plain value is its first line followed by its continuation
+    lines. Each value is trimmed of spaces and of surrounding quotes.
+    """
+    fields = {}
+    key, first, rest = None, "", []
+
+    def close():
+        if key is None:
+            return
+        block = _FM_BLOCK_RE.match(first) is not None
+        parts = ([] if block or not first else [first]) + rest
+        fields[key] = " ".join(parts).strip().strip("'\"")
+
+    for line in fm_text.split("\n"):
+        match = _FM_KEY_RE.match(line)
+        if match:
+            close()
+            key, first, rest = match.group(1).strip(), match.group(2).strip(), []
+        elif key is not None and line.strip() and not line.lstrip().startswith("#"):
+            rest.append(line.strip())
+    close()
+    return fields
+
+
 def validate_frontmatter(content, skill_name=None):
-    """Validate SKILL.md frontmatter. Returns list of issues."""
+    """Validate SKILL.md frontmatter. Returns list of issues.
+
+    The required and allowed-key checks read the top-level keys alone (see
+    frontmatter_fields), so a folded description line or a nested metadata
+    key is never an unknown field.
+    """
     issues = []
 
     # Check frontmatter delimiters
@@ -154,12 +201,7 @@ def validate_frontmatter(content, skill_name=None):
         issues.append({"severity": "high", "field": "frontmatter", "message": "Missing closing --- delimiter"})
         return issues
 
-    fm_text = content[4:end_idx].strip()
-    fm = {}
-    for line in fm_text.split("\n"):
-        if ":" in line:
-            key, _, val = line.partition(":")
-            fm[key.strip()] = val.strip().strip("'\"")
+    fm = frontmatter_fields(content[4:end_idx].strip("\n"))
 
     # Required fields
     name = fm.get("name", "")

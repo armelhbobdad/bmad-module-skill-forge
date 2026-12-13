@@ -157,6 +157,36 @@ class TestSkfValidateOutput:
         high_issues = [i for i in issues if i["severity"] == "high"]
         assert len(high_issues) == 0
 
+    def test_a_folded_description_line_holding_a_colon_is_no_field(self):
+        """hc validate-frontmatter: the stack template's folded description continues on a line that holds
+        `NOT for:`, which a split on each line's first colon read as an unknown field."""
+        template = (Path(__file__).parents[2] / "skills" / "skf-create-stack-skill" / "assets"
+                    / "stack-skill-template.md").read_text(encoding="utf-8")
+        block = template.split("```markdown\n", 1)[1].split("\n---\n", 1)[0] + "\n---\n"
+        assert "NOT for: individual" in block and "description: >\n" in block
+        content = block.replace("{stack_name}", "demo-stack") + "\n# Demo\n"
+        assert mod.validate_frontmatter(content, "demo-stack") == []
+        assert mod.frontmatter_fields(content[4:content.index("\n---\n")])["description"].startswith(
+            "Stack skill for {project_name}")
+
+    @pytest.mark.parametrize("indicator", [">", "|", ">-", "|+", ">2", "> # folded"])
+    def test_an_empty_block_description_is_missing(self, indicator):
+        content = f"---\nname: demo\ndescription: {indicator}\nlicense: MIT\n---\n\n# Demo\n"
+        issues = mod.validate_frontmatter(content, "demo")
+        assert issues == [{"severity": "high", "field": "description",
+                           "message": "description field missing or empty"}]
+
+    def test_nested_metadata_keys_are_no_unknown_fields(self):
+        content = ("---\nname: demo\ndescription: >\n  Does one thing: well.\nmetadata:\n  author: me\n"
+                   "  version: 1.0.0\nallowed-tools:\n- Read\n- Bash\n# note: a comment\n---\n\n# Demo\n")
+        assert mod.validate_frontmatter(content, "demo") == []
+        assert mod.validate_frontmatter(content.replace("# note", "extra"), "demo") == [
+            {"severity": "low", "field": "extra", "message": "Unknown frontmatter field: extra"}]
+
+    def test_a_plain_description_over_several_lines_is_one_value(self):
+        fields = mod.frontmatter_fields("name: demo\ndescription: first part,\n  second: part\n")
+        assert fields == {"name": "demo", "description": "first part, second: part"}
+
     def test_missing_description_section_flagged(self):
         """SKILL.md without a Description section should log a medium body issue."""
         content_no_desc = (
