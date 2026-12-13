@@ -5596,14 +5596,15 @@ def test_a_form_citing_a_nested_declaration_is_bound_to_the_declaration_it_cites
 
 
 @pytest.mark.parametrize("mismatches, recorded, warned", [
-    ([], [], False),
+    ([], [], None),
     ([{"name": "search", "file": MCP_SERVER, "line": 90, "source_sig": "(query: str, limit: int = 10)",
-       "documented_sig": "(query: str, limit: int = 5)", "issue": "default of limit"}], [(MCP_SERVER, 90)], False),
+       "documented_sig": "(query: str, limit: int = 5)", "issue": "default of limit"}], [(MCP_SERVER, 90)], None),
     ([{"name": "search", "file": MCP_CLIENT, "line": 407, "source_sig": "(self, query: str)",
        "documented_sig": "(query: str, limit: int = 5)", "issue": "no search in that body"}],
-     [(MCP_CLIENT, 407)], False),
+     [(MCP_CLIENT, 407)], "an unrecorded declaration in the body at"),
     ([{"name": "search", "file": "src/cocoindex_code/daemon.py", "line": 12, "source_sig": "(self, query: str)",
-       "documented_sig": "(query: str, limit: int = 5)", "issue": "another function"}], [(MCP_SERVER, 60)], True),
+       "documented_sig": "(query: str, limit: int = 5)", "issue": "another function"}], [(MCP_SERVER, 60)],
+     f"bound to the declaration at {MCP_SERVER}:60"),
 ], ids=["matches", "differs-where-the-judge-found-it", "no-such-name-in-the-body-judged-at-a-candidate",
         "judged-at-a-file-nothing-offers"])
 def test_an_unrecorded_declaration_s_mismatch_is_taken_where_the_judge_found_it(tmp_path, mismatches, recorded,
@@ -5612,8 +5613,9 @@ def test_an_unrecorded_declaration_s_mismatch_is_taken_where_the_judge_found_it(
     cited file is recorded at the line it found the declaration at (an unrecorded declaration's line is the
     enclosing declaration's, not its own). One the judge names at a file the plan offered the check at (its location
     or a candidate) is the judge's comparison of a body that declares no such name, made as for a form bound to
-    nothing (review of #1334), so it is taken there, with no warning. One it names at a file nothing offers is taken
-    at the bound file and line, with a warning."""
+    nothing (review of #1334), so it is taken there, with a warning that names the bound body, since a judge that
+    never read it reports the same way. One it names at a file nothing offers is taken at the bound file and line,
+    with a warning."""
     inventory, surface, plan = _mcp_plan(tmp_path)
     results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": MCP_CLI,
                                                                   "signature_mismatches": mismatches}]))
@@ -5625,7 +5627,8 @@ def test_an_unrecorded_declaration_s_mismatch_is_taken_where_the_judge_found_it(
     assert [(m["file"], m["line"]) for m in out["mismatches"]] == recorded
     assert [g["source"] for g in json.loads(gaps.read_text(encoding="utf-8"))] == [f"{f}:{n}" for f, n in recorded]
     assert (out["totalDocumented"], out["matchingSignatures"]) == (1, 0 if recorded else 1)
-    assert any(f"bound to the declaration at {MCP_SERVER}:60" in w for w in out["warnings"]) is warned
+    assert [w for w in out["warnings"] if "a signature mismatch for `search`" in w] == (
+        [] if warned is None else [next(w for w in out["warnings"] if warned in w)])
 
 
 @pytest.mark.parametrize("cited, exports, bound", [

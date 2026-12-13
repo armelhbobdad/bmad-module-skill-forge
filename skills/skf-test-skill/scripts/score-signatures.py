@@ -2628,8 +2628,9 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     that form's mismatch is taken at its file and line (an unrecorded
     declaration's at the judge's line when the judge names its file, and,
     when the judge names a file the plan offered the check at instead, as
-    for a form bound to nothing: the body the form cites declared no such
-    name), with a warning when the judge names another file, and its line, an unrecorded
+    for a form bound to nothing, with a warning: the body the form cites
+    declared no such name), with a warning when the judge names another
+    file, and its line, an unrecorded
     one's aside, bounds the next declaration in that file as a surface
     record's does. A bound declaration joins no
     name, set or count. A method's `{owner}.{name}` (method_keys, #1088) is
@@ -2734,11 +2735,16 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
             # method's is its owner's, so the mismatch keeps the judge's file and line, the member's (#1088): the
             # bound file with the judge's line would cite a line of another file.
             at = bound.get(name, {}).get(index)
+            judged_at = named if named is not None else result["file"]
             if (at is not None and at.get("unrecorded") and not elsewhere
-                    and _path(named if named is not None else result["file"]) != _path(at["file"])
-                    and _is_offered_file(files, named if named is not None else result["file"])):
+                    and _path(judged_at) != _path(at["file"]) and _is_offered_file(files, judged_at)):
                 # The body the form cites declares no such name (a call of it there, say): the judge compared the
-                # form with the check's location or a candidate, as for a form bound to nothing, so it is taken there.
+                # form with the check's location or a candidate, as for a form bound to nothing, so it is taken
+                # there, and named, since a judge that never read that body reports the same way.
+                warnings.append(f"{result['file']}:{entry['line']}: a signature mismatch for `{name}` names "
+                                f"`{_path(judged_at)}`, though its form {index} is bound to an unrecorded "
+                                f"declaration in the body at {_path(at['file'])}:{at['line']}: taken at "
+                                f"`{_path(judged_at)}`, as for a body that declares no `{name}`")
                 at = None
             if at is not None and not elsewhere:
                 judged = _path(named if named is not None else result["file"])
