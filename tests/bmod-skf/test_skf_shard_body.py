@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for skf-shard-body.py.
+r"""Tests for skf-shard-body.py.
 
 Covers the deterministic auto-shard mechanic that replaces the in-prompt
 line-counting / boundary-detection / size-sort / file-write / blockquote
