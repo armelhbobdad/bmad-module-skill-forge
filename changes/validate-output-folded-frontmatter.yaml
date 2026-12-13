@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-create-stack-skill, skf-export-skill, skf-quick-skill, skf-update-skill
 summary: |
-  SKILL.md validation now reads a folded or multi-line frontmatter value as one value. A `description: >` whose second line held a colon, as the stack skill template's "NOT for: individual library usage" does, was reported as an unknown frontmatter field named after the text before the colon, and the keys under `metadata:` could be reported the same way. A `description: >` with nothing under it now counts as a missing description instead of passing.
+  SKILL.md validation now reads the frontmatter as YAML. A `description: >` whose second line held a colon, as the stack skill template's "NOT for: individual library usage" does, was reported as an unknown frontmatter field named after the text before the colon, and the keys under `metadata:` could be reported the same way. A `description: >` with nothing under it, or a description written as a list or a set of keys instead of text, now counts as a missing description, and a frontmatter that is not valid YAML, such as a plain description continued on a line holding `: `, is reported as invalid instead of passing or giving a stray field.
 prs: [1326]

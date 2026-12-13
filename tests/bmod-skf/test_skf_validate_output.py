@@ -166,8 +166,8 @@ class TestSkfValidateOutput:
         assert "NOT for: individual" in block and "description: >\n" in block
         content = block.replace("{stack_name}", "demo-stack") + "\n# Demo\n"
         assert mod.validate_frontmatter(content, "demo-stack") == []
-        assert mod.frontmatter_fields(content[4:content.index("\n---\n")])["description"].startswith(
-            "Stack skill for {project_name}")
+        fields, problem = mod.frontmatter_fields(content[4:content.index("\n---\n")])
+        assert problem is None and fields["description"].startswith("Stack skill for {project_name}")
 
     @pytest.mark.parametrize("indicator", [">", "|", ">-", "|+", ">2", "> # folded"])
     def test_an_empty_block_description_is_missing(self, indicator):
@@ -183,9 +183,66 @@ class TestSkfValidateOutput:
         assert mod.validate_frontmatter(content.replace("# note", "extra"), "demo") == [
             {"severity": "low", "field": "extra", "message": "Unknown frontmatter field: extra"}]
 
-    def test_a_plain_description_over_several_lines_is_one_value(self):
-        fields = mod.frontmatter_fields("name: demo\ndescription: first part,\n  second: part\n")
-        assert fields == {"name": "demo", "description": "first part, second: part"}
+    MISSING_DESCRIPTION = [{"severity": "high", "field": "description",
+                            "message": "description field missing or empty"}]
+    # Review of #1326: each frontmatter shape, read by the helper as PyYAML reads it. `None` expects one high
+    # frontmatter issue whose message starts "Invalid YAML in frontmatter".
+    FRONTMATTER_TABLE = [
+        ("folded block", "name: demo\ndescription: >\n  Use when X.\n  NOT for: Y.\n", []),
+        ("literal block", "name: demo\ndescription: |\n  Use when X.\n  NOT for: Y.\n", []),
+        ("empty block", "name: demo\ndescription: >\nlicense: MIT\n", MISSING_DESCRIPTION),
+        ("heading line in a literal block", "name: demo\ndescription: |\n  # Heading text\n", []),
+        ("hash line in a folded block", "name: demo\ndescription: >\n  #1 tool for parsing\n", []),
+        ("comments outside blocks", "# lead\nname: demo  # trailing\n# between\ndescription: d\n", []),
+        ("mapping-valued description", "name: demo\ndescription:\n  Use when: parsing X files\n",
+         MISSING_DESCRIPTION),
+        ("list-valued description", "name: demo\ndescription:\n  - item\n", MISSING_DESCRIPTION),
+        ("plain continuation holding ': '", "name: demo\ndescription: Use when parsing X.\n  NOT for: Y.\n", None),
+        ("uniformly indented mapping", "  name: demo\n  description: d\n", []),
+        ("nested metadata map", "name: demo\ndescription: d\nmetadata:\n  author: me\n  version: '1.0'\n", []),
+        ("quoted values holding colons", "name: 'demo'\ndescription: \"Use when: parsing X. NOT for: Y.\"\n", []),
+        ("non-string name", "name: 123\ndescription: d\n",
+         [{"severity": "high", "field": "name", "message": "name field missing or empty"}]),
+        ("unknown top-level key", "name: demo\ndescription: d\nextra: x\n",
+         [{"severity": "low", "field": "extra", "message": "Unknown frontmatter field: extra"}]),
+    ]
+
+    @pytest.mark.parametrize("case,fm_text,expected", FRONTMATTER_TABLE, ids=[c[0] for c in FRONTMATTER_TABLE])
+    def test_frontmatter_reads_as_pyyaml_reads_it(self, case, fm_text, expected):
+        import yaml
+
+        fields, problem = mod.frontmatter_fields(fm_text)
+        try:
+            loaded = yaml.safe_load(fm_text)
+        except yaml.YAMLError:
+            assert fields is None and problem.startswith("Invalid YAML in frontmatter: "), case
+        else:
+            assert problem is None and fields == loaded, case
+        for newline in ("\n", "\r\n"):
+            content = f"---\n{fm_text}---\n\n# Demo\n".replace("\n", newline)
+            issues = mod.validate_frontmatter(content, "demo")
+            if expected is None:
+                assert [(i["severity"], i["field"]) for i in issues] == [("high", "frontmatter")], (case, issues)
+                assert issues[0]["message"].startswith("Invalid YAML in frontmatter: "), case
+            else:
+                assert issues == expected, (case, newline, issues)
+
+    def test_a_frontmatter_that_is_no_mapping_is_one_issue(self):
+        assert mod.validate_frontmatter("---\njust text\n---\n\n# Demo\n", "demo") == [
+            {"severity": "high", "field": "frontmatter", "message": "Frontmatter must be a YAML mapping"}]
+        assert mod.validate_frontmatter("---\n---\n\n# Demo\n", "demo") == [
+            {"severity": "high", "field": "name", "message": "name field missing or empty"},
+            *self.MISSING_DESCRIPTION]
+
+    def test_the_helper_declares_pyyaml_and_loads_without_it(self):
+        """Every caller runs the helper with `uv run`, which installs the header's dependencies.
+        skf-scan-skill-md-structure.py loads this file for its stack heading names without PyYAML, so the
+        import stays inside frontmatter_fields."""
+        text = (Path(__file__).parents[2] / "skills" / "bmod-skf" / "scripts"
+                / "skf-validate-output.py").read_text(encoding="utf-8")
+        assert '# dependencies = ["pyyaml"]' in text.split('"""', 1)[0]
+        top_level = [line for line in text.splitlines() if line.startswith(("import ", "from "))]
+        assert not any("yaml" in line for line in top_level), top_level
 
     def test_missing_description_section_flagged(self):
         """SKILL.md without a Description section should log a medium body issue."""

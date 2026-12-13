@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Validate Output — Validate skill package artifacts.
 
@@ -135,56 +135,44 @@ from pathlib import Path
 from urllib.parse import unquote
 
 
-# A top-level frontmatter key: a line at column 0 holding a colon, other than a
-# comment or a sequence entry (`- item`), which continue the key above them.
-_FM_KEY_RE = re.compile(r"^(?!-(?:\s|$))([^\s#][^:]*):(.*)$")
-# A block scalar indicator (`>`, `|`, with a chomping and an indentation
-# indicator in either order), optionally followed by a comment.
-_FM_BLOCK_RE = re.compile(r"^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$")
-
-
 def frontmatter_fields(fm_text):
-    """The top-level keys of a frontmatter block, each with its value on one line.
+    """The frontmatter block read as YAML: `(fields, None)`, or `(None, problem)`.
 
-    A line at column 0 that holds a colon opens a key; every line after it that
-    is indented, blank, a comment or a column-0 sequence entry continues that
-    key: the lines of a folded (`>`) or literal (`|`) block scalar, the rest of
-    a plain scalar written over several lines, or the entries of a nested map
-    such as `metadata:`. So a continuation line that holds a colon (the
-    stack template's `NOT for: ...` description line) never reads as a key. A
-    block scalar's value is its non-blank lines joined by spaces, empty when
-    the block is; a plain value is its first line followed by its continuation
-    lines. Each value is trimmed of spaces and of surrounding quotes.
+    `fields` is the block's top-level mapping (`{}` for an empty block), so a
+    folded or literal description line that holds a colon (the stack
+    template's `NOT for: ...`), a `#` line inside a block, the keys of a nested
+    map such as `metadata:` and a uniformly indented block all read as YAML
+    reads them. `problem` is the message for a block that is not valid YAML
+    (a plain description continued on a line holding `: `) or is not a
+    mapping, the messages skf-validate-frontmatter.py gives.
     """
-    fields = {}
-    key, first, rest = None, "", []
+    # Imported here: skf-scan-skill-md-structure.py loads this file for its
+    # stack heading names in an environment without PyYAML.
+    import yaml
 
-    def close():
-        if key is None:
-            return
-        block = _FM_BLOCK_RE.match(first) is not None
-        parts = ([] if block or not first else [first]) + rest
-        fields[key] = " ".join(parts).strip().strip("'\"")
-
-    for line in fm_text.split("\n"):
-        match = _FM_KEY_RE.match(line)
-        if match:
-            close()
-            key, first, rest = match.group(1).strip(), match.group(2).strip(), []
-        elif key is not None and line.strip() and not line.lstrip().startswith("#"):
-            rest.append(line.strip())
-    close()
-    return fields
+    try:
+        data = yaml.safe_load(fm_text)
+    except yaml.YAMLError as exc:
+        return None, f"Invalid YAML in frontmatter: {exc}"
+    if data is None:
+        return {}, None
+    if not isinstance(data, dict):
+        return None, "Frontmatter must be a YAML mapping"
+    return data, None
 
 
 def validate_frontmatter(content, skill_name=None):
     """Validate SKILL.md frontmatter. Returns list of issues.
 
-    The required and allowed-key checks read the top-level keys alone (see
-    frontmatter_fields), so a folded description line or a nested metadata
-    key is never an unknown field.
+    The block is read as YAML (see frontmatter_fields): a block that is not
+    valid YAML or not a mapping is one high issue, and the required and
+    allowed-key checks read its top-level keys, so a folded description line
+    or a nested metadata key is never an unknown field. `name` and
+    `description` count only as strings that are not blank. CRLF line ends
+    read as LF.
     """
     issues = []
+    content = content.replace("\r\n", "\n")
 
     # Check frontmatter delimiters
     if not content.startswith("---\n"):
@@ -201,25 +189,28 @@ def validate_frontmatter(content, skill_name=None):
         issues.append({"severity": "high", "field": "frontmatter", "message": "Missing closing --- delimiter"})
         return issues
 
-    fm = frontmatter_fields(content[4:end_idx].strip("\n"))
+    fm, problem = frontmatter_fields(content[4:end_idx])
+    if problem is not None:
+        issues.append({"severity": "high", "field": "frontmatter", "message": problem})
+        return issues
 
     # Required fields
-    name = fm.get("name", "")
-    if not name:
+    name = fm.get("name")
+    if not isinstance(name, str) or not name.strip():
         issues.append({"severity": "high", "field": "name", "message": "name field missing or empty"})
     elif not re.match(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", name) or len(name) > 64:
         issues.append({"severity": "high", "field": "name", "message": f"name must be lowercase alphanumeric + hyphens, 1-64 chars, got: {name}"})
 
-    if skill_name and name and name != skill_name:
+    if skill_name and isinstance(name, str) and name.strip() and name != skill_name:
         issues.append({"severity": "high", "field": "name", "message": f"name '{name}' does not match directory name '{skill_name}'"})
 
-    desc = fm.get("description", "")
-    if not desc:
+    desc = fm.get("description")
+    if not isinstance(desc, str) or not desc.strip():
         issues.append({"severity": "high", "field": "description", "message": "description field missing or empty"})
 
     # Allowed fields
     allowed = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
-    for key in fm:
+    for key in map(str, fm):
         if key not in allowed:
             issues.append({"severity": "low", "field": key, "message": f"Unknown frontmatter field: {key}"})
 
