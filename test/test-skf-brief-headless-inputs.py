@@ -815,3 +815,27 @@ def test_step_one_files_resolve_each_helper_they_call(path):
     for stem in set(re.findall(r"\{([a-z][A-Za-z]+)Helper\}", body)) - {"emitEnvelope"}:
         assert re.search(rf"^{stem}Helper: '\{{project-root\}}/_bmad/skf/scripts/skf-[a-z-]+\.py'$", front, re.M), \
             (path.name, stem)
+
+
+def test_include_globs_that_span_workspaces_select_none():
+    """Dogfood finding include-glob-several-workspaces: step 2 §1b's headless GATE auto-selected the workspace an
+    `include` glob begins with, and said nothing when the globs begin with the paths of several. Then it selects
+    none: `monorepo_workspace` stays unset, the analysis runs at the repo root, and a warn line names the
+    workspaces. The ratify rule, which selects from the hydrated `scope.include`, takes the same case."""
+    workspaces = _section(_read(ANALYZE_TARGET), "### 1b. Detect Monorepo / Workspace Layout")
+    [gate] = [line for line in workspaces.splitlines() if line.startswith("**GATE [default: the workspace an")]
+    warning = "warn: include globs span workspaces {names}; analyzing at repo root"
+    for needle in ("those that begin with a workspace's path and a `/` (`packages/sdk/src/**` for `packages/sdk`) "
+                   "all name one workspace, auto-select that workspace",
+                   "When they name more than one, select none: leave `monorepo_workspace` unset and analyze at the "
+                   "repo root, which every glob is relative to;",
+                   f'log `"{warning}"`, with `{{names}}` the names of those workspaces joined by `, `',
+                   f"write it to `{{run_dir}}/warning.txt` with a file write, never `echo`, and run {RECORD_FILE}",
+                   "Otherwise (no `include` glob begins with a workspace's path) default to repo root"):
+        assert needle in gate, needle
+    assert gate.index("When they name more than one") < gate.index("Otherwise")
+    rules = _section(_read(ANALYZE_TARGET), "## Rules")
+    [ratify] = [line for line in rules.splitlines() if line.startswith("- **Ratify run (`ratify_mode: true`):**")]
+    assert ("§1b selects, without asking, the workspace whose path begins the hydrated `scope.include` globs (the "
+            "repo root when none does, and the repo root when they begin with the paths of more than one workspace, "
+            "with `monorepo_workspace` unset and the warning §1b's GATE records for that case).") in ratify
