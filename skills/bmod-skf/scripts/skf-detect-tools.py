@@ -60,7 +60,6 @@ runtime prerequisite):
   uv run skf-detect-tools.py
   uv run skf-detect-tools.py --tier-override Deep
   uv run skf-detect-tools.py --require-tier Forge+
-  uv run skf-detect-tools.py --snyk-env-var SNYK_TOKEN
 
 `uv run` installs pyyaml, which reads the prior state and the minimums;
 under a bare `python3` without it, both read as absent.
@@ -81,7 +80,9 @@ DETECT_OUTPUT_SCHEMA (v1):
                         "version": str|null},
       "git":           {"available": bool, "version": str|null},
       "uv":            {"available": bool, "version": str|null},
-      "security_scan": {"available": bool}
+      # Always true: SKF's built-in security checks (skf-security-scan.py)
+      # need no tool, account or token. The key stays for readers of v1.
+      "security_scan": {"available": true}
     },
     "tools_below_minimum": [
       # One per tool below its minimum, in the order of tool-requirements.yaml.
@@ -345,9 +346,12 @@ def probe_ccc_version() -> str | None:
     return found_version(match.group(1)) if match else None
 
 
-def probe_security_scan(env_var: str) -> dict:
-    """Informational only — does NOT affect tier."""
-    return {"available": bool(os.environ.get(env_var, "").strip())}
+def probe_security_scan() -> dict:
+    """Always available: SKF's built-in security checks need no tool, account or token.
+
+    Informational only; it does not affect the tier.
+    """
+    return {"available": True}
 
 
 def load_requirements(path=None) -> dict:
@@ -646,7 +650,7 @@ def detect(args: argparse.Namespace) -> dict:
         if tools["ccc"]["available"]:
             tools["ccc"]["version"] = ccc_version.result()
     tools_below_minimum = apply_minimums(tools, load_requirements())
-    tools["security_scan"] = probe_security_scan(args.snyk_env_var)
+    tools["security_scan"] = probe_security_scan()
 
     detected = calculate_tier(tools)
 
@@ -764,12 +768,6 @@ def main() -> None:
              " does not require ccc). Output reports satisfied/missing-tools; caller decides"
              " whether to halt. A value that is not exactly Quick, Forge, Forge+ or Deep exits 1"
              " before any probe runs, naming the valid tiers.",
-    )
-    parser.add_argument(
-        "--snyk-env-var",
-        default="SNYK_TOKEN",
-        help="Environment variable name to check for security-scan availability"
-             " (informational only — does NOT affect tier). Default: SNYK_TOKEN.",
     )
     parser.add_argument(
         "--project-root",

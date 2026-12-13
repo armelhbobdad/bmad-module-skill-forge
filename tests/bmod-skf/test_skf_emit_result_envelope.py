@@ -1770,7 +1770,7 @@ def _detect_output() -> dict:
                   "ccc": {"available": False, "daemon": None, "version": None},
                   "git": {"available": True, "version": "git version 2.10.0", "minimum": "2.15",
                           "meets_minimum": False, "below_minimum": True},
-                  "security_scan": {"available": False}},
+                  "security_scan": {"available": True}},
         "tools_below_minimum": [GIT_BELOW],
         "tier": {"calculated": "Forge", "detected": "Forge", "override_applied": False, "override_value": None,
                  "override_invalid": True, "override_invalid_value": "deep",

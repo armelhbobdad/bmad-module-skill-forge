@@ -53,7 +53,7 @@ def _tools_state(ag: bool, gh: bool, qm: bool, cc: bool) -> dict:
                      "version": "x" if qm else None},
         "ccc":      {"available": cc, "daemon": "healthy" if cc else None,
                      "version": "x" if cc else None},
-        "security_scan": {"available": False},
+        "security_scan": {"available": True},
     }
 
 
@@ -305,16 +305,20 @@ def test_probe_qmd_absent():
     assert result == {"available": False, "status": "absent", "version": None}
 
 
-def test_probe_security_scan_set_and_unset():
-    with patch.dict(os.environ, {"SNYK_TOKEN": "abc123"}, clear=False):
-        assert mod.probe_security_scan("SNYK_TOKEN") == {"available": True}
-    # Whitespace-only is treated as unset
-    with patch.dict(os.environ, {"SNYK_TOKEN": "   "}, clear=False):
-        assert mod.probe_security_scan("SNYK_TOKEN") == {"available": False}
-    # Unset
-    env = {k: v for k, v in os.environ.items() if k != "SNYK_TOKEN"}
-    with patch.dict(os.environ, env, clear=True):
-        assert mod.probe_security_scan("SNYK_TOKEN") == {"available": False}
+def test_the_security_scan_is_always_available_whatever_the_environment():
+    """SKF's built-in checks need no token: no variable, set or unset, changes the probe (13.1)."""
+    for env in ({"SNYK_TOKEN": "abc123"}, {"SNYK_TOKEN": "   "},
+                {k: v for k, v in os.environ.items() if k != "SNYK_TOKEN"}):
+        with patch.dict(os.environ, env, clear=True):
+            assert mod.probe_security_scan() == {"available": True}
+
+
+def test_the_snyk_variable_option_is_gone():
+    """--snyk-env-var named the token the removed Snyk Agent Scan needed; argparse now rejects it."""
+    result = subprocess.run([sys.executable, str(SCRIPT_PATH), "--snyk-env-var", "SNYK_TOKEN"],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 2 and "--snyk-env-var" in result.stderr
+    assert "snyk" not in SCRIPT_PATH.read_text(encoding="utf-8").lower()
 
 
 def test_run_swallows_timeout():
@@ -452,7 +456,7 @@ def test_a_tier_tool_below_its_minimum_stops_counting_and_git_only_warns():
     tools = {"ast_grep": {"available": True, "version": "ast-grep 0.42.2"},
              "gh_cli": {"available": True, "version": "gh version 1.0.0"},
              "git": {"available": True, "version": "git version 2.9.5"},
-             "security_scan": {"available": False}}
+             "security_scan": {"available": True}}
     below = mod.apply_minimums(tools, REQUIREMENTS)
     assert tools["ast_grep"] == {"available": False, "version": "ast-grep 0.42.2", "minimum": "0.45.3",
                                  "meets_minimum": False, "below_minimum": True}
@@ -460,7 +464,7 @@ def test_a_tier_tool_below_its_minimum_stops_counting_and_git_only_warns():
     # A null minimum never holds a tool back, however old it is.
     assert tools["gh_cli"] == {"available": True, "version": "gh version 1.0.0", "minimum": None,
                                "meets_minimum": None, "below_minimum": False}
-    assert tools["security_scan"] == {"available": False}
+    assert tools["security_scan"] == {"available": True}
     # In the list's order, with what the banner and the envelope need (the emitter reads no YAML).
     assert below == [
         {"tool": "git", "name": "git", "version": "2.9.5", "minimum": "2.15",
@@ -585,7 +589,6 @@ def _detect_args(**overrides):
     return argparse.Namespace(
         tier_override=overrides.get("tier_override"),
         require_tier=overrides.get("require_tier"),
-        snyk_env_var=overrides.get("snyk_env_var", "SNYK_TOKEN_DOES_NOT_EXIST"),
     )
 
 
@@ -906,7 +909,6 @@ def _detect_args_full(**overrides):
     return argparse.Namespace(
         tier_override=overrides.get("tier_override"),
         require_tier=overrides.get("require_tier"),
-        snyk_env_var=overrides.get("snyk_env_var", "SNYK_TOKEN_DOES_NOT_EXIST"),
         prior_state_from=overrides.get("prior_state_from"),
         project_root=overrides.get("project_root"),
     )
@@ -1058,7 +1060,7 @@ def test_a_rejected_require_tier_reaches_the_blocked_envelope_through_its_stderr
 def test_cli_emits_valid_json_on_stdout():
     """Invoke the script as a subprocess; JSON shape end-to-end."""
     result = subprocess.run(
-        [sys.executable, str(SCRIPT_PATH), "--snyk-env-var", "DEFINITELY_NOT_SET_XYZ"],
+        [sys.executable, str(SCRIPT_PATH)],
         capture_output=True,
         text=True,
         timeout=30,
@@ -1068,6 +1070,7 @@ def test_cli_emits_valid_json_on_stdout():
     assert payload["status"] == "ok"
     assert payload["version"] == "v1"
     assert set(payload["tools"].keys()) == {"ast_grep", "gh_cli", "qmd", "ccc", "git", "uv", "security_scan"}
+    assert payload["tools"]["security_scan"] == {"available": True}
     for key in ("ast_grep", "gh_cli", "qmd", "ccc", "git", "uv"):
         assert {"minimum", "meets_minimum", "below_minimum"} <= set(payload["tools"][key]), key
     assert payload["tools"]["ast_grep"]["minimum"] == "0.45.3"
@@ -1079,13 +1082,11 @@ def test_cli_emits_valid_json_on_stdout():
 
 def test_cli_with_require_tier_below_actual():
     """If host has nothing, --require-tier=Quick should still pass (Quick = always)."""
-    env = {k: v for k, v in os.environ.items() if k != "SNYK_TOKEN"}
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--require-tier", "Quick"],
         capture_output=True,
         text=True,
         timeout=30,
-        env=env,
     )
     assert result.returncode == 0
     payload = json.loads(result.stdout)

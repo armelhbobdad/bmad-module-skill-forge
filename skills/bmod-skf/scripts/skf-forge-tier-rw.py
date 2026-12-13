@@ -395,7 +395,9 @@ def render_forge_tier_yaml(payload: dict) -> str:
         "qmd": tools["qmd"],
         "ccc": tools["ccc"],
         "ccc_daemon": tools.get("ccc_daemon"),
-        "security_scan": tools.get("security_scan", False),
+        # SKF's built-in security checks ship with SKF and need no token: a
+        # payload that leaves the key out records them as available.
+        "security_scan": tools.get("security_scan", True),
     }
 
     # ccc_index keys in canonical order.
@@ -708,7 +710,8 @@ def payload_from_staged(detect_from: Path, ccc_from: Path | None) -> dict:
         "tools": {
             **{key: probe(key).get("available") is True for key in TOOL_KEYS},
             "ccc_daemon": probe("ccc").get("daemon"),
-            "security_scan": probe("security_scan").get("available") is True,
+            # Always true since 13.1: the built-in checks need nothing installed.
+            "security_scan": probe("security_scan").get("available") is not False,
         },
         "tier": tier["calculated"],
         "ccc_index": _staged_ccc_index(ccc_from, probe("ccc").get("available") is True),
