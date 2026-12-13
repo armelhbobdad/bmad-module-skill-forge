@@ -3723,3 +3723,37 @@ def test_after_a_sweep_git_lists_nothing_under_the_run_root_and_still_lists_bmad
     status = subprocess.run(["git", "-C", str(project), "status", "--porcelain", "--untracked-files=all"],
                             capture_output=True, text=True, check=True).stdout.splitlines()
     assert status == ["?? _bmad-output/planning/prd.md"]
+
+
+# ─── tool versions ──────────────────────────────────────────────────────────
+
+
+def test_tool_versions_come_from_the_detector_probes_and_validate(tmp_path):
+    detect = _detect_output()
+    detect["tools"]["ccc"] = {"available": True, "daemon": "healthy", "version": "0.2.44"}
+    detect["tools"]["uv"] = {"available": True, "version": "uv 0.13.15 (8e1f6c2a3 2026-12-01)"}
+    run_dir = _stage(tmp_path / "skf-setup-RUN", detect=detect)
+    done = _cli_in(["emit", "--run-dir", str(run_dir)], json.dumps(REPORT_CONTEXT))
+    assert done.returncode == 0, done.stderr
+    env = _envelope_of(done.stdout)
+    assert mod._validate_against_schema(env, _schema()) == []
+    # git is below its minimum: it keeps its version; qmd is missing; gh's date and uv's build are dropped.
+    assert env["skf_setup"]["tool_versions"] == {"ast_grep": "0.45.3", "gh_cli": "2.91.0", "qmd": None,
+                                                 "ccc": "0.2.44", "git": "2.10.0", "uv": "0.13.15"}
+
+
+def test_tool_versions_of_a_hand_built_payload_are_null_and_a_blocked_envelope_has_none():
+    env = mod.assemble_envelope(_baseline_payload())["skf_setup"]
+    assert env["tool_versions"] == {key: None for key in ("ast_grep", "gh_cli", "qmd", "ccc", "git", "uv")}
+    blocked = mod.assemble_blocked_envelope("on-activation:uv-missing", "uv is not installed")
+    assert "tool_versions" not in blocked["skf_setup"]
+    assert mod._validate_against_schema(blocked, _schema()) == []
+    props = _schema()["properties"]["skf_setup"]
+    assert "tool_versions" not in props["required"], "optional: a v1 consumer and a blocked line stay valid"
+    assert "required" not in props["properties"]["tool_versions"]
+
+
+def test_a_first_run_reports_no_previous_tier_and_no_tier_change():
+    env = mod.assemble_envelope(_baseline_payload())["skf_setup"]
+    assert (env["previous_tier"], env["tier_changed"]) == (None, False)
+    assert env["tools_added"] == ["ast_grep", "ccc", "gh_cli", "qmd"]

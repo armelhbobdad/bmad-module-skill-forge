@@ -247,8 +247,8 @@ workflow whose `result_file` is null writes none: it ignores --result-dir
 with the warning `result_dir_ignored: <workflow> writes no result file`.
 
 Clock. The timestamp is the system clock's time, read with time.time().
-The helper imports only argparse, json, os, pathlib, shutil, stat, sys
-and time, all in
+The helper imports only argparse, json, os, pathlib, re, shutil, stat,
+sys and time, all in
 the standard library of every Python the halt contract may run it under,
 so reading the clock needs no folder: a halt emits before any run folder
 exists, and the call creates none.
@@ -399,8 +399,12 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   step 4 passes no payload at all, and the orphan decision and the
   resolver reason come from the options above.
 
-Caller does NOT need to compute warnings, tools_added/removed, or
-tier_changed: the script derives them from the inputs above.
+Caller does NOT need to compute warnings, tools_added/removed,
+tool_versions or tier_changed: the script derives them from the inputs
+above. tool_versions takes each probed tool's version, as x.y or x.y.z,
+from the `tools` objects (ast_grep, gh_cli, qmd, ccc, git and uv; null
+for a tool given as a bool or not given), and tier_changed is false on a
+first run, whose previous_tier is null.
 
 Setup's step 4 passes no `error`, so it is null: every halt that names a
 phase emits through `emit-blocked` instead. A non-null error still
@@ -473,6 +477,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -483,6 +488,11 @@ from pathlib import Path
 ENVELOPE_PREFIX = "SKF_SETUP_RESULT_JSON: "
 SCHEMA_FILE = Path(__file__).parent / "schemas" / "skf-setup-result-envelope.v1.json"
 TOOL_KEYS = ("ast_grep", "gh_cli", "qmd", "ccc")
+# The tools whose versions the envelope's tool_versions reports: the tier
+# tools, then git and uv, which skf-detect-tools.py probes too.
+TOOL_VERSION_KEYS = (*TOOL_KEYS, "git", "uv")
+# The first x.y or x.y.z of a version line, as skf-detect-tools.py reads it.
+VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+(?:\.\d+)?")
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
 VALID_FILES = ("forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index")
 VALID_CCC_STATUS = ("fresh", "created", "failed", "none", "skipped")
@@ -601,6 +611,23 @@ def _normalize_tools(maybe_tools) -> dict:
         else:
             out[k] = bool(v)
     return out
+
+
+def _bare_version(text) -> str | None:
+    """The first x.y or x.y.z in a probe's version line (`gh version 2.91.0 (2026-04-22)`: 2.91.0), or None."""
+    match = VERSION_RE.search(text) if isinstance(text, str) else None
+    return match.group(0) if match else None
+
+
+def _tool_versions(maybe_tools) -> dict:
+    """{key: bare version or None} for each TOOL_VERSION_KEYS tool, from skf-detect-tools.py's probes.
+
+    A tool given as a bool (a hand-built payload) or not given has none.
+    A tool below its minimum still has its version, though it reads false
+    under `tools`.
+    """
+    tools = maybe_tools if isinstance(maybe_tools, dict) else {}
+    return {key: _bare_version(_dict(tools.get(key)).get("version")) for key in TOOL_VERSION_KEYS}
 
 
 def _compute_tool_deltas(current: dict, previous) -> tuple[list[str], list[str]]:
@@ -828,6 +855,7 @@ def assemble_envelope(payload: dict) -> dict:
             "tools": tools,
             "tools_added": tools_added,
             "tools_removed": tools_removed,
+            "tool_versions": _tool_versions(payload.get("tools")),
             "config_path": config_path,
             "ccc_index": ccc_index,
             "files_written": _files_written(payload, error),

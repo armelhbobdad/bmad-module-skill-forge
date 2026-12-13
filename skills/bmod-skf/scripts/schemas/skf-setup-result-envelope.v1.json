@@ -82,6 +82,19 @@
           "uniqueItems": true,
           "description": "Tool keys that were available in previous_tools but are NOT available now."
         },
+        "tool_versions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ast_grep": { "type": ["string", "null"] },
+            "gh_cli": { "type": ["string", "null"] },
+            "qmd": { "type": ["string", "null"] },
+            "ccc": { "type": ["string", "null"] },
+            "git": { "type": ["string", "null"] },
+            "uv": { "type": ["string", "null"] }
+          },
+          "description": "The version step 1 probed for each tool, as x.y or x.y.z ('0.51.3'), null when the tool is missing or its version cannot be read (ccc's comes from `uv tool list`, so a ccc that uv did not install has none). A tool below its minimum keeps its version here while it reads false under tools. Optional: a blocked envelope leaves it out, and so did setup before 13.1.0."
+        },
         "config_path": {
           "type": "string",
           "minLength": 1,

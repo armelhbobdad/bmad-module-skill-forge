@@ -1,0 +1,4 @@
+type: added
+scope: skf-init-forge
+summary: |
+  The `SKF_SETUP_RESULT_JSON` envelope gains `tool_versions`, the version setup found for each of `ast_grep`, `gh_cli`, `qmd`, `ccc`, `git` and `uv` (such as `"0.51.3"`), or `null` for a tool it did not find or whose version it could not read. A tool below its minimum keeps its version there. On a first run, `previous_tier` is `null` and `tier_changed` is `false`, as before: the workflows guide now says so.
