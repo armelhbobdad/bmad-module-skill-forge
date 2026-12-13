@@ -364,9 +364,10 @@ jobs:
         run: node tools/validate-docs-links.js --strict --require-build
 
   # Runs the Python tests on SKF's minimum Python (skills/bmod-skf/scripts/shared/tool-requirements.yaml),
-  # so the minimum has a run behind it; the release workflow runs them on a
-  # newer one. tools/tool-requirements.js fails when no workflow runs the
-  # minimum or a python-version is not one of Python's tested versions.
+  # so the minimum has a run behind it, then again on the newest Python SKF
+  # is tested on (the last steps); the release workflow runs them on 3.12.
+  # tools/tool-requirements.js fails when no workflow runs the minimum or a
+  # python-version is not one of Python's tested versions.
   python:
     strategy:
       fail-fast: false
@@ -475,3 +476,21 @@ jobs:
       - name: Toolsmith gate
         if: ${{ !cancelled() }}
         run: npm run toolsmith:gate -- --bmad-root bmad-method
+
+      # The Python tests again, on Python 3.15. Steps, not a second matrix
+      # dimension: the job keeps its two checks, python (ubuntu-latest) and
+      # python (windows-latest), which the Default ruleset requires by name
+      # (docs/_internal/RELEASING.md, tools/check-required-checks.js).
+      # setup-uv's python-version sets UV_PYTHON for every later step, so
+      # these come last. They run even when an earlier step failed, so one
+      # run reports both Pythons.
+      - name: Install uv for Python 3.15
+        if: ${{ !cancelled() }}
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.15"
+          cache-dependency-glob: package.json
+
+      - name: Run Python tests on Python 3.15
+        if: ${{ !cancelled() }}
+        run: npm run test:python

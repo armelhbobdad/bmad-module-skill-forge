@@ -81,8 +81,8 @@ tools:
     workflows: [all]
     used_for: Deterministic scoring, validation, and utility scripts. The minimum is what the helpers that read package manifests need (used by Quick Skill, Brief Skill, Analyze Source and Stack Skill)
     minimum: "3.11"
-    tested: ["3.11", "3.12"]
-    basis: The minimum is set by the helpers that import tomllib, new in Python 3.11. The quality workflow runs the Python tests on 3.11 and the release workflow on 3.12.
+    tested: ["3.11", "3.12", "3.15"]
+    basis: The minimum is set by the helpers that import tomllib, new in Python 3.11. The quality workflow runs the Python tests on 3.11 and again on 3.15, on ubuntu-latest and windows-latest, and the release workflow on 3.12. The pull request that added 3.15 here ran npm run quality's Python tests on Python 3.15.3 on Linux, and the Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 ran every helper on Python 3.15.3.
     version_command: [python3, --version]
     install_url: https://www.python.org
     upgrade: uv python install
