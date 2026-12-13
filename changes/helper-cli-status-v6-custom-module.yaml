@@ -1,6 +1,6 @@
 type: fixed
 scope: helper-cli
 summary: |
-  `npx bmad-module-skill-forge status` now says "Skill Forge 12 (BMAD v6 custom module)" for a Skill Forge 12 added as a custom module of BMAD v6's installer, as `_bmad/_config/manifest.yaml` records it. It said "Skill Forge 12 (npm installer)", which that install never used.
+  `npx bmad-module-skill-forge@13 status` now says "Skill Forge 12 (BMAD v6 custom module)" for a Skill Forge 12 added as a custom module of BMAD v6's installer, as `_bmad/_config/manifest.yaml` records it. It said "Skill Forge 12 (npm installer)", which that install never used.
 issues: [1315]
 prs: [1320]
