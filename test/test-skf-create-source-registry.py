@@ -641,6 +641,16 @@ def test_step_6_carries_the_skipped_embed_warnings_into_the_evidence_report():
             in _read(FETCH_TEMPORAL))
 
 
+def test_the_report_lists_the_warnings_step_7_records():
+    """item1-rest F5: step 7's -extraction embed warning is recorded after the
+    evidence report is written, so step 8 reads it from the run's warnings."""
+    assert "step 8 lists it with the run's other warnings" in _read(REFS / "generate-artifacts.md")
+    report = _read(REFS / "report.md")
+    section = report[report.index("### 3. Display Warnings"):report.index("If no warnings, omit")]
+    assert "each one `{run_dir}/warnings.jsonl` holds (one JSON string per line)" in section
+    assert "including those of step 7 and later, such as the `-extraction` QMD collection's embed warning" in section
+
+
 def test_generate_6b_takes_no_lock_of_its_own():
     """The W1 helper holds forge-tier.yaml.lock itself; a second, outside lock is stale to it."""
     section = _slice(_read(GENERATE), "### 6b.", "### 7.")

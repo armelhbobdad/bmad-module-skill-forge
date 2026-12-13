@@ -69,7 +69,7 @@ Before §1's banner, bind the counts from the promoted `{skill_package}/metadata
 
 ### 3. Display Warnings (If Any)
 
-If there were warnings from extraction, validation, or enrichment, display them:
+If the run has warnings, display them, each once: those from extraction, validation and enrichment, and each one `{run_dir}/warnings.jsonl` holds (one JSON string per line), where steps record theirs, including those of step 7 and later, such as the `-extraction` QMD collection's embed warning:
 
 "**Warnings:**
 - {warning_1}
