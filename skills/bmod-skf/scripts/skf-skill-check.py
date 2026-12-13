@@ -833,16 +833,20 @@ def relative_path(cwd: str, abs_path: str) -> str:
         return to_posix(abs_path)
 
 
-def build_skill(file_path: str, config: "Config") -> Skill:
-    abs_path = os.path.abspath(file_path)
-    with open(abs_path, "rb") as handle:
+def read_skill_text(file_path: str) -> tuple[str, bool]:
+    """A skill file's text, decoded as Node decodes it (U+FFFD for bytes that
+    are not UTF-8), and whether it was valid UTF-8."""
+    with open(file_path, "rb") as handle:
         raw_bytes = handle.read()
     try:
-        content = raw_bytes.decode("utf-8")
-        utf8_valid = True
+        return raw_bytes.decode("utf-8"), True
     except UnicodeDecodeError:
-        content = raw_bytes.decode("utf-8", errors="replace")
-        utf8_valid = False
+        return raw_bytes.decode("utf-8", errors="replace"), False
+
+
+def build_skill(file_path: str, config: "Config") -> Skill:
+    abs_path = os.path.abspath(file_path)
+    content, utf8_valid = read_skill_text(abs_path)
     parsed = parse_frontmatter(content)
     category, slug = derive_category_and_slug(abs_path)
     if config.profile == "skf":
@@ -2153,11 +2157,15 @@ def render_scalar(text: str) -> str:
         text != ""
         and text == text.strip(" ")
         and text[0] not in _PLAIN_UNSAFE_START
-        and not re.search(r":(?:\s|$)|\s#|[\x00-\x1f\x7f\u0085  ﻿]", text)
+        and not re.search(r":(?:\s|$)|\s#|[\x00-\x1f\x7f\u0085  ﻿\ud800-\udfff]", text)
         and not text.startswith(("---", "..."))
         and _resolves_to_string(text)
     )
-    return text if plain_ok else json.dumps(text, ensure_ascii=False)
+    if plain_ok:
+        return text
+    # A lone surrogate (from a YAML "\ud800" escape) goes back as that escape,
+    # as the yaml package writes it, so the file stays valid UTF-8.
+    return _SURROGATE_RE.sub(lambda m: f"\\u{ord(m.group()):04x}", json.dumps(join_surrogate_pairs(text), ensure_ascii=False))
 
 
 def ensure_use_when(description: str) -> str:
@@ -2481,34 +2489,132 @@ def _current_umask() -> int:
     return mask
 
 
-def atomic_write_text(target: str, text: str) -> None:
-    """Write text to target through a temporary file, fsync, then rename it over
-    the target (SKF's atomic-write idiom).
+class WriteRefused(Exception):
+    """A write the port declines; the message is the reason given in fixes[]."""
 
-    A symlinked target is written through: the real file is replaced and the
-    link is kept. The temporary file comes from tempfile.mkstemp in the real
-    file's folder (O_EXCL, an unpredictable name, binary mode on Windows), so
-    nothing planted in the folder can redirect the write, and it is removed
-    on any failure. The target's mode is copied with chmod, so the umask
-    cannot change it; a new file gets 0o666 minus the umask.
+
+# On POSIX the write is made relative to the folder's open descriptor, so a
+# folder or file swapped for a symlink after the root check cannot redirect it.
+_DIR_FD_WRITES = (
+    not _IS_WINDOWS and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+    and {os.open, os.rename, os.unlink, os.stat} <= os.supports_dir_fd
+)
+_FOLDER_CHANGED = "the folder changed while it was written; the file is kept as is"
+_FILE_CHANGED = "the file was replaced while it was written; it is kept as is"
+_FOLDER_READ_ONLY = "the folder is read-only; the file is kept as is"
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+    os.fsync(fd)
+
+
+def _target_mode(stat_result: os.stat_result | None) -> int:
+    if stat_result is None:
+        return 0o666 & ~_current_umask()
+    if not stat.S_ISREG(stat_result.st_mode):  # a link or a folder now stands at the checked path
+        raise WriteRefused(_FILE_CHANGED)
+    return stat.S_IMODE(stat_result.st_mode)
+
+
+def atomic_write_text(real_target: str, text: str, real_roots: list[str] | None = None) -> None:
+    """Write text to real_target through a temporary file, fsync, then rename it
+    over the target (SKF's atomic-write idiom).
+
+    real_target is a path whose links the caller has already resolved and
+    checked: it is not resolved again. With real_roots, its folder must still
+    be the folder inside one of them when the write happens. On POSIX the
+    folder is opened once and every later step (the temporary file, the
+    rename, the clean-up) works relative to that descriptor, so a folder or
+    file swapped for a symlink meanwhile cannot move the write; elsewhere the
+    folder is checked again after the temporary file is made. The temporary
+    file gets an unpredictable name and is created exclusively, so nothing
+    planted beside the target can redirect the write, and it is removed on
+    any failure. The target's mode is copied, so the umask cannot change it;
+    a new file gets 0o666 minus the umask. Raises WriteRefused with the
+    reason when the folder is read-only or changed.
     """
-    target = os.path.realpath(target)
     data = text.encode("utf-8")
+    folder, name = os.path.split(real_target)
+    if real_roots is not None and not any(_is_within(folder, root) for root in real_roots):
+        raise WriteRefused(_FOLDER_CHANGED)
+    if _DIR_FD_WRITES:
+        _atomic_write_at(folder, name, data)
+    else:
+        _atomic_write_by_path(folder, name, data, real_roots)
+
+
+def _atomic_write_at(folder: str, name: str, data: bytes) -> None:
     try:
-        mode = stat.S_IMODE(os.stat(target).st_mode)
+        dir_fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENOENT):
+            raise WriteRefused(_FOLDER_CHANGED) from exc
+        raise
+    try:
+        # The descriptor must be the folder that is at the checked path now:
+        # a folder swapped before the open, and swapped back, fails here.
+        try:
+            same = os.path.realpath(folder) == folder and os.path.samestat(os.fstat(dir_fd), os.stat(folder))
+        except OSError:
+            same = False
+        if not same:
+            raise WriteRefused(_FOLDER_CHANGED)
+        try:
+            mode = _target_mode(os.stat(name, dir_fd=dir_fd, follow_symlinks=False))
+        except FileNotFoundError:
+            mode = _target_mode(None)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        for _ in range(100):
+            tmp = f"{name}.{os.urandom(6).hex()}.skf-tmp"
+            try:
+                fd = os.open(tmp, flags, 0o600, dir_fd=dir_fd)
+                break
+            except FileExistsError:
+                continue
+            except PermissionError as exc:
+                raise WriteRefused(_FOLDER_READ_ONLY) from exc
+        else:
+            raise WriteRefused("no free temporary file name beside the file; it is kept as is")
+        try:
+            try:
+                _write_all(fd, data)
+                os.fchmod(fd, mode)
+            finally:
+                os.close(fd)
+            os.rename(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=dir_fd)
+            except OSError:
+                pass
+            raise
+    finally:
+        os.close(dir_fd)
+
+
+def _atomic_write_by_path(folder: str, name: str, data: bytes, real_roots: list[str] | None) -> None:
+    target = os.path.join(folder, name)
+    try:
+        mode = _target_mode(os.lstat(target))
     except FileNotFoundError:
-        mode = 0o666 & ~_current_umask()
-    fd, tmp = tempfile.mkstemp(
-        prefix=os.path.basename(target) + ".", suffix=".skf-tmp", dir=os.path.dirname(target)
-    )
+        mode = _target_mode(None)
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=name + ".", suffix=".skf-tmp", dir=folder)
+    except PermissionError as exc:
+        raise WriteRefused(_FOLDER_READ_ONLY) from exc
     try:
         try:
-            view = memoryview(data)
-            while view:
-                view = view[os.write(fd, view):]
-            os.fsync(fd)
+            _write_all(fd, data)
         finally:
             os.close(fd)
+        real_folder = os.path.realpath(os.path.dirname(tmp))
+        if os.path.normcase(real_folder) != os.path.normcase(folder) or (
+            real_roots is not None and not any(_is_within(real_folder, root) for root in real_roots)
+        ):
+            raise WriteRefused(_FOLDER_CHANGED)
         os.chmod(tmp, mode)
         deadline = time.monotonic() + _REPLACE_WAIT_SECONDS
         while True:
@@ -2535,16 +2641,31 @@ def _is_within(path: str, root: str) -> bool:
     return os.path.normcase(common) == os.path.normcase(root)
 
 
-def _write_refusal(skill: Skill, real_roots: list[str]) -> str | None:
-    """Why --fix must not write this skill's file, or None. A file is written
-    only when its real path (links resolved) lies inside the real path of a
-    scanned root, and only when it is writable."""
+def _write_refusal(skill: Skill, real_roots: list[str]) -> tuple[str | None, str]:
+    """(why --fix must not write this skill's file, or None; its real path).
+    A file is written only when its real path (links resolved) lies inside
+    the real path of a scanned root, and only when it is writable. The real
+    path returned is the one checked, and the one written."""
     real = os.path.realpath(skill.file_path)
     if not any(_is_within(real, root) for root in real_roots):
-        return "its real path is outside the scanned root; the file is kept as is"
+        return "its real path is outside the scanned root; the file is kept as is", real
     if not os.access(real, os.W_OK):
-        return "the file is read-only; it is kept as is"
-    return None
+        return "the file is read-only; it is kept as is", real
+    return None, real
+
+
+def _reread_skill(skill: Skill) -> Skill:
+    """The skill as its file reads now: 1.2.0 reads the file again before it
+    fixes it, so when two scanned paths lead to one file the second fix
+    starts from what the first one wrote."""
+    content, utf8_valid = read_skill_text(skill.file_path)
+    if content == skill.content:
+        return skill
+    parsed = parse_frontmatter(content)
+    return Skill(**{
+        **skill.__dict__, "content": content, "body": parsed.body, "frontmatter": parsed.frontmatter,
+        "frontmatter_raw": parsed.raw, "parse_error": parsed.error, "utf8_valid": utf8_valid,
+    })
 
 
 def apply_fixes(analysis: Analysis, fix_description: bool) -> tuple[list[dict], list[str]]:
@@ -2560,20 +2681,26 @@ def apply_fixes(analysis: Analysis, fix_description: bool) -> tuple[list[dict], 
     fixes, updated = [], []
     real_roots = [os.path.realpath(root) for root in analysis.config.roots_abs]
     for rel, ids in by_file.items():
-        skill = skills[rel]
-        outcome = fix_skill(skill, set(ids), analysis.config, fix_description)
-        if outcome.content != skill.content:
-            refusal = _write_refusal(skill, real_roots)
-            if refusal is not None:
-                outcome.applied = dict.fromkeys(ids, False)
-                outcome.reasons = dict.fromkeys(ids, refusal)
-            else:
-                try:
-                    atomic_write_text(skill.file_path, outcome.content)
-                    updated.append(rel)
-                except OSError as exc:
+        try:
+            skill = _reread_skill(skills[rel])
+        except OSError as exc:
+            outcome = FixOutcome("", dict.fromkeys(ids, False),
+                                 dict.fromkeys(ids, f"read failed: {exc.strerror or exc}; the file is kept as is"))
+        else:
+            outcome = fix_skill(skill, set(ids), analysis.config, fix_description)
+            if outcome.content != skill.content:
+                refusal, real = _write_refusal(skill, real_roots)
+                if refusal is None:
+                    try:
+                        atomic_write_text(real, outcome.content, real_roots)
+                        updated.append(rel)
+                    except WriteRefused as exc:
+                        refusal = str(exc)
+                    except OSError as exc:
+                        refusal = f"write failed: {exc.strerror or exc}"
+                if refusal is not None:
                     outcome.applied = dict.fromkeys(ids, False)
-                    outcome.reasons = dict.fromkeys(ids, f"write failed: {exc}")
+                    outcome.reasons = dict.fromkeys(ids, refusal)
         for rule_id in sorted(ids, key=FIX_ORDER.index):
             entry = {"ruleId": rule_id, "file": rel, "applied": outcome.applied[rule_id]}
             if not entry["applied"]:
@@ -2709,6 +2836,31 @@ def require_roots(config: Config) -> None:
             raise CliError(f"Target not found: {root}")
 
 
+def write_report(config: Config, text: str) -> None:
+    """Write the report to output.reportPath. Like 1.2.0's writeFileSync, the
+    parity profile follows a symlink at that path. The skf profile writes the
+    report only inside the current folder: a reportPath that resolves outside
+    it, directly or through a symlink, is refused (exit 2)."""
+    real = os.path.realpath(config.report_path)
+    roots = None
+    if config.profile == "skf":
+        real_cwd = os.path.realpath(config.cwd)
+        if not _is_within(real, real_cwd):
+            raise CliError(
+                f"output.reportPath resolves outside the current folder: "
+                f"{safe_text(relative_path(config.cwd, config.report_path))} (skf profile)."
+            )
+        roots = [real_cwd]
+    try:
+        os.makedirs(os.path.dirname(real) or ".", exist_ok=True)
+        atomic_write_text(real, text, roots)
+    except WriteRefused as exc:
+        raise CliError(f"Cannot write the report {safe_text(config.report_path)}: {exc}") from exc
+    except OSError as exc:
+        code = errno.errorcode.get(exc.errno or 0, "EIO")
+        raise CliError(f"{code}: {(exc.strerror or 'error').lower()}, open '{safe_text(config.report_path)}'") from exc
+
+
 def cmd_check(opts: argparse.Namespace) -> int:
     cwd = os.getcwd()
     config = resolve_config(cwd, opts.target, opts)
@@ -2749,8 +2901,7 @@ def cmd_check(opts: argparse.Namespace) -> int:
     else:
         text = render_text(summary, diagnostics, scores, fixes, baseline, config.profile)
     if config.report_path and config.output_format in ("json", "sarif"):
-        os.makedirs(os.path.dirname(config.report_path) or ".", exist_ok=True)
-        atomic_write_text(config.report_path, text)
+        write_report(config, text)
     sys.stdout.write(text)
     if summary["errorCount"] > 0 or (config.fail_on_warning and summary["warningCount"] > 0):
         return 1
