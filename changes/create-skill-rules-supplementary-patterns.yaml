@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-create-skill
 summary: |
-  `extraction-rules.yaml` now also records the `find_code` patterns the extraction used: a new `supplementary_patterns` list holds each one, with its node kind, that an export added during extraction records as its `ast_recipe`. A recipe id, a rule label such as `rust-pub-items (inline rule: ...)` and a value the ast-grep on PATH refuses as a pattern are left out. Until now the file named only the recipes the runner ran.
+  `extraction-rules.yaml` now also records the `find_code` patterns the extraction used: a new `supplementary_patterns` list holds each one, with its node kind, that an export added during extraction records as its `ast_recipe`. A recipe id, a rule label such as `rust-pub-items (inline rule: ...)` and a value the ast-grep on PATH refuses as a pattern are left out. The check runs ast-grep in a new folder with a minimal `sgconfig.yml` of its own, so a broken `sgconfig.yml` in the project or above the temp folder cannot make every pattern look refused. Until now the file named only the recipes the runner ran.
 prs: [1332]

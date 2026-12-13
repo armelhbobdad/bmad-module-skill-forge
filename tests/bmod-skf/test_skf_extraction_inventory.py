@@ -1323,24 +1323,45 @@ def _stub_ast_grep(tmp_path, refused):
     return stub
 
 
-def test_supplementary_patterns_check_a_pattern_outside_the_project_folder(tmp_path, monkeypatch):
-    """item1-rest F4: ast-grep reads the sgconfig.yml of the folder it runs in and exits 8 for every pattern
-    when that file is broken, so the check runs in a new empty folder: a project's broken sgconfig.yml cannot
-    make a pattern look refused. The stand-in exits 8 whenever its folder holds an sgconfig.yml, as ast-grep
-    0.51.3 does there."""
+# A stand-in for ast-grep's sgconfig.yml lookup: the first one in its folder or any folder above is read, and a
+# broken one makes it exit 8 for every pattern, as ast-grep 0.51.3 does; a valid one, or none, lets it run (exit 1:
+# no match on empty stdin).
+SGCONFIG_STUB = """import os, sys
+folder = os.getcwd()
+while True:
+    path = os.path.join(folder, "sgconfig.yml")
+    if os.path.exists(path):
+        sys.exit(1 if open(path, encoding="utf-8").read() == "ruleDirs: []\\n" else 8)
+    parent = os.path.dirname(folder)
+    if parent == folder:
+        sys.exit(1)
+    folder = parent
+"""
+
+
+@pytest.mark.parametrize("broken_at", ["project", "temp-root-parent"])
+def test_supplementary_patterns_check_a_pattern_beside_a_config_of_their_own(tmp_path, monkeypatch, broken_at):
+    """item1-rest F4 and review round 2 of PR #1332, rest F3: ast-grep reads the first sgconfig.yml in the folder
+    it runs in or any folder above, and exits 8 for every pattern when that file is broken. The check runs in a new
+    folder holding a minimal sgconfig.yml, so neither the project's broken config nor one above the temp root (a
+    project-local TMPDIR) can make a pattern look refused."""
     project = tmp_path / "project"
-    project.mkdir()
-    (project / "sgconfig.yml").write_text("ruleDirs: [\n  - x\n", encoding="utf-8")
+    temp_root = project / ".tmp"
+    temp_root.mkdir(parents=True)
+    broken = project if broken_at == "project" else tmp_path
+    (broken / "sgconfig.yml").write_text("ruleDirs: [\n  - x\n", encoding="utf-8")
     stub = tmp_path / "ast-grep-stub.py"
-    stub.write_text("import os, sys\nsys.exit(8 if os.path.exists('sgconfig.yml') else 1)\n", encoding="utf-8")
+    stub.write_text(SGCONFIG_STUB, encoding="utf-8")
     folders = []
     real_run = subprocess.run
 
     def run(argv, **kwargs):
-        folders.append(kwargs.get("cwd"))
+        folder = Path(kwargs.get("cwd") or ".")
+        folders.append((folder, (folder / "sgconfig.yml").read_text(encoding="utf-8")))
         return real_run([sys.executable, str(stub), *argv[1:]], **kwargs)
 
     monkeypatch.chdir(project)
+    monkeypatch.setattr(mod.tempfile, "tempdir", str(temp_root))
     monkeypatch.setattr(mod, "_sibling", lambda name: type("Tree", (), {"_resolve_outside_cwd": lambda c: "ag"}))
     monkeypatch.setattr(mod.subprocess, "run", run)
     pattern = "def $F($$$): $$$"
@@ -1348,8 +1369,22 @@ def test_supplementary_patterns_check_a_pattern_outside_the_project_folder(tmp_p
                          "ast_recipe": pattern}]}
     assert mod.supplementary_patterns(data, [], "python") == [
         {"ast_recipe": pattern, "ast_node_type": "function_definition"}]
-    assert len(folders) == 1 and folders[0] and Path(folders[0]).resolve() != project.resolve()
-    assert not Path(folders[0]).exists()  # removed after the check
+    [(folder, config)] = folders
+    assert folder.resolve() != project.resolve() and folder.resolve().parent == temp_root.resolve()
+    assert config == mod.MINIMAL_SGCONFIG == "ruleDirs: []\n"
+    assert not folder.exists()  # removed after the check
+
+
+def test_the_sgconfig_stand_in_reads_a_broken_config_above_its_folder(tmp_path):
+    """The stand-in above models the upward lookup: without the check's own config, the broken one above wins."""
+    (tmp_path / "sgconfig.yml").write_text("ruleDirs: [\n", encoding="utf-8")
+    below = tmp_path / "a" / "b"
+    below.mkdir(parents=True)
+    stub = tmp_path / "stub.py"
+    stub.write_text(SGCONFIG_STUB, encoding="utf-8")
+    assert subprocess.run([sys.executable, str(stub)], cwd=below).returncode == 8
+    (below / "sgconfig.yml").write_text("ruleDirs: []\n", encoding="utf-8")
+    assert subprocess.run([sys.executable, str(stub)], cwd=below).returncode == 1
 
 
 def test_supplementary_patterns_keep_only_find_code_patterns(tmp_path, monkeypatch):

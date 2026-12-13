@@ -1189,6 +1189,8 @@ RECIPES_FILE = Path(__file__).resolve().parent / "shared" / "data" / "ast-grep-r
 _RECIPE_ID = re.compile(r"""^\s*-\s+id:\s*["']?([^\s"'#]+)""", re.MULTILINE)
 # ast-grep's exit code for a pattern it cannot parse ("Cannot parse query as a valid pattern"), on 0.45.3 and 0.51.3.
 AST_GREP_PATTERN_ERROR = 8
+# The sgconfig.yml the pattern check runs beside, so ast-grep reads no other one above its folder.
+MINIMAL_SGCONFIG = "ruleDirs: []\n"
 # A value that starts with a hyphenated name, as a recipe id does: a label naming a rule
 # (`rust-pub-items (inline rule: ...)`), which ast-grep may still parse as `a - b - c (...)`.
 _RULE_LABEL = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?![\w$.(])")
@@ -1205,8 +1207,10 @@ def _recipe_ids() -> set[str]:
 def _pattern_parses(pattern: str, language: str) -> bool:
     """False only when the ast-grep on PATH refuses `pattern` as a pattern of `language` (exit 8). True when it
     parses, and when no ast-grep is found, the language is not one it knows or the run fails otherwise, since
-    none of those says anything of the pattern. It runs in a new empty folder: ast-grep reads the sgconfig.yml
-    of the folder it runs in, and exits 8 for every pattern when that file is broken."""
+    none of those says anything of the pattern. ast-grep reads the first sgconfig.yml it finds in the folder it
+    runs in or any folder above, and exits 8 for every pattern when that file is broken, so the check runs in a
+    new folder holding a minimal sgconfig.yml of its own (MINIMAL_SGCONFIG, as
+    skf-verify-provenance-completeness.py writes): no project's or temp root's config above it is read."""
     try:
         exe = _sibling("skf-source-tree.py")._resolve_outside_cwd("ast-grep")
     except (InventoryError, AttributeError):
@@ -1215,6 +1219,7 @@ def _pattern_parses(pattern: str, language: str) -> bool:
         return True
     try:
         with tempfile.TemporaryDirectory(prefix="skf-pattern-check-") as folder:
+            Path(folder, "sgconfig.yml").write_text(MINIMAL_SGCONFIG, encoding="utf-8")
             proc = subprocess.run([exe, "run", "-p", pattern, "-l", language, "--stdin"], input="",
                                   capture_output=True, text=True, timeout=30, cwd=folder)
     except (OSError, subprocess.SubprocessError):
