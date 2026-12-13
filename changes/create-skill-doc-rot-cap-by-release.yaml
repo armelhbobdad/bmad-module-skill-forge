@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  When the doc-rot scan has more candidates than its cap, a line under a release older than the skill's own release series now comes after every other candidate. Keyword lines from years of old releases used to fill the cap first and push out a changelog line that names an export under the skill's own release, the one a live correction is most likely to be. `scan-doc-rot.py` takes the skill's version through a new `--version` option for this.

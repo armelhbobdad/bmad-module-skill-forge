@@ -715,6 +715,64 @@ def test_cap_without_a_skill_md_feeder_shares_by_turns():
     assert _kept(kept) == [("changelog.md", 1), ("changelog.md", 2), ("releases.md", 1)]
 
 
+def _old_keywords_and_a_current_mention():
+    """60 keyword lines under 1.x releases, then one plain export mention under 3.2.0."""
+    matches = [dict(_candidate("changelog.md", i), release=f"## [1.{i}.0]") for i in range(60)]
+    mention = dict(_candidate("changelog.md", 500, None, None), release="## [3.2.0] - 2026-11-01",
+                   section="### Added")
+    return matches + [mention]
+
+
+def test_cap_with_version_keeps_a_current_series_mention_over_old_keyword_lines():
+    """A keyword line of an old release is history the extracted API already
+    reflects; an export mention under the skill's own series may be the live
+    change, so it takes its place first."""
+    matches = _old_keywords_and_a_current_mention()
+    kept, dropped = apply_cap(matches, 50, None)
+    assert 500 not in [m["line_number"] for m in kept] and dropped == 11
+    kept, dropped = apply_cap(matches, 50, None, "3.2.1")
+    assert ("changelog.md", 500) in _kept(kept) and dropped == 11
+    assert _kept(kept)[:49] == [("changelog.md", i) for i in range(49)]
+
+
+@pytest.mark.parametrize("version, start", [
+    ("2.3.1", (2, 0, 0)), ("v2.3.1", (2, 0, 0)), ("0.17.2", (0, 17, 0)), ("1.0", (1, 0, 0)),
+    ("2.3.1-rc.1", (2, 0, 0)), ("latest", None), ("", None), (None, None),
+])
+def test_series_start(version, start):
+    assert mod.series_start(version) == start
+
+
+@pytest.mark.parametrize("release, older", [
+    ("## [1.9.0] - 2020-01-01", True),   # an earlier major
+    ("## [2.0.0]", False),               # the series' first release
+    ("## v2.3.1", False),                 # the version itself
+    ("## [3.0.0]", False),               # a later release
+    ("## [Unreleased]", False),
+    ("## What's Changed", False),        # no version
+    (None, False),
+])
+def test_older_release_reads_the_heading_version(release, older):
+    assert mod.older_release({"release": release}, mod.series_start("2.3.1")) is older
+
+
+def test_older_release_below_1_0_reads_the_minor_version():
+    start = mod.series_start("0.17.2")
+    assert mod.older_release({"release": "## 0.16.4"}, start) is True
+    assert mod.older_release({"release": "## 0.17.0"}, start) is False
+
+
+def test_cap_with_version_keeps_the_skill_md_lines_after_upstream_lines_of_their_group():
+    matches = _cap_fixture()
+    kept, _ = apply_cap(matches, 8, "SKILL.md", "2.3.1")
+    assert {m["source"] for m in kept} == {"changelog.md", "releases.md"}
+
+
+def test_cap_without_a_series_in_the_version_is_the_plain_cap():
+    matches = _old_keywords_and_a_current_mention()
+    assert apply_cap(matches, 50, None, "latest") == apply_cap(matches, 50, None)
+
+
 def test_cap_at_or_above_total_is_a_no_op():
     matches = _cap_fixture()
     kept, dropped = apply_cap(matches, len(matches), "SKILL.md")
@@ -936,6 +994,20 @@ def test_cli_provenance_flag_adds_the_export_mentions(tmp_path):
     data = json.loads(proc.stdout)
     assert [m["line_number"] for m in data["matches"]] == [7, 8, 11, 14]
     assert data["exports_known"] == 6
+
+
+def test_cli_version_flag_ranks_old_releases_last(tmp_path):
+    lines = ["# Changelog", "", "## [3.2.0]", "", "### Added", "", "- `Client.reconnect` now retries.", ""]
+    for i in range(60):
+        lines += [f"## [1.{i}.0]", "", f"- helper_{i} is deprecated.", ""]
+    changelog = tmp_path / "changelog.md"
+    changelog.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    provenance = tmp_path / "provenance-map.json"
+    provenance.write_text(json.dumps({"entries": [{"export_name": "Client.reconnect"}]}), encoding="utf-8")
+    base = [sys.executable, str(SCRIPT_PATH), "--provenance", str(provenance), str(changelog)]
+    for extra, kept in (([], False), (["--version", "3.2.0"], True)):
+        out = json.loads(subprocess.run(base + extra, capture_output=True, text=True, check=True).stdout)
+        assert (out["match_count"], any(m["line_number"] == 7 for m in out["matches"])) == (50, kept)
 
 
 def test_cli_default_cap_is_the_candidate_pool(tmp_path):

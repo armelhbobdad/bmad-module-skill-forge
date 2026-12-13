@@ -53,7 +53,13 @@ GitHub's generated `## What's Changed` and a pull request template's
 ranks the feeders share the cap in turns, so a years-deep changelog cannot
 crowd out the release notes, and the compiled SKILL.md's own lines of a rank
 come after every other feeder's lines of that rank, so the skill's own text
-never outranks an upstream line of the same rank.
+never outranks an upstream line of the same rank. With --version (the version
+the skill documents), a candidate whose `release` is older than that
+version's release series (below 2.0.0 for 2.3.1, below 0.17.0 for 0.17.2)
+takes only the places every other candidate leaves, whatever its rank: a
+keyword line of an old release is history the extracted API already
+reflects, while an export mention under the skill's own series may be the
+live change.
 Nothing is silently destroyed: a collapsed record carries `occurrences` and
 `duplicate_of`, and the counts of what was collapsed and capped are reported
 so the step can log them.
@@ -77,6 +83,13 @@ CLI usage:
                      unreadable: no export is known, as without the flag.
   --max-candidates   cap on emitted candidates (default 50). 0 or negative
                      means unlimited.
+  --version          the version the skill documents (`2.3.1`, `v0.17.2`):
+                     when the pool is capped, candidates under a release
+                     older than its release series (the same major version,
+                     or the same minor version below 1.0.0) come after every
+                     other candidate. Unreleased, a later release and no
+                     release are not older. A value with no `major.minor`
+                     changes nothing, as without the flag.
 
   Missing or empty files are skipped silently (not an error), matching §1's
   "attempt to load; if it does not exist or is empty, skip it."
@@ -410,8 +423,37 @@ def rank(match: dict) -> int:
     return 0 if change_section(match.get("section")) else 1
 
 
+# The first `major.minor[.patch]` of a version or of a release heading.
+_VERSION = re.compile(r"(?<![\d.])v?(\d+)\.(\d+)(?:\.(\d+))?")
+_UNRELEASED = re.compile(r"\bunreleased\b", re.IGNORECASE)
+
+
+def series_start(version: str | None) -> tuple[int, int, int] | None:
+    """The first release of `version`'s release series: (major, 0, 0), or
+    (0, minor, 0) below 1.0.0, as step-doc-rot.md reads a series (2.0.0 to
+    2.3.1 for 2.3.1, 0.17.0 to 0.17.2 for 0.17.2). None when `version` holds
+    no `major.minor`."""
+    found = _VERSION.search(version or "")
+    if not found:
+        return None
+    major, minor = int(found.group(1)), int(found.group(2))
+    return (major, 0, 0) if major else (0, minor, 0)
+
+
+def older_release(match: dict, start: tuple[int, int, int] | None) -> bool:
+    """True when the candidate's `release` names a version below `start`.
+    Unreleased, a heading with no version and no release are never older."""
+    release = match.get("release")
+    if start is None or not release or _UNRELEASED.search(release):
+        return False
+    found = _VERSION.search(release)
+    if not found:
+        return False
+    return (int(found.group(1)), int(found.group(2)), int(found.group(3) or 0)) < start
+
+
 def apply_cap(
-    matches: list[dict], cap: int, skill_md_source: str | None
+    matches: list[dict], cap: int, skill_md_source: str | None, version: str | None = None
 ) -> tuple[list[dict], int]:
     """Keep at most `cap` candidates. Returns (kept, dropped).
 
@@ -422,20 +464,26 @@ def apply_cap(
     feeder (a years-deep changelog) cannot crowd out the rest. The compiled
     SKILL.md's own candidates take only the places of their rank left after
     every other feeder's, because its body restates what compile wrote: the
-    skill's own text never outranks an upstream line of its rank. The kept records are
-    returned in scan order, so a run that does not hit the cap is ordered
-    exactly as the scan.
+    skill's own text never outranks an upstream line of its rank. With
+    `version`, the candidates under a release older than its series come
+    after all the others, ordered among themselves the same way, so an old
+    release's keyword line never takes the place of a line of the skill's
+    own series. The kept records are returned in scan order, so a run that
+    does not hit the cap is ordered exactly as the scan.
     """
     if cap <= 0 or len(matches) <= cap:
         return matches, 0
+    start = series_start(version)
     order: list[int] = []
-    for level in (0, 1):
-        by_feeder: dict[str, list[int]] = {}
-        for i, m in enumerate(matches):
-            if m["source"] != skill_md_source and rank(m) == level:
-                by_feeder.setdefault(m["source"], []).append(i)
-        order += [i for turn in itertools.zip_longest(*by_feeder.values()) for i in turn if i is not None]
-        order += [i for i, m in enumerate(matches) if m["source"] == skill_md_source and rank(m) == level]
+    for old in (False, True):
+        for level in (0, 1):
+            group = [i for i, m in enumerate(matches) if older_release(m, start) is old and rank(m) == level]
+            by_feeder: dict[str, list[int]] = {}
+            for i in group:
+                if matches[i]["source"] != skill_md_source:
+                    by_feeder.setdefault(matches[i]["source"], []).append(i)
+            order += [i for turn in itertools.zip_longest(*by_feeder.values()) for i in turn if i is not None]
+            order += [i for i in group if matches[i]["source"] == skill_md_source]
     keep = sorted(order[:cap])
     return [matches[i] for i in keep], len(matches) - cap
 
@@ -473,6 +521,7 @@ def scan_files(
     *,
     max_candidates: int = DEFAULT_MAX_CANDIDATES,
     provenance: str | None = None,
+    version: str | None = None,
 ) -> dict:
     """Scan every feeder + the skill-md feeder, apply the self-authorship
     exclusions, collapse duplicates, cap the candidate pool, and return the
@@ -506,7 +555,7 @@ def scan_files(
     matches, front_excluded = apply_frontmatter_exclusion(matches, skill_md, skill_md_text)
     matches, section_excluded = apply_migration_exclusion(matches, skill_md, skill_md_text)
     matches, deduped = collapse_duplicates(matches)
-    matches, capped = apply_cap(matches, max_candidates, skill_md)
+    matches, capped = apply_cap(matches, max_candidates, skill_md, version)
     return {
         "scanned": scanned,
         "scanned_skipped": scanned_skipped,
@@ -562,6 +611,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "that names one of its entries[].export_name values is a candidate too.",
     )
     parser.add_argument(
+        "--version",
+        dest="version",
+        default=None,
+        help="The version the skill documents: when the pool is capped, candidates under a release older "
+        "than its release series come after every other candidate.",
+    )
+    parser.add_argument(
         "--max-candidates",
         dest="max_candidates",
         type=int,
@@ -582,7 +638,8 @@ def main(argv=None) -> int:
         parser.print_usage(file=sys.stderr)
         print("error: supply at least one feeder path or --skill-md", file=sys.stderr)
         return 1
-    result = scan_files(feeders, args.skill_md, max_candidates=args.max_candidates, provenance=args.provenance)
+    result = scan_files(feeders, args.skill_md, max_candidates=args.max_candidates, provenance=args.provenance,
+                        version=args.version)
     print(json.dumps(result, indent=2))
     return 0
 
