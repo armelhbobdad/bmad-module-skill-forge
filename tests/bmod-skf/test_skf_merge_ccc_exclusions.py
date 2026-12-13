@@ -105,7 +105,8 @@ V2_KEYS = {
     "status", "version", "settings_yml_path", "settings_yml_existed", "ccc_init",
     "settings_ready", "not_ready_reason", "patterns_added", "patterns_added_list",
     "patterns_removed", "patterns_removed_list", "patterns_already_present",
-    "effective_patterns", "written", "gitignore_updated", "index_action", "warnings",
+    "effective_patterns", "written", "gitignore_updated", "index_action", "index_estimate", "embedder",
+    "warnings",
 }
 
 
@@ -135,6 +136,10 @@ def _isolated_git_env(monkeypatch, tmp_path):
     empty_xdg = tmp_path / "empty-xdg-config"
     empty_xdg.mkdir()
     monkeypatch.setenv("XDG_CONFIG_HOME", str(empty_xdg))
+    # ccc's user settings: an empty folder, so the machine's own embedder never reaches a result.
+    empty_ccc = tmp_path / "empty-ccc-home"
+    empty_ccc.mkdir()
+    monkeypatch.setenv(mod.CCC_DIR_ENV, str(empty_ccc))
 
 
 @pytest.fixture
@@ -3993,3 +3998,93 @@ def test_check_index_cli_other_usage_errors(tmp_path, tmp_project):
     both = subprocess.run([sys.executable, str(SCRIPT_PATH), "--check-index", str(tmp_path),
                            "--clone-root", str(tmp_path), "--language", "Python"], capture_output=True, timeout=60)
     assert both.returncode == 2
+
+
+# ─── Embedder and first-index size (#1315) ──────────────────────────────────
+
+
+SECRET = "sk-do-not-leak-0123456789"
+
+
+def _global_settings(tmp_path: Path, monkeypatch, embedding) -> Path:
+    """A ccc user settings folder whose global_settings.yml holds `embedding` and an envs block with a key."""
+    folder = tmp_path / "ccc-home"
+    data = {"envs": {"VOYAGE_API_KEY": SECRET}}
+    if embedding is not None:
+        data = {"embedding": embedding, **data}
+    _write_yaml(folder / "global_settings.yml", data)
+    monkeypatch.setenv(mod.CCC_DIR_ENV, str(folder))
+    return folder
+
+
+@pytest.mark.parametrize("embedding,expected", [
+    ({"provider": "litellm", "model": "voyage/voyage-4-large"},
+     {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}),
+    ({"model": "text-embedding-3-small"}, {"provider": "litellm", "model": "text-embedding-3-small", "local": False}),
+    ({"provider": "sentence-transformers", "model": "Snowflake/snowflake-arctic-embed-xs"},
+     {"provider": "sentence-transformers", "model": "Snowflake/snowflake-arctic-embed-xs", "local": True}),
+    ({"provider": "litellm", "model": "it's\\odd"}, {"provider": "litellm", "model": "it`s/odd", "local": False}),
+    (None, None),
+    ("not a mapping", None),
+], ids=["hosted-litellm", "provider-left-out", "local", "payload-safe", "no-embedding", "bad-embedding"])
+def test_read_embedder_reads_provider_and_model_and_never_the_envs(tmp_path, monkeypatch, embedding, expected):
+    """ccc indexes with the embedder its global_settings.yml names; litellm is ccc's default provider."""
+    _global_settings(tmp_path, monkeypatch, embedding)
+    found = mod.read_embedder()
+    assert found == expected
+    assert SECRET not in json.dumps(found)
+
+
+def test_read_embedder_falls_back_to_the_home_folder_and_reads_none_when_missing(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    _write_yaml(home / ".cocoindex_code" / "global_settings.yml", {"embedding": {"model": "m"}})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv(mod.CCC_DIR_ENV, "")
+    assert mod.read_embedder() == {"provider": "litellm", "model": "m", "local": False}
+    monkeypatch.setenv(mod.CCC_DIR_ENV, str(tmp_path / "nowhere"))
+    assert mod.read_embedder() is None
+
+
+def _git_project(project: Path, files: dict[str, str]) -> None:
+    subprocess.run(["git", "init", "-q", str(project)], check=True, capture_output=True)
+    for name, text in files.items():
+        (project / name).parent.mkdir(parents=True, exist_ok=True)
+        (project / name).write_text(text, encoding="utf-8")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_estimate_counts_the_files_ccc_would_index(tmp_project):
+    _git_project(tmp_project, {
+        "a.py": "", "docs/b.md": "", "src/c.py": "", "src/d.txt": "",
+        "node_modules/x/e.py": "", ".hidden/f.py": "", "skills/s/SKILL.md": "", "ignored/g.py": "",
+        ".gitignore": "ignored/\n",
+    })
+    data = {"include_patterns": ["**/*.py", "**/*.{md,mdx}"],
+            "exclude_patterns": CCC_DEFAULTS + ["skills", "!skills/keep"]}
+    # a.py, docs/b.md, src/c.py: not d.txt (no include), node_modules, .hidden, skills, the gitignored folder.
+    assert mod.estimate_index_files(tmp_project, data) == 3
+    assert mod.estimate_index_files(tmp_project, {"exclude_patterns": CCC_DEFAULTS}) is None, "no include_patterns"
+
+
+def test_estimate_is_none_outside_git(tmp_project):
+    (tmp_project / "a.py").write_text("", encoding="utf-8")
+    assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) is None
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_run_merge_estimates_only_a_first_index(tmp_project, tmp_path, monkeypatch):
+    _git_project(tmp_project, {"a.py": "", "b.md": ""})
+    _seed_ccc_settings(tmp_project)
+    _global_settings(tmp_path, monkeypatch, {"provider": "litellm", "model": "voyage/voyage-4-large"})
+    first = _merge(tmp_project)
+    assert (first["index_action"], first["index_estimate"]) == ("index", 2)
+    assert first["embedder"] == {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}
+    assert SECRET not in json.dumps(first)
+    # An index database there, or a file count on record, makes it a refresh: no estimate.
+    (tmp_project / ".cocoindex_code" / "target_sqlite.db").write_bytes(b"")
+    assert _merge(tmp_project)["index_estimate"] is None
+    (tmp_project / ".cocoindex_code" / "target_sqlite.db").unlink()
+    prior = _write_yaml(tmp_path / "forge-tier.yaml", {"ccc_index": {"status": "fresh", "file_count": 2}})
+    assert _merge(tmp_project, prior=prior)["index_estimate"] is None
+    assert _merge(tmp_project, skip_index=True)["index_estimate"] is None, "no index this run"

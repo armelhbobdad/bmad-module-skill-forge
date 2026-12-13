@@ -1,0 +1,4 @@
+type: added
+scope: skf-init-forge
+summary: |
+  Setup now says when the ccc index can send code off the machine, and when a first index will be large. The `SKF_SETUP_RESULT_JSON` envelope warns `ccc_embedder_remote: <provider> <model>` when ccc's `global_settings.yml` names any embedder but a local `sentence-transformers` model (ccc's default provider, used when the file names none, is LiteLLM, which can be a hosted API), and `ccc_index_large: about <n> files in a first index` when the first index covers 1000 files or more. FORGE STATUS shows both under CCC Index, the second with the way to leave folders out first: run `/skf-init-forge --ccc-skip-index`, add them to `exclude_patterns` in `.cocoindex_code/settings.yml`, then run setup again. `skf-merge-ccc-exclusions.py` reports the two in new `embedder` and `index_estimate` result fields; it reads only the embedding provider and model from ccc's settings, never their `envs` block.

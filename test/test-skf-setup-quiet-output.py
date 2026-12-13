@@ -1431,9 +1431,13 @@ def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_ou
     notice = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
     first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
     line = next(l for l in first_run.splitlines() if l.startswith("**About the ccc index:**"))
-    assert line == ("**About the ccc index:** ccc builds it with the embedding provider its own settings name, which "
-                    "may be a remote API that receives the project's files SKF does not exclude; to set up without "
-                    "building it, run it with `--ccc-skip-index`.")
+    # #1315: it names where ccc's embedder is set, and the order that keeps folders out of a first index.
+    assert line == ("**About the ccc index:** ccc builds it with the embedding provider its own `global_settings.yml` "
+                    "names, which may be a remote API that receives the project's files SKF does not exclude, and a "
+                    "first index of a large project can take many minutes. To set up without building it, run it "
+                    "with `--ccc-skip-index`; to leave folders out of the first index, run it with "
+                    "`--ccc-skip-index`, add them to `exclude_patterns` in `.cocoindex_code/settings.yml`, then run "
+                    "it again.")
     assert first_run.index("then create or refresh the project ccc index") < first_run.index(line)
 
 

@@ -393,6 +393,12 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   marks clean-stale removed, its `qmd_pending_cleared`: QMD now lists
   files for them, so they get no warning),
   "ccc_index_deferred" (bool: --defer-index skipped a due index build),
+  "ccc_embedder" ({"provider", "model", "local"} or null: the embedder
+  ccc indexes with; one whose provider is not sentence-transformers is
+  the warning `ccc_embedder_remote: <provider> <model>` and an Embedder
+  line), "ccc_index_estimate" (int or null: a first index's file count;
+  CCC_LARGE_INDEX_FILES or more is the warning `ccc_index_large: about
+  <n> files in a first index` and a First index line),
   and "require_tier" (the tier --require-tier named, or null). The staged
   helper outputs supply every one of them but the two resolved paths,
   which the path options give with `config_path`: setup's
@@ -493,6 +499,10 @@ TOOL_KEYS = ("ast_grep", "gh_cli", "qmd", "ccc")
 TOOL_VERSION_KEYS = (*TOOL_KEYS, "git", "uv")
 # The first x.y or x.y.z of a version line, as skf-detect-tools.py reads it.
 VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+(?:\.\d+)?")
+# A first ccc index of this many files or more gets the ccc_index_large warning.
+CCC_LARGE_INDEX_FILES = 1000
+# ccc's one embedding provider that runs on this machine (skf-merge-ccc-exclusions.py).
+LOCAL_EMBEDDER = "sentence-transformers"
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
 VALID_FILES = ("forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index")
 VALID_CCC_STATUS = ("fresh", "created", "failed", "none", "skipped")
@@ -630,6 +640,27 @@ def _tool_versions(maybe_tools) -> dict:
     return {key: _bare_version(_dict(tools.get(key)).get("version")) for key in TOOL_VERSION_KEYS}
 
 
+def _embedder_text(embedder: dict) -> str:
+    """A non-local ccc embedder as `<provider> <model>`, the model left out when the settings name none."""
+    return " ".join(str(part) for part in (embedder.get("provider") or "litellm", embedder.get("model")) if part)
+
+
+def _remote_embedder(payload: dict) -> dict | None:
+    """The staged ccc embedder when it is not ccc's local sentence-transformers one, else None."""
+    embedder = payload.get("ccc_embedder")
+    if isinstance(embedder, dict) and embedder.get("provider") != LOCAL_EMBEDDER:
+        return embedder
+    return None
+
+
+def _large_first_index(payload: dict) -> int | None:
+    """The first index's estimated file count when it is CCC_LARGE_INDEX_FILES or more, else None."""
+    estimate = payload.get("ccc_index_estimate")
+    if isinstance(estimate, int) and not isinstance(estimate, bool) and estimate >= CCC_LARGE_INDEX_FILES:
+        return estimate
+    return None
+
+
 def _compute_tool_deltas(current: dict, previous) -> tuple[list[str], list[str]]:
     """Return (added, removed) tool-key lists, sorted for determinism.
 
@@ -703,6 +734,13 @@ def _assemble_warnings(payload: dict) -> list[str]:
     failure_reason = payload.get("ccc_indexing_failed_reason")
     if failure_reason:
         warnings.append(f"ccc_indexing_failed: {failure_reason}")
+    # Code leaves the machine whenever ccc indexes with a LiteLLM model (#1315).
+    embedder = _remote_embedder(payload)
+    if embedder is not None:
+        warnings.append(f"ccc_embedder_remote: {_embedder_text(embedder)}")
+    large = _large_first_index(payload)
+    if large is not None:
+        warnings.append(f"ccc_index_large: about {large} files in a first index")
     if payload.get("require_tier_satisfied") is False:
         missing = payload.get("require_tier_failure_missing", []) or []
         warnings.append(
@@ -978,6 +1016,10 @@ def fold_staged(payload: dict, staged: dict) -> dict:
                           failed, with the error as its reason, and so
                           does no file at all when detect-tools.json
                           reports ccc available (step 1b ran the helper)
+                          ccc_embedder (its `embedder`: the provider and
+                          model ccc indexes with) and ccc_index_estimate
+                          (its `index_estimate`, a first index's file
+                          count), both null when it failed
       seed-sidecar.json   preferences_created (its `preferences` is
                           "created") and sidecar_gitignore_added (its
                           `gitignore` is "added"); both false when the
@@ -1044,6 +1086,8 @@ def fold_staged(payload: dict, staged: dict) -> dict:
             "gitignore_updated": ok and result.get("gitignore_updated") is True,
             "ccc_exclusion_warnings": _strings(result.get("warnings")) if ok else [],
             "ccc_index_deferred": ok and result.get("index_action") == "defer",
+            "ccc_embedder": _dict(result.get("embedder")) or None if ok else None,
+            "ccc_index_estimate": result.get("index_estimate") if ok else None,
         })
         index = _dict(result.get("index"))
         if not ok:
@@ -1411,6 +1455,16 @@ def render_report(payload: dict, copy: dict) -> list[str]:
             ("failed", "indexing failed, semantic discovery unavailable this session"
                        + (f" ({reason})" if reason else "")),
         ) if index == status]
+        embedder = _remote_embedder(payload)
+        if embedder is not None:
+            ccc.append(f"  Embedder: {_embedder_text(embedder)}. ccc sends the chunks of every file it indexes to this "
+                       "embedder, which can be a hosted API; to keep the code on this machine, name a "
+                       "sentence-transformers model in ccc's global_settings.yml")
+        large = _large_first_index(payload)
+        if large is not None:
+            ccc.append(f"  First index: about {large} files. To leave folders out of a first index, run "
+                       "`/skf-init-forge --ccc-skip-index`, add them to exclude_patterns in "
+                       ".cocoindex_code/settings.yml, then run `/skf-init-forge` again")
         notes = _strings(payload.get("ccc_exclusion_warnings"))
         if notes:
             # Shown as the merge helper wrote them, like the envelope: a note

@@ -2105,6 +2105,9 @@ def _empty(cause=None) -> dict:
                     hygiene_empty_causes={"a-docs": cause} if cause else {})
 
 
+# The embedder ccc indexes with, as skf-merge-ccc-exclusions.py reads it from global_settings.yml (#1315).
+VOYAGE = {"provider": "litellm", "model": "voyage/voyage-4-large", "local": False}
+LOCAL = {"provider": "sentence-transformers", "model": "Snowflake/snowflake-arctic-embed-xs", "local": True}
 QUICK = {"tier": "Quick", "previous_tier": "Quick", "tools": _probes(ast=NO_AST, gh=NO_GH),
          "previous_tools": {"ast_grep": False, "gh_cli": False, "qmd": False, "ccc": False}}
 DEEP = {"tier": "Deep", "previous_tier": "Deep", "tools": _probes(qmd=QMD), "qmd_status": "healthy",
@@ -2220,6 +2223,15 @@ BANNER_CASES = [
      "refreshes the index"),
     ('ccc_index_result is "failed"', _ccc(index="failed", ccc_indexing_failed_reason="daemon down"), _ccc(),
      "  indexing failed, semantic discovery unavailable this session (daemon down)"),
+    ('ccc_embedder.provider is not "sentence-transformers"', _ccc(ccc_embedder=VOYAGE), _ccc(ccc_embedder=LOCAL),
+     "  Embedder: litellm voyage/voyage-4-large. ccc sends the chunks of every file it indexes to this embedder, "
+     "which can be a hosted API; to keep the code on this machine, name a sentence-transformers model in ccc's "
+     "global_settings.yml"),
+    ("ccc_index_estimate >= 1000", _ccc(index="created", count=2096, ccc_index_estimate=2095),
+     _ccc(index="created", count=999, ccc_index_estimate=999),
+     "  First index: about 2095 files. To leave folders out of a first index, run `/skf-init-forge "
+     "--ccc-skip-index`, add them to exclude_patterns in .cocoindex_code/settings.yml, then run `/skf-init-forge` "
+     "again"),
     ("ccc_exclusion_warnings is non-empty", _ccc(ccc_exclusion_warnings=["a note"]), _ccc(),
      "  CCC exclusion notes:"),
     ("preferences_created is true", {"preferences_created": True}, {"preferences_created": False},
@@ -2368,9 +2380,9 @@ def _shown(line: str, condition: str) -> str:
 
 
 def test_every_template_condition_has_its_case_in_template_order():
-    """The template is what render-report prints: 53 conditions, a case for each."""
+    """The template is what render-report prints: 55 conditions, a case for each."""
     entries = _template_entries()
-    assert len(entries) == 53
+    assert len(entries) == 55
     assert [condition for condition, _ in entries] == [case[0] for case in BANNER_CASES]
     assert "{headless_mode}" not in "\n".join(_template_lines())
 
@@ -3725,7 +3737,7 @@ def test_after_a_sweep_git_lists_nothing_under_the_run_root_and_still_lists_bmad
     assert status == ["?? _bmad-output/planning/prd.md"]
 
 
-# ─── tool versions ──────────────────────────────────────────────────────────
+# ─── tool versions, the ccc embedder and a large first index (#1315) ────────
 
 
 def test_tool_versions_come_from_the_detector_probes_and_validate(tmp_path):
@@ -3757,3 +3769,34 @@ def test_a_first_run_reports_no_previous_tier_and_no_tier_change():
     env = mod.assemble_envelope(_baseline_payload())["skf_setup"]
     assert (env["previous_tier"], env["tier_changed"]) == (None, False)
     assert env["tools_added"] == ["ast_grep", "ccc", "gh_cli", "qmd"]
+
+
+@pytest.mark.parametrize("embedder,warning", [
+    (VOYAGE, "ccc_embedder_remote: litellm voyage/voyage-4-large"),
+    ({"provider": "litellm", "model": None, "local": False}, "ccc_embedder_remote: litellm"),
+    (LOCAL, None),
+    (None, None),
+], ids=["hosted", "no-model", "local", "unread"])
+def test_a_litellm_embedder_is_a_warning(embedder, warning):
+    warnings = mod.assemble_envelope({**_baseline_payload(), "ccc_embedder": embedder})["skf_setup"]["warnings"]
+    assert [w for w in warnings if w.startswith("ccc_embedder")] == ([warning] if warning else [])
+
+
+@pytest.mark.parametrize("estimate,warning", [
+    (2095, "ccc_index_large: about 2095 files in a first index"),
+    (1000, "ccc_index_large: about 1000 files in a first index"),
+    (999, None), (None, None), (True, None),
+])
+def test_a_first_index_of_a_thousand_files_or_more_is_a_warning(estimate, warning):
+    warnings = mod.assemble_envelope({**_baseline_payload(), "ccc_index_estimate": estimate})["skf_setup"]["warnings"]
+    assert [w for w in warnings if w.startswith("ccc_index_large")] == ([warning] if warning else [])
+
+
+def test_fold_staged_takes_the_embedder_and_the_estimate_from_the_ccc_result():
+    result = {**CCC_RESULT, "index_estimate": 2095, "embedder": VOYAGE}
+    folded = mod.fold_staged({}, {mod.STAGED_CCC: result})
+    assert (folded["ccc_embedder"], folded["ccc_index_estimate"]) == (VOYAGE, 2095)
+    failed = mod.fold_staged({}, {mod.STAGED_CCC: {"status": "error", "message": "boom", "embedder": VOYAGE}})
+    assert (failed["ccc_embedder"], failed["ccc_index_estimate"]) == (None, None)
+    older = mod.fold_staged({}, {mod.STAGED_CCC: CCC_RESULT})
+    assert (older["ccc_embedder"], older["ccc_index_estimate"]) == (None, None), "a result with neither key"

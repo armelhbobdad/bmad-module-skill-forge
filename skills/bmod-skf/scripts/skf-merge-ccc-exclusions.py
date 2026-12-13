@@ -403,6 +403,34 @@ Output (single JSON document on stdout, ASCII only):
     "gitignore_updated":         bool,
     "index_action":              "index" | "keep" | "skip" | "defer"
                                  | "fail",
+    "index_estimate":            int | null,  about how many files a
+                                         first index reads: set when
+                                         index_action is "index" and no
+                                         index exists yet (no
+                                         .cocoindex_code/target_sqlite.db
+                                         and no file count on record);
+                                         the files git lists, filtered by
+                                         settings.yml's include_patterns
+                                         and exclude_patterns as ccc reads
+                                         them (`!` entries left out). Null
+                                         otherwise, or when git cannot
+                                         list the files
+    "embedder":                  {"provider": str, "model": str | null,
+                                  "local": bool} | null,  the embedder
+                                         ccc indexes with, from
+                                         $COCOINDEX_CODE_DIR/global_settings.yml
+                                         (else ~/.cocoindex_code/): its
+                                         embedding.provider (litellm, ccc's
+                                         default, when unset) and model;
+                                         local only for
+                                         sentence-transformers, since any
+                                         other provider is a LiteLLM model,
+                                         which can be a hosted API that
+                                         receives every indexed file's
+                                         chunks. The file's envs block is
+                                         never read into the result. Null
+                                         when the file cannot be read or
+                                         has no embedding block
     "index":                     only with --build-index:
                                  {"status": "fresh" | "created" | "skipped"
                                             | "failed",
@@ -604,6 +632,15 @@ CCC_CLASS_ESCAPES = frozenset("*?[]{}")
 
 SETTINGS_DIR = ".cocoindex_code"
 SETTINGS_NAME = "settings.yml"
+# ccc's vector index, in .cocoindex_code/ unless $COCOINDEX_CODE_DB_PATH_MAPPING moves it.
+INDEX_DB_NAME = "target_sqlite.db"
+# ccc's user settings: $COCOINDEX_CODE_DIR/global_settings.yml, else ~/.cocoindex_code/global_settings.yml.
+CCC_DIR_ENV = "COCOINDEX_CODE_DIR"
+GLOBAL_SETTINGS_NAME = "global_settings.yml"
+# The one embedding provider ccc runs on this machine; any other value, and
+# no value (ccc's default is litellm), builds the LiteLLM embedder.
+LOCAL_EMBEDDER = "sentence-transformers"
+DEFAULT_EMBEDDER = "litellm"
 BACKUP_NAME = "settings.yml.skf-repair"
 FIX_HINT = ("change it with bmad setup skf, or set it under [modules.skf] in "
             "_bmad/custom/config.toml at the project root")
@@ -2050,6 +2087,12 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
             f"-{len(state['removed'])}) but the index was not rebuilt; run ccc index in "
             "the project root or re-run /skf-init-forge without --ccc-skip-index"
         )
+    estimate = None
+    if action == "index" and _first_index(root, prior_state_from):
+        try:
+            estimate = estimate_index_files(root, load_settings(target))
+        except HelperError:
+            estimate = None
 
     return {
         "status": "ok",
@@ -2068,6 +2111,8 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
         "written": state["written"],
         "gitignore_updated": _read_bytes_or_none(gitignore) != gitignore_before,
         "index_action": action,
+        "index_estimate": estimate,
+        "embedder": read_embedder(),
         "warnings": [_payload_safe(w) for w in warnings],
     }
 
@@ -2133,6 +2178,85 @@ def include_covers(pattern, ext: str) -> bool:
         if rx is not None and rx.fullmatch(probe):
             return True
     return False
+
+
+# ─── Embedder and first-index size ──────────────────────────────────────────
+
+
+def read_embedder() -> dict | None:
+    """The embedder ccc indexes with, from its user settings; None when they cannot be read.
+
+    {"provider", "model", "local"}: `embedding.provider` (ccc's default,
+    litellm, when the file names none), `embedding.model` (null when it
+    names none) and whether the provider runs on this machine. Only those
+    two keys are read into the result: the file's `envs` block, which can
+    hold API keys, never leaves this function.
+    """
+    folder = os.environ.get(CCC_DIR_ENV) or ""
+    try:
+        path = (Path(folder) if folder.strip() else Path.home() / ".cocoindex_code") / GLOBAL_SETTINGS_NAME
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, RuntimeError, ValueError, yaml.YAMLError):
+        return None
+    embedding = data.get("embedding") if isinstance(data, dict) else None
+    if not isinstance(embedding, dict):
+        return None
+    provider, model = embedding.get("provider"), embedding.get("model")
+    provider = provider.strip() if isinstance(provider, str) and provider.strip() else DEFAULT_EMBEDDER
+    model = model.strip() if isinstance(model, str) and model.strip() else None
+    return {"provider": _payload_safe(provider)[:100], "model": _payload_safe(model)[:200] if model else None,
+            "local": provider == LOCAL_EMBEDDER}
+
+
+def _first_index(root: Path, prior_state_from) -> bool:
+    """No ccc index here yet: no index database in .cocoindex_code/ and no file count on record."""
+    count = _prior_index(prior_state_from).get("file_count")
+    return not (root / SETTINGS_DIR / INDEX_DB_NAME).exists() and not (
+        isinstance(count, int) and not isinstance(count, bool) and count > 0)
+
+
+def _globs(patterns) -> list:
+    """The regexes of a settings list's entries, brace alternatives expanded; `!` entries left out."""
+    out = []
+    for pattern in patterns if isinstance(patterns, list) else []:
+        if isinstance(pattern, str) and pattern and not pattern.startswith("!"):
+            out += [rx for alt in _brace_alternatives(pattern)
+                    if (rx := _ccc_glob(alt, CCC_BACKSLASH_IS_SLASH)) is not None]
+    return out
+
+
+def estimate_index_files(root: Path, data: dict) -> int | None:
+    """About how many files a `ccc index` of root reads, or None when git cannot list them.
+
+    The files git lists (tracked, and untracked ones no .gitignore hides)
+    that exist, that an include_patterns entry matches, and that no
+    exclude_patterns entry matches, at any folder level above them
+    included, read as ccc reads its patterns. `!` entries are left out, so
+    the count can be low where one re-opens a folder. None, too, for a
+    settings file with no include_patterns list.
+    """
+    includes, excludes = _globs(data.get("include_patterns")), _globs(data.get("exclude_patterns"))
+    if not includes:
+        return None
+    paths, _problem = _ls_files(root)
+    if paths is None:
+        return None
+    excluded: dict[str, bool] = {}
+    count = 0
+    for path in paths:
+        parts = path.split("/")
+        skip = False
+        for i in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:i])
+            hit = excluded.get(prefix)
+            if hit is None:
+                hit = excluded[prefix] = any(rx.fullmatch(prefix) for rx in excludes)
+            if hit:
+                skip = True
+                break
+        if not skip and any(rx.fullmatch(path) for rx in includes) and os.path.lexists(root / path):
+            count += 1
+    return count
 
 
 # ─── Index build (--build-index) ────────────────────────────────────────────
