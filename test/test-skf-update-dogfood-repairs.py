@@ -12,6 +12,7 @@ Step prose is not executed by any test, so these checks pin the clauses and run 
 - Priority 4 keeps the documentation of an export that cites another declaration of its name.
 - A docs-only gap-driven repair runs no workspace drift guard and no path check, its report adds no skip note,
   and its unresolved halt gives advice a skill with no source can follow.
+- The unconsumed test report prompt and init's log line leave a null score out.
 """
 
 from __future__ import annotations
@@ -320,3 +321,12 @@ def test_a_docs_only_unresolved_halt_gives_docs_only_advice():
     assert "a) Re-run Test Skill: a docs-only skill's exports come from its documentation" in docs_only
     assert "b) Downgrade the gap(s) to Medium/Low/Info" in docs_only
     assert "file:line" not in docs_only.split("```", 1)[1], "the docs-only fix list names no source citation"
+
+
+def test_update_skill_leaves_a_null_score_out():
+    """13.1.0 review: as export's §4b does, the unconsumed-report prompt and init's log line print no `score null`."""
+    interactive = _slice(_read(LOAD_BASELINE), "- **Interactive:** present the choice below", "\n")
+    assert ("leaving out `, score {score}` when its `score` is null (a report that records no score, as a hard-gate "
+            "FAIL can), so it reads `({testResult})`") in interactive
+    init = _read(UPDATE_REFS / "init.md")
+    assert "with its `testResult`, `score` and `source`, its `score` left out when null," in init
