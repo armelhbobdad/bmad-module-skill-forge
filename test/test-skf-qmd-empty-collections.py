@@ -648,8 +648,8 @@ CLEARED = {"status": "ok", "version": "v1", "qmd_removed": ["gone-brief"], "qmd_
            "ccc_removed": [], "wrote": True}
 
 PENDING_LINE = ("  1 registered collection(s) still marked pending, since neither Brief Skill nor setup could "
-                "confirm them (QMD's listing gives no file count, or the `qmd embed -c <name>` setup ran did not "
-                "finish): r-brief. Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for "
+                "confirm them (QMD's listing gives no file count, the `qmd embed -c <name>` setup ran did not "
+                "finish, or setup's embed budget left no time for it): r-brief. Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for "
                 "its skill. The mark clears only once QMD's listing gives a file count and that embed finishes, so a "
                 "qmd that lists bare names keeps it until you upgrade qmd")
 CLEARED_LINE = ("  1 collection(s) no longer marked pending, since QMD now lists files for them and their embed "
@@ -691,6 +691,8 @@ def test_each_still_pending_collection_is_one_warning():
     description = schema["properties"]["skf_setup"]["properties"]["warnings"]["description"]
     assert "qmd_collection_pending" in description and "`qmd embed -c <name>`" in description
     assert "the mark clears only once QMD's listing gives a file count" in description
+    # Review round 3 of PR #1329: a name the embed budget never reached stays pending too, and is warned.
+    assert "or that setup's embed budget left no time for: '<name>'" in description
 
 
 def _report_with(classified, cleaned=None) -> list[str]:

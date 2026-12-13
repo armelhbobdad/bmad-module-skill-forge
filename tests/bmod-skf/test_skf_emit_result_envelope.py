@@ -2192,7 +2192,8 @@ BANNER_CASES = [
      "machine and empties any whose folder is gone), then `qmd embed -c <name>`"),
     ("hygiene_pending > 0", _hygiene(hygiene_pending=1, hygiene_pending_collections=["c-brief"]), _hygiene(),
      "  1 registered collection(s) still marked pending, since neither Brief Skill nor setup could confirm them "
-     "(QMD's listing gives no file count, or the `qmd embed -c <name>` setup ran did not finish): c-brief. "
+     "(QMD's listing gives no file count, the `qmd embed -c <name>` setup ran did not finish, or setup's embed "
+     "budget left no time for it): c-brief. "
      "Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for its skill. The mark clears "
      "only once QMD's listing gives a file count and that embed finishes, so a qmd that lists bare names keeps it "
      "until you upgrade qmd"),

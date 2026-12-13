@@ -1447,7 +1447,8 @@ def render_report(payload: dict, copy: dict) -> list[str]:
         if _count(payload.get("hygiene_pending")) > 0:
             qmd.append(f"  {_count(payload.get('hygiene_pending'))} registered collection(s) still marked "
                        "pending, since neither Brief Skill nor setup could confirm them (QMD's listing gives no "
-                       "file count, or the `qmd embed -c <name>` setup ran did not finish): "
+                       "file count, the `qmd embed -c <name>` setup ran did not finish, or setup's embed budget "
+                       "left no time for it): "
                        f"{', '.join(_strings(payload.get('hygiene_pending_collections')))}. "
                        "Re-embed each one with `qmd embed -c <name>`, or run /skf-brief-skill again for its "
                        "skill. The mark clears only once QMD's listing gives a file count and that embed "
