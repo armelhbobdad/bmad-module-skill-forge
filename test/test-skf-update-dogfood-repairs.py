@@ -10,7 +10,8 @@ Step prose is not executed by any test, so these checks pin the clauses and run 
 - write.md §4's Mode line names all three `update_mode` values and its Trigger line has a test-report form.
 - write.md §5's Gotchas changed trigger waits in gap-driven mode as Headline exports changed does.
 - Priority 4 keeps the documentation of an export that cites another declaration of its name.
-- A docs-only gap-driven repair runs no workspace drift guard and no path check.
+- A docs-only gap-driven repair runs no workspace drift guard and no path check, its report adds no skip note,
+  and its unresolved halt gives advice a skill with no source can follow.
 """
 
 from __future__ import annotations
@@ -300,3 +301,22 @@ def test_a_docs_only_repair_skips_the_path_check():
     assert gap_driven.endswith("Skip §6b and §6c and run the path check below, unless the skill is docs-only: the "
                                "bullet above skips the path check in every mode, gap-driven included, since there "
                                "is no source folder to check.")
+
+
+def test_a_docs_only_skip_adds_no_report_note():
+    """13.1.0 review: §3 now binds `skipped` for a docs-only skill without running the guard, so there is no
+    `skip_reason` for report.md's skip note to print."""
+    row = _slice(_read(REPORT), "- `gap-driven.md §3` skipped the workspace-drift guard", "\n")
+    assert row.endswith("A docs-only skill's skip adds no note: §3 runs no helper for it, so there is no "
+                        "`skip_reason`, and a skill with no source tree has no drift to report")
+
+
+def test_a_docs_only_unresolved_halt_gives_docs_only_advice():
+    """13.1.0 review: a docs-only skill has no file:line to add to a Source field or a Remediation, so its halt
+    offers a re-run of Test Skill and the downgrade instead."""
+    halt = _slice(_read(SPOT_CHECK), "   - **`unresolved`:**", "   - **`needs-judgment`:**")
+    assert "a) Add a `file:line` citation to the Gap Report `Source:` field." in halt
+    docs_only = _slice(halt, "For a docs-only skill (`source_type: \"docs-only\"`)", "Step 4 (merge) has not run")
+    assert "a) Re-run Test Skill: a docs-only skill's exports come from its documentation" in docs_only
+    assert "b) Downgrade the gap(s) to Medium/Low/Info" in docs_only
+    assert "file:line" not in docs_only.split("```", 1)[1], "the docs-only fix list names no source citation"

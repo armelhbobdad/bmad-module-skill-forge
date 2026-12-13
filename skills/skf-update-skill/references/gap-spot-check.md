@@ -164,6 +164,14 @@ Pass `--brief`, `--language` and `--scope-type` as write.md §3b passes them: th
        c) Downgrade the gap(s) to Medium/Low/Info (accepts the degraded documentation outcome).
      ```
 
+     For a docs-only skill (`source_type: "docs-only"`), which has no source file to cite or name, display the report with this fix list in place of a) to c):
+
+     ```
+     Fix one of the following, then re-run update-skill:
+       a) Re-run Test Skill: a docs-only skill's exports come from its documentation, so the gap may no longer hold.
+       b) Downgrade the gap(s) to Medium/Low/Info (accepts the degraded documentation outcome).
+     ```
+
      Step 4 (merge) has not run; no partial writes. The halt procedure takes `phase: "re-extract:targeted-reextraction"`, `reason: "targeted re-extraction failed for {N} gap(s): {name} ({severity or no severity}), ..."`. **Why halt instead of degrading to `unknown`:** a null citation on a blocking gap lets the skill pass re-test while it still hides the broken behavior behind a placeholder.
    - **`needs-judgment`:** for each item, add your answer to each of its `needs` under its `gap_id` in `{run_dir}/gap-judgments.json`, then run it again:
      - **Public-reachability gate (`NEW_EXPORT` only):** `reachability`, for each `NEW_EXPORT` it located (`verified`, `moved` or `re-extracted`, at the item's `file` and `line`) that `--extraction` did not answer. The runner's entry-point diff answers the rest, `public` or `internal-unreachable`, so the call asks only where that diff cannot decide: no `--extraction` (Quick tier, a runner exit 2 or 3), an incomplete run or one with errors, an entry point the runner could not trace (`entry_points.unresolved`), a name it lists in `extraction_gaps`, or a file outside its `files_in_scope_list` or in a language no recipe reads; it also asks for a name its diff lists neither as public nor as internal at that file. Answer `public` when users can import the name from the package's entry point, not merely because a `pub` / `export` / top-level definition exists at the citation, else `internal-unreachable` (a `pub(crate)` / `pub(super)` item, one under a private module): the helper then drops it from the export-bearing set, so it is never written to the documented `exports[]` array or SKILL.md, and lists it in `reclassified[]`, as it does an export the diff finds internal. Do **not** hand-set any `stats` count: write.md §3b's automatic recount derives `exports_internal` / `exports_total` from the merged surface and owns those fields.
