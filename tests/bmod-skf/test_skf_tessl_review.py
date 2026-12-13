@@ -1138,7 +1138,7 @@ class TestWorkflowWiring:
         # the rule and its reason live once, in compile-assembly-rules.md's Frontmatter rules
         assert "by the Frontmatter rules of `shared/references/compile-assembly-rules.md`" in check
         assert "--captured-description" not in check, "the description never goes through the shell"
-        hook = _section(text, "**This skill's post-restore re-validation hook:**", "### 1. Check Tool Availability")
+        hook = _section(text, "**This skill's post-restore re-validation hook:**", "### 1. SKF Skill Check")
         assert "--forbid-angle-brackets" not in hook, "§6 owns the check; the §0 hook must not flip Schema to FAIL"
         # the frontmatter keeps no comment its body states (#1147): the Helpers line and §6 halt without the validator
         assert "# Resolve `{frontmatterValidator}`" not in _frontmatter_text(VALIDATE)
