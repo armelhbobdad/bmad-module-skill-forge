@@ -18,7 +18,8 @@ of synthetic.json) in a fresh temporary folder, runs
     npx -y skill-check@1.2.0 <args> [--no-security-scan for check]
 
 there, and writes goldens/<id>.json: the exit code, stdout, stderr and, for a
-`fix` entry, every file under the target after the run. From js_cases.json it
+`fix` entry, every file under the target after the run (the target itself
+when it is a file). From js_cases.json it
 also writes goldens/_javascript.json, JavaScript's own answers: the `yaml`
 package's parse of each YAML snippet (with the `yaml` copy skill-check 1.2.0
 resolved), localeCompare and code-unit sort orders, Number to string and
@@ -92,9 +93,12 @@ def capture(entry: dict) -> dict:
                "stdout": proc.stdout, "stderr": proc.stderr}
         if entry.get("fix"):
             target = corpus / entry["args"][1]
-            out["files"] = {
-                f"{entry['args'][1]}/{rel}": text for rel, text in snapshot(target).items()
-            }
+            if target.is_file():  # a SKILL.md given as the target
+                out["files"] = {entry["args"][1]: target.read_bytes().decode("utf-8", errors="replace")}
+            else:
+                out["files"] = {
+                    f"{entry['args'][1]}/{rel}": text for rel, text in snapshot(target).items()
+                }
         return out
 
 

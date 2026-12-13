@@ -7,7 +7,7 @@
  "icu": "78.3",
  "locale": "en-US",
  "yaml": "2.9.1",
- "goldens": 153,
+ "goldens": 165,
  "recaptured": [
   {
    "date": "2026-12-13",
@@ -80,6 +80,23 @@
     "glob-include-range-reversed",
     "glob-include-range-step",
     "symlinks-fan-out"
+   ]
+  },
+  {
+   "date": "2026-12-13",
+   "ids": [
+    "alias-chain-deep",
+    "alias-cycle-wide",
+    "alias-keys-not-duplicates",
+    "alias-weight-whole-node",
+    "fix-file-root",
+    "glob-exclude-brace-globstar",
+    "glob-include-brace-globstar",
+    "glob-include-bracket-literal",
+    "glob-include-escaped-bracket",
+    "join-mutual",
+    "join-mutual-descriptions",
+    "join-three"
    ]
   }
  ]

@@ -1286,13 +1286,42 @@ def test_header_carries_both_licenses():
 # --------------------------------------------------------------------------- review of #1323, round 2
 
 
+CHILD_MEMORY = 2 << 30  # address space a bounded child may use (POSIX)
+
+
+def _limit_child_memory() -> None:
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_AS, (CHILD_MEMORY, CHILD_MEMORY))
+
+
+def _bounded(cmd: list[str], cwd: Path | None, timeout: float) -> subprocess.CompletedProcess:
+    """A child process with a timeout (killed, not asked to stop) and, on
+    POSIX, an address-space limit, so a regression to an exponential case
+    fails instead of hanging the suite or eating the machine's memory."""
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=timeout,
+                          preexec_fn=_limit_child_memory if os.name == "posix" else None)
+
+
 def run_bounded(args: list[str], cwd: Path, timeout: float = 120) -> tuple[int, str, str, float]:
-    """Run the port in a child process, so that a regression to an exponential
-    case fails on the timeout instead of hanging the suite."""
+    """Run the port in a bounded child process."""
     started = time.monotonic()
-    proc = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, timeout=timeout)
+    proc = _bounded([sys.executable, str(SCRIPT), *args], cwd, timeout)
     return (proc.returncode, proc.stdout.decode("utf-8"), proc.stderr.decode("utf-8"),
             time.monotonic() - started)
+
+
+def check_in_child(code: str, timeout: float = 60) -> None:
+    """Run test code against the module (bound as `sc`) in a bounded child process."""
+    prelude = (
+        "import importlib.util, math, sys, time\n"
+        f"spec = importlib.util.spec_from_file_location('sc', {str(SCRIPT)!r})\n"
+        "sc = importlib.util.module_from_spec(spec)\n"
+        "sys.modules['sc'] = sc\n"
+        "spec.loader.exec_module(sc)\n"
+    )
+    proc = _bounded([sys.executable, "-c", prelude + code], None, timeout)
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")[-3000:]
 
 
 ALIAS_ERROR = "invalid YAML frontmatter: Excessive alias count indicates a resource exhaustion attack"
@@ -1335,30 +1364,37 @@ def test_text_past_the_javascript_string_limit_stops_as_1_2_0_does(tmp_path):
 
 
 def test_js_string_joins_shared_lists_once_and_keeps_array_join_cycles():
-    level = []
-    for _ in range(5):
-        level = [level] * 100
-    with pytest.raises(sc.CliError, match="^Invalid string length$"):
-        sc.js_string(level)
-    three = [[[[]] * 100] * 100] * 100
-    assert sc.js_string(three) == "," * 999_999
-    loop: list = ["a"]
-    loop.append(loop)
-    shared = [loop, loop, [loop]]
-    assert sc.js_string(shared) == "a,,a,,a,"  # each inner loop joins itself as ""
-    assert sc.js_string(sc.load_yaml("&d [a, [b, *d]]")) == "a,b,"
+    check_in_child("""
+level = []
+for _ in range(5):
+    level = [level] * 100
+try:
+    sc.js_string(level)
+    raise AssertionError("no error past the string limit")
+except sc.CliError as exc:
+    assert str(exc) == "Invalid string length"
+three = [[[[]] * 100] * 100] * 100
+assert sc.js_string(three) == "," * 999_999
+loop = ["a"]
+loop.append(loop)
+shared = [loop, loop, [loop]]
+assert sc.js_string(shared) == "a,,a,,a,"  # each inner loop joins itself as ""
+assert sc.js_string(sc.load_yaml("&d [a, [b, *d]]")) == "a,b,"
+""", timeout=30)
 
 
 def test_canon_numbers_shared_structure_once():
-    level: list = []
-    for _ in range(6):
-        level = [level] * 100
-    started = time.monotonic()
-    assert sc._canon(level) == sc._canon(sc.load_yaml(empty_alias_levels(6).replace("description", "z"))["z"])
-    assert time.monotonic() - started < 5
-    assert sc._canon({"a": [1, 2]}) == sc._canon({"a": [1, 2]}) != sc._canon({"a": [1, "2"]})
-    assert sc._canon([True]) != sc._canon([1]) and sc._canon(float("nan")) == sc._canon(float("nan"))
-    assert sc._canon(sc.load_yaml("!!set {a: null}")) == sc._canon(sc.load_yaml("!!set {a: null}"))
+    check_in_child(f"""
+level = []
+for _ in range(6):
+    level = [level] * 100
+started = time.monotonic()
+assert sc._canon(level) == sc._canon(sc.load_yaml({empty_alias_levels(6).replace("description", "z")!r})["z"])
+assert time.monotonic() - started < 5
+assert sc._canon({{"a": [1, 2]}}) == sc._canon({{"a": [1, 2]}}) != sc._canon({{"a": [1, "2"]}})
+assert sc._canon([True]) != sc._canon([1]) and sc._canon(float("nan")) == sc._canon(float("nan"))
+assert sc._canon(sc.load_yaml("!!set {{a: null}}")) == sc._canon(sc.load_yaml("!!set {{a: null}}"))
+""", timeout=30)
 
 
 def test_fix_reads_the_file_again_before_each_path(tmp_path):
@@ -1399,7 +1435,9 @@ def _swap_file(work: Path) -> None:
 def test_fix_write_cannot_be_moved_outside_the_root_by_a_swap(tmp_path, monkeypatch, dir_fd, when, swap):
     """A file or folder swapped for a symlink to outside the root, after the
     root check or while the temporary file is written, never redirects the
-    write: the victim outside keeps its bytes and no temporary file is left."""
+    write: the victim outside keeps its bytes. No temporary file is left,
+    except by the by-path write (Windows) when the folder moved after the
+    temporary file was made: it stays in the moved folder."""
     write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
     victim = write(tmp_path / "outside" / "SKILL.md", "VICTIM DATA\n")
     do_swap = (lambda: _swap_file(tmp_path)) if swap == "file" else (lambda: _swap_folder(tmp_path))
@@ -1567,9 +1605,23 @@ def test_link_fan_out_is_walked_without_repeating_work(tmp_path, profile):
         for name in ("x", "y"):
             symlink_or_skip(f"../d{i + 1}", tmp_path / "skills" / f"d{i}" / name, is_dir=True)
     write(tmp_path / "skills" / "d16" / "README.md", "d\n")
-    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json", "--profile", profile], tmp_path)
-    assert (code, err) == (0, "") and json.loads(out)["summary"]["skillCount"] == 1
-    assert seconds < (60 if profile == "parity" else 15)
+    # Each of the 19 folders is listed once; a walk that repeats work lists d16 2**16 times.
+    check_in_child(f"""
+import io, os
+from contextlib import redirect_stdout
+real, calls = os.scandir, []
+def counting(path="."):
+    calls.append(path)
+    if len(calls) > 200:
+        raise SystemExit("more than 200 scandir calls")
+    return real(path)
+sc.os.scandir = counting
+os.chdir({str(tmp_path)!r})
+with redirect_stdout(io.StringIO()) as out:
+    assert sc.main(["check", "skills", "--format", "json", "--profile", {profile!r}]) == 0
+assert '"skillCount": 1' in out.getvalue()
+assert len(calls) == 19, len(calls)
+""")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks")
@@ -1593,3 +1645,343 @@ def test_nul_never_ends_the_frontmatter_even_when_old_stand_ins_are_taken():
     assert parsed.error is None and parsed.frontmatter["foo"] == "bar"
     assert parsed.frontmatter["description"] == "a\x00b" and parsed.frontmatter["n"] == "a\x85b"
     assert parsed.frontmatter["note"] == taken
+
+
+# ---------------------------------------------------------------------------
+# review of #1323, round 3: YAML and String()
+# ---------------------------------------------------------------------------
+
+DESC_OK = "description: Use when testing the alias weights in a simple way for this demo skill."
+
+
+def _alias_list(alias: str, count: int) -> str:
+    return "[" + ", ".join([alias] * count) + "]"
+
+
+@pytest.mark.parametrize("aliases, error", [(49, None), (50, ALIAS_ERROR)])
+def test_alias_to_an_open_node_weighs_the_whole_node(aliases, error):
+    # *a is read while a is open: yaml weighs a over all its items (*b counts 51), not those read so far.
+    fm = f"name: demo\n{DESC_OK}\nb: &b x\nc: {_alias_list('*b', aliases)}\na: &a [*a, *b]"
+    assert sc.parse_frontmatter(f"---\n{fm}\n---\n").error == error
+
+
+@pytest.mark.parametrize("later, error", [(8, None), (9, ALIAS_ERROR)])
+def test_alias_weight_is_fixed_when_the_alias_is_converted(later, error):
+    # a weighs 10 when *a is converted; later aliases of a must not re-weigh it with newer counts.
+    fm = f"name: demo\n{DESC_OK}\nb: &b x\nc: {_alias_list('*b', 9)}\na: &a [*a, *b]\nd: {_alias_list('*a', later)}"
+    assert sc.parse_frontmatter(f"---\n{fm}\n---\n").error == error
+
+
+def test_self_referencing_alias_bomb_is_rejected_quickly(tmp_path):
+    lines = ["a0: &a0 [y, *a0]"]
+    lines += [f"a{i}: &a{i} [y, *a{i}, " + ", ".join([f"*a{i - 1}"] * 98) + "]" for i in range(1, 5)]
+    skill(tmp_path, "bomb", "\n".join(lines) + f"\nname: *a4\n{DESC_OK}")
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
+    assert code == 1 and seconds < 30, err
+    assert [d["message"] for d in json.loads(out)["diagnostics"]] == [ALIAS_ERROR]
+
+
+@pytest.mark.parametrize("keys", ["*k : 1\n*k : 2", "x: 1\n*k : 2", "m: {*k : 1, *k : 2}"])
+def test_a_key_written_as_an_alias_is_never_a_duplicate(keys):
+    parsed = sc.parse_frontmatter(f"---\nname: demo\n{DESC_OK}\na: &k x\n{keys}\n---\n")
+    assert parsed.error is None
+    duplicate = sc.parse_frontmatter("---\n&k x: 1\nx: 2\n---\n").error
+    assert duplicate.startswith("invalid YAML frontmatter: Map keys must be unique")
+
+
+def test_duplicate_key_is_reported_before_an_alias_bomb():
+    # yaml checks keys while it parses and counts aliases only when it converts.
+    bomb = "".join(f"a{i}: &a{i} [" + ", ".join([f"*a{i - 1}"] * 9) + "]\n" for i in range(1, 6))
+    parsed = sc.parse_frontmatter(f"---\na0: &a0 x\n{bomb}a1: dup\n---\n")
+    assert parsed.error.startswith("invalid YAML frontmatter: Map keys must be unique")
+
+
+def test_a_deep_alias_chain_is_joined_without_recursion(tmp_path):
+    chain = "\n".join(["a0: &a0 []"] + [f"a{k}: &a{k} [*a{k - 1}]" for k in range(1, 3001)])
+    skill(tmp_path, "deep", f"name: deep\n{chain}\ndescription: *a3000")
+    skill(tmp_path, "good", "name: good\ndescription: xxx")
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
+    assert code == 1 and "internal error" not in err, err
+    files = {d["file"] for d in json.loads(out)["diagnostics"]}
+    assert files == {"skills/deep/SKILL.md", "skills/good/SKILL.md"}
+
+
+def test_string_of_mutually_recursive_lists_follows_the_active_lists():
+    b: list = []
+    x: list = []
+    b += [x, "b"]
+    x += [b, "x"]
+    assert sc.js_string([b, x]) == ",x,b,,b,x"  # V8; the old memo gave ",x,b,,x,b,x"
+    a, b3, c = [], [], []
+    a += [b3, "a"]
+    b3 += [c, "b"]
+    c += [a, "c"]
+    assert sc.js_string([a, b3, c]) == ",c,b,a,,a,c,b,,b,a,c"
+    assert sc.js_string(sc.load_yaml("[ &B [ &X [ *B, x ], b ], *X ]")) == ",x,b,,b,x"
+    assert sc._canon([b, x]) == sc._canon([b, x]) != sc._canon([x, b])
+
+
+def test_lists_that_reach_the_outermost_list_are_joined_in_linear_time(tmp_path):
+    def cyclic(levels: int, width: int) -> str:
+        inner = f"&L{levels - 1} [ *L0 ]"
+        for i in range(levels - 2, -1, -1):
+            inner = f"&L{i} [ {inner}" + "".join(f", *L{i + 1}" for _ in range(width - 1)) + " ]"
+        return f"name: x\nz: {inner}\ndescription: *L0"
+
+    skill(tmp_path, "x", cyclic(5, 100))  # 1.2.0 takes about 40 s
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
+    assert code == 0 and seconds < 20, err
+    skill(tmp_path, "x", cyclic(6, 100))  # past V8's string limit: 1.2.0 stops after about a minute
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
+    assert (code, out, err) == (2, "", "Invalid string length\n") and seconds < 20
+
+
+def key_dag(levels: int, width: int) -> str:
+    parts = ["&e0 []"] + [f"&e{k} [" + ", ".join([f"*e{k - 1}"] * width) + "]" for k in range(1, levels + 1)]
+    return f"name: x\n{DESC_OK}\n? [" + ", ".join(parts) + "]\n: v"
+
+
+def test_key_named_from_shared_lists_is_built_once_and_capped(tmp_path):
+    skill(tmp_path, "x", key_dag(3, 10))
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
+    (message,) = [d["message"] for d in json.loads(out)["diagnostics"]]
+    e1 = "[ " + ", ".join(["[  ]"] * 10) + " ]"
+    e2 = "[ " + ", ".join([e1] * 10) + " ]"
+    assert message.startswith(f"unknown frontmatter field: [ [  ], {e1}, {e2}, ")
+    skill(tmp_path, "x", key_dag(4, 100))  # killed by a 2 GB cap before; 1.2.0 names it from its source
+    code, out, err, seconds = run_bounded(["check", "skills", "--format", "json"], tmp_path, timeout=60)
+    assert (code, out, err) == (2, "", "Invalid string length\n") and seconds < 20
+    assert sc._js_property_name(sc.load_yaml("&k [a, *k]")) == "[ a, [Circular] ]"
+
+
+# ---------------------------------------------------------------------------
+# review of #1323, round 3: writes
+# ---------------------------------------------------------------------------
+
+POSIX_MODES = pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                                 reason="POSIX folder modes; root writes anywhere")
+FIXED_REASONS = ("the folder changed while it was written; the file is kept as is",
+                 "the file was replaced while it was written; it is kept as is")
+
+
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_fix_a_skill_file_given_as_the_target(tmp_path, profile):
+    path = write(tmp_path / "skills" / "fixme" / "SKILL.md", NEEDS_FIX.format("wrong"))
+    code, out, err = run(["check", "skills/fixme/SKILL.md", "--fix", "--format", "json", "--profile", profile],
+                         tmp_path)
+    report = json.loads(out)
+    assert (code, err) == (0, "") and report["filesUpdated"] == ["skills/fixme/SKILL.md"]
+    assert path.read_bytes().startswith(b"---\nname: fixme\n") and path.read_bytes().endswith(b"# B\n")
+
+
+def test_atomic_write_checks_the_target_against_the_roots(tmp_path):
+    root = tmp_path / "root"
+    outside = write(tmp_path / "outside" / "f.txt", "keep\n")
+    with pytest.raises(sc.WriteRefused, match="the folder changed"):
+        sc.atomic_write_text(str(outside), "new\n", [str(root)])
+    assert outside.read_text(encoding="utf-8") == "keep\n"
+    target = write(root / "a" / "SKILL.md", "old\n")
+    sc.atomic_write_text(str(target), "new\n", [str(target)])  # a root may be the file itself
+    assert target.read_text(encoding="utf-8") == "new\n"
+
+
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_fix_keeps_a_file_that_changed_after_it_was_read(tmp_path, monkeypatch, dir_fd):
+    path = write(tmp_path / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    checked = sc._write_refusal
+
+    def hooked(skill_, roots):
+        result = checked(skill_, roots)
+        path.write_bytes(b"CHANGED\n")  # the fix was built from the bytes read before
+        return result
+
+    monkeypatch.setattr(sc, "_write_refusal", hooked)
+    report = fix(tmp_path)
+    assert path.read_bytes() == b"CHANGED\n" and report["filesUpdated"] == []
+    assert {f["reason"] for f in report["fixes"]} == {FIXED_REASONS[1]}
+
+
+def test_fix_reports_a_file_removed_after_it_was_read(tmp_path, monkeypatch):
+    path = write(tmp_path / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    reread = sc._reread_skill
+
+    def hooked(skill_):
+        result = reread(skill_)
+        path.unlink()
+        return result
+
+    monkeypatch.setattr(sc, "_reread_skill", hooked)
+    report = fix(tmp_path)
+    assert {f["reason"] for f in report["fixes"]} == {FIXED_REASONS[1]} and not path.exists()
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd") or not sc._DIR_FD_WRITES, reason="Linux /proc")
+def test_fix_refuses_a_folder_moved_out_after_it_was_opened(tmp_path, monkeypatch):
+    write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    (tmp_path / "outside").mkdir()
+    real_readlink = os.readlink
+
+    def moved_first(path, *args, **kwargs):
+        if str(path).startswith("/proc/self/fd/") and not (tmp_path / "outside" / "x").exists():
+            os.rename(tmp_path / "root" / "skills" / "x", tmp_path / "outside" / "x")
+        return real_readlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(sc.os, "readlink", moved_first)
+    code, out, err = run(["check", "root", "--fix", "--format", "json"], tmp_path)
+    (entry,) = json.loads(out)["fixes"]
+    assert entry["applied"] is False and entry["reason"] == FIXED_REASONS[0]
+    assert (tmp_path / "outside" / "x" / "SKILL.md").read_text(encoding="utf-8") == NEEDS_FIX.format("x")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks swapped during a write")
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+@pytest.mark.parametrize("when", ["after-check", "before-rename"])
+def test_fix_write_cannot_follow_a_parent_folder_swapped_for_a_link(tmp_path, monkeypatch, dir_fd, when):
+    write(tmp_path / "root" / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("x"))
+    victim = write(tmp_path / "outside" / "skills" / "x" / "SKILL.md", "VICTIM DATA\n")
+
+    def swap():
+        os.rename(tmp_path / "root" / "skills", tmp_path / "root" / "skills.old")
+        os.symlink(os.path.join("..", "outside", "skills"), tmp_path / "root" / "skills")
+
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    if when == "after-check":
+        checked = sc._write_refusal
+
+        def hooked(skill_, roots):
+            result = checked(skill_, roots)
+            swap()
+            return result
+
+        monkeypatch.setattr(sc, "_write_refusal", hooked)
+    else:
+        write_all = sc._write_all
+
+        def hooked_write(fd, data):
+            write_all(fd, data)
+            swap()
+
+        monkeypatch.setattr(sc, "_write_all", hooked_write)
+    code, out, err = run(["check", "root", "--fix", "--format", "json"], tmp_path)
+    (entry,) = json.loads(out)["fixes"]
+    assert victim.read_bytes() == b"VICTIM DATA\n" and not list((tmp_path / "outside").rglob("*.skf-tmp"))
+    if when == "before-rename" and dir_fd:  # the folder opened is the one inside the tree, wherever it moved
+        assert entry["applied"] is True
+        assert (tmp_path / "root" / "skills.old" / "x" / "SKILL.md").read_bytes().startswith(b"---\nname: x\n")
+    else:
+        assert entry["applied"] is False and entry["reason"] in FIXED_REASONS
+
+
+@POSIX_MODES
+@pytest.mark.parametrize("dir_fd", [True, False] if sc._DIR_FD_WRITES else [False])
+def test_fix_writes_in_a_folder_it_can_search_but_not_read(tmp_path, monkeypatch, dir_fd):
+    real = write(tmp_path / "x" / "b" / "SKILL.md", NEEDS_FIX.format("wrong"))
+    symlink_or_skip("../../x/b/SKILL.md", tmp_path / "skills" / "a" / "SKILL.md")
+    monkeypatch.setattr(sc, "_DIR_FD_WRITES", dir_fd)
+    os.chmod(real.parent, 0o300)
+    try:
+        code, out, err = run(["check", ".", "--include", "skills/*/SKILL.md", "--fix", "--format", "json"],
+                             tmp_path)
+    finally:
+        os.chmod(real.parent, 0o755)
+    assert (code, err) == (0, "") and json.loads(out)["filesUpdated"] == ["skills/a/SKILL.md"]
+    assert real.read_bytes().startswith(b"---\nname: a\n")
+
+
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_report_path_that_is_a_folder(tmp_path, profile):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    (tmp_path / "r.json").mkdir()
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "r.json"}}))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
+    where = str(tmp_path / "r.json")
+    assert (code, out) == (2, "")
+    assert err == (f"Cannot write the report {where}: it is a folder.\n" if profile == "skf"
+                   else f"EISDIR: illegal operation on a directory, open '{where}'\n")
+
+
+@POSIX_MODES
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_report_path_in_a_read_only_folder(tmp_path, profile):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    (tmp_path / "out").mkdir()
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "out/r.json"}}))
+    os.chmod(tmp_path / "out", 0o555)
+    try:
+        code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile],
+                             tmp_path)
+    finally:
+        os.chmod(tmp_path / "out", 0o755)
+    where = str(tmp_path / "out" / "r.json")
+    assert (code, out) == (2, "") and not (tmp_path / "out" / "r.json").exists()
+    assert err == (f"Cannot write the report {where}: the folder is read-only; the file is kept as is\n"
+                   if profile == "skf" else f"EACCES: permission denied, open '{where}'\n")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
+@pytest.mark.parametrize("target", ["../out/new/r.json", "../missing/r.json"])
+def test_report_path_link_to_a_missing_folder_creates_nothing(tmp_path, target):
+    project = tmp_path / "project"
+    skill(project, "ok", f"name: ok\ndescription: {GOOD}")
+    symlink_or_skip(target, project / "p" / "r.json")
+    (tmp_path / "out").mkdir()
+    write(project / "c.json", json.dumps({"output": {"reportPath": "p/r.json"}}))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json"], project)
+    assert (code, out) == (2, "")
+    assert err == f"ENOENT: no such file or directory, open '{project / 'p' / 'r.json'}'\n"
+    assert sorted(p.name for p in tmp_path.rglob("*")) == sorted(
+        ["project", "out", "skills", "ok", "SKILL.md", "c.json", "p", "r.json"])
+
+
+def test_report_path_creates_the_folders_of_the_path_itself(tmp_path):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "a/b/r.json"}}))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json"], tmp_path)
+    assert (code, err) == (0, "") and (tmp_path / "a" / "b" / "r.json").read_text(encoding="utf-8") == out
+
+
+def test_skf_refuses_an_outside_report_path_before_any_fix(tmp_path):
+    project = tmp_path / "project"
+    path = write(project / "skills" / "x" / "SKILL.md", NEEDS_FIX.format("wrong"))
+    write(project / "c.json", json.dumps({"output": {"reportPath": "../r.json"}}))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--fix", "--format", "json", "--profile", "skf"],
+                         project)
+    assert (code, out) == (2, "") and "resolves outside the current folder" in err
+    assert path.read_text(encoding="utf-8") == NEEDS_FIX.format("wrong") and not (tmp_path / "r.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# review of #1323, round 3: discovery
+# ---------------------------------------------------------------------------
+
+# fast-glob's getPatternParts (picomatch 2.3.2 scan) on each pattern, as Node gave them.
+PATTERN_PARTS = {
+    "skills/[[]x/SKILL.md": ["skills", "[[]x", "SKILL.md"],
+    "skills/\\[x/SKILL.md": ["skills", "\\[x", "SKILL.md"],
+    "skills/[a/b]/x": ["skills", "[a/b]", "x"],
+    "skills/[x/SKILL.md": ["skills", "[x/SKILL.md"],
+    "skills/[]x]/y": ["skills", "[]x]", "y"],
+    "x/[a\\]/b]/c": ["x", "[a\\]/b]", "c"],
+    "a/{b/c}/d": ["a", "{b/c}", "d"],
+    "a/\\{b/c}/d": ["a", "\\{b/c}", "d"],
+    "a/(b/c)/d": ["a", "(b/c)", "d"],
+    "a/{b/c/d": ["a", "{b/c/d"],
+    "./a/b": ["a", "b"],
+    "a/./b": ["a", ".", "b"],
+    "a/b/": ["a", "b"],
+    "/abs/x/y": ["", "abs", "x", "y"],
+    "a": ["a"],
+    "**/SKILL.md": ["**", "SKILL.md"],
+}
+
+
+@pytest.mark.parametrize("pattern", PATTERN_PARTS)
+def test_pattern_parts_follow_picomatch_scan(pattern):
+    assert sc._pattern_parts(pattern) == PATTERN_PARTS[pattern]
+
+
+def test_argument_bytes_become_one_replacement_per_maximal_invalid_sequence():
+    arg = b"skills/\xe2\x82x/\xff\xfe/\xf0\x9f\x98".decode("utf-8", "surrogateescape")
+    assert sc._node_argv(arg) == "skills/\ufffdx/\ufffd\ufffd/\ufffd"  # as Node's decoder gives it
+    assert sc._node_argv("a\ud800b") == "a\ufffdb"

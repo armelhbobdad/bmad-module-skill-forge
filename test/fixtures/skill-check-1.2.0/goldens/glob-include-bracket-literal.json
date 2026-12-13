@@ -1,0 +1,14 @@
+{
+ "id": "glob-include-bracket-literal",
+ "args": [
+  "check",
+  "cases/f1",
+  "--format",
+  "json",
+  "--include",
+  "skills/[[]x/SKILL.md"
+ ],
+ "exitCode": 1,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 1,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [\n    {\n      \"ruleId\": \"frontmatter.name_matches_directory\",\n      \"severity\": \"error\",\n      \"message\": \"name \\\"x\\\" does not match directory \\\"[x\\\"\",\n      \"file\": \"cases/f1/skills/[x/SKILL.md\",\n      \"line\": 1,\n      \"column\": 1,\n      \"suggestion\": \"Rename to \\\"name: [x\\\" or rename the directory to \\\"x\\\".\"\n    }\n  ],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/f1\"\n    ],\n    \"include\": [\n      \"skills/[[]x/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"**/node_modules/**\",\n      \"**/.git/**\",\n      \"**/dist/**\",\n      \"**/build/**\",\n      \"**/.next/**\",\n      \"**/coverage/**\",\n      \"**/fixtures/**\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"f1/[x\",\n      \"relativePath\": \"cases/f1/skills/[x/SKILL.md\",\n      \"score\": 70,\n      \"breakdown\": {\n        \"frontmatter\": 0,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}

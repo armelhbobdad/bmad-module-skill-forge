@@ -1590,6 +1590,124 @@
     "--fix"
    ],
    "fix": true
+  },
+  {
+   "id": "alias-weight-whole-node",
+   "args": [
+    "check",
+    "cases/alias3",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "alias-keys-not-duplicates",
+   "args": [
+    "check",
+    "cases/aliaskey",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "join-mutual",
+   "args": [
+    "check",
+    "cases/joinmut",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "join-mutual-descriptions",
+   "args": [
+    "check",
+    "cases/joinmut2",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "join-three",
+   "args": [
+    "check",
+    "cases/jointhree",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "alias-chain-deep",
+   "args": [
+    "check",
+    "cases/deepchain",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "alias-cycle-wide",
+   "args": [
+    "check",
+    "cases/joincyc",
+    "--format",
+    "json"
+   ]
+  },
+  {
+   "id": "fix-file-root",
+   "args": [
+    "check",
+    "cases/fixfile/skills/fixme/SKILL.md",
+    "--format",
+    "json",
+    "--fix"
+   ],
+   "fix": true
+  },
+  {
+   "id": "glob-include-bracket-literal",
+   "args": [
+    "check",
+    "cases/f1",
+    "--format",
+    "json",
+    "--include",
+    "skills/[[]x/SKILL.md"
+   ]
+  },
+  {
+   "id": "glob-include-escaped-bracket",
+   "args": [
+    "check",
+    "cases/f1",
+    "--format",
+    "json",
+    "--include",
+    "skills/\\[x/SKILL.md"
+   ]
+  },
+  {
+   "id": "glob-include-brace-globstar",
+   "args": [
+    "check",
+    "cases/bracefound",
+    "--format",
+    "json",
+    "--config",
+    "configs/brace-globstar-include.json"
+   ]
+  },
+  {
+   "id": "glob-exclude-brace-globstar",
+   "args": [
+    "check",
+    "cases/bracefound",
+    "--format",
+    "json",
+    "--config",
+    "configs/brace-globstar-exclude.json"
+   ]
   }
  ]
 }

@@ -1,0 +1,14 @@
+{
+ "id": "glob-exclude-brace-globstar",
+ "args": [
+  "check",
+  "cases/bracefound",
+  "--format",
+  "json",
+  "--config",
+  "configs/brace-globstar-exclude.json"
+ ],
+ "exitCode": 0,
+ "stdout": "{\n  \"summary\": {\n    \"skillCount\": 1,\n    \"errorCount\": 0,\n    \"warningCount\": 0\n  },\n  \"diagnostics\": [],\n  \"metadata\": {\n    \"roots\": [\n      \"cases/bracefound\"\n    ],\n    \"include\": [\n      \"**/SKILL.md\"\n    ],\n    \"exclude\": [\n      \"skills/{d,b/**}/SKILL.md\"\n    ],\n    \"format\": \"json\"\n  },\n  \"scores\": [\n    {\n      \"skillId\": \"bracefound/a\",\n      \"relativePath\": \"cases/bracefound/skills/a/SKILL.md\",\n      \"score\": 100,\n      \"breakdown\": {\n        \"frontmatter\": 30,\n        \"description\": 30,\n        \"body\": 20,\n        \"links\": 10,\n        \"file\": 10\n      }\n    }\n  ]\n}\n",
+ "stderr": ""
+}
