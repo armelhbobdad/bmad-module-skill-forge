@@ -1869,13 +1869,16 @@ def _bracket(pattern: str, i: int) -> tuple[str, int] | None:
     index after it, or None when the bracket is not closed (a literal "[")."""
     n, j = len(pattern), i + 1
     out = []
-    if j < n and pattern[j] in "!^":
+    negated = j < n and pattern[j] in "!^"
+    if negated:
         out.append("^")
         j += 1
     first = True
     while j < n:
         ch = pattern[j]
         if ch == "]" and not first:
+            if negated and "/" not in pattern[i + 1:j]:  # picomatch's negated class never matches "/"
+                out.append("/")
             return "[" + "".join(out) + "]", j + 1
         if ch == "[" and pattern.startswith("[:", j):
             end = pattern.find(":]", j + 2)
@@ -1967,6 +1970,7 @@ def _glob_source(pattern: str, picomatch: bool = True) -> str:
 
 
 _NEVER = re.compile(r"(?!)")
+_DUPLICATE_SLASHES = re.compile(r"(?!^)/{2,}")  # fast-glob's removeDuplicateSlashes
 
 
 def _unclosed_brace(pattern: str) -> bool:
@@ -1999,10 +2003,10 @@ def _unclosed_brace(pattern: str) -> bool:
 def glob_regex(pattern: str, picomatch: bool = True) -> re.Pattern:
     if pattern.startswith("./"):
         pattern = pattern[2:]
-    pattern = re.sub(r"/{2,}", "/", pattern)
+    pattern = _DUPLICATE_SLASHES.sub("/", pattern)  # a leading "//" stays, as fast-glob keeps it
     if picomatch and _unclosed_brace(pattern):
         return _NEVER
-    try:  # no "*" or "**" crosses a line break in a name, as in JavaScript
+    try:  # "**" stops at a line break in a name, "*" and "?" match one, as in picomatch
         return re.compile("^(?:" + _glob_source(pattern, picomatch) + ")\\Z")
     except re.error:  # an invalid class such as [z-a] matches nothing, as in picomatch
         return _NEVER
@@ -2026,6 +2030,37 @@ _DYNAMIC_RES = (
 _UNSUPPORTED_GLOB_RES = (re.compile(r"[!*+?@]\("), re.compile(r"(?:^|[^!*+?@])\([^(]*\|[^|]*\)"))
 
 
+# Escapes that mean something else than their letter in a JavaScript regular
+# expression without the u flag: classes, boundaries, control characters,
+# \c, \x and \u sequences and octal escapes ("\a" or "\8" is the letter).
+_JS_REGEX_ESCAPES = frozenset("bBdDsSwWfnrtvcxu01234567")
+
+
+def _raw_regex_text(pattern: str) -> str | None:
+    """The first text outside a bracket that picomatch passes into its regex
+    as regular-expression syntax: a "|" (alternation over the whole
+    pattern), a '"' (its quoting) or a backslash escape JavaScript reads as
+    something else than the character (\\d, \\s, \\b, \\1 and the like);
+    None when there is none."""
+    i, n = 0, len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            if i + 1 < n and pattern[i + 1] in _JS_REGEX_ESCAPES:
+                return pattern[i:i + 2]
+            i += 2
+            continue
+        if ch == "[":
+            bracket = _bracket(pattern, i)
+            if bracket is not None:
+                i = bracket[1]
+                continue
+        if ch in '|"':
+            return ch
+        i += 1
+    return None
+
+
 def check_globs(patterns: list[str], where: str) -> None:
     """Refuse a glob feature the port does not implement (exit 2), rather than
     match it differently from skill-check 1.2.0.
@@ -2040,6 +2075,14 @@ def check_globs(patterns: list[str], where: str) -> None:
             raise CliError(
                 f'Unsupported {where} pattern "{pattern}": extglobs such as !(...), +(...), @(...) and '
                 "(a|b) groups are not supported by skf-skill-check; use {a,b} braces instead."
+            )
+        raw = _raw_regex_text(pattern) if where != "allowlist" else None
+        if raw is not None:
+            what = {"|": 'a "|"', '"': "a double quote"}.get(raw, f'"{raw}"')
+            raise CliError(
+                f'Unsupported {where} pattern "{pattern}": skill-check 1.2.0 reads {what} there as '
+                "regular-expression syntax, which skf-skill-check does not support; use {a,b} braces for "
+                "alternatives, or a bracket such as [|] for the character itself."
             )
         if where != "allowlist" and "[[:" in pattern:
             raise CliError(
@@ -2200,9 +2243,6 @@ def glob_tasks(patterns: list[str]) -> list[tuple[str, list[str], bool]]:
                 bases = {".": inside}
             tasks.extend((base, members, dynamic) for base, members in bases.items())
     return tasks
-
-
-_DUPLICATE_SLASHES = re.compile(r"(?!^)/{2,}")  # fast-glob's removeDuplicateSlashes
 
 
 def _strip_dot_segment(path_text: str) -> str:
@@ -2389,6 +2429,17 @@ def _pattern_parts(pattern: str) -> list[str]:
     return parts
 
 
+def _segment_regex(part: str) -> re.Pattern:
+    """A pattern segment as picomatch's makeRe reads it on its own: a "!"
+    at its start (not "!(") negates the rest, so "!*" matches no name and
+    "!n" every name but "n" (and none holding a line break)."""
+    negated = False
+    while part.startswith("!") and not part.startswith("!("):
+        negated, part = not negated, part[1:]
+    rx = glob_regex(part)
+    return re.compile("(?!" + rx.pattern + ")" + _JS_DOT + "*\\Z") if negated else rx
+
+
 class _PartialMatcher:
     """fast-glob's PartialMatcher: whether any include pattern can still match
     something under a folder. fast-glob reads only such folders, so a folder
@@ -2398,9 +2449,9 @@ class _PartialMatcher:
         self.patterns = []
         for pattern in patterns:
             segments = []
-            for part in _pattern_parts(re.sub(r"/{2,}", "/", pattern)):
+            for part in _pattern_parts(_DUPLICATE_SLASHES.sub("/", pattern)):
                 dynamic = _is_dynamic(part)
-                segments.append((dynamic, part, glob_regex(part) if dynamic else None))
+                segments.append((dynamic, part, _segment_regex(part) if dynamic else None))
             first = next((i for i, seg in enumerate(segments) if seg[0] and "**" in seg[1]), None)
             # (complete, segments, length of the part before the first globstar)
             self.patterns.append((first is None, segments, len(segments) if first is None else first))
@@ -2419,6 +2470,22 @@ class _PartialMatcher:
             ):
                 return True
         return False
+
+
+def _node_is_absolute(pattern: str) -> bool:
+    """Node's path.isAbsolute, which fast-glob uses to split excludes."""
+    if _IS_WINDOWS:
+        return pattern[:1] in ("/", "\\") or (len(pattern) > 2 and pattern[1] == ":" and pattern[2] in "/\\")
+    return pattern.startswith("/")
+
+
+def _node_resolve(root: str, path_text: str) -> str:
+    """Node's path.resolve(root, path_text): absolute and normalized, a
+    leading "//" made one "/" on POSIX (where os.path keeps it)."""
+    full = os.path.abspath(os.path.join(root, path_text))
+    if not _IS_WINDOWS and full.startswith("//"):
+        full = "/" + full.lstrip("/")
+    return full
 
 
 def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
@@ -2448,7 +2515,8 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
     skf = config.profile == "skf"
     include = [p for p in config.include if not p.startswith("!")]
     exclude = list(config.exclude) + [p[1:] for p in config.include if p.startswith("!")]
-    exclude_res: list[re.Pattern] = []
+    exclude_res: list[re.Pattern] = []  # relative excludes: matched against the path from the root
+    absolute_res: list[re.Pattern] = []  # absolute excludes: against the path resolved from the root
     folder_notes: list[tuple[str, str, str]] = []  # (skipped folder, its real path, folder checked)
     listings: dict[str, list[tuple[str, bool, bool, bool]] | OSError] = {}
     link_targets: dict[tuple[str, str], str] = {}
@@ -2507,9 +2575,16 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
             unreadable(exc, path, path, syscall)
             return
         rel = _strip_dot_segment(pattern)
-        if (stat.S_ISREG(info.st_mode) and any(rx.match(rel) for rx in include_res)
-                and not any(rx.match(rel) for rx in exclude_res)):
+        if stat.S_ISREG(info.st_mode) and any(rx.match(rel) for rx in include_res) and not excluded(root, rel):
+            path = _node_resolve(root, path)
             found.setdefault(path, to_posix(path))
+
+    def excluded(root: str, matched: str) -> bool:
+        """fast-glob's EntryFilter: a relative exclude matches the path as
+        found, an absolute one the path resolved from the root."""
+        if any(rx.match(matched) for rx in exclude_res):
+            return True
+        return bool(absolute_res) and any(rx.match(to_posix(_node_resolve(root, matched))) for rx in absolute_res)
 
     for root in config.roots_abs:
         if os.path.isfile(root):
@@ -2522,7 +2597,8 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
         # then reads and matches with the expanded patterns.
         expanded_include = [_DUPLICATE_SLASHES.sub("/", e) for pattern in include for e in expand_braces(pattern)]
         expanded_exclude = [e for pattern in exclude for e in expand_braces(pattern)]
-        exclude_res[:] = [glob_regex(p) for p in expanded_exclude]
+        exclude_res[:] = [glob_regex(p) for p in expanded_exclude if not _node_is_absolute(p)]
+        absolute_res[:] = [glob_regex(p) for p in expanded_exclude if _node_is_absolute(p)]
         prune_res = [glob_regex(p[:-3] if p.endswith("/**") else p) for p in expanded_exclude if _prunes_directories(p)]
         for base, patterns, dynamic in glob_tasks(expanded_include):
             include_res = [glob_regex(p) for p in patterns]
@@ -2575,8 +2651,8 @@ def discover_skill_files(config: "Config") -> tuple[list[str], list[dict]]:
                         child = (path, rel, child_real, chain | {child_real}, via_link or is_link)
                         (later if skf and child[4] else queue).append(child)
                     elif is_file:
-                        if any(rx.match(matched) for rx in include_res) and not any(rx.match(matched) for rx in exclude_res):
-                            path = os.path.join(dirpath, name)
+                        if any(rx.match(matched) for rx in include_res) and not excluded(root, matched):
+                            path = _node_resolve(root, os.path.join(dirpath, name))
                             found.setdefault(path, to_posix(path))
     files = sorted(found, key=lambda path: js_sort_key(found[path]))
     if skf:
@@ -3239,9 +3315,9 @@ def read_config_file(path: str, profile: str = "parity") -> dict:
     (from skill-check PR #5); 1.2.0, and so the parity profile, rejects that key."""
     if not os.path.exists(path):
         raise CliError(f"Config file not found: {path}")
-    try:
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
+    try:  # bytes that are not UTF-8 become U+FFFD, as Node's readFileSync(path, "utf8") reads them
+        with open(path, "rb") as handle:
+            data = json.loads(handle.read().decode("utf-8", "replace"))
     except (OSError, ValueError) as exc:
         raise CliError(f"Invalid JSON in {path}: {exc}") from None
     where = f" ({path})"
