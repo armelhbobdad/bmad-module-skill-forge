@@ -1,6 +1,6 @@
 type: fixed
 scope: helper-cli
 summary: |
-  `npx bmad-module-skill-forge migrate --json` now gives `backup` as null for a `failed` run that stopped before any move and removed the backup folder it had made, such as a restored value that does not read back or a `[modules.skf]` table migrate does not edit. It named the removed folder. When the folder is kept, because it holds the only copy of `_bmad/custom/config.toml`, `backup` still names it.
+  `npx bmad-module-skill-forge@13 migrate --json` now gives `backup` as null for a `failed` run that stopped before any move and removed the backup folder it had made, such as a restored value that does not read back or a `[modules.skf]` table migrate does not edit. It named the removed folder. When the folder is still there, because it holds the only copy of `_bmad/custom/config.toml` or could not be removed, `backup` names it, and the text output names it too: one that could not be removed holds nothing that was moved, so it can be deleted.
 issues: [1315]
 prs: [1320]

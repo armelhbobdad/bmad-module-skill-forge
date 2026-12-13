@@ -781,7 +781,9 @@ async function appendGitignore(projectDir, entry) {
  * error }) and the report is still written, so the caller learns what moved.
  * Throws only before any move: when the backup cannot be made or the
  * restores fail. The backup is then removed, as nothing is in it, unless the
- * error's `backupKept` says it holds the only copy of a config file.
+ * error's `backupKept` says it holds the only copy of a config file. The
+ * error's `backupLeft` names the folder whenever it is still there: kept, or
+ * not removed.
  */
 async function applyMigration(plan, { env = process.env } = {}) {
   const root = plan.projectDir;
@@ -798,6 +800,7 @@ async function applyMigration(plan, { env = process.env } = {}) {
     if (plan.restores.length > 0) effective = await applyRestores(plan, { env });
   } catch (error) {
     if (made && !error.backupKept) await fs.remove(backupDir).catch(() => {});
+    if (made && (await fs.pathExists(backupDir))) error.backupLeft = plan.backup;
     throw error;
   }
 

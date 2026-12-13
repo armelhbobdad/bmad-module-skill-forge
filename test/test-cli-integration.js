@@ -4506,8 +4506,12 @@ async function testUninstallWithSkillsCliInstall() {
  * Write a preload for the CLI that loads the registry stand-in `registry`,
  * then makes fs-extra fail on cue: `move` from a source path ending in
  * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
- * gives), and `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES).
- * The CLI loads the same fs-extra, so migrate meets the failure in a real run.
+ * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES),
+ * `readdir` of one ending in SKF_TEST_FAIL_READDIR and `writeFile` to one
+ * ending in SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last
+ * name starts with SKF_TEST_FAIL_REMOVE (EBUSY, as a virus scanner holding
+ * a file gives on Windows). The CLI loads the same fs-extra, so migrate
+ * meets the failure in a real run.
  */
 async function writeFaultPreload(file, registry) {
   await fs.writeFile(
@@ -4536,6 +4540,12 @@ async function writeFaultPreload(file, registry) {
       'fs.writeFile = async (target, ...rest) => {',
       "  if (ends(target, process.env.SKF_TEST_FAIL_WRITE)) throw fault('EACCES');",
       '  return writeFile.call(fs, target, ...rest);',
+      '};',
+      "const lastName = (file) => String(file).replaceAll(String.fromCodePoint(92), '/').split('/').filter(Boolean).at(-1) ?? '';",
+      'const remove = fs.remove;',
+      'fs.remove = async (target, ...rest) => {',
+      "  if (process.env.SKF_TEST_FAIL_REMOVE && lastName(target).startsWith(process.env.SKF_TEST_FAIL_REMOVE)) throw fault('EBUSY');",
+      '  return remove.call(fs, target, ...rest);',
       '};',
       '',
     ].join('\n'),
@@ -4679,6 +4689,34 @@ async function testMigrateFailures() {
       '[modules.skf] as dotted keys: nothing moved, and no empty backup folder is left',
       snapshotChanges(dottedBefore, dottedAfter),
     );
+
+    // The same, and the backup folder cannot be removed (EBUSY): it is still there, so the JSON and the text name it.
+    const removeEnv = { ...process.env, SKF_TEST_FAIL_REMOVE: '.skf-v12-backup-' };
+    const stuckRun = runCli(preload, ['migrate', '--yes', '--json'], dotted, removeEnv);
+    const stuckJson = migrateJson(stuckRun);
+    const [stuckFolder] = await backupsIn(dotted);
+    assert(
+      stuckRun.status === 1 &&
+        stuckJson?.status === 'failed' &&
+        stuckJson.moved?.length === 0 &&
+        /^\.skf-v12-backup-\d{8}-\d{4}$/.test(stuckFolder ?? '') &&
+        stuckJson.backup === stuckFolder,
+      '[modules.skf] as dotted keys, the backup folder not removed: the JSON backup names the folder still there',
+      `${stuckRun.output} on disk: ${stuckFolder}`,
+    );
+    await fs.remove(path.join(dotted, stuckFolder ?? 'none'));
+    const stuckText = runCli(preload, ['migrate', '--yes'], dotted, removeEnv);
+    const [stuckTextFolder] = await backupsIn(dotted);
+    assert(
+      stuckText.status === 1 &&
+        Boolean(stuckTextFolder) &&
+        stuckText.stderr.includes(
+          `The backup folder ${stuckTextFolder}/ could not be removed: nothing was moved into it, so you can delete it.`,
+        ),
+      '[modules.skf] as dotted keys, the backup folder not removed: the text names the folder and says it can be deleted',
+      `${stuckText.output} on disk: ${stuckTextFolder}`,
+    );
+    await fs.remove(path.join(dotted, stuckTextFolder ?? 'none'));
 
     // A read-back that fails, then the config file cannot be put back: the backup holds the only original, so it
     // stays, and the JSON names it.
