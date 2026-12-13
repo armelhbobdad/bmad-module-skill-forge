@@ -386,8 +386,9 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   unknown"),
   "hygiene_pending" and "hygiene_pending_cleared" (int),
   "hygiene_pending_collections" (the classifier's `pending` names
-  without its `empty` ones: registered collections Brief Skill marked
-  `status: "pending"` still unconfirmed (no file count, or setup's embed
+  without its `empty` ones: registered collections Brief Skill or
+  Create Skill marked `status: "pending"` still unconfirmed (no file
+  count, or setup's embed
   did not finish), each also the
   warning `qmd_collection_pending: <name>`; a marked empty name is only
   on the empty lines), "hygiene_pending_cleared_collections" (the
@@ -745,8 +746,8 @@ def _assemble_warnings(payload: dict) -> list[str]:
     causes = _dict(payload.get("hygiene_empty_causes"))
     for name in _strings(payload.get("hygiene_empty_collections")):
         warnings.append(f"qmd_collection_empty: {name} ({_empty_cause(causes, name)})")
-    # A collection Brief Skill marked pending that neither its listing nor setup's
-    # embed confirmed may answer no search until re-embedded; a cleared mark is no anomaly.
+    # A collection Brief Skill or Create Skill marked pending that neither its listing nor
+    # setup's embed confirmed may answer no search until re-embedded; a cleared mark is no anomaly.
     for name in _strings(payload.get("hygiene_pending_collections")):
         warnings.append(f"qmd_collection_pending: {name}")
     for tool in _objects(payload.get("tools_below_minimum")):
