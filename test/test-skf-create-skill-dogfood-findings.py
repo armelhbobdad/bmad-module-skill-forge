@@ -102,6 +102,11 @@ def test_the_provenance_record_names_the_entries_whose_line_was_not_checked():
     # The verifier reports the count the record reads.
     verifier = _read(REPO / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py")
     assert '"line_check_skipped": line_check_skipped,' in verifier
+    # The evidence-report template §8 fills has the slot, after the no-tree one.
+    sections = _read(REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "skill-sections.md")
+    template = next(line for line in sections.splitlines() if line.startswith("- Provenance lines: {pass"))
+    assert ("{; source lines not checked: no local source tree}{; source lines not checked for {N} entries: "
+            "no definition-line rule for their file or export type}") in template
 
 
 def test_extraction_rules_name_the_supplementary_patterns():
