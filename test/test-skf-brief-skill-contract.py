@@ -1914,3 +1914,12 @@ def test_a_doc_urls_string_is_split_as_the_argument_table_says():
     # Review round 1 of PR #1329: the first bar starts the label, so a URL's own bar is %7C or the list form.
     assert ("A URL that holds a vertical bar is written with `%7C` in its place, or passed in the list form: the "
             "first bar of an entry starts its label.") in note
+
+
+def test_step_2_names_every_low_cause_of_a_tie_and_points_at_detection_source():
+    """Review round 2 of PR #1329: a majority family that none of the manifests names also gives `low`, and every
+    `low` result's cause is in `detection_source`."""
+    detect = _section(_read(ANALYZE_TARGET), "### 3. Detect Primary Language")
+    assert ("Otherwise (a tie, no family with half of them, a family that holds half but none of those manifests "
+            "names, or no source file of the project's own) `confidence` is `low`. Whatever makes a result `low`, "
+            "`detection_source` gives the cause.") in detect

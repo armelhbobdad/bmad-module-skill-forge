@@ -1147,11 +1147,19 @@ def test_a_low_unit_language_names_both_causes_the_detector_gives_it():
     covers every low result. The sentence names both causes and points at `detection_source`."""
     import importlib.util
     text = _read(IDENTIFY)
-    [low] = [s for s in re.split(r"(?<=\.) ", text) if s.startswith("When `language_detection.confidence` is low")]
+    start = text.index("When `language_detection.confidence` is low")
+    low = text[start:text.index("\n", start)]
     assert "extension-frequency fallback fired" not in low
     for needle in ("with the cause `language_detection.detection_source` gives",
-                   "no manifest matched and no language holds half of the source files",
-                   "the unit's top folder holds manifests of several languages that its source files do not settle"):
+                   # Review round 2: rule 11 counts extensions, not languages, and finds none in some trees.
+                   "no manifest matched and no single file extension holds half of the source files (or there is "
+                   "none)",
+                   # A tie may sit below the unit's root, and the unit may hold no source file of its own.
+                   "the shallowest folder that holds a manifest, the unit's own or one below it, holds manifests of "
+                   "several languages that the unit's own source files do not settle",
+                   "two language families tie", "no family holds half of them",
+                   "the family that does is none of those manifests' languages",
+                   "no source file is the project's own"):
         assert needle in low, needle
     spec = importlib.util.spec_from_file_location("skf_detect_language_identify_units",
                                                   SCRIPTS / "skf-detect-language.py")
@@ -1162,3 +1170,10 @@ def test_a_low_unit_language_names_both_causes_the_detector_gives_it():
     tie = detector.detect({"tree": ["package.json", "pyproject.toml", "a.py", "b.js"]})
     assert (tie["confidence"], tie["fallback_to_extension_frequency"]) == ("low", False)
     assert "manifests side by side" in tie["detection_source"]
+    no_extension = detector.detect({"tree": ["README.md", "Makefile"]})
+    assert (no_extension["confidence"], no_extension["fallback_to_extension_frequency"]) == ("low", True)
+    below = detector.detect({"tree": ["core/package.json", "core/pyproject.toml", "core/a.py", "core/b.js",
+                                      "README.md"]})
+    assert below["confidence"] == "low" and "manifests side by side" in below["detection_source"]
+    none_own = detector.detect({"tree": ["package.json", "pyproject.toml", "tests/t.py", "docs/conf.py"]})
+    assert none_own["confidence"] == "low" and "no source file of the project's own" in none_own["detection_source"]
