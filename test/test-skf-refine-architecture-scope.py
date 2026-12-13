@@ -1281,8 +1281,8 @@ def test_issue_detection_stages_the_claims_and_branches_on_every_status():
     claims = _slice(_read(ISSUES), "### 2. Extract Integration Claims from Architecture", "### 3.")
     staging = _slice(claims, "**Stage the claimed exports.**", "\n\n")
     for needle in ("Write `{run_dir}/claimed-names.json`", '`{"skill": "<skill>", "claimed": "<export>"}` pair per '
-                   "API claim that names an export", "by its inventory `name` or an alias `{run_dir}/skill-terms.json` "
-                   "(Step 01 §2) gives it", "the export's name, call or signature alone",
+                   "API claim that names an export", "`skill` the inventory `name` of the skill the claim's library maps "
+                   "to, never an alias `{run_dir}/skill-terms.json` (Step 01 §2) gives it", "the export's name, call or signature alone",
                    "Write a method the claim calls on an object of a type it names as `Type.method`",
                    # A variable's method is no top-level export: staged, it would read absent.
                    "one called on a variable whose type the claim does not name (`doc.getText()`) names no export "

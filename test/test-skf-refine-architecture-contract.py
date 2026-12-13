@@ -1500,3 +1500,35 @@ def test_a_cli_command_claim_is_staged_only_against_a_command_list(tmp_path):
     proc = _run([PRESERVATION, *_bind(_call(issues, "exports"), {"run_dir": run_dir.as_posix()})])
     assert proc.returncode == 0, proc.stderr
     assert [r["status"] for r in json.loads(proc.stdout)["results"]] == ["absent", "present"]
+
+
+def test_a_claim_is_staged_under_the_skills_inventory_name(tmp_path):
+    """Review of #1326: `terms` now gives gh-cli the alias `gh`, which the exports lookup, reading the
+    inventory's own basenames, does not know. Section 2 stages a claim under the skill's inventory name only."""
+    issues = _read(ISSUES)
+    stage = _section(_section(issues, "### 2. Extract Integration Claims from Architecture", "### 3."),
+                     "**Stage the claimed exports.**", "\n\n")
+    assert ("`skill` the inventory `name` of the skill the claim's library maps to, never an alias "
+            "`{run_dir}/skill-terms.json` (Step 01 §2) gives it") in stage
+    assert "by its inventory `name` or an alias" not in issues
+    # Why: on the enumerate inventory of a gh-cli skill built from cli/cli, `terms` writes the alias `gh`,
+    # and the documented exports call reads `gh` as unknown-skill and `gh-cli` as the skill.
+    run_dir = _run_dir(tmp_path)
+    folder = tmp_path / "skills" / "gh-cli"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_bytes(b"# gh\n")
+    (folder / "metadata.json").write_bytes(json.dumps({
+        "generated_by": "create-skill", "exports": ["NewCmdCreate"],
+        "source_repo": "https://github.com/cli/cli"}).encode("utf-8"))
+    enumerated = _run([ENUMERATE, "enumerate", tmp_path / "skills"])
+    assert enumerated.returncode == 0, enumerated.stderr
+    (run_dir / "skill-inventory.json").write_bytes(enumerated.stdout.encode("utf-8"))
+    terms = _run([ENUMERATE, "terms", "--inventory", run_dir / "skill-inventory.json", "-o", run_dir / "t.json"])
+    assert terms.returncode == 0, terms.stderr
+    assert json.loads(terms.stdout) == [{"name": "gh-cli", "aliases": ["gh"]}]
+    (run_dir / "claimed-names.json").write_bytes(json.dumps([
+        {"skill": "gh", "claimed": "NewCmdCreate"}, {"skill": "gh-cli", "claimed": "NewCmdCreate"}
+    ]).encode("utf-8"))
+    proc = _run([PRESERVATION, *_bind(_call(issues, "exports"), {"run_dir": run_dir.as_posix()})])
+    assert proc.returncode == 0, proc.stderr
+    assert [r["status"] for r in json.loads(proc.stdout)["results"]] == ["unknown-skill", "present"]
