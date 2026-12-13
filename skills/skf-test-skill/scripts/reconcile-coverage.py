@@ -68,7 +68,8 @@ It covers the four branches §2c enumerates:
     access): no source to compare against, so Export Coverage measures
     documentation completeness: complete items / documented items * 100,
     one item per name and kind of the §1 inventory, complete when it has a
-    description and, for a function or method, params and a return type
+    description and, for a function or method, params and a return type,
+    for a command, params or a usage synopsis and no return type
     (validate-inventory.py's rule).
 
 The two lookup branches (and a scalar set larger than its stored count)

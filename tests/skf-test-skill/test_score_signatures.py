@@ -5676,3 +5676,20 @@ def test_a_citation_in_a_documented_declaration_s_body_is_that_name_s(tmp_path, 
     plan = _plan_in(tmp_path, tree, [{**MCP_FORM, "at": "SKILL.md:3"}, *documented], MCP_EXPORTS,
                     names=["search"])
     assert _bound(plan, "search") == bound
+
+
+def test_a_cli_command_entry_is_never_compared_with_a_declaration(tmp_path):
+    """cli-command-entry (13.0.0 dogfood): a `command` entry's synopsis is no form of a source declaration, so
+    plan gives it no check even when a function of the same name is on the surface, and score counts it in neither
+    Signature Accuracy nor its documented total; the function's own form is still compared."""
+    command = {"name": "search", "kind": "command", "description": "Searches.",
+               "usage_signature": "ccc search <query> [--limit N]"}
+    function = {**MCP_FORM, "at": "SKILL.md:3"}
+    tree = {"SKILL.md": f"# Demo\n\n`search(query: str, limit: int = 5)` runs the query [SRC:{MCP_CLIENT}:L407]\n"
+                        "\n`ccc search <query> [--limit N]` searches from the shell.\n"}
+    alone = _plan_in(tmp_path / "alone", tree, [command], MCP_EXPORTS, names=["search"])
+    assert (alone["files"], alone["notCompared"]) == ([], [])
+    both = _plan_in(tmp_path / "both", tree, [command, function], MCP_EXPORTS, names=["search"])
+    [check] = [c for group in both["files"] for c in group["checks"]]
+    assert check["documented"] == mod.documented_signatures([function])["search"]
+    assert "alternatives" not in check
