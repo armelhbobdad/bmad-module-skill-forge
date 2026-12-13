@@ -2176,6 +2176,24 @@ class TestGotchasRead:
             {"text": "x", "already_carried": False, "read_whole": False},
             {"text": "y", "already_carried": False, "read_whole": False}]
 
+    @pytest.mark.parametrize("entry, expected", [
+        pytest.param(None, [{"text": part, "already_carried": False, "read_whole": False} for part in "abcde"],
+                     id="first-export-reads-each-piece"),
+        pytest.param(RE_EXPORTED, [{"text": "a; b; c; d; e", "already_carried": False, "read_whole": True}],
+                     id="re-export-reads-it-whole"),
+    ])
+    def test_a_longer_creator_line_is_read_piece_by_piece_until_an_export(self, tmp_path, entry, expected):
+        """13.1.0 dogfood: until an export records the skill, the line is the one the creating workflow wrote,
+        with no cap, so `prior` gives each of its 5 pitfalls on its own; once exported, more than 3 pieces come
+        from a hand-written or older line and read whole."""
+        skills = tmp_path / "skills"
+        _exported(skills, entry)
+        snippet = _put(tmp_path / "context-snippet.md", _gotchas_snippet("a; b; c; d; e", api="parse()"))
+        proc, out = _gotchas_cli("prior", snippet, skills)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert out["is_first_export"] is (entry is None) and out["prior_gotchas"] == expected
+        assert mod.read_gotchas("a; b; c; d; e", first_export=entry is None) == expected
+
     @pytest.mark.parametrize("entry, schema, first", [
         pytest.param(None, None, True, id="no-manifest"),
         pytest.param(None, "2", True, id="no-entry"),
@@ -2254,6 +2272,12 @@ RESOLVE_ROWS = [
                  id="carry-then-no-slot"),
     pytest.param("a; b", [False, False], ["a (x; y)"], True, ("a (x, y); a; b", [], [], []),
                  id="a-new-gotcha-written-unlike-the-prior-one-is-new"),
+    # 13.1.0 dogfood: a first export's longer creator line, read piece by piece. Its backed pitfalls past the 3
+    # slots are named in left_off with the new gotchas after them, never passed over in silence.
+    pytest.param("a; b; c; d; e", [True] * 5, [], True, ("a; b; c", ["d", "e"], [], []),
+                 id="first-export-longer-line-all-backed"),
+    pytest.param("a; b; c; d; e", [True, False, True, True, True], ["n"], True,
+                 ("a; c; d", ["e", "n"], [], [("b", "no-slot")]), id="first-export-longer-line-backed-and-new"),
 ]
 
 
@@ -2262,7 +2286,7 @@ class TestGotchasResolve:
 
     @pytest.mark.parametrize("prior_line, backed, new, first, expected", RESOLVE_ROWS)
     def test_in_process(self, prior_line, backed, new, first, expected):
-        prior = mod.read_gotchas(prior_line) if prior_line else None
+        prior = mod.read_gotchas(prior_line, first_export=first) if prior_line else None
         placed = mod.resolve_gotchas(prior, backed, new, first)
         line, left_off, carried, dropped = expected
         assert placed == {"line": line, "left_off": left_off, "carried": carried,

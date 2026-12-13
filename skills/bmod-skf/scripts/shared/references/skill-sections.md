@@ -77,7 +77,7 @@ Indexed pipe-delimited format for CLAUDE.md managed section (~80-120 tokens per 
 |quick-start:{SKILL.md#quick-start}
 |api: {top exports with () for functions, comma-separated}
 |key-types:{SKILL.md#key-types} — {inline summary of most important type values}
-|gotchas: {2-3 most critical pitfalls or breaking changes, inline}
+|gotchas: {at most 3 pitfalls, separated by `; `}
 ```
 
 ### Format rules
@@ -86,7 +86,7 @@ Indexed pipe-delimited format for CLAUDE.md managed section (~80-120 tokens per 
 - **Line 2 (IMPORTANT):** Retrieval instruction — always present, tells agent to read SKILL.md before acting
 - **Lines 3+:** Pipe-delimited index mapping topics to SKILL.md sections (with `#anchor` pointers)
 - **Inline content:** Each index line includes a brief inline summary (~10 words) so the agent can decide whether to read the full section
-- **gotchas line:** 2-3 most critical pitfalls inline — prevents mistakes without requiring a file read
+- **gotchas line:** at most 3 of the most critical pitfalls or breaking changes, separated by `; `, inline: it prevents mistakes without requiring a file read
 - **Token budget:** ~80-120 tokens per skill (justified by Vercel's finding that indexed format maintains performance at 80% compression)
 - **T1-now content only** — no T2 annotations in the snippet
 - **Section anchors** (`#quick-start`, `#key-types`) must match actual SKILL.md heading slugs
