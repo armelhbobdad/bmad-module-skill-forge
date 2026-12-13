@@ -1,0 +1,3 @@
+type: docs
+summary: |
+  The prerequisites table in Getting Started, and the README's new Tested on column, now list the tool versions Skill Forge 13 has run on, beside the ones they listed before: uv 0.13.15, git 2.56.1, gh 2.107.0, ast-grep 0.51.3, ccc (cocoindex-code) 0.2.44 and qmd 2.9.0. Each comes from a named run that `tool-requirements.yaml` gives: the continuous integration run of the 13.0.0 tree for uv and git, the Deep-tier run that built ten skills with Skill Forge 13.0.0 for gh, ccc and qmd, and both that run and the Python tests, which now pin ast-grep 0.51.3, for ast-grep. No minimum changed: ast-grep's stays 0.45.3, and every pull request runs the recipe test on it too. tessl stays at 0.111.0, because tessl 0.129.0 has no recorded Tessl Review run.
