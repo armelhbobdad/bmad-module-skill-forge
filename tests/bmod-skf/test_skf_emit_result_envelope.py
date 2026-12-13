@@ -2231,11 +2231,17 @@ BANNER_CASES = [
      _ccc(index="created", count=2096, ccc_index_estimate=2095),
      _ccc(index="created", count=999, ccc_index_estimate=999),
      "  First index: about 2095 files, embedded this run. To drop folders from it, add them to exclude_patterns in "
-     ".cocoindex_code/settings.yml and run `/skf-init-forge` again"),
-    ('ccc_index_estimate >= 1000 and ccc_index_result is not "created"',
+     ".cocoindex_code/settings.yml, then run `ccc index` in the project root"),
+    ('ccc_index_estimate >= 1000 and ccc_index_result is "failed"',
+     _ccc(index="failed", ccc_index_estimate=2095, ccc_indexing_failed_reason="ccc index timed out"),
+     _ccc(index="skipped", ccc_index_estimate=2095),
+     "  First index: about 2095 files; the build failed this run, and part of it may already be embedded. To leave "
+     "folders out of the next build, add them to exclude_patterns in .cocoindex_code/settings.yml"),
+    ('ccc_index_estimate >= 1000 and ccc_index_result is "skipped"',
      _ccc(index="skipped", ccc_index_estimate=2095), _ccc(index="created", count=2096, ccc_index_estimate=2095),
      "  First index: about 2095 files, not built yet. To leave folders out of it, add them to exclude_patterns in "
-     ".cocoindex_code/settings.yml before the `/skf-init-forge` run that builds it"),
+     ".cocoindex_code/settings.yml before the index is built (the next `/skf-init-forge` run, or the first Create "
+     "Skill or Create Stack Skill search)"),
     ("ccc_exclusion_warnings is non-empty", _ccc(ccc_exclusion_warnings=["a note"]), _ccc(),
      "  CCC exclusion notes:"),
     ("preferences_created is true", {"preferences_created": True}, {"preferences_created": False},
@@ -2384,9 +2390,9 @@ def _shown(line: str, condition: str) -> str:
 
 
 def test_every_template_condition_has_its_case_in_template_order():
-    """The template is what render-report prints: 56 conditions, a case for each."""
+    """The template is what render-report prints: 57 conditions, a case for each."""
     entries = _template_entries()
-    assert len(entries) == 56
+    assert len(entries) == 57
     assert [condition for condition, _ in entries] == [case[0] for case in BANNER_CASES]
     assert "{headless_mode}" not in "\n".join(_template_lines())
 
@@ -3836,37 +3842,60 @@ def test_a_litellm_embedder_is_a_warning(embedder, warning):
 @pytest.mark.parametrize("estimate,index,warning", [
     (2095, "created", "ccc_index_large: about 2095 files in the first index, built this run"),
     (2095, "skipped", "ccc_index_large: about 2095 files in the first index, not built yet"),
-    (2095, "failed", "ccc_index_large: about 2095 files in the first index, not built yet"),
+    (2095, "failed", "ccc_index_large: about 2095 files in the first index, the build failed this run"),
     (1000, "skipped", "ccc_index_large: about 1000 files in the first index, not built yet"),
-    (999, "skipped", None), (None, "skipped", None), (True, "skipped", None),
+    ((100000, True), "skipped", "ccc_index_large: at least 100000 files in the first index, not built yet"),
+    ((1500, True), "created", "ccc_index_large: at least 1500 files in the first index, built this run"),
+    (999, "skipped", None), ((999, True), "skipped", None), (None, "skipped", None), (True, "skipped", None),
 ])
 def test_a_first_index_of_a_thousand_files_or_more_is_a_warning(estimate, index, warning):
-    """The warning says whether this run built the index, so its count is known before any build when setup skips it."""
-    payload = {**_baseline_payload(), "ccc_index_estimate": estimate,
+    """The warning says how this run's first index ended, and "at least" for a count the walk cut short."""
+    estimate, partial = estimate if isinstance(estimate, tuple) else (estimate, False)
+    payload = {**_baseline_payload(), "ccc_index_estimate": estimate, "ccc_index_estimate_partial": partial,
                "ccc_index": {"status": index, "indexed_path": None, "file_count": None}}
     warnings = mod.assemble_envelope(payload)["skf_setup"]["warnings"]
     assert [w for w in warnings if w.startswith("ccc_index_large")] == ([warning] if warning else [])
 
 
-@pytest.mark.parametrize("index,deferred,line", [
-    ("created", False, "  First index: about 2095 files, embedded this run. To drop folders from it, add them to "
-                       "exclude_patterns in .cocoindex_code/settings.yml and run `/skf-init-forge` again"),
-    ("skipped", False, "  First index: about 2095 files, not built yet. To leave folders out of it, add them to "
-                       "exclude_patterns in .cocoindex_code/settings.yml before the `/skf-init-forge` run that builds it"),
-    ("skipped", True, "  First index: about 2095 files, not built yet. To leave folders out of it, add them to "
-                      "exclude_patterns in .cocoindex_code/settings.yml before the `/skf-init-forge` run that builds it"),
-], ids=["index", "skip", "defer"])
-def test_the_first_index_line_follows_the_index_action(index, deferred, line):
+NOT_BUILT = ("  First index: about 2095 files, not built yet. To leave folders out of it, add them to exclude_patterns "
+             "in .cocoindex_code/settings.yml before the index is built (the next `/skf-init-forge` run, or the first "
+             "Create Skill or Create Stack Skill search)")
+
+
+@pytest.mark.parametrize("index,flags,line", [
+    ("created", {}, "  First index: about 2095 files, embedded this run. To drop folders from it, add them to "
+                    "exclude_patterns in .cocoindex_code/settings.yml, then run `ccc index` in the project root"),
+    ("failed", {}, "  First index: about 2095 files; the build failed this run, and part of it may already be "
+                   "embedded. To leave folders out of the next build, add them to exclude_patterns in "
+                   ".cocoindex_code/settings.yml"),
+    ("skipped", {}, NOT_BUILT),
+    ("skipped", {"ccc_index_deferred": True}, NOT_BUILT),
+], ids=["index", "index-failed", "skip", "defer"])
+def test_the_first_index_line_follows_how_the_index_ended(index, flags, line):
     lines = _banner(**_ccc(index=index, count=2096 if index == "created" else None, ccc_index_estimate=2095,
-                           ccc_index_deferred=deferred))
+                           ccc_indexing_failed_reason="ccc index timed out" if index == "failed" else None, **flags))
     assert line in lines
     assert sum(entry.startswith("  First index:") for entry in lines) == 1
 
 
+def test_a_count_the_walk_cut_short_reads_at_least():
+    lines = _banner(**_ccc(index="skipped", ccc_index_estimate=100000, ccc_index_estimate_partial=True))
+    assert NOT_BUILT.replace("about 2095", "at least 100000") in lines
+
+
+def test_the_drop_advice_names_the_command_the_skip_lane_names():
+    """A setup re-run keeps an index under a day old, so the advice for a built index is the
+    command the merge helper's --ccc-skip-index warning names, not another setup run."""
+    merge = (Path(mod.__file__).parent / "skf-merge-ccc-exclusions.py").read_text(encoding="utf-8")
+    joined = re.sub(r'"\s*\n\s*f?"', "", merge)  # adjacent string literals as one
+    assert f"but the index was not rebuilt; {mod.REINDEX_ADVICE.replace('`', '')} or re-run" in joined
+
+
 def test_fold_staged_takes_the_embedder_and_the_estimate_from_the_ccc_result():
-    result = {**CCC_RESULT, "index_estimate": 2095, "embedder": VOYAGE}
+    result = {**CCC_RESULT, "index_estimate": 2095, "index_estimate_partial": True, "embedder": VOYAGE}
     folded = mod.fold_staged({}, {mod.STAGED_CCC: result})
     assert (folded["ccc_embedder"], folded["ccc_index_estimate"]) == (VOYAGE, 2095)
+    assert folded["ccc_index_estimate_partial"] is True
     failed = mod.fold_staged({}, {mod.STAGED_CCC: {"status": "error", "message": "boom", "embedder": VOYAGE}})
     assert (failed["ccc_embedder"], failed["ccc_index_estimate"]) == (None, None)
     older = mod.fold_staged({}, {mod.STAGED_CCC: CCC_RESULT})

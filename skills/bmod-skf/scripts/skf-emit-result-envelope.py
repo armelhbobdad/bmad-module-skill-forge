@@ -399,8 +399,10 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   line), "ccc_index_estimate" (int or null: a first index's file count,
   on a run that builds it or leaves it for later; CCC_LARGE_INDEX_FILES
   or more is the warning `ccc_index_large: about <n> files in the first
-  index, built this run` when ccc_index is "created", else `..., not
-  built yet`, and a First index line that says the same),
+  index, built this run` when ccc_index is "created", `..., the build
+  failed this run` when it is "failed", else `..., not built yet`, and a
+  First index line that says the same), "ccc_index_estimate_partial"
+  (bool: the count is a lower bound, "at least <n>" instead of "about"),
   and "require_tier" (the tier --require-tier named, or null). The staged
   helper outputs supply every one of them but the two resolved paths,
   which the path options give with `config_path`: setup's
@@ -505,6 +507,33 @@ TOOL_VERSION_KEYS = (*TOOL_KEYS, "git", "uv")
 VERSION_RE = re.compile(r"(?<![\d.])\d+\.\d+(?:\.\d+)?")
 # A first ccc index of this many files or more gets the ccc_index_large warning.
 CCC_LARGE_INDEX_FILES = 1000
+# What applies an exclude_patterns change to an index already built: a setup
+# re-run keeps an index under a day old, so only `ccc index` re-reads settings.yml.
+REINDEX_ADVICE = "run `ccc index` in the project root"
+# ccc's one embedding provider that runs on this machine (skf-merge-ccc-exclusions.py).
+LOCAL_EMBEDDER = "sentence-transformers"
+VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
+VALID_FILES = ("forge-tier.yaml", "preferences.yaml", "settings.yml", ".gitignore", "ccc_index")
+VALID_CCC_STATUS = ("fresh", "created", "failed", "none", "skipped")
+# The helper outputs a skf-init-forge run stages in its run folder, each by the
+# step that runs the helper; `emit` and `render-report` read them from
+# --run-dir (see "skf-init-forge" in the module docstring).
+STAGED_DETECT = "detect-tools.json"
+STAGED_CCC = "ccc-exclusions.json"
+STAGED_SEED = "seed-sidecar.json"
+STAGED_CLASSIFY = "qmd-classify.json"
+STAGED_REMOVE = "qmd-remove.json"
+STAGED_CLEAN_STALE = "clean-stale.json"
+STAGED_FILES = (STAGED_DETECT, STAGED_CCC, STAGED_SEED, STAGED_CLASSIFY, STAGED_REMOVE, STAGED_CLEAN_STALE)
+# The index failure a run reports when ccc is available and step 1b staged no result.
+CCC_NO_RESULT = "the ccc settings helper wrote no result"
+# Why a registered QMD collection holds no indexed files, from the
+# classifier's folder check, in the order the banner names them.
+EMPTY_FOLDER_MISSING = "folder missing"
+EMPTY_FOLDER_PRESENT = "folder present"
+EMPTY_FOLDER_ELSEWHERE = "folder in another project"
+EMPTY_FOLDER_UNKNOWN = "folder unknown"
+EMPTY_CAUSES = (EMPTY_FOLDER_MISSING, EMPTY_FOLDER_PRESENT, EMPTY_FOLDER_ELSEWHERE, EMPTY_FOLDER_UNKNOWN)
 # ccc's one embedding provider that runs on this machine (skf-merge-ccc-exclusions.py).
 LOCAL_EMBEDDER = "sentence-transformers"
 VALID_TIERS = ("Quick", "Forge", "Forge+", "Deep")
@@ -657,12 +686,17 @@ def _remote_embedder(payload: dict) -> dict | None:
     return None
 
 
-def _large_first_index(payload: dict) -> int | None:
-    """The first index's estimated file count when it is CCC_LARGE_INDEX_FILES or more, else None."""
+def _large_first_index(payload: dict) -> str | None:
+    """The first index's size in words ("about <n>", or "at least <n>" for a
+    lower bound) when its estimated file count is CCC_LARGE_INDEX_FILES or more, else None."""
     estimate = payload.get("ccc_index_estimate")
     if isinstance(estimate, int) and not isinstance(estimate, bool) and estimate >= CCC_LARGE_INDEX_FILES:
-        return estimate
+        return f"{'at least' if payload.get('ccc_index_estimate_partial') is True else 'about'} {estimate}"
     return None
+
+
+# How the first index ended, in the ccc_index_large warning, by ccc_index status.
+FIRST_INDEX_OUTCOME = {"created": "built this run", "failed": "the build failed this run"}
 
 
 def _compute_tool_deltas(current: dict, previous) -> tuple[list[str], list[str]]:
@@ -744,9 +778,8 @@ def _assemble_warnings(payload: dict) -> list[str]:
         warnings.append(f"ccc_embedder_remote: {_embedder_text(embedder)}")
     large = _large_first_index(payload)
     if large is not None:
-        built = _dict(payload.get("ccc_index")).get("status") == "created"
-        warnings.append(f"ccc_index_large: about {large} files in the first index, "
-                        + ("built this run" if built else "not built yet"))
+        outcome = FIRST_INDEX_OUTCOME.get(_dict(payload.get("ccc_index")).get("status"), "not built yet")
+        warnings.append(f"ccc_index_large: {large} files in the first index, {outcome}")
     if payload.get("require_tier_satisfied") is False:
         missing = payload.get("require_tier_failure_missing", []) or []
         warnings.append(
@@ -1023,9 +1056,10 @@ def fold_staged(payload: dict, staged: dict) -> dict:
                           does no file at all when detect-tools.json
                           reports ccc available (step 1b ran the helper)
                           ccc_embedder (its `embedder`: the provider and
-                          model ccc indexes with) and ccc_index_estimate
+                          model ccc indexes with), ccc_index_estimate
                           (its `index_estimate`, a first index's file
-                          count), both null when it failed
+                          count), both null when it failed, and
+                          ccc_index_estimate_partial
       seed-sidecar.json   preferences_created (its `preferences` is
                           "created") and sidecar_gitignore_added (its
                           `gitignore` is "added"); both false when the
@@ -1094,6 +1128,7 @@ def fold_staged(payload: dict, staged: dict) -> dict:
             "ccc_index_deferred": ok and result.get("index_action") == "defer",
             "ccc_embedder": _dict(result.get("embedder")) or None if ok else None,
             "ccc_index_estimate": result.get("index_estimate") if ok else None,
+            "ccc_index_estimate_partial": ok and result.get("index_estimate_partial") is True,
         })
         index = _dict(result.get("index"))
         if not ok:
@@ -1468,12 +1503,16 @@ def render_report(payload: dict, copy: dict) -> list[str]:
                        "sentence-transformers model in ccc's global_settings.yml")
         large = _large_first_index(payload)
         if large is not None and index == "created":
-            ccc.append(f"  First index: about {large} files, embedded this run. To drop folders from it, add them "
-                       "to exclude_patterns in .cocoindex_code/settings.yml and run `/skf-init-forge` again")
-        elif large is not None:
-            ccc.append(f"  First index: about {large} files, not built yet. To leave folders out of it, add them "
-                       "to exclude_patterns in .cocoindex_code/settings.yml before the `/skf-init-forge` run "
-                       "that builds it")
+            ccc.append(f"  First index: {large} files, embedded this run. To drop folders from it, add them to "
+                       f"exclude_patterns in .cocoindex_code/settings.yml, then {REINDEX_ADVICE}")
+        elif large is not None and index == "failed":
+            ccc.append(f"  First index: {large} files; the build failed this run, and part of it may already be "
+                       "embedded. To leave folders out of the next build, add them to exclude_patterns in "
+                       ".cocoindex_code/settings.yml")
+        elif large is not None and index == "skipped":
+            ccc.append(f"  First index: {large} files, not built yet. To leave folders out of it, add them to "
+                       "exclude_patterns in .cocoindex_code/settings.yml before the index is built (the next "
+                       "`/skf-init-forge` run, or the first Create Skill or Create Stack Skill search)")
         notes = _strings(payload.get("ccc_exclusion_warnings"))
         if notes:
             # Shown as the merge helper wrote them, like the envelope: a note

@@ -16,6 +16,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ARCHITECTURE = REPO_ROOT / "docs" / "architecture.md"
 GETTING_STARTED = REPO_ROOT / "docs" / "getting-started.md"
+WORKFLOWS = REPO_ROOT / "docs" / "workflows.md"
 
 
 def _bullet(path: Path, start: str) -> str:
@@ -49,3 +50,11 @@ def test_getting_started_lets_a_user_exclude_folders_before_the_first_index():
     again = bullet.index("then run `/skf-init-forge` again", add)
     assert skip < add < again
     assert "`ccc_index_large`" in bullet and "1000 files or more" in bullet
+    # Setup keeps a built index for a day, so only `ccc index` applies an exclusion to it.
+    assert "takes effect at the next `ccc index` in the project root" in bullet
+
+
+def test_workflows_names_each_way_a_first_index_ends():
+    text = WORKFLOWS.read_text(encoding="utf-8")
+    for needle in ("`..., the build failed this run`", "`..., not built yet`", "`at least <n>`"):
+        assert needle in text, needle
