@@ -1,5 +1,5 @@
 type: fixed
-scope: skf-test-skill
+scope: skf-test-skill, skf-update-skill
 summary: |
-  Test Skill now records a gap for each incomplete item of a docs-only skill. Its Export Coverage is the share of documented items that are complete, but the gap ledger recorded none of the incomplete ones, so the report, the hard gate and Update Skill saw nothing of what lowered the score (tessl-cli: 50 incomplete items, no gap). Each is now a Medium `missing-export` gap `Incomplete documentation: {name} ({kind})` at the place the skill documents it, naming the fields it lacks.
+  Test Skill now records a gap for each incomplete item of a docs-only skill. Its Export Coverage is the share of documented items that are complete, but the gap ledger recorded none of the incomplete ones, so the report, the hard gate and Update Skill saw nothing of what lowered the score (tessl-cli: 50 incomplete items, no gap). Each is now a Medium `missing-export` gap `Incomplete documentation: {name} ({kind})` at the place the skill documents it, naming the fields it lacks. Update Skill's gap-driven repair lists each one as not routed, with a reason that says a person adds the missing field from the documentation its citations name: no source line gives that field to repair from. It asks no rescope question of these gaps.
 prs: [1334]

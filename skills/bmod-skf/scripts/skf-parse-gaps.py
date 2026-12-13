@@ -229,8 +229,11 @@ says why update-skill does not repair it and who does: NOT_ROUTED_REASONS
 gives one for each ledger category the table does not route (gap-driven.md
 §1's Not routed list), NO_REPAIR is the reason of a gap with no
 category or one no table holds, NO_EXPORT that of a gap whose export
-is answered null, and NO_METHOD that of a method's `signature-mismatch`
-gap. `warnings` holds parse's warnings as `test-report:
+is answered null, NO_METHOD that of a method's `signature-mismatch`
+gap, and INCOMPLETE_DOCS that of a docs-only skill's incomplete item (a
+`missing-export` gap whose remediation is the one gap-ledger.py writes for
+it, `Add ... to the documentation of ...`), which it never asks `rescope`
+of. `warnings` holds parse's warnings as `test-report:
 <warning>`, `test-report: not routed: <id> (<category>): <reason>` for
 each gap not routed, and, with --read-only, `proposed-amendment: excluded
 <path> (scope-expansion); not written: --<mode>` for each rescope.
@@ -1023,7 +1026,8 @@ CHANGE_CATEGORIES = {
 }
 # gap-driven.md §1's Not routed list, word for word: why update-skill repairs no gap of each other ledger category,
 # and who does. A gap takes NO_REPAIR when it has no category or one no table holds, NO_EXPORT when its export
-# is answered null, and NO_METHOD when it is a `signature-mismatch` gap of a method's form (method_form).
+# is answered null, NO_METHOD when it is a `signature-mismatch` gap of a method's form (method_form), and
+# INCOMPLETE_DOCS when it is a docs-only skill's incomplete item (_DOCS_ONLY_REMEDIATION).
 NOT_ROUTED_REASONS = {
     "stale-documentation": (
         "the source has no line to repair the name from, so a person removes its documentation when the name is "
@@ -1073,19 +1077,29 @@ NO_REPAIR = "update-skill has no repair for this category, so a person follows t
 NO_EXPORT = "it names no export for update-skill to repair, so a person follows the gap's remediation"
 NO_METHOD = ("it names a method's form, `{owner}.{member}`, not an export the provenance map holds, so a person "
              "corrects the method form the gap quotes to the signature its Source cites, then re-runs Test Skill")
+INCOMPLETE_DOCS = ("it names a documented item of a docs-only skill that lacks a field, which update-skill has no "
+                   "source line to repair from, so a person adds the field from the documentation its citations "
+                   "name, then re-runs Test Skill")
 METHOD_CATEGORY = "signature-mismatch"  # the one category test-skill gives a method's form (score-signatures.py)
 EXPORT_CATEGORIES = ("NEW_EXPORT", "MODIFIED_EXPORT", "MOVED_EXPORT", "DELETED_EXPORT")
 RESCOPE_CATEGORIES = ("missing-export", "missing-type")  # rule R1
 COMPLETENESS = "provenance-completeness"  # rule R3
 READ_ONLY_MODES = ("dry-run", "detect-only")
 # The remediation gap-ledger.py generates for a missing export or type (_missing_export, and the count gap of
-# the scalar and stack branches). No person wrote it, so it names no removal (rule R1); any other text may.
+# the scalar and stack branches), or for a docs-only skill's incomplete item. No person wrote it, so it names no
+# removal (rule R1); any other text may.
+# The remediation gap-ledger.py generates for a docs-only skill's incomplete item (_incomplete_gaps): the item is
+# documented, and lacks a field its completeness counts. No source line gives that field, so it is not routed.
+_DOCS_ONLY_REMEDIATION = (r"Add [^\n]+? to the documentation of `[^`\n]+`(?: at `[^`\n]+`| in SKILL\.md), "
+                          r"from the documentation its citations name\.")
+_DOCS_ONLY = re.compile(_DOCS_ONLY_REMEDIATION)
 _LEDGER_REMEDIATION = re.compile(
     r"Document (?:the type )?`[^`\n]+` in SKILL\.md: (?:read its definition at `[^`\n]+`"
     r"|find its definition in the source \(`[^`\n]+` lists it\)) and "
     r"(?:add its signature, its purpose and a usage example|list its fields or members)\."
     r"|Find the \d+ exports the denominator counts that SKILL\.md and references/ do not name "
     r"\(`[^`\n]+` lists the exports\) and document each with its signature\."
+    r"|" + _DOCS_ONLY_REMEDIATION
 )
 # A citation of generated markdown: the skill's SKILL.md or a .md file under its references/, relative to the
 # package, after `{skill_package}/`, or after the package folder of SKF's layout as a project-relative path
@@ -1208,6 +1222,10 @@ def translate_gaps(parsed: dict, map_entries: list, judgments: dict, *, read_onl
         change = CHANGE_CATEGORIES.get(category or "")
         if change is None:
             skip(gap, category)
+            continue
+        remediation = gap.get("remediation")
+        if category == "missing-export" and isinstance(remediation, str) and _DOCS_ONLY.fullmatch(remediation.strip()):
+            skip(gap, category, INCOMPLETE_DOCS)  # documented already: NEW_EXPORT would add no missing field
             continue
         name = export or _answer_text(answers.get("name"))
         if category == METHOD_CATEGORY and name is not None and method_form(map_entries, name):

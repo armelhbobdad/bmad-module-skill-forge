@@ -896,7 +896,8 @@ def test_every_ledger_category_is_routed_or_has_a_reason():
     """gap-driven.md §1's Not routed paragraph in the helper: each category the table leaves gets a reason."""
     assert set(mod.NOT_ROUTED_REASONS) == _ledger_categories() - set(mod.CHANGE_CATEGORIES)
     # each reason stands alone in a warning and says who repairs the gap, or that no one needs to
-    for reason in [*mod.NOT_ROUTED_REASONS.values(), mod.NO_REPAIR, mod.NO_EXPORT, mod.NO_METHOD]:
+    for reason in [*mod.NOT_ROUTED_REASONS.values(), mod.NO_REPAIR, mod.NO_EXPORT, mod.NO_METHOD,
+                   mod.INCOMPLETE_DOCS]:
         assert any(who in reason for who in ("a person", "Create Skill", "no fix is needed")), reason
         assert "these counts" not in reason and "those stats" not in reason, reason
 
@@ -1233,6 +1234,51 @@ def test_translate_never_asks_rescope_of_the_ledgers_own_text(where, kind):
     assert summary["needs_judgment"][0]["needs"] == ["name"]
     manifest, summary = _translate(gap, judgments={"GAP-002": {"name": "parse"}})
     assert summary["status"] == "written" and manifest["entries"][0]["change_category"] == "NEW_EXPORT", summary
+
+
+DOCS_ONLY_INVENTORY = {"exports": [
+    {"name": "mycli init", "kind": "command", "description": "Initialize a project.",
+     "usage_signature": "mycli init [--force]", "at": "SKILL.md:16"},
+    {"name": "mycli run", "kind": "command", "description": "Run a job.", "at": "SKILL.md:17"},
+    {"name": "parse_cfg", "kind": "function", "description": "Parse config.", "params": ["path"],
+     "at": "SKILL.md:18"},
+    {"name": "load", "kind": "function", "description": "Load the thing.", "params": ["p"], "return_type": "Thing",
+     "at": "SKILL.md:19"},
+], "cross_check_mismatches": []}
+
+
+def test_a_docs_only_skill_s_incomplete_items_are_not_routed_and_ask_nothing(tmp_path: Path):
+    """Review of #1334 (gaps-usage-1): Test Skill now records a Medium `missing-export` gap for each incomplete item
+    of a docs-only skill, whose remediation (`Add ... to the documentation of ...`) translate read as a person's, so
+    it asked rule R1's `rescope` once per item (50 for tessl-cli), then routed each as NEW_EXPORT, an undocumented
+    export, for an item the skill documents and the map holds. A 4-item docs-only inventory, 2 of them incomplete,
+    through reconcile-coverage.py, gap-ledger.py, parse and translate: nothing is asked, and each incomplete item is
+    not routed, with the reason that says a person adds the field."""
+    reconcile = LEDGER_SCRIPT.parent / "reconcile-coverage.py"
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(json.dumps(DOCS_ONLY_INVENTORY), encoding="utf-8")
+    coverage = tmp_path / "coverage.json"
+    proc = run(reconcile, "--denominator-source", "docsOnly", "--inventory", str(inventory), "--output",
+               str(coverage))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    ledger = tmp_path / "test-findings.json"
+    proc = run(LEDGER_SCRIPT, "append", "--ledger", str(ledger), "--stage", "coverage-check", "--from", "coverage",
+               "--input", str(coverage), "--inventory", str(inventory))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    proc = run(SCRIPT, "parse", "--ledger", str(ledger))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    parsed = json.loads(proc.stdout)
+    assert sorted(g["title"] for g in parsed["gaps"]) == ["Incomplete documentation: mycli run (command)",
+                                                         "Incomplete documentation: parse_cfg (function)"]
+    (tmp_path / "provenance-map.json").write_bytes(json.dumps({"entries": [
+        {"export_name": e["name"], "export_type": e["kind"], "source_file": "https://docs.example.com/cli",
+         "source_line": None, "confidence": "T3"} for e in DOCS_ONLY_INVENTORY["exports"]]}).encode("utf-8"))
+    code, out, path = _translate_cli(tmp_path, parsed)
+    assert code == 0 and out["status"] == "written" and out["gap_count"] == 0, out
+    assert [(n["category"], n["reason"]) for n in out["not_routed"]] == [("missing-export", mod.INCOMPLETE_DOCS)] * 2
+    assert json.loads(path.read_bytes())["entries"] == []
+    for gap in parsed["gaps"]:
+        assert not mod.written_remediation(gap["remediation"]), gap["remediation"]
 
 
 def test_translate_writes_a_rescope_with_its_amendment():
