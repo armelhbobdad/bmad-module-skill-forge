@@ -1897,38 +1897,60 @@ _POSIX_CLASSES = {
 }
 
 
-def _bracket(pattern: str, i: int) -> tuple[str, int] | None:
+def _bracket(pattern: str, i: int, picomatch: bool = True) -> tuple[str, int] | None:
     """The regex class for the bracket expression at pattern[i] == "[" and the
-    index after it, or None when the bracket is not closed (a literal "[")."""
+    index after it, or None when the bracket is not closed (a literal "[").
+
+    A "-" is a range only between two members, as JavaScript reads the class
+    picomatch builds and as minimatch parses it; anywhere else (first, last,
+    right after a range) it is the character. Every member is escaped, so
+    the "/" a negated class gets never joins a range. A range out of order
+    makes picomatch's whole regex invalid (re.error here too); minimatch
+    drops that range, and a class it leaves empty matches nothing."""
     n, j = len(pattern), i + 1
-    out = []
     negated = j < n and pattern[j] in "!^"
     if negated:
-        out.append("^")
         j += 1
-    first = True
-    while j < n:
+    members: list[tuple[str, str]] = []  # ("char", c), ("dash", "-") or ("set", POSIX class text)
+    while True:
+        if j >= n:
+            return None
         ch = pattern[j]
-        if ch == "]" and not first:
-            if negated and "/" not in pattern[i + 1:j]:  # picomatch's negated class never matches "/"
-                out.append("/")
-            return "[" + "".join(out) + "]", j + 1
+        if ch == "]" and members:
+            break
         if ch == "[" and pattern.startswith("[:", j):
             end = pattern.find(":]", j + 2)
             name = pattern[j + 2:end] if end != -1 else ""
             if name in _POSIX_CLASSES:
-                out.append(_POSIX_CLASSES[name])
+                members.append(("set", _POSIX_CLASSES[name]))
                 j = end + 2
-                first = False
                 continue
         if ch == "\\" and j + 1 < n:
-            out.append(re.escape(pattern[j + 1]))
+            members.append(("char", pattern[j + 1]))
             j += 2
         else:
-            out.append("\\" + ch if ch in "\\]^[" else ch)
+            members.append(("dash" if ch == "-" else "char", ch))
             j += 1
-        first = False
-    return None
+    parts: list[str] = []
+    k = 0
+    while k < len(members):
+        kind, low = members[k]  # a "-" with no member after it (before "]") is the character
+        if kind == "set" or k + 2 >= len(members) or members[k + 1][0] != "dash":
+            parts.append(low if kind == "set" else re.escape(low))
+            k += 1
+            continue
+        high_kind, high = members[k + 2]
+        k += 3
+        if high_kind == "set":  # minimatch: "[a-[:alpha:]]" matches nothing (refused for picomatch)
+            return "(?!)", j + 1
+        if low == high:
+            parts.append(re.escape(low))
+        elif low < high or picomatch:  # out of order: re.error, as picomatch's regex is invalid
+            parts.append(re.escape(low) + "-" + re.escape(high))
+    if not parts:
+        return "(?!)", j + 1
+    slash = "/" if negated and "/" not in pattern[i + 1:j] else ""  # picomatch's negated class never matches "/"
+    return "[" + ("^" if negated else "") + "".join(parts) + slash + "]", j + 1
 
 
 # JavaScript's "." (no s flag): any character but a line terminator.
@@ -1963,7 +1985,7 @@ def _glob_source(pattern: str, picomatch: bool = True) -> str:
             out.append("[^/]")
             i += 1
         elif ch == "[":
-            bracket = _bracket(pattern, i)
+            bracket = _bracket(pattern, i, picomatch)
             if bracket is None:
                 out.append(re.escape(ch))
                 i += 1
