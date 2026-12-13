@@ -100,10 +100,11 @@ Differences from skill-check 1.2.0 that hold in both profiles:
   - extglobs and (a|b) groups in any pattern, and POSIX classes in include
     and exclude patterns, are refused with exit 2 (1.2.0's picomatch misreads
     POSIX classes; the allowlist, read by minimatch, accepts them); so is, in
-    an include or exclude, a "|", a double quote or an escape such as
-    "\\d", "\\b", "\\n" or "\\1" outside a bracket, which picomatch passes
-    into its regex as alternation, quoting, a class or a control character
-    ("\\a" stays the letter, as in JavaScript);
+    an include or exclude, a "|" or a double quote outside a bracket, and an
+    escape such as "\\d", "\\b", "\\n" or "\\1" inside a bracket or out,
+    which picomatch passes into its regex as alternation, quoting, a class
+    or a control character ("\\a" stays the letter, as in JavaScript, and so
+    does "\\B" inside a bracket);
   - a symlink back to a folder already on the walk is not followed again
     (fast-glob follows it until the system refuses the path: on Linux 41
     copies of each skill below it, or exit 2 with "ELOOP: too many symbolic
@@ -197,9 +198,9 @@ Differences from skill-check 1.2.0 that hold in both profiles:
   - when two folders cannot be read, 1.2.0 stops at whichever of its
     concurrent reads fails first, the port at the first in walk order, so
     the folder named in the exit 2 message can differ;
-  - a bracket that holds a backslash ("[\\x]") matches only its class, where
+  - a bracket that holds a backslash ("[\\q]") matches only its class, where
     picomatch also matches the bracket's own text with JavaScript's escape
-    read ("[x]"); and a "[" that picomatch never closes ("skills/[]/**",
+    read ("[q]"); and a "[" that picomatch never closes ("skills/[]/**",
     since "[]" opens a class) turns the rest of its pattern into raw
     regular-expression text, which matches nothing or lets "*" repeat the
     character before it, where the port reads the rest as glob text;
@@ -2089,14 +2090,16 @@ _UNSUPPORTED_GLOB_RES = (re.compile(r"[!*+?@]\("), re.compile(r"(?:^|[^!*+?@])\(
 # expression without the u flag: classes, boundaries, control characters,
 # \c, \x and \u sequences and octal escapes ("\a" or "\8" is the letter).
 _JS_REGEX_ESCAPES = frozenset("bBdDsSwWfnrtvcxu01234567")
+# Inside a class "\B" is the letter, and "\b" a backspace.
+_JS_CLASS_ESCAPES = _JS_REGEX_ESCAPES - {"B"}
 
 
 def _raw_regex_text(pattern: str) -> str | None:
-    """The first text outside a bracket that picomatch passes into its regex
-    as regular-expression syntax: a "|" (alternation over the whole
-    pattern), a '"' (its quoting) or a backslash escape JavaScript reads as
-    something else than the character (\\d, \\s, \\b, \\1 and the like);
-    None when there is none."""
+    """The first text that picomatch passes into its regex as
+    regular-expression syntax: outside a bracket a "|" (alternation over the
+    whole pattern) or a '"' (its quoting), and anywhere a backslash escape
+    JavaScript reads as something else than the character (\\d, \\s, \\b,
+    \\1 and the like); None when there is none."""
     i, n = 0, len(pattern)
     while i < n:
         ch = pattern[i]
@@ -2108,6 +2111,11 @@ def _raw_regex_text(pattern: str) -> str | None:
         if ch == "[":
             bracket = _bracket(pattern, i)
             if bracket is not None:
+                j = i + 1
+                while j < bracket[1] - 1:
+                    if pattern[j] == "\\" and pattern[j + 1] in _JS_CLASS_ESCAPES:
+                        return pattern[j:j + 2]
+                    j += 2 if pattern[j] == "\\" else 1
                 i = bracket[1]
                 continue
         if ch in '|"':
