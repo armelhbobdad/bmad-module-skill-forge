@@ -1409,9 +1409,13 @@ loop, other = ["a"], ["a"]
 loop.append(loop)
 other.append(other)
 assert sc._same_data(loop, other) and not sc._same_data(loop, ["a", ["b"]])
-# a pair of look-alike cycles of coprime lengths: the limit stops the walk
+# cycles of coprime lengths hold the same leaves forever but are not the same data
 ring = lambda n: (lambda cells: [cells[i].append(cells[(i + 1) % n]) for i in range(n)] and cells[0])([[] for _ in range(n)])
-assert sc._same_data(ring(7), ring(11)) and not sc._same_data(ring(7), ring(11), limit=50)
+assert not sc._same_data(ring(7), ring(11)) and not sc._same_data(ring(11), ring(7)) and sc._same_data(ring(7), ring(7))
+assert not sc._same_data(ring(7), ring(7), limit=6) and sc._same_data(ring(7), ring(7), limit=7)
+# one list met with two partners, from either side: the sharing differs
+shared = ["a"]
+assert not sc._same_data([shared, shared], [["a"], ["a"]]) and not sc._same_data([["a"], ["a"]], [shared, shared])
 """, timeout=30)
 
 
@@ -2625,20 +2629,22 @@ def test_no_free_temporary_name_keeps_the_file(tmp_path, monkeypatch, dir_fd):
 
 
 @pytest.mark.parametrize("profile", ["parity", "skf"])
-def test_a_report_on_a_read_only_mount_keeps_the_system_code(tmp_path, monkeypatch, profile):
+@pytest.mark.parametrize("code_name, text", [("EROFS", "read-only file system"), ("ETXTBSY", "text file is busy")])
+def test_a_report_on_a_read_only_mount_keeps_the_system_code(tmp_path, monkeypatch, profile, code_name, text):
+    # a read-only mount, or a report path that names a running program (libuv's wording)
     skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
     report = write(tmp_path / "r.json", "old\n")
     write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "r.json"}}))
-    real_open = os.open
+    real_open, number = os.open, getattr(errno, code_name)
 
-    def read_only_mount(path, flags, *args, **kwargs):  # the report opens for writing as on a read-only mount
+    def refusing_open(path, flags, *args, **kwargs):  # the report opens for writing as the system refuses it
         if os.path.basename(str(path)) == "r.json" and flags & (os.O_WRONLY | os.O_RDWR):
-            raise OSError(errno.EROFS, os.strerror(errno.EROFS), str(path))
+            raise OSError(number, os.strerror(number), str(path))
         return real_open(path, flags, *args, **kwargs)
 
-    monkeypatch.setattr(sc.os, "open", read_only_mount)
+    monkeypatch.setattr(sc.os, "open", refusing_open)
     code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
-    assert (code, out, err) == (2, "", f"EROFS: read-only file system, open '{report}'\n")
+    assert (code, out, err) == (2, "", f"{code_name}: {text}, open '{report}'\n")
     assert report.read_text(encoding="utf-8") == "old\n"
 
 
@@ -2652,6 +2658,16 @@ def test_a_report_path_that_is_a_link_loop_is_eloop(tmp_path, profile):
     assert (code, out, err) == (2, "", f"ELOOP: too many symbolic links encountered, open '{tmp_path / 'r.json'}'\n")
 
 
+def node_received(shown: str) -> str:
+    """Node's text for an ASCII path with no quote or line break, already escaped: the quoted
+    path, cut at 128 characters with "..." as ERR_INVALID_ARG_VALUE cuts util.inspect's text
+    (a long temporary folder reaches the cut)."""
+    inspected = f"'{shown}'"
+    if len(inspected) > 128:
+        inspected = inspected[:128] + "..."
+    return f"The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received {inspected}\n"
+
+
 @pytest.mark.parametrize("profile", ["parity", "skf"])
 def test_a_nul_in_the_report_path_gets_the_node_message(tmp_path, profile):
     skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
@@ -2659,7 +2675,7 @@ def test_a_nul_in_the_report_path_gets_the_node_message(tmp_path, profile):
     code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
     shown = str(tmp_path / "r").replace("\\", "\\\\") + "\\x00.json"  # Node's util.inspect of the path
     assert (code, out) == (2, "") and not list(tmp_path.glob("r*"))
-    assert err == f"The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received '{shown}'\n"
+    assert err == node_received(shown)
 
 
 def test_a_config_file_that_is_not_utf8_is_read_as_node_reads_it(tmp_path):
@@ -2701,7 +2717,7 @@ def test_a_segment_that_starts_with_a_bang_is_negated_while_walking(tmp_path):
 @pytest.mark.parametrize("where", ["include", "exclude"])
 @pytest.mark.parametrize("pattern, what", [
     ("skills/a|b/SKILL.md", 'a "|"'), ('skills/"q"/SKILL.md', "a double quote"), ("skills/\\d/SKILL.md", '"\\d"'),
-    ("skills/a/\\S*.md", '"\\S"'),
+    ("skills/a/\\S*.md", '"\\S"'), ("skills/[\\d]/SKILL.md", '"\\d"'), ("skills/[!\\w-]*/SKILL.md", '"\\w"'),
 ])
 def test_regular_expression_text_in_a_pattern_is_refused(tmp_path, where, pattern, what):
     skill_tree(tmp_path, "skills/a")
@@ -2732,3 +2748,162 @@ def test_an_include_that_leaves_the_folder_never_fixes_outside(tmp_path, profile
     assert outside.read_text(encoding="utf-8") == NEEDS_FIX.format("o") and report["filesUpdated"] == []
     assert [(f["applied"], f["reason"]) for f in report["fixes"]] == [
         (False, "its real path is outside the scanned root; the file is kept as is")]
+
+
+# review of #1323, round 6: brackets, --fix comparison, report errors
+
+DASH_FOLDERS = ("_draft", "-wip", "alpha", "+plus", ",x", ".hidden", "9lives")
+DASH_CLASSES = {  # include -> the folders 1.2.0 finds (picomatch compiles "[!_-]" to "[^_\-/]")
+    "skills/[!_-]*/SKILL.md": ["+plus", ",x", ".hidden", "9lives", "alpha"],
+    "skills/[!.-]*/SKILL.md": ["+plus", ",x", "9lives", "_draft", "alpha"],
+    "skills/[!+-]*/SKILL.md": [",x", ".hidden", "9lives", "_draft", "alpha"],
+    "skills/[!a-z0-9-]*/SKILL.md": ["+plus", ",x", ".hidden", "_draft"],
+    "skills/[!-]*/SKILL.md": ["+plus", ",x", ".hidden", "9lives", "_draft", "alpha"],
+    "skills/[!-_]*/SKILL.md": ["+plus", ",x", ".hidden", "9lives", "alpha"],
+    "skills/[+--]*/SKILL.md": ["+plus", ",x", "-wip"],
+    "skills/[!_\\-]*/SKILL.md": ["+plus", ",x", ".hidden", "9lives", "alpha"],
+}
+
+
+@pytest.mark.parametrize("include", DASH_CLASSES)
+def test_a_dash_is_a_range_only_between_two_members(tmp_path, include):
+    skill_tree(tmp_path, *(f"skills/{folder}" for folder in DASH_FOLDERS))
+    code, found, err = found_paths(tmp_path, [include])
+    assert err == "" and sorted(found) == sorted(f"skills/{folder}/SKILL.md" for folder in DASH_CLASSES[include])
+
+
+def test_a_dash_at_the_end_of_a_negated_class_in_an_exclude_and_the_allowlist(tmp_path):
+    skill_tree(tmp_path, *(f"skills/{folder}" for folder in DASH_FOLDERS))
+    assert sorted(found_paths(tmp_path, None, ["skills/[!_-]*/**"])[1]) == ["skills/-wip/SKILL.md", "skills/_draft/SKILL.md"]
+    # minimatch reads the allowlist the same way: "-" last is the character
+    assert [sc.glob_match(f"t/{folder}", "t/[!_-]*") for folder in DASH_FOLDERS] == [
+        False, False, True, True, True, True, True]
+    assert sc.glob_match("t/-x", "t/[!a-z0-9-]*") is False and sc.glob_match("t/,x", "t/[!+-]*") is True
+
+
+def test_a_range_out_of_order_is_dropped_by_minimatch_and_fails_picomatch():
+    assert sc.glob_match("t/_x", "t/[z-a_]*") and sc.glob_match("t/b", "t/[z-ab]*") and not sc.glob_match("t/z", "t/[z-ab]*")
+    assert not sc.glob_match("t/a", "t/[z-a]*") and not sc.glob_match("t/a", "t/[!z-a]*")  # nothing left: no match
+    assert not sc.glob_match("t/a", "t/[a-[:alpha:]]*")  # minimatch: a range to a POSIX class poisons the glob
+    assert sc.glob_regex("t/[z-ab]*") is sc._NEVER  # picomatch: the whole regex is invalid
+
+
+def test_a_bracket_compiles_without_a_python_warning():
+    import uuid
+    import warnings
+    tag = uuid.uuid4().hex  # a fresh pattern each run, past re's cache
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for pattern in ("x[!a--]y", "x[+--]y", "x[&&]y", "x[~~]y", "x[||]y", "x[!---]y", "x[[[]y", "x[z--]y"):
+            sc.glob_regex(f"{pattern}{tag}")
+            sc.glob_regex(f"{pattern}{tag}", picomatch=False)
+
+
+def test_an_escape_inside_a_bracket_that_javascript_reads_otherwise_is_refused():
+    for pattern, what in (("skills/[\\d]/SKILL.md", "\\d"), ("skills/[\\b]/SKILL.md", "\\b"),
+                          ("skills/[a\\0]/SKILL.md", "\\0"), ("skills/[\\x41]/SKILL.md", "\\x"),
+                          ("skills/[!\\s]/SKILL.md", "\\s")):
+        assert sc._raw_regex_text(pattern) == what
+    for pattern in ("skills/[\\B]/SKILL.md", "skills/[\\-a]/SKILL.md", "skills/[\\]]/SKILL.md",
+                    "skills/[\\q]/SKILL.md", "skills/[\\\\d]/SKILL.md", "skills/[\\8]/SKILL.md"):
+        assert sc._raw_regex_text(pattern) is None, pattern  # the character itself in JavaScript too
+
+
+REBIND_FIXES = {  # frontmatter -> whether --fix moves the name key (field_order)
+    # the moved name's anchor makes *a in description name [p, [p, *a]]: String() "p,p," for "p,"
+    "z: &a [p, *a]\ndescription: *a\nname: &a [p, [p, *a]]": False,
+    # the same in a field --fix keeps (w)
+    "description: Use when the frontmatter of a skill must be fixed by the tool.\nz: &a [p, *a]\n"
+    "name: &a [p, [p, *a]]\nw: *a": False,
+    # the alias names a list of the same shape: the same data
+    "z: &a [p, [p, *a]]\ndescription: *a\nname: &a [p, [p, *a]]": True,
+}
+
+
+@pytest.mark.parametrize("frontmatter", REBIND_FIXES)
+def test_fix_keeps_a_file_where_the_moved_name_rebinds_an_alias(tmp_path, frontmatter):
+    path = skill(tmp_path, "x", frontmatter, "\n# B\n")
+    before = path.read_text(encoding="utf-8")
+    # in a bounded child: a comparison that pairs lists loosely can walk two cycles forever
+    code, out, err, _ = run_bounded(["check", "skills", "--fix", "--format", "json"], tmp_path, timeout=60)
+    assert out, err
+    report = json.loads(out)
+    assert code == (0 if REBIND_FIXES[frontmatter] else 1)  # a field_order not fixed stays an error
+    field_order = [f for f in report["fixes"] if f["ruleId"] == "frontmatter.field_order"]
+    if REBIND_FIXES[frontmatter]:
+        assert report["filesUpdated"] == ["skills/x/SKILL.md"] and field_order[0]["applied"]
+        assert path.read_text(encoding="utf-8").startswith("---\nname: &a [p, [p, *a]]\ndescription: *a\n")
+    else:
+        assert report["filesUpdated"] == [] and path.read_text(encoding="utf-8") == before
+        assert [(f["applied"], f["reason"]) for f in field_order] == [
+            (False, "the edit could not be verified by parsing it back; the file is kept as is")]
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX folder modes, not as root")
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+def test_the_report_probe_opens_the_report_without_truncating_it(tmp_path, monkeypatch, profile):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    report = write(tmp_path / "out" / "r.json", "old\n")
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": "out/r.json"}}))
+    real_open, flags = os.open, []
+
+    def spy(path, flag, *args, **kwargs):
+        if os.path.basename(str(path)) == "r.json":
+            flags.append(flag)
+        return real_open(path, flag, *args, **kwargs)
+
+    monkeypatch.setattr(sc.os, "open", spy)
+    report.parent.chmod(0o555)  # the report can be opened, but no temporary file made beside it
+    try:
+        code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile],
+                             tmp_path)
+    finally:
+        report.parent.chmod(0o755)
+    assert (code, out) == (2, "") and report.read_text(encoding="utf-8") == "old\n"
+    assert err == (f"EACCES: permission denied, open '{report}'\n" if profile == "parity" else
+                   f"Cannot write the report {report}: the folder is read-only; the file is kept as is\n")
+    (probe,) = flags
+    assert probe & os.O_ACCMODE == os.O_WRONLY and probe & os.O_NONBLOCK and probe & os.O_NOFOLLOW
+    assert not probe & (os.O_TRUNC | os.O_CREAT)
+
+
+NUL_SHOWN = [  # a path with a NUL -> Node 26's "Received" text (ERR_INVALID_ARG_VALUE, util.inspect)
+    ("/tmp/nx/r\x85\x9f\0.json", "'/tmp/nx/r\\x85\\x9F\\x00.json'"),
+    ("/tmp/nx/" + "a" * 150 + "\0.json", "'/tmp/nx/" + "a" * 119 + "..."),
+    ("/tmp/nx/" + "b" * 60 + "\n" + "c" * 60 + "\0.json", "'/tmp/nx/" + "b" * 60 + "\\n' +\n  '" + "c" * 50 + "..."),
+    ("/tmp/nx/r\n\0.json", "'/tmp/nx/r\\n\\x00.json'"),
+    ("/tmp/nx/a'\n" + "q" * 80 + '"`\n\0.json', "\"/tmp/nx/a'\\n\" +\n  '" + "q" * 80 + "\"`\\n' +\n  '\\x00.json'"),
+    ("/tmp/nx/" + "\U0001F600" * 70 + "\0.json", "'/tmp/nx/" + "\U0001F600" * 59 + "\ufffd..."),
+    ("/tmp/nx/r'\0.json", "\"/tmp/nx/r'\\x00.json\""),
+    ("/tmp/nx/r\ud800\0.json", "'/tmp/nx/r\\ud800\\x00.json'"),
+    ("/tmp/nx/\ud800" + "a" * 150 + "\0.json", "'/tmp/nx/\\ud800" + "a" * 113 + "..."),  # escaped before the cut
+    ("/tmp/nx/" + "\x01" * 40 + "\0.json", "'/tmp/nx/" + "\\x01" * 29 + "\\x0..."),
+]
+
+
+@pytest.mark.parametrize("path, shown", NUL_SHOWN, ids=range(len(NUL_SHOWN)))
+def test_a_path_with_a_nul_is_shown_as_node_inspects_it(path, shown):
+    with pytest.raises(sc.CliError) as refused:
+        sc._refuse_nul(path)
+    assert str(refused.value) == f"The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received {shown}"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX paths in the message")
+@pytest.mark.parametrize("profile", ["parity", "skf"])
+@pytest.mark.parametrize("report_path, refused_rel, shown_rel", [
+    ("out/a\u0000b/r.json", "out/a\u0000b", "out/a\\x00b"),
+    ("out/sub/r\u0000.json", "out/sub/r\u0000.json", "out/sub/r\\x00.json")])
+def test_a_nul_in_the_report_folder_names_the_folder_and_one_in_the_name_comes_after_it(
+        tmp_path, monkeypatch, profile, report_path, refused_rel, shown_rel):
+    skill(tmp_path, "ok", f"name: ok\ndescription: {GOOD}")
+    write(tmp_path / "c.json", json.dumps({"output": {"reportPath": report_path}}))
+    shown_paths = []  # the path refused, whole: a long temporary folder pushes its end past Node's cut
+    real_text = sc._js_invalid_arg_text
+    monkeypatch.setattr(sc, "_js_invalid_arg_text", lambda value: shown_paths.append(value) or real_text(value))
+    code, out, err = run(["check", "skills", "--config", "c.json", "--format", "json", "--profile", profile], tmp_path)
+    shown = f"{tmp_path}/{shown_rel}"
+    assert (code, out) == (2, "")
+    assert shown_paths == [f"{tmp_path}/{refused_rel}"]
+    assert err == node_received(shown)
+    # 1.2.0 makes the report's folders before writeFileSync refuses the name; skf refuses before anything
+    assert (tmp_path / "out" / "sub").is_dir() == ("sub" in report_path and profile == "parity")

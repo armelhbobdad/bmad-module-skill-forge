@@ -1823,6 +1823,83 @@
     "--config",
     "configs/bang-segment-reached.json"
    ]
+  },
+  {
+   "id": "glob-dash-class-include",
+   "args": [
+    "check",
+    "cases/dashforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/dash-class-include.json"
+   ]
+  },
+  {
+   "id": "glob-dash-class-exclude",
+   "args": [
+    "check",
+    "cases/dashforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/dash-class-exclude.json"
+   ]
+  },
+  {
+   "id": "glob-dash-class-allowlist",
+   "args": [
+    "check",
+    "cases/dashforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/dash-class-allowlist.json"
+   ]
+  },
+  {
+   "id": "glob-dash-class-dot",
+   "args": [
+    "check",
+    "cases/dashforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/dash-class-dot.json"
+   ]
+  },
+  {
+   "id": "glob-dash-class-plus",
+   "args": [
+    "check",
+    "cases/dashforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/dash-class-plus.json"
+   ]
+  },
+  {
+   "id": "glob-dash-class-ranges",
+   "args": [
+    "check",
+    "cases/dashforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/dash-class-ranges.json"
+   ]
+  },
+  {
+   "id": "glob-allowlist-range-out-of-order",
+   "args": [
+    "check",
+    "cases/dashforms",
+    "--format",
+    "json",
+    "--config",
+    "configs/allowlist-range-out-of-order.json"
+   ]
   }
  ]
 }

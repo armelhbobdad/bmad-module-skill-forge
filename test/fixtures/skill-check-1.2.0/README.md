@@ -64,7 +64,10 @@ round added the goldens from `yaml-flow-question-marks-and-colons` on: `?`
 and `:` inside and at the start of plain scalars in flow collections, tagged
 lists and mappings that hold themselves, the non-specific tag `!`, a quoted
 key nested past 80 columns, and a negated class and a segment starting with
-`!` in include and exclude patterns.
+`!` in include and exclude patterns. Its sixth round added the goldens from
+`glob-dash-class-include` on: a `-` at the end of a negated class in an
+include, an exclude and the allowlist, beside ranges, and an allowlist range
+written out of order, which minimatch drops.
 
 ## Layout
 
@@ -144,7 +147,9 @@ classes such as `[[:alpha:]]` in include and exclude patterns, which the
 picomatch 2.3.2 under skill-check's fast-glob misreads (it compiles
 `[[:alpha:]]rder3/SKILL.md` to `[a-zA-Z]rder3\/.md`), and a brace expansion
 that gives more than 100000 include or exclude patterns, where 1.2.0 stops
-near 130000 with "Maximum call stack size exceeded". A symlink cycle has no
+near 130000 with "Maximum call stack size exceeded", and regular-expression
+text that picomatch passes into its regex: a `|` or a `"` outside a bracket,
+or an escape such as `\d` inside a bracket or out. A symlink cycle has no
 golden either: fast-glob follows it until the system refuses the path. On
 Linux a link back to `skills/` gives 41 copies of one skill, each flagged as
 a duplicate; when the cycle sits beside other links (`skills/alpha/loop`
@@ -157,12 +162,12 @@ Unit tests, not goldens, cover what the corpus cannot hold: folders that
 cannot be read (1.2.0's `EACCES` message, reproduced), names and arguments
 that are not valid UTF-8, files and folders swapped for symlinks during a
 write, temporary names already taken, read-only folders and mounts, report
-paths that are folders, link loops or links to missing folders, absolute
-patterns, and the inputs 1.2.0 takes many seconds on (a 4-level fan of empty
-list aliases, 26 s; a 5-level one, which stops with "Invalid string length",
-exit 2; and lists that reach back to the outermost one, 40 s at 5 levels of
-100). Every test that could grow without bound runs in a child process with a
-timeout and, on POSIX, a 2 GiB address-space limit.
+paths that are folders, link loops or links to missing folders, or that hold a
+NUL, absolute patterns, and the inputs 1.2.0 takes many seconds on (a 4-level
+fan of empty list aliases, 26 s; a 5-level one, which stops with "Invalid
+string length", exit 2; and lists that reach back to the outermost one, 40 s
+at 5 levels of 100). Every test that could grow without bound runs in a child
+process with a timeout and, on POSIX, a 2 GiB address-space limit.
 
 The script's docstring lists every other difference: the `--fix` and report
 writes that differ (a read-only file or folder, a hard link it splits, a
