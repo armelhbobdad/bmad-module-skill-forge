@@ -111,7 +111,7 @@
                 }
               }
             },
-            "description": "Optional gate-specific data: the observed snippet-root prefixes, the orphaned context files, or the orphaned rows' skills. The load-skill.confirmation decision holds test_results, one {skill, verdict, score, report} per skill of the batch from step 1's test-report check: verdict is the report's testResult (pass, fail, pass-with-drift, inconclusive), no-verdict, not-found or not-checked; score a number or null; report the report's file name or null."
+            "description": "Optional gate-specific data: the observed snippet-root prefixes, the orphaned context files, or the orphaned rows' skills. The load-skill.confirmation decision holds test_results, one {skill, verdict, score, report} per skill of the batch from step 1's test-report check: verdict is the report's testResult (pass, fail, pass-with-drift, inconclusive), no-verdict, not-found or not-checked, or halted in place of not-found for a skill whose last test halted before a verdict; score a number or null; report the report's file name or null."
           }
         }
       },

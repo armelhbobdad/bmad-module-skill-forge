@@ -170,7 +170,7 @@ Pass `--version` with the `{resolved_version}` §2 chose, never the manifest's `
 
 If the helper is missing, or it exits non-zero, warn (code `test_report_unchecked`) "**Note:** SKF could not check this skill's test report: {reason}." instead.
 
-When its `last_halt` is set, the skill's last Test Skill run halted before a verdict (an `indeterminate-surface` halt writes its result files), so a test did run: warn (code `test_report_halted`) "**Note:** This skill's last test halted before a verdict: {last_halt.halt_reason} (at {last_halt.phase}). Fix what it names and run `@Ferris TS` again before export." With `status: "not-found"` this note replaces the not-found note; with `status: "found"` the halt came after that report, and the note follows its verdict.
+When its `last_halt` is set, the skill's last Test Skill run halted before a verdict (an `indeterminate-surface` halt records itself, and the helper reads it), so a test did run: warn (code `test_report_halted`) "**Note:** This skill's last test halted before a verdict: {last_halt.halt_reason} (at {last_halt.phase}). It said: {last_halt.reason} Fix what it names and run `@Ferris TS` again before export." Leave out its `It said:` sentence when `last_halt.reason` is null. With `status: "not-found"` this note replaces the not-found note; with `status: "found"` the halt came after that report, and the note follows its verdict.
 
 Continue to §5 regardless: this is advisory, not blocking.
 
