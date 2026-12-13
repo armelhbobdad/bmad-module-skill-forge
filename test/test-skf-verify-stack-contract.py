@@ -1030,6 +1030,30 @@ def test_a_stack_skill_is_its_own_subdivision_never_an_orphan(tmp_path):
     assert entries["zod"]["skill_type"] is None and entries["zod"]["source_repo_basename"] == "zod"
 
 
+def test_other_technologies_count_only_what_the_system_runs(tmp_path):
+    """hc other-technologies-inclusion-rule: every unmatched name reached the Missing row and its [CS]/[QS]
+    advice, while Refine Architecture already left out languages, protocols and data formats. Section 2 counts a
+    name only when the system runs, calls or depends on it, leaves out the same kinds Refine Architecture does and
+    more, and section 6 names what it left out."""
+    coverage = _read(REFERENCES / "coverage.md")
+    extract = _section(coverage, "### 2. Extract Technology References", "### 3.")
+    other = _section(extract, "**Other technologies:**", "\n\n")
+    assert "Count a name only when the document presents it as something the system runs, calls or depends on, " \
+        "required or opt-in." in other
+    for left_out in ("a name given only as one interchangeable example among others", "a programming language",
+                     "a protocol or a data format", "a package ecosystem or manifest format the system only reads",
+                     "the AI assistant the system runs inside"):
+        assert left_out in other, left_out
+    assert "note each name left out, with that reason, for §6" in other
+    six = _section(coverage, "### 6. Append to Report", "```bash")
+    assert "a **Not counted** line naming each name §2 left out of the other technologies with its reason" in six
+    # Parity with Refine Architecture's list of the same document's technologies.
+    gap = _read(SRC / "skf-refine-architecture" / "references" / "gap-analysis.md")
+    assert "Programming languages, protocols and data formats do not count" in gap
+    for kind in ("programming language", "protocol", "data format"):
+        assert kind in other, kind
+
+
 def _with_alias(skills: list[dict], name: str, term: str) -> list[dict]:
     """The --skills array of coverage.md's second run: the model's term added to the skill's aliases."""
     return [{**s, "aliases": [*s["aliases"], term]} if s["name"] == name else s for s in skills]
