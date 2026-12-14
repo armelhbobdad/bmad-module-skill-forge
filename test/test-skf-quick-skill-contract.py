@@ -1026,7 +1026,7 @@ def test_the_halt_contract_has_the_input_invalid_code():
     raised = sorted((name, _filled(_staged(segment, "halt.json"))["phase"])
                     for name, code, _, segment in _halt_sites() if code == 2)
     assert raised == [("batch-mode.md", "batch-mode"), ("batch-mode.md", "on-activation"),
-                      ("resolve-target.md", "resolve-target")]
+                      ("resolve-target.md", "resolve-target"), ("resolve-target.md", "resolve-target")]
     [row4] = [line for line in codes.splitlines() if line.startswith("| 4 ")]
     assert row4.split("|")[2].strip() == "write-failure"
     # The envelope's fields moved from a table here to the JSON Schema.
@@ -1520,9 +1520,10 @@ def test_the_scan_finds_every_hard_halt():
     # batch-mode.md gained the halts for a failing next, a second failing record and a failing summarize (#903).
     # ecosystem-check.md lost its two, which no input reached until agentskills.io has a registry API (#1173).
     # compile.md gained the halts for a metadata renderer that is missing or fails twice (#1174).
+    # resolve-target.md gained the refusal of a --description no skill can carry, empty or over 1024 characters (13.1).
     # resolve-target.md gained the [X] cancel of the missing-tag gate (#1175).
     assert per_file == {"SKILL.md": 5, "batch-mode.md": 6, "compile.md": 3, "finalize.md": 1,
-                        "quick-extract.md": 5, "resolve-target.md": 13, "write-and-validate.md": 7}
+                        "quick-extract.md": 5, "resolve-target.md": 14, "write-and-validate.md": 7}
     assert set(per_file) - {"SKILL.md", "batch-mode.md"} == set(STAGES) - {"ecosystem-check.md"}
 
 
@@ -1561,13 +1562,13 @@ def test_no_stage_halts_without_an_exit_code():
     assert '"reason": "Headless mode requires a target argument."' in gate
 
 
-@pytest.mark.parametrize("site", range(40), ids=lambda i: f"halt-{i}")
+@pytest.mark.parametrize("site", range(41), ids=lambda i: f"halt-{i}")
 def test_every_hard_halt_emits_through_the_emitter(site):
     """#593: each HARD HALT runs the emitter, and its payload builds the envelope it names, except the runtime
     halt, which no emitter can serve (test_a_missing_runtime_halts_before_the_run_folder). #1173: a site that
     names no command of its own stages `{run_dir}/halt.json` for the standard command its file's Rules state."""
     sites = _halt_sites()
-    assert len(sites) == 40
+    assert len(sites) == 41
     name, code, reason, segment = sites[site]
     if _runtime_halt(segment):
         assert name == "SKILL.md"
@@ -3252,8 +3253,10 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
     assert "used as written" in override and "length/voice checks" not in override
     assert "never reword it, add a `Use when` clause to it or lengthen it" in override
     assert "worded by the `description` rule above" in override
+    assert "It still holds 1 to 1024 characters: step 1 §1 refused any other `--description`." in override
     [edit] = [line for line in text.splitlines() if line.startswith("- **IF E**")]
-    assert "and use it as written, as §2 uses an override." in edit
+    assert ("When the reply is empty or over 1024 characters, say that a description holds 1 to 1024 characters and "
+            "ask again; otherwise use it as written, as §2 uses an override.") in edit
     preview = _section(text, "### 5. Present Compiled Output for Review", "### 6. ")
     headless, interactive = preview.split("**Otherwise (interactive mode):**")
     assert "Use when" not in headless
@@ -3262,10 +3265,16 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
     assert note.endswith("(85 at most, 70 with both). [C] keeps it; [E] replaces it.}")
     # The template's placeholder asks for the same shape; the flag table and the user docs say the override is kept.
     assert 'then a "Use when ..." clause, at least\n  50 characters in all.' in _read(TEMPLATE)
-    assert "| `--description \"<string>\"` | Replaces the extracted description in step 4 §2, which uses it as written. |" \
-        in _read(SKILL)
+    assert ("| `--description \"<string>\"` | Replaces the extracted description in step 4 §2, which uses it as written; "
+            "step 1 §1 halts on one that is empty or over 1024 characters. |") in _read(SKILL)
+    accept = _section(_read(RESOLVE_TARGET), "### 1. Accept User Input", "### 1b. ")
+    refusal = ("**Description override:** a `--description` that is empty or over 1024 characters cannot be a skill's "
+               "description: HARD HALT with **exit code 2 (input-invalid)** before anything else")
+    assert refusal in accept and accept.index(refusal) < accept.index("**Single-target mode**"), accept
     [flag] = [line for line in _read(DOCS).splitlines() if line.startswith('- `--description "<string>"`: ')]
     assert "Quick Skill uses it as written, so give it a `Use when` clause and at least 50 characters" in flag
+    assert ("It must hold 1 to 1024 characters: an empty or longer one stops the run before it resolves the target, "
+            "with exit `2` (`input-invalid`).") in flag
     assert "so a Tier B description needs both to pass the default gate" in _read(CAMPAIGN_DOCS)
 
 

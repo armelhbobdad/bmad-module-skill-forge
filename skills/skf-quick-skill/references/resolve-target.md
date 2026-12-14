@@ -25,6 +25,8 @@ To accept a GitHub URL or package name from the user, resolve it to a GitHub rep
 
 **Batch mode:** under `--batch`, `references/batch-mode.md` §2 set `target`, `language_hint` and `scope_hint` from the next pending batch line and printed its `start` event. Skip the prompt below and proceed directly to §1b with those values.
 
+**Description override:** a `--description` that is empty or over 1024 characters cannot be a skill's description: HARD HALT with **exit code 2 (input-invalid)** before anything else: "**`--description` must hold 1 to 1024 characters.** This one holds {its length}. Pass a description of that length, or drop the flag and let the extraction supply one." Stage `{"phase": "resolve-target", "halt_reason": "input-invalid", "reason": "--description must hold 1 to 1024 characters.", "skill_package": null, "details": {"flags": ["--description"]}}` as `{run_dir}/halt.json`.
+
 **Single-target mode** (default): when the invocation carried a target, take it, with `--language-hint` as `language_hint` and `--scope-hint` as `scope_hint` when they were passed (SKILL.md On Activation step 4), and go on to §1b without the prompt below, in either mode. Otherwise ask:
 
 "**Quick Skill — fastest path to a skill.**
