@@ -31,8 +31,9 @@ Subcommands:
             List names it, the threshold its test run gets (`threshold`, the
             effective `soft_target`) and, with --brief-file, the inputs
             brief-skill takes for it (`brief_skill`: `target_repo` from the
-            brief, `target_version` the skill's pin, the brief target's
-            language and scope hints), so no step reads them out of prose.
+            brief, `target_version` the skill's pin less a leading v, the
+            brief target's language and scope hints), so no step reads
+            them out of prose.
             Its `directive_notice` puts the directive's `unparsed` items and
             `warnings` in one sorted line, the same for every skill, which
             step-05 logs once.
@@ -389,7 +390,10 @@ def _hint(target: dict[str, Any], fields: tuple[str, ...]) -> str | None:
 
 def brief_skill_inputs(state: dict[str, Any], brief: dict[str, Any], skill: str) -> dict[str, Any]:
     """The inputs brief-skill takes for one skill: its repository and hints from the
-    brief, its pin from state (the step-01 parser accepts only an X.Y.Z Tier A pin)."""
+    brief, its pin from state as target_version (Setup accepts only an X.Y.Z Tier A
+    pin, which apply-pins keeps; its tag is resolved_ref). One leading v or V before
+    a digit is dropped (`v1.2.0`, or the tag an earlier apply-pins wrote): the
+    version folders and the snippet header take the release, never the tag."""
     target = next(
         (t for t in brief.get("targets") or [] if isinstance(t, dict) and t.get("name") == skill), None
     )
@@ -402,7 +406,7 @@ def brief_skill_inputs(state: dict[str, Any], brief: dict[str, Any], skill: str)
     return {
         "target_repo": repo_url.strip(),
         "skill_name": skill,
-        "target_version": str(pin) if pin not in (None, "") else None,
+        "target_version": re.sub(r"^[vV](?=\d)", "", str(pin)) if pin not in (None, "") else None,
         **{hint: _hint(target, fields) for hint, fields in HINT_FIELDS.items()},
     }
 

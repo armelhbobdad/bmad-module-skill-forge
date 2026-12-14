@@ -14,8 +14,9 @@ per-repo errors.
 
 For each skill it resolves `{owner}/{repo}` from the brief's repo_url, reads
 the repository with one REST call, `gh api repos/{owner}/{repo}` (which
-proves access and gives the default branch), picks the ref (the skill's pin,
-or that default branch), and records the commit SHA from
+proves access and gives the default branch), picks the ref (the skill's
+resolved_ref, the tag apply-pins recorded for a Tier A pin, else its pin, else
+that default branch), and records the commit SHA from
 `gh api repos/{owner}/{repo}/commits/{ref}`.
 
 A failed call is classified by gh's exit code and the `(HTTP nnn)` code gh
@@ -244,7 +245,7 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
             fail(err.strip() or f"gh api repos/{owner}/{repo} failed", _classify_error(rc, err))
             continue
 
-        ref = skill.get("pin") or out.strip()
+        ref = skill.get("resolved_ref") or skill.get("pin") or out.strip()
         record["ref"] = ref
 
         rc, out, err = runner(["gh", "api", f"repos/{owner}/{repo}/commits/{ref}", "--jq", ".sha"])

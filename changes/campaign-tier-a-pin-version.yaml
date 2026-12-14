@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-campaign
+summary: |
+  A Tier A skill's pin now stays a version after Pin Validation. The stage replaced it with the tag it resolved to, so a repository that tags `v2.0.3` gave Brief Skill `target_version: v2.0.3` (an empty pin and a plain `2.0.3` alike), and a changesets repository's tag, such as `mitt@3.0.1` or `ai@4.0.0`, made Brief Skill stop with `input-invalid`. The pin now keeps the version you gave, or takes the version of the latest release when you gave none (it stays empty when that release's tag names no version, and Brief Skill detects it), and `_campaign-state.yaml` records the tag in the skill's new `resolved_ref` field, which Provenance reads the commit of. Brief Skill gets the pin less a leading `v`. A Tier B pin still becomes the tag it resolved to.

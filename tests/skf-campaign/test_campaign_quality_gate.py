@@ -491,6 +491,41 @@ class TestBriefSkillInputs:
         assert rc == 2
         assert err["code"] == "BRIEF_NOT_FOUND"
 
+    @pytest.mark.parametrize("pin, target_version", [("v1.2.0", "1.2.0"), ("V1.2.0", "1.2.0"), ("2.0.3", "2.0.3"),
+                                                     ("mitt@3.0.1", "mitt@3.0.1")])
+    def test_the_target_version_is_the_pin_less_its_v(self, pin, target_version):
+        """A Tier A pin may be written `v1.2.0` (Setup accepts it), and a state an earlier apply-pins wrote holds
+        the tag `v2.0.3`: brief-skill gets the release, never a v that names a `v` folder and a `vv` header. A
+        pin of another shape goes as it is, as before."""
+        state = _state([dict(_skill("core", "pending"), pin=pin)])
+        assert mod.resolve(state, mod.parse_directive(""), "core", self.BRIEF)["brief_skill"]["target_version"] == (
+            target_version)
+
+
+def test_a_tier_a_pin_from_a_v_tagging_repo_reaches_brief_skill_plain(tmp_path, capsys):
+    """Review finding S1: stage 2 resolves the empty pin to the latest release, tag `v2.0.3`, and the pin
+    4.1.5 to the tag `v4.1.5`; step-05 then passes brief-skill the plain versions."""
+    state_mod = _state_script()
+    state = _write_state(tmp_path, _state([dict(_skill("dequal", "pending"), pin=None),
+                                           dict(_skill("kleur", "pending"), pin="4.1.5")]))
+    brief = _write_brief(tmp_path, {"targets": [{"name": "dequal", "repo_url": "https://github.com/lukeed/dequal"},
+                                                {"name": "kleur", "repo_url": "https://github.com/lukeed/kleur"}]})
+    results = tmp_path / "_pin-results.json"
+    results.write_text(json.dumps({"results": [
+        {"name": "dequal", "status": "resolved", "pin": None, "resolved_ref": "v2.0.3", "ref_type": "tag",
+         "version": "2.0.3", "suggestions": []},
+        {"name": "kleur", "status": "valid", "pin": "4.1.5", "resolved_ref": "v4.1.5", "ref_type": "tag",
+         "version": "4.1.5", "suggestions": []},
+    ]}), encoding="utf-8")
+    assert state_mod.main(["apply-pins", "--state-file", str(state), "--results-file", str(results),
+                           "--stage", "2"]) == 0
+    capsys.readouterr()
+    for name, version in (("dequal", "2.0.3"), ("kleur", "4.1.5")):
+        rc, out, _ = _run(["resolve", "--state-file", str(state), "--skill", name, "--brief-file", str(brief)],
+                          capsys)
+        assert rc == 0
+        assert out["brief_skill"]["target_version"] == version
+
 
 # --------------------------------------------------------------------------
 # record: a Tier A skill's result is its test verdict
