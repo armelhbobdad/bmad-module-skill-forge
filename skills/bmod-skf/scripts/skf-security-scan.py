@@ -354,6 +354,11 @@ PEM_BEGIN = re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?P
 PEM_END = re.compile(r"-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----")
 PEM_BODY = re.compile(r"[A-Za-z0-9+/=]{40,}")
 PEM_MAX_LINES = 100
+# A key block from its BEGIN marker to its END marker, or to the end of the text: on one line, as JSON and .env
+# files hold it with \n escapes, or joined from a comment's lines.
+PEM_KEY = re.compile(r"(?P<begin>-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)"
+                     r"(?:.*?-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----|.+)", re.S)
+PEM_LINE = re.compile(r"[A-Za-z0-9+/=]+")
 
 
 def _shannon(text: str) -> float:
@@ -417,6 +422,8 @@ def redact(text: str) -> str:
     """text with every secret value replaced; withheld whole when a secret hides behind invisible characters."""
     if not text:
         return text
+    if "PRIVATE KEY" in text:
+        text = PEM_KEY.sub(lambda m: m.group("begin") + REDACTED, text)
     redacted = _replace_spans(text, _secret_spans(text))
     stripped = _strip_hidden(redacted)
     if stripped != redacted and _secret_spans(stripped):
@@ -1048,11 +1055,16 @@ class Scan:
         if m and (PEM_BODY.search(line[m.end():]) or any(PEM_BODY.search(x) for x in lines[index + 1:index + 4])):
             kinds.append("private_key_block")
             severity = "high"
-            pem_until = index + PEM_MAX_LINES
-            for offset, later in enumerate(lines[index + 1:index + 1 + PEM_MAX_LINES], start=1):
-                if PEM_END.search(later):
-                    pem_until = index + offset
-                    break
+            if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
+                ends = [offset for offset, later in enumerate(lines[index + 1:index + 1 + PEM_MAX_LINES], start=1)
+                        if PEM_END.search(later)]
+                if ends:
+                    pem_until = index + ends[0]
+                else:  # no END: skip the key lines only
+                    pem_until = index
+                    while (pem_until + 1 < len(lines) and pem_until - index < PEM_MAX_LINES
+                           and PEM_LINE.fullmatch(lines[pem_until + 1].strip())):
+                        pem_until += 1
         if not kinds and not line.isascii():
             stripped = _strip_hidden(line)
             if stripped != line and _secret_spans(stripped):
