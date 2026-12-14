@@ -188,7 +188,7 @@ Runs only for the entries §4 bullet 1's plan lists in `reextract.entries` and `
 
 **Procedure:**
 
-1. **Source access:** read the files under `{source_root}`, the tree gap-driven.md §3 confirmed holds the pinned commit, never through the gh contents API, zread or deepwiki, which may serve another commit.
+1. **Source access:** read the files under `{source_root}`, the tree gap-driven.md §3 confirmed holds the pinned commit's files, never through the gh contents API, zread or deepwiki, which may serve another commit.
 2. **The file set** is `{run_dir}/remediation-files.json`, which §4 bullet 1's plan wrote: the `resolved_paths[]` of every entry routed here, as they are, less each one the brief's scope leaves out. gap-driven.md §1's `skf-parse-gaps.py` resolved them under `{source_root}` and refused, into `rejected_paths[]`, every path that leaves it (`outside-root`, or `symlink-outside-root` through a link) or names no file (`not-found`, `no-match`). The plan adds the `file` of each export `reextract.signatures` lists, where its spot-check located it under `{source_root}`; of a file only those exports bring, read by eye (item 3) only the exports they name. Remediation text is user-editable: never scan a refused path, and never expand or check a path by hand.
 3. **Extract:** read the file set with the tier-appropriate extractor: `records` below labels each export by the tool that produced it, T1 (`extraction_method: ast-grep`) for an ast-grep match and T1-low (`extraction_method: source-read`) for an export read by eye. At Forge tier and above, run the recipe runner over the file set (use `{extractPublicApiHelper}` (SKF's `skf-extract-public-api.py` helper under the module root)), from `{project-root}`:
 

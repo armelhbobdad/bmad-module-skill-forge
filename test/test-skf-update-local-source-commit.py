@@ -49,7 +49,10 @@ WRITE = REFS / "write.md"
 WRITE_META = REFS / "write-metadata.md"
 REPORT = REFS / "report.md"
 DETECT = REFS / "detect-changes.md"
+GAP_DRIVEN = REFS / "gap-driven.md"
+GAP_SPOT_CHECK = REFS / "gap-spot-check.md"
 TS_INIT = REPO_ROOT / "skills" / "skf-test-skill" / "references" / "init.md"
+CONTRACTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"
 SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
 DRIFT = SCRIPTS / "skf-check-workspace-drift.py"
 BUILD_MANIFEST = SCRIPTS / "skf-build-change-manifest.py"
@@ -232,10 +235,12 @@ def test_the_baseline_shows_the_move_and_the_run_context_keeps_it():
 def test_write_binds_one_commit_to_record():
     bullet = _record_bullet()
     assert bullet.startswith("- **Record the source commit** (`{record_commit}`, the commit every step of this "
-                             "run read): bind it ← `{target_commit}` when `{source_tree_status}` is `ready` or "
-                             "`offline`; else ← `{local_head_commit}` when load-baseline.md §6b bound it (a local "
-                             "git folder outside gap-driven mode: the commit the folder was on); else leave it "
-                             "unset (gap-driven mode, docs-only, a folder outside git).")
+                             "run read; for a local folder with uncommitted edits, the steps read those edits and "
+                             "the folder's HEAD is recorded): bind it ← `{target_commit}` when "
+                             "`{source_tree_status}` is `ready` or `offline`; else ← `{local_head_commit}` when "
+                             "load-baseline.md §6b bound it (a local git folder outside gap-driven mode: the commit "
+                             "the folder was on); else leave it unset (gap-driven mode, docs-only, a folder outside "
+                             "git).")
     for token in ('When `{record_commit}` is set, pass `--source-commit "{record_commit}"`',
                   "A local folder's `source_ref` stays `local`: pass it no `--source-ref`.",
                   "With `{record_commit}` unset pass neither, which keeps both.",
@@ -280,6 +285,8 @@ def test_the_metadata_call_records_the_folder_commit_and_keeps_source_ref_local(
 def test_the_report_names_the_local_commit():
     report = _read(REPORT)
     planned = _slice(report, "**Planned writes (skipped):**", "**Recommendation:**")
+    # the remote clause names a remote source, so a local dry run lists no write to an unbound commit
+    assert "`source_commit` → `{target_commit}` for a remote source (and `source_ref`" in planned
     assert ("for a local git folder, `source_commit` → `{local_head_commit}`, the commit the folder is on, when "
             "load-baseline.md §6b bound it") in planned
     one = _slice(report, "### 1. Handle No-Change Shortcut", "### 1a.")
@@ -346,6 +353,22 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     assert "passing `--allow-drift` only when the user passed `--allow-workspace-drift`" in _read(TS_INIT)
     code, out = _run(DRIFT, [*test_skill, "--allow-drift"])
     assert (code, out["status"], out["head_sha"]) == (0, "overridden", head)
+
+
+def test_gap_driven_says_what_an_ok_check_means_for_a_folder():
+    """After the folder tree compare, `ok` can mean the folder's committed files are the pinned commit's while HEAD
+    is another commit (#1344 review)."""
+    gap = _read(GAP_DRIVEN)
+    assert ("checks that `{source_root}` holds the pinned commit (for a folder below its repository's top level, "
+            "that its committed files are the pinned commit's)") in gap
+    assert "the tree gap-driven.md §3 confirmed holds the pinned commit's files" in _read(GAP_SPOT_CHECK)
+
+
+def test_the_repair_route_for_workspace_drift_names_the_update():
+    row = next(line for line in _read(CONTRACTS).splitlines() if line.startswith("| TS | `pass-with-drift`"))
+    assert ("put the source back at the commit the skill pins or, for a skill built from a folder of your project, "
+            "run `US <skill>`, which records the folder's commit when it writes (one that finds no change keeps the "
+            "pin)") in row
 
 
 def test_the_docs_say_a_local_update_records_its_commit():

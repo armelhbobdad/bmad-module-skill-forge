@@ -111,7 +111,7 @@ The change manifest below shows what was detected; re-extraction ran to compute 
 - evidence-report.md
 - context-snippet.md (only if a staleness trigger fired)
 - active-symlink flip (only if version changed)
-- metadata.json and provenance-map.json `source_commit` → `{target_commit}` (and `source_ref` → `{target_ref}` when `--target-ref` re-pins the skill); for a local git folder, `source_commit` → `{local_head_commit}`, the commit the folder is on, when load-baseline.md §6b bound it
+- metadata.json and provenance-map.json `source_commit` → `{target_commit}` for a remote source (and `source_ref` → `{target_ref}` when `--target-ref` re-pins the skill); for a local git folder, `source_commit` → `{local_head_commit}`, the commit the folder is on, when load-baseline.md §6b bound it
 - the workspace clone moved to `{target_commit}` (only when it still holds `{source_commit}`)
 
 **Recommendation:** Review the manifest and re-extraction summary; if both match expectations, re-run `skf-update-skill` without `--dry-run` to perform the actual update."

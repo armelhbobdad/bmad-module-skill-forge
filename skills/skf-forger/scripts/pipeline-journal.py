@@ -395,7 +395,9 @@ USER_ACTIONS = {
     "update-from-test-report": None,
     "add-evidence": ("add evidence: fix what kept SKF Skill Check from scoring the skill, or move up a tier (the "
                      "tier's tools, then SF)"),
-    "retest-at-pinned-commit": "put the source back at the commit the skill pins",
+    "retest-at-pinned-commit": ("put the source back at the commit the skill pins or, for a skill built from a "
+                                "folder of your project, run US <skill>, which records the folder's commit when it "
+                                "writes (one that finds no change keeps the pin)"),
     "review-drift-report": "review the drift report",
     "create-missing-skills": "create skills for the architecture's technologies (for example forge-quick <package>)",
     "fix-brief-scope": "fix the brief's scope.include or target_version so it reaches the package's public exports",

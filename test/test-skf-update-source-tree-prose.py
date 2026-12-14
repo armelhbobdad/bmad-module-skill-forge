@@ -2421,7 +2421,8 @@ def test_drift_status_binding_and_warning():
     assert "`{head_short_sha}` ← `head_short_sha`" in zero_a
     assert "`{pinned_short_sha}` ← the first 7 characters of `metadata.source_commit`" in zero_a
     # the flag with HEAD at the pinned commit (`ok`) moves lines as usual
-    assert "`ok` (HEAD holds the pinned commit, with or without the flag) and `skipped` change nothing" in zero_a
+    assert ("`ok` (HEAD holds the pinned commit or, for a folder below its repository's top level, the folder's "
+            "committed files are the pinned commit's; with or without the flag) and `skipped` change nothing") in zero_a
     overridden = _slice(zero_a, "- **`overridden`** (helper exit 0):", "\n")
     # the helper emits a full `pinned_commit`; the warning names the short SHAs §0.a binds
     assert "{pinned_commit}" not in overridden
