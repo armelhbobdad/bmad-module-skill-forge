@@ -856,7 +856,7 @@ def test_metadata_is_rendered_from_files_and_installed_by_the_atomic_writer():
     assert "run §3's renderer command again" in edit and "Do not edit `metadata.json` by hand" in edit
     write = _read(WRITE_AND_VALIDATE)
     assert "atomicWriteHelper: '{project-root}/_bmad/skf/scripts/skf-atomic-write.py'\n" in write.split("---\n", 2)[1]
-    assert _nested_bash_block(write, "metadata.json") == \
+    assert _nested_bash_block(write, '--target "{skill_package}/metadata.json"') == \
         'uv run {atomicWriteHelper} write --target "{skill_package}/metadata.json" < "{run_dir}/metadata.json"\n'
     assert "Resolve `{version}` ← the `version` of `{run_dir}/metadata.json`" in write
     finalize = _read(FINALIZE)
@@ -2966,6 +2966,121 @@ def test_a_yes_over_another_generator_replaces_the_package_whole(tmp_path):
     assert (skills / "cognee" / "0.9.0").is_dir()
     run(skills / "cognee")  # not a version package: the guard removes nothing
     assert (skills / "cognee" / "0.9.0").is_dir()
+
+
+# --------------------------------------------------------------------------
+# #1341 round 1: a tag pin whose plain version holds another workflow's build is
+# written to the pin as written, as before SKF 13.1, never over that build
+# --------------------------------------------------------------------------
+
+TAG_PIN = "**A tag pin beside another workflow's build.**"
+
+
+def _tag_pin() -> str:
+    return _section(_read(WRITE_AND_VALIDATE), TAG_PIN, "Then create the skill output directories:")
+
+
+def _compile_render_call() -> str:
+    """The renderer call of compile §3, the last line of its staging block."""
+    block = _bash_block(_section(_read(COMPILE), "### 3. Generate Metadata JSON", "### 4. "), "SKF_JSON")
+    return block.rstrip("\n").splitlines()[-1]
+
+
+def test_a_tag_pin_beside_another_workflows_build_keeps_its_v_folder():
+    """After the ownership check and its refusals, before any directory or the overwrite question: the rule renders
+    metadata.json again through the renderer, rebinds the version and the package, stages the snippet again,
+    records a warning of its own and runs the check again on that package, whose gates apply as before."""
+    text = _read(WRITE_AND_VALIDATE)
+    rule = _tag_pin()
+    order = [text.index(needle) for needle in ("**Ownership check.**", "Each refusal is a HARD HALT", TAG_PIN,
+                                               "Then create the skill output directories:",
+                                               "If `{skill_package}/metadata.json` exists, confirm")]
+    assert order == sorted(order)
+    for needle in ("When the check lets the run go on, `{existing_generator}` is neither `quick-skill` nor null, "
+                   "and the `version` of `{run_dir}/metadata-input.json` (the pin step 4 §3 staged) is `{version}` "
+                   "with one leading `v` or `V`",
+                   "write the skill to the pin as written, as Quick Skill did before SKF 13.1, in every mode and "
+                   "without asking",
+                   "Bind `{plain_version}` ← `{version}` and `{kept_generator}` ← `{existing_generator}`",
+                   "`{quickMetadataRenderer}` is `{quickMetadataRendererHelper}`, SKF's "
+                   "`skf-render-quick-metadata.py` helper under the module root",
+                   "pass the `--extraction` files step 4 §3 passed",
+                   "Rebind `{version}` ← the `version` of `{run_dir}/metadata.json` and `{skill_package}` ← "
+                   "`{skills_output_folder}/{repo_name}/{version}/{repo_name}/`",
+                   "stage `{run_dir}/context-snippet.md` again as step 4 §4 did, with this `{version}` (not when "
+                   "`{overrides.skip_snippet}` is set)",
+                   "Then run the ownership check above again with this `{version}` and bind its outputs again: its "
+                   "refusals and the overwrite question below apply to that package as before."):
+        assert needle in rule, needle
+    assert ("quickMetadataRendererHelper: '{project-root}/_bmad/skf/scripts/skf-render-quick-metadata.py'\n"
+            in text.split("---\n", 2)[1])
+    # The renderer writes the version, never a hand edit: compile §3's call with the one flag added.
+    assert _nested_bash_block(rule, "--keep-version-prefix") == _compile_render_call() + " --keep-version-prefix\n"
+    assert _nested_bash_block(rule, "--warning") == (
+        'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "tag-pin-version-kept: '
+        '{repo_name}/{plain_version} holds a {kept_generator} build, so the skill was written to '
+        '{repo_name}/{version} as before"\n')
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
+def test_a_tag_pin_over_a_create_skill_build_is_written_to_its_v_folder(tmp_path):
+    """The review's proj3: Create Skill's build at skills/dequal/2.0.3/, `active` on it, and Quick Skill pinned
+    dequal@v2.0.3. The documented commands run as written: compile §3 renders 2.0.3, whose write check names the
+    create-skill build (a headless run would halt with exit 5 there); the rule renders v2.0.3 again, whose write
+    check finds no build, so the run writes v2.0.3/ as before SKF 13.1 and leaves the build and `active` alone."""
+    group = tmp_path / "skills" / "dequal"
+    built = group / "2.0.3" / "dequal"
+    built.mkdir(parents=True)
+    create_skill = {"name": "dequal", "version": "2.0.3", "generated_by": "create-skill", "confidence_tier": "Forge",
+                    "tool_versions": {"skf": "13.1.0"}}
+    (built / "metadata.json").write_text(json.dumps(create_skill), encoding="utf-8")
+    os.symlink("2.0.3", group / "active")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    staged = {"name": "dequal", "description": "Deep equality checks for JavaScript values.", "version": "v2.0.3",
+              "language": "javascript", "source_repo": "https://github.com/lukeed/dequal", "source_root": "",
+              "source_commit": "v2.0.3", "source_package": "", "compatibility": "", "language_hint": None,
+              "scope_hint": None, "exports": None}
+    (run_dir / "metadata-input.json").write_text(json.dumps(staged), encoding="utf-8")
+    (run_dir / "extract.json").write_text(json.dumps({"language": "javascript", "package_name": "dequal",
+                                                      "version": "2.0.3", "exports": ["dequal"],
+                                                      "dependencies": []}), encoding="utf-8")
+    bash = _tool("bash")
+    python = f'"{sys.executable}"'
+
+    def run(command: str) -> str:
+        script = (command.replace("uv run {quickMetadataRenderer}", f'{python} "{RENDERER}"')
+                  .replace("uv run {skillInventoryHelper}", f'{python} "{SCRIPTS / "skf-skill-inventory.py"}"')
+                  .replace("{run_dir}", run_dir.as_posix()).replace("{project-root}", (tmp_path / "project").as_posix())
+                  .replace("{skills_output_folder}", (tmp_path / "skills").as_posix()).replace("{repo_name}", "dequal")
+                  .replace("{forge_data_folder}", (tmp_path / "forge-data").as_posix()))
+        done = subprocess.run([bash, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+        assert done.returncode == 0, done.stderr
+        return done.stdout
+
+    def write_check(version: str) -> dict:
+        command = _nested_bash_block(_read(WRITE_AND_VALIDATE), "--write-check")
+        return json.loads(run(command.replace("{version}", version)))["write_check"]
+
+    def rendered() -> str:
+        return json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))["version"]
+
+    run(_compile_render_call())
+    version = rendered()
+    assert version == "2.0.3"
+    first = write_check(version)
+    assert (first["verdict"], first["version_generated_by"]) == ("ok", "create-skill")
+    # The rule's condition holds: another workflow's build, and the renderer dropped the pin's v.
+    assert staged["version"] in ("v" + version, "V" + version)
+
+    run(_nested_bash_block(_tag_pin(), "--keep-version-prefix"))
+    kept = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))
+    assert (kept["version"], kept["source_commit"]) == ("v2.0.3", "v2.0.3")
+    second = write_check(kept["version"])
+    assert (second["verdict"], second["version_generated_by"], second["marked_active_version"]) == (
+        "ok", None, "2.0.3")
+    assert json.loads((built / "metadata.json").read_text(encoding="utf-8")) == create_skill
+    assert os.readlink(group / "active") == "2.0.3"
 
 
 # --------------------------------------------------------------------------

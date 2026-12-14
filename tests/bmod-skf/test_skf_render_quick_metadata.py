@@ -357,9 +357,9 @@ def _write(path: Path, value) -> str:
     return str(path)
 
 
-def _render_files(tmp_path, staged=STAGED, extractions=(EXTRACT,), skf_root=None):
+def _render_files(tmp_path, staged=STAGED, extractions=(EXTRACT,), skf_root=None, flags=()):
     args = ["--input", _write(tmp_path / "metadata-input.json", staged),
-            "--output", str(tmp_path / "metadata.json")]
+            "--output", str(tmp_path / "metadata.json"), *flags]
     for i, extraction in enumerate(extractions):
         args += ["--extraction", _write(tmp_path / f"extract-{i}.json", extraction)]
     if skf_root is not None:
@@ -625,3 +625,29 @@ class TestTagPin:
         assert result["version"] == "2.0.3"
         assert [i for i in result["issues"] if i["field"] == "header"] == [], result["issues"]
         assert "vv" not in json.dumps(result["issues"])
+
+    # #1341 round 1: when the plain-version folder holds another workflow's build, Quick Skill's step 5 renders the
+    # tag pin again with its v, so the skill is written to v2.0.3 as before SKF 13.1, not over that build.
+    @pytest.mark.parametrize("given", ["v2.0.3", "V1.0", "2.0.3", "vnext"])
+    def test_keep_version_prefix_keeps_the_version_as_written(self, given):
+        m = mod.render_metadata(_payload(version=given), now_fn=lambda: FROZEN_TS, keep_version_prefix=True)
+        assert m["version"] == given
+
+    def test_keep_version_prefix_still_defaults_to_1_0_0(self):
+        m = mod.render_metadata(_payload(version=None), now_fn=lambda: FROZEN_TS, keep_version_prefix=True)
+        assert m["version"] == "1.0.0"
+
+    def test_keep_version_prefix_on_the_command_line(self, tmp_path, capsys):
+        staged = {**STAGED, "name": "dequal", "version": "v2.0.3", "source_commit": "v2.0.3"}
+        rendered = tmp_path / "metadata.json"
+        assert _render_files(tmp_path, staged=staged) == 0
+        plain = json.loads(rendered.read_text(encoding="utf-8"))
+        assert _render_files(tmp_path, staged=staged, flags=["--keep-version-prefix"]) == 0
+        kept = json.loads(rendered.read_text(encoding="utf-8"))
+        assert (plain["version"], kept["version"]) == ("2.0.3", "v2.0.3")
+        assert plain["source_commit"] == kept["source_commit"] == "v2.0.3"
+        # Only the version differs: the rest of the file is rendered as before.
+        for m in (plain, kept):
+            m.pop("version")
+            m.pop("generation_date")
+        assert plain == kept

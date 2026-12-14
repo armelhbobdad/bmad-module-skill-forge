@@ -40,7 +40,8 @@ Constants vs. input-derived split mirrors step 4's documentation:
 CLI:
 
   uv run skf-render-quick-metadata.py --input <metadata-input.json> \\
-      [--extraction <file>]... [--skf-root <dir>] [--output <metadata.json>]
+      [--extraction <file>]... [--skf-root <dir>] [--output <metadata.json>] \\
+      [--keep-version-prefix]
   python3 skf-render-quick-metadata.py < payload.json
 
 With --input, the payload is that file (a quoted heredoc stages it, so a
@@ -56,7 +57,10 @@ takes its value from them:
   version        the first extraction's version that is set, else "1.0.0"
                  (a payload version, the target's pinned version, wins),
                  less one leading v before a digit: the tag pin v2.0.3
-                 gives version 2.0.3, while source_commit keeps the tag
+                 gives version 2.0.3, while source_commit keeps the tag;
+                 --keep-version-prefix keeps the v (Quick Skill's write
+                 step renders v2.0.3 again when the 2.0.3 folder holds
+                 another workflow's build)
   source_package the first extraction's package_name, else name
   description    the first extraction's description
 
@@ -236,9 +240,10 @@ def merge_extractions(payload: dict, extractions: list[dict], skf_version: str |
     return merged
 
 
-def render_metadata(payload: dict, *, now_fn=_iso_utc_now) -> dict:
+def render_metadata(payload: dict, *, now_fn=_iso_utc_now, keep_version_prefix: bool = False) -> dict:
     """Render the metadata.json envelope. Pass `now_fn` to inject a
-    deterministic timestamp in tests.
+    deterministic timestamp in tests, and `keep_version_prefix` to keep a
+    leading v of the version as written.
     """
     missing = [f for f in REQUIRED_FIELDS if not payload.get(f)]
     if missing:
@@ -249,7 +254,8 @@ def render_metadata(payload: dict, *, now_fn=_iso_utc_now) -> dict:
 
     metadata = {
         "name": payload["name"],
-        "version": _plain_version(payload.get("version")) or "1.0.0",
+        "version": (str(payload.get("version") or "").strip() if keep_version_prefix
+                    else _plain_version(payload.get("version"))) or "1.0.0",
         "description": payload.get("description") or "",
         "skill_type": "single",
         "source_authority": "community",
@@ -317,6 +323,8 @@ def main(argv: list[str]) -> int:
                         help="step 3's extraction output for one module (repeatable, parent first)")
     parser.add_argument("--skf-root", help="the installed SKF module folder to read its version from")
     parser.add_argument("--output", help="also write the rendered metadata.json here")
+    parser.add_argument("--keep-version-prefix", action="store_true",
+                        help="keep a leading v of the version as written (the tag pin v2.0.3 stays v2.0.3)")
     args = parser.parse_args(argv)
 
     if args.input is None:
@@ -341,7 +349,7 @@ def main(argv: list[str]) -> int:
             return 2
         payload = merge_extractions(payload, extractions, probe_skf_version(args.skf_root))
 
-    result = render_metadata(payload)
+    result = render_metadata(payload, keep_version_prefix=args.keep_version_prefix)
     if "_error" in result:
         sys.stderr.write(f"error: {result['_error']}\n")
         return 1
