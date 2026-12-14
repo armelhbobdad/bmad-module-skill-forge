@@ -50,10 +50,8 @@
 #   tested           the versions SKF has run on, as strings
 #   basis            where minimum and tested come from
 #   version_command  the command that prints the installed version
-#                    (skill_check, tessl and snyk_agent_scan have none: the
-#                    check never runs them, and reads skill-check's
-#                    package.json and the name of the binary tessl installs;
-#                    snyk-agent-scan runs at the version SKF pins)
+#                    (tessl has none: the check never runs it, and reads
+#                    the name of the binary tessl installs)
 #   install_url      where to install it from
 #   upgrade          how to upgrade it
 #   acknowledged_as  its row in the README Acknowledgements table (required
@@ -192,36 +190,3 @@ tools:
     install_url: https://tessl.io
     upgrade: tessl cli update
     acknowledged_as: tessl
-
-  skill_check:
-    name: skill-check
-    summary: skill validator
-    kind: optional
-    tiers: []
-    workflows: [create-skill, create-stack-skill, quick-skill, test-skill, update-skill]
-    used_for: Spec validation, auto-fix and quality scoring. SKF runs it with npx, so it needs no install; without it, validation is done by hand
-    minimum: null
-    tested: ["1.2.0"]
-    basis: SKF runs it through npx at whatever version npx resolves, so there is no floor it can check. In the v3.0.0 pre-release tool check (recorded in pull request 667) on 2026-10-04, on main b5150b08 (the release candidate), npx resolved skill-check 1.2.0, npm's latest since 2026-02-21, and test-skill's check (`npx skill-check check <skill-dir> --format json --no-security-scan`) on a copy of an oh-my-skills skill returned every field SKF reads. No other version has a recorded run.
-    # skill-check has no --version (1.2.0 exits 2 on it): the check reads the
-    # version from the package.json of the installed skill-check package.
-    install_url: https://github.com/thedaviddias/skill-check
-    upgrade: npm install -g skill-check@latest
-    acknowledged_as: skill-check
-
-  snyk_agent_scan:
-    name: snyk-agent-scan
-    summary: Snyk Agent Scan security scanner
-    kind: optional
-    tiers: []
-    workflows: [create-skill, create-stack-skill, quick-skill, update-skill]
-    used_for: Optional security scan of each skill package SKF writes, for prompt injection and other risks. It runs only when `SNYK_TOKEN` is set, through uvx at the version SKF pins, so it needs no install
-    minimum: null
-    tested: []
-    basis: SKF runs `uvx snyk-agent-scan@0.6.11 --json --skills <package>` through skf-security-scan.py, which pins that version and reads the scanner's JSON output with the response models of snyk-agent-scan 0.6.11. No run against Snyk's own analysis server with a real SNYK_TOKEN is recorded, so no version is listed as tested. The fix for issue 892 (2026-11-09) ran 0.6.11 without a token (exit 1, no output), with a token against a local stand-in for the analysis server (one risk, no risk, a 401) and with a token and no reachable server (exit 1), and keeps those outputs as the helper's test fixtures.
-    # snyk-agent-scan is never run by the check: SKF runs the version
-    # skf-security-scan.py pins through uvx, so an installed copy is not the
-    # one that runs.
-    install_url: https://github.com/snyk/agent-scan
-    upgrade: SKF moves the pin in skf-security-scan.py; update SKF to get a newer scanner
-    acknowledged_as: Snyk Agent Scan

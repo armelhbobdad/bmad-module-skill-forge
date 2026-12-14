@@ -47,7 +47,7 @@ Subcommands:
             the step-10 export: `pass` (score at or above soft_target),
             `fallback` (at or above soft_fallback) or `fail` (below it, or
             no score at all). Only pass and fallback skills export. A Tier A
-            score is test-skill's; a Tier B score is the skill-check score
+            score is test-skill's; a Tier B score is the SKF Skill Check score
             quick-skill records, not a test-skill score. Each row's
             `export_name` is the skill folder skf-export-skill resolves: the
             last part of the `skill_path` the build recorded

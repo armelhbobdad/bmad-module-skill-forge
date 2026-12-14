@@ -1,0 +1,5 @@
+type: changed
+scope: skf-test-skill, skf-update-skill, skf-forger
+summary: |
+  Test Skill's report and gap ledger name the validator SKF Skill Check: the External Validators line reads `SKF Skill Check and Tessl Review` or `SKF Skill Check only`, a diagnostic's gap is titled `SKF Skill Check: <rule>`, and a run where it gave no result records `SKF Skill Check not run: <reason>`, whose remediation runs it by hand to show the error instead of installing skill-check through npx. Its score still counts in External Validation (10%), and `toolsUsed` still holds `skill-check`. Update Skill's `--from-test-report` names it the same way when it leaves such a gap to a person, and when Test Skill ends a chain INCONCLUSIVE, Ferris's repair route now says to fix what kept SKF Skill Check from scoring the skill, or to move up a tier.
+prs: [1339]

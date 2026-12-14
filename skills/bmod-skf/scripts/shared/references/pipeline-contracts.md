@@ -165,7 +165,7 @@ At activation the forger runs `pipeline-journal.py resume`, which reads the newe
 | Halted on | Reason | `repair` | `user_action` | The chain picks up at |
 | --- | --- | --- | --- | --- |
 | TS | `FAIL` | `update-from-test-report` | none: `US <skill> --from-test-report` joins the plan as the next step and fixes the gaps the test report lists | TS, at the recorded threshold |
-| TS | `INCONCLUSIVE` | `add-evidence` | add evidence: install skill-check, or move up a tier (the tier's tools, then `SF`) | TS |
+| TS | `INCONCLUSIVE` | `add-evidence` | add evidence: fix what kept SKF Skill Check from scoring the skill, or move up a tier (the tier's tools, then `SF`) | TS |
 | TS | `pass-with-drift`, `workspace-drift` | `retest-at-pinned-commit` | put the source back at the commit the skill pins | TS, without `--allow-workspace-drift` |
 | AS | `CRITICAL` | `review-drift-report` | review the drift report | the step after AS |
 | VS | `zero-coverage` | `create-missing-skills` | create skills for the architecture's technologies (for example `forge-quick <package>`) | VS |

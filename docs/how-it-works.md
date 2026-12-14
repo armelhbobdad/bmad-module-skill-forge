@@ -33,7 +33,7 @@ He reads cognee's README, its manifest (`pyproject.toml` for a Python project) a
 
 ### 4. You review the skill before it is written
 
-Ferris assembles three files: `SKILL.md` (an overview, a description, the key exports and usage patterns), `context-snippet.md` and `metadata.json`. He shows you all three and waits. You can continue, edit the description, change the scope and extract again, or quit without writing anything. When you continue, he writes the files and checks them against the agentskills.io format (with `skill-check` when it is installed). Anything that check finds is reported as advice and does not stop the run.
+Ferris assembles three files: `SKILL.md` (an overview, a description, the key exports and usage patterns), `context-snippet.md` and `metadata.json`. He shows you all three and waits. You can continue, edit the description, change the scope and extract again, or quit without writing anything. When you continue, he writes the files and checks them against the agentskills.io format with SKF Skill Check, SKF's own validator. Anything that check finds is reported as advice and does not stop the run.
 
 Quick Skill output carries no per-line receipts. Its `metadata.json` counts every export as T1-low: read from the source, but not structurally verified. Line-level receipts come from the brief-driven path described below.
 

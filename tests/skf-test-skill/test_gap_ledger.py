@@ -3749,9 +3749,9 @@ class TestExternalAdapter:
         assert first.returncode == 0, first.stdout
         records = ledger_records(ledger)
         assert brief(records) == [
-            ("Low", "external-validator", "skill-check: description.use_when_phrase", "SKILL.md:2", None),
-            ("Low", "external-validator", "skill-check: links.references_resolve", "references/api.md", None),
-            ("Low", "external-validator", "skill-check: file.trailing_newline_single", "SKILL.md", None),
+            ("Low", "external-validator", "SKF Skill Check: description.use_when_phrase", "SKILL.md:2", None),
+            ("Low", "external-validator", "SKF Skill Check: links.references_resolve", "references/api.md", None),
+            ("Low", "external-validator", "SKF Skill Check: file.trailing_newline_single", "SKILL.md", None),
             ("Low", "external-validator", "Tessl Review: frontmatter_unknown_keys", "SKILL.md", None),
             ("Low", "description", "Name the trigger phrases a user types.", "SKILL.md frontmatter description",
              None),
@@ -3760,7 +3760,7 @@ class TestExternalAdapter:
         assert [r["group"] for r in records] == ["External"] * 4 + ["Discovery"] + ["External"] * 2
         assert records[0]["issue"] == "no Use when phrase"
         assert records[0]["remediation"] == 'Start the description with "Use when".'
-        assert records[1]["remediation"] == ("Fix what skill-check's `links.references_resolve` rule reports at "
+        assert records[1]["remediation"] == ("Fix what SKF Skill Check's `links.references_resolve` rule reports at "
                                              "references/api.md, then re-run Test Skill.")
         assert records[3]["issue"] == "unknown key `x`"
         assert records[3]["remediation"] == ("Fix what Tessl Review's `frontmatter_unknown_keys` check reports in "
@@ -3824,7 +3824,7 @@ class TestExternalAdapter:
 
     def test_a_skill_check_that_did_not_run_is_one_info_gap(self, ledger: Path, tmp_path: Path):
         """#1185: the reason external-validators §2 kept is an Info gap after the Tessl Review ones, with the steps
-        that make skill-check run again; a rerun records it once."""
+        that make SKF Skill Check run again; a rerun records it once."""
         result = write_json(tmp_path / "external.json", external(tesslContentSuggestions=["Add a worked example."]))
         reason = tmp_path / "skill-check-not-run.txt"
         reason.write_bytes(b"\n  \ntimeout-120s\r\nignored second line\n")
@@ -3832,18 +3832,20 @@ class TestExternalAdapter:
         assert proc.returncode == 0, proc.stdout
         records = ledger_records(ledger)
         assert brief(records) == [("Info", "external-validator", "Add a worked example.", "SKILL.md", None),
-                                  ("Info", "external-validator", "skill-check not run: timeout-120s", "SKILL.md", None)]
+                                  ("Info", "external-validator", "SKF Skill Check not run: timeout-120s", "SKILL.md",
+                                   None)]
         gap = records[-1]
         assert (gap["group"], gap["remediation"]) == ("External", mod.SKILL_CHECK_NOT_RUN_FIX)
-        # a probe that exited 127 (no `timeout`, as on stock macOS, or no `npx`) needs that command first
-        for step in ("`npx skill-check -h` once", "exited 127 found no `timeout` or no `npx` command",
-                     "within 120 seconds and prints JSON", "re-run Test Skill"):
+        # SKF Skill Check ships with SKF: the fix runs it by hand to see its error, never installs or probes a tool
+        for step in ("`uv run _bmad/skf/scripts/skf-skill-check.py check <skill folder> --format json`",
+                     "on exit 2 the error that stopped it on stderr", "`bmad setup skf` again", "re-run Test Skill"):
             assert step in gap["remediation"], step
+        assert "npx" not in gap["remediation"] and "install" not in gap["remediation"]
         again = json.loads(from_file(ledger, "external-validators", "external", result,
                                      skill_check_not_run=reason).stdout)
         assert (again["appended"], len(again["duplicates"])) == ([], 2)
-        assert "a skill-check that did not run" in mod.CATEGORIES["external-validator"][1]
-        assert "make skill-check run again when it did not run" in mod.ACTIONS["external-validator"]
+        assert "an SKF Skill Check that did not run" in mod.CATEGORIES["external-validator"][1]
+        assert "make SKF Skill Check run again when it did not run" in mod.ACTIONS["external-validator"]
 
     @pytest.mark.parametrize("content", [b"", b"  \n\t\n", None], ids=["empty", "blank", "missing"])
     def test_a_blank_or_unreadable_reason_file_is_refused(self, ledger: Path, tmp_path: Path, content):
@@ -3881,7 +3883,8 @@ class TestExternalAdapter:
         call = call.replace(" --not-applicable <index>:<rule-id>", "")
         proc = run_prose(call, {"{ledgerFile}": ledger.as_posix(), "{run_dir}": run_dir.as_posix()})
         assert proc.returncode == 0, proc.stdout
-        assert [r["title"] for r in ledger_records(ledger)] == ["skill-check not run: not-available (probe exited 124)"]
+        assert [r["title"] for r in ledger_records(ledger)] == [
+            "SKF Skill Check not run: not-available (probe exited 124)"]
 
 
 def prose_calls(path: Path, start: str, end: str) -> list[str]:

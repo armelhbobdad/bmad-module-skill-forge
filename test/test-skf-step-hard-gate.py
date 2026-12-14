@@ -1241,8 +1241,8 @@ class TestStagesRecordTheirGaps:
         first = _run(marked, fill)
         assert first.returncode == 0, first.stdout + first.stderr
         assert [(r["severity"], r["category"], r["title"], r["source"]) for r in _ledger_records(values)] == [
-            ("Low", "external-validator", "skill-check: description.use_when_phrase", "SKILL.md:1"),
-            ("Low", "external-validator", "skill-check: links.local_markdown_resolves", "SKILL.md:7"),
+            ("Low", "external-validator", "SKF Skill Check: description.use_when_phrase", "SKILL.md:1"),
+            ("Low", "external-validator", "SKF Skill Check: links.local_markdown_resolves", "SKILL.md:7"),
             ("Low", "external-validator", "Tessl Review: frontmatter_unknown_keys", "SKILL.md"),
             ("Low", "description", "Name the trigger phrases.", "SKILL.md frontmatter description"),
             ("Info", "external-validator", "Add examples.", "SKILL.md"),

@@ -250,7 +250,7 @@ Create Skill and Test Skill record one `Tessl Review:` line in the evidence repo
 | `failed` | The line carries tessl's own message, a skill file SKF could not read, or a tessl call that did not answer in time. When it is about the workspace, check the name against `tessl workspace list`. `did not answer within` means tessl was slow, for example while its npm launcher downloads tessl on a first run: re-run the workflow. `stopped before skf-tessl-review.py reported a result` means your agent's shell tool stopped a helper call; when Tessl had accepted the review, the report names its run id for `tessl review view <run id>`. |
 | `parse-failure` | tessl printed no review SKF can read. Update tessl, or run `tessl review run <skill-folder> --json` yourself to see its output. |
 
-When Tessl Review produces no score, Test Skill's External Validation uses skill-check's score alone.
+When Tessl Review produces no score, Test Skill's External Validation uses SKF Skill Check's score alone.
 
 ### "Description sanitization failed"
 

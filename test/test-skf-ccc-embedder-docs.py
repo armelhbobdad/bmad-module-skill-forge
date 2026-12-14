@@ -1,7 +1,8 @@
 """Pins for what the user docs say about ccc's embedder and a first ccc index.
 
 - The architecture guide's Security bullet says when source code can leave
-  the machine: ccc indexes with the embedder its own global_settings.yml
+  the machine: the AI agent SKF runs in sends what its model reads to that
+  model's provider, ccc indexes with the embedder its own global_settings.yml
   names (LiteLLM, possibly hosted, unless it is sentence-transformers), and
   QMD embeds locally unless its `models.embed` names a remote endpoint. It no
   longer says, unqualified, that code never leaves the machine.
@@ -31,7 +32,13 @@ def test_the_security_bullet_makes_the_local_claim_conditional_on_the_embedders(
     text = ARCHITECTURE.read_text(encoding="utf-8")
     assert "never leaves the machine" not in text
     assert "All processing is local" not in text
-    bullet = _bullet(ARCHITECTURE, "- **Source code stays on the machine unless an embedder you configured sends it out.**")
+    bullet = _bullet(ARCHITECTURE,
+                     "- **SKF's own tools keep source code on the machine, but your AI agent's model reads it.**")
+    # The local claim holds only for SKF's own tools: the agent's model reads the source first.
+    assert ("SKF's workflows run inside your AI agent, so the source and extraction results its model reads go to "
+            "that model's provider") in bullet
+    assert ("SKF's own processing is local: AST extraction, and validation with SKF Skill Check and the security "
+            "checks") in bullet
     for needle in ("`global_settings.yml`", "`$COCOINDEX_CODE_DIR`", "`~/.cocoindex_code/`",
                    "`sentence-transformers`", "LiteLLM", "hosted API",
                    "any local source an SKF workflow searches or compiles from, a workspace clone or a local folder",
@@ -42,8 +49,9 @@ def test_the_security_bullet_makes_the_local_claim_conditional_on_the_embedders(
         assert needle in bullet, needle
     # The project's settings.yml chooses files, not the embedder.
     assert "`.cocoindex_code/settings.yml` only lists the files to index" in bullet
-    # The Tessl Review and Snyk exceptions stay in the same bullet.
-    assert "`tessl_review_workspace`" in bullet and "`SNYK_TOKEN`" in bullet
+    # The Tessl Review exception stays in the same bullet; the security checks are local and need no token.
+    assert "There is one opt-in exception besides." in bullet and "`tessl_review_workspace`" in bullet
+    assert "TOKEN" not in bullet
 
 
 def test_getting_started_lets_a_user_exclude_folders_before_the_first_index():

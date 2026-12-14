@@ -6,7 +6,7 @@
 
 skf-create-skill step 5 writes every artifact of a skill into its staging
 folder, `_bmad-output/.skf-stage/{skill-name}/`, and steps 5a to 6 edit
-them there (doc sources, auto-shard, doc-rot, skill-check --fix, the
+them there (doc sources, auto-shard, doc-rot, SKF Skill Check's --fix, the
 description guard, the provenance fixes). Step 7 publishes that folder.
 Writing each file again from the copies the model holds in context can
 drop an edit a later step made on disk, or a file such as a
