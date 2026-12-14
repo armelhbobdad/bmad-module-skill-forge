@@ -2,3 +2,4 @@ type: fixed
 scope: skf-create-skill
 summary: |
   Create Skill now drops the leading `v` of a version a brief holds from a tag pin, such as `target_version: v2.0.3` in a brief written before this release: the skill goes to `skills/<name>/2.0.3/`, and its `metadata.json`, SKILL.md, evidence report and context snippet (`[<name> v2.0.3]`, not `[<name> vv2.0.3]`) say `2.0.3`. When `skills/<name>/2.0.3/` holds a folder SKF did not generate, which Create Skill refuses to write into, it writes to `v2.0.3` as before, in every mode and without asking, with a `brief-version-kept` warning. A build another workflow made at `2.0.3`, such as Quick Skill's, is replaced as any earlier build of that version is, its hand-written `[MANUAL]` content kept. A skill an earlier run wrote to a `v2.0.3` folder stays there: the next run at that version writes `2.0.3` beside it and moves `active` as it does for any new version.
+prs: [1346]
