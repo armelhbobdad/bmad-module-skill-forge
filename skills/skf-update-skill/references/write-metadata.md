@@ -91,7 +91,7 @@ The `metadata` call below writes `{skill_package}/metadata.json` from the map an
       --generation-date "{generation_date}" \
       --skf-root "{project-root}/_bmad/skf" \
       [--extraction "{run_dir}/extraction.json"] [--qmd-version "{qmd_version}"] \
-      [--source-commit "{target_commit}"] [--source-ref "{target_ref}"] \
+      [--source-commit "{record_commit}"] [--source-ref "{target_ref}"] \
       [--source-root "{source_root_override}"]
   ```
 

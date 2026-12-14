@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  An update of a skill built from a local folder in a git repository now records the commit the folder was on as the skill's `source_commit`, in `metadata.json` and `provenance-map.json`, as the docs promise. It used to read the folder as it stands but keep the commit the skill was created from, so the next `@Ferris TS` stopped with `workspace-drift` and the provenance cited lines of a newer commit than the one it named. `source_ref` stays `local`, the baseline and the report show the move (`<old> → <new> (local folder read as it stands)`), and a gap-driven repair (`--from-test-report`) still keeps the pinned commit.

@@ -15,8 +15,11 @@ The guard's logic is deterministic — three git commands and a comparison —
 but the prose form asked the LLM to chain them per run, with subtle short-
 SHA prefix matching and skip-paths for non-git workspaces. This script bakes
 the dispatch in. test-skill runs the same guard (`--workflow test-skill`,
-one call per repository of a stack skill), and audit-skill asks the
-`upstream` command below whether the remote moved past the skill's commit.
+one call per repository of a stack skill), update-skill's
+load-baseline.md §6b runs it with --allow-drift on a local folder to read
+the commit the folder is on, which the update records, and audit-skill asks
+the `upstream` command below whether the remote moved past the skill's
+commit.
 
 git runs with the git location variables (GIT_DIR, GIT_INDEX_FILE, ...)
 removed from its environment. A git hook or `git rebase --exec` exports

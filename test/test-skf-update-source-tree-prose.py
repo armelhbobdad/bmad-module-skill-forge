@@ -781,7 +781,7 @@ def test_write_records_commit_and_never_writes_tree():
     text = _read(WRITE)
     two = _slice(text, "### 2. Prepare the Write Inputs", "### 3.")
     # the `metadata` call writes them (v4.0.0 quality gate run 1, skf-update-skill determinism-1)
-    for token in ('pass `--source-commit "{target_commit}"`', '`--source-ref "{target_ref}"`',
+    for token in ('pass `--source-commit "{record_commit}"`', '`--source-ref "{target_ref}"`',
                   "The call leaves `source_root`", "never write `{source_tree}`"):
         assert token in two, token
     three = _slice(text, "### 3. Write Updated provenance-map.json", "### 3b.")
@@ -3563,7 +3563,7 @@ def test_write_writes_metadata_json_through_its_documented_calls(tmp_path, monke
               "skill_name": "lib", "generation_date": "2026-10-01T10:00:00Z", "forge_tier": "Forge",
               "manual_sections_preserved": "0", "map_source_commit": "bbb", "map_source_ref": "v1",
               "skill_package": str(skill_package), "source_root": str(src), "new_version": "1.1.0",
-              "target_commit": "bbb"}
+              "target_commit": "bbb", "record_commit": "bbb"}
     code, out = _run_script(BUILD_MANIFEST, _argv_with(_apply_call(), "buildChangeManifestHelper", values, keep=(
         "--provenance-map", "--manifest", "--new-files", "--source-root")))
     assert code == 0 and out["status"] == "written", out
@@ -6646,7 +6646,7 @@ def test_write_runs_in_its_numbered_order():
     assert "**Invoke**: the helper reads the `entries[]` of the map write.md §3's `apply` wrote" in three_b
     # §2 binds every value §3 reads from it, so §3 never waits on a later section
     assert two.index(WRITE_TWO_LEAD) < two.index("- Bind `{generation_date}` ←") < two.index(
-        "Bind `{map_source_commit}` ← `{target_commit}` when `{source_tree_status}` is `ready` or `offline`, else the "
+        "Bind `{map_source_commit}` ← `{record_commit}` when it is set, else the "
         "`source_commit` metadata.json records, and `{map_source_ref}` ← `{target_ref}` when `{target_ref_override}` "
         "is set, else its `source_ref`, each `\"\"` for a null one")
     assert "`{generation_date}` is the value §2 bound" in three
@@ -6695,7 +6695,8 @@ def test_the_run_context_lives_in_the_run_folder():
         "skill_package",
         "forge_version",
         "provenance_map_path", "manual_inventory", "source_root", "source_repo", "source_ref", "source_commit",
-        "source_tree_status", "source_tree", "workspace_clone", "target_ref", "target_commit", "source_moved",
+        "source_tree_status", "source_tree", "workspace_clone", "target_ref", "target_commit", "local_head_commit",
+        "source_moved",
         "source_diff_status", "source_changed_files", "tree_timeout", "source_version_detected", "source_display",
         "source_commit_line"]
     # write.md §2 rebinds `{version}` to the new version, so a read-back would name the old one

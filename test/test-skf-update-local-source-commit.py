@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""An update of a skill built from a local git folder records the commit it read.
+
+Create Skill records, for a local folder, the commit the folder is on
+(`source_commit`) and `source_ref` `local`. Update Skill used to read the
+folder at HEAD but keep the creation commit, so the next Test Skill compared
+HEAD with a stale pin and stopped with `workspace-drift` (create, test,
+update, test). These tests pin the prose that fixes it:
+
+- load-baseline.md §6b, for a source the source-tree helper skips (a local
+  folder), reads the folder's commit with skf-check-workspace-drift.py
+  (`--allow-drift`, so it never halts) and binds `{local_head_commit}` from its
+  `head_sha` when the status is `ok` or `overridden`; §7 shows the move, and
+  §8 keeps the binding in run-context.json;
+- write.md §2 binds `{record_commit}` (the remote commit, else the local
+  folder's, else unset) and uses it for `--source-commit` and for
+  `{map_source_commit}`; write-metadata.md's call passes it, and a local
+  folder keeps `source_ref` `local`;
+- report.md names the change, and the user docs say an update of a local git
+  folder records the commit the folder was on.
+
+The run tests execute the documented calls (split first, then filled) against
+the real helpers, on a scratch project repository.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+REFS = REPO_ROOT / "skills" / "skf-update-skill" / "references"
+LOAD_BASELINE = REFS / "load-baseline.md"
+WRITE = REFS / "write.md"
+WRITE_META = REFS / "write-metadata.md"
+REPORT = REFS / "report.md"
+SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
+DRIFT = SCRIPTS / "skf-check-workspace-drift.py"
+BUILD_MANIFEST = SCRIPTS / "skf-build-change-manifest.py"
+DOCS = REPO_ROOT / "docs"
+DRIFT_PATH = "{project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py"
+DRIFT_CALL = ('uv run {checkWorkspaceDriftHelper} "{source_root}" --pinned-commit "{source_commit}" '
+              "--allow-drift --workflow update-skill")
+GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR",
+                     "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _slice(text: str, start: str, end: str) -> str:
+    assert text.count(start) == 1, f"start marker not found exactly once: {start!r}"
+    i = text.index(start)
+    j = text.find(end, i + len(start))
+    assert j != -1, f"end marker {end!r} not found after {start!r}"
+    return text[i:j]
+
+
+def _frontmatter(text: str) -> str:
+    assert text.startswith("---\n"), "no frontmatter"
+    return text[4:text.index("\n---\n", 4) + 1]
+
+
+def _fence(text: str, start: str) -> str:
+    i = text.index(start)
+    open_ = text.rindex("```", 0, i)
+    body = text.index("\n", open_) + 1
+    return text[body:text.index("```", body)]
+
+
+def _argv(call: str, helper: str, values: dict, keep: tuple = ()) -> list[str]:
+    """A documented call's arguments, split as a shell splits them, then filled in. A `[--flag ...]` group is
+    kept, without its brackets, when `keep` names its flag."""
+    rest = call.split("uv run {" + helper + "}", 1)[1].replace("\\\n", " ")
+    rest = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if m.group(1).split()[0] in keep else "", rest)
+    argv = []
+    for arg in shlex.split(rest):
+        for key, value in values.items():
+            arg = arg.replace("{" + key + "}", value)
+        assert "{" not in arg, arg
+        argv.append(arg)
+    return argv
+
+
+def _run(script: Path, argv: list[str]) -> tuple[int, dict]:
+    proc = subprocess.run([sys.executable, str(script), *argv], capture_output=True, encoding="utf-8")
+    assert proc.stdout.strip(), proc.stderr
+    return proc.returncode, json.loads(proc.stdout)
+
+
+def _git(cwd: Path, *args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS}
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True,
+                          env=env).stdout.strip()
+
+
+def _commit(repo: Path, rel: str, content: str) -> str:
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    (repo / rel).write_text(content, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", f"change {rel}")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _project(tmp_path: Path) -> tuple[Path, str]:
+    """The acceptance run's shape: a skill built from libs/tinylib inside the project's own repository."""
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "libs" / "other").mkdir(parents=True)
+    (repo / "libs" / "other" / "notes.txt").write_text("one\n", encoding="utf-8")
+    return repo, _commit(repo, "libs/tinylib/text.py", "def title_case(s):\n    return s.title()\n")
+
+
+def _skipped_bullet() -> str:
+    six_b = _slice(_read(LOAD_BASELINE), "### 6b. Prepare the Source Tree", "### 6c.")
+    return _slice(six_b, "- **`skipped`** (exit 0):", "\n")
+
+
+def _record_bullet() -> str:
+    two = _slice(_read(WRITE), "### 2. Prepare the Write Inputs", "### 3.")
+    return _slice(two, "- **Record the source commit**", "\n")
+
+
+# --------------------------------------------------------------------------
+# load-baseline.md: read the local folder's commit
+# --------------------------------------------------------------------------
+
+
+def test_load_baseline_declares_the_drift_helper_and_never_halts_on_it():
+    front = _frontmatter(_read(LOAD_BASELINE))
+    assert yaml.safe_load(front)["checkWorkspaceDriftHelper"] == DRIFT_PATH
+    lines = front.splitlines()
+    index = next(i for i, line in enumerate(lines) if line.startswith("checkWorkspaceDriftHelper:"))
+    comment = "\n".join(line for line in lines[index - 2:index] if line.startswith("#"))
+    assert "If it is missing, the update keeps the recorded commit." in comment and "HALT" not in comment
+
+
+def test_a_skipped_source_binds_the_commit_the_folder_is_on():
+    bullet = _skipped_bullet()
+    assert f"run `{DRIFT_CALL}`" in bullet
+    # the HALT for --target-ref comes first: only a run that goes on reads the commit
+    assert bullet.index("HALT as below") < bullet.index("Otherwise read the commit the local folder is on")
+    assert "Bind `{local_head_commit}` ← its `head_sha` when it reports `ok` or `overridden`." in bullet
+    assert "Leave `{local_head_commit}` unset for any other result" in bullet
+    assert "and add no warning" in bullet
+    # the call never halts the update: --allow-drift turns a mismatch into `overridden`
+    assert "--allow-drift" in DRIFT_CALL
+
+
+def test_the_documented_drift_call_gives_the_commit_the_folder_is_on(tmp_path):
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    values = {"source_root": str(folder), "source_commit": pin}
+    argv = _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", values)
+
+    # nothing moved: HEAD is the pin
+    code, out = _run(DRIFT, argv)
+    assert (code, out["status"], out["head_sha"]) == (0, "ok", pin)
+
+    # a commit under the folder: overridden, never a halt, with the new HEAD
+    head = _commit(repo, "libs/tinylib/text.py", "\n\ndef title_case(s):\n    return s.title()\n")
+    code, out = _run(DRIFT, argv)
+    assert (code, out["status"], out["head_sha"]) == (0, "overridden", head)
+
+    # a commit elsewhere in the project: the folder's files are the pin's, and HEAD is still the commit read
+    elsewhere = _commit(repo, "libs/other/notes.txt", "two\n")
+    code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", {**values, "source_commit": head}))
+    assert (code, out["status"], out["match_kind"], out["head_sha"]) == (0, "ok", "tree-unchanged", elsewhere)
+
+
+def test_no_recorded_commit_or_no_git_binds_nothing(tmp_path):
+    repo, _ = _project(tmp_path)
+    for values in ({"source_root": str(repo / "libs" / "tinylib"), "source_commit": "local"},
+                   {"source_root": str(repo / "libs" / "tinylib"), "source_commit": ""},
+                   {"source_root": str(tmp_path), "source_commit": "a" * 40}):
+        code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", values))
+        assert (code, out["status"], out["head_sha"]) == (0, "skipped", None), values
+
+
+def test_the_baseline_shows_the_move_and_the_run_context_keeps_it():
+    baseline = _read(LOAD_BASELINE)
+    seven = _slice(baseline, "### 7. Present Baseline Summary", "### 8.")
+    local = ("- a local folder, `{local_head_commit}` bound and not starting with `{source_commit}`: "
+             "`{source_commit} → {local_head_commit} (local folder read as it stands)`;")
+    assert local in seven
+    assert seven.index(local) < seven.index("- any other source: `{source_commit} (read as it stands)`.")
+    eight = baseline[baseline.index("### 8. Confirmation Gate"):]
+    payload = _fence(eight, "cat > \"{run_dir}/run-context.json\" <<'SKF_JSON'").splitlines()[1]
+    assert '"local_head_commit": "{local_head_commit}"' in payload
+    doc = json.loads(re.sub(r"\{[a-z_]+\}", "null", re.sub(r'"\{[a-z_]+\}"', '"x"', payload)))
+    assert "local_head_commit" in doc
+
+
+# --------------------------------------------------------------------------
+# write.md and write-metadata.md: record it
+# --------------------------------------------------------------------------
+
+
+def test_write_binds_one_commit_to_record():
+    bullet = _record_bullet()
+    assert bullet.startswith("- **Record the source commit** (`{record_commit}`, the commit every step of this "
+                             "run read): bind it ← `{target_commit}` when `{source_tree_status}` is `ready` or "
+                             "`offline`; else ← `{local_head_commit}` when load-baseline.md §6b bound it (a local "
+                             "git folder outside gap-driven mode: the commit the folder was on); else leave it "
+                             "unset (gap-driven mode, docs-only, a folder outside git).")
+    for token in ('When `{record_commit}` is set, pass `--source-commit "{record_commit}"`',
+                  "A local folder's `source_ref` stays `local`: pass it no `--source-ref`.",
+                  "With `{record_commit}` unset pass neither, which keeps both.",
+                  "Bind `{map_source_commit}` ← `{record_commit}` when it is set, else the `source_commit` "
+                  "metadata.json records"):
+        assert token in bullet, token
+    assert '--source-commit "{target_commit}"' not in bullet
+    three = _slice(_read(WRITE), "### 3. Write Updated provenance-map.json", "### 3b.")
+    assert '--source-commit "{map_source_commit}"' in three
+
+
+def test_the_metadata_call_records_the_folder_commit_and_keeps_source_ref_local(tmp_path):
+    call = _fence(_read(WRITE_META), "uv run {buildChangeManifestHelper} metadata")
+    assert '[--source-commit "{record_commit}"] [--source-ref "{target_ref}"]' in call
+    assert "{target_commit}" not in call
+    package, run_dir = tmp_path / "pkg", tmp_path / "run"
+    package.mkdir()
+    run_dir.mkdir()
+    old, new = "fda19c3d" + "0" * 32, "63997e14" + "1" * 32
+    (package / "metadata.json").write_bytes(json.dumps({
+        "name": "tinylib", "version": "0.1.0", "source_root": "libs/tinylib", "source_ref": "local",
+        "source_commit": old}).encode("utf-8"))
+    (run_dir / "metadata-lists.json").write_bytes(b'{"exports": [], "scripts": [], "assets": []}')
+    (run_dir / "stats.json").write_bytes(json.dumps({"stats": {"scripts_count": 0, "assets_count": 0},
+                                                     "confidence_distribution": {}}).encode("utf-8"))
+    (package / "SKILL.md").write_bytes(b"---\nname: tinylib\ndescription: Tinylib.\n---\n")
+    values = {"skill_package": str(package), "run_dir": str(run_dir), "new_version": "0.1.1",
+              "generation_date": "2026-12-14T10:00:00Z", "project-root": str(tmp_path), "record_commit": new}
+    # a local folder: --source-commit only, as write.md §2 says
+    code, out = _run(BUILD_MANIFEST, _argv(call, "buildChangeManifestHelper", values, keep=("--source-commit",)))
+    assert code == 0, out
+    written = json.loads((package / "metadata.json").read_bytes())
+    assert (written["source_commit"], written["source_ref"], written["source_root"]) == (new, "local",
+                                                                                        "libs/tinylib")
+
+
+# --------------------------------------------------------------------------
+# report.md and the user docs
+# --------------------------------------------------------------------------
+
+
+def test_the_report_names_the_local_commit():
+    report = _read(REPORT)
+    planned = _slice(report, "**Planned writes (skipped):**", "**Recommendation:**")
+    assert ("for a local git folder, `source_commit` → `{local_head_commit}`, the commit the folder is on, when "
+            "load-baseline.md §6b bound it") in planned
+    one = _slice(report, "### 1. Handle No-Change Shortcut", "### 1a.")
+    assert ("When `{local_head_commit}` is bound and does not start with `{source_commit}`, add instead: \"The folder "
+            "moved to `{local_head_commit}`, but no file this skill tracks changed, so nothing was written and the "
+            "skill stays pinned at `{source_commit}`.\"") in one
+
+
+def test_the_docs_say_a_local_update_records_its_commit():
+    workflows = _read(DOCS / "workflows.md")
+    assert ("When that folder is in a git repository, an update that writes records the commit the folder was on as "
+            "the skill's `source_commit`, so the next Test Skill run compares against that commit.") in workflows
+    verifying = _read(DOCS / "verifying-a-skill.md")
+    assert ("For a skill built from a local folder in a git repository, it reads the folder as it stands and, when it "
+            "writes, records the commit the folder was on (`git rev-parse HEAD`) as the new `source_commit`.") \
+        in verifying
+    assert ("For a source folder below its repository's top level, such as a folder of your own project, a commit "
+            "that changes no file under that folder is not drift") in verifying
+
