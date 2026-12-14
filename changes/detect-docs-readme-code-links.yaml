@@ -2,3 +2,4 @@ type: fixed
 scope: skf-brief-skill, skf-create-skill
 summary: |
   The documentation detection Brief Skill and Create Skill run on a GitHub repository (`skf-detect-docs.py`) no longer reads a link inside a code span or a fenced code block of the repository's README. A link written there is example text, such as `[API](https://docs.example.com/api)` shown in a Markdown tutorial, yet it was fetched, hashed and recorded in the skill's `doc_sources` as a documentation source. Links in the README's prose are read as before.
+prs: [1348]
