@@ -32,7 +32,7 @@ To publish the staged skill byte for byte: the deliverables to `{skill_package}`
 
 ### 1. Check Ownership
 
-`{name}` is the skill name from the brief (kebab-case). `{version}` is the working version: the brief's `version`, unless step 3's source resolution replaced it with `target_version` or the detected source version (`source-resolution-protocols.md` "Version Reconciliation"), with build metadata stripped per `knowledge/version-paths.md`.
+`{name}` is the skill name from the brief (kebab-case). `{version}` is the working version: the brief's `version`, unless step 3's source resolution replaced it with `target_version` or the detected source version (`source-resolution-protocols.md` "Version Reconciliation"), less a tag pin's leading `v` unless step 3 §2a kept it (**The run's version**): the inventory's `run.version`, which metadata.json and the snippet header hold, with build metadata stripped per `knowledge/version-paths.md`.
 
 **Ownership check.** Run it before creating any directory, `{forge_version}` included. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 

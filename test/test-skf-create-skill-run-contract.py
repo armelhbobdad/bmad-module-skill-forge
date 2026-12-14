@@ -1633,3 +1633,87 @@ def test_the_documented_reconciliation_keeps_the_brief_version_over_a_placeholde
     if expected == brief_version:
         assert out["version_source"] == "tag:v4.2.0"
         assert any("'0.0.0-development' is a release-time placeholder" in w for w in out["warnings"]), out["warnings"]
+
+
+# --------------------------------------------------------------------------
+# The run's version: a tag pin's v (`v2.0.3`) in a brief written before SKF 13.1
+# --------------------------------------------------------------------------
+
+SKILL_INVENTORY_HELPER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
+RUNS_VERSION = "**The run's version.**"
+
+
+def _runs_version() -> str:
+    two_a = _section(_read(REFS / "extract.md"), "### 2a. Resolve Source Access", "### 2b.")
+    return _section(two_a, RUNS_VERSION, RECORD_THE_RUN)
+
+
+def _write_check(skills: Path, forge: Path, line: str, version: str) -> dict:
+    filled = (line.replace("{skills_output_folder}", skills.as_posix()).replace("{name}", "dequal")
+              .replace("{version}", version).replace("{forge_data_folder}", forge.as_posix()))
+    return _run_helper([sys.executable, str(SKILL_INVENTORY_HELPER), *shlex.split(filled)[3:]])["write_check"]
+
+
+def _package(skills: Path, version: str, generated_by: str) -> None:
+    package = skills / "dequal" / version / "dequal"
+    package.mkdir(parents=True)
+    (package / "metadata.json").write_text(json.dumps({"name": "dequal", "version": version,
+                                                       "generated_by": generated_by}), encoding="utf-8")
+
+
+def test_step_3_binds_the_run_version_without_a_tag_pin_v():
+    """Review finding S3: Create Skill named its folder, metadata.json, snippet header and reports from the brief's
+    target_version as written, so a brief holding `v2.0.3` gave a `v2.0.3` folder and `[dequal vv2.0.3]`. §2a drops
+    the v once, where both routes (a source and a docs-only brief) bind the version the run records, and step 7
+    reads that version."""
+    extract = _read(REFS / "extract.md")
+    two_a = _section(extract, "### 2a. Resolve Source Access", "### 2b.")
+    assert (two_a.index("Then run Source Commit Capture and Version Reconciliation") < two_a.index(RUNS_VERSION)
+            < two_a.index(RECORD_THE_RUN))
+    skip = next(line for line in two_a.splitlines() if line.startswith('**If `source_type: "docs-only"`:**'))
+    assert "else its `version`, as **The run's version** binds it: there is no source to resolve." in skip
+    rule = _runs_version()
+    assert ("with one leading `v` or `V` before a digit dropped, the rule Quick Skill's metadata renderer applies: "
+            "`v2.0.3` gives `2.0.3`, while `vnext` and `2.0.3+build.5` stay as they are.") in rule
+    assert "`version`, the `{version}` **The run's version** bound;" in _record_the_run(two_a)
+    assert _frontmatter(REFS / "extract.md")["skillInventoryHelper"] == (
+        "{project-root}/_bmad/skf/scripts/skf-skill-inventory.py")
+    # step 7 §1 names its folder from the version the run recorded
+    generate = _read(REFS / "generate-artifacts.md")
+    assert ("less a tag pin's leading `v` unless step 3 §2a kept it (**The run's version**): the inventory's "
+            "`run.version`, which metadata.json and the snippet header hold") in generate
+
+
+def test_a_brief_version_whose_plain_folder_step_7_refuses_keeps_its_v(tmp_path):
+    """The keep-the-old-path rule of SKF 13.1: when `skills/dequal/2.0.3/` holds a folder SKF did not generate,
+    step 7 §1 refuses the plain version, where a brief holding `v2.0.3` used to write `v2.0.3/` and exit 0. The
+    documented check, run on that folder and on the version as the brief wrote it, picks the `v` folder and
+    records the warning; a build another workflow made at `2.0.3` (Quick Skill's) is SKF's own and keeps the
+    plain version, which step 7 replaces as it does for any version."""
+    rule = _runs_version()
+    [check, warning] = re.findall(r"```bash\n(.*?)\n```", rule, re.S)
+    generate = _section(_read(REFS / "generate-artifacts.md"), "### 1. Check Ownership", "### 2.")
+    assert f"```bash\n{check}\n```" in generate  # the same call step 7 §1 makes
+    assert warning == ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "brief-version-kept: '
+                       '{name}/{plain_version} {plain_detail}, so the skill was written to {name}/{version} as '
+                       'before"')
+    assert ("When its status is `ok` and its `write_check.verdict` is not `\"ok\"`, while the same call with the "
+            "version as the brief wrote it (`v2.0.3`) gives status `ok` and verdict `\"ok\"`, write the skill to the "
+            "version as the brief wrote it, as Create Skill did before SKF 13.1, in every mode and without asking") in rule
+    assert "Every other case, a missing helper included, keeps the plain `{version}`." in rule
+    skills, forge = tmp_path / "skills", tmp_path / "forge-data"
+    forge.mkdir()
+    _package(skills, "1.0.0", "create-skill")
+    (skills / "dequal" / "2.0.3").mkdir()
+    (skills / "dequal" / "2.0.3" / "notes.md").write_text("mine\n", encoding="utf-8")
+    plain, pinned = _write_check(skills, forge, check, "2.0.3"), _write_check(skills, forge, check, "v2.0.3")
+    assert (plain["verdict"], plain["reason"], pinned["verdict"]) == ("not-skf-output", "version", "ok")
+    message = (warning.split('--warning "', 1)[1].rstrip('"').replace("{name}", "dequal")
+               .replace("{plain_version}", "2.0.3").replace("{plain_detail}", plain["detail"])
+               .replace("{version}", "v2.0.3"))
+    assert message.startswith("brief-version-kept: dequal/2.0.3 is not a version SKF generated")
+    assert message.endswith(", so the skill was written to dequal/v2.0.3 as before")
+    other = tmp_path / "other"
+    _package(other, "2.0.3", "quick-skill")
+    shown = _write_check(other, forge, check, "2.0.3")
+    assert (shown["verdict"], shown["version_generated_by"]) == ("ok", "quick-skill")
