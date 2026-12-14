@@ -6697,7 +6697,7 @@ def test_the_run_context_lives_in_the_run_folder():
         "forge_version",
         "provenance_map_path", "manual_inventory", "source_root", "source_repo", "source_ref", "source_commit",
         "source_tree_status", "source_tree", "workspace_clone", "target_ref", "target_commit", "local_head_commit",
-        "source_moved",
+        "local_drift_status", "source_moved",
         "source_diff_status", "source_changed_files", "tree_timeout", "source_version_detected", "source_display",
         "source_commit_line"]
     # write.md §2 rebinds `{version}` to the new version, so a read-back would name the old one

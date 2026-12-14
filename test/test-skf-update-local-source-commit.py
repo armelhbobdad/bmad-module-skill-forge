@@ -166,8 +166,9 @@ def test_a_skipped_source_binds_the_commit_the_folder_is_on():
     assert f"run `{DRIFT_CALL}`" in bullet
     # the HALT for --target-ref comes first: only a run that goes on reads the commit
     assert bullet.index("HALT as below") < bullet.index("Otherwise, when `{source_tree_skip_reason}` is `not-remote`")
-    assert "Bind `{local_head_commit}` ← its `head_sha` when it reports `ok` or `overridden`." in bullet
-    assert "Leave `{local_head_commit}` unset for any other source and any other result" in bullet
+    assert ("When it reports `ok` or `overridden`, bind `{local_head_commit}` ← its `head_sha` and "
+            "`{local_drift_status}` ← its `status`.") in bullet
+    assert "Leave both unset for any other source and any other result" in bullet
     assert "and add no warning" in bullet
     # the call never halts the update: --allow-drift turns a mismatch into `overridden`
     assert "--allow-drift" in DRIFT_CALL
@@ -265,9 +266,9 @@ def test_the_baseline_shows_the_move_and_the_run_context_keeps_it():
     assert seven.index(local) < seven.index("- any other source: `{source_commit} (read as it stands)`.")
     eight = baseline[baseline.index("### 8. Confirmation Gate"):]
     payload = _fence(eight, "cat > \"{run_dir}/run-context.json\" <<'SKF_JSON'").splitlines()[1]
-    assert '"local_head_commit": "{local_head_commit}"' in payload
+    assert '"local_head_commit": "{local_head_commit}", "local_drift_status": "{local_drift_status}"' in payload
     doc = json.loads(re.sub(r"\{[a-z_]+\}", "null", re.sub(r'"\{[a-z_]+\}"', '"x"', payload)))
-    assert "local_head_commit" in doc
+    assert "local_head_commit" in doc and "local_drift_status" in doc
 
 
 # --------------------------------------------------------------------------
@@ -325,6 +326,17 @@ def test_the_metadata_call_records_the_folder_commit_and_keeps_source_ref_local(
 # --------------------------------------------------------------------------
 
 
+LOCAL_NO_CHANGE = (
+    "When `{local_drift_status}` is `overridden` (load-baseline.md §6b: a commit changed the folder's committed "
+    "files, but none this skill tracks), add instead: \"The folder moved to `{local_head_commit}`, but no file this "
+    "skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`. If test-skill stops "
+    "with `workspace-drift`, re-run it with `--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out "
+    "`{source_commit}` in the folder first.\" With that sentence, leave "
+    "out the recommendation \"No action required. Run audit-skill periodically to monitor for drift.\": the sentence "
+    "says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so "
+    "test-skill does not stop), add nothing and keep that recommendation.")
+
+
 def test_the_report_names_the_local_commit():
     report = _read(REPORT)
     planned = _slice(report, "**Planned writes (skipped):**", "**Recommendation:**")
@@ -333,12 +345,9 @@ def test_the_report_names_the_local_commit():
     assert ("for a local git folder, `source_commit` → `{local_head_commit}`, the commit the folder is on, when "
             "load-baseline.md §6b bound it") in planned
     one = _slice(report, "### 1. Handle No-Change Shortcut", "### 1a.")
-    assert ("When `{local_head_commit}` is bound and does not start with `{source_commit}`, add instead: \"The folder "
-            "moved to `{local_head_commit}`, but no file this skill tracks changed, so nothing was written and the "
-            "skill stays pinned at `{source_commit}`. If test-skill stops with `workspace-drift`, re-run it with "
-            "`--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out `{source_commit}` in the "
-            "folder first.\" With that sentence, leave out the recommendation \"No action required. Run audit-skill "
-            "periodically to monitor for drift.\": the sentence says what to do.") in one
+    assert LOCAL_NO_CHANGE in one
+    # #1344 round 1 review RR1: the sentence keys on the drift status §6b bound, never on a bound HEAD alone
+    assert "When `{local_head_commit}` is bound and does not start with `{source_commit}`" not in one
 
 
 def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
@@ -388,7 +397,7 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     assert code == 0 and out["no_changes"] is True, out
     # so report.md §1 runs: its local sentence names the way out, in place of "No action required"
     one = _slice(_read(REPORT), "### 1. Handle No-Change Shortcut", "### 1a.")
-    local = _slice(one, "When `{local_head_commit}` is bound", "\n")
+    local = _slice(one, "When `{local_drift_status}` is `overridden`", "\n")
     assert "re-run it with `--allow-workspace-drift`" in local
     assert "leave out the recommendation \"No action required." in local
 
@@ -396,6 +405,31 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     assert "passing `--allow-drift` only when the user passed `--allow-workspace-drift`" in _read(TS_INIT)
     code, out = _run(DRIFT, [*test_skill, "--allow-drift"])
     assert (code, out["status"], out["head_sha"]) == (0, "overridden", head)
+
+
+def test_committing_the_skill_keeps_no_action_required(tmp_path):
+    """#1344 round 1 review RR1 (repros recheck-r1/repoA and adv-r1r2/proj): create the skill from a folder of the
+    project, commit the skill, run Update Skill. §6b's call reads a new HEAD, but the folder's committed files are
+    the pin's (`ok`, `tree-unchanged`), so Test Skill does not stop: the no-change report gives no advice about a
+    halt that never comes and keeps "No action required". Only `overridden` fires the local sentence."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    head = _commit(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
+    code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
+                                  {"source_root": str(folder), "source_commit": pin}))
+    assert (code, out["status"], out["match_kind"], out["head_sha"]) == (0, "ok", "tree-unchanged", head)
+    # §6b binds both from that result; the report's sentence fires on the status alone
+    bullet = _skipped_bullet()
+    assert ("When it reports `ok` or `overridden`, bind `{local_head_commit}` ← its `head_sha` and "
+            "`{local_drift_status}` ← its `status`.") in bullet
+    one = _slice(_read(REPORT), "### 1. Handle No-Change Shortcut", "### 1a.")
+    local = _slice(one, "When `{local_drift_status}` is `overridden`", "\n")
+    assert out["status"] != "overridden"
+    assert "When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so test-skill " \
+        "does not stop), add nothing and keep that recommendation." in local
+    # and Test Skill, run as its init.md runs the check, does not stop
+    code, out = _run(DRIFT, [str(folder), "--pinned-commit", pin, "--source-ref", "local", "--workflow", "test-skill"])
+    assert (code, out["status"]) == (0, "ok")
 
 
 def test_gap_driven_says_what_an_ok_check_means_for_a_folder():
