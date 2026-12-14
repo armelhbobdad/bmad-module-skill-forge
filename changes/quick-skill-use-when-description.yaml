@@ -2,3 +2,4 @@ type: fixed
 scope: skf-quick-skill
 summary: |
   Quick Skill now writes its description the way Brief Skill and Create Skill do: what the package is or does, then a "Use when" clause naming the tasks it serves, at least 50 characters in all, built only from the README, the manifest and the exports it extracted. SKF Skill Check takes 15 points off a description with no "Use when" clause and 15 off one under 50 characters, and never rewrites a description, so a quick skill made from a short README tagline would score 70, and a campaign's Tier B skill made from one would be left out of the export and the stack skill (or exported only as `fallback`, at 85, when the tagline reached 50 characters). A description you pass with `--description` or type at the compile review's `[E]` is used as written: when it has no "Use when" clause or is under 50 characters, an interactive run says so once at the review, with what it costs, and `[C]` keeps it.
+prs: [1340]
