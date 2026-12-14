@@ -8,7 +8,7 @@ tools:
   qmd: ~
   ccc: ~
   ccc_daemon: ~
-  security_scan: ~ # Detected but not yet consumed by downstream workflows — reserved for future validation pre-check
+  security_scan: ~ # Always true: SKF's built-in security checks need no tool, account or token
 
 # Capability tier (derived from tool availability)
 # Quick = no tools | Forge = + ast-grep | Forge+ = + ast-grep + ccc | Deep = + ast-grep + gh + QMD

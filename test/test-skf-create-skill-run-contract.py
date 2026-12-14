@@ -1338,15 +1338,6 @@ def test_the_security_scan_reads_the_helpers_result():
     assert ("§8 writes the `- Security:` row as `{security_result}`, then `{security_note}` in parentheses, such as "
             "`skipped (SNYK_TOKEN not configured)` or `pass (the scanner reported no risk)`") in row
     assert "Step 8 takes the row's first word as `security_result`." in row
-    # The helper's own notes are the ones the row quotes.
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("skf_security_scan", EMITTER.parent / "skf-security-scan.py")
-    helper = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(helper)
-    assert helper.run_scan(REFS, env={})["note"] == "SNYK_TOKEN not configured"
-    clean = REPO / "test" / "fixtures" / "security-scan" / "clean.json"
-    assert helper.classify(0, clean.read_text(encoding="utf-8"), "")["note"] == "the scanner reported no risk"
     # No token: the Display text, keyed on the helper's note, without the old `.env` and skip-flag advice.
     display = _section(five, "**If `{security_note}` is `SNYK_TOKEN not configured`:**", None)
     assert 'Display: "Security scan requires a Snyk Enterprise API token' in display

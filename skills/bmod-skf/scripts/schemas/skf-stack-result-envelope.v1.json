@@ -76,12 +76,12 @@
     "quality_score": {
       "type": ["number", "null"],
       "minimum": 0,
-      "description": "The skill-check score step 8 recorded for the committed package; null when skill-check did not run and at every halt. It is not a test-skill score: [TS] grades the stack."
+      "description": "The SKF Skill Check score step 8 recorded for the committed package; null when SKF Skill Check did not run and at every halt. It is not a test-skill score: [TS] grades the stack."
     },
     "security_result": {
       "type": "string",
       "enum": ["pass", "warn", "skipped"],
-      "description": "The outcome of step 8's security scan. 'pass': Snyk Agent Scan, which skf-security-scan.py runs, analysed the package and reported no risk. 'warn': it reported risks. 'skipped': it did not run or could not finish its analysis (no SNYK_TOKEN, no uvx, a scanner that failed or ran out of time, or an analysis error such as a rejected token). Absent at every halt."
+      "description": "The outcome of step 8's security scan. 'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read every file of the package and found nothing. 'warn': they reported findings, each high or review (a file they could not read is one). 'skipped': the scan did not run or did not finish (no uv, a helper that failed, or a run that ran out of time before any finding). Absent at every halt."
     },
     "exit_code": {
       "type": "integer",

@@ -114,7 +114,7 @@
       "type": "object",
       "additionalProperties": true,
       "default": {},
-      "description": "Each completed skill's recorded score, by skill name: test-skill's for a Tier A skill, the skill-check score quick-skill records for a Tier B skill. Empty on a HARD HALT."
+      "description": "Each completed skill's recorded score, by skill name: test-skill's for a Tier A skill, the SKF Skill Check score quick-skill records for a Tier B skill. Empty on a HARD HALT."
     },
     "export_verdicts": {
       "type": ["object", "null"],

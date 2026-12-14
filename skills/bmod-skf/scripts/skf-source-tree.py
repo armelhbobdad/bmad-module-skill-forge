@@ -473,11 +473,10 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # _is_link_or_junction, skf-detect-registry.py and
 # skf-disqualify-candidates.py for _git, skf-extract-public-api.py for _git
 # and _resolve_outside_cwd, skf-extraction-inventory.py for
-# _resolve_outside_cwd, skf-health-check-seen.py for _run and
-# _resolve_outside_cwd, and skf-security-scan.py for _run and
-# _resolve_outside_cwd (its test reads KILL_WAIT_SEC): keep those names and
-# what they take and return. tests/bmod-skf/test_skf_source_tree.py checks that this
-# comment names every script that loads this file.
+# _resolve_outside_cwd, and skf-health-check-seen.py for _run and
+# _resolve_outside_cwd: keep those names and what they take and return.
+# tests/bmod-skf/test_skf_source_tree.py checks that this comment names every
+# script that loads this file.
 def split_version(name: str) -> tuple[str, tuple] | None:
     """(prefix, sort key) of a tag name that ends in a version, else None.
 

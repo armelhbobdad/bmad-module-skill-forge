@@ -1363,7 +1363,7 @@ def test_the_qmd_registry_entry_is_staged_json_the_helper_accepts(tmp_path):
     entry = json.loads(body.replace("{skill-name}", "demo").replace("{current ISO date}", "2026-10-01"))
     assert entry["name"] == "demo-brief" and "status" not in entry
     target = tmp_path / "forge-tier.yaml"
-    tools = {"tools": {"ast_grep": True, "gh_cli": True, "qmd": True, "ccc": False, "security_scan": False},
+    tools = {"tools": {"ast_grep": True, "gh_cli": True, "qmd": True, "ccc": False, "security_scan": True},
              "tier": "Deep", "tier_detected_at": "2026-10-01T00:00:00+00:00",
              "ccc_index": {"indexed_path": None, "last_indexed": None, "status": "none", "file_count": 0,
                            "exclude_patterns": []}}

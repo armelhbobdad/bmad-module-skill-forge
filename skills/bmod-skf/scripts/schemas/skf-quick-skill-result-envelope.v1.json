@@ -144,7 +144,7 @@
         "quality_score": {
           "type": ["number", "null"],
           "minimum": 0,
-          "description": "skill-check's quality score (0 to 100) of the written package, from step 5. Null when skill-check did not run. It is the score every workflow's skill-check pass computes, not a test-skill score."
+          "description": "SKF Skill Check's quality score (0 to 100) of the written package, from step 5. Null when SKF Skill Check did not run. It is the score every workflow's SKF Skill Check pass computes, not a test-skill score."
         },
         "confidence": {
           "type": "string",
@@ -186,12 +186,12 @@
             "metadata": { "type": "integer", "minimum": 0 },
             "security": { "type": "integer", "minimum": 0 }
           },
-          "description": "The advisory issues step 5's validators returned for each heading of its validation report: skill_md (skill-check's diagnostics, or the frontmatter validator's issues without it, plus the body checks), context_snippet, metadata and security (skill-check's security findings). Auto-fixed issues count nothing, and a check that did not run counts 0."
+          "description": "The advisory issues step 5's validators returned for each heading of its validation report: skill_md (skill-check's diagnostics, or the frontmatter validator's issues without it, plus the body checks), context_snippet, metadata and security (the findings of SKF's built-in security checks). Auto-fixed issues count nothing, and a check that did not run counts 0."
         },
         "security_result": {
           "type": "string",
           "enum": ["pass", "warn", "skipped"],
-          "description": "The outcome of step 5's security scan. 'pass': Snyk Agent Scan, which skf-security-scan.py runs, analysed the package and reported no risk. 'warn': it reported risks. 'skipped': it did not run or could not finish its analysis (no SNYK_TOKEN, no uvx, a scanner that failed or ran out of time, or an analysis error such as a rejected token). validation_issues.security reads 0 for a skipped scan as for a passed one, so read this field to tell them apart."
+          "description": "The outcome of step 5's security scan. 'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read every file of the package and found nothing. 'warn': they reported findings, each high or review (a file they could not read is one). 'skipped': the scan did not run or did not finish (no uv, a helper that failed, or a run that ran out of time before any finding). validation_issues.security reads 0 for a skipped scan as for a passed one, so read this field to tell them apart."
         }
       },
       "description": "Empty at a HARD HALT. On success, the run's facts a pipeline branches on."

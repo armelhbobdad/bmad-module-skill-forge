@@ -69,9 +69,10 @@ Output (stdout, one JSON object):
   issues                the same four keys, each the list of the entries it
                         counts, in order, as {"check", "severity", "message",
                         "line"}: `check` is skill-check's `ruleId`, the
-                        validators' `field` or the scan's `risk`; the scan's
-                        message is its `text` and its severity null; `line`
-                        is skill-check's, else null.
+                        validators' `field` or the scan's `rule`; the scan's
+                        message is its `text` and its severity `high` or
+                        `review`; `line` is skill-check's or the scan's (null
+                        for a scan finding about a whole file), else null.
 
 Exit codes:
   0  a summary was printed, whatever the files hold
@@ -224,7 +225,7 @@ def summarize(skill_check: str | None, frontmatter: str | None, output: str | No
         "skill_md": skill_md,
         "context_snippet": [_issue(i, "field") for i in _list(validated, "validation", "context_snippet", "issues")],
         "metadata": [_issue(i, "field") for i in _list(validated, "validation", "metadata", "issues")],
-        "security": [_issue(f, "risk", message_key="text", with_severity=False)
+        "security": [_issue(f, "rule", message_key="text", with_line=True)
                      for f in _list(read_json_object(security), "findings")],
     }
     return {

@@ -63,7 +63,7 @@ def _baseline_payload() -> dict:
             "qmd": True,
             "ccc": True,
             "ccc_daemon": "healthy",
-            "security_scan": False,
+            "security_scan": True,
         },
         "tier": "Deep",
         "tier_detected_at": "2026-04-27T12:00:00+00:00",
@@ -93,6 +93,21 @@ def _payload_with_arrays() -> dict:
 
 
 # ─── render_forge_tier_yaml ─────────────────────────────────────────────────
+
+
+def test_the_security_checks_read_as_available_when_a_payload_leaves_them_out(tmp_path):
+    """SKF's built-in security checks ship with SKF (13.1): a stdin payload or a staged detector output with no
+    security_scan key records them as available, and an explicit value is kept."""
+    payload = _baseline_payload()
+    del payload["tools"]["security_scan"]
+    assert yaml.safe_load(mod.render_forge_tier_yaml(payload))["tools"]["security_scan"] is True
+    payload["tools"]["security_scan"] = False
+    assert yaml.safe_load(mod.render_forge_tier_yaml(payload))["tools"]["security_scan"] is False
+    detect = _detect_fixture(tmp_path)
+    data = json.loads(detect.read_text(encoding="utf-8"))
+    del data["tools"]["security_scan"]
+    detect.write_text(json.dumps(data), encoding="utf-8")
+    assert mod.payload_from_staged(detect, None)["tools"]["security_scan"] is True
 
 
 def test_render_produces_parseable_yaml():
@@ -429,7 +444,7 @@ def test_read_existing_file_emits_full_data(tmp_target):
 
 DETECT_TOOLS_SCRIPT = SCRIPT_PATH.parent / "skf-detect-tools.py"
 SIDECAR_TOOLS = {"ast_grep": True, "gh_cli": False, "qmd": True, "ccc": False,
-                 "ccc_daemon": None, "security_scan": False}
+                 "ccc_daemon": None, "security_scan": True}
 
 
 def _effective(target: Path, preferences: Path, *extra: str) -> subprocess.CompletedProcess:
@@ -767,7 +782,7 @@ def test_write_tools_reads_real_detector_output(tmp_path):
     for key in ("ast_grep", "gh_cli", "qmd", "ccc"):
         assert written["tools"][key] is probed["tools"][key]["available"], key
     assert written["tools"]["ccc_daemon"] == probed["tools"]["ccc"].get("daemon")
-    assert written["tools"]["security_scan"] is probed["tools"]["security_scan"]["available"]
+    assert written["tools"]["security_scan"] is probed["tools"]["security_scan"]["available"] is True
     # No ccc result staged: the run did not prepare ccc, or, with ccc on
     # this machine, step 1b's helper wrote nothing.
     assert written["ccc_index"]["status"] == ("failed" if probed["tools"]["ccc"]["available"] else "none")

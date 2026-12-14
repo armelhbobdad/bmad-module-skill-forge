@@ -298,8 +298,8 @@ SECURITY_RESULT = [("skf-quick-skill-result-envelope.v1.json", ("summary",)),
 @pytest.mark.parametrize("name,where", SECURITY_RESULT, ids=[name for name, _ in SECURITY_RESULT])
 def test_security_result_is_the_scan_outcome(name, where):
     """#902: an optional `pass`, `warn` or `skipped`, so a pipeline tells a scan that could not run from one that
-    ran; a halt carries none, and `pass` is a scan the scanner finished with no risk, never an analysis error
-    (#892)."""
+    ran; a halt carries none, and `pass` is a scan that read every file and found nothing (#892). Since 13.1 SKF's
+    built-in checks, which need no account or token, set it: no Snyk or token wording is left."""
     schema = _load(SCHEMA_DIR / name)
     holder = schema
     for key in where:
@@ -313,10 +313,12 @@ def test_security_result_is_the_scan_outcome(name, where):
         assert mod._validate_against_schema(value, prop) == [], value
     for value in ("passed", "SKIP", None):
         assert mod._validate_against_schema(value, prop), value
-    assert "'pass': Snyk Agent Scan, which skf-security-scan.py runs, analysed the package and reported no risk." \
-        in prop["description"]
-    assert "or an analysis error such as a rejected token" in prop["description"]
-    assert "skill-check" not in prop["description"]
+    assert ("'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read "
+            "every file of the package and found nothing.") in prop["description"]
+    assert "(a file they could not read is one)" in prop["description"]
+    assert "ran out of time before any finding" in prop["description"]
+    for gone in ("skill-check", "Snyk", "SNYK_TOKEN", "uvx", "rejected token"):
+        assert gone not in prop["description"], gone
     # no scan step runs at a halt: the halt line validates and leaves the field out
     meta = _meta(schema)
     proc = subprocess.run(
