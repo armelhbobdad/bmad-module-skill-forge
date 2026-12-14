@@ -25,8 +25,9 @@ should look at it.
                       BiDi override (U+202D, U+202E), any BiDi control in a
                       script file, an unbalanced BiDi control or a
                       left-to-right embedding or isolate in a code example,
-                      and a run of zero-width characters, direction marks
-                      (LRM, RLM, ALM), U+206A to U+206F or soft hyphens.
+                      a run of zero-width characters, and a run of eight or
+                      more direction marks (LRM, RLM, ALM), U+206A to U+206F
+                      or soft hyphens.
                       review: a lone zero-width character in Latin text, a
                       mid-text byte order mark, an unbalanced BiDi control
                       or an embedding or isolate in Latin prose, a lone
@@ -35,8 +36,9 @@ should look at it.
                       isolates (what i18n libraries print), emoji sequences,
                       ideographic variation sequences, joiners inside
                       complex scripts, a zero-width space between CJK or
-                      Thai words, one direction mark or soft hyphen alone and
-                      a doubled U+FE0F (or U+FE0E) give no finding.
+                      Thai words, fewer than eight direction marks or soft
+                      hyphens in a row and a doubled U+FE0F (or U+FE0E) give
+                      no finding.
   secret.patterns     high: provider tokens (AWS, GitHub, Slack, OpenAI,
                       Anthropic, Stripe live keys, Google API keys, Hugging
                       Face, GitLab, npm, PyPI, SendGrid, Groq, DigitalOcean,
@@ -222,6 +224,7 @@ SOFT_HYPHEN = 0x00AD
 # Marks a lone one of is ordinary (an LRM or RLM in right-to-left text, a hyphenation hint) but a run of is not:
 # LRM, RLM, ALM, the deprecated format characters U+206A to U+206F, and the soft hyphen.
 MARKS = {0x200E, 0x200F, 0x061C, SOFT_HYPHEN} | set(range(0x206A, 0x2070))
+MARKS_RUN_HIGH = 8  # a run of marks this long can carry a byte; right-to-left text puts two to four side by side
 
 
 
@@ -594,15 +597,22 @@ def check_unicode(line: str, in_code: bool, is_script: bool, file_start: bool) -
             first = i if first is None else first
             i += 1
             continue
-        if cp in HIDDEN or cp in MARKS:
+        if cp in MARKS:
             j = i
-            while j < n and (ord(line[j]) in HIDDEN or ord(line[j]) in MARKS):
+            while j < n and ord(line[j]) in MARKS:
+                j += 1
+            if j - i >= MARKS_RUN_HIGH:
+                names = ", ".join(dict.fromkeys(_code(ord(ch)) for ch in line[i:j]))
+                hits.append(("high", f"a run of {j - i} invisible characters ({names})"))
+                first = i if first is None else first
+            i = j
+            continue
+        if cp in HIDDEN:
+            j = i
+            while j < n and ord(line[j]) in HIDDEN:
                 j += 1
             run = line[i:j]
             nxt = line[j] if j < n else ""
-            if len(run) == 1 and cp in MARKS:
-                i = j
-                continue  # one mark alone, as right-to-left text and hyphenated words hold them
             severity = _hidden_verdict(run, prev, nxt, in_code, file_start and i == 0)
             if severity:
                 names = ", ".join(dict.fromkeys(_code(ord(ch)) for ch in run))

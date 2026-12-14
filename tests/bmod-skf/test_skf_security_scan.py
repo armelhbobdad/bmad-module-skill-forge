@@ -733,6 +733,42 @@ def test_a_substitution_runs_decoded_or_downloaded_code(tmp_path, line, rule, se
 
 
 # ---------------------------------------------------------------------------
+# Review round 2 of #1338: each test failed before its fix
+# ---------------------------------------------------------------------------
+
+HEB, HEB2 = U("<U+05E9><U+05DC><U+05D5><U+05DD>"), U("<U+05E2><U+05D5><U+05DC><U+05DD>")
+ARABIC = U("<U+0627><U+0644><U+0646><U+0633><U+0628><U+0629>")
+PERSIAN_MI, PERSIAN_VERB = U("<U+0645><U+06CC>"), U("<U+062E><U+0648><U+0627><U+0647><U+0645>")
+ZWNJ = U("<U+200C>")
+
+
+@pytest.mark.parametrize("rel,line,expected", [
+    ("SKILL.md", HEB + RLM + RLM + " " + HEB2 + ".", []),
+    ("SKILL.md", HEB + " " + RLM + LRM + "123" + LRM + RLM + " " + HEB2 + ".", []),
+    ("SKILL.md", ARABIC + " " + ALM + RLM + "-5 " + ARABIC + ".", []),
+    ("SKILL.md", PERSIAN_MI + ZWNJ + RLM + PERSIAN_VERB + ".", []),
+    ("SKILL.md", "Silben" + SHY + SHY + "trennung.", []),
+    ("SKILL.md", "Auf" + ZWNJ + SHY + "lage ist neu.", []),
+    ("SKILL.md", "(" + HEB + ")" + RLM + LRM + " ok", []),
+    ("scripts/loc.js", 'const s = "' + RLM + LRM + '";', []),
+    ("SKILL.md", RLM + LRE + "OpenDocument" + PDF + RLM + RLM + " " + HEB, []),
+    ("SKILL.md", HEB + " " + LRM + LRM + "%s COMMAND --help " + HEB2, []),
+    ("SKILL.md", HEB + RLM * 7 + " " + HEB2 + ".", []),
+    ("SKILL.md", HEB + RLM * 8 + " " + HEB2 + ".", [("unicode.invisible", "high")]),
+    ("SKILL.md", "long" + SHY + ZW + "word here.", [("unicode.invisible", "review")]),
+], ids=["hebrew-rlm-rlm", "hebrew-number", "arabic-alm-rlm", "persian-zwnj-rlm", "german-shy-shy", "zwnj-shy",
+        "parenthesis-rlm-lrm", "js-string", "mime-comment", "lrm-lrm-placeholder", "seven-marks", "eight-marks",
+        "shy-zwsp"])
+def test_a_short_run_of_direction_marks_or_soft_hyphens_is_no_finding(tmp_path, rel, line, expected):
+    """F1: right-to-left text puts two to four direction marks side by side, and translators double soft hyphens.
+    A run of marks is high only when it is long enough to carry a byte; in a run mixing marks and zero-width
+    characters only the zero-width part is graded, as before the marks were read."""
+    files = {"SKILL.md": SKILL + line + "\n"} if rel == "SKILL.md" else {"SKILL.md": SKILL, rel: line + "\n"}
+    out = _scan(tmp_path, files)
+    assert [(f["rule"], f["severity"]) for f in out["findings"]] == expected
+
+
+# ---------------------------------------------------------------------------
 # Wiring: the four workflows run the helper, and skill-check runs no scan
 # ---------------------------------------------------------------------------
 
