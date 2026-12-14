@@ -21,7 +21,8 @@ update, test). These tests pin the prose that fixes it:
 - an update that finds no change writes nothing and keeps the pin, so the
   drift halt's hint, the no-change report and the docs say so and name the
   way past the halt that still works then, `--allow-workspace-drift`
-  (#1344 review K1).
+  (#1344 review K1); only a source whose `source_ref` is `local` binds the
+  folder's commit (review L1).
 
 The run tests execute the documented calls (split first, then filled) against
 the real helpers, on a scratch project repository.
@@ -159,9 +160,9 @@ def test_a_skipped_source_binds_the_commit_the_folder_is_on():
     bullet = _skipped_bullet()
     assert f"run `{DRIFT_CALL}`" in bullet
     # the HALT for --target-ref comes first: only a run that goes on reads the commit
-    assert bullet.index("HALT as below") < bullet.index("Otherwise read the commit the local folder is on")
+    assert bullet.index("HALT as below") < bullet.index("Otherwise, when `{source_ref}` is `local`")
     assert "Bind `{local_head_commit}` ← its `head_sha` when it reports `ok` or `overridden`." in bullet
-    assert "Leave `{local_head_commit}` unset for any other result" in bullet
+    assert "Leave `{local_head_commit}` unset for any other source and any other result" in bullet
     assert "and add no warning" in bullet
     # the call never halts the update: --allow-drift turns a mismatch into `overridden`
     assert "--allow-drift" in DRIFT_CALL
@@ -186,6 +187,18 @@ def test_the_documented_drift_call_gives_the_commit_the_folder_is_on(tmp_path):
     elsewhere = _commit(repo, "libs/other/notes.txt", "two\n")
     code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", {**values, "source_commit": head}))
     assert (code, out["status"], out["match_kind"], out["head_sha"]) == (0, "ok", "tree-unchanged", elsewhere)
+
+
+def test_only_a_local_source_binds_the_folder_commit():
+    """skf-source-tree.py `open` also skips a remote skill whose source_root is not SKF's clone (`not-workspace-clone`,
+    pinned in tests/bmod-skf/test_skf_source_tree.py), and the drift call would read that folder's HEAD: such a skill
+    keeps its recorded commit next to its remote source_ref (#1344 review L1)."""
+    bullet = _skipped_bullet()
+    gate = ("Otherwise, when `{source_ref}` is `local` (a skill built from a local folder; a remote skill read from a "
+            "folder that is not SKF's clone keeps its recorded commit), read the commit the local folder is on")
+    assert gate in bullet
+    assert bullet.index(gate) < bullet.index(f"run `{DRIFT_CALL}`")
+    assert "Leave `{local_head_commit}` unset for any other source and any other result" in bullet
 
 
 def test_no_recorded_commit_or_no_git_binds_nothing(tmp_path):
