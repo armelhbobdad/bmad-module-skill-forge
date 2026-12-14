@@ -1236,8 +1236,10 @@ def test_the_capstone_stack_name_call_survives_any_project_name(
                                     _section(_step("step-07-capstone.md"), 3))]
     state = tmp_path / "_campaign-state.yaml"
     state.write_text(yaml.safe_dump({"campaign": {"name": campaign_name}, "skills": []}), encoding="utf-8")
-    argv = shlex.split(call.replace("{stateFile}", str(state)).replace("{project_name}", project_name))
-    assert argv[:3] == ["uv", "run", "{manifestScript}"], argv
+    # Only the project name goes through the shell split: a Windows temp path's backslashes would not survive it.
+    argv = [str(state) if arg == "{stateFile}" else arg
+            for arg in shlex.split(call.replace("{project_name}", project_name))]
+    assert argv[:3] == ["uv", "run", "{manifestScript}"] and str(state) in argv, argv
     spec = importlib.util.spec_from_file_location("campaign_parse_manifest_stepfiles",
                                                   CAMPAIGN_DIR / "scripts" / "campaign-parse-manifest.py")
     manifest = importlib.util.module_from_spec(spec)
