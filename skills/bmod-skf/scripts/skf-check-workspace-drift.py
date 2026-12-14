@@ -55,10 +55,18 @@ Output (JSON on stdout):
     "pinned_commit": "<as-given>",
     "head_sha": "<full SHA>" | null,
     "head_short_sha": "<7-12 chars>" | null,
-    "match_kind": "full" | "short-prefix" | null,
+    "match_kind": "full" | "short-prefix" | "tree-unchanged" | null,
     "log_message": "workspace_drift_check: ok (abc1234)",
     "halt_message": "<multi-line user-facing message>" | null
   }
+
+  A source_root strictly below its repository's top level (a folder of
+  the user's own project) is pinned to the repository's commit, which a
+  commit anywhere in the repository moves. When HEAD is another commit,
+  the check compares the folder's own tree at the pinned commit and at
+  HEAD: one tree is status ok with match_kind "tree-unchanged". A source
+  root at the top level, such as a workspace clone, is compared by commit
+  alone, as is a pinned value that is not 7 to 40 hex digits.
 
 Exit codes:
   0  — caller may continue (status is ok, skipped, or overridden)
@@ -162,6 +170,7 @@ sys.dont_write_bytecode = True
 
 SKIP_NO_PINNED = "no-pinned-commit"
 SKIP_NOT_GIT = "not-a-git-tree"
+_COMMIT_ID_RE = re.compile(r"[0-9a-fA-F]{7,40}")
 # Keep identical to GIT_LOCATION_VARS in skf-merge-ccc-exclusions.py.
 GIT_LOCATION_VARS = (
     "GIT_DIR",
@@ -214,6 +223,30 @@ def head_sha(source_root: Path) -> str | None:
 # --------------------------------------------------------------------------
 # Match logic
 # --------------------------------------------------------------------------
+
+
+def folder_unchanged(source_root: Path, pinned: str) -> str | None:
+    """Return source_root's path in its repository (`libs/tinylib/`) when it
+    sits strictly below the top level and its tree at `pinned` is its tree
+    at HEAD; else None.
+
+    A folder at the top level returns None, so a workspace clone, and
+    skf-source-tree.py's advance guard that reads one, keep the commit
+    comparison. Only a commit id (7 to 40 hex digits) reaches git."""
+    if not _COMMIT_ID_RE.fullmatch(pinned):
+        return None
+    rc, prefix, _ = _git(["rev-parse", "--show-prefix"], cwd=source_root)
+    if rc != 0 or not prefix:
+        return None
+    trees = []
+    for rev in (pinned, "HEAD"):
+        rc, tree, _ = _git(
+            ["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}:./"], cwd=source_root
+        )
+        if rc != 0 or not tree:
+            return None
+        trees.append(tree)
+    return prefix if trees[0] == trees[1] else None
 
 
 def is_skippable_pinned(pinned_commit: str) -> bool:
@@ -356,6 +389,15 @@ def check(
         }
 
     match_kind = classify_match(pinned_commit, head)
+    log_message = f"workspace_drift_check: ok ({short(head)})"
+    if match_kind is None:
+        folder = folder_unchanged(source_root, pinned_commit)
+        if folder is not None:
+            match_kind = "tree-unchanged"
+            log_message = (
+                f"workspace_drift_check: ok ({short(head)}; nothing under "
+                f"{folder} changed since {short(pinned_commit)})"
+            )
     if match_kind is not None:
         return {
             "status": "ok",
@@ -364,7 +406,7 @@ def check(
             "head_sha": head,
             "head_short_sha": short(head),
             "match_kind": match_kind,
-            "log_message": f"workspace_drift_check: ok ({short(head)})",
+            "log_message": log_message,
             "halt_message": None,
         }
 
