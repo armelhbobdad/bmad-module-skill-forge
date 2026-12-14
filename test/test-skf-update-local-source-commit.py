@@ -17,7 +17,11 @@ update, test). These tests pin the prose that fixes it:
   `{map_source_commit}`; write-metadata.md's call passes it, and a local
   folder keeps `source_ref` `local`;
 - report.md names the change, and the user docs say an update of a local git
-  folder records the commit the folder was on.
+  folder records the commit the folder was on;
+- an update that finds no change writes nothing and keeps the pin, so the
+  drift halt's hint, the no-change report and the docs say so and name the
+  way past the halt that still works then, `--allow-workspace-drift`
+  (#1344 review K1).
 
 The run tests execute the documented calls (split first, then filled) against
 the real helpers, on a scratch project repository.
@@ -31,6 +35,8 @@ import re
 import shlex
 import subprocess
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -41,9 +47,12 @@ LOAD_BASELINE = REFS / "load-baseline.md"
 WRITE = REFS / "write.md"
 WRITE_META = REFS / "write-metadata.md"
 REPORT = REFS / "report.md"
+DETECT = REFS / "detect-changes.md"
+TS_INIT = REPO_ROOT / "skills" / "skf-test-skill" / "references" / "init.md"
 SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
 DRIFT = SCRIPTS / "skf-check-workspace-drift.py"
 BUILD_MANIFEST = SCRIPTS / "skf-build-change-manifest.py"
+CLASSIFY = SCRIPTS / "skf-classify-changed-files.py"
 DOCS = REPO_ROOT / "docs"
 DRIFT_PATH = "{project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py"
 DRIFT_CALL = ('uv run {checkWorkspaceDriftHelper} "{source_root}" --pinned-commit "{source_commit}" '
@@ -78,8 +87,8 @@ def _fence(text: str, start: str) -> str:
 
 def _argv(call: str, helper: str, values: dict, keep: tuple = ()) -> list[str]:
     """A documented call's arguments, split as a shell splits them, then filled in. A `[--flag ...]` group is
-    kept, without its brackets, when `keep` names its flag."""
-    rest = call.split("uv run {" + helper + "}", 1)[1].replace("\\\n", " ")
+    kept, without its brackets, when `keep` names its flag; a `> file` redirect is left out."""
+    rest = call.split("uv run {" + helper + "}", 1)[1].split("\n    > ", 1)[0].rstrip(" \\").replace("\\\n", " ")
     rest = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if m.group(1).split()[0] in keep else "", rest)
     argv = []
     for arg in shlex.split(rest):
@@ -263,7 +272,67 @@ def test_the_report_names_the_local_commit():
     one = _slice(report, "### 1. Handle No-Change Shortcut", "### 1a.")
     assert ("When `{local_head_commit}` is bound and does not start with `{source_commit}`, add instead: \"The folder "
             "moved to `{local_head_commit}`, but no file this skill tracks changed, so nothing was written and the "
-            "skill stays pinned at `{source_commit}`.\"") in one
+            "skill stays pinned at `{source_commit}`. If test-skill stops with `workspace-drift`, re-run it with "
+            "`--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out `{source_commit}` in the "
+            "folder first.\" With that sentence, leave out the recommendation \"No action required. Run audit-skill "
+            "periodically to monitor for drift.\": the sentence says what to do.") in one
+
+
+def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
+    """#1344 review K1: a commit under the folder that changes no file the skill tracks (a README). Test Skill stops;
+    the update's §6b call reads the new HEAD, but Category A finds no change, so nothing is written and the pin
+    stays. The halt and the no-change report say so and name `--allow-workspace-drift`, which gets past the halt."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    # the skill was made an hour ago, from text.py; the README is committed now
+    made = time.time() - 3600
+    os.utime(folder / "text.py", (made - 60, made - 60))
+    head = _commit(repo, "libs/tinylib/README.md", "tinylib, documented\n")
+
+    test_skill = [str(folder), "--pinned-commit", pin, "--source-ref", "local", "--workflow", "test-skill"]
+    code, out = _run(DRIFT, test_skill)
+    assert (code, out["status"]) == (2, "mismatch")
+    assert "An update that writes\nrecords the folder's current commit; one that finds no change keeps\nthis pin" \
+        in out["halt_message"]
+
+    # the update reads the new HEAD ...
+    code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
+                                  {"source_root": str(folder), "source_commit": pin}))
+    assert (code, out["status"], out["head_sha"]) == (0, "overridden", head)
+
+    # ... and Category A, run as detect-changes.md documents it for a local folder, finds no changed file
+    pmap, run_dir = tmp_path / "provenance-map.json", tmp_path / "run"
+    run_dir.mkdir()
+    pmap.write_bytes(json.dumps({
+        "skill_name": "tinylib", "source_commit": pin,
+        "generated_at": datetime.fromtimestamp(made, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "entries": [{"export_name": "title_case", "source_file": "text.py", "source_line": 1,
+                     "export_type": "function"}]}).encode("utf-8"))
+    detect = _read(DETECT)
+    classify = _fence(_slice(detect, "**Category A: file-level changes.**", "**Category B"),
+                      "uv run {classifyChangedFilesHelper} classify")
+    code, out = _run(CLASSIFY, _argv(classify, "classifyChangedFilesHelper", {
+        "source_root": str(folder), "provenance_map_path": str(pmap), "language": "python",
+        "source_tree_status": "skipped", "source_diff_status": "", "source_changed_files": "",
+        "run_dir": str(run_dir)}, keep=("--provenance-map", "--language")))
+    assert code == 0 and out["mode"] == "local", out
+    assert out["category_a"] == {"modified": [], "added": [], "deleted": []}, out
+    (run_dir / "category-a.json").write_bytes(json.dumps(out).encode("utf-8"))
+    (run_dir / "categories.json").write_bytes(b"{}")
+    build = _fence(_slice(detect, "### 3. Build Change Manifest", "### 4."), "uv run {buildChangeManifestHelper} build")
+    code, out = _run(BUILD_MANIFEST, _argv(build, "buildChangeManifestHelper", {"run_dir": str(run_dir)},
+                                           keep=("--category-a",)))
+    assert code == 0 and out["no_changes"] is True, out
+    # so report.md §1 runs: its local sentence names the way out, in place of "No action required"
+    one = _slice(_read(REPORT), "### 1. Handle No-Change Shortcut", "### 1a.")
+    local = _slice(one, "When `{local_head_commit}` is bound", "\n")
+    assert "re-run it with `--allow-workspace-drift`" in local
+    assert "leave out the recommendation \"No action required." in local
+
+    # that way out works: test-skill passes --allow-drift for --allow-workspace-drift, and the check then goes on
+    assert "passing `--allow-drift` only when the user passed `--allow-workspace-drift`" in _read(TS_INIT)
+    code, out = _run(DRIFT, [*test_skill, "--allow-drift"])
+    assert (code, out["status"], out["head_sha"]) == (0, "overridden", head)
 
 
 def test_the_docs_say_a_local_update_records_its_commit():
@@ -284,4 +353,11 @@ def test_troubleshooting_names_a_checkout_that_works():
     for token in ("names the skill's `source_ref` when that is a tag or a branch, and the pinned commit otherwise",
                   "records `source_ref` `local`, which names no ref",
                   "A commit elsewhere in your project does not stop a skill built from one of its folders"):
+        assert token in trouble, token
+    # an update records the folder's commit only when it writes (#1344 review K1), and the check reads commits
+    for token in ("offers to run Update Skill, which records the commit the folder is on when it writes. An update "
+                  "that finds no change (the commit changed only files the skill does not track) keeps the pin, and "
+                  "then only the checkout or `--allow-workspace-drift` gets past the stop.",
+                  "only a commit that changes a file under that folder does. Uncommitted edits are not checked: the "
+                  "check compares the folder's committed files."):
         assert token in trouble, token

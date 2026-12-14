@@ -321,8 +321,8 @@ class TestCheckoutTarget:
         message = result["halt_message"]
         assert result["status"] == "mismatch"
         assert f'checkout {sha1}\n' in message
-        assert message.count("checkout ") == 1
-        hint = "to record the folder's current commit" in message
+        assert message.count('" checkout ') == 1
+        hint = "records the folder's current commit" in message
         assert hint is ((source_ref or "").strip().lower() == "local")
         # the pinned ref line still shows what metadata.json records
         assert f"pinned ref (metadata.source_ref): {source_ref or 'unset'}\n" in message
@@ -332,19 +332,26 @@ class TestCheckoutTarget:
         [
             (
                 "test-skill",
-                "Or run update-skill to record the folder's current commit, "
-                "then re-run test-skill.",
+                "Or run update-skill, then re-run test-skill. An update that writes\n"
+                "records the folder's current commit; one that finds no change keeps\n"
+                "this pin, and then only the checkout above or `--allow-workspace-drift`\n"
+                "below gets past this halt.",
             ),
             (
                 "update-skill",
-                "Or run update-skill without `--from-test-report` to record "
-                "the folder's current commit, then re-run test-skill.",
+                "Or run update-skill without `--from-test-report`, then re-run\n"
+                "test-skill. An update that writes records the folder's current commit;\n"
+                "one that finds no change keeps this pin, and then only the checkout\n"
+                "above or `--allow-workspace-drift` below gets past this halt.",
             ),
         ],
     )
     def test_a_local_folder_is_told_how_to_record_its_commit(
         self, tmp_path: Path, workflow, hint
     ) -> None:
+        """An update records the folder's commit only when it writes: one that
+        finds no change keeps the pin, so the hint names the ways past the halt
+        that still work then (#1344 review K1)."""
         sha1 = _init_repo(tmp_path / "repo")
         _add_commit(tmp_path / "repo")
         message = mod.check(
@@ -356,6 +363,9 @@ class TestCheckoutTarget:
         )["halt_message"]
         assert f"checkout {sha1}\n\n{hint}\n\nOr" in message
         assert "checkout local" not in message
+        # "below" is the template's own last way out, the flag the workflow takes
+        after = message.split(hint, 1)[1]
+        assert "`--allow-workspace-drift`" in after and f"re-run {workflow} with" in after
         assert "\u2014" not in mod.RECORD_HINTS[workflow]
 
     @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
