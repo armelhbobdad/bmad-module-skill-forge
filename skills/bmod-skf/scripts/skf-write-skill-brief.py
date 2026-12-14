@@ -99,6 +99,11 @@ When target_version is set, the rendered YAML includes a `target_version`
 field whose value MUST match `version` (the script enforces this
 invariant before write — refuses to emit a brief that violates it).
 
+The version written drops one leading v or V before a digit, the v of a
+tag pin: target_version and version_resolved lose it before the check
+above, and so does the resolved version, so `v2.0.3` is written `2.0.3`
+in both fields (a brief on disk that --base-brief reads included).
+
 Flat input form (`--from-flat`):
 
   Identical semantics, friendlier shape for prose-driven callers — scope
@@ -265,6 +270,8 @@ SEMVER_RE = re.compile(
     r"^v?\d+\.\d+\.\d+([.\-+][0-9A-Za-z][0-9A-Za-z.\-+]*)?$"
 )
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# The leading v of a tag (`v2.0.3`): a brief records the release, `2.0.3`.
+TAG_V_RE = re.compile(r"^[vV](?=\d)")
 
 VALID_SOURCE_TYPES = {"source", "docs-only"}
 VALID_SOURCE_AUTHORITIES = {"official", "community", "internal"}
@@ -287,6 +294,18 @@ def _die(message: str, field: str | None = None, code: int = 1) -> None:
         payload["field"] = field
     sys.stderr.write(json.dumps(payload) + "\n")
     sys.exit(code)
+
+
+def plain_version(value: Any) -> Any:
+    """`value` with one leading v or V before a digit dropped (`v2.0.3` gives `2.0.3`), else as given.
+
+    The version folders hold the release (knowledge/version-paths.md) and the
+    context snippet writes `v{version}`, so a tag pin's v would give a `v2.0.3`
+    folder and a `vv2.0.3` header. Quick Skill's renderer drops it the same way;
+    the tag is found again from the plain version (`v{version}` is a tag form
+    skf-validate-pins and skf-source-tree try).
+    """
+    return TAG_V_RE.sub("", value) if isinstance(value, str) else value
 
 
 def resolve_version(ctx: dict[str, Any]) -> str:
@@ -933,10 +952,13 @@ def cmd_write(target: Path, from_flat: bool = False, base_brief: Path | None = N
         if from_flat:
             ctx = flat_to_nested(ctx)
 
+    for key in ("version_resolved", "target_version"):
+        if key in ctx:
+            ctx[key] = plain_version(ctx[key])
     warnings = validate_context(ctx)
     if held_amendments_only:
         warnings += keep_held_amendments(ctx["scope"])
-    resolved_version = resolve_version(ctx)
+    resolved_version = plain_version(resolve_version(ctx))
     if not SEMVER_RE.match(resolved_version):
         _die(
             f"resolved version {resolved_version!r} is not full X.Y.Z semver — "
