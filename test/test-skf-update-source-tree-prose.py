@@ -6150,7 +6150,12 @@ def test_skill_check_runs_in_write_once_and_again_after_a_split():
                                                         "empty")
     assert re.findall(r"`uv run \{skillCheckHelper\} check [^`]*`", calls["references/body-split.md"]) == [
         '`uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity --skill-dir-name '
-        '{skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`']
+        '{skill_name} > "{run_dir}/skill-check-after-split.json" 2> "{run_dir}/skill-check-after-split.stderr"`']
+    # The re-run keeps its own file: §7's no-JSON branch reads `{run_dir}/skill-check.json` after the split, so only
+    # the `--fix` call writes it, and a re-run that prints nothing never turns a validated run into `Diff: SKIP`.
+    writers = sorted(rel for rel, text in _update_markdown().items() if '> "{run_dir}/skill-check.json"' in text)
+    assert writers == ["references/verify-publish.md"], writers
+    assert _read(VERIFY).count('> "{run_dir}/skill-check.json"') == 1
     for rel, text in _update_markdown().items():
         assert "npx skill-check" not in text and "--fix-description" not in text.replace(
             "since this call never passes `--fix-description`", ""), rel
@@ -6278,9 +6283,10 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
                   # after a split: re-read, re-score, report
                   "re-read SKILL.md and each new `references/*.md` file into the in-context copy, as after `--fix`",
                   're-run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity '
-                  '--skill-dir-name {skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"` '
-                  "and take the quality score and the remaining `diagnostics[]` from it (keep the score "
-                  "verify-publish.md §7 read when the file holds no JSON object)",
+                  '--skill-dir-name {skill_name} > "{run_dir}/skill-check-after-split.json" 2> '
+                  '"{run_dir}/skill-check-after-split.stderr"` and take the quality score and the remaining '
+                  "`diagnostics[]` from it (keep the score verify-publish.md §7 read when the file holds no JSON "
+                  "object)",
                   "list in the Validation Summary's `Body split` row each section moved and the `references/` file "
                   "it added"):
         assert token in split, token
