@@ -446,6 +446,23 @@ class TestStackName:
         assert mod.main(["--stack-name", str(state), "--project-name", "acme"]) == 0
         assert json.loads(capsys.readouterr().out) == {"stack_name": "marketing-campaign"}
 
+    @pytest.mark.parametrize(
+        "project_name, expected",
+        [("My App", "marketing-campaign"), ("Marketing Campaign", "marketing-capstone"), ("", "marketing-campaign")],
+        ids=["space", "space-own-stack", "empty"],
+    )
+    def test_cli_project_name_with_a_space_or_empty(self, tmp_path, capsys, project_name, expected):
+        # An empty project name (preflight gave none) is exactly no flag; one holding a space is still read.
+        state = tmp_path / "_campaign-state.yaml"
+        state.write_text(yaml.safe_dump({"campaign": {"name": "Marketing"}, "skills": []}), encoding="utf-8")
+        assert mod.main(["--stack-name", str(state), "--project-name", project_name]) == 0
+        assert json.loads(capsys.readouterr().out) == {"stack_name": expected}
+        assert mod.stack_name("Marketing", project_name) == expected
+
+    def test_an_empty_project_name_is_no_project_name(self):
+        for campaign_name in ("Marketing", "!!!", "", None, "a" * 80):
+            assert mod.stack_name(campaign_name, "") == mod.stack_name(campaign_name)
+
     def test_cli_project_name_goes_with_stack_name_only(self, tmp_path, capsys):
         with pytest.raises(SystemExit) as exc:
             mod.main(["--brief", "b.yaml", "--project-name", "acme"])

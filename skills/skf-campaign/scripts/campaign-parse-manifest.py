@@ -198,10 +198,11 @@ def stack_name(campaign_name: Any, project_name: Optional[str] = None) -> str:
     gives `my-campaign-campaign`), the name is cut so `<name>-stack` fits in MAX_NAME, and a
     name with nothing left of it gives `campaign`. Given `project_name`, a name whose
     `<name>-stack` is still the project's own stack (campaign `marketing` in project
-    `marketing-campaign`) takes `-capstone` instead (`capstone` for the fallback).
+    `marketing-campaign`) takes `-capstone` instead (`capstone` for the fallback). An empty
+    `project_name` counts as none.
     """
     name = _capstone_name(campaign_name, CAPSTONE_SUFFIX)
-    if project_name is not None:
+    if project_name:  # an empty project name is no project name
         own = {(project_name + STACK_SUFFIX).casefold(), name_from_repo(project_name) + STACK_SUFFIX}
         if (name + STACK_SUFFIX).casefold() in own:
             name = _capstone_name(campaign_name, ALTERNATE_SUFFIX)
