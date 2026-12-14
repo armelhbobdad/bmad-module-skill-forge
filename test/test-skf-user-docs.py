@@ -909,8 +909,14 @@ def test_quick_skill_headless_block_names_the_success_envelope():
         assert f"`{field}`" in fourth, field
     # #902: the outcome of SKF's built-in security checks, which need no account or token, and what each value shows
     assert ("`security_result` (the outcome of SKF's built-in security checks, which need no account or token: `pass` "
-            "when SKF's built-in security checks found nothing to report in the package, `warn` when they found "
-            "something to review, `skipped` when they could not scan it)") in fourth
+            "when they read every file of the package and found nothing, `warn` when they reported findings, each "
+            "`high` or `review` (a file they could not read is one), `skipped` when the scan did not run or did not "
+            "finish)") in fourth
+    # each value means what the schema says it means
+    described = schema["properties"]["summary"]["properties"]["security_result"]["description"]
+    for meaning in ("read every file of the package and found nothing", "a file they could not read is one",
+                    "did not run or did not finish"):
+        assert meaning in described and meaning in fourth, meaning
     assert "TOKEN" not in fourth
     for field in ("headless_decisions", "warnings"):
         assert field in schema["properties"], field
@@ -2567,7 +2573,7 @@ def test_drop_skill_says_a_failed_per_run_record_leaves_result_path_null():
 def test_the_result_table_says_what_a_security_pass_shows(code, prefix, field):
     """As the QS paragraph does, each row says a `pass` is SKF's built-in checks finding nothing (#892)."""
     [row] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith(f"| {code} | `{prefix}`")]
-    meaning = "`pass` when SKF's built-in security checks found nothing to report in the package"
+    meaning = "`pass` when SKF's built-in security checks read every file of the package and found nothing"
     assert row.count(meaning) == 1, code
     assert row.index(field) < row.index(meaning), code
 
