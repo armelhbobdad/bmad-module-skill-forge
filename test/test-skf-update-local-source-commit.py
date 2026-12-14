@@ -40,6 +40,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,7 @@ CONTRACTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "referenc
 SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
 DRIFT = SCRIPTS / "skf-check-workspace-drift.py"
 BUILD_MANIFEST = SCRIPTS / "skf-build-change-manifest.py"
+SOURCE_TREE = SCRIPTS / "skf-source-tree.py"
 CLASSIFY = SCRIPTS / "skf-classify-changed-files.py"
 DOCS = REPO_ROOT / "docs"
 DRIFT_PATH = "{project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py"
@@ -163,7 +165,7 @@ def test_a_skipped_source_binds_the_commit_the_folder_is_on():
     bullet = _skipped_bullet()
     assert f"run `{DRIFT_CALL}`" in bullet
     # the HALT for --target-ref comes first: only a run that goes on reads the commit
-    assert bullet.index("HALT as below") < bullet.index("Otherwise, when `{source_ref}` is `local`")
+    assert bullet.index("HALT as below") < bullet.index("Otherwise, when `{source_tree_skip_reason}` is `not-remote`")
     assert "Bind `{local_head_commit}` ← its `head_sha` when it reports `ok` or `overridden`." in bullet
     assert "Leave `{local_head_commit}` unset for any other source and any other result" in bullet
     assert "and add no warning" in bullet
@@ -192,16 +194,57 @@ def test_the_documented_drift_call_gives_the_commit_the_folder_is_on(tmp_path):
     assert (code, out["status"], out["match_kind"], out["head_sha"]) == (0, "ok", "tree-unchanged", elsewhere)
 
 
+def _open_call() -> str:
+    six_b = _slice(_read(LOAD_BASELINE), "### 6b. Prepare the Source Tree", "### 6c.")
+    return _fence(six_b, "uv run {sourceTreeHelper} open")
+
+
 def test_only_a_local_source_binds_the_folder_commit():
     """skf-source-tree.py `open` also skips a remote skill whose source_root is not SKF's clone (`not-workspace-clone`,
     pinned in tests/bmod-skf/test_skf_source_tree.py), and the drift call would read that folder's HEAD: such a skill
-    keeps its recorded commit next to its remote source_ref (#1344 review L1)."""
+    keeps its recorded commit next to its remote source_ref (#1344 review L1). The gate is the helper's own
+    `skip_reason`, so a local skill that records no `source_ref` is a local skill too (#1344 round 1 review RR2)."""
     bullet = _skipped_bullet()
-    gate = ("Otherwise, when `{source_ref}` is `local` (a skill built from a local folder; a remote skill read from a "
-            "folder that is not SKF's clone keeps its recorded commit), read the commit the local folder is on")
+    gate = ("Otherwise, when `{source_tree_skip_reason}` is `not-remote` (a skill built from a local folder, one made "
+            "before SKF recorded `source_ref` included; a remote skill read from a folder that is not SKF's clone "
+            "gives `not-workspace-clone` and keeps its recorded commit), read the commit the local folder is on")
     assert gate in bullet
     assert bullet.index(gate) < bullet.index(f"run `{DRIFT_CALL}`")
-    assert "Leave `{local_head_commit}` unset for any other source and any other result" in bullet
+    assert "`{source_ref}` is `local`" not in bullet
+    six_b = _slice(_read(LOAD_BASELINE), "### 6b. Prepare the Source Tree", "### 6c.")
+    assert "Bind `{source_tree_status}` ← `status`, `{source_tree_skip_reason}` ← `skip_reason`, " in six_b
+
+
+@pytest.mark.parametrize("source_ref", ["local", ""])
+@pytest.mark.parametrize("source_repo", ["libs/tinylib", "{folder}"])
+def test_a_local_folder_with_or_without_a_source_ref_is_not_remote(tmp_path, source_ref, source_repo):
+    """#1344 round 1 review RR2: a skill made from a local folder before SKF recorded `source_ref` (v0.9.0) has
+    none. §6b's `open` call, run from the project root as documented, still reports `not-remote` for its folder,
+    relative or absolute, so the gate binds the folder's commit for it as for one that records `local`."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    values = {"source_repo": source_repo.replace("{folder}", str(folder)), "source_root": str(folder),
+              "source_ref": source_ref, "source_commit": pin, "tree_timeout": "30"}
+    argv = _argv(_open_call(), "sourceTreeHelper", values)
+    proc = subprocess.run([sys.executable, str(SOURCE_TREE), *argv], capture_output=True, encoding="utf-8",
+                          cwd=repo, timeout=60)
+    out = json.loads(proc.stdout)
+    assert (proc.returncode, out["status"], out["skip_reason"]) == (0, "skipped", "not-remote"), out
+
+
+def test_a_remote_skill_outside_the_clone_keeps_its_commit(tmp_path):
+    """The other `skipped` case: a remote source_repo read from a folder that is not SKF's clone. `open` reports
+    `not-workspace-clone`, which the gate does not take, so the skill keeps its recorded commit."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    values = {"source_repo": "https://github.com/acme/tinylib", "source_root": str(folder), "source_ref": "main",
+              "source_commit": pin, "tree_timeout": "30"}
+    argv = _argv(_open_call(), "sourceTreeHelper", values)
+    proc = subprocess.run([sys.executable, str(SOURCE_TREE), *argv], capture_output=True, encoding="utf-8",
+                          cwd=repo, timeout=60)
+    out = json.loads(proc.stdout)
+    assert (proc.returncode, out["status"], out["skip_reason"]) == (0, "skipped", "not-workspace-clone"), out
+    assert "`{source_tree_skip_reason}` is `not-remote`" in _skipped_bullet()
 
 
 def test_no_recorded_commit_or_no_git_binds_nothing(tmp_path):
@@ -312,8 +355,8 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     test_skill = [str(folder), "--pinned-commit", pin, "--source-ref", "local", "--workflow", "test-skill"]
     code, out = _run(DRIFT, test_skill)
     assert (code, out["status"]) == (2, "mismatch")
-    assert "An update that writes\nrecords the folder's current commit; one that finds no change keeps\nthis pin" \
-        in out["halt_message"]
+    flat = " ".join(out["halt_message"].split())
+    assert "An update that writes records the folder's current commit; one that finds no change keeps this pin" in flat
 
     # the update reads the new HEAD ...
     code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
