@@ -114,7 +114,7 @@ Headless callers and pipelines: the inputs, flags, gates, outputs, exit codes an
    | --- | --- |
    | `--language-hint <lang>` | Sets `language_hint`: step 1 §4 takes it as the language, with no detection and no multi-language gate, and step 1 §3 asks only that language's registry. |
    | `--scope-hint <path>` | Sets `scope_hint`: the folder step 3 reads the entry points and skill folders from. |
-   | `--description "<string>"` | Replaces the extracted description in step 4 §2, which checks its length and voice as it checks an extracted one. |
+   | `--description "<string>"` | Replaces the extracted description in step 4 §2, which uses it as written unless it is empty, blank or over 1024 characters. |
    | `--exports "<name1,name2,...>"` | Replaces the extracted export list in step 4 §2: comma-separated, each name trimmed, empty items skipped. |
    | `--skip-snippet` | No context-snippet.md: step 4 §4 and step 5 §2 skip it. |
    | `--no-active-pointer` | Step 6 §1 leaves `{skill_group}/active` as it is. |
