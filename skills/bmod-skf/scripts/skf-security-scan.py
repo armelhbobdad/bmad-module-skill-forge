@@ -44,10 +44,12 @@ should look at it.
                       hold key material. review: a quoted high-entropy value
                       assigned to a secret-like name.
   exec.base64_exec    high: base64-decoded content run as code by a shell,
-                      an interpreter, exec/eval or PowerShell.
+                      an interpreter, exec/eval or PowerShell, through a
+                      pipe or a command or process substitution.
   exec.curl_pipe_shell
                       review: a downloaded script piped or substituted into
-                      a shell or an interpreter (vendor installers do this).
+                      a shell or an interpreter (vendor installers do this),
+                      an interpreter's -c or -e option included.
                       A pipe may pass through up to three short stages
                       first, such as `| tee install.sh | sh`.
   hidden.data_uri     review: a data: URI holding HTML, script, an SVG with
@@ -681,11 +683,15 @@ class Chain:
         return None
 
 
+# What runs the output of a command substitution, $(...) or backticks, or reads a process substitution, <(...):
+# a shell, eval, or an interpreter's -c or -e.
+SUBST_RUNNER = r"\b(?:(?:ba|z|k|da)?sh\s+-c|python[23]?\s+-c|(?:perl|ruby|node)\s+-e|eval)\s+[\"']?(?:\$\(|`)"
+PROC_RUNNER = r"(?:\b(?:(?:ba|z|k|da)?sh|source|python[23]?|perl|ruby|node)|(?:^|\s)\.)\s+<\(\s*"
 CURL_PIPE = [
     Chain(rf"\b{FETCH}\b", SHELL, 3),
     Chain(rf"\b{FETCH}\b", INTERPRETER, 0),
-    re.compile(r"(?:\b(?:ba|z|k|da)?sh|\bsource|(?:^|\s)\.)\s+<\(\s*(?:curl|wget)\b"),
-    re.compile(r"\b(?:(?:ba|z|k|da)?sh\s+-c|eval)\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b"),
+    re.compile(PROC_RUNNER + r"(?:curl|wget)\b"),
+    re.compile(SUBST_RUNNER + r"\s*(?:curl|wget)\b"),
     Chain(r"\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b",
           r"(?:iex|invoke-expression)\b", 0),
     re.compile(r"\b(?:iex|invoke-expression)\s*\(?\s*\(?\s*(?:new-object\s+(?:system\.)?net\.webclient|iwr|irm"
@@ -698,6 +704,8 @@ B64_DECODE_CMD = r"\bbase64\b[^|\n]{0,60}?\s(?:-[a-z]*d[a-z]*|--decode)\b"
 B64_EXEC = [
     Chain(B64_DECODE_CMD, SHELL, 3),
     Chain(B64_DECODE_CMD, INTERPRETER, 3),
+    re.compile(SUBST_RUNNER + r"[^\n]{0,200}?" + B64_DECODE_CMD),
+    re.compile(PROC_RUNNER + r"[^\n)]{0,200}?" + B64_DECODE_CMD),
     re.compile(r"(?<![\w.])(?:exec|eval)\s*\([^\n]{0,200}?\b(?:b(?:64|32|85|16)decode|a85decode|decodebytes"
                r"|decodestring)\s*\("),
     re.compile(r"(?<![\w.])(?:exec|eval)\s*\([^\n]{0,200}?\bcodecs\.decode\s*\("),
