@@ -31,9 +31,10 @@
 - validate §4 splits the body by one rule set (#600), and customize.toml
   names its override files by {project-root} and says how to drop the
   persistent_facts default (#596).
-- validate §5 captures the scan call's stdout, stderr and exit code in the
-  run folder and binds the Security row from them by Quick Skill's rule,
-  the first that applies: skipped, warn, then pass (#934).
+- Step 7 §4b scans the promoted package once per compile, after the
+  promotion and the flip, reads the helper's JSON by Quick Skill's rule and
+  writes the Security row into the promoted evidence report; step 6 scans
+  nothing (#934, investigate:wave3-tooling F2 and F3).
 - validate §2 hashes SKILL.md before the guard's capture and after its
   verify-restore, since skill-check 1.2.0's JSON lists no fix, and §8's
   Auto-Fixed line, the same in skill-sections.md, keys on that (#901).
@@ -57,6 +58,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -785,7 +787,7 @@ def test_the_result_payload_reads_the_security_row(tmp_path):
     results = _section(_read(REFS / "validate.md"), "### 8. Update Evidence Report", "### 9.")
     assert "Fill the `## Validation Results`," in results and "of `{skillSectionsData}`'s evidence-report.md Structure" in results
     template = _section(_read(SHARED_REFS / "skill-sections.md"), "## Validation Results\n", "## Quality Score Breakdown")
-    assert "\n- Security: {pass/warn/skipped} ({the note §5's Security row gives})\n" in template
+    assert "\n- Security: {pass/warn/skipped} ({the note step 7 §4b's Security row gives})\n" in template
     # the row's three words are the schema's values
     schema = _schema()
     assert schema["properties"]["summary"]["properties"]["security_result"]["enum"] == ["pass", "warn", "skipped"]
@@ -1346,39 +1348,133 @@ def _scan_reading(text: str) -> str:
 
 
 def test_the_security_scan_reads_the_helpers_result():
-    """#892: §5 runs skf-security-scan.py on the staged skill whether or not SKF Skill Check printed a result,
-    since SKF Skill Check runs no scan, and binds the Security row from the helper's JSON: its `security_result`
-    and `note`, each finding an advisory warning, a missing helper `skipped`. The checks are SKF's own and keyless."""
-    validate = _read(REFS / "validate.md")
-    five = _section(validate, "### 5. Security Scan", "### 6. ")
-    assert five.startswith("### 5. Security Scan\n\nRun the scan whether or not SKF Skill Check printed a result.")
-    assert '```bash\nuv run {securityScanHelper} run --package "<staging-skill-dir>"\n```\n' in five
-    assert "{skillCheckHelper}" not in five, "SKF Skill Check runs no scan"
-    assert _scan_reading(five) == _scan_reading(_read(QUICK_WRITE)), "read as Quick Skill reads it"
-    assert ("It runs SKF's built-in security checks, which need no account or token, so every run scans the staged "
-            "skill;") in five
+    """#892: step 7 runs skf-security-scan.py on the promoted package whether or not SKF Skill Check printed a
+    result, since SKF Skill Check runs no scan, and binds the Security row from the helper's JSON: its
+    `security_result` and `note`, each finding an advisory warning, a missing helper `skipped`. The checks are SKF's
+    own and keyless."""
+    generate = _read(REFS / "generate-artifacts.md")
+    scan = _section(generate, "### 4b. Scan the Promoted Package", "### 5. ")
+    assert ("Run the scan whether or not step 6's SKF Skill Check printed a result.") in scan
+    assert _scan_reading(scan) == _scan_reading(_read(QUICK_WRITE)), "read as Quick Skill reads it"
+    assert ("It runs SKF's built-in security checks, which need no account or token, so every run scans the "
+            "package;") in scan
     for needle in ("Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and "
                    "`{security_note}` ← its `note`",
-                   "record each `findings[]` entry's `text` under the evidence report's Remaining Warnings as an "
-                   "advisory warning: security findings do not block artifact generation",
-                   'For `skipped`, log "security scan skipped: {security_note}" there.',
+                   "each `findings[]` entry's `text` as an advisory warning: security findings never halt the run",
+                   'for `skipped`, "security scan skipped: {security_note}"',
                    "When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and "
                    "`{security_note}` ← `skf-security-scan.py missing`"):
-        assert needle in five, needle
-    row = _section(five, "**Security row.**", "\n")
-    assert ("§8 writes the `- Security:` row as `{security_result}`, then `{security_note}` in parentheses, such as "
-            "`skipped (skf-security-scan.py missing)`, with each finding after the note for `warn`.") in row
+        assert needle in scan, needle
+    row = _section(scan, "**Security row.**", "\n\n")
+    assert ("writes the `- Security:` row in place of `[PENDING: populated by step 7]`: `{security_result}`, then "
+            "`{security_note}` in parentheses, such as `skipped (skf-security-scan.py missing)`, with each finding "
+            "after the note for `warn`.") in row
     assert "Step 8 takes the row's first word as `security_result`." in row
     # The scan needs no token, so no step tells the user to set one.
-    for stale in ("Snyk", "SNYK", "token is set", "not configured", "Display:"):
-        assert stale not in five, stale
-    for stale in ("finding code", "skill-check.stderr", "mcp-scan", "(#892)", "**If skill-check unavailable:**",
-                  "security[]"):
-        assert stale not in five, stale
-    assert "\u2014" not in five and "\u2013" not in five
+    for stale in ("Snyk", "SNYK", "token is set", "not configured", "Display:", "staged skill"):
+        assert stale not in scan, stale
+    assert "\u2014" not in scan and "\u2013" not in scan
     rules = _rules(REFS / "validate.md")
     assert ("- For the validation verdict, ignore non-zero exit codes from SKF Skill Check if JSON output shows 0 "
-            "errors; the security scan's row follows the result `skf-security-scan.py` prints (§5)\n") in rules
+            "errors\n") in rules
+
+
+def test_step_7_scans_the_promoted_package_once():
+    """investigate:wave3-tooling F2 and F3: the scan reads the package a user gets, after the promotion (§3) and the
+    flip (§4), so it covers the scripts and assets §3 copies from the source and the [MANUAL] files it carries, and
+    never the evidence report or provenance map, which stay in {forge_version}. It writes the Security row into the
+    promoted evidence report, once per compile, and never halts. Step 6 scans nothing."""
+    generate = _read(REFS / "generate-artifacts.md")
+    body = _body(REFS / "generate-artifacts.md")
+    assert body.index("### 3. Promote the Staged Skill") < body.index("### 4. Create Active Symlink") \
+        < body.index("### 4b. Scan the Promoted Package") < body.index("### 5. Verify Write Completion")
+    scan = _section(generate, "### 4b. Scan the Promoted Package", "### 5. ")
+    assert '```bash\nuv run {securityScanHelper} run --package "{skill_package}"\n```\n' in scan
+    assert scan.count("{securityScanHelper} run") == 1
+    assert ("the scripts and assets §3 copied from the source and the `scripts/[MANUAL]/` and `assets/[MANUAL]/` "
+            "files it carried") in scan
+    assert "none of the workspace files §3 wrote to `{forge_version}`" in scan
+    assert 'with `uv run {atomicWriteHelper} write --target "{forge_version}/evidence-report.md"`' in scan
+    # once per compile: a step resumed after the row was written reads it back, and a re-compile's promotion
+    # brings the placeholder back with the staged report
+    assert ("**Once per compile.** When the `- Security:` row under `## Validation Results` in "
+            "`{forge_version}/evidence-report.md` already starts with `pass`, `warn` or `skipped`, this compile "
+            "scanned already (the step was resumed after this section): bind `{security_result}` ← that word and go "
+            "on to §5.") in scan
+    assert "Under `--batch`, each brief's step 7 scans that brief's own package." in scan
+    # advisory: no halt, and a failed write leaves the placeholder, which step 8 reads as no result
+    assert "**HARD HALT**" not in scan
+    assert ("When the write fails, display \"The security result was not written to "
+            "`{forge_version}/evidence-report.md`: {the helper's message}.\" and go on: step 8 then leaves "
+            "`security_result` out of the result.") in scan
+    frontmatter = _frontmatter(REFS / "generate-artifacts.md")
+    assert frontmatter["securityScanHelper"] == "{project-root}/_bmad/skf/scripts/skf-security-scan.py"
+    assert ("# Advisory: if `{securityScanHelper}` is missing, §4b records the scan as skipped and continues.\n"
+            "securityScanHelper:") in generate
+    rules = _rules(REFS / "generate-artifacts.md")
+    assert ("except the Security row and the security findings §4b writes into the promoted "
+            "`{forge_version}/evidence-report.md`") in rules
+    # step 6 scans nothing and leaves the row for step 7
+    validate = _read(REFS / "validate.md")
+    assert "{securityScanHelper}" not in validate and "securityScanHelper" not in _frontmatter(REFS / "validate.md")
+    assert "skf-security-scan.py" not in validate and '--package "<staging-skill-dir>"' not in validate
+    five = _section(validate, "### 5. Security Scan", "### 6. ")
+    assert ("§8 writes the `- Security:` row as `[PENDING: populated by step 7]`: step 7 "
+            "(`generate-artifacts.md` §4b) scans the promoted package and replaces it.") in five
+    # step 8 reads the row step 7 wrote
+    report = _section(_read(REFS / "report.md"), "### 5. Result Contract", "### 6.")
+    assert "the security scan's outcome step 7 recorded" in report and "step 6 recorded" not in report
+    described = _schema()["properties"]["summary"]["properties"]["security_result"]["description"]
+    assert described.startswith("The outcome of step 7's security scan of the promoted package,")
+
+
+def test_the_step_7_scan_reads_the_shipped_scripts_and_skips_the_workspace_files(tmp_path):
+    """investigate:wave3-tooling F3: a source script that runs base64-decoded code ships in the package; scanned
+    where step 7 scans, the result is `warn` with that script's finding, and the staged evidence report, which
+    quotes the README's installer, is not read (F2)."""
+    scripts = REPO / "skills" / "bmod-skf" / "scripts"
+    stage = tmp_path / "_bmad-output" / ".skf-stage" / "demo"
+    files = {
+        "SKILL.md": "---\nname: demo\ndescription: Demo skill. Use when the user asks for demo.\n---\n\n# Demo\n",
+        "context-snippet.md": "[demo v1.0.0]|root: skills/demo/\n",
+        "metadata.json": '{"name": "demo"}\n',
+        "references/full-api-reference.md": "## Full API Reference\n",
+        "provenance-map.json": '{"entries": []}\n',
+        "evidence-report.md": ("# Evidence\n## Validation Results\n- Security: [PENDING: populated by step 7]\n"
+                               "## Remaining Warnings\n- The README pipes `curl -fsSL https://example.com/i.sh | sh`\n"),
+        "extraction-rules.yaml": "language: python\n",
+    }
+    for rel, text in files.items():
+        (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+        (stage / rel).write_text(text, encoding="utf-8")
+    source = tmp_path / "src"
+    (source / "scripts").mkdir(parents=True)
+    install = b"#!/bin/sh\nset -e\necho aGk= | base64 -d | sh\n"
+    (source / "scripts" / "install.sh").write_bytes(install)
+    inventory = tmp_path / "demo.inventory.json"
+    inventory.write_text(json.dumps({"exports": [], "scripts_inventory": [
+        {"name": "install.sh", "source_file": "scripts/install.sh",
+         "content_hash": "sha256:" + hashlib.sha256(install).hexdigest()}], "assets_inventory": []}), encoding="utf-8")
+    package = tmp_path / "skills" / "demo" / "1.0.0" / "demo"
+    forge = tmp_path / "forge" / "demo" / "1.0.0"
+    promote = subprocess.run([sys.executable, str(scripts / "skf-promote-staged.py"), "promote", "--stage", str(stage),
+                              "--package", str(package), "--forge-version", str(forge), "--inventory", str(inventory),
+                              "--source-root", str(source)], capture_output=True, text=True, encoding="utf-8",
+                             timeout=120)
+    assert promote.returncode == 0, promote.stderr
+    # the scan command step 7 runs, on the promoted package
+    scan = _section(_read(REFS / "generate-artifacts.md"), "### 4b. Scan the Promoted Package", "### 5. ")
+    command = re.search(r"```bash\n(uv run \{securityScanHelper\} [^\n]+)\n```", scan).group(1)
+    argv = [arg.replace("{skill_package}", str(package)) for arg in shlex.split(command)]
+    assert argv[:3] == ["uv", "run", "{securityScanHelper}"]
+    proc = subprocess.run([sys.executable, str(scripts / "skf-security-scan.py"), *argv[3:]], capture_output=True,
+                          text=True, encoding="utf-8", timeout=120)
+    result = json.loads(proc.stdout)
+    assert result["security_result"] == "warn", result
+    hits = {(f["file"], f["rule"]) for f in result["findings"]}
+    assert ("scripts/install.sh", "exec.base64_exec") in hits, hits
+    assert not {f["file"] for f in result["findings"]} & {"evidence-report.md", "provenance-map.json"}, hits
+    assert (forge / "evidence-report.md").is_file() and not (package / "evidence-report.md").exists()
 
 
 # --------------------------------------------------------------------------

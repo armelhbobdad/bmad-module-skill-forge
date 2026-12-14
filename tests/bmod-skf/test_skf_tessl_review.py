@@ -1202,8 +1202,8 @@ class TestWorkflowWiring:
                 "references/tessl-review-collect.md: the lines its Report the Review section gives}\n") in sections
         assert "- Workspace: {tessl_workspace, or an em dash}" in _section(_read(COLLECT), "## Report the Review", "When")
         # one Remaining Warnings line, the one update-skill and test-skill read too
-        assert ('## Remaining Warnings\n- {each warning from extraction and validation, the security findings among '
-                'them, then each entry of {tessl_warnings}; "none" when there is none}\n') in sections
+        assert ('## Remaining Warnings\n- {each warning from extraction and validation, then each entry of '
+                '{tessl_warnings}, then the security findings step 7 §4b adds; "none" when there is none}\n') in sections
 
     def test_create_skill_gates_match_the_step_files(self):
         skill = _read(CS / "SKILL.md")

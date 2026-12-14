@@ -56,10 +56,14 @@ U = corpus.U
 
 STEP_FILES = {
     "quick-skill": SRC / "skf-quick-skill" / "references" / "write-and-validate.md",
-    "create-skill": SRC / "skf-create-skill" / "references" / "validate.md",
+    # Create Skill scans the package step 7 promotes (investigate:wave3-tooling F2 and F3)
+    "create-skill": SRC / "skf-create-skill" / "references" / "generate-artifacts.md",
     "update-skill": SRC / "skf-update-skill" / "references" / "verify-publish.md",
     "create-stack-skill": SRC / "skf-create-stack-skill" / "references" / "validate.md",
 }
+# The file whose SKF Skill Check calls validate each workflow's skill: the scan's own file, except Create
+# Skill's, which validates the staged skill in step 6 and scans the promoted package in step 7.
+VALIDATION_FILES = {**STEP_FILES, "create-skill": SRC / "skf-create-skill" / "references" / "validate.md"}
 HELPER_PATH = "{project-root}/_bmad/skf/scripts/skf-security-scan.py"
 
 SKILL = "---\nname: probe\ndescription: probe\n---\n\n"  # a body after it starts on line 6
@@ -824,7 +828,9 @@ def test_each_workflow_runs_the_helper_and_keeps_the_scan_out_of_skill_check(wor
     assert "rely on the JSON it prints, never on an exit code" in text
     assert "skf-security-scan.py missing" in text and "skf-security-scan.py printed no result" in text
     # every validation call runs SKF Skill Check, which runs no scan, so no call opts out of one
-    calls = [line for line in text.splitlines() if re.search(r"\{skillCheckHelper\} check [<\"{]", line)]
+    validation = VALIDATION_FILES[workflow].read_text(encoding="utf-8")
+    calls = [line for line in validation.splitlines()
+             if re.search(r"\{skillCheckHelper\} check [<\"{]", line)]
     assert calls, workflow
     for line in calls:
         for call in re.findall(r"uv run \{skillCheckHelper\} check [^`\n]*", line):
@@ -833,7 +839,7 @@ def test_each_workflow_runs_the_helper_and_keeps_the_scan_out_of_skill_check(wor
     for stale in ("finding code", "does not pass the scan's findings on", "(#892)", "mcp-scan", "security[]",
                   "To use Agent Scan", "skill-check.stderr` and the exit code", "npx skill-check",
                   "{security_scan_flag}", "Snyk", "SNYK_TOKEN"):
-        assert stale not in text, (workflow, stale)
+        assert stale not in text and stale not in validation, (workflow, stale)
     assert "SKF's built-in security checks, which need no account or token" in text
 
 
@@ -841,7 +847,8 @@ def test_the_helper_runs_whether_or_not_skill_check_is_available():
     quick, create, update, stack = (STEP_FILES[name].read_text(encoding="utf-8") for name in
                                     ("quick-skill", "create-skill", "update-skill", "create-stack-skill"))
     assert "### 4. Scan for Security Issues\n\nRun the scan whether or not SKF Skill Check printed a result." in quick
-    assert "### 5. Security Scan\n\nRun the scan whether or not SKF Skill Check printed a result." in create
+    assert ("### 4b. Scan the Promoted Package\n\nRun the scan whether or not step 6's SKF Skill Check printed a "
+            "result.") in create
     assert "**Security scan**, whether or not SKF Skill Check printed a result:" in update
     assert "### 9. Security Scan\n\nRun the scan whether or not SKF Skill Check printed a result." in stack
     assert "security scan skipped: skill-check unavailable" not in quick + create + update + stack

@@ -283,7 +283,7 @@ t2_future_count: {N}
 - Schema: {pass/fail} (quality score: {score}/100)
 - Frontmatter: {pass/fail}
 - Body: {pass/fail} {body split applied if applicable}
-- Security: {pass/warn/skipped} ({the note §5's Security row gives})
+- Security: {pass/warn/skipped} ({the note step 7 §4b's Security row gives})
 - Description angle brackets: {none | re-sanitized ({count} substitutions) | not checked — no description}
 - Tessl Review: {tessl_summary}
 - Metadata: {pass/fail}
@@ -303,7 +303,7 @@ t2_future_count: {N}
 - {"SKF Skill Check --fix rewrote SKILL.md" when §2 recorded `skill_check_fix_changed: true`, "SKILL.md may have been rewritten (not hashed) by SKF Skill Check --fix" when it recorded `skill_check_fix_changed: unchecked`, otherwise "none"}
 
 ## Remaining Warnings
-- {each warning from extraction and validation, the security findings among them, then each entry of {tessl_warnings}; "none" when there is none}
+- {each warning from extraction and validation, then each entry of {tessl_warnings}, then the security findings step 7 §4b adds; "none" when there is none}
 
 ## Tessl Review
 - Result: {tessl_summary}

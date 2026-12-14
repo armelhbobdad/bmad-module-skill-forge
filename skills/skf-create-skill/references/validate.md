@@ -17,8 +17,6 @@ preferencesFile: '{sidecar_path}/preferences.yaml'
 relabelRuleData: 'shared/references/relabel-rule.md'
 # Bind `{extractionPatternsData}` to this path: the Relabel Rule's `kind-at` reads the recipes there.
 extractionPatternsDataHelper: '{project-root}/_bmad/skf/scripts/shared/references/extraction-patterns.md'
-# Advisory: if `{securityScanHelper}` is missing, §5 records the scan as skipped and continues.
-securityScanHelper: '{project-root}/_bmad/skf/scripts/skf-security-scan.py'
 sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
 ---
@@ -35,7 +33,7 @@ To validate the compiled SKILL.md content against the agentskills.io specificati
 - Validation and auto-fix modify files in the staging directory
 - `<staging-skill-dir>` resolves to `_bmad-output/.skf-stage/{skill-name}/` as created by step 5. Its last folder name must match the skill's frontmatter `name` field exactly, and every SKF Skill Check call passes that name as `--skill-dir-name {skill-name}`: its `frontmatter.name_matches_directory` rule rejects any suffix.
 - SKF Skill Check ships with SKF, so it validates on every pass; when a call prints no JSON (§1), §3 checks the frontmatter in its place
-- For the validation verdict, ignore non-zero exit codes from SKF Skill Check if JSON output shows 0 errors; the security scan's row follows the result `skf-security-scan.py` prints (§5)
+- For the validation verdict, ignore non-zero exit codes from SKF Skill Check if JSON output shows 0 errors
 - Tessl Review (§6b) is optional and advisory: it never halts, never asks the user anything and never changes the staged files, and SKF applies none of its suggestions
 - A HARD HALT, once step 3 §2a has bound `{source_tree}`, first runs `uv run {sourceTreeHelper} close --tree "{source_tree}"` from `{project-root}` and goes on whatever it prints, and emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound: it stages `{"phase": "<phase>", "halt_reason": "<halt_reason>", "reason": "<the halt message, one line>", "summary": {"halt_reason": "<halt_reason>", "evidence_report": null}}`, plus `"path"` when the HALT names a file or folder, as `{run_dir}/halt.json`, runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"`, displays the line it prints (the halt message alone when the emitter is missing) and stops with the HALT's exit code. After its envelope, under `--batch` it ends only this brief: return to `references/batch-mode.md` §3, even when the halt reads as the end of the run.
 
@@ -147,15 +145,7 @@ If its quality score differs from section 2's, update the evidence-report with t
 
 ### 5. Security Scan
 
-Run the scan whether or not SKF Skill Check printed a result. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the staged skill, with the longest timeout your shell tool takes (it ends within two minutes):
-
-```bash
-uv run {securityScanHelper} run --package "<staging-skill-dir>"
-```
-
-It runs SKF's built-in security checks, which need no account or token, so every run scans the staged skill; rely on the JSON it prints, never on an exit code. Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{security_note}` ← its `note`, and record each `findings[]` entry's `text` under the evidence report's Remaining Warnings as an advisory warning: security findings do not block artifact generation. For `skipped`, log "security scan skipped: {security_note}" there. When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and `{security_note}` ← `skf-security-scan.py missing`; when the call prints no JSON object, bind `skipped` and `skf-security-scan.py printed no result`. Log either one as a skipped scan.
-
-**Security row.** §8 writes the `- Security:` row as `{security_result}`, then `{security_note}` in parentheses, such as `skipped (skf-security-scan.py missing)`, with each finding after the note for `warn`. Step 8 takes the row's first word as `security_result`.
+This step scans nothing: the staged skill holds `evidence-report.md` and `provenance-map.json`, which never ship, and none of the scripts and assets step 7 copies from the source. §8 writes the `- Security:` row as `[PENDING: populated by step 7]`: step 7 (`generate-artifacts.md` §4b) scans the promoted package and replaces it.
 
 ### 6. Description Angle-Bracket Check
 
@@ -255,7 +245,7 @@ Record the result on the evidence report's `Provenance lines` line (§8): `pass`
 
 Write the validation results into the staged `<staging-skill-dir>/evidence-report.md`, in place of the `[PENDING: populated by step 6]` placeholders compile left and of the line under `## Auto-Fixed Issues`, which compile wrote before §2 ran, with `uv run {atomicWriteHelper} write --target <staging-skill-dir>/evidence-report.md`: step 7 promotes that file as it is. In the same write, add under `## Remaining Warnings` the notes steps 5a to 5c kept for the evidence report (the doc-sources note, `{temporal_feeder_notice}` when step 5c set it, because the Deep-tier temporal feeder held no files), the QMD embed warnings steps 3b and 3c recorded (a collection registered as `pending`) and, once each, the skipped authoritative-files scan when the inventory's `authoritative_files_scan` records `not_scanned` (a remote source that was never cloned; the `skipped` count of candidates the user skipped is not a warning). When no split ran and the staged `references/` holds no file, the Body line says `Tier-2 kept inline (references/ empty)`, so an audit can tell inline by design from a split that failed.
 
-Fill the `## Validation Results`, `## Quality Score Breakdown`, `## Description Guard`, `## Auto-Fixed Issues`, `## Remaining Warnings` and `## Tessl Review` blocks of `{skillSectionsData}`'s evidence-report.md Structure (load that section) with what §1 to §7a recorded.
+Fill the `## Validation Results`, `## Quality Score Breakdown`, `## Description Guard`, `## Auto-Fixed Issues`, `## Remaining Warnings` and `## Tessl Review` blocks of `{skillSectionsData}`'s evidence-report.md Structure (load that section) with what §1 to §7a recorded, and the Security row as §5 gives it.
 
 **Auto-Decisions:** keep the `## Auto-Decisions` section step 5 §7 rendered from the run sink as it is.
 

@@ -69,7 +69,7 @@ Before §1's banner, bind the counts from the promoted `{skill_package}/metadata
 
 ### 3. Display Warnings (If Any)
 
-If the run has warnings, display them, each once: those from extraction, validation and enrichment, and each one `{run_dir}/warnings.jsonl` holds (one JSON string per line), where steps record theirs, including those of step 7 and later, such as the `-extraction` QMD collection's embed warning:
+If the run has warnings, display them, each once: those from extraction, validation, enrichment and step 7's security scan, and each one `{run_dir}/warnings.jsonl` holds (one JSON string per line), where steps record theirs, including those of step 7 and later, such as the `-extraction` QMD collection's embed warning:
 
 "**Warnings:**
 - {warning_1}
@@ -109,7 +109,7 @@ Otherwise first read the run sink, from `{project-root}`:
 grep -c . "{run_dir}/headless-decisions.jsonl" 2>/dev/null; grep -c '"gate":"zero-exports"' "{run_dir}/headless-decisions.jsonl" 2>/dev/null
 ```
 
-Bind `{auto_decision_count}` ← the first count (0 when the file is missing), the rows of the evidence report's `## Auto-Decisions` table, so a consumer can tell from the result alone whether any gate auto-resolved. Bind `{run_status}` ← `partial` when the second count is above 0 (a headless run went on past zero exports at step 3), else `success`. Take `exports_documented` (`stats.exports_documented`) and `confidence_distribution` from the promoted `metadata.json`. Bind `{security_result}` ← the first word of the `- Security:` line under `## Validation Results` in the promoted `{forge_version}/evidence-report.md` (`pass`, `warn` or `skipped`), the security scan's outcome step 6 recorded; when that line is missing or starts with another word, leave `security_result` out of both `summary` objects. Stage the payload with these values and `{auto_decision_count}` in place of the template's zeros, in both `summary` objects, adding `"warning": "zero-exports"` to both when `{run_status}` is `partial`, and run the emitter:
+Bind `{auto_decision_count}` ← the first count (0 when the file is missing), the rows of the evidence report's `## Auto-Decisions` table, so a consumer can tell from the result alone whether any gate auto-resolved. Bind `{run_status}` ← `partial` when the second count is above 0 (a headless run went on past zero exports at step 3), else `success`. Take `exports_documented` (`stats.exports_documented`) and `confidence_distribution` from the promoted `metadata.json`. Bind `{security_result}` ← the first word of the `- Security:` line under `## Validation Results` in the promoted `{forge_version}/evidence-report.md` (`pass`, `warn` or `skipped`), the security scan's outcome step 7 recorded; when that line is missing or starts with another word, leave `security_result` out of both `summary` objects. Stage the payload with these values and `{auto_decision_count}` in place of the template's zeros, in both `summary` objects, adding `"warning": "zero-exports"` to both when `{run_status}` is `partial`, and run the emitter:
 
 ```bash
 cat > "{run_dir}/result-context.json" <<'SKF_JSON'

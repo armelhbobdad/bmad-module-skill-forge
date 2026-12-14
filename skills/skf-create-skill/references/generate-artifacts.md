@@ -10,6 +10,8 @@ qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfoli
 mergeCccExclusionsHelper: '{project-root}/_bmad/skf/scripts/skf-merge-ccc-exclusions.py'
 extractionInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-extraction-inventory.py'
 promoteStagedHelper: '{project-root}/_bmad/skf/scripts/skf-promote-staged.py'
+# Advisory: if `{securityScanHelper}` is missing, §4b records the scan as skipped and continues.
+securityScanHelper: '{project-root}/_bmad/skf/scripts/skf-security-scan.py'
 sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
 ---
@@ -18,11 +20,11 @@ emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.p
 
 ## STEP GOAL:
 
-To publish the staged skill byte for byte: the deliverables to `{skill_package}` and the workspace artifacts to `{forge_version}`, through one helper that creates the folders it needs. Then create or update the `active` symlink.
+To publish the staged skill byte for byte: the deliverables to `{skill_package}` and the workspace artifacts to `{forge_version}`, through one helper that creates the folders it needs. Then create or update the `active` symlink and scan the promoted package with SKF's built-in security checks.
 
 ## Rules
 
-- Generate only `extraction-rules.yaml` (§2): every other file is promoted as steps 5 to 6 left it in the staging folder, never written again from what context holds
+- Generate only `extraction-rules.yaml` (§2): every other file is promoted as steps 5 to 6 left it in the staging folder, never written again from what context holds, except the Security row and the security findings §4b writes into the promoted `{forge_version}/evidence-report.md`
 - All base artifact types must be written (3 deliverables + N reference files + 3 workspace files)
 - A HARD HALT, once step 3 §2a has bound `{source_tree}`, first runs `uv run {sourceTreeHelper} close --tree "{source_tree}"` from `{project-root}` and goes on whatever it prints, and emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound: it stages `{"phase": "<phase>", "halt_reason": "<halt_reason>", "reason": "<the halt message, one line>", "summary": {"halt_reason": "<halt_reason>", "evidence_report": null}}`, plus `"path"` when the HALT names a file or folder, as `{run_dir}/halt.json`, runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"` (for every HARD HALT after §3's `promote` call has run, its exit 1 and exit 2, §4's `active-link-blocked` and §5's `references-missing`: `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --result-dir "{forge_version}" --target stderr < "{run_dir}/halt.json"`, so the emitter also writes the halt's result file in `{forge_version}`), displays the line it prints (the halt message alone when the emitter is missing) and stops with the HALT's exit code. A HARD HALT that stages `"skill_package"` and `"outputs"` (the package was promoted) also sets `summary.evidence_report` to `{forge_version}/evidence-report.md`. After its envelope, under `--batch` it ends only this brief: return to `references/batch-mode.md` §3, even when the halt reads as the end of the run.
 
@@ -102,6 +104,22 @@ uv run {atomicWriteHelper} flip-link \
 The helper exits 2, with a `{"status": "error", "message": …}` line on stderr, when `{skill_group}/active` already exists as a real directory or file rather than a symlink, or when it cannot take the flip lock on `{skill_group}/active.skf-lock`. In that case **HARD HALT** (exit code 5, `active-link-blocked`, phase `generate-artifacts`), with `"skill_package"`, `"outputs"` and `{skill_group}/active` as `"path"`: "Refusing to flip `{skill_group}/active`: {the `message` of the helper's stderr line, else its stderr}. Investigate manually; expected a symlink pointing at a version directory, with no other flip running."
 
 Never `rm` and `ln -s` the link by hand: the helper's lock and its refusal to replace a non-symlink are the only guard.
+
+### 4b. Scan the Promoted Package
+
+Run the scan whether or not step 6's SKF Skill Check printed a result. The package is complete once §4 has flipped `active`, so the scan reads what a user gets: every file of `{skill_package}`, the scripts and assets §3 copied from the source and the `scripts/[MANUAL]/` and `assets/[MANUAL]/` files it carried included, and none of the workspace files §3 wrote to `{forge_version}`. Under `--batch`, each brief's step 7 scans that brief's own package.
+
+**Once per compile.** When the `- Security:` row under `## Validation Results` in `{forge_version}/evidence-report.md` already starts with `pass`, `warn` or `skipped`, this compile scanned already (the step was resumed after this section): bind `{security_result}` ← that word and go on to §5. Each compile's §3 promotes the staged report, whose row step 6 left as `[PENDING: populated by step 7]`, so a compile that runs again scans again.
+
+Otherwise use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and, from `{project-root}`, run it with the longest timeout your shell tool takes (it ends within two minutes):
+
+```bash
+uv run {securityScanHelper} run --package "{skill_package}"
+```
+
+It runs SKF's built-in security checks, which need no account or token, so every run scans the package; rely on the JSON it prints, never on an exit code. Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{security_note}` ← its `note`. When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and `{security_note}` ← `skf-security-scan.py missing`; when the call prints no JSON object, bind `skipped` and `skf-security-scan.py printed no result`.
+
+**Security row.** Read `{forge_version}/evidence-report.md` and write it back with `uv run {atomicWriteHelper} write --target "{forge_version}/evidence-report.md"`, changing two things only. It writes the `- Security:` row in place of `[PENDING: populated by step 7]`: `{security_result}`, then `{security_note}` in parentheses, such as `skipped (skf-security-scan.py missing)`, with each finding after the note for `warn`. At the end of `## Remaining Warnings`, in place of its `none` line when that is its only line, it adds each `findings[]` entry's `text` as an advisory warning: security findings never halt the run; for `skipped`, "security scan skipped: {security_note}". Step 8 takes the row's first word as `security_result`. When the write fails, display "The security result was not written to `{forge_version}/evidence-report.md`: {the helper's message}." and go on: step 8 then leaves `security_result` out of the result.
 
 ### 5. Verify Write Completion
 
