@@ -12,7 +12,8 @@ name: {skill_name}
 description: >
   {README-derived description, trigger-optimized for agent discovery:
   what the package does, then a "Use when ..." clause, at least
-  50 characters in all. Mention what NOT to use it for if applicable.}
+  50 characters in all. Mention what NOT to use it for only when the
+  README says so.}
 ---
 
 # {skill_name}

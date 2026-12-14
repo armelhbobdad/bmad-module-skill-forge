@@ -3234,64 +3234,103 @@ SKILL_CHECK_PORT = REPO / "skills" / "bmod-skf" / "scripts" / "skf-skill-check.p
 CAMPAIGN_DOCS = REPO / "docs" / "campaign.md"
 
 
+def _flat(text: str) -> str:
+    """The text with every run of whitespace made one space, so a reflow changes no pin."""
+    return " ".join(text.split())
+
+
+def _description_rule() -> str:
+    [rule] = [line for line in _read(COMPILE).splitlines() if line.startswith("- `description`: ")]
+    return rule
+
+
 def test_compile_asks_for_a_use_when_clause_and_50_characters():
     """Quick Skill's description carries a literal `Use when` and 50 characters, the two description rules SKF
     Skill Check scores, so a campaign's Tier B gate reads a full description score. A `--description` or [E] text
-    is the user's and is used as written; an interactive preview says once what it lacks and what that costs."""
+    is the user's and is used as written within 1 to 1024 characters; an interactive preview says once what it
+    lacks and what that costs."""
     text = _read(COMPILE)
-    [rule] = [line for line in text.splitlines() if line.startswith("- `description`: ")]
+    rule = _flat(_description_rule())
     assert rule.startswith("- `description`: non-empty, max 1024 chars, optimized for agent discovery. Use third-person "
-                           "voice")
+                           "voice"), rule
     for phrase in ("**It must contain a literal `Use when` clause and run to at least 50 characters:**",
                    "(`description.use_when_phrase`, `description.min_recommended_length`)",
                    "takes 15 points off the quality score for each one missed",
+                   "in plain words from the README or the manifest",
+                   "without marketing claims, superlatives or second-person imperatives",
                    "then add `Use when` and the tasks it serves", "never a bare verb after it (`Use when parses ...`)",
                    "Name only tasks the lead or an extracted export names, never one you infer",
+                   "when neither names one, write `Use when working with {package_name} in a {language} project`",
+                   "`{package_name}` is the inventory's `package_name` from the manifest, or `{repo_name}` when there is none",
                    "Over 1024 characters, shorten the lead, never the clause."):
-        assert phrase in rule, phrase
-    [override] = [line for line in text.splitlines() if line.startswith("- **Description:** ")]
-    assert "used as written" in override and "length/voice checks" not in override
-    assert "never reword it, add a `Use when` clause to it or lengthen it" in override
-    assert "worded by the `description` rule above" in override
-    assert "It still holds 1 to 1024 characters: step 1 §1 refused any other `--description`." in override
-    [edit] = [line for line in text.splitlines() if line.startswith("- **IF E**")]
-    assert ("When the reply is empty or over 1024 characters, say that a description holds 1 to 1024 characters and "
-            "ask again; otherwise use it as written, as §2 uses an override.") in edit
+        assert phrase.lower() in rule.lower(), (phrase, rule)
+    [override] = [_flat(line) for line in text.splitlines() if line.startswith("- **Description:** ")]
+    for phrase in ("used as written", "never reword it, add a `Use when` clause to it or lengthen it",
+                   "It still holds 1 to 1024 characters: step 1 §1 refused any other `--description`.",
+                   "worded by the `description` rule above"):
+        assert phrase in override, (phrase, override)
+    [edit] = [_flat(line) for line in text.splitlines() if line.startswith("- **IF E**")]
+    for phrase in ("When the reply is empty or over 1024 characters, say that a description holds 1 to 1024 characters "
+                   "and ask again", "otherwise use it as written, as §2 uses an override."):
+        assert phrase in edit, (phrase, edit)
     preview = _section(text, "### 5. Present Compiled Output for Review", "### 6. ")
     headless, interactive = preview.split("**Otherwise (interactive mode):**")
     assert "Use when" not in headless
-    [note] = [line for line in interactive.splitlines() if line.startswith("{only in the first preview of a description")]
-    assert "came from `--description` or [E] and holds no `Use when` clause or runs under 50 characters" in note
-    assert note.endswith("(85 at most, 70 with both). [C] keeps it; [E] replaces it.}")
-    # The template's placeholder asks for the same shape; the flag table and the user docs say the override is kept.
-    assert 'then a "Use when ..." clause, at least\n  50 characters in all.' in _read(TEMPLATE)
+    [note] = [_flat(line) for line in interactive.splitlines() if line.startswith("{only in the first preview")]
+    assert ("came from `--description` or [E] and holds no `Use when` clause (in any letter case) or runs under 50 "
+            "characters") in note, note
+    assert note.endswith("(85 at most, 70 with both). [C] keeps it; [E] replaces it.}"), note
+    # The template's placeholder asks for the same shape and names no use the README does not give.
+    template = _flat(_read(TEMPLATE))
+    assert 'then a "Use when ..." clause, at least 50 characters in all.' in template
+    assert "Mention what NOT to use it for only when the README says so." in template
+    # The flag table keeps the override as written; step 1 refuses one no skill can carry before it resolves anything.
     assert ("| `--description \"<string>\"` | Replaces the extracted description in step 4 §2, which uses it as written; "
-            "step 1 §1 halts on one that is empty or over 1024 characters. |") in _read(SKILL)
-    accept = _section(_read(RESOLVE_TARGET), "### 1. Accept User Input", "### 1b. ")
+            "step 1 §1 halts on one that is empty or over 1024 characters. |") in _flat(_read(SKILL))
+    accept = _flat(_section(_read(RESOLVE_TARGET), "### 1. Accept User Input", "### 1b. "))
     refusal = ("**Description override:** a `--description` that is empty or over 1024 characters cannot be a skill's "
                "description: HARD HALT with **exit code 2 (input-invalid)** before anything else")
     assert refusal in accept and accept.index(refusal) < accept.index("**Single-target mode**"), accept
-    [flag] = [line for line in _read(DOCS).splitlines() if line.startswith('- `--description "<string>"`: ')]
-    assert "Quick Skill uses it as written, so give it a `Use when` clause and at least 50 characters" in flag
-    assert ("It must hold 1 to 1024 characters: an empty or longer one stops the run before it resolves the target, "
-            "with exit `2` (`input-invalid`).") in flag
-    assert "so a Tier B description needs both to pass the default gate" in _read(CAMPAIGN_DOCS)
+    [flag] = [_flat(line) for line in _read(DOCS).splitlines() if line.startswith('- `--description "<string>"`: ')]
+    for phrase in ("Quick Skill uses it as written, so give it a `Use when` clause and at least 50 characters",
+                   "It must hold 1 to 1024 characters: an empty or longer one stops the run before it resolves the target, "
+                   "with exit `2` (`input-invalid`)."):
+        assert phrase in flag, (phrase, flag)
+    campaign = _flat(_read(CAMPAIGN_DOCS))
+    for phrase in ("a description with no `Use when` clause (in any letter case)",
+                   "so a Tier B description needs both to pass the default gate",
+                   "Quick Skill is told to write both into every description it derives; a Tier B skill whose description "
+                   "still misses one shows it as a `description.*` warning in its SKF Skill Check result."):
+        assert phrase in campaign, phrase
+
+
+def _example(rule: str, lead: str) -> str:
+    """The description the rule's example (`gives`) or its clause fallback (`write`) quotes, for a package `acme`."""
+    found = re.search(lead + r' ["`]([^"`]+)["`]', rule)
+    assert found, (lead, rule)
+    return found.group(1).replace("{package_name}", "acme").replace("{language}", "JavaScript")
 
 
 @pytest.mark.parametrize(("description", "missed", "points"), [
-    (None, [], 30),
+    ("example", [], 30),
+    ("fallback", [], 30),
     ("A fast JSON parser for Node.js", ["description.min_recommended_length", "description.use_when_phrase"], 0),
     ("JSON parser. Use when parsing JSON.", ["description.min_recommended_length"], 15),
 ])
 def test_compile_writes_a_description_skf_skill_check_scores_in_full(tmp_path, description, missed, points):
-    """The rule's own example scores the full 30 description points with the port; the README tagline it starts
-    from scores 0, and a `Use when` clause under 50 characters 15, the 15 points a miss costs."""
-    [rule] = [line for line in _read(COMPILE).splitlines() if line.startswith("- `description`: ")]
-    example = re.search(r'gives "([^"]+)"', rule).group(1).replace("{repo_name}", "acme")
-    assert re.search(r"\buse\s+when\b", example, re.IGNORECASE) and 50 <= len(example) <= 1024, example
+    """The rule's own example, and its clause fallback after a lead from the manifest, score the full 30
+    description points with the port; the README tagline the example starts from scores 0, and a `Use when`
+    clause under 50 characters 15, the 15 points a miss costs."""
+    rule = _flat(_description_rule())
+    if description == "example":
+        description = _example(rule, "gives")
+    elif description == "fallback":
+        description = "Modern native Git hooks. " + _example(rule, "when neither names one, write")
+    if not missed:
+        assert re.search(r"\buse\s+when\b", description, re.IGNORECASE) and 50 <= len(description) <= 1024, description
     skill = tmp_path / "acme"
     skill.mkdir()
-    (skill / "SKILL.md").write_text(f"---\nname: acme\ndescription: >\n  {description or example}\n---\n\n# acme\n\n"
+    (skill / "SKILL.md").write_text(f"---\nname: acme\ndescription: >\n  {description}\n---\n\n# acme\n\n"
                                     "## Overview\n\nA JSON parser.\n", encoding="utf-8")
     done = subprocess.run([sys.executable, str(SKILL_CHECK_PORT), "check", str(skill), "--format", "json",
                            "--profile", "parity", "--skill-dir-name", "acme"], capture_output=True, text=True,
