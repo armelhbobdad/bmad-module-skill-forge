@@ -18,7 +18,6 @@ Proactively reduce oversized SKILL.md bodies to under 400 lines by extracting Ti
 - Only extract Tier 2 sections (identified by `## Full` heading prefix)
 - Tier 1 sections stay inline — moving one to references/ would break the standalone SKILL.md the two-tier design guarantees
 - Do not modify frontmatter — only body content and references/ directory
-- Do not invoke `npx skill-check split-body` — this step uses direct extraction
 - Do not invoke the Description Guard Protocol — frontmatter is untouched
 - A HARD HALT, once step 3 §2a has bound `{source_tree}`, first runs `uv run {sourceTreeHelper} close --tree "{source_tree}"` from `{project-root}` and goes on whatever it prints, and emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound: it stages `{"phase": "<phase>", "halt_reason": "<halt_reason>", "reason": "<the halt message, one line>", "summary": {"halt_reason": "<halt_reason>", "evidence_report": null}}`, plus `"path"` when the HALT names a file or folder, as `{run_dir}/halt.json`, runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"`, displays the line it prints (the halt message alone when the emitter is missing) and stops with the HALT's exit code. After its envelope, under `--batch` it ends only this brief: return to `references/batch-mode.md` §3, even when the halt reads as the end of the run.
 

@@ -17,13 +17,17 @@ tesslReviewHelper: '{project-root}/_bmad/skf/scripts/skf-tessl-review.py'
 # suggestions are listed unmarked.
 tesslReviewRulesHelper: '{project-root}/_bmad/skf/scripts/shared/references/tessl-review.md'
 preferencesFile: '{sidecar_path}/preferences.yaml'
+# `{skillCheckHelper}` is SKF's `skf-skill-check.py`, the Python port of
+# skill-check 1.2.0 that §2 runs on every test. If it is missing, §2 keeps
+# the reason and the run goes on without its score.
+skillCheckHelper: '{project-root}/_bmad/skf/scripts/skf-skill-check.py'
 ---
 
 # Step 4b: External Validators
 
 ## STEP GOAL:
 
-Run the external validators (`skill-check` whenever it is installed, and Tessl Review when the user opted in) against the skill directory, capture their scores and findings, and write their results into the test report. These tools catch complementary issues that internal coverage and coherence checks miss: `skill-check` validates spec compliance, while Tessl Review's AI judges score the description and the content of the whole skill folder.
+Run the external validators (SKF Skill Check on every test, and Tessl Review when the user opted in) against the skill directory, capture their scores and findings, and write their results into the test report. These tools catch complementary issues that internal coverage and coherence checks miss: SKF Skill Check validates spec compliance, while Tessl Review's AI judges score the description and the content of the whole skill folder.
 
 **Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
 
@@ -37,26 +41,21 @@ Display the line it prints, as the run's last line, then stop. If the emitter ex
 
 Read {outputFile} frontmatter to get the skill directory path (`skillDir`).
 
-### 2. Run skill-check
+### 2. Run SKF Skill Check
 
-Run skill-check fresh on every test: a score cached in an evidence report can predate the SKILL.md under test, so no earlier result is reused. Probe for it first, with `--no-install` so the probe never starts a slow download, then, when the probe exits 0, run it (each command writes skill-check's output to the run folder, never into this context):
-
-```bash
-timeout 15s npx --no-install skill-check -h > /dev/null 2>&1; echo "skill-check probe exited $?"
-```
+Run SKF Skill Check fresh on every test: a score cached in an evidence report can predate the SKILL.md under test, so no earlier result is reused. `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no probe or download comes first; it runs no security scan. Run it on the skill folder under the skill's name (it writes its output to the run folder, never into this context):
 
 ```bash
-timeout 120s npx skill-check check "{skillDir}" --format json --no-security-scan > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"
+uv run {skillCheckHelper} check "{skillDir}" --format json --profile parity --skill-dir-name {skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"
 ```
 
-Act on the two calls together, by the first outcome below that applies:
+Act on the call by the first outcome below that applies:
 
-- The probe exits non-zero, `124` (its 15-second timeout) included: skill-check is not available. Keep the reason `not-available (probe exited {code})` and skip the run, so no `{run_dir}/skill-check.json` is written.
-- The `skill-check exited` line names `124`, GNU timeout's code for the 120-second wall clock: keep the reason `timeout-120s`.
-- No `skill-check exited` line came back, or `{run_dir}/skill-check.json` does not start with a JSON object: keep the reason `no-json: {the last line of {run_dir}/skill-check.stderr, or no output}`.
-- Otherwise the file holds skill-check's result, whatever the exit code (skill-check can exit non-zero with no error): section 4's script reads the score, the issue counts and the diagnostics from it.
+- `{skillCheckHelper}` is missing: keep the reason `missing: skf-skill-check.py` and skip the call, so no `{run_dir}/skill-check.json` is written.
+- No `skill-check exited` line came back, or `{run_dir}/skill-check.json` does not start with a JSON object (on exit 2, a usage or internal error, it prints nothing on stdout): keep the reason `no-json: {the last line of {run_dir}/skill-check.stderr, or no output}`.
+- Otherwise the file holds SKF Skill Check's result, whatever the exit code (it exits 1 when it reports an error): section 4's script reads the score, the issue counts and the diagnostics from it.
 
-A kept reason means skill-check did not run. Write the reason to `{run_dir}/skill-check-not-run.txt` with a file write, never `echo` (a stderr line can hold quotes or `$( )`): section 5b records it as a gap. Then, from `{project-root}`, record it as a warning:
+A kept reason means SKF Skill Check did not validate the skill. Write the reason to `{run_dir}/skill-check-not-run.txt` with a file write, never `echo` (a stderr line can hold quotes or `$( )`): section 5b records it as a gap. Then, from `{project-root}`, record it as a warning:
 
 ```bash
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "skill-check-unavailable: $(cat "{run_dir}/skill-check-not-run.txt")"
@@ -101,13 +100,13 @@ Every key is always present: the scores and `{tessl_validation}` are null and th
 
 ### 4. Calculate Combined External Score
 
-The combined external score feeds `externalValidation` into the scoring script (step 5), so its mean is computed by a script, not in-prompt. Both scores are on the same 0-100 scale (skill-check's quality score; the Tessl Review score). The script reads both from the files sections 2 and 3 saved: skill-check's score for `{skillDir}` by the rule Quick Skill's validation summary uses, and the Tessl Review score when `{run_dir}/tessl.json` holds a `reviewed` result. A file a section did not write, or one without JSON, is a tool that produced no score, so pass both files on every run. Run it from the folder section 2 ran skill-check in, since skill-check gives each path relative to that folder (`{externalScoreScript}` resolves relative to the skill root):
+The combined external score feeds `externalValidation` into the scoring script (step 5), so its mean is computed by a script, not in-prompt. Both scores are on the same 0-100 scale (SKF Skill Check's quality score; the Tessl Review score). The script reads both from the files sections 2 and 3 saved: SKF Skill Check's score for `{skillDir}` by the rule Quick Skill's validation summary uses, and the Tessl Review score when `{run_dir}/tessl.json` holds a `reviewed` result. A file a section did not write, or one without JSON, is a tool that produced no score, so pass both files on every run. Run it from the folder section 2 ran SKF Skill Check in, since SKF Skill Check gives each path relative to that folder (`{externalScoreScript}` resolves relative to the skill root):
 
 ```bash
 uv run {externalScoreScript} --skill-check "{run_dir}/skill-check.json" --tessl "{run_dir}/tessl.json" --skill-dir "{skillDir}" --output "{run_dir}/external.json"
 ```
 
-`--output` also writes the result to the run folder, where step 5 hands it to the scoring script, section 5b records its findings and report.md §4b reads its description check; run the command even when neither tool produced a score. Read the summary it prints: do not re-average by hand. Bind `{external_score}` ← `externalScore` (the mean when both tools produced a score, the single score when one did, or `null` when neither did: the scoring step then redistributes the external-validation weight), `{external_tools_used}` ← `toolsUsed` (`skill-check`, and `tessl` for Tessl Review), `{skill_check_score}` ← `skillCheckScore`, `{skill_check_errors}` ← `skillCheckErrorCount` and `{skill_check_warnings}` ← `skillCheckWarningCount` (each null when skill-check produced no JSON). Record `external_score: N/A` when `{external_score}` is null.
+`--output` also writes the result to the run folder, where step 5 hands it to the scoring script, section 5b records its findings and report.md §4b reads its description check; run the command even when neither tool produced a score. Read the summary it prints: do not re-average by hand. Bind `{external_score}` ← `externalScore` (the mean when both tools produced a score, the single score when one did, or `null` when neither did: the scoring step then redistributes the external-validation weight), `{external_tools_used}` ← `toolsUsed` (`skill-check` for SKF Skill Check, and `tessl` for Tessl Review), `{skill_check_score}` ← `skillCheckScore`, `{skill_check_errors}` ← `skillCheckErrorCount` and `{skill_check_warnings}` ← `skillCheckWarningCount` (each null when SKF Skill Check produced no JSON). Record `external_score: N/A` when `{external_score}` is null.
 
 If the command exits non-zero, fix the call once (its `error` names the problem) and run it again. If it fails again, HALT with its `error` (`halt_reason: "helper-failed"`, phase `external-validators:score`).
 
@@ -118,8 +117,8 @@ Write this section in place of the template's `## External Validation` heading a
 ```markdown
 ## External Validation
 
-### skill-check
-- **Available:** {yes/no}
+### SKF Skill Check
+- **Validated:** {yes, or no: the reason section 2 kept}
 - **Quality Score:** {skill_check_score}/100
 - **Errors:** {skill_check_errors}
 - **Warnings:** {skill_check_warnings}
@@ -140,13 +139,13 @@ Write this section in place of the template's `## External Validation` heading a
 - **Tools used:** {external_tools_used}
 ```
 
-In the skill-check block, write `N/A` for a null `{skill_check_score}`, `{skill_check_errors}` or `{skill_check_warnings}`: skill-check gave no JSON, or no score for this skill.
+In the SKF Skill Check block, write `N/A` for a null `{skill_check_score}`, `{skill_check_errors}` or `{skill_check_warnings}`: SKF Skill Check gave no JSON, or no score for this skill.
 
 When `{tessl_status}` is not `reviewed`, the Tessl Review block holds only its Result line and, when `{tessl_run_id}` is set, its Run line, so the report names the run of a review that may still finish.
 
 ### 5b. Record the External Validation Gaps
 
-Record the validators' findings in the gap ledger `{ledgerFile}`, so the Gap Report lists them beside the coverage and coherence gaps. The script builds the records from `{run_dir}/external.json`, which section 4 wrote, each in the Ledger Record Format of `{outputFormatsFile}` with the severity and category the Gap Severity table (`{scoringRulesFile}`) gives it: each skill-check diagnostic and each `{tessl_validation}` finding a Low `external-validator` gap, each of `{tessl_description_suggestions}` a Low `description` gap and each of `{tessl_content_suggestions}` not marked `(not applicable: <rule-id>)` an Info `external-validator` gap. Pass one `--not-applicable <index>:<rule-id>` for each content suggestion section 3 marked, its index its place in `{tessl_content_suggestions}` counting from 0, and none when section 3 marked none. When section 2 wrote `{run_dir}/skill-check-not-run.txt`, pass `--skill-check-not-run` with it: the script records an Info `external-validator` gap titled `skill-check not run: {the reason}`, whose remediation says how to make skill-check run again. Run the command even when neither validator ran: the hard gate refuses to decide until every stage before it has recorded, with gaps or without (`{gapLedgerScript}` resolves relative to the skill root).
+Record the validators' findings in the gap ledger `{ledgerFile}`, so the Gap Report lists them beside the coverage and coherence gaps. The script builds the records from `{run_dir}/external.json`, which section 4 wrote, each in the Ledger Record Format of `{outputFormatsFile}` with the severity and category the Gap Severity table (`{scoringRulesFile}`) gives it: each SKF Skill Check diagnostic and each `{tessl_validation}` finding a Low `external-validator` gap, each of `{tessl_description_suggestions}` a Low `description` gap and each of `{tessl_content_suggestions}` not marked `(not applicable: <rule-id>)` an Info `external-validator` gap. Pass one `--not-applicable <index>:<rule-id>` for each content suggestion section 3 marked, its index its place in `{tessl_content_suggestions}` counting from 0, and none when section 3 marked none. When section 2 wrote `{run_dir}/skill-check-not-run.txt`, pass `--skill-check-not-run` with it: the script records an Info `external-validator` gap that names the reason and says how to make SKF Skill Check run again. Run the command even when neither validator ran: the hard gate refuses to decide until every stage before it has recorded, with gaps or without (`{gapLedgerScript}` resolves relative to the skill root).
 
 ```bash
 uv run {gapLedgerScript} append --ledger "{ledgerFile}" --stage external-validators --from external --input "{run_dir}/external.json" [--not-applicable <index>:<rule-id>]... [--skill-check-not-run "{run_dir}/skill-check-not-run.txt"]
@@ -160,7 +159,7 @@ Rely on its JSON:
 
 ### 6. Report Results
 
-Report the external validation result to the user: skill-check's score out of 100, `{skill_check_score}` (or `skipped` when it is null), the line `Tessl Review: {tessl_summary}`, the combined external score, and each entry of `{tessl_warnings}` as a warning. Then proceed to the hard gate.
+Report the external validation result to the user: SKF Skill Check's score out of 100, `{skill_check_score}` (or `skipped` when it is null), the line `Tessl Review: {tessl_summary}`, the combined external score, and each entry of `{tessl_warnings}` as a warning. Then proceed to the hard gate.
 
 Append `'external-validators'` to `stepsCompleted` in the `{outputFile}` frontmatter, then load and execute {nextStepFile}.
 

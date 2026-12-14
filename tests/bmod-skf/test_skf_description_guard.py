@@ -552,7 +552,7 @@ SNAPSHOT_REWRITE = ("re-run `verify-restore` with that value: write `{\"descript
 GUARD_STEPS = {
     "create-skill": (
         REPO_ROOT / "skills" / "skf-create-skill" / "references" / "validate.md",
-        "### 1. Check Tool Availability",
+        "### 1. SKF Skill Check",
         "§8",
         "compiled",
     ),
@@ -827,7 +827,7 @@ def test_compile_2a_call_sanitizes_the_staged_description(tmp_path: Path) -> Non
 
 
 # --------------------------------------------------------------------------
-# Quick Skill (#609): step 5 §4 runs `skill-check --fix` inside the guard
+# Quick Skill (#609): step 5 §3 runs SKF Skill Check's `--fix` inside the guard
 # --------------------------------------------------------------------------
 
 QS_WRITE = REPO_ROOT / "skills" / "skf-quick-skill" / "references" / "write-and-validate.md"
@@ -865,7 +865,7 @@ def _quick_package(tmp_path: Path) -> tuple[Path, dict]:
 
 
 def _stage_capture(skill: Path, tmp_path: Path) -> Path:
-    """Step 5 §4's capture, its stdout saved in the run folder as the step's redirect saves it."""
+    """Step 5 §3's capture, its stdout saved in the run folder as the step's redirect saves it."""
     captured = _run_cli("capture", str(skill))
     assert captured.returncode == 0, captured.stderr
     staged = tmp_path / "description-guard.json"
@@ -874,13 +874,13 @@ def _stage_capture(skill: Path, tmp_path: Path) -> Path:
 
 
 class TestQuickSkillGuard:
-    """The capture, the tool's rewrite and the verify-restore of step 5 §4."""
+    """The capture, the tool's rewrite and the verify-restore of step 5 §3."""
 
     def test_a_fix_rewrite_is_restored_to_the_approved_description(self, tmp_path: Path) -> None:
         package, metadata = _quick_package(tmp_path)
         skill = package / "SKILL.md"
         staged = _stage_capture(skill, tmp_path)
-        # `skill-check --fix` rewrites the frontmatter, description included.
+        # A tool that rewrites the frontmatter, description included (SKF Skill Check never does: the safety net).
         skill.write_text("---\nname: zod\ndescription: Validates schemas for TypeScript.\n---\n" + QS_BODY,
                          encoding="utf-8")
 
@@ -926,8 +926,8 @@ HASH_SCRIPT = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-hash-content.
 
 
 def _guard_calls() -> tuple[str, str]:
-    """Step 5 §4's capture and verify-restore lines, as the step writes them."""
-    section = _slice(_read(QS_WRITE), "### 4. Validate SKILL.md via skill-check", "### 5. ")
+    """Step 5 §3's capture and verify-restore lines, as the step writes them."""
+    section = _slice(_read(QS_WRITE), "### 3. Validate SKILL.md via SKF Skill Check", "### 4. ")
     block = section[section.index("```bash\n") + len("```bash\n"):]
     block = block[: block.index("```")].replace("\\\n", " ")
     [capture] = [line for line in block.splitlines() if " capture " in line]
@@ -936,8 +936,8 @@ def _guard_calls() -> tuple[str, str]:
 
 
 def _hash_calls() -> tuple[str, str]:
-    """Step 5 §4's two `hash` lines, the first and the last of its block (#901)."""
-    section = _slice(_read(QS_WRITE), "### 4. Validate SKILL.md via skill-check", "### 5. ")
+    """Step 5 §3's two `hash` lines, the first and the last of its block (#901)."""
+    section = _slice(_read(QS_WRITE), "### 3. Validate SKILL.md via SKF Skill Check", "### 4. ")
     block = section[section.index("```bash\n") + len("```bash\n"):]
     lines = block[: block.index("```")].replace("\\\n", " ").splitlines()
     hashes = [line for line in lines if " hash " in line]
@@ -965,7 +965,7 @@ def _run_step_line(call: str, skill: Path, run_dir: Path, cwd: Path | None = Non
 
 @pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None, reason="runs the call through bash")
 class TestQuickSkillGuardCall:
-    """The capture and verify-restore lines as step 5 §4 writes them, run through a shell."""
+    """The capture and verify-restore lines as step 5 §3 writes them, run through a shell."""
 
     def _package(self, tmp_path: Path, description: str = TRICKY) -> tuple[Path, Path]:
         # A project path with a space, as under C:\Users\Jane Doe on Windows.
@@ -1020,10 +1020,10 @@ class TestQuickSkillGuardCall:
         assert payload["restored"] is False and payload["restore_error"]
         assert skill.read_text(encoding="utf-8") == FIXED
 
-    # #901: skill-check 1.2.0's JSON lists no fix, so the hash lines around the guard tell what `--fix` did.
+    # #901: the hash lines around the guard tell what `--fix` did.
 
     def _run_block(self, skill: Path, run_dir: Path, fix) -> tuple[dict, str, str]:
-        """Step 5 §4's five lines in order, the skill-check call played by `fix`: the guard's
+        """Step 5 §3's five lines in order, the SKF Skill Check call played by `fix`: the guard's
         verify-restore output and the two `content_hash` values the hash lines saved."""
         before, after = _hash_calls()
         capture, verify = _guard_calls()
@@ -1086,10 +1086,11 @@ class TestQuickSkillGuardProse:
 
     def test_fix_runs_between_capture_and_verify_restore(self) -> None:
         text = _read(QS_WRITE)
-        section = _slice(text, "### 4. Validate SKILL.md via skill-check", "### 5. ")
+        section = _slice(text, "### 3. Validate SKILL.md via SKF Skill Check", "### 4. ")
         capture = section.index(
             'uv run {descriptionGuardHelper} capture "{skill_package}/SKILL.md" > "{run_dir}/description-guard.json"\n')
-        fix = section.index('npx skill-check check "{skill_package}" --fix --format json --no-security-scan '
+        fix = section.index('uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
+                            '--skill-dir-name {repo_name} '
                             '> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; '
                             'echo "skill-check exited $?"\n')
         verify = section.index(
@@ -1098,7 +1099,8 @@ class TestQuickSkillGuardProse:
         )
         assert capture < fix < verify
         assert text.count("--fix --format json") == 1, "one guarded call"
-        assert text.count('npx skill-check check "{skill_package}" --fix') == 1
+        assert text.count('uv run {skillCheckHelper} check "{skill_package}" --fix') == 1
+        assert not [line for line in _fenced_lines(text) if "--fix-description" in line], "--fix never touches it"
 
     def test_the_snapshot_never_passes_through_a_shell_string(self) -> None:
         """W2 hand-off (determinism-5): the captured value is staged in the run folder and read by path."""
@@ -1113,7 +1115,7 @@ class TestQuickSkillGuardProse:
             "`capture` stages the approved description in `{run_dir}/description-guard.json` and "
             "`verify-restore` reads it there, so it never passes through a shell string",
             "`{guard_restored}` ← `restored` and `{guard_diff_kind}` ← `diff_kind` from `verify-restore`",
-            'record the validation note "description restored after `skill-check --fix` ({guard_diff_kind})"',
+            'record the validation note "description restored after SKF Skill Check `--fix` ({guard_diff_kind})"',
             "`verify-restore` refuses an empty or whitespace-only captured description, and a file it cannot "
             "read (exit 1, SKILL.md untouched)",
             're-run it with `--captured-file "{skill_package}/metadata.json"`, whose `description` step 4 '
@@ -1124,18 +1126,20 @@ class TestQuickSkillGuardProse:
         ):
             assert phrase in outputs, phrase
         report = _slice(text, "### 6. Report Validation Results", "### 7. ")
-        assert "the §4 description-guard note when the guard restored the description" in report
+        assert "the §3 description-guard note when the guard restored the description" in report
 
     def test_a_missing_helper_skips_fix(self) -> None:
         rule = _slice(_read(QS_WRITE), "**If `{descriptionGuardHelper}` is missing**", "\n")
         assert "never run `--fix` unguarded" in rule
-        assert 'Run `npx skill-check check "{skill_package}" --format json --no-security-scan` instead' in rule
-        assert "skill-check ran without `--fix`" in rule
+        assert ('Run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity '
+                '--skill-dir-name {repo_name}` instead') in rule
+        assert "SKF Skill Check ran without `--fix`" in rule
 
     def test_the_protocol_lists_quick_skill_as_a_caller(self) -> None:
         text = _read(PROTOCOL_MD)
         calling = text[text.index("## Calling Workflows"):]
-        assert "- skills/skf-quick-skill/references/write-and-validate.md: wraps `skill-check check --fix` in §4" in calling
+        assert ("- skills/skf-quick-skill/references/write-and-validate.md: wraps SKF Skill Check's `check --fix` "
+                "in §3") in calling
         centralized = _slice(text, "## Why This Protocol Is Centralized", "## Calling Workflows")
         assert "quick-skill states them beside its one guarded call" in centralized
         # no calling stage loads the protocol any more (#600 leanness-5): §0 holds every rule it acts on
@@ -1289,12 +1293,13 @@ class TestCreateUpdateGuardCall:
 
 
 CS_VALIDATE = REPO_ROOT / "skills" / "skf-create-skill" / "references" / "validate.md"
-CS_FIX_CALL = "npx skill-check check <staging-skill-dir> --fix --format json {security_scan_flag}"
+CS_FIX_CALL = ('uv run {skillCheckHelper} check <staging-skill-dir> --fix --format json --profile parity '
+               '--skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"')
 
 
 def test_create_skill_runs_its_fix_call_inside_the_guard() -> None:
     """Create Skill's §2 holds its one `--fix` call inside the guard block, between the capture and the
-    verify-restore, so a run read top to bottom hashes and captures SKILL.md before skill-check can rewrite it."""
+    verify-restore, so a run read top to bottom hashes and captures SKILL.md before SKF Skill Check can rewrite it."""
     text = _read(CS_VALIDATE)
     assert text.count(CS_FIX_CALL) == 1, "the --fix call appears once in the file"
     two = _slice(text, "### 2. Validate & Auto-Fix", "### 3. ")
@@ -1302,7 +1307,7 @@ def test_create_skill_runs_its_fix_call_inside_the_guard() -> None:
     marks = [two.index(hash_call), two.index("uv run {descriptionGuardHelper} capture"), two.index(CS_FIX_CALL),
              two.index("uv run {descriptionGuardHelper} verify-restore"), two.rindex(hash_call)]
     assert marks == sorted(marks), "hash, capture, --fix, verify-restore, hash"
-    assert f"# Phase 2: run skill-check\n{CS_FIX_CALL}\n" in two
+    assert f"# Phase 2: run SKF Skill Check\n{CS_FIX_CALL}\n" in two
     assert "see command block above" not in text
     # the call sits in the guard's own fenced block, the only bash block that names it
     blocks = [block for block in two.split("```bash\n")[1:] if CS_FIX_CALL in block.split("```", 1)[0]]

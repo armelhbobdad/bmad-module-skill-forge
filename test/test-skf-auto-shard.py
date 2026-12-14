@@ -298,9 +298,8 @@ class TestProhibitionConstraints:
         return _read(STEP_AUTO_SHARD)
 
     def test_no_split_body_invocation(self, text: str) -> None:
-        assert re.search(
-            r"(do not|not) invoke.*skill-check split-body", text, re.IGNORECASE
-        ), "step-auto-shard.md must prohibit npx skill-check split-body invocation"
+        # SKF Skill Check has no split-body command, so no step names the upstream one.
+        assert "split-body" not in text and "npx" not in text
 
     def test_no_description_guard_protocol(self, text: str) -> None:
         assert re.search(

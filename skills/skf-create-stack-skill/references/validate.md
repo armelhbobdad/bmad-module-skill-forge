@@ -3,6 +3,7 @@ nextStepFile: 'report.md'
 outputValidatorHelper: '{project-root}/_bmad/skf/scripts/skf-validate-output.py'
 hashContentHelper: '{project-root}/_bmad/skf/scripts/skf-hash-content.py'
 securityScanHelper: '{project-root}/_bmad/skf/scripts/skf-security-scan.py'
+skillCheckHelper: '{project-root}/_bmad/skf/scripts/skf-skill-check.py'
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
 runFile: '{run_dir}/run.json'
 ---
@@ -16,7 +17,7 @@ Validate all written output files against their expected structure and verify co
 ## Rules
 
 - Validate structure and completeness, not content quality
-- Only §3 writes to the committed package: `skill-check --fix` may rewrite `SKILL.md`, and a `body.max_lines` finding moves sections into `references/` (or runs `split-body --write`). Every other section leaves the package as step 7 committed it
+- Only §3 writes to the committed package: SKF Skill Check's `--fix` may rewrite `SKILL.md`, and a `body.max_lines` finding moves sections into `references/`. Every other section leaves the package as step 7 committed it
 - Advisory mode: always proceed to report regardless of findings
 
 ## MANDATORY SEQUENCE
@@ -56,32 +57,27 @@ When the validator is missing, confirm these rows by hand instead, and when its 
 **Symlink:**
 - [ ] `{skill_group}/active` exists and resolves to `{version}`
 
-### 2. Check Tool Availability
+### 2. SKF Skill Check
 
-Probe skill-check with `--no-install` to avoid cold-install hangs, wrap in a short timeout, and treat any hang or non-zero exit as unavailable:
+SKF Skill Check validates the committed SKILL.md on every run: `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first. §3 runs it.
 
-```bash
-timeout 10s npx --no-install skill-check -h
-```
+When §3's call prints no JSON (exit 2 on a usage or internal error, which prints nothing on stdout), use the manual fallback paths of §3, append a `workflow_warnings[]` entry (`step: "step-08"`, `severity: "warn"`, `code: "skill-check-unavailable"`, `message: "SKF Skill Check printed no result: manual fallback checks used"`) so step 9 does not report the run as SKF Skill Check validated, recording it at once (write its `[step-08/warn] skill-check-unavailable: {message}` line to `{run_dir}/warning.txt` with a file write, never an `echo` (a message can quote backticks or `$( )`, which a shell runs), then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, reading `{emitEnvelopeHelper}` from the frontmatter if it is not bound), and list every skipped check in the §10 validation results.
 
-- If exits 0: Use skill-check for automated validation in section 3.
-- If exits non-zero, times out, or returns "command not found": Use manual fallback paths, append a `workflow_warnings[]` entry (`step: "step-08"`, `severity: "warn"`, `code: "skill-check-unavailable"`, `message: "skill-check unavailable: manual fallback checks used"`) so step 9 does not report the run as skill-check validated, recording it at once (write its `[step-08/warn] skill-check-unavailable: {message}` line to `{run_dir}/warning.txt` with a file write, never an `echo` (a message can quote backticks or `$( )`, which a shell runs), then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, reading `{emitEnvelopeHelper}` from the frontmatter if it is not bound), and list every skipped check in the §10 validation results.
+### 3. Validate SKILL.md via SKF Skill Check
 
-### 3. Validate SKILL.md via skill-check (if available)
+Use `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run in order: `uv run {hashContentHelper} hash <skill-dir>/SKILL.md`, `uv run {skillCheckHelper} check <skill-dir> --fix --format json --profile parity --skill-dir-name {stack_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`, then `uv run {hashContentHelper} hash <skill-dir>/SKILL.md` again, keeping the `content_hash` each `hash` call prints.
 
-**If available**, use `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run in order: `uv run {hashContentHelper} hash <skill-dir>/SKILL.md`, `npx skill-check check <skill-dir> --fix --format json --no-security-scan`, then `uv run {hashContentHelper} hash <skill-dir>/SKILL.md` again, keeping the `content_hash` each `hash` call prints.
+This validates frontmatter, description, body limits, links and formatting, and auto-fixes deterministic issues; `--fix` leaves `description` alone, since this call never passes `--fix-description`. Read the JSON in `{run_dir}/skill-check.json`, not the exit code (it exits 1 when `summary.errorCount` is above 0): `scores[].score` (match the entry by `relativePath`/`skillId`) and `diagnostics[]`. SKILL.md changed across the `--fix` call when the two `content_hash` values differ, and is taken as changed, not hashed, when `{hashContentHelper}` is missing (run the SKF Skill Check call alone) or a `hash` call prints no `content_hash`.
 
-This validates frontmatter, description, body limits, links and formatting, and auto-fixes deterministic issues. Parse JSON for `scores[].score` (match the entry by `relativePath`/`skillId`; falls back to a top-level `qualityScore` on older skill-check builds) and `diagnostics[]`. skill-check's JSON lists no fix: SKILL.md changed across the `--fix` call when the two `content_hash` values differ, and is taken as changed, not hashed, when `{hashContentHelper}` is missing (run the skill-check call alone) or a `hash` call prints no `content_hash`.
+Bind `{quality_score}` ← that score, from the latest SKF Skill Check run (§3 runs it again after a split); `{quality_score}` is null when that run printed no JSON. It is the SKF Skill Check score, not a test-skill score, and step 9 puts it in the result envelope and the result contract.
 
-Bind `{quality_score}` ← that score, from the latest skill-check run (§3 runs it again after a split); `{quality_score}` is null when skill-check is unavailable. It is the skill-check score, not a test-skill score, and step 9 puts it in the result envelope and the result contract.
+**Post-fix provenance drift guard:** When SKILL.md changed across the `--fix` call, SKF Skill Check's `--fix` modified it after step 7 wrote it, so the `metadata.json` hashes and provenance recorded against the earlier body may now be stale. Emit one **WARNING** finding, `"SKF Skill Check --fix modified SKILL.md after step 7 wrote it: metadata.json hashes and provenance may be out of date"` (`"SKILL.md may have been rewritten (not hashed) by SKF Skill Check --fix after step 7 wrote it: metadata.json hashes and provenance may be out of date"` when SKILL.md was not hashed), rather than silently accepting the fix, so the drift is surfaced. If the caller wants authoritative metadata, they should re-run the workflow.
 
-**Post-fix provenance drift guard:** When SKILL.md changed across the `--fix` call, `skill-check --fix` modified it after step 7 wrote it, so the `metadata.json` hashes and provenance recorded against the earlier body may now be stale. Emit one **WARNING** finding, `"skill-check --fix modified SKILL.md after step 7 wrote it: metadata.json hashes and provenance may be out of date"` (`"SKILL.md may have been rewritten (not hashed) by skill-check --fix after step 7 wrote it: metadata.json hashes and provenance may be out of date"` when SKILL.md was not hashed), rather than silently accepting the fix, so the drift is surfaced. If the caller wants authoritative metadata, they should re-run the workflow.
+**If `body.max_lines` reported**, prefer selective split: extract only the largest Tier 2 section(s) to `references/`, keeping Tier 1 content inline (inline passive context achieves 100% task accuracy vs 79% for on-demand retrieval). For a stack capstone the canonical split is the catalog (`Library Reference Index` + `Per-Library Summaries`) → the package's references/stack-catalog.md, leaving an inline pointer (see `{stackSkillTemplatePath}` "Sizing Guidance"). The moved catalog's links resolve from `references/`, so rewrite each `[ref](references/{name}.md)` in it to `[ref]({name}.md)`. This is the **intended** large-stack layout: §4 below accepts the pointer form, so clearing the SKF Skill Check body ERROR this way does not also trip the structure check. When no Tier 2 section can move, move nothing and record a **WARNING** finding, `"body.max_lines: no Tier 2 section left to move"`. After the split, verify that any in-SKILL.md anchor links (e.g. to the catalog/pointer or other moved sections) still resolve, and that every link inside a moved section resolves from its new file.
 
-**If `body.max_lines` reported**, prefer selective split: extract only the largest Tier 2 section(s) to `references/`, keeping Tier 1 content inline (inline passive context achieves 100% task accuracy vs 79% for on-demand retrieval). For a stack capstone the canonical split is the catalog (`Library Reference Index` + `Per-Library Summaries`) → the package's references/stack-catalog.md, leaving an inline pointer (see `{stackSkillTemplatePath}` "Sizing Guidance"). The moved catalog's links resolve from `references/`, so rewrite each `[ref](references/{name}.md)` in it to `[ref]({name}.md)`. This is the **intended** large-stack layout: §4 below accepts the pointer form, so clearing the skill-check body ERROR this way does not also trip the structure check. Fall back to `npx skill-check split-body <skill-dir> --write` if not feasible. After the split, verify that any in-SKILL.md anchor links (e.g. to the catalog/pointer or other moved sections) still resolve, and that every link inside a moved section resolves from its new file.
+**Re-validate a changed package.** When SKILL.md changed across the `--fix` call (not hashed included) or a split ran, run the §1 `{outputValidator}` command again (after a split, SKF Skill Check too), so §4 to §8 record the package as it now stands.
 
-**Re-validate a changed package.** When SKILL.md changed across the `--fix` call (not hashed included) or a split ran, run the §1 `{outputValidator}` command again (after a split, skill-check too), so §4 to §8 record the package as it now stands.
-
-**If unavailable**, do not hand-walk the frontmatter: use `validation.skill_md.frontmatter` from the §1 output-validator run, which checks delimiters, `name` format + directory match (`{stack_name}`), `description` presence/length, and unknown fields against the agentskills.io allow-set. Record each reported issue at its severity as a **WARNING** finding. (If the output validator was *also* unavailable in §1, fall back to the manual checklist: `---` delimiters; `name` lowercase-alphanumeric-plus-hyphens 1-64 chars matching `{stack_name}`; `description` present and 1-1024 chars; only `name`/`description`/`license`/`compatibility`/`metadata`/`allowed-tools` permitted.) Invalid frontmatter will fail `npx skills add` and `npx skill-check check`.
+**If SKF Skill Check printed no JSON (§2)**, do not hand-walk the frontmatter: use `validation.skill_md.frontmatter` from the §1 output-validator run, which checks delimiters, `name` format + directory match (`{stack_name}`), `description` presence/length, and unknown fields against the agentskills.io allow-set. Record each reported issue at its severity as a **WARNING** finding. (If the output validator was *also* unavailable in §1, fall back to the manual checklist: `---` delimiters; `name` lowercase-alphanumeric-plus-hyphens 1-64 chars matching `{stack_name}`; `description` present and 1-1024 chars; only `name`/`description`/`license`/`compatibility`/`metadata`/`allowed-tools` permitted.) Invalid frontmatter will fail `npx skills add` and SKF Skill Check.
 
 ### 4. Validate SKILL.md Body Structure
 
@@ -109,13 +105,13 @@ When the validator is missing, check these rows by hand instead, and when its JS
 
 ### 9. Security Scan
 
-Run the scan whether or not skill-check is available. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the committed package, with the longest timeout your shell tool takes (it ends within two minutes):
+Run the scan whether or not SKF Skill Check printed a result. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the committed package, with the longest timeout your shell tool takes (it ends within two minutes):
 
 ```bash
 uv run {securityScanHelper} run --package "<skill-dir>"
 ```
 
-It runs Snyk Agent Scan, at the version it pins, only when `SNYK_TOKEN` is set, and reads the scanner's own JSON report, so rely on the JSON it prints, never on an exit code. Record each `findings[]` entry's `text` as an advisory **WARNING** finding: security findings do not block the report. Record its `note` in the §10 validation results, as "security scan: {note}" for `pass` and `warn` and as "security scan skipped: {note}" for `skipped`. When `{securityScanHelper}` is missing, record no finding, only the §10 note "security scan skipped: skf-security-scan.py missing"; when the call prints no JSON object, the note "security scan skipped: skf-security-scan.py printed no result".
+It runs SKF's built-in security checks, which need no account or token, so every run scans the package; rely on the JSON it prints, never on an exit code. Record each `findings[]` entry's `text` as an advisory **WARNING** finding: security findings do not block the report. Record its `note` in the §10 validation results, as "security scan: {note}" for `pass` and `warn` and as "security scan skipped: {note}" for `skipped`. When `{securityScanHelper}` is missing, record no finding, only the §10 note "security scan skipped: skf-security-scan.py missing"; when the call prints no JSON object, the note "security scan skipped: skf-security-scan.py printed no result".
 
 Bind `{security_result}` ← the helper's `security_result` (`pass`, `warn` or `skipped`), or `skipped` when the helper is missing or printed no JSON object. Step 9 puts it in the result envelope and the result contract.
 

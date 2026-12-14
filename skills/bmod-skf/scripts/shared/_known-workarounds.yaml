@@ -107,7 +107,7 @@ workarounds:
     fix: "## Setup\n"
     source: gmc-batch-2025-q1
     severity: low
-    description: Lowercase Setup heading fails skill-check validation
+    description: Lowercase Setup heading fails SKF Skill Check validation
 
   - fingerprint: "\\[citation needed\\]"
     fix: ""

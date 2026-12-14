@@ -81,7 +81,7 @@ campaign_workspace_path = "{forge_data_folder}/_campaign"
 # listed at Export and not exported. test-skill fails a Tier A skill below
 # its threshold unless it scores at least 80 (its threshold fallback), so a
 # soft_fallback below 80 only matters for Tier B skills, checked by their
-# quick-skill (skill-check) score, or for a soft_target below 80.
+# quick-skill (SKF Skill Check) score, or for a soft_target below 80.
 
 quality_gate_soft_target = 90
 quality_gate_soft_fallback = 80

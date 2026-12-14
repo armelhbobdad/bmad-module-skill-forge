@@ -2,7 +2,7 @@
 
 ## Overview
 
-External validators (`skill-check check --fix`, `skill-check split-body`, and any future tool that may rewrite SKILL.md frontmatter) occasionally replace, truncate, or otherwise mutate the `description` field — sometimes substituting a generic version, sometimes re-introducing angle-bracket tokens that earlier sanitization removed.
+Tools that may rewrite SKILL.md (SKF Skill Check's `check --fix`, the `skf-shard-body.py` body split, and any future tool that may rewrite SKILL.md frontmatter) can replace, truncate, or otherwise mutate the `description` field. The upstream skill-check's `--fix` did: it sometimes substituted a generic version, and sometimes re-introduced angle-bracket tokens that earlier sanitization removed. SKF Skill Check changes `description` only with `--fix-description`, which no SKF workflow passes, so around its calls the guard is a safety net.
 
 The on-disk description is **authoritative**: it has been compiled (in `skf-create-skill`) or merged (in `skf-update-skill`) with deliberate trigger-optimization. Losing it to a tool's well-meaning rewrite breaks agent discovery quality and can re-introduce angle brackets that create-skill removed, which the Claude platform does not accept in a skill description (it cannot contain XML tags).
 
@@ -32,7 +32,7 @@ A caller may read the `description` value from the file into workflow context as
 
 ### 2. Execute
 
-Run the tool as specified in its section. The LLM performs this step normally — `skill-check check --fix`, `skill-check split-body`, or whatever is documented in the calling stage.
+Run the tool as specified in its section. The LLM performs this step normally: SKF Skill Check's `check --fix`, the `skf-shard-body.py` body split, or whatever is documented in the calling stage.
 
 ### 3 + 4. Verify and Restore
 
@@ -102,6 +102,6 @@ Previously, each tool invocation in each calling stage carried its own copy of t
 
 ## Calling Workflows
 
-- skills/skf-create-skill/references/validate.md: wraps `skill-check check --fix` (§2) and `split-body` (§4). Runs the optional post-restore re-validation.
-- skills/skf-update-skill/references/verify-publish.md: wraps `skill-check check --fix` in §7 and `skill-check split-body --write` in the `body-split.md` §7 loads, then re-checks the [MANUAL] blocks. Does not run post-restore re-validation.
-- skills/skf-quick-skill/references/write-and-validate.md: wraps `skill-check check --fix` in §4, which also states the restore and empty-snapshot rules. With no guard helper it runs skill-check without `--fix`. Does not run post-restore re-validation.
+- skills/skf-create-skill/references/validate.md: wraps SKF Skill Check's `check --fix` (§2) and the `skf-shard-body.py` body split (§4). Runs the optional post-restore re-validation.
+- skills/skf-update-skill/references/verify-publish.md: wraps SKF Skill Check's `check --fix` in §7 and the `skf-shard-body.py` body split in the `body-split.md` §7 loads, then re-checks the [MANUAL] blocks. Does not run post-restore re-validation.
+- skills/skf-quick-skill/references/write-and-validate.md: wraps SKF Skill Check's `check --fix` in §3, which also states the restore and empty-snapshot rules. With no guard helper it runs SKF Skill Check without `--fix`. Does not run post-restore re-validation.

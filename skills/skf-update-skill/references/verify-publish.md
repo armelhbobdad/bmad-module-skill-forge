@@ -14,9 +14,12 @@ verifyProvenanceCompletenessHelper: '{project-root}/_bmad/skf/scripts/skf-verify
 # `{extractionPatternsData}`: §6's node-kind relabel. If it is missing, §6
 # fixes no node kind.
 extractionPatternsDataHelper: '{project-root}/_bmad/skf/scripts/shared/references/extraction-patterns.md'
-# `{hashContentHelper}`: §7 also runs its `hash` subcommand around `skill-check
-# --fix`, besides its [MANUAL] re-check. HALT if it is missing.
+# `{hashContentHelper}`: §7 also runs its `hash` subcommand around SKF Skill
+# Check's `--fix`, besides its [MANUAL] re-check. HALT if it is missing.
 hashContentHelper: '{project-root}/_bmad/skf/scripts/skf-hash-content.py'
+# `{skillCheckHelper}`: §7's SKF Skill Check, its `check --fix` and its `diff`.
+# HALT if it is missing.
+skillCheckHelper: '{project-root}/_bmad/skf/scripts/skf-skill-check.py'
 # `{sourceTreeHelper}`: §9's `advance`. If it is missing, skip the call and
 # continue: it never gates the workflow.
 sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
@@ -28,8 +31,8 @@ cccGitHygieneHelper: '{project-root}/_bmad/skf/scripts/skf-ccc-git-hygiene.py'
 # `{checkWorkspaceDriftHelper}`: §9 passes it to the advance. If it is
 # missing, run the advance without `--drift-helper`, and §9 warns.
 checkWorkspaceDriftHelper: '{project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py'
-# `{validateOutputHelper}`: §7's spec check when no skill-check is found. If
-# the helper is missing, §7 records the check as skipped.
+# `{validateOutputHelper}`: §7's spec check when SKF Skill Check prints no
+# JSON. If the helper is missing, §7 records the check as skipped.
 validateOutputHelper: '{project-root}/_bmad/skf/scripts/skf-validate-output.py'
 # `{securityScanHelper}`: §7 runs it on the written package. If the helper is missing,
 # §7 records the scan as skipped.
@@ -46,12 +49,12 @@ runStateHelper: '{project-root}/_bmad/skf/scripts/skf-update-run-state.py'
 
 ## STEP GOAL:
 
-Check the package write.md wrote (its provenance, skill-check, the [MANUAL] blocks and a security scan), and only then point the active symlink at the new version, move the workspace clone to the commit write.md §3b recorded and close the rollback window.
+Check the package write.md wrote (its provenance, SKF Skill Check, the [MANUAL] blocks and a security scan), and only then point the active symlink at the new version, move the workspace clone to the commit write.md §3b recorded and close the rollback window.
 
 ## Rules
 
 - Focus only on checking the written package and publishing it: write.md wrote the derived artifacts
-- Do not modify merged SKILL.md or `references/` content, apart from §6's citation line and prefix fixes outside `[MANUAL]` blocks, and §7's `skill-check check --fix` edits and body split, which moves no section that holds a `[MANUAL]` block; §7 re-checks the [MANUAL] blocks after them. Any mismatch detected during verification triggers HALT, not repair
+- Do not modify merged SKILL.md or `references/` content, apart from §6's citation line and prefix fixes outside `[MANUAL]` blocks, and §7's SKF Skill Check `check --fix` edits and body split, which moves no section that holds a `[MANUAL]` block; §7 re-checks the [MANUAL] blocks after them. Any mismatch detected during verification triggers HALT, not repair
 - HALT immediately on verification failure: §8 points the `active` link at the new version only after §6 and §7, the last checks that can halt, so every halt before it rolls back a version no reader sees yet. A partial-write skill package is worse than an unchanged one
 - When a helper is not bound, read it again from this file's frontmatter: `{emitEnvelopeHelper}` and `{runStateHelper}`.
 
@@ -76,9 +79,9 @@ The halt leaves `{run_dir}` in place.
 
 ### 0. Description Guard Protocol
 
-**Used by:** §7 (`skill-check check --fix`, the `skf-shard-body.py` body split and `skill-check split-body --write`).
+**Used by:** §7 (SKF Skill Check's `check --fix` and the `skf-shard-body.py` body split).
 
-The deterministic phases are executed via `{descriptionGuardHelper}`: §7 invokes the helper at the capture and verify-restore points around every `skill-check` call.
+The deterministic phases are executed via `{descriptionGuardHelper}`: §7 invokes the helper at the capture and verify-restore points around every call that may edit SKILL.md.
 
 **Guard outputs.** Each `capture`, run while the in-context SKILL.md copy matches the file on disk, writes the description it reads from `{skill_package}/SKILL.md` to `{run_dir}/description-guard.json`, and each `verify-restore` reads it there with `--captured-file`, so the description never passes through a shell string. Bind `{guarded_description}` ← that file's `description`. Bind `{guard_restored}` ← `restored` and `{guard_diff_kind}` ← `diff_kind` from each `verify-restore`. When `{guard_restored}` is true, set the in-context `description` to `{guarded_description}` so later sections do not work from the tool-mutated value, and record `description_guard_restored: true` with the tool name and `description_guard_diff_kind: {guard_diff_kind}` in workflow context for the evidence report (write.md §4). A later `verify-restore` that exits 0 with `{guard_restored}` false leaves those records in place.
 
@@ -154,9 +157,9 @@ Map the re-run's `status` to the `Provenance:` line of the write.md §4 evidence
 
 ### 7. Run Post-Write Validation
 
-skill-check runs once per update, here, against the written package, and once more after a body split (below) to read the score the split left. Check that it is available, never assume it: run `npx skill-check -h`.
+SKF Skill Check runs once per update, here, against the written package, and once more after a body split (below) to read the score the split left. `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no probe comes first.
 
-**Description Guard Protocol:** every invocation below that may modify SKILL.md (`skill-check check --fix`, the `skf-shard-body.py` body split and any `split-body` write) must run inside the four-phase guard defined in §0. Invoke `{descriptionGuardHelper}` at the capture and verify-restore points around each call:
+**Description Guard Protocol:** every invocation below that may modify SKILL.md (SKF Skill Check's `check --fix` and the `skf-shard-body.py` body split) must run inside the four-phase guard defined in §0. Invoke `{descriptionGuardHelper}` at the capture and verify-restore points around each call:
 
 ```bash
 uv run {descriptionGuardHelper} capture "{skill_package}/SKILL.md" > "{run_dir}/description-guard.json"
@@ -166,13 +169,13 @@ uv run {descriptionGuardHelper} verify-restore "{skill_package}/SKILL.md" \
     --captured-file "{run_dir}/description-guard.json"
 ```
 
-**If skill-check is available:**
+**Run SKF Skill Check:**
 
 - **Hash before --fix:** before the §0 guard's `capture` for the `--fix` call below, run `uv run {hashContentHelper} hash "{skill_package}/SKILL.md"` from `{project-root}` and keep the `content_hash` it prints.
-- Run `npx skill-check check "{skill_package}" --fix --format json --no-security-scan` **inside the §0 guard**, with its output captured apart (`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"` after it). One call validates the package against the spec, scores it and fixes what has one answer; `--no-security-scan` leaves the security scan to **Security scan** below. Read the JSON, not the exit code: the quality score (`scores[].score`, the entry matching the skill, or a top-level `qualityScore` on an older skill-check), and the remaining `diagnostics[]`, from the JSON object at the start of `{run_dir}/skill-check.json` (stdout can go on after it, a `Wrote <path>` line when the project config sets a report path). Give the call the longest timeout your shell tool takes. When no "skill-check exited" line came back, the shell tool stopped the call before skill-check finished: still run the guard's `verify-restore` and the second `hash` call below before reading `{run_dir}/skill-check.json`.
+- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity --skill-dir-name {skill_name}` **inside the §0 guard**, with its output captured apart (`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"` after it). One call validates the package against the spec, scores it and fixes what has one answer; it runs no security scan (**Security scan** below does), and its `--fix` leaves `description` alone, since this call never passes `--fix-description`. Read the JSON, not the exit code (it exits 1 when `summary.errorCount` is above 0): the quality score (`scores[].score`, the entry matching the skill) and the remaining `diagnostics[]`, from `{run_dir}/skill-check.json`, which holds nothing after the JSON. When no "skill-check exited" line came back, the shell tool stopped the call before SKF Skill Check finished: still run the guard's `verify-restore` and the second `hash` call below before reading `{run_dir}/skill-check.json`.
 - **Context sync after --fix:** after that call's `verify-restore`, run `uv run {hashContentHelper} hash "{skill_package}/SKILL.md"` again. When the `content_hash` it prints differs from the one kept before the call, or either `hash` call printed no `content_hash`, re-read SKILL.md into the in-context copy, so the report does not work from a copy that differs from the file on disk. The §0 guard has already restored `description` if it diverged.
 - If `body.max_lines` or `body.max_tokens` is reported, load, read the full file and follow `references/body-split.md`, **inside the §0 guard**.
-- When a previous version is on disk (outside gap-driven mode), run `npx skill-check diff "{skill_group}/{baseline_version}/{skill_name}" "{skill_package}"` and record its new and fixed issues as informational; otherwise record `Diff: SKIP`.
+- When a previous version is on disk (outside gap-driven mode), run `uv run {skillCheckHelper} diff "{skill_group}/{baseline_version}/{skill_name}" "{skill_package}" --format json > "{run_dir}/skill-check-diff.json"` and record as informational, from its JSON, the `onlyB` diagnostics (new in this version) and the `onlyA` ones (fixed since the previous version), with their `counts`; when the file holds no JSON object, record `Diff: SKIP (SKF Skill Check diff failed)`. Otherwise record `Diff: SKIP`.
 
 **Re-check the [MANUAL] blocks** once `--fix` and any split have run, from `{project-root}`:
 
@@ -181,11 +184,11 @@ uv run {hashContentHelper} manual-verify "{skill_package}/SKILL.md" \
     --inventory "{manual_inventory}"
 ```
 
-On `ok` false, HALT with status `halted-for-manual-mismatch`, as write.md §1 does. The halt procedure takes `phase: "write:verify-manual-integrity"`, `path: "{skill_package}/SKILL.md"`, `reason: "[MANUAL] blocks changed after skill-check: modified {modified}; missing {missing}"`. Alert the user: "**[MANUAL] section integrity failure after skill-check.** Blocks modified (interior changed): {modified}. Blocks missing (markers lost): {missing}. Verified against the inventory `{manual_inventory}`. {manual_recovery}", with `{manual_recovery}` as write.md §1 gives it: §8 has not pointed the `active` link at a new version yet, so this halt rolls back as write.md §1's does.
+On `ok` false, HALT with status `halted-for-manual-mismatch`, as write.md §1 does. The halt procedure takes `phase: "write:verify-manual-integrity"`, `path: "{skill_package}/SKILL.md"`, `reason: "[MANUAL] blocks changed after SKF Skill Check: modified {modified}; missing {missing}"`. Alert the user: "**[MANUAL] section integrity failure after SKF Skill Check.** Blocks modified (interior changed): {modified}. Blocks missing (markers lost): {missing}. Verified against the inventory `{manual_inventory}`. {manual_recovery}", with `{manual_recovery}` as write.md §1 gives it: §8 has not pointed the `active` link at a new version yet, so this halt rolls back as write.md §1's does.
 
-**If skill-check is unavailable:** record `Diff: SKIP`, and check the structure by script instead: use `{validateOutputHelper}` (SKF's `skf-validate-output.py` helper under the module root) and, from `{project-root}`, run `uv run {validateOutputHelper} "{skill_package}"`. Record `Spec compliance: PASS (skf-validate-output.py)` when it reports no issue, and `Spec compliance: WARN (skf-validate-output.py)` with each issue it reports otherwise; when the helper is missing, record `Spec compliance: SKIP (skill-check unavailable, no validator)`. Nothing here changes SKILL.md, so the [MANUAL] re-check above does not run.
+**If `{run_dir}/skill-check.json` does not start with a JSON object**, SKF Skill Check stopped before it validated (exit 2 on a usage or internal error, which prints nothing on stdout): record `Diff: SKIP`, and check the structure by script instead: use `{validateOutputHelper}` (SKF's `skf-validate-output.py` helper under the module root) and, from `{project-root}`, run `uv run {validateOutputHelper} "{skill_package}"`. Record `Spec compliance: PASS (skf-validate-output.py)` when it reports no issue, and `Spec compliance: WARN (skf-validate-output.py)` with each issue it reports otherwise; when the helper is missing, record `Spec compliance: SKIP (SKF Skill Check failed, no validator)`.
 
-**Security scan**, whether or not skill-check is available: use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and, from `{project-root}`, run `uv run {securityScanHelper} run --package "{skill_package}"` with the longest timeout your shell tool takes (it ends within two minutes). It runs Snyk Agent Scan, at the version it pins, only when `SNYK_TOKEN` is set, and reads the scanner's own JSON report, so rely on the JSON it prints, never on an exit code. Record the Validation Summary's `Security` row from its `security_result` and `note`: `Security: PASS ({note})` for `pass`, `Security: WARN ({note}: {each findings[] entry's text})` for `warn`, each finding an advisory warning, and `Security: SKIP ({note})` for `skipped`. When `{securityScanHelper}` is missing, record `Security: SKIP (skf-security-scan.py missing)`; when the call prints no JSON object, record `Security: SKIP (skf-security-scan.py printed no result)`.
+**Security scan**, whether or not SKF Skill Check printed a result: use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and, from `{project-root}`, run `uv run {securityScanHelper} run --package "{skill_package}"` with the longest timeout your shell tool takes (it ends within two minutes). It runs SKF's built-in security checks, which need no account or token, so every update scans the package; rely on the JSON it prints, never on an exit code. Record the Validation Summary's `Security` row from its `security_result` and `note`: `Security: PASS ({note})` for `pass`, `Security: WARN ({note}: {each findings[] entry's text})` for `warn`, each finding an advisory warning, and `Security: SKIP ({note})` for `skipped`. When `{securityScanHelper}` is missing, record `Security: SKIP (skf-security-scan.py missing)`; when the call prints no JSON object, record `Security: SKIP (skf-security-scan.py printed no result)`.
 
 Record the results in the evidence report's Validation Summary (write.md §4): `Spec compliance` from the score and the remaining `diagnostics[]`, `Diff`, and `Security` as the security scan rule above reads it (its first word `PASS`, `WARN` or `SKIP`, its note in parentheses after it), with any `description_guard_restored` event the §0 protocol recorded. They are advisory: do not block on warnings.
 
