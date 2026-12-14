@@ -25,15 +25,18 @@ should look at it.
                       BiDi override (U+202D, U+202E), any BiDi control in a
                       script file, an unbalanced BiDi control or a
                       left-to-right embedding or isolate in a code example,
-                      and a run of zero-width characters. review: a lone
-                      zero-width character in Latin text, a mid-text byte
-                      order mark, an unbalanced BiDi control or an embedding
-                      or isolate in Latin prose, a lone supplementary
-                      variation selector. Right-to-left text, first-strong
+                      and a run of zero-width characters, direction marks
+                      (LRM, RLM, ALM), U+206A to U+206F or soft hyphens.
+                      review: a lone zero-width character in Latin text, a
+                      mid-text byte order mark, an unbalanced BiDi control
+                      or an embedding or isolate in Latin prose, a lone
+                      supplementary variation selector, a run mixing U+FE0E
+                      and U+FE0F. Right-to-left text, first-strong
                       isolates (what i18n libraries print), emoji sequences,
                       ideographic variation sequences, joiners inside
-                      complex scripts and a zero-width space between CJK or
-                      Thai words give no finding.
+                      complex scripts, a zero-width space between CJK or
+                      Thai words, one direction mark or soft hyphen alone and
+                      a doubled U+FE0F (or U+FE0E) give no finding.
   secret.patterns     high: provider tokens (AWS, GitHub, Slack, OpenAI,
                       Anthropic, Stripe live keys, Google API keys, Hugging
                       Face, GitLab, npm, PyPI, SendGrid, Groq, DigitalOcean,
@@ -214,6 +217,9 @@ VS_BMP_FIRST, VS_BMP_LAST = 0xFE00, 0xFE0F
 VS_SUP_FIRST, VS_SUP_LAST = 0xE0100, 0xE01EF
 BLACK_FLAG = 0x1F3F4  # subdivision flags (England, Scotland, Wales) are tag sequences
 SOFT_HYPHEN = 0x00AD
+# Marks a lone one of is ordinary (an LRM or RLM in right-to-left text, a hyphenation hint) but a run of is not:
+# LRM, RLM, ALM, the deprecated format characters U+206A to U+206F, and the soft hyphen.
+MARKS = {0x200E, 0x200F, 0x061C, SOFT_HYPHEN} | set(range(0x206A, 0x2070))
 
 
 
@@ -227,7 +233,7 @@ def _char_class(*items) -> re.Pattern:
 
 
 # Every character the unicode rule inspects and the phrase rules strip.
-SPECIAL = _char_class(*sorted(BIDI | HIDDEN), SOFT_HYPHEN, (TAG_FIRST, TAG_LAST), (VS_BMP_FIRST, VS_BMP_LAST),
+SPECIAL = _char_class(*sorted(BIDI | HIDDEN | MARKS), (TAG_FIRST, TAG_LAST), (VS_BMP_FIRST, VS_BMP_LAST),
                       (VS_SUP_FIRST, VS_SUP_LAST))
 
 # Look-alike letters folded to ASCII before the phrase rules read a line.
@@ -586,12 +592,15 @@ def check_unicode(line: str, in_code: bool, is_script: bool, file_start: bool) -
             first = i if first is None else first
             i += 1
             continue
-        if cp in HIDDEN:
+        if cp in HIDDEN or cp in MARKS:
             j = i
-            while j < n and ord(line[j]) in HIDDEN:
+            while j < n and (ord(line[j]) in HIDDEN or ord(line[j]) in MARKS):
                 j += 1
             run = line[i:j]
             nxt = line[j] if j < n else ""
+            if len(run) == 1 and cp in MARKS:
+                i = j
+                continue  # one mark alone, as right-to-left text and hyphenated words hold them
             severity = _hidden_verdict(run, prev, nxt, in_code, file_start and i == 0)
             if severity:
                 names = ", ".join(dict.fromkeys(_code(ord(ch)) for ch in run))
