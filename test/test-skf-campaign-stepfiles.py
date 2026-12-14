@@ -1197,6 +1197,19 @@ def test_the_capstone_gets_the_architecture_document_setup_recorded() -> None:
     assert "The Capstone now passes a found document to `skf-create-stack-skill` as well" in fragment
 
 
+def test_the_capstone_always_passes_its_own_stack_name() -> None:
+    """The capstone always passes the helper's name, the campaign name plus `-campaign`: without it SS names the
+    stack `{project_name}-stack`, the project's own stack, and the campaign name defaults to the project name, so
+    a headless compose run re-composed the project's stack, dropped its libraries and moved its `active` link."""
+    section = _section(_step("step-07-capstone.md"), 3)
+    [line] = [line for line in section.splitlines() if line.startswith("- `stack_name`:")]
+    for token in ("always the `stack_name` that `uv run {manifestScript} --stack-name {stateFile}` prints",
+                  "with `-campaign` added", "`acme-web` gives `acme-web-campaign-stack`", "Never leave it out"):
+        assert token in line, token
+    for stale in ("leave the input out", "when it prints null", "SS names the stack `{project_name}-stack`"):
+        assert stale not in _step("step-07-capstone.md"), stale
+
+
 def test_the_plan_gate_offers_unattended() -> None:
     text = _step("step-02-strategy.md")
     gate = _section(text, 6)

@@ -10,7 +10,8 @@ duplicate name are errors, every repo_url comes out in the one shape the pin
 stage reads, an empty name is filled from the repository, and dangling
 depends_on names and Tier A on Tier B dependencies are reported in the
 entries campaign-deps.py reports too. --stack-name gives the capstone a name
-create-stack-skill accepts.
+create-stack-skill accepts, `<campaign>-campaign`, never the project's own
+stack name.
 """
 
 from __future__ import annotations
@@ -348,35 +349,61 @@ def test_dependency_problems_name_skill_and_dependency():
 
 
 class TestStackName:
+    """The capstone is `<campaign>-campaign-stack`, never `{project_name}-stack`: a campaign is named
+    after the project unless the operator names it, and `{project_name}-stack` is the name
+    create-stack-skill gives the project's own stack, which a capstone must not re-compose."""
+
     @pytest.mark.parametrize(
         "campaign_name, expected",
         [
-            ("Acme (web)", "acme-web"),
-            ("Caf\u00e9 Launch", "caf-launch"),
-            ("platform-stack", "platform-stack"),
-            ("!!!", None),
-            ("", None),
-            (None, None),
+            ("Acme (web)", "acme-web-campaign"),
+            ("Caf\u00e9 Launch", "caf-launch-campaign"),
+            ("platform-stack", "platform-campaign"),
+            ("my-campaign", "my-campaign-campaign"),
+            ("!!!", "campaign"),
+            ("", "campaign"),
+            (None, "campaign"),
         ],
-        ids=["edge-punctuation", "non-ascii", "keeps-stack-suffix", "nothing-left", "empty", "missing"],
+        ids=["edge-punctuation", "non-ascii", "drops-stack-suffix", "keeps-campaign-suffix", "nothing-left",
+             "empty", "missing"],
     )
     def test_names(self, campaign_name, expected):
         assert mod.stack_name(campaign_name) == expected
 
     def test_long_name_leaves_room_for_the_suffix(self):
         name = mod.stack_name("Platform " + "x" * 80)
-        assert len(name) == mod.MAX_NAME - len("-stack")
+        assert name.endswith("-campaign")
+        assert len(name + "-stack") == mod.MAX_NAME
         assert mod.is_skill_name(name + "-stack")
 
     def test_cut_never_ends_on_a_hyphen(self):
-        name = mod.stack_name("a" * 57 + " b")
-        assert name == "a" * 57
+        name = mod.stack_name("a" * 48 + " b")
+        assert name == "a" * 48 + "-campaign"
+        assert mod.is_skill_name(name + "-stack")
+
+    @pytest.mark.parametrize(
+        "project_name",
+        ["skf-accept-131", "acme-web", "campaign", "my-campaign", "platform-stack", "x" * 58,
+         "a" * 48 + "-campaign", "a" * 49 + "-campaign"],
+    )
+    def test_the_capstone_never_takes_the_projects_own_stack(self, project_name):
+        # Setup names the campaign after the project unless the operator names it, and SS names a
+        # stack run without stack_name `{project_name}-stack`: the capstone must land elsewhere.
+        name = mod.stack_name(project_name)
+        assert name + "-stack" != project_name + "-stack"
+        assert mod.is_skill_name(name + "-stack")
 
     def test_cli_reads_the_campaign_name_from_state(self, tmp_path, capsys):
         state = tmp_path / "_campaign-state.yaml"
         state.write_text(yaml.safe_dump({"campaign": {"name": "Acme Web"}, "skills": []}), encoding="utf-8")
         assert mod.main(["--stack-name", str(state)]) == 0
-        assert json.loads(capsys.readouterr().out) == {"stack_name": "acme-web"}
+        assert json.loads(capsys.readouterr().out) == {"stack_name": "acme-web-campaign"}
+
+    def test_cli_prints_a_name_for_an_unusable_campaign_name(self, tmp_path, capsys):
+        state = tmp_path / "_campaign-state.yaml"
+        state.write_text(yaml.safe_dump({"campaign": {"name": "!!!"}, "skills": []}), encoding="utf-8")
+        assert mod.main(["--stack-name", str(state)]) == 0
+        assert json.loads(capsys.readouterr().out) == {"stack_name": "campaign"}
 
     def test_cli_missing_state(self, tmp_path, capsys):
         assert mod.main(["--stack-name", str(tmp_path / "none.yaml")]) == 2

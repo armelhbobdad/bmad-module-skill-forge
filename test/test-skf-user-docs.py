@@ -1451,6 +1451,23 @@ def test_campaign_doc_follows_setup_strategy_and_the_exit_codes():
     assert "Strategy rejects such a plan with exit code 4" in tiers and "(`tier_inversions`)" in tiers
 
 
+def test_campaign_doc_names_the_capstone_apart_from_the_projects_own_stack():
+    """The capstone is `<campaign name>-campaign-stack`: the campaign name defaults to the project name, and
+    `<project>-stack` is the stack create-stack-skill builds for the project, which the capstone leaves alone."""
+    manifest = _script(CAMPAIGN / "scripts" / "campaign-parse-manifest.py")
+    assert manifest.stack_name("acme-web") + "-stack" == "acme-web-campaign-stack"
+    doc = _read(CAMPAIGN_DOC)
+    [row] = [line for line in doc.splitlines() if line.startswith("| 6 | Capstone |")]
+    assert "`<campaign name>-campaign-stack`" in row
+    [capstone] = [line for line in doc.splitlines() if line.startswith("- **One capstone stack skill**:")]
+    for token in ("`<campaign name>-campaign-stack`", "less a trailing `-stack`",
+                  "`acme-web` gives `acme-web-campaign-stack`",
+                  "The campaign name is your project name unless you gave one",
+                  "leaves `<project>-stack`, the stack `skf-create-stack-skill` builds for your project when run alone, "
+                  "untouched"):
+        assert token in capstone, token
+
+
 def test_campaign_doc_follows_the_state_helper_and_the_result_line():
     """#587, #593: one helper writes, archives and recovers the state; the log is typed; the line has a schema."""
     contracts = _read(CAMPAIGN / "references" / "campaign-contracts.md")
