@@ -54,10 +54,10 @@ helper, the skills-module helper, the public-API extractor, the atomic
 writer and the two validators): no file is fetched, parsed, copied or left
 unchecked by hand (#599).
 
-Step 5 takes the validation verdict from skill-check's JSON, not its exit
-code (#885), runs skill-check with --no-security-scan and reads the security
-scan as skipped, warn or pass from the JSON skf-security-scan.py prints,
-since skill-check 1.2.0 passes none of the scanner's findings on (#892). It
+Step 5 takes the validation verdict from SKF Skill Check's JSON, not its
+exit code (#885). SKF Skill Check runs no security scan, so step 5 reads the
+scan as skipped, warn or pass from the JSON skf-security-scan.py prints, from
+SKF's built-in checks (#892). It
 tells a `--fix` rewrite from SKILL.md's hash before and after the call, since
 skill-check 1.2.0's JSON lists no fix (#901).
 
@@ -2041,7 +2041,7 @@ def _success_payload(section: str, quality_score: str = "91", issues: str | None
               '"{extraction confidence}"': '"high"', '"{active_pointer}"': '"symlink"',
               "{language_resolution}": '"detected"', "{detected_languages}": '["python"]',
               "{zero_exports_rescue}": "null", "{validation_issues}": issues,
-              # #902: the outcome step 5 binds when no SNYK_TOKEN lets the scan run
+              # #902: the outcome step 5 binds when skf-security-scan.py is missing or prints no result
               '"{security_result}"': '"skipped"'}
     payload = _staged(section, "result-context.json")
     for placeholder, value in sample.items():
@@ -2146,8 +2146,9 @@ def test_the_success_payload_builds_the_schema_envelope():
 
 
 def test_a_scan_that_could_not_run_reaches_the_printed_line(tmp_path):
-    """#902: finalize §3's payload, filled with the `skipped` step 5 binds without SNYK_TOKEN, makes `emit` print a
-    line whose summary carries it, as the result file does; a value outside the schema's three stops `emit`."""
+    """#902: finalize §3's payload, filled with the `skipped` step 5 binds when the scan gives no result, makes
+    `emit` print a line whose summary carries it, as the result file does; a value outside the schema's three stops
+    `emit`."""
     section = _section(_read(FINALIZE), "### 3. Result Envelope and Result Contract", "### 4. ")
     package = tmp_path / "skills" / "demo" / "1.0.0" / "demo"
     package.mkdir(parents=True)
