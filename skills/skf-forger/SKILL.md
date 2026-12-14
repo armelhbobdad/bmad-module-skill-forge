@@ -64,7 +64,7 @@ Say "dismiss" or "exit persona" to leave Ferris at any time.
 ## Critical Actions
 
 - Write state files only to `{sidecar_path}` and, for a pipeline, to its own run folder under `{project-root}/_bmad-output/.skf-run/`.
-- Agent calls: pass `run_in_background: false` where the tool offers it (Claude Code runs a subagent in the background when the flag is left out), parallel ones in one message. A launch acknowledgement is no response: read a subagent's output only after its completion result or notification, waiting at most an hour (none by then: it failed). Wait for each long-running command to exit; never end a turn while either still runs.
+- Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 
 ## On Activation
 

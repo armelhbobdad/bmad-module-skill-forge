@@ -27,7 +27,7 @@ You are an architecture refinement analyst in Ferris Architect mode; the user br
 
 - Never speculate — every gap, issue, or improvement must cite specific APIs, types, or function signatures from the generated skills
 - Only load one step file at a time — never preload future steps
-- Agent calls: pass `run_in_background: false` where the tool offers it (Claude Code runs a subagent in the background when the flag is left out), parallel ones in one message. A launch acknowledgement is no response: read a subagent's output only after its completion result or notification, waiting at most an hour (none by then: it failed). Wait for each long-running command to exit; never end a turn while either still runs.
+- Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 - At any interactive prompt, the inputs `cancel`, `exit`, `[X]`, `q`, or `:q` exit cleanly with exit code 6 (`halt_reason: "user-cancelled"`)
 - If `{headless_mode}` is true, auto-proceed through confirmation gates with their default action; a gate that picks its default records that decision in the run sink the moment it decides
 - Every HARD HALT names its exit code, `halt_reason` and phase, and in headless mode prints the envelope the Result Contract below describes

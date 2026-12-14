@@ -42,22 +42,26 @@ printed no result line. So:
 
 - all sixteen SKILL.md files, Ferris's Critical Actions included, carry one
   identical rule: an Agent call passes `run_in_background: false` where the
-  tool offers it, since Claude Code runs a subagent in the background when
-  the flag is left out (#1037); on any host, a subagent's output is read
-  only once its completion result or notification has arrived, never at a
-  launch acknowledgement, within an hour; every long-running command is
-  waited for, and no turn ends while either still runs (13.1: the 13.0.0
-  dogfood host's Agent tool had no such flag, so Test Skill read its
-  inventory file before the subagent wrote it); no file under skills/ still
-  asks for the flag on every Agent call;
+  tool offers it (#1037); on any host, a subagent's output is read only
+  after its completion result or notification, never at a launch
+  acknowledgement (13.1: the 13.0.0 dogfood host's Agent tool had no such
+  flag); a host that delivers that result only in a later turn (an
+  interactive Claude Code session in fork mode) ends the turn for it and
+  resumes the step without dispatching again, while under `claude -p` or
+  the SDK no turn ends while a subagent or long-running command runs; a
+  subagent silent an hour after launch failed, is stopped if the host can,
+  and is waited for no more; no file under skills/ still asks for the flag
+  on every Agent call;
 - the steps that read what a subagent wrote repeat the rule where they
   dispatch it: Test Skill's coverage-check.md §1 (the inventory) and §2
   (the signature judges) save a response only once it has finished and
   HALT `helper-failed` after an hour, Verify Stack's integrations.md
   merges the summaries only once every subagent of the batch has reported,
-  and Stack Skill's compose-extract.md writes the bundle only once every
-  constituent reader has finished; Test Skill renews its run lock when a
-  subagent finishes, never when it launches;
+  and Stack Skill's compose-extract.md writes the bundle, and its
+  parallel-extract.md stores or fails a library's extraction, only once
+  the subagent has finished; tool-resolution.md names those sites; Test
+  Skill renews its run lock when a subagent finishes, never when it
+  launches;
 - Create Skill's staged-file cleanup (fetch-docs.md §3 and §5c, extract.md
   §2a, compile.md §1a) runs `skf-clear-staged.py`, never an `rm` on a
   placeholder path, which an agent that binds the placeholder to a shell
@@ -540,22 +544,27 @@ def test_the_run_log_command_records_the_detail_as_it_is(tmp_path):
 # The one rule sentence every SKILL.md carries, word for word. It names the flag's value, not only the flag: Claude
 # Code runs a subagent in the background when the flag is left out, so "never with `run_in_background`" read word for
 # word started one there (#1037). It holds on a host whose Agent tool has no such flag too: the 13.0.0 dogfood host
-# answered each dispatch at once, and Test Skill read the inventory file before the subagent wrote it, so the output is
-# read only after the completion result or notification, within a bounded wait.
+# answered each dispatch at once with a launch acknowledgement, so the output is read only after the completion result
+# or notification. An interactive Claude Code session in fork mode (its default) can only deliver that in a later
+# turn, so the turn ends there; only `claude -p` and the SDK, where Claude can wait, stay in the turn.
 FOREGROUND_RULE = (
-    "- Agent calls: pass `run_in_background: false` where the tool offers it (Claude Code runs a subagent in the "
-    "background when the flag is left out), parallel ones in one message. A launch acknowledgement is no response: "
-    "read a subagent's output only after its completion result or notification, waiting at most an hour (none by "
-    "then: it failed). Wait for each long-running command to exit; never end a turn while either still runs.")
+    "- Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a "
+    "subagent's output only after its completion result or notification, never at a launch acknowledgement; if "
+    "that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each "
+    "long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an "
+    "hour after launch failed: stop it if the host can, and wait no more.")
 # Each thing the rule must say, so a reworded copy that drops one fails here as well as on the word-for-word check.
 FOREGROUND_CLAUSES = (
     "Agent calls: pass `run_in_background: false` where the tool offers it",
-    "A launch acknowledgement is no response",
-    "read a subagent's output only after its completion result or notification",
-    "waiting at most an hour",
+    "Read a subagent's output only after its completion result or notification, never at a launch acknowledgement",
+    "if that comes only in a later turn, end the turn and resume the step without dispatching again",
     "Wait for each long-running command to exit",
-    "never end a turn while either still runs",
+    "under `claude -p` or the SDK end no turn while either runs",
+    "A subagent silent an hour after launch failed: stop it if the host can, and wait no more",
 )
+# The clause before 13.1's round-1 review: it kept every run in its turn, which an interactive session in fork mode,
+# whose subagent result only comes in a later turn, cannot do.
+UNQUALIFIED_TURN = "never end a turn while either still runs"
 # The wording the rule had before 13.1: it asked for the flag on every Agent call, which a host without it cannot do.
 UNCONDITIONAL_FLAG = "on every Agent call"
 SKILLS = sorted(d.name for d in SRC.iterdir() if d.name.startswith("skf-") and (d / "SKILL.md").is_file())
@@ -577,8 +586,9 @@ NEGATION_RE = re.compile(r"(?i)\b(?:never|not|no|nor|without|omit(?:s|ted|ting)?
 INTERACTIVE_INDEX = ("in an interactive run, an index that can outlast that timeout may run in the background "
                      "instead, the step waiting for it to exit before it goes on; a headless run keeps it in the "
                      "foreground")
-# The one other "in the background" the scan allows: the rule's reason for passing the flag, which names the tool's
-# default only right after the instruction that overrides it (#1037).
+# The one other "in the background" the scan allows: a reason for passing the flag, which names the tool's default
+# only right after the instruction that overrides it (#1037). The shared rule no longer gives it, to fit the host split
+# into Setup Forge's SKILL.md budget.
 FLAG_DEFAULT = ("pass `run_in_background: false` where the tool offers it (Claude Code runs a subagent in the "
                 "background when the flag is left out)")
 SCANNED = {".md", ".py", ".yaml", ".toml", ".json", ".csv"}
@@ -711,12 +721,16 @@ def test_every_skill_md_keeps_subagents_and_long_commands_waited_for(skill):
 
 
 def test_the_rule_holds_on_a_host_without_the_flag():
-    """13.1 (dogfood F-8): the flag is passed where the tool offers it, a launch acknowledgement is never read as
-    the subagent's response, the wait is bounded, and no turn ends while a subagent or a long command runs."""
+    """13.1 (dogfood F-8): the flag is passed where the tool offers it, and a launch acknowledgement is never read
+    as the subagent's response. A host that delivers the result only in a later turn ends the turn for it and
+    resumes the step without dispatching again; only `claude -p` and the SDK stay in the turn. The wait is bounded,
+    and a subagent past it is stopped where the host can and waited for no more."""
     for clause in FOREGROUND_CLAUSES:
         assert clause in FOREGROUND_RULE, clause
-    assert FLAG_DEFAULT in FOREGROUND_RULE
     assert FOREGROUND_RULE.index(FOREGROUND_CLAUSES[1]) < FOREGROUND_RULE.index(FOREGROUND_CLAUSES[2])
+    # the old clause kept an interactive run in its turn, where the result can only come in a later one
+    assert UNQUALIFIED_TURN not in FOREGROUND_RULE
+    assert "end no turn" not in FOREGROUND_RULE.split("under `claude -p` or the SDK", 1)[0]
 
 
 def test_no_file_still_asks_for_the_flag_on_every_agent_call():
@@ -815,16 +829,39 @@ def test_stack_code_mode_stores_an_extraction_only_once_its_subagent_finished():
     assert text.index("Launch subprocesses in parallel") < text.index(wait) < text.index("### 3. Handle Extraction")
 
 
+# The call sites tool-resolution.md names as repeating the rule, each with the text that repeats it.
+WAIT_SITES = {
+    "Test Skill's coverage-check.md (§1 and §2)": ("skf-test-skill/references/coverage-check.md",
+                                                   "A launch acknowledgement is no response and is never saved."),
+    "Verify Stack's integrations.md": ("skf-verify-stack/references/integrations.md",
+                                       "(a launch acknowledgement is no report)"),
+    "Stack Skill's compose-extract.md": ("skf-create-stack-skill/references/compose-extract.md",
+                                         "(a launch acknowledgement is no response)"),
+    "parallel-extract.md": ("skf-create-stack-skill/references/parallel-extract.md",
+                            "(a launch acknowledgement is no response)"),
+}
+
+
 def test_tool_resolution_says_how_to_wait_on_any_host():
     text = _flat(SRC / "bmod-skf" / "scripts" / "knowledge" / "tool-resolution.md")
     for needle in ("Pass `run_in_background: false` where the Agent tool offers it.",
                    "answer at once with a launch acknowledgement (an agent or task id), which is no response",
                    "read what the subagent returns or writes only after its completion result or notification has "
                    "arrived",
-                   "at most an hour in all, and never end the turn to wait",
+                   "An interactive Claude Code session with fork mode on, its default, delivers that only in a later "
+                   "turn: end the turn to receive it, then carry on at the same step without dispatching again.",
+                   "Under `claude -p` or the SDK, stay in the turn until it arrives.",
+                   "Count the hour from the launch (note the time when you dispatch)",
+                   "failed and is no longer waited for, so stop it if the host can",
                    "Test Skill HALTs `helper-failed`",
                    "renews it when a subagent finishes, never when it launches"):
         assert needle in text, needle
+    # no reason that the dogfood contradicts, and no tool the current host has removed
+    assert "work is lost" not in text and "waits for a task's output" not in text
+    # each site it names as repeating the rule does repeat it
+    for name, (rel, repeat) in WAIT_SITES.items():
+        assert name in text, name
+        assert repeat in _flat(SRC / rel), rel
 
 
 # ─── Create Skill clears its staged files through a helper, never an rm on a placeholder path ──
