@@ -1197,6 +1197,57 @@ def test_the_capstone_gets_the_architecture_document_setup_recorded() -> None:
     assert "The Capstone now passes a found document to `skf-create-stack-skill` as well" in fragment
 
 
+def test_the_capstone_always_passes_its_own_stack_name() -> None:
+    """The capstone always passes the helper's name, the campaign name plus `-campaign`: without it SS names the
+    stack `{project_name}-stack`, the project's own stack, and the campaign name defaults to the project name, so
+    a headless compose run re-composed the project's stack, dropped its libraries and moved its `active` link. The
+    helper gets the project name too, so an operator-named campaign whose `-campaign` name gives the project's own
+    stack takes `-capstone` instead."""
+    section = _section(_step("step-07-capstone.md"), 3)
+    [line] = [line for line in section.splitlines() if line.startswith("- `stack_name`:")]
+    for token in ("always the `stack_name` that "
+                  "`uv run {manifestScript} --stack-name {stateFile} --project-name \"{project_name}\"` prints",
+                  "the campaign name as a skill name, less a trailing `-stack`, plus `-campaign`, cut so the `-stack` "
+                  "SS appends still fits in 64 characters", "`acme-web` gives `acme-web-campaign-stack`",
+                  "`campaign` when nothing usable is left",
+                  "When `-campaign` would land on the project's own stack, `{project_name}-stack`, it takes "
+                  "`-capstone` instead (`capstone` for the fallback)", "Never leave it out"):
+        assert token in line, token
+    for stale in ("leave the input out", "when it prints null", "SS names the stack `{project_name}-stack`",
+                  "with `-campaign` added"):
+        assert stale not in _step("step-07-capstone.md"), stale
+
+
+@pytest.mark.parametrize(
+    "project_name, campaign_name, expected",
+    [("My App", "Acme Web", "acme-web-campaign"), ("Marketing Campaign", "Marketing", "marketing-capstone"),
+     ("", "Acme Web", "acme-web-campaign")],
+    ids=["space", "space-own-stack", "empty"],
+)
+def test_the_capstone_stack_name_call_survives_any_project_name(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], project_name: str, campaign_name: str, expected: str
+) -> None:
+    """step-07's own `--stack-name` call, split as a shell splits it: a project name holding a space, or an empty
+    one from preflight, still prints the capstone's name, where an unquoted placeholder made the helper exit 2
+    with nothing on stdout and left SS only its own default, the project's own stack."""
+    import importlib.util
+
+    [call] = [c for c in re.findall(r"`(uv run \{manifestScript\} --stack-name [^`]+)`",
+                                    _section(_step("step-07-capstone.md"), 3))]
+    state = tmp_path / "_campaign-state.yaml"
+    state.write_text(yaml.safe_dump({"campaign": {"name": campaign_name}, "skills": []}), encoding="utf-8")
+    # Only the project name goes through the shell split: a Windows temp path's backslashes would not survive it.
+    argv = [str(state) if arg == "{stateFile}" else arg
+            for arg in shlex.split(call.replace("{project_name}", project_name))]
+    assert argv[:3] == ["uv", "run", "{manifestScript}"] and str(state) in argv, argv
+    spec = importlib.util.spec_from_file_location("campaign_parse_manifest_stepfiles",
+                                                  CAMPAIGN_DIR / "scripts" / "campaign-parse-manifest.py")
+    manifest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(manifest)
+    assert manifest.main(argv[3:]) == 0
+    assert json.loads(capsys.readouterr().out) == {"stack_name": expected}
+
+
 def test_the_plan_gate_offers_unattended() -> None:
     text = _step("step-02-strategy.md")
     gate = _section(text, 6)
