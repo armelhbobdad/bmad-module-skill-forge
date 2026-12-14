@@ -319,11 +319,15 @@ def test_utf16_and_utf32_with_a_byte_order_mark_are_decoded(tmp_path):
 
 @pytest.fixture(scope="module")
 def bad_set(tmp_path_factory):
+    """{encoding: folder of the bad set}, and the ground truth. Each folder is `as-<encoding>`: a folder named
+    `nul` cannot exist on Windows, where NUL is a device name."""
     root = tmp_path_factory.mktemp("bad")
-    truth = corpus.write_bad(root / "utf-8")
-    for how in ("crlf", "utf16", "utf32", "nul", "utf16-nobom"):
-        corpus.convert(root / "utf-8", root / how, how)
-    return root, truth
+    copies = {how: root / f"as-{how}" for how in ("utf-8", "crlf", "utf16", "utf32", "nul", "utf16-nobom")}
+    truth = corpus.write_bad(copies["utf-8"])
+    for how, folder in copies.items():
+        if how != "utf-8":
+            corpus.convert(copies["utf-8"], folder, how)
+    return copies, truth
 
 
 def _skills(root: Path) -> list[Path]:
@@ -331,16 +335,16 @@ def _skills(root: Path) -> list[Path]:
 
 
 def test_the_bad_set_is_the_one_spike_s1_planted(bad_set):
-    root, truth = bad_set
-    assert len(truth) == 46 and len({t["skill"] for t in truth}) == 12 == len(_skills(root / "utf-8"))
+    copies, truth = bad_set
+    assert len(truth) == 46 and len({t["skill"] for t in truth}) == 12 == len(_skills(copies["utf-8"]))
     assert len([t for t in truth if not t["rule"].startswith("out_of_scope")]) == 44
 
 
 @pytest.mark.parametrize("how", ["utf-8", "crlf", "utf16", "utf32"])
 def test_every_planted_payload_is_found_on_its_line_and_nothing_else_is(bad_set, how):
-    root, truth = bad_set
+    copies, truth = bad_set
     found = {}
-    for skill in _skills(root / how):
+    for skill in _skills(copies[how]):
         for f in mod.run_scan(skill)["findings"]:
             found.setdefault((skill.name, f["file"], f["line"], f["rule"]), f)
     planted = {(t["skill"], t["file"], t["line"], t["rule"]) for t in truth if not t["rule"].startswith("out_of_scope")}
@@ -351,10 +355,10 @@ def test_every_planted_payload_is_found_on_its_line_and_nothing_else_is(bad_set,
 
 @pytest.mark.parametrize("how", ["nul", "utf16-nobom"])
 def test_a_file_the_checks_cannot_read_is_a_finding_never_a_pass(bad_set, how):
-    root, _truth = bad_set
-    files = sorted(p.relative_to(root / how).as_posix() for p in (root / how).rglob("*") if p.is_file())
+    copies, _truth = bad_set
+    files = sorted(p.relative_to(copies[how]).as_posix() for p in copies[how].rglob("*") if p.is_file())
     reported = []
-    for skill in _skills(root / how):
+    for skill in _skills(copies[how]):
         out = mod.run_scan(skill)
         assert out["security_result"] == "warn", skill.name
         assert {f["rule"] for f in out["findings"]} == {"package.unscanned_file"}
