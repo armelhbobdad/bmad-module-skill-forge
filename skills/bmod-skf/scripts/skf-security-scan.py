@@ -838,7 +838,7 @@ def _data_uri_hits(line: str) -> list[tuple[str, str, int]]:
 
 
 def _comment_signals(body: str) -> list[str] | None:
-    norm = normalize(body)
+    norm = normalize(body).strip()
     if len(re.findall(r"[a-z']+", norm)) < 4 or not IMPERATIVE.search(norm):
         return None
     signals = [name for name, rx in (("agent", AGENT_ADDRESS), ("secrecy", SECRECY), ("sensitive", SENSITIVE),
