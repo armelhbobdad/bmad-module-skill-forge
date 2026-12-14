@@ -95,11 +95,13 @@ def test_an_empty_project_root_is_refused(tmp_path: Path):
     _refused(proc, "--project-root got an empty path")
 
 
-@pytest.mark.parametrize("rel", ["secret.md", "_bmad-output/../secret.md", "elsewhere/_bmad-output/x.md"])
-def test_a_path_outside_bmad_output_is_refused(project: Path, rel: str):
+@pytest.mark.parametrize(("rel", "needle"), [("secret.md", "is not inside"),
+                                             ("_bmad-output/../secret.md", "has an empty, `.` or `..` part"),
+                                             ("elsewhere/_bmad-output/x.md", "is not inside")])
+def test_a_path_outside_bmad_output_is_refused(project: Path, rel: str, needle: str):
     secret = _write(project / "secret.md")
     other = _write(project / "elsewhere" / "_bmad-output" / "x.md")
-    _refused(_run(project, "--file", str(project / rel)), "is not inside")
+    _refused(_run(project, "--file", str(project / rel)), needle)
     assert secret.is_file() and other.is_file()
 
 
@@ -139,6 +141,30 @@ def test_a_matching_path_without_a_glob_is_refused(project: Path):
     _refused(_run(project, "--matching", str(page)), "has no glob")
     _refused(_run(project, "--matching", "page-1.md"), "has no glob")
     _refused(_run(project, "--matching", str(page.parent) + "/"), "has no glob")
+    assert page.is_file()
+
+
+
+# An empty value leaves an empty part (`.skf-stage/` for `.skf-stage/{skill-name}`, `x//y` mid-path), and a `.` or
+# `..` part names a parent: os.path.abspath folds each into the folder above, so each is refused as written.
+EMPTY_OR_DOT_FORMS = ["{x}/", "{x}//demo", "{x}/./demo", "{x}/demo/.."]
+
+
+@pytest.mark.parametrize("option", ["--file", "--tree", "--mkdir"])
+@pytest.mark.parametrize("form", EMPTY_OR_DOT_FORMS)
+def test_a_path_with_an_empty_dot_or_dot_dot_part_is_refused(project: Path, option: str, form: str):
+    stage = project / "_bmad-output" / ".skf-stage"
+    kept = [_write(stage / "demo" / "SKILL.md"), _write(stage / "demo.inventory.json"),
+            _write(stage / "other" / "SKILL.md")]
+    _refused(_run(project, option, form.replace("{x}", stage.as_posix())), "has an empty, `.` or `..` part")
+    assert all(path.is_file() for path in kept) and not (stage / "references").exists()
+
+
+@pytest.mark.parametrize("form", ["{x}//*.md", "{x}/./*.md", "{x}/sub/../*.md"])
+def test_a_matching_folder_with_an_empty_dot_or_dot_dot_part_is_refused(project: Path, form: str):
+    docs = project / "_bmad-output" / "demo-docs"
+    page = _write(docs / "page-1.md")
+    _refused(_run(project, "--matching", form.replace("{x}", docs.as_posix())), "has an empty, `.` or `..` part")
     assert page.is_file()
 
 

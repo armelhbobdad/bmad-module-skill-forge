@@ -33,8 +33,10 @@ Every path must name something strictly inside <project-root>/_bmad-output,
 after the folders on its way are resolved: a folder there that is a link to
 a place outside it does not count as inside. The checks run on every path
 before anything is removed, so a refused call changes nothing. Refused: an
-empty path, one that still holds a `{placeholder}`, one outside
-`_bmad-output` or `_bmad-output` itself, a `--file` that is a folder, a
+empty path, one that still holds a `{placeholder}`, one with an empty part
+(a doubled or trailing separator, which an empty value leaves) or a `.` or
+`..` part, read as written, one outside `_bmad-output` or `_bmad-output`
+itself, a `--file` that is a folder, a
 `--tree` that is a file, and a `--matching` path whose last part holds no
 glob character (`*`, `?` or `[`).
 
@@ -74,6 +76,8 @@ OUTPUT_FOLDER = "_bmad-output"
 # A step placeholder the agent did not fill in, such as `{skill-name}`.
 PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_-]*\}")
 GLOB_CHARS = frozenset("*?[")
+# The separators of a path as written: `/`, and `\\` on Windows.
+SEPARATOR_RE = re.compile("[" + re.escape(os.sep + (os.altsep or "")) + "]")
 
 
 class Refused(Exception):
@@ -89,15 +93,25 @@ def _inside(target: Path, base: Path) -> bool:
     return target != base and base in target.parents
 
 
+def _parts_checked(raw: str, shown: str, option: str) -> None:
+    """Refuse an empty part (a doubled or trailing separator: what an empty value leaves, as `.skf-stage/` for
+    `.skf-stage/{skill-name}`) and a `.` or `..` part, read as written, since os.path.abspath folds each into the
+    folder above."""
+    parts = SEPARATOR_RE.split(os.path.splitdrive(raw)[1])
+    if len(parts) > 1 and parts[0] == "":  # the leading separator of an absolute path
+        parts = parts[1:]
+    if any(part in ("", ".", "..") for part in parts):
+        raise Refused(f"{option} {shown} has an empty, `.` or `..` part")
+
+
 def _checked(raw: str, base: Path, option: str) -> Path:
     """The path `raw` names, its folders resolved and its last part kept, once it passes the checks."""
     if not raw or not raw.strip():
         raise Refused(f"{option} got an empty path")
     if PLACEHOLDER_RE.search(raw):
         raise Refused(f"{option} {raw} still holds a placeholder")
+    _parts_checked(raw, raw, option)
     path = Path(os.path.abspath(raw))
-    if path.name in ("", ".", ".."):
-        raise Refused(f"{option} {raw} names no file or folder")
     # The last part stays as written, so a link there is the link itself and never what it points at.
     target = _real(path.parent) / path.name
     if not _inside(target, base):
@@ -111,6 +125,10 @@ def _matching(raw: str, base: Path) -> list[Path]:
         raise Refused("--matching got an empty path")
     if PLACEHOLDER_RE.search(raw):
         raise Refused(f"--matching {raw} still holds a placeholder")
+    # The folder part as written; the last part, the glob, is checked below.
+    last = max(raw.rfind(os.sep), raw.rfind(os.altsep) if os.altsep else -1)
+    if last > 0:
+        _parts_checked(raw[:last], raw, "--matching")
     path = Path(os.path.abspath(raw))
     pattern = path.name
     if pattern in ("", ".", "..") or not any(c in GLOB_CHARS for c in pattern):
@@ -134,6 +152,7 @@ def _folder(raw: str, base: Path, trees: list[tuple[Path, Path]]) -> Path:
     """The folder a `--mkdir` names. Under a --tree of the same call, it is read below that tree's checked
     path, since the tree (a link there included) is gone before the folder is created."""
     if raw and raw.strip() and not PLACEHOLDER_RE.search(raw):
+        _parts_checked(raw, raw, "--mkdir")
         path = Path(os.path.abspath(raw))
         for written, target in trees:
             if path == written or written in path.parents:

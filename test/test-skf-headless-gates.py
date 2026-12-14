@@ -856,19 +856,23 @@ def _clear_values(project: Path) -> dict[str, str]:
     }
 
 
-def _run_clear(call: str, project: Path) -> dict:
+def _clear_proc(call: str, project: Path, **values: str) -> subprocess.CompletedProcess:
     # Split the documented line as a POSIX shell would, then run it without one: Windows runners have no usable
     # bash (`bash` there is the WSL launcher), and the quoting is what an agent copies.
     argv = shlex.split(call)
     assert argv[:2] == ["uv", "run"], argv
-    values = _clear_values(project)
+    values = {**_clear_values(project), **{f"{{{name}}}": value for name, value in values.items()}}
     filled = []
     for arg in [sys.executable, *argv[2:]]:
         for name, value in values.items():
             arg = arg.replace(name, value)
         assert "{" not in arg, arg
         filled.append(arg)
-    proc = subprocess.run(filled, capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=project)
+    return subprocess.run(filled, capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=project)
+
+
+def _run_clear(call: str, project: Path) -> dict:
+    proc = _clear_proc(call, project)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
 
@@ -919,6 +923,19 @@ def test_the_documented_calls_remove_only_what_each_step_names(tmp_path):
     assert not docs.exists() and (out / "skf-skills" / "demo" / "SKILL.md").is_file()
     assert (stage / "other.inventory.json").is_file()
 
+
+
+def test_compile_reset_with_an_empty_skill_name_removes_nothing(tmp_path):
+    """An empty `{skill-name}` (a shell variable set in an earlier call) leaves compile.md §1a naming `.skf-stage/`
+    and `.skf-stage//references`: the helper refuses the call, and no other skill's staged files go."""
+    stage = tmp_path / "project" / "_bmad-output" / ".skf-stage"
+    staged = ["demo/SKILL.md", "demo.inventory.json", "other/SKILL.md", "other.inventory.json"]
+    for rel in staged:
+        (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+        (stage / rel).write_text("x", encoding="utf-8")
+    proc = _clear_proc(CLEAR_CALLS["compile.md"][0], tmp_path / "project", **{"skill-name": ""})
+    assert proc.returncode == 1 and json.loads(proc.stderr)["status"] == "refused", (proc.stdout, proc.stderr)
+    assert all((stage / rel).is_file() for rel in staged) and not (stage / "references").exists()
 
 def test_ferris_ends_a_headless_failure_on_its_result_line():
     """#1171 architecture-3 and enhancement-7: a `claude -p` caller reads the last line, so a failed headless code
