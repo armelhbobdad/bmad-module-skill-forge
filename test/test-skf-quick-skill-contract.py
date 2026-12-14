@@ -3223,3 +3223,66 @@ def test_the_drafts_are_staged_in_the_run_folder_and_installed_as_written(tmp_pa
     assert rm, rescope
     run(rm.group(1))
     assert sorted(p.name for p in run_dir.iterdir()) == ["metadata.json"]
+
+
+# --------------------------------------------------------------------------
+# 13.1: the description SKF Skill Check scores in full
+# --------------------------------------------------------------------------
+
+SKILL_CHECK_PORT = REPO / "skills" / "bmod-skf" / "scripts" / "skf-skill-check.py"
+
+
+def test_compile_asks_for_a_use_when_clause_and_50_characters():
+    """Quick Skill's description carries a literal `Use when` and 50 characters, the two description rules SKF
+    Skill Check scores, so a campaign's Tier B gate reads a full description score. A `--description` or [E] text
+    is the user's and is used as written; an interactive preview says once what it lacks and what that costs."""
+    text = _read(COMPILE)
+    [rule] = [line for line in text.splitlines() if line.startswith("- `description`: ")]
+    assert rule.startswith("- `description`: non-empty, max 1024 chars, optimized for agent discovery. Use third-person "
+                           "voice")
+    for phrase in ("**It must contain a literal `Use when` clause and run to at least 50 characters:**",
+                   "(`description.use_when_phrase`, `description.min_recommended_length`)",
+                   "takes 15 points off the quality score for each one missed",
+                   "then add `Use when` and the tasks it serves", "never a bare verb after it (`Use when parses ...`)",
+                   "Name only tasks the lead or an extracted export names, never one you infer",
+                   "Over 1024 characters, shorten the lead, never the clause."):
+        assert phrase in rule, phrase
+    [override] = [line for line in text.splitlines() if line.startswith("- **Description:** ")]
+    assert "used as written" in override and "length/voice checks" not in override
+    assert "never reword it, add a `Use when` clause to it or lengthen it" in override
+    assert "worded by the `description` rule above" in override
+    [edit] = [line for line in text.splitlines() if line.startswith("- **IF E**")]
+    assert "and use it as written, as §2 uses an override." in edit
+    preview = _section(text, "### 5. Present Compiled Output for Review", "### 6. ")
+    headless, interactive = preview.split("**Otherwise (interactive mode):**")
+    assert "Use when" not in headless
+    [note] = [line for line in interactive.splitlines() if line.startswith("{only in the first preview of a description")]
+    assert "came from `--description` or [E] and holds no `Use when` clause or runs under 50 characters" in note
+    assert note.endswith("(85 at most, 70 with both). [C] keeps it; [E] replaces it.}")
+    # The template's placeholder asks for the same shape; the flag table says the override is kept.
+    assert 'then a "Use when ..." clause, at least\n  50 characters in all.' in _read(TEMPLATE)
+    assert "| `--description \"<string>\"` | Replaces the extracted description in step 4 §2, which uses it as written. |" \
+        in _read(SKILL)
+
+
+@pytest.mark.parametrize(("description", "missed", "points"), [
+    (None, [], 30),
+    ("A fast JSON parser for Node.js", ["description.min_recommended_length", "description.use_when_phrase"], 0),
+    ("JSON parser. Use when parsing JSON.", ["description.min_recommended_length"], 15),
+])
+def test_compile_writes_a_description_skf_skill_check_scores_in_full(tmp_path, description, missed, points):
+    """The rule's own example scores the full 30 description points with the port; the README tagline it starts
+    from scores 0, and a `Use when` clause under 50 characters 15, the 15 points a miss costs."""
+    [rule] = [line for line in _read(COMPILE).splitlines() if line.startswith("- `description`: ")]
+    example = re.search(r'gives "([^"]+)"', rule).group(1).replace("{repo_name}", "acme")
+    assert re.search(r"\buse\s+when\b", example, re.IGNORECASE) and 50 <= len(example) <= 1024, example
+    skill = tmp_path / "acme"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text(f"---\nname: acme\ndescription: >\n  {description or example}\n---\n\n# acme\n\n"
+                                    "## Overview\n\nA JSON parser.\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, str(SKILL_CHECK_PORT), "check", str(skill), "--format", "json",
+                           "--profile", "parity", "--skill-dir-name", "acme"], capture_output=True, text=True,
+                          encoding="utf-8", check=False)
+    report = json.loads(done.stdout)
+    assert sorted(d["ruleId"] for d in report["diagnostics"] if d["ruleId"].startswith("description.")) == missed
+    assert report["scores"][0]["breakdown"]["description"] == points
