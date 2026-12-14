@@ -3230,6 +3230,7 @@ def test_the_drafts_are_staged_in_the_run_folder_and_installed_as_written(tmp_pa
 # --------------------------------------------------------------------------
 
 SKILL_CHECK_PORT = REPO / "skills" / "bmod-skf" / "scripts" / "skf-skill-check.py"
+CAMPAIGN_DOCS = REPO / "docs" / "campaign.md"
 
 
 def test_compile_asks_for_a_use_when_clause_and_50_characters():
@@ -3259,10 +3260,13 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
     [note] = [line for line in interactive.splitlines() if line.startswith("{only in the first preview of a description")]
     assert "came from `--description` or [E] and holds no `Use when` clause or runs under 50 characters" in note
     assert note.endswith("(85 at most, 70 with both). [C] keeps it; [E] replaces it.}")
-    # The template's placeholder asks for the same shape; the flag table says the override is kept.
+    # The template's placeholder asks for the same shape; the flag table and the user docs say the override is kept.
     assert 'then a "Use when ..." clause, at least\n  50 characters in all.' in _read(TEMPLATE)
     assert "| `--description \"<string>\"` | Replaces the extracted description in step 4 §2, which uses it as written. |" \
         in _read(SKILL)
+    [flag] = [line for line in _read(DOCS).splitlines() if line.startswith('- `--description "<string>"`: ')]
+    assert "Quick Skill uses it as written, so give it a `Use when` clause and at least 50 characters" in flag
+    assert "so a Tier B description needs both to pass the default gate" in _read(CAMPAIGN_DOCS)
 
 
 @pytest.mark.parametrize(("description", "missed", "points"), [

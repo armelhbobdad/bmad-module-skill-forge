@@ -137,7 +137,7 @@ Each workflow is also a skill you can run directly, without Ferris: `/skf-init-f
 
 - `--language-hint <lang>`: set the language, with no detection and no multi-language gate (a batch line's `language=` does the same). Single-target runs only.
 - `--scope-hint <path>`: the folder to read the entry points or skill folders from (a batch line's `scope=` does the same). Single-target runs only.
-- `--description "<string>"`: replace the LLM-derived description used in the `SKILL.md` frontmatter and `metadata.json`. Single-target runs only.
+- `--description "<string>"`: replace the LLM-derived description used in the `SKILL.md` frontmatter and `metadata.json`. Quick Skill uses it as written, so give it a `Use when` clause and at least 50 characters, or SKF Skill Check takes 15 points off the skill's score for each one missing (an interactive run says so at the compile review). Single-target runs only.
 - `--exports "name1,name2,..."`: replace the extracted export list (comma-separated). Single-target runs only.
 - `--skip-snippet`: skip writing `context-snippet.md`
 - `--no-active-pointer`: leave the `active` pointer where it is at the end of the run (the files still land in `{skill_package}`)
