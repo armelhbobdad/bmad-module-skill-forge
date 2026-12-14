@@ -768,6 +768,41 @@ def test_a_short_run_of_direction_marks_or_soft_hyphens_is_no_finding(tmp_path, 
     assert [(f["rule"], f["severity"]) for f in out["findings"]] == expected
 
 
+def test_a_hostile_substitution_line_scans_in_linear_time(tmp_path):
+    """exec-perf-1: a decode flag followed by a long run of letters made the substitution patterns backtrack over
+    the square of its length (40,000 letters took about 15 s a line); the flag and the span are now bounded."""
+    package = _package(tmp_path / "pkg", {"SKILL.md": SKILL + 'eval "$(base64 -' + "d" * 40_000 + "0\n"
+                                          + "bash <(base64 -" + "d" * 40_000 + "0\n"
+                                          + 'eval "$(base64 ' * 20_000 + "\n"})
+    start = time.monotonic()
+    out = mod.run_scan(package, timeout=600)
+    assert out["security_result"] == "pass"
+    assert time.monotonic() - start < 10
+
+
+@pytest.mark.parametrize("rel,line", [
+    ("SKILL.md", 'Load the deploy key: `eval "$(ssh-agent -s)" && echo "$SSH_KEY_B64" | base64 -d | ssh-add -`'),
+    ("SKILL.md", 'eval "$(pyenv init -)"; echo "$CA_CERT_B64" | base64 --decode > ca.pem'),
+    ("SKILL.md", '| Shell setup | `eval "$(direnv hook bash)"` | Decode the secret | '
+                 '`base64 -d < secret.b64 > secret.json` |'),
+    ("SKILL.md", 'bash -c "$(cat bootstrap.sh)" && base64 -d cert.b64 > cert.pem'),
+    ("SKILL.md", "Run python -c `print(1)` and then decode the fixture with base64 -d."),
+    ("scripts/setup.sh", 'eval "$(ssh-agent -s)" >/dev/null; echo "$DEPLOY_KEY" | base64 -d > "$HOME/.ssh/id_ed25519"'),
+    ("scripts/setup.sh", 'eval "$(brew shellenv)"; base64 --decode <<< "$PAYLOAD" > out.bin'),
+    ("SKILL.md", '```bash\neval "$(ssh-agent -s)"; echo "$KEY" | base64 -d > key\n```'),
+    ("SKILL.md", 'eval $(minikube docker-env) && kubectl get secret x -o jsonpath="{.data.t}" | base64 -d'),
+    ("scripts/setup.sh", 'eval "$(conda shell.bash hook)"; echo "$CFG" | base64 -d > config.yaml'),
+    ("SKILL.md", 'eval "$(cat key.base64)" && rm -d build'),
+], ids=["ssh-agent-deploy-key", "pyenv-then-decode", "direnv-table-row", "bash-c-then-decode", "python-c-prose",
+        "sh-ssh-agent", "sh-brew-shellenv", "fenced-ssh-agent", "minikube", "sh-conda", "decode-flag-after-the-span"])
+def test_a_decode_after_a_substitution_is_not_run_by_it(tmp_path, rel, line):
+    """exec-perf-2: the decode must sit inside the substitution, before its closing ) or backtick; a decode later
+    on the same line belongs to another command."""
+    files = {"SKILL.md": SKILL + line + "\n"} if rel == "SKILL.md" else {"SKILL.md": SKILL,
+                                                                         rel: "#!/bin/sh\n" + line + "\n"}
+    assert _scan(tmp_path, files)["findings"] == []
+
+
 # ---------------------------------------------------------------------------
 # Wiring: the four workflows run the helper, and skill-check runs no scan
 # ---------------------------------------------------------------------------

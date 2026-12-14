@@ -695,7 +695,8 @@ class Chain:
 
 # What runs the output of a command substitution, $(...) or backticks, or reads a process substitution, <(...):
 # a shell, eval, or an interpreter's -c or -e.
-SUBST_RUNNER = r"\b(?:(?:ba|z|k|da)?sh\s+-c|python[23]?\s+-c|(?:perl|ruby|node)\s+-e|eval)\s+[\"']?(?:\$\(|`)"
+RUNS_SUBST = r"\b(?:(?:ba|z|k|da)?sh\s+-c|python[23]?\s+-c|(?:perl|ruby|node)\s+-e|eval)\s+[\"']?"
+SUBST_RUNNER = RUNS_SUBST + r"(?:\$\(|`)"
 PROC_RUNNER = r"(?:\b(?:(?:ba|z|k|da)?sh|source|python[23]?|perl|ruby|node)|(?:^|\s)\.)\s+<\(\s*"
 CURL_PIPE = [
     Chain(rf"\b{FETCH}\b", SHELL, 3),
@@ -710,12 +711,21 @@ CURL_PIPE = [
 # Words one of the patterns of a rule needs: a line holding none skips the rule.
 CURL_CUES = ("curl", "wget", "fetch", "http", "iwr", "irm", "invoke-", "downloadstring", "iex")
 B64_CUES = ("base64", "decode", "atob", "powershell", "pwsh", "marshal")
-B64_DECODE_CMD = r"\bbase64\b[^|\n]{0,60}?\s(?:-[a-z]*d[a-z]*|--decode)\b"
+B64_FLAG = r"\s(?:-[a-z]{0,8}d[a-z]{0,8}|--decode)\b"  # bounded: a long run of letters cannot backtrack
+B64_DECODE_CMD = r"\bbase64\b[^|\n]{0,60}?" + B64_FLAG
+
+
+def _decode_inside(close: str) -> str:
+    """A base64 decode command inside a substitution: it starts within 200 characters and ends before `close`."""
+    return rf"[^\n{close}]{{0,200}}?\bbase64\b[^|\n{close}]{{0,60}}?" + B64_FLAG
+
+
 B64_EXEC = [
     Chain(B64_DECODE_CMD, SHELL, 3),
     Chain(B64_DECODE_CMD, INTERPRETER, 3),
-    re.compile(SUBST_RUNNER + r"[^\n]{0,200}?" + B64_DECODE_CMD),
-    re.compile(PROC_RUNNER + r"[^\n)]{0,200}?" + B64_DECODE_CMD),
+    re.compile(RUNS_SUBST + r"\$\(" + _decode_inside(")")),
+    re.compile(RUNS_SUBST + "`" + _decode_inside("`")),
+    re.compile(PROC_RUNNER + _decode_inside(")")),
     re.compile(r"(?<![\w.])(?:exec|eval)\s*\([^\n]{0,200}?\b(?:b(?:64|32|85|16)decode|a85decode|decodebytes"
                r"|decodestring)\s*\("),
     re.compile(r"(?<![\w.])(?:exec|eval)\s*\([^\n]{0,200}?\bcodecs\.decode\s*\("),
