@@ -3386,10 +3386,13 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
                    "An empty, blank (whitespace only) or over-1024-character override cannot be a skill's description: "
                    "do not use it, word the description by the `description` rule above",
                    'record `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
-                   '"description-override-dropped: --description was <empty, blank, or N characters long>; Quick Skill '
-                   'wrote the description"` naming which, and §5 says so.',
+                   '"description-override-dropped: --description was <empty, blank, or N characters long>, so it was '
+                   'not used"` naming which, and §5 says so.',
                    "worded by the `description` rule above"):
         assert phrase in override, (phrase, override)
+    # #1340 review R2-1: the warning says only what happened to the flag; an [E] reply can write the description
+    # after it, so it never says Quick Skill wrote it.
+    assert "wrote the description" not in override
     [edit] = [_flat(line) for line in text.splitlines() if line.startswith("- **IF E**")]
     for phrase in ("When the reply is empty, blank (whitespace only) or over 1024 characters, say that a description "
                    "holds 1 to 1024 characters and ask again", "otherwise use it as written, as §2 uses an override."):
