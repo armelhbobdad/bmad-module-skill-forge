@@ -3032,6 +3032,14 @@ def _compile_render_call() -> str:
     return block.rstrip("\n").splitlines()[-1]
 
 
+def _tag_pin_warning_text() -> str:
+    """The warning the rule writes to {run_dir}/tag-pin-warning.txt, as the step words it."""
+    m = re.search(r"write `(tag-pin-version-kept: [^`]*)` to `\{run_dir\}/tag-pin-warning\.txt` with a file write",
+                  _flat(_tag_pin()))
+    assert m, _tag_pin()
+    return m.group(1)
+
+
 def test_a_tag_pin_beside_another_workflows_build_keeps_its_v_folder():
     """After the ownership check and its refusals, before any directory or the overwrite question: the rule renders
     metadata.json again through the renderer, rebinds the version and the package, stages the snippet again,
@@ -3062,24 +3070,33 @@ def test_a_tag_pin_beside_another_workflows_build_keeps_its_v_folder():
             in text.split("---\n", 2)[1])
     # The renderer writes the version, never a hand edit: compile §3's call with the one flag added.
     assert _nested_bash_block(rule, "--keep-version-prefix") == _compile_render_call() + " --keep-version-prefix\n"
-    assert _nested_bash_block(rule, "--warning") == (
-        'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "tag-pin-version-kept: '
-        '{repo_name}/{plain_version} holds a {kept_generator} build, so the skill was written to '
-        '{repo_name}/{version} as before"\n')
+    write_section = _section(text, "### 2. Write Deliverables", "### 3. ")
+    flat = _flat(rule)
+    # #1341 review R1: the warning says the skill was written, so the rule only stages it in a file and §2 records
+    # it once every file is written: a refusal or a kept build that halts below leaves no such warning.
+    assert "--warning" not in rule and "{emitEnvelopeHelper}" not in rule
+    assert _tag_pin_warning_text() == ("tag-pin-version-kept: {repo_name}/{plain_version} holds a {kept_generator} "
+                                       "build, so the skill was written to {repo_name}/{version} as before")
+    assert ("§2 records it once every file is written, so a refusal or the overwrite question below that halts the "
+            "run leaves no such warning.") in flat
+    assert _nested_bash_block(write_section, "tag-pin-warning.txt") == (
+        'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/tag-pin-warning.txt")"\n')
+    record = _section(text, "**When `{run_dir}/tag-pin-warning.txt` exists**", "**If any write fails")
+    assert text.index("Confirm after each write:") < text.index(record)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
-def test_a_tag_pin_over_a_create_skill_build_is_written_to_its_v_folder(tmp_path):
+CREATE_SKILL_BUILD = {"name": "dequal", "version": "2.0.3", "generated_by": "create-skill", "confidence_tier": "Forge",
+                      "tool_versions": {"skf": "13.1.0"}}
+
+
+def _tag_pin_scene(tmp_path: Path):
     """The review's proj3: Create Skill's build at skills/dequal/2.0.3/, `active` on it, and Quick Skill pinned
-    dequal@v2.0.3. The documented commands run as written: compile §3 renders 2.0.3, whose write check names the
-    create-skill build (a headless run would halt with exit 5 there); the rule renders v2.0.3 again, whose write
-    check finds no build, so the run writes v2.0.3/ as before SKF 13.1 and leaves the build and `active` alone."""
+    dequal@v2.0.3, staged as compile §3 stages it. Returns the group, the run folder and a runner that fills in the
+    step's placeholders and runs a command through bash, the helpers from this checkout."""
     group = tmp_path / "skills" / "dequal"
     built = group / "2.0.3" / "dequal"
     built.mkdir(parents=True)
-    create_skill = {"name": "dequal", "version": "2.0.3", "generated_by": "create-skill", "confidence_tier": "Forge",
-                    "tool_versions": {"skf": "13.1.0"}}
-    (built / "metadata.json").write_text(json.dumps(create_skill), encoding="utf-8")
+    (built / "metadata.json").write_text(json.dumps(CREATE_SKILL_BUILD), encoding="utf-8")
     os.symlink("2.0.3", group / "active")
     run_dir = tmp_path / "run"
     run_dir.mkdir()
@@ -3097,36 +3114,103 @@ def test_a_tag_pin_over_a_create_skill_build_is_written_to_its_v_folder(tmp_path
     def run(command: str) -> str:
         script = (command.replace("uv run {quickMetadataRenderer}", f'{python} "{RENDERER}"')
                   .replace("uv run {skillInventoryHelper}", f'{python} "{SCRIPTS / "skf-skill-inventory.py"}"')
+                  .replace("uv run {emitEnvelopeHelper}", f'{python} "{EMITTER}"')
                   .replace("{run_dir}", run_dir.as_posix()).replace("{project-root}", (tmp_path / "project").as_posix())
                   .replace("{skills_output_folder}", (tmp_path / "skills").as_posix()).replace("{repo_name}", "dequal")
-                  .replace("{forge_data_folder}", (tmp_path / "forge-data").as_posix()))
+                  .replace("{forge_data_folder}", (tmp_path / "forge-data").as_posix())
+                  .replace("{plain_version}", "2.0.3").replace("{kept_generator}", "create-skill"))
         done = subprocess.run([bash, "-c", script], capture_output=True, text=True, timeout=60, check=False)
         assert done.returncode == 0, done.stderr
         return done.stdout
 
-    def write_check(version: str) -> dict:
-        command = _nested_bash_block(_read(WRITE_AND_VALIDATE), "--write-check")
-        return json.loads(run(command.replace("{version}", version)))["write_check"]
+    return group, run_dir, run
 
-    def rendered() -> str:
-        return json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))["version"]
 
+def _tag_pin_write_check(run, version: str) -> dict:
+    command = _nested_bash_block(_read(WRITE_AND_VALIDATE), "--write-check")
+    return json.loads(run(command.replace("{version}", version)))["write_check"]
+
+
+def _tag_pin_fires(run, run_dir: Path) -> None:
+    """compile §3 renders 2.0.3, whose write check names the create-skill build (a headless run would halt with
+    exit 5 there), so the rule's condition holds; then every command of the rule runs as written."""
     run(_compile_render_call())
-    version = rendered()
+    version = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))["version"]
     assert version == "2.0.3"
-    first = write_check(version)
+    first = _tag_pin_write_check(run, version)
     assert (first["verdict"], first["version_generated_by"]) == ("ok", "create-skill")
-    # The rule's condition holds: another workflow's build, and the renderer dropped the pin's v.
-    assert staged["version"] in ("v" + version, "V" + version)
+    pinned = json.loads((run_dir / "metadata-input.json").read_text(encoding="utf-8"))["version"]
+    assert pinned in ("v" + version, "V" + version)
+    blocks = _bash_blocks(_tag_pin())
+    assert blocks and "--keep-version-prefix" in blocks[0]
+    for block in blocks:
+        run(block.replace("{version}", "v2.0.3"))
 
-    run(_nested_bash_block(_tag_pin(), "--keep-version-prefix"))
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
+def test_a_tag_pin_over_a_create_skill_build_is_written_to_its_v_folder(tmp_path):
+    """The documented commands run as written: the rule renders v2.0.3 again, whose write check finds no build, so
+    the run writes v2.0.3/ as before SKF 13.1 and leaves the build and `active` alone. The warning waits in its
+    file until §2 has written the files, then §2's call records it in the run sink as the rule worded it."""
+    group, run_dir, run = _tag_pin_scene(tmp_path)
+    _tag_pin_fires(run, run_dir)
     kept = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))
     assert (kept["version"], kept["source_commit"]) == ("v2.0.3", "v2.0.3")
-    second = write_check(kept["version"])
+    second = _tag_pin_write_check(run, kept["version"])
     assert (second["verdict"], second["version_generated_by"], second["marked_active_version"]) == (
         "ok", None, "2.0.3")
-    assert json.loads((built / "metadata.json").read_text(encoding="utf-8")) == create_skill
+    built = group / "2.0.3" / "dequal"
+    assert json.loads((built / "metadata.json").read_text(encoding="utf-8")) == CREATE_SKILL_BUILD
     assert os.readlink(group / "active") == "2.0.3"
+    # Nothing is in the run sink before §2: the rule's file write stages the warning, §2 records it.
+    assert not (run_dir / "warnings.jsonl").exists()
+    warning = (_tag_pin_warning_text().replace("{repo_name}", "dequal").replace("{plain_version}", "2.0.3")
+               .replace("{kept_generator}", "create-skill").replace("{version}", "v2.0.3"))
+    (run_dir / "tag-pin-warning.txt").write_text(warning, encoding="utf-8")
+    write = _section(_read(WRITE_AND_VALIDATE), "### 2. Write Deliverables", "### 3. ")
+    run(_nested_bash_block(write, "tag-pin-warning.txt"))
+    recorded = [json.loads(line) for line in (run_dir / "warnings.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert recorded == ["tag-pin-version-kept: dequal/2.0.3 holds a create-skill build, so the skill was written to "
+                        "dequal/v2.0.3 as before"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
+@pytest.mark.parametrize("at_v", ["create-skill", "not-skf"])
+def test_a_tag_pin_run_that_halts_says_nothing_was_written(tmp_path, at_v):
+    """#1341 review R1 (repros verify-r1 and verify-r1b): v2.0.3/ also holds another workflow's build, so a
+    headless run keeps it at GATE [default: N] and halts with exit 5, or holds a file SKF did not make, so the
+    second ownership check refuses it with exit 9. Either halt's envelope carries no warning that says the skill
+    was written to dequal/v2.0.3."""
+    group, run_dir, run = _tag_pin_scene(tmp_path)
+    beside = group / "v2.0.3" / "dequal"
+    beside.mkdir(parents=True)
+    if at_v == "create-skill":
+        (beside / "metadata.json").write_text(json.dumps({**CREATE_SKILL_BUILD, "version": "v2.0.3"}),
+                                              encoding="utf-8")
+    else:
+        (beside / "NOTES.md").write_text("mine\n", encoding="utf-8")
+    _tag_pin_fires(run, run_dir)
+    second = _tag_pin_write_check(run, "v2.0.3")
+    if at_v == "create-skill":
+        assert (second["verdict"], second["version_generated_by"]) == ("ok", "create-skill")
+        halt = {"phase": "write-and-validate", "halt_reason": "overwrite-cancelled",
+                "reason": "Kept the create-skill build: a headless run never replaces another workflow's build",
+                "skill_package": beside.as_posix(), "details": {"existing_generator": "create-skill"}}
+        code = 5
+    else:
+        assert second["verdict"] == "not-skf-output"
+        halt = {"phase": "write-and-validate", "halt_reason": "not-skf-output",
+                "reason": "dequal is not SKF output: nothing was written.", "skill_package": None,
+                "details": {"folder": beside.as_posix()}}
+        code = 9
+    proc = subprocess.run([sys.executable, str(EMITTER), "emit-halt", "--workflow", "skf-quick-skill", "--run-dir",
+                           str(run_dir), "--target", "stderr"], input=json.dumps(halt).encode("utf-8"),
+                          capture_output=True, timeout=60)
+    [line] = [line for line in proc.stderr.decode("utf-8").splitlines()
+              if line.startswith("SKF_QUICK_SKILL_RESULT_JSON: ")]
+    envelope = json.loads(line.split(": ", 1)[1])
+    assert (envelope["exit_code"], envelope["halt_reason"]) == (code, halt["halt_reason"])
+    assert not [w for w in envelope["warnings"] if w.startswith("tag-pin-version-kept")], envelope["warnings"]
 
 
 # --------------------------------------------------------------------------
@@ -3353,7 +3437,7 @@ def test_the_drafts_are_staged_in_the_run_folder_and_installed_as_written(tmp_pa
     assert (run_dir / "SKILL.md").read_bytes() == (SKILL_DRAFT + "\n").encode("utf-8")
     assert (run_dir / "context-snippet.md").read_bytes() == (SNIPPET_DRAFT + "\n").encode("utf-8")
     write = _section(_read(WRITE_AND_VALIDATE), "### 2. Write Deliverables", "### 3. ")
-    installs = _bash_blocks(write)
+    installs = [block for block in _bash_blocks(write) if "{atomicWriteHelper}" in block]
     names = ["metadata.json", "SKILL.md", "context-snippet.md"]
     assert installs == [f'uv run {{atomicWriteHelper}} write --target "{{skill_package}}/{name}" < '
                         f'"{{run_dir}}/{name}"\n' for name in names]
