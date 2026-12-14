@@ -1452,19 +1452,29 @@ def test_campaign_doc_follows_setup_strategy_and_the_exit_codes():
 
 
 def test_campaign_doc_names_the_capstone_apart_from_the_projects_own_stack():
-    """The capstone is `<campaign name>-campaign-stack`: the campaign name defaults to the project name, and
-    `<project>-stack` is the stack create-stack-skill builds for the project, which the capstone leaves alone."""
+    """The capstone is `<campaign name>-campaign-stack`, or `-capstone-stack` when that is the project's own stack:
+    the campaign name defaults to the project name, and `<project>-stack` is the stack create-stack-skill builds for
+    the project, which the capstone leaves alone. The names the page gives are the helper's."""
     manifest = _script(CAMPAIGN / "scripts" / "campaign-parse-manifest.py")
     assert manifest.stack_name("acme-web") + "-stack" == "acme-web-campaign-stack"
     doc = _read(CAMPAIGN_DOC)
     [row] = [line for line in doc.splitlines() if line.startswith("| 6 | Capstone |")]
     assert "`<campaign name>-campaign-stack`" in row
+    assert manifest.stack_name("!!!") + "-stack" == "campaign-stack"
+    assert manifest.stack_name("marketing", "marketing-campaign") + "-stack" == "marketing-capstone-stack"
     [capstone] = [line for line in doc.splitlines() if line.startswith("- **One capstone stack skill**:")]
-    for token in ("`<campaign name>-campaign-stack`", "less a trailing `-stack`",
+    for token in ("`<campaign name>-campaign-stack`",
+                  "the campaign name as a skill name, less a trailing `-stack`, cut to fit in 64 characters",
                   "`acme-web` gives `acme-web-campaign-stack`",
+                  "a name with no ASCII letter or digit gives `campaign-stack`",
                   "The campaign name is your project name unless you gave one",
                   "leaves `<project>-stack`, the stack `skf-create-stack-skill` builds for your project when run alone, "
-                  "untouched"):
+                  "untouched",
+                  "as a campaign named `marketing` in a project named `marketing-campaign` would, the capstone takes "
+                  "`-capstone` instead",
+                  "From 13.1 on, a later campaign with the same name composes the same capstone again",
+                  "A capstone composed before 13.1 stays where it was, at `<campaign name>-stack` (`<project>-stack` "
+                  "for a campaign named after your project)"):
         assert token in capstone, token
 
 

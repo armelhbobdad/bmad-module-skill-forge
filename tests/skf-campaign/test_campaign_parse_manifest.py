@@ -393,6 +393,37 @@ class TestStackName:
         assert name + "-stack" != project_name + "-stack"
         assert mod.is_skill_name(name + "-stack")
 
+    @pytest.mark.parametrize(
+        "project_name, campaign_name, expected",
+        [
+            ("marketing-campaign", "Marketing", "marketing-capstone"),
+            ("marketing-campaign", "marketing-stack", "marketing-capstone"),
+            ("Marketing-Campaign", "marketing", "marketing-capstone"),
+            ("Marketing_Campaign", "marketing", "marketing-capstone"),
+            ("campaign", "!!!", "capstone"),
+            ("a" * 49 + "-campaign", "a" * 49 + "b" * 20, "a" * 49 + "-capstone"),
+        ],
+        ids=["named-after-the-prefix", "prefix-with-stack", "case", "raw-value-normalised", "fallback", "cut-to-prefix"],
+    )
+    def test_the_capstone_takes_capstone_when_campaign_lands_on_the_projects_own_stack(
+        self, project_name, campaign_name, expected
+    ):
+        # SS's own default is `{project_name}-stack`, the raw config value: an operator-named campaign
+        # whose `-campaign` name gives exactly that takes `-capstone` instead.
+        assert (mod.stack_name(campaign_name) + "-stack").casefold() in {
+            (project_name + "-stack").casefold(), mod.name_from_repo(project_name) + "-stack"}
+        name = mod.stack_name(campaign_name, project_name)
+        assert name == expected
+        assert (name + "-stack").casefold() != (project_name + "-stack").casefold()
+        assert mod.is_skill_name(name + "-stack")
+
+    @pytest.mark.parametrize(
+        "project_name, campaign_name",
+        [("acme", "Acme Web"), ("skf-accept-131", "skf-accept-131"), ("marketing", "marketing-campaign"), ("", "x")],
+    )
+    def test_a_project_name_changes_nothing_when_campaign_lands_elsewhere(self, project_name, campaign_name):
+        assert mod.stack_name(campaign_name, project_name) == mod.stack_name(campaign_name)
+
     def test_cli_reads_the_campaign_name_from_state(self, tmp_path, capsys):
         state = tmp_path / "_campaign-state.yaml"
         state.write_text(yaml.safe_dump({"campaign": {"name": "Acme Web"}, "skills": []}), encoding="utf-8")
@@ -404,6 +435,22 @@ class TestStackName:
         state.write_text(yaml.safe_dump({"campaign": {"name": "!!!"}, "skills": []}), encoding="utf-8")
         assert mod.main(["--stack-name", str(state)]) == 0
         assert json.loads(capsys.readouterr().out) == {"stack_name": "campaign"}
+
+    def test_cli_project_name_keeps_the_capstone_off_the_projects_own_stack(self, tmp_path, capsys):
+        state = tmp_path / "_campaign-state.yaml"
+        state.write_text(yaml.safe_dump({"campaign": {"name": "Marketing"}, "skills": []}), encoding="utf-8")
+        assert mod.main(["--stack-name", str(state)]) == 0
+        assert json.loads(capsys.readouterr().out) == {"stack_name": "marketing-campaign"}
+        assert mod.main(["--stack-name", str(state), "--project-name", "marketing-campaign"]) == 0
+        assert json.loads(capsys.readouterr().out) == {"stack_name": "marketing-capstone"}
+        assert mod.main(["--stack-name", str(state), "--project-name", "acme"]) == 0
+        assert json.loads(capsys.readouterr().out) == {"stack_name": "marketing-campaign"}
+
+    def test_cli_project_name_goes_with_stack_name_only(self, tmp_path, capsys):
+        with pytest.raises(SystemExit) as exc:
+            mod.main(["--brief", "b.yaml", "--project-name", "acme"])
+        assert exc.value.code == 2
+        assert "--project-name" in capsys.readouterr().err
 
     def test_cli_missing_state(self, tmp_path, capsys):
         assert mod.main(["--stack-name", str(tmp_path / "none.yaml")]) == 2

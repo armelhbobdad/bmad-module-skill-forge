@@ -52,14 +52,17 @@ state's campaign name by the rule that names a target from its repository,
 less a trailing `-stack`, plus `-campaign`, cut so create-stack-skill's
 `-stack` suffix still fits in 64 characters, or `campaign` when nothing is
 left of it. create-stack-skill then names the capstone
-`<campaign>-campaign-stack`, never `{project_name}-stack`, the project's own
-stack (the campaign name defaults to the project name).
+`<campaign>-campaign-stack`, not `{project_name}-stack`, the project's own
+stack (the campaign name defaults to the project name). With
+`--project-name <name>`, a name that would still give the project's own
+stack (campaign `marketing` in project `marketing-campaign`) takes
+`-capstone` in place of `-campaign`, and `capstone` in place of `campaign`.
 
 CLI:
   uv run campaign-parse-manifest.py <path/to/manifest.txt>
   cat manifest.txt | uv run campaign-parse-manifest.py -
   uv run campaign-parse-manifest.py --brief <path/to/campaign-brief.yaml>
-  uv run campaign-parse-manifest.py --stack-name <path/to/_campaign-state.yaml>
+  uv run campaign-parse-manifest.py --stack-name <path/to/_campaign-state.yaml> [--project-name <name>]
 
 Output (JSON on stdout):
   {"targets": [{"name","repo_url","tier","pin","depends_on", ...}],
@@ -99,6 +102,8 @@ TARGET_KEYS = ("name", "repo_url", "tier", "pin", "depends_on")
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 STACK_SUFFIX = "-stack"
 CAPSTONE_SUFFIX = "-campaign"
+# The capstone's suffix when `-campaign` would give the project's own stack.
+ALTERNATE_SUFFIX = "-capstone"
 # An owner or repository segment of a GitHub URL.
 SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -172,24 +177,35 @@ def is_skill_name(name: str) -> bool:
     return bool(KEBAB_RE.match(name)) and len(name) <= MAX_NAME
 
 
-def stack_name(campaign_name: Any) -> str:
-    """The capstone's stack_name: the campaign name as a skill name plus `-campaign`.
-
-    create-stack-skill appends `-stack`, so `acme-web` gives `acme-web-campaign-stack`,
-    never `{project_name}-stack`, the name it gives the project's own stack: a campaign is
-    named after the project unless the operator names it. A trailing `-stack` is dropped
-    (`platform-stack` gives `platform-campaign`), a trailing `-campaign` kept (`my-campaign`
-    gives `my-campaign-campaign`), the name is cut so `<name>-stack` fits in MAX_NAME, and a
-    name with nothing left of it gives `campaign`.
-    """
+def _capstone_name(campaign_name: Any, suffix: str) -> str:
     name = name_from_repo(campaign_name if isinstance(campaign_name, str) else "")
     if name.endswith(STACK_SUFFIX):
         name = name[: -len(STACK_SUFFIX)].rstrip("-")
-    base = name[: MAX_NAME - len(CAPSTONE_SUFFIX) - len(STACK_SUFFIX)].rstrip("-")
-    if base + CAPSTONE_SUFFIX == name:
-        # A long name already ending in `-campaign` would come back whole: cut one more.
+    base = name[: MAX_NAME - len(suffix) - len(STACK_SUFFIX)].rstrip("-")
+    if base + suffix == name:
+        # A long name already ending in the suffix would come back whole: cut one more.
         base = base[:-1].rstrip("-")
-    return base + CAPSTONE_SUFFIX if base else "campaign"
+    return base + suffix if base else suffix.lstrip("-")
+
+
+def stack_name(campaign_name: Any, project_name: Optional[str] = None) -> str:
+    """The capstone's stack_name: the campaign name as a skill name plus `-campaign`.
+
+    create-stack-skill appends `-stack`, so `acme-web` gives `acme-web-campaign-stack`,
+    not `{project_name}-stack`, the name it gives the project's own stack: a campaign is
+    named after the project unless the operator names it. A trailing `-stack` is dropped
+    (`platform-stack` gives `platform-campaign`), a trailing `-campaign` kept (`my-campaign`
+    gives `my-campaign-campaign`), the name is cut so `<name>-stack` fits in MAX_NAME, and a
+    name with nothing left of it gives `campaign`. Given `project_name`, a name whose
+    `<name>-stack` is still the project's own stack (campaign `marketing` in project
+    `marketing-campaign`) takes `-capstone` instead (`capstone` for the fallback).
+    """
+    name = _capstone_name(campaign_name, CAPSTONE_SUFFIX)
+    if project_name is not None:
+        own = {(project_name + STACK_SUFFIX).casefold(), name_from_repo(project_name) + STACK_SUFFIX}
+        if (name + STACK_SUFFIX).casefold() in own:
+            name = _capstone_name(campaign_name, ALTERNATE_SUFFIX)
+    return name
 
 
 def dependency_problems(skills: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, str]]]:
@@ -407,7 +423,7 @@ def run(path: str, brief: bool = False) -> int:
     return 1 if result["errors"] else 0
 
 
-def run_stack_name(state_file: str) -> int:
+def run_stack_name(state_file: str, project_name: Optional[str] = None) -> int:
     path = Path(state_file)
     if not path.is_file():
         return _fail("STATE_NOT_FOUND", f"State file not found: {state_file}")
@@ -417,7 +433,7 @@ def run_stack_name(state_file: str) -> int:
         return _fail("STATE_PARSE_ERROR", f"Failed to parse state file: {exc}")
     if not isinstance(state, dict) or not isinstance(state.get("campaign"), dict):
         return _fail("STATE_PARSE_ERROR", "State file has no campaign mapping")
-    _emit({"stack_name": stack_name(state["campaign"].get("name"))})
+    _emit({"stack_name": stack_name(state["campaign"].get("name"), project_name)})
     return 0
 
 
@@ -430,12 +446,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("path", nargs="?", help="path to manifest text file, or `-` for stdin")
     parser.add_argument("--brief", help="path to a campaign-brief.yaml to validate instead")
     parser.add_argument("--stack-name", dest="stack_state", help="path to _campaign-state.yaml whose campaign name gives the stack name")
+    parser.add_argument("--project-name", help="with --stack-name: the project's name, whose own stack the capstone must not take")
     args = parser.parse_args(argv)
     given = [value for value in (args.path, args.brief, args.stack_state) if value is not None]
     if len(given) != 1:
         parser.error("give one of: a manifest path (or `-` for stdin), --brief <file>, or --stack-name <state-file>")
+    if args.project_name is not None and args.stack_state is None:
+        parser.error("--project-name goes with --stack-name only")
     if args.stack_state is not None:
-        return run_stack_name(args.stack_state)
+        return run_stack_name(args.stack_state, args.project_name)
     if args.brief is not None:
         return run(args.brief, brief=True)
     return run(args.path)

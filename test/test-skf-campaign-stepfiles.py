@@ -1200,13 +1200,21 @@ def test_the_capstone_gets_the_architecture_document_setup_recorded() -> None:
 def test_the_capstone_always_passes_its_own_stack_name() -> None:
     """The capstone always passes the helper's name, the campaign name plus `-campaign`: without it SS names the
     stack `{project_name}-stack`, the project's own stack, and the campaign name defaults to the project name, so
-    a headless compose run re-composed the project's stack, dropped its libraries and moved its `active` link."""
+    a headless compose run re-composed the project's stack, dropped its libraries and moved its `active` link. The
+    helper gets the project name too, so an operator-named campaign whose `-campaign` name gives the project's own
+    stack takes `-capstone` instead."""
     section = _section(_step("step-07-capstone.md"), 3)
     [line] = [line for line in section.splitlines() if line.startswith("- `stack_name`:")]
-    for token in ("always the `stack_name` that `uv run {manifestScript} --stack-name {stateFile}` prints",
-                  "with `-campaign` added", "`acme-web` gives `acme-web-campaign-stack`", "Never leave it out"):
+    for token in ("always the `stack_name` that "
+                  "`uv run {manifestScript} --stack-name {stateFile} --project-name {project_name}` prints",
+                  "the campaign name as a skill name, less a trailing `-stack`, plus `-campaign`, cut so the `-stack` "
+                  "SS appends still fits in 64 characters", "`acme-web` gives `acme-web-campaign-stack`",
+                  "`campaign` when nothing usable is left",
+                  "When `-campaign` would land on the project's own stack, `{project_name}-stack`, it takes "
+                  "`-capstone` instead (`capstone` for the fallback)", "Never leave it out"):
         assert token in line, token
-    for stale in ("leave the input out", "when it prints null", "SS names the stack `{project_name}-stack`"):
+    for stale in ("leave the input out", "when it prints null", "SS names the stack `{project_name}-stack`",
+                  "with `-campaign` added"):
         assert stale not in _step("step-07-capstone.md"), stale
 
 
