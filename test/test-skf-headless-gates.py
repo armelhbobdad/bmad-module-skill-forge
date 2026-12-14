@@ -598,7 +598,8 @@ FORMER_BACKGROUND_SITES = {
         "section 4 however it ends, as section 2 does."),
     "skf-create-stack-skill/references/parallel-extract.md": (
         "stop and return what it has after about 20 tool calls",
-        "and wait for it in the foreground",
+        "and wait for its completion result or notification (a launch acknowledgement is no response) before §3 "
+        "stores or fails it; one with none within an hour returned no usable data.",
         "One whose subprocess returned no usable data is a complete failure (§3): it goes in `failed[]` with an "
         "`extraction-failed` warning and counts toward the `all-extractions-failed` halt.",
         "Do NOT abort the batch on a single library that reached its budget or failed.",
@@ -804,6 +805,14 @@ def test_stack_compose_writes_the_bundle_only_once_every_reader_finished():
             "write the bundle; one with none within an hour returned nothing usable.")
     assert wait in text
     assert text.index(wait) < text.index("### 3. Write the Bundle")
+
+
+def test_stack_code_mode_stores_an_extraction_only_once_its_subagent_finished():
+    text = _flat(SRC / "skf-create-stack-skill" / "references" / "parallel-extract.md")
+    wait = ("and wait for its completion result or notification (a launch acknowledgement is no response) before §3 "
+            "stores or fails it; one with none within an hour returned no usable data.")
+    assert wait in text and "in the foreground" not in text
+    assert text.index("Launch subprocesses in parallel") < text.index(wait) < text.index("### 3. Handle Extraction")
 
 
 def test_tool_resolution_says_how_to_wait_on_any_host():
