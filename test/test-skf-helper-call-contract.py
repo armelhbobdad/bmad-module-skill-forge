@@ -438,6 +438,8 @@ MUST_FIND = [
     ("skills/skf-rename-skill/references/execute.md", "skf-atomic-write.py", "write"),
     ("skills/skf-rename-skill/references/execute.md", "skf-manifest-ops.py", "rename"),
     ("skills/skf-create-skill/references/validate.md", "skf-atomic-write.py", "write"),
+    # Create Skill scans the promoted package in step 7 (investigate:wave3-tooling F2 and F3).
+    ("skills/skf-create-skill/references/generate-artifacts.md", "skf-security-scan.py", "run"),
     ("skills/skf-create-skill/references/authoritative-files-protocol.md", "skf-write-skill-brief.py", "amend"),
     ("skills/bmod-skf/scripts/shared/references/description-guard-protocol.md", "skf-description-guard.py", "capture"),
     ("skills/skf-quick-skill/references/finalize.md", "skf-atomic-write.py", "flip-link"),

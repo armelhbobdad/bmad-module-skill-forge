@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  Create Skill's `security_result` now covers the scripts and assets the skill ships and no longer counts SKF's own report files. The scan used to read the staging folder before promotion, which holds `evidence-report.md` and `provenance-map.json` (they never ship) and none of the `scripts/` and `assets/` files copied from the source or carried over from `[MANUAL]`. A bundled script that runs base64-decoded code could report `pass`, and an evidence report quoting a README installer could add a finding of its own. Create Skill now scans the promoted skill package, as Quick Skill, Update Skill and Create Stack Skill do, and writes the result into the evidence report in the forge data folder. The scan is still advisory and never stops the run.
+prs: [1345]

@@ -43,7 +43,8 @@ KEPT_COMMENTS = {
                     "there."),
     ("validate.md", "# Advisory: if `{hashContentHelper}` is missing, §2 hashes nothing and records "
                     "`skill_check_fix_changed: unchecked`."),
-    ("validate.md", "# Advisory: if `{securityScanHelper}` is missing, §5 records the scan as skipped and continues."),
+    ("generate-artifacts.md", "# Advisory: if `{securityScanHelper}` is missing, §4b records the scan as skipped "
+                              "and continues."),
     ("fetch-docs.md", "# If `{forgeTierRwHelper}` is missing, §5b skips the registry change with a warning."),
 }
 EMIT_HALT = ('`uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" '
@@ -190,8 +191,8 @@ def test_validate_fills_the_evidence_report_blocks_by_name():
     assert not re.search(r"^## (Validation Results|Remaining Warnings|Tessl Review)$", text, re.M)
     sections = _read(SHARED_REFS / "skill-sections.md")
     assert sections.count("\n## Remaining Warnings\n") == 1
-    assert ('## Remaining Warnings\n- {each warning from extraction and validation, the security findings among them, '
-            'then each entry of {tessl_warnings}; "none" when there is none}\n') in sections
+    assert ('## Remaining Warnings\n- {each warning from extraction and validation, then each entry of '
+            '{tessl_warnings}, then the security findings step 7 §4b adds; "none" when there is none}\n') in sections
 
 
 @pytest.mark.parametrize("token, home", [
