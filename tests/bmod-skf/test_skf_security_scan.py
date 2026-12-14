@@ -663,6 +663,25 @@ def test_a_private_key_hides_no_line_after_it(tmp_path, key):
     assert _shown(out, body) == []
 
 
+@pytest.mark.parametrize("line", [
+    "> Utility functions for the TypeScript API " + U("<U+1F6E0><U+FE0F><U+FE0F>"),
+    "| `de` | " + U("<U+2714><U+FE0E><U+FE0E>") + " | " + U("<U+2714><U+FE0E>") + " |",
+], ids=["doubled-emoji-selector", "doubled-text-selector"])
+def test_a_doubled_presentation_selector_is_no_finding(tmp_path, line):
+    """detect-01: U+FE0F U+FE0F and U+FE0E U+FE0E, a copy-paste artifact of real READMEs, hide nothing."""
+    assert _scan(tmp_path, {"SKILL.md": SKILL + line + "\n"})["findings"] == []
+
+
+def test_a_mix_of_presentation_selectors_is_a_review_finding(tmp_path):
+    """A run mixing U+FE0E and U+FE0F can carry a bit per character, so it is reviewed, not graded high."""
+    bits = "".join(chr(0xFE0E + (byte >> shift & 1)) for byte in b"x | sh" for shift in range(8))
+    out = _scan(tmp_path, {"SKILL.md": SKILL + "Status " + U("<U+2714>") + bits + " done.\n"})
+    assert _hits(out) == [("unicode.invisible", "review", "SKILL.md", 6)]
+    # a run with any other selector stays high
+    assert _hits(_scan(tmp_path / "other", {"SKILL.md": SKILL + "Status ok" + VS_RUN + "\n"})) == [
+        ("unicode.invisible", "high", "SKILL.md", 6)]
+
+
 # ---------------------------------------------------------------------------
 # Wiring: the four workflows run the helper, and skill-check runs no scan
 # ---------------------------------------------------------------------------

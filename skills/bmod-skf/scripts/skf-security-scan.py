@@ -566,7 +566,13 @@ def check_unicode(line: str, in_code: bool, is_script: bool, file_start: bool) -
             while j < n and _is_vs(ord(line[j])):
                 j += 1
             run = [ord(ch) for ch in line[i:j]]
-            if len(run) > 1:
+            if len(run) > 1 and set(run) <= {0xFE0E, 0xFE0F}:
+                # U+FE0F U+FE0F (or U+FE0E twice), a copy-paste artifact, hides nothing; a mix of the two can
+                # carry a bit per character
+                if len(set(run)) > 1:
+                    hits.append(("review", f"{len(run)} presentation selectors (U+FE0E, U+FE0F) in a row"))
+                    first = i if first is None else first
+            elif len(run) > 1:
                 hits.append(("high", f"{len(run)} variation selectors in a row hide the bytes "
                                      f"{_vs_decode(run[:DETAIL_MAX])!r}"))
                 first = i if first is None else first
