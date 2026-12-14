@@ -804,7 +804,7 @@ def test_a_decode_after_a_substitution_is_not_run_by_it(tmp_path, rel, line):
 
 
 # ---------------------------------------------------------------------------
-# Wiring: the four workflows run the helper, and SKF Skill Check runs no scan
+# Wiring: the four workflows run the helper, and skill-check runs no scan
 # ---------------------------------------------------------------------------
 
 
