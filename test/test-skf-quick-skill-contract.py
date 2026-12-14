@@ -3061,8 +3061,6 @@ def test_a_tag_pin_beside_another_workflows_build_keeps_its_v_folder():
                    "pass the `--extraction` files step 4 §3 passed",
                    "Rebind `{version}` ← the `version` of `{run_dir}/metadata.json` and `{skill_package}` ← "
                    "`{skills_output_folder}/{repo_name}/{version}/{repo_name}/`",
-                   "stage `{run_dir}/context-snippet.md` again as step 4 §4 did, with this `{version}` (not when "
-                   "`{overrides.skip_snippet}` is set)",
                    "Then run the ownership check above again with this `{version}` and bind its outputs again: its "
                    "refusals and the overwrite question below apply to that package as before."):
         assert needle in rule, needle
@@ -3070,8 +3068,27 @@ def test_a_tag_pin_beside_another_workflows_build_keeps_its_v_folder():
             in text.split("---\n", 2)[1])
     # The renderer writes the version, never a hand edit: compile §3's call with the one flag added.
     assert _nested_bash_block(rule, "--keep-version-prefix") == _compile_render_call() + " --keep-version-prefix\n"
-    write_section = _section(text, "### 2. Write Deliverables", "### 3. ")
+    # #1341 review R2: the snippet the user approved at compile §6 keeps every line but the version in its two
+    # header lines; it is never generated again. The step's Rules and §2 name that one exception.
     flat = _flat(rule)
+    assert ("Unless `{overrides.skip_snippet}` is set, edit `{run_dir}/context-snippet.md` in place and change "
+            "only the version in its two header lines, the first line (`[{repo_name} v{plain_version}]|root: ...`) "
+            "and the `|IMPORTANT:` line: write this `{version}` where each says `{plain_version}`, and leave every "
+            "other line as step 4 staged it, a snippet the user revised at step 4 §6 included.") in flat
+    assert "as step 4 §4 did" not in rule
+    [rules_bullet] = [line for line in _rules("write-and-validate.md").splitlines()
+                      if line.startswith("- Install exactly")]
+    assert rules_bullet == ("- Install exactly the files step 4 staged: do not modify content during writing or after "
+                            "validation. The one exception is §1's tag-pin rule, which renders `metadata.json` again "
+                            "through the renderer and changes only the version in the two header lines of "
+                            "`context-snippet.md`.")
+    write_section = _section(text, "### 2. Write Deliverables", "### 3. ")
+    write = _flat(write_section)
+    for needle in ("installed from the file step 4 §3 rendered (or §1's tag-pin rule rendered again), never typed "
+                   "again",
+                   "installed from `{run_dir}/context-snippet.md`, which step 4 §4 staged (§1's tag-pin rule changes "
+                   "only the version in its two header lines), as `metadata.json` is"):
+        assert needle in write, needle
     # #1341 review R1: the warning says the skill was written, so the rule only stages it in a file and §2 records
     # it once every file is written: a refusal or a kept build that halts below leaves no such warning.
     assert "--warning" not in rule and "{emitEnvelopeHelper}" not in rule
@@ -3449,7 +3466,8 @@ def test_the_drafts_are_staged_in_the_run_folder_and_installed_as_written(tmp_pa
     for name in names:
         assert (package / name).read_bytes() == (run_dir / name).read_bytes(), name
     [rule] = [line for line in _rules("write-and-validate.md").splitlines() if line.startswith("- Install exactly")]
-    assert rule == "- Install exactly the files step 4 staged: do not modify content during writing or after validation"
+    assert rule.startswith("- Install exactly the files step 4 staged: do not modify content during writing or after "
+                           "validation. The one exception is §1's tag-pin rule")
     # The preview, [E] and a free-form revision read and write the drafts on disk.
     preview = _section(compile_md, "### 5. Present Compiled Output for Review", "### 6. ")
     assert "{Display `{run_dir}/SKILL.md` as it is on disk}" in preview
