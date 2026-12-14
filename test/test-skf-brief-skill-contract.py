@@ -1923,3 +1923,19 @@ def test_step_2_names_every_low_cause_of_a_tie_and_points_at_detection_source():
     assert ("Otherwise (a tie, no family with half of them, a family that holds half but none of those manifests "
             "names, or no source file of the project's own) `confidence` is `low`. Whatever makes a result `low`, "
             "`detection_source` gives the cause.") in detect
+
+
+def test_the_steps_say_the_writer_drops_a_leading_v_and_warns():
+    """Round 1 F3 of #1346: the writer writes `v2.0.3` as `2.0.3` and warns. The steps that said it keeps every
+    field, the version included, say so, and the approval gate shows the version the brief will hold."""
+    auto = _read(AUTO_BRIEF)
+    assert ("Only a leading `v` of its `version` and `target_version` goes (a tag pin's: `v2.0.3` is written `2.0.3`, "
+            "since the version folders hold the release), with a warning in the writer's result.") in auto
+    assert "keeps every field and the version it holds (less one leading `v`, which it drops with a warning)" in auto
+    write = _read(WRITE_BRIEF)
+    assert ("- Do not change any field values without user request: the brief was already approved. The writer drops "
+            "one leading `v` of the version") in write
+    assert ("except a leading `v` of the version (`v2.0.3`, a tag pin's in a brief written before SKF 13.1), which it "
+            "drops from `version` and `target_version` with a warning.") in write
+    assert ("Target Version: {target_version, less one leading v before a digit, as the brief is written: v2.0.3 "
+            "shows 2.0.3} (user-specified)") in _read(REFERENCES / "confirm-brief.md")

@@ -662,7 +662,9 @@ class TestCLIWriteFlat:
         flat["detected_version"] = "v2.0.0-rc.1"
         code, response, stderr = self._write_flat(tmp_target, flat)
         assert code == 0, stderr
-        assert (response["version"], response["warnings"]) == ("2.0.0-rc.1", [])
+        # no fallback to 1.0.0; the one warning is the dropped v (round 1 F3 of #1346)
+        assert (response["version"], response["warnings"]) == (
+            "2.0.0-rc.1", ["version v2.0.0-rc.1 written as 2.0.0-rc.1: the version folders hold the release, not its tag"])
 
     def test_flat_write_handles_docs_only_with_doc_urls(self, tmp_target):
         flat = _baseline_flat()
@@ -1857,3 +1859,58 @@ class TestTagPinVersion:
         assert tree.match_tags(tags, "2.0.3", name="dequal") == [found]
         if found != "dequal@2.0.3":
             assert tree.match_tags(tags, "2.0.3", implicit=True) == [found]
+
+
+class TestDroppedVIsReported:
+    """Round 1 F3 of #1346: the writer changes an approved version (`v2.0.3` to `2.0.3`), so its result says so,
+    naming the brief fields the value lands in, and an error names the value as the caller gave it."""
+
+    DROPPED = "written as {now}: the version folders hold the release, not its tag"
+
+    @staticmethod
+    def _dropped(response: dict) -> list[str]:
+        return [w for w in response["warnings"] if " written as " in w]
+
+    def test_a_target_version_with_a_v(self, tmp_target):
+        ctx = {**_baseline_ctx(), "target_version": "v2.0.3"}
+        _, response = _cli_write(tmp_target, ctx)
+        assert self._dropped(response) == ["version and target_version v2.0.3 " + self.DROPPED.format(now="2.0.3")]
+
+    def test_a_target_version_beside_a_plain_resolved_version(self, tmp_target):
+        ctx = {**_baseline_ctx(), "version_resolved": "2.0.3", "target_version": "V2.0.3"}
+        _, response = _cli_write(tmp_target, ctx)
+        assert self._dropped(response) == ["target_version V2.0.3 " + self.DROPPED.format(now="2.0.3")]
+
+    def test_a_detected_version_with_a_v(self, tmp_target):
+        ctx = {**_baseline_ctx(), "detected_version": "v1.4.0"}
+        _, response = _cli_write(tmp_target, ctx)
+        assert self._dropped(response) == ["version v1.4.0 " + self.DROPPED.format(now="1.4.0")]
+
+    @pytest.mark.parametrize("field", ["target_version", "detected_version", "version_resolved"])
+    def test_a_plain_version_adds_no_warning(self, tmp_target, field):
+        _, response = _cli_write(tmp_target, {**_baseline_ctx(), field: "2.0.3"})
+        assert self._dropped(response) == []
+
+    def test_a_brief_on_disk_that_holds_the_v(self, tmp_path):
+        plain = tmp_path / "plain" / "skill-brief.yaml"
+        _cli_write(plain, _full_brief_ctx())
+        brief = _loaded(plain)
+        brief.update(version="v1.2.3", target_version="v1.2.3")
+        base = tmp_path / "upstream" / "skill-brief.yaml"
+        base.parent.mkdir()
+        base.write_text(yaml.safe_dump(brief, sort_keys=False), encoding="utf-8")
+        proc = _base_write(tmp_path / "out" / "skill-brief.yaml", base)
+        assert proc.returncode == 0, proc.stderr
+        assert self._dropped(json.loads(proc.stdout)) == [
+            "version and target_version v1.2.3 " + self.DROPPED.format(now="1.2.3")]
+
+    @pytest.mark.parametrize("field, message", [
+        ("target_version", "Got: 'V1'"),
+        ("version_resolved", "resolved version 'V1' is not full X.Y.Z semver"),
+    ])
+    def test_an_error_names_the_value_as_given(self, tmp_target, field, message):
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "write", "--target", str(tmp_target)],
+                              input=json.dumps({**_baseline_ctx(), field: "V1"}), capture_output=True, text=True,
+                              encoding="utf-8")
+        assert proc.returncode == 1
+        assert message in json.loads(proc.stderr)["message"]

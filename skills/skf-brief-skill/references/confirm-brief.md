@@ -64,7 +64,7 @@ Assets:     {assets_intent, with (default) when unset}: {assets_gloss}
 Source Authority: {source_authority}
 
 {If target_version is set:}
-Target Version: {target_version} (user-specified)
+Target Version: {target_version, less one leading v before a digit, as the brief is written: v2.0.3 shows 2.0.3} (user-specified)
 Detected Version: {detected_version or "N/A"}
 {Else:}
 Version:    {version; a derive run's is the detected version when it is full X.Y.Z, else 1.0.0 (default)}

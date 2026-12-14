@@ -102,7 +102,9 @@ invariant before write — refuses to emit a brief that violates it).
 The version written drops one leading v or V before a digit, the v of a
 tag pin: target_version and version_resolved lose it before the check
 above, and so does the resolved version, so `v2.0.3` is written `2.0.3`
-in both fields (a brief on disk that --base-brief reads included).
+in both fields (a brief on disk that --base-brief reads included). Each
+value it changes adds a warning (`version and target_version v2.0.3
+written as 2.0.3: ...`), and an error names the value as given.
 
 Flat input form (`--from-flat`):
 
@@ -308,6 +310,16 @@ def plain_version(value: Any) -> Any:
     return TAG_V_RE.sub("", value) if isinstance(value, str) else value
 
 
+def dropped_v_warnings(version: Any, written: Any, target_version: Any, written_target: Any) -> list[str]:
+    """One warning for each value plain_version changed, the brief fields it lands in named."""
+    dropped: dict[tuple[Any, Any], list[str]] = {}
+    for field, was, now in (("version", version, written), ("target_version", target_version, written_target)):
+        if was != now:
+            dropped.setdefault((was, now), []).append(field)
+    return [f"{' and '.join(fields)} {was} written as {now}: the version folders hold the release, not its tag"
+            for (was, now), fields in dropped.items()]
+
+
 def resolve_version(ctx: dict[str, Any]) -> str:
     """Apply the version-precedence rule. Returns the resolved version string.
 
@@ -330,8 +342,12 @@ def resolve_version(ctx: dict[str, Any]) -> str:
     return "1.0.0"
 
 
-def validate_context(ctx: dict[str, Any]) -> list[str]:
-    """Validate the context payload. Raises via _die on hard errors; returns warnings."""
+def validate_context(ctx: dict[str, Any], given: dict[str, Any] | None = None) -> list[str]:
+    """Validate the context payload. Raises via _die on hard errors; returns warnings.
+
+    `given` holds a version field as the caller passed it, before
+    plain_version, so an error names that value.
+    """
     warnings: list[str] = []
 
     # Required string fields
@@ -494,7 +510,7 @@ def validate_context(ctx: dict[str, Any]) -> list[str]:
         if not isinstance(tv, str) or not SEMVER_RE.match(tv):
             _die(
                 f"target_version must be full X.Y.Z semver (with optional v prefix and pre-release/build). "
-                f"Got: {tv!r}",
+                f"Got: {(given or {}).get('target_version', tv)!r}",
                 field="target_version",
             )
 
@@ -952,19 +968,21 @@ def cmd_write(target: Path, from_flat: bool = False, base_brief: Path | None = N
         if from_flat:
             ctx = flat_to_nested(ctx)
 
-    for key in ("version_resolved", "target_version"):
-        if key in ctx:
-            ctx[key] = plain_version(ctx[key])
-    warnings = validate_context(ctx)
+    given = {key: ctx[key] for key in ("version_resolved", "target_version") if key in ctx}
+    for key, value in given.items():
+        ctx[key] = plain_version(value)
+    warnings = validate_context(ctx, given)
     if held_amendments_only:
         warnings += keep_held_amendments(ctx["scope"])
-    resolved_version = plain_version(resolve_version(ctx))
+    picked = resolve_version({**ctx, **given})
+    resolved_version = plain_version(picked)
     if not SEMVER_RE.match(resolved_version):
         _die(
-            f"resolved version {resolved_version!r} is not full X.Y.Z semver — "
+            f"resolved version {picked!r} is not full X.Y.Z semver: "
             f"check version_resolved / target_version / detected_version inputs",
             field="version",
         )
+    warnings += dropped_v_warnings(picked, resolved_version, given.get("target_version"), ctx.get("target_version"))
 
     brief = assemble_brief(ctx, resolved_version)
     content = render_yaml(brief)
