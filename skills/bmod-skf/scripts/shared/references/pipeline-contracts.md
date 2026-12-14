@@ -166,7 +166,7 @@ At activation the forger runs `pipeline-journal.py resume`, which reads the newe
 | --- | --- | --- | --- | --- |
 | TS | `FAIL` | `update-from-test-report` | none: `US <skill> --from-test-report` joins the plan as the next step and fixes the gaps the test report lists | TS, at the recorded threshold |
 | TS | `INCONCLUSIVE` | `add-evidence` | add evidence: fix what kept SKF Skill Check from scoring the skill, or move up a tier (the tier's tools, then `SF`) | TS |
-| TS | `pass-with-drift`, `workspace-drift` | `retest-at-pinned-commit` | put the source back at the commit the skill pins | TS, without `--allow-workspace-drift` |
+| TS | `pass-with-drift`, `workspace-drift` | `retest-at-pinned-commit` | put the source back at the commit the skill pins or, for a skill built from a folder of your project, run `US <skill>`, which records the folder's commit when it writes (one that finds no change keeps the pin) | TS, without `--allow-workspace-drift` |
 | AS | `CRITICAL` | `review-drift-report` | review the drift report | the step after AS |
 | VS | `zero-coverage` | `create-missing-skills` | create skills for the architecture's technologies (for example `forge-quick <package>`) | VS |
 | CS | `zero-exports` | `fix-brief-scope` | fix the brief's `scope.include` or `target_version` so it reaches the package's public exports | CS |

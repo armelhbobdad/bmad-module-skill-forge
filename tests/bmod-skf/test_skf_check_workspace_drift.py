@@ -295,6 +295,232 @@ class TestWorkflowMessage:
         assert "--workflow" in result.stderr
 
 
+class TestCheckoutTarget:
+    """The checkout line names source_ref only when git can check it out.
+
+    Every local folder records source_ref `local`, which names no ref, and
+    `git checkout HEAD` moves nothing: the line names the pinned commit."""
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    @pytest.mark.parametrize(
+        "source_ref",
+        [None, "", "local", "LOCAL", " local ", "HEAD", "head", "null", "None", "none"],
+    )
+    def test_a_ref_that_names_nothing_checks_out_the_pin(
+        self, tmp_path: Path, source_ref, workflow
+    ) -> None:
+        sha1 = _init_repo(tmp_path / "repo")
+        _add_commit(tmp_path / "repo")
+        result = mod.check(
+            tmp_path / "repo",
+            pinned_commit=sha1,
+            source_ref=source_ref,
+            allow_drift=False,
+            workflow=workflow,
+        )
+        message = result["halt_message"]
+        assert result["status"] == "mismatch"
+        assert f'checkout {sha1}\n' in message
+        assert message.count('" checkout ') == 1
+        hint = "records the folder's current commit" in message
+        assert hint is ((source_ref or "").strip().lower() == "local")
+        # the pinned ref line still shows what metadata.json records
+        assert f"pinned ref (metadata.source_ref): {source_ref or 'unset'}\n" in message
+
+    @pytest.mark.parametrize(
+        "workflow, hint",
+        [
+            (
+                "test-skill",
+                "Or run update-skill, then re-run test-skill. An update that writes\n"
+                "records the folder's current commit; one that finds no change keeps\n"
+                "this pin, and then only the checkout above or `--allow-workspace-drift`\n"
+                "below gets past this halt.",
+            ),
+            (
+                "update-skill",
+                "Or run update-skill without `--from-test-report`, then re-run\n"
+                "test-skill. An update that writes records the folder's current commit;\n"
+                "one that finds no change keeps this pin, and then only the checkout\n"
+                "above or `--allow-workspace-drift` below gets past this halt.",
+            ),
+        ],
+    )
+    def test_a_local_folder_is_told_how_to_record_its_commit(
+        self, tmp_path: Path, workflow, hint
+    ) -> None:
+        """An update records the folder's commit only when it writes: one that
+        finds no change keeps the pin, so the hint names the ways past the halt
+        that still work then (#1344 review K1)."""
+        sha1 = _init_repo(tmp_path / "repo")
+        _add_commit(tmp_path / "repo")
+        message = mod.check(
+            tmp_path / "repo",
+            pinned_commit=sha1,
+            source_ref="local",
+            allow_drift=False,
+            workflow=workflow,
+        )["halt_message"]
+        assert f"checkout {sha1}\n\n{hint}\n\nOr" in message
+        assert "checkout local" not in message
+        # "below" is the template's own last way out, the flag the workflow takes
+        after = message.split(hint, 1)[1]
+        assert "`--allow-workspace-drift`" in after and f"re-run {workflow} with" in after
+        assert "\u2014" not in mod.RECORD_HINTS[workflow]
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    def test_a_real_ref_keeps_todays_message(self, tmp_path: Path, workflow) -> None:
+        sha1 = _init_repo(tmp_path / "repo")
+        sha2 = _add_commit(tmp_path / "repo")
+        message = mod.build_halt_message(
+            source_root=tmp_path / "repo",
+            pinned_commit=sha1,
+            head_sha_full=sha2,
+            source_ref="main",
+            workflow=workflow,
+        )
+        assert message == mod.HALT_MESSAGES[workflow].format(
+            pinned_commit=sha1,
+            source_ref="main",
+            source_root=str(tmp_path / "repo"),
+            head_sha=sha2,
+            checkout_target="main",
+            record_hint="",
+        )
+        assert "checkout main\n\nOr" in message
+
+
+# --------------------------------------------------------------------------
+# check(): a folder below its repository's top level
+# --------------------------------------------------------------------------
+
+
+def _project_repo(path: Path) -> str:
+    """A project repository holding libs/tinylib and libs/other, as a skill
+    built from a folder of the user's own project sees it. Returns the
+    commit the skill is pinned to."""
+    for rel, content in (
+        ("libs/tinylib/text.py", "def title_case(s):\n    return s.title()\n"),
+        ("libs/other/notes.txt", "one\n"),
+        ("README.md", "project\n"),
+    ):
+        (path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (path / rel).write_text(content, encoding="utf-8")
+    path.mkdir(parents=True, exist_ok=True)
+    _git(path, "init", "-q", "-b", "main")
+    _git(path, "config", "user.email", "test@example.com")
+    _git(path, "config", "user.name", "Test")
+    _git(path, "add", ".")
+    _git(path, "commit", "-q", "-m", "first")
+    return _git(path, "rev-parse", "HEAD")
+
+
+def _commit_file(repo: Path, rel: str, content: str) -> str:
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    (repo / rel).write_text(content, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", f"change {rel}")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+class TestFolderBelowTheTopLevel:
+    """A skill built from a folder inside a larger repository is pinned to
+    the repository's commit; a commit elsewhere in it does not drift the
+    folder."""
+
+    @pytest.mark.parametrize("allow_drift", [False, True])
+    @pytest.mark.parametrize("pin_length", [40, 8])
+    def test_a_commit_elsewhere_in_the_repository_is_ok(
+        self, tmp_path: Path, allow_drift, pin_length
+    ) -> None:
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        head = _commit_file(repo, "libs/other/notes.txt", "two\n")
+        head = _commit_file(repo, "README.md", "project, edited\n")
+        result = mod.check(
+            repo / "libs" / "tinylib",
+            pinned_commit=pin[:pin_length],
+            source_ref="local",
+            allow_drift=allow_drift,
+            workflow="test-skill",
+        )
+        assert result["status"] == "ok"
+        assert result["match_kind"] == "tree-unchanged"
+        assert result["head_sha"] == head and result["head_short_sha"] == head[:7]
+        assert result["halt_message"] is None
+        assert result["log_message"] == (
+            f"workspace_drift_check: ok ({head[:7]}; nothing under "
+            f"libs/tinylib/ changed since {pin[:7]})"
+        )
+
+    def test_a_commit_under_the_folder_is_a_mismatch(self, tmp_path: Path) -> None:
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        head = _commit_file(
+            repo, "libs/tinylib/text.py", "\n\ndef title_case(s):\n    return s.title()\n"
+        )
+        result = mod.check(
+            repo / "libs" / "tinylib",
+            pinned_commit=pin,
+            source_ref="local",
+            allow_drift=False,
+            workflow="test-skill",
+        )
+        assert result["status"] == "mismatch"
+        assert result["head_sha"] == head and result["match_kind"] is None
+        cli = _run_cli(
+            str(repo / "libs" / "tinylib"), "--pinned-commit", pin, "--workflow", "test-skill"
+        )
+        assert cli.returncode == 2 and json.loads(cli.stdout)["status"] == "mismatch"
+
+    def test_the_cli_exits_0_for_an_unchanged_folder(self, tmp_path: Path) -> None:
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        _commit_file(repo, "libs/other/notes.txt", "two\n")
+        cli = _run_cli(
+            str(repo / "libs" / "tinylib"), "--pinned-commit", pin, "--workflow", "test-skill"
+        )
+        assert cli.returncode == 0, cli.stderr
+        payload = json.loads(cli.stdout)
+        assert (payload["status"], payload["match_kind"]) == ("ok", "tree-unchanged")
+
+    def test_a_folder_at_the_top_level_keeps_the_commit_check(self, tmp_path: Path) -> None:
+        # A workspace clone is read at its top level, and skf-source-tree.py's
+        # advance guard moves the clone only on `ok`: a commit anywhere in it
+        # is still drift there.
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        _commit_file(repo, "libs/other/notes.txt", "two\n")
+        result = mod.check(repo, pinned_commit=pin, source_ref=None, allow_drift=False)
+        assert result["status"] == "mismatch"
+        cli = _run_cli(str(repo), "--pinned-commit", pin)
+        assert cli.returncode == 2 and json.loads(cli.stdout)["status"] == "mismatch"
+
+    @pytest.mark.parametrize(
+        "pin", ["0" * 40, "deadbeefcafe", "main", "--output=x"], ids=["absent", "short", "ref", "option"]
+    )
+    def test_only_a_commit_the_repository_holds_pins_the_folder(
+        self, tmp_path: Path, pin
+    ) -> None:
+        repo = tmp_path / "proj"
+        _project_repo(repo)
+        _commit_file(repo, "libs/other/notes.txt", "two\n")
+        result = mod.check(
+            repo / "libs" / "tinylib", pinned_commit=pin, source_ref=None, allow_drift=False
+        )
+        assert result["status"] == "mismatch"
+        assert not (repo / "libs" / "tinylib" / "x").exists()
+
+    def test_a_folder_the_pinned_commit_lacks_is_a_mismatch(self, tmp_path: Path) -> None:
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        _commit_file(repo, "libs/newlib/code.py", "x = 1\n")
+        result = mod.check(
+            repo / "libs" / "newlib", pinned_commit=pin, source_ref=None, allow_drift=False
+        )
+        assert result["status"] == "mismatch"
+
+
 # --------------------------------------------------------------------------
 # CLI integration
 # --------------------------------------------------------------------------

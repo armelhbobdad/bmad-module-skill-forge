@@ -15,8 +15,11 @@ The guard's logic is deterministic — three git commands and a comparison —
 but the prose form asked the LLM to chain them per run, with subtle short-
 SHA prefix matching and skip-paths for non-git workspaces. This script bakes
 the dispatch in. test-skill runs the same guard (`--workflow test-skill`,
-one call per repository of a stack skill), and audit-skill asks the
-`upstream` command below whether the remote moved past the skill's commit.
+one call per repository of a stack skill), update-skill's
+load-baseline.md §6b runs it with --allow-drift on a local folder to read
+the commit the folder is on, which the update records, and audit-skill asks
+the `upstream` command below whether the remote moved past the skill's
+commit.
 
 git runs with the git location variables (GIT_DIR, GIT_INDEX_FILE, ...)
 removed from its environment. A git hook or `git rebase --exec` exports
@@ -55,10 +58,24 @@ Output (JSON on stdout):
     "pinned_commit": "<as-given>",
     "head_sha": "<full SHA>" | null,
     "head_short_sha": "<7-12 chars>" | null,
-    "match_kind": "full" | "short-prefix" | null,
+    "match_kind": "full" | "short-prefix" | "tree-unchanged" | null,
     "log_message": "workspace_drift_check: ok (abc1234)",
     "halt_message": "<multi-line user-facing message>" | null
   }
+
+  A source_root strictly below its repository's top level (a folder of
+  the user's own project) is pinned to the repository's commit, which a
+  commit anywhere in the repository moves. When HEAD is another commit,
+  the check compares the folder's own tree at the pinned commit and at
+  HEAD: one tree is status ok with match_kind "tree-unchanged". A source
+  root at the top level, such as a workspace clone, is compared by commit
+  alone, as is a pinned value that is not 7 to 40 hex digits.
+
+  The halt message's checkout line names source_ref only when git can
+  check it out: for an unset ref, `local` (what a local folder records),
+  `HEAD`, `null` or `none`, it names the pinned commit, and for `local`
+  it adds that an update-skill run that writes records the folder's
+  current commit, while one that finds no change keeps the pin.
 
 Exit codes:
   0  — caller may continue (status is ok, skipped, or overridden)
@@ -162,6 +179,7 @@ sys.dont_write_bytecode = True
 
 SKIP_NO_PINNED = "no-pinned-commit"
 SKIP_NOT_GIT = "not-a-git-tree"
+_COMMIT_ID_RE = re.compile(r"[0-9a-fA-F]{7,40}")
 # Keep identical to GIT_LOCATION_VARS in skf-merge-ccc-exclusions.py.
 GIT_LOCATION_VARS = (
     "GIT_DIR",
@@ -216,6 +234,30 @@ def head_sha(source_root: Path) -> str | None:
 # --------------------------------------------------------------------------
 
 
+def folder_unchanged(source_root: Path, pinned: str) -> str | None:
+    """Return source_root's path in its repository (`libs/tinylib/`) when it
+    sits strictly below the top level and its tree at `pinned` is its tree
+    at HEAD; else None.
+
+    A folder at the top level returns None, so a workspace clone, and
+    skf-source-tree.py's advance guard that reads one, keep the commit
+    comparison. Only a commit id (7 to 40 hex digits) reaches git."""
+    if not _COMMIT_ID_RE.fullmatch(pinned):
+        return None
+    rc, prefix, _ = _git(["rev-parse", "--show-prefix"], cwd=source_root)
+    if rc != 0 or not prefix:
+        return None
+    trees = []
+    for rev in (pinned, "HEAD"):
+        rc, tree, _ = _git(
+            ["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}:./"], cwd=source_root
+        )
+        if rc != 0 or not tree:
+            return None
+        trees.append(tree)
+    return prefix if trees[0] == trees[1] else None
+
+
 def is_skippable_pinned(pinned_commit: str) -> bool:
     """Recognize the scalar values that mean 'no pinned commit'."""
     if pinned_commit is None:
@@ -255,7 +297,7 @@ against a drifted tree silently produces wrong results (symbols appear at
 unintended locations). Re-sync the workspace before re-running:
 
   git -C "{source_root}" checkout {checkout_target}
-
+{record_hint}
 Or, to intentionally proceed against the current workspace HEAD (accepting
 that spot-checks will read bytes that differ from the pinned commit),
 re-run update-skill with `--allow-workspace-drift`."""
@@ -272,7 +314,7 @@ Test-skill verifies against the source the skill was extracted from.
 Testing against a drifted tree produces false gaps and mismatches. Re-sync:
 
   git -C "{source_root}" checkout {checkout_target}
-
+{record_hint}
 Or re-run test-skill with `--allow-workspace-drift` to test against the
 current workspace (accepts that findings reflect HEAD, not the pin)."""
 
@@ -281,6 +323,28 @@ HALT_MESSAGES = {
     "test-skill": TEST_HALT_MESSAGE_TEMPLATE,
 }
 WORKFLOWS = tuple(HALT_MESSAGES)
+
+# A source_ref git cannot check out: unset, `local` (every local folder
+# records it), `HEAD` (checking it out moves nothing) or a null written as
+# text. The checkout line names the pinned commit instead.
+NO_CHECKOUT_REFS = frozenset({"", "local", "head", "null", "none"})
+# For a local folder, another way out: an update that writes records the
+# commit the folder is on. One that finds no change (no file the skill tracks
+# changed) writes nothing and keeps the pin, so the hint says so.
+RECORD_HINTS = {
+    "update-skill": (
+        "\nOr run update-skill without `--from-test-report`, then re-run\n"
+        "test-skill. An update that writes records the folder's current commit;\n"
+        "one that finds no change keeps this pin, and then only the checkout\n"
+        "above or `--allow-workspace-drift` below gets past this halt.\n"
+    ),
+    "test-skill": (
+        "\nOr run update-skill, then re-run test-skill. An update that writes\n"
+        "records the folder's current commit; one that finds no change keeps\n"
+        "this pin, and then only the checkout above or `--allow-workspace-drift`\n"
+        "below gets past this halt.\n"
+    ),
+}
 
 
 def build_halt_message(
@@ -292,13 +356,16 @@ def build_halt_message(
     workflow: str = "update-skill",
 ) -> str:
     ref_display = source_ref if source_ref else "unset"
-    checkout_target = source_ref if source_ref else pinned_commit
+    ref = (source_ref or "").strip()
+    checkout_target = pinned_commit if ref.lower() in NO_CHECKOUT_REFS else ref
+    record_hint = RECORD_HINTS[workflow] if ref.lower() == "local" else ""
     return HALT_MESSAGES[workflow].format(
         pinned_commit=pinned_commit,
         source_ref=ref_display,
         source_root=str(source_root),
         head_sha=head_sha_full,
         checkout_target=checkout_target,
+        record_hint=record_hint,
     )
 
 
@@ -356,6 +423,15 @@ def check(
         }
 
     match_kind = classify_match(pinned_commit, head)
+    log_message = f"workspace_drift_check: ok ({short(head)})"
+    if match_kind is None:
+        folder = folder_unchanged(source_root, pinned_commit)
+        if folder is not None:
+            match_kind = "tree-unchanged"
+            log_message = (
+                f"workspace_drift_check: ok ({short(head)}; nothing under "
+                f"{folder} changed since {short(pinned_commit)})"
+            )
     if match_kind is not None:
         return {
             "status": "ok",
@@ -364,7 +440,7 @@ def check(
             "head_sha": head,
             "head_short_sha": short(head),
             "match_kind": match_kind,
-            "log_message": f"workspace_drift_check: ok ({short(head)})",
+            "log_message": log_message,
             "halt_message": None,
         }
 
