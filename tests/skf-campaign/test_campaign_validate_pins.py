@@ -391,3 +391,51 @@ class TestMalformedBrief:
 
         assert exit_code == 2
         assert json.loads(captured_err.getvalue())["code"] == "INVALID_BRIEF"
+
+
+# --------------------------------------------------------------------------
+# Test: the version of a release tag named after the repository
+# --------------------------------------------------------------------------
+
+class TestTagNamedAfterTheRepository:
+    """Round 1 K3 of #1346: validate_pin reads a version from `X.Y.Z` and `vX.Y.Z` tags only, so an empty Tier A
+    pin whose latest release is a changesets or crate tag stayed empty and the skill was built from the default
+    branch. The wrapper reads the version after the repository's name when match_tag finds that same tag for it;
+    `V2.0.3`, a scoped package's tag and a tag named after another package name none."""
+
+    LATEST = {
+        "ai": ("https://github.com/vercel/ai", "ai@4.0.0", "4.0.0"),
+        "crate": ("https://github.com/acme/crate", "crate-v0.5.1", "0.5.1"),
+        "nested": ("https://github.com/acme/nested", "nested/v1.2.0", "1.2.0"),
+        "mitt": ("https://github.com/developit/mitt", "mitt@3.0.1", "3.0.1"),
+        "dequal": ("https://github.com/lukeed/dequal", "v2.0.3", "2.0.3"),
+        "upper": ("https://github.com/acme/upper", "V2.0.3", None),
+        "react": ("https://github.com/acme/react", "@ai-sdk/react@1.0.0", None),
+        "other": ("https://github.com/acme/other", "lib@1.0.0", None),
+        "beta": ("https://github.com/acme/beta", "beta@next", None),
+    }
+
+    def test_the_version_after_the_repository_name_is_read(self, tmp_path):
+        state_file, brief_file = tmp_path / "state.yaml", tmp_path / "brief.yaml"
+        _write_yaml(state_file, _make_state([_make_skill(name) for name in self.LATEST]))
+        _write_yaml(brief_file, _make_brief([_make_target(name, url) for name, (url, _, _) in self.LATEST.items()]))
+        pins = mod._load_pins_module()
+        tags = {url: tag for url, tag, _ in self.LATEST.values()}
+
+        def mock_validate(repo_url, pin=None, **kwargs):  # what validate_pin returns for an empty pin
+            tag = tags[repo_url]
+            return {"status": "resolved", "pin": None, "resolved_ref": tag, "ref_type": "tag",
+                    "version": pins.extract_version(tag), "suggestions": []}
+
+        captured = io.StringIO()
+        with patch.object(mod, "_load_validate_pin", return_value=mock_validate):
+            with patch("sys.stdout", captured):
+                assert mod.run(str(state_file), str(brief_file)) == 0
+        results = {r["name"]: (r["resolved_ref"], r["version"]) for r in json.loads(captured.getvalue())["results"]}
+        assert results == {name: (tag, version) for name, (_, tag, version) in self.LATEST.items()}
+
+    def test_a_tag_with_no_full_version_names_none(self):
+        pins = mod._load_pins_module()
+        assert mod._tag_version(pins, "https://github.com/vercel/ai", "ai@4.0.0") == "4.0.0"
+        assert mod._tag_version(pins, "https://github.com/vercel/ai", "ai@4.0") is None
+        assert mod._tag_version(pins, "not a url", "ai@4.0.0") is None

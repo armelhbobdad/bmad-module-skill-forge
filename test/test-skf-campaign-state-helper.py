@@ -703,21 +703,30 @@ class TestApplyPinsAndProvenance:
 
     def test_a_tier_a_pin_never_becomes_a_tag_that_names_no_version(self, tmp_path, capsys):
         """Review finding S6: a changesets repo tags `<name>@X.Y.Z`. The operator's pin stays and the tag goes to
-        resolved_ref; with no pin, the latest release's tag names no X.Y.Z version, so the pin stays null and
-        brief-skill detects the version, as provenance reads the default branch."""
-        skills = [_skill("mitt", pin="3.0.1"), _skill("ai")]
+        resolved_ref. Round 1 K3 of #1346: with no pin, the version campaign-validate-pins.py reads from a tag named
+        after the repository (`ai@4.0.0`, `crate-v0.5.1`) fills it, as `v2.0.3` does; a tag it reads none from
+        (`V2.0.3`) leaves the pin empty, and the output names that tag for step-03 to log."""
+        skills = [_skill("mitt", pin="3.0.1"), _skill("ai"), _skill("crate"), _skill("upper")]
         path = _write(tmp_path, _state(skills=skills))
         results = tmp_path / "_pin-results.json"
         results.write_text(json.dumps({"results": [
-            {"name": "mitt", "status": "valid", "pin": "3.0.1", "resolved_ref": "mitt@3.0.1", "version": None},
-            {"name": "ai", "status": "resolved", "pin": None, "resolved_ref": "ai@4.0.0", "version": None},
+            {"name": "mitt", "status": "valid", "pin": "3.0.1", "resolved_ref": "mitt@3.0.1", "ref_type": "tag",
+             "version": "3.0.1"},
+            {"name": "ai", "status": "resolved", "pin": None, "resolved_ref": "ai@4.0.0", "ref_type": "tag",
+             "version": "4.0.0"},
+            {"name": "crate", "status": "resolved", "pin": None, "resolved_ref": "crate-v0.5.1", "ref_type": "tag",
+             "version": "0.5.1"},
+            {"name": "upper", "status": "resolved", "pin": None, "resolved_ref": "V2.0.3", "ref_type": "tag",
+             "version": None},
         ]}), encoding="utf-8")
         rc, out = _run(capsys, "apply-pins", "--state-file", str(path), "--results-file", str(results), "--stage", "2")
         assert rc == 0
         state = _read(path)
-        assert [(s["pin"], s.get("resolved_ref")) for s in state["skills"]] == [("3.0.1", "mitt@3.0.1"),
-                                                                               (None, None)]
-        assert out["changed"] == ["mitt.resolved_ref=mitt@3.0.1", "campaign.current_stage=2"]
+        assert [(s["pin"], s.get("resolved_ref")) for s in state["skills"]] == [
+            ("3.0.1", "mitt@3.0.1"), ("4.0.0", "ai@4.0.0"), ("0.5.1", "crate-v0.5.1"), (None, None)]
+        assert out["changed"] == ["mitt.resolved_ref=mitt@3.0.1", "ai.pin=4.0.0", "ai.resolved_ref=ai@4.0.0",
+                                  "crate.pin=0.5.1", "crate.resolved_ref=crate-v0.5.1", "campaign.current_stage=2"]
+        assert out["unversioned"] == [{"name": "upper", "tag": "V2.0.3"}]
 
     def test_running_the_pin_stage_again_changes_nothing(self, tmp_path, capsys):
         """A resume runs stage 2 again: the pin it wrote validates to the same tag, and a stale resolved_ref of a
