@@ -389,7 +389,8 @@ def test_section_4_counts_co_imports_through_the_helpers() -> None:
     assert _call(four, "uv run {scanManifestsHelper}") == CO_IMPORT_CALL
     assert _block(four, "uv run {scanManifestsHelper}") == [CO_IMPORT_CALL]
     assert _binding(_section(EXTRACT, "2a"), "co_imports_json") == STAGE + "{skill-name}.co-imports.json"
-    stale = '"{extraction_json}" "{co_imports_json}" "{components_json}" "{read_by_eye_json}" '
+    stale = ('--file "{extraction_json}" --file "{co_imports_json}" --file "{components_json}" '
+             '--file "{read_by_eye_json}" ')
     assert stale in _section(EXTRACT, "2a")
     paragraph = " ".join(_co_import_paragraph().split())
     for phrase in ("`{scanManifestsHelper}`, `{countImportsHelper}` and `{pairIntersectHelper}` are SKF's "
@@ -560,7 +561,8 @@ def test_step_3d_writes_the_runner_json_step_3_seeds_from() -> None:
     assert "`{extraction_json}` ←" not in phase_4
     assert "it writes `{extraction_json}`, which step 3 §2a bound beside the staging folder" in phase_4
     assert _extraction_json() == STAGE + "{skill-name}.extraction.json"
-    assert 'rm -f "{extraction_inventory}" "{detected_json}" "{extraction_json}" ' in _section(EXTRACT, "2a")
+    assert ('uv run {clearStagedHelper} clear --project-root "{project-root}" --file "{extraction_inventory}" '
+            '--file "{detected_json}" --file "{extraction_json}" ') in _section(EXTRACT, "2a")
     block = _block(phase_4, RUNNER_CALL)
     assert block[:2] == [MKDIR_CALL, RM_EXTRACTION] and block[2].startswith(RUNNER_CALL), block
     call = block[2]

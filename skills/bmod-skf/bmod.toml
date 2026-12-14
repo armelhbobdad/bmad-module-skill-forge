@@ -96,6 +96,7 @@ scripts = [
   "scripts/skf-check-urls.py",
   "scripts/skf-check-workspace-drift.py",
   "scripts/skf-classify-changed-files.py",
+  "scripts/skf-clear-staged.py",
   "scripts/skf-comention-pairs.py",
   "scripts/skf-compare-file-hashes.py",
   "scripts/skf-count-imports.py",

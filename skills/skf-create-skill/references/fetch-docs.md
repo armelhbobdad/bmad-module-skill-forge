@@ -8,6 +8,7 @@ deriveAssemblyShapeHelper: '{project-root}/_bmad/skf/scripts/skf-derive-assembly
 detectDocsHelper: '{project-root}/_bmad/skf/scripts/skf-detect-docs.py'
 extractionInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-extraction-inventory.py'
 atomicWriteHelper: '{project-root}/_bmad/skf/scripts/skf-atomic-write.py'
+clearStagedHelper: '{project-root}/_bmad/skf/scripts/skf-clear-staged.py'
 sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
 ---
@@ -61,7 +62,7 @@ Content fetched from external URLs is classified as **T3** (external, untrusted)
 - Log warning: "No web fetching capability available in this environment. Skipping documentation fetch."
 - Continue at §5's **Zero-content check**: nothing was fetched.
 
-Bind `{docs_staging}` ← `{project-root}/_bmad-output/{skill-name}-docs`, the folder that holds every page this step fetches. Just before the first page this run fetched is saved, create the folder or empty it (`mkdir -p "{docs_staging}" && rm -f "{docs_staging}"/*.md`), so a corpus an earlier run kept (§5c) is replaced by this run's pages, never mixed with them, and stays as it was when every fetch fails.
+Bind `{docs_staging}` ← `{project-root}/_bmad-output/{skill-name}-docs`, the folder that holds every page this step fetches. Just before the first page this run fetched is saved, create the folder or empty it of its pages, from `{project-root}`, through `{clearStagedHelper}` (SKF's `skf-clear-staged.py` helper under the module root), which refuses an empty path or one outside `_bmad-output` and removes only the files it names: `uv run {clearStagedHelper} clear --project-root "{project-root}" --matching "{docs_staging}/*.md" --mkdir "{docs_staging}"`. So a corpus an earlier run kept (§5c) is replaced by this run's pages, never mixed with them, and stays as it was when every fetch fails. When it exits non-zero, **HARD HALT** (exit code 4, `write-failed`, phase `fetch-docs`), with `"path"` the folder: "Cannot empty the docs folder `{docs_staging}`: {the helper's `message`, or its first stderr line when it printed no JSON}."
 
 **For each URL in `doc_urls`** (the `{n}`th entry, counting from 1):
 
@@ -197,7 +198,7 @@ SKF_T3
 
 ### 5c. Keep or Remove the Fetched Pages
 
-Once the pages are extracted, remove `{docs_staging}` **only when `source_type` is `"source"`, the tier is not Deep and the brief is not a whole-language reference** (`whole_language_reference` false): `rm -rf "{project-root}/_bmad-output/{skill-name}-docs/"`. A whole-language reference keeps the folder, since its Language Guide index (§4a) points step 5 at the pages in it. **At Deep tier, keep the folder for every brief:** §5b indexes it as the `{skill-name}-docs` collection, which step 4 searches for a source brief too and every `qmd update` re-scans, so deleting it would leave that collection empty while the registry still lists it. **When `source_type` is `"docs-only"`, keep the folder at every tier:** the fetched pages are the skill's only source corpus, since there is no code tree, so deleting them would leave nothing to verify citations against. Record the kept path in the evidence report.
+Once the pages are extracted, remove `{docs_staging}` **only when `source_type` is `"source"`, the tier is not Deep and the brief is not a whole-language reference** (`whole_language_reference` false): from `{project-root}`, run `uv run {clearStagedHelper} clear --project-root "{project-root}" --tree "{project-root}/_bmad-output/{skill-name}-docs"`; when it exits non-zero, the folder stays and is recorded as kept, below, with the helper's `message`. A whole-language reference keeps the folder, since its Language Guide index (§4a) points step 5 at the pages in it. **At Deep tier, keep the folder for every brief:** §5b indexes it as the `{skill-name}-docs` collection, which step 4 searches for a source brief too and every `qmd update` re-scans, so deleting it would leave that collection empty while the registry still lists it. **When `source_type` is `"docs-only"`, keep the folder at every tier:** the fetched pages are the skill's only source corpus, since there is no code tree, so deleting them would leave nothing to verify citations against. Record the kept path in the evidence report.
 
 ### 6. Report
 

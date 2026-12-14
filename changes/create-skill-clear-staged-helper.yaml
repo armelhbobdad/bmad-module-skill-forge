@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  Create Skill no longer stops a headless run on Claude Code's refusal to run an `rm` on a possibly-empty variable path. Emptying the docs folder before a fetch, removing it after extraction, clearing the staged files at extraction and recreating the staging folder at compile now go through the new `skf-clear-staged.py` helper, which takes each path as an argument, refuses an empty path, one that still holds a placeholder, one with an empty, `.` or `..` part below `_bmad-output` (an empty value leaves `.skf-stage/` for `.skf-stage/{skill-name}`) and one outside `_bmad-output` (a folder linked to a place outside it included), and removes only the files the step names. Before a step writes, a path the helper refuses or a removal that fails halts the brief `write-failed` with the helper's message; a docs folder it cannot remove after extraction is kept and reported as kept.
+prs: [1336]

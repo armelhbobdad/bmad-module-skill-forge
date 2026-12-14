@@ -41,10 +41,33 @@ Test Skill that left a subagent in the background and ended its turn
 printed no result line. So:
 
 - all sixteen SKILL.md files, Ferris's Critical Actions included, carry one
-  identical rule: every subagent runs in the foreground, every long-running
-  command is waited for, and no turn ends while either still runs; the rule
-  has every Agent call pass `run_in_background: false`, since Claude Code
-  runs a subagent in the background when the flag is left out (#1037);
+  identical rule: an Agent call passes `run_in_background: false` where the
+  tool offers it (#1037); on any host, a subagent's output is read only
+  after its completion result or notification, never at a launch
+  acknowledgement (13.1: the 13.0.0 dogfood host's Agent tool had no such
+  flag); a host that delivers that result only in a later turn (an
+  interactive Claude Code session in fork mode) ends the turn for it and
+  resumes the step without dispatching again, while under `claude -p` or
+  the SDK no turn ends while a subagent or long-running command runs; a
+  subagent silent an hour after launch failed, is stopped if the host can,
+  and is waited for no more; no file under skills/ still asks for the flag
+  on every Agent call;
+- the steps that read what a subagent wrote repeat the rule where they
+  dispatch it: Test Skill's coverage-check.md §1 (the inventory) and §2
+  (the signature judges) save a response only once it has finished and
+  HALT `helper-failed` after an hour, Verify Stack's integrations.md
+  merges the summaries only once every subagent of the batch has reported,
+  and Stack Skill's compose-extract.md writes the bundle, and its
+  parallel-extract.md stores or fails a library's extraction, only once
+  the subagent has finished; tool-resolution.md names those sites; Test
+  Skill renews its run lock when a subagent finishes, never when it
+  launches;
+- Create Skill's staged-file cleanup (fetch-docs.md §3 and §5c, extract.md
+  §2a, compile.md §1a) runs `skf-clear-staged.py`, never an `rm` on a
+  placeholder path, which an agent that binds the placeholder to a shell
+  variable turns into an `rm` Claude Code refuses (13.0.0 dogfood F-7);
+  each documented call, run against a project folder, removes only what it
+  names;
 - no .md, .py, .yaml, .toml, .json or .csv file under src/, read one
   paragraph at a time with its wrapped lines joined, holds
   `run_in_background: true`, a "background agent", "subagent" or
@@ -76,6 +99,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -519,12 +543,30 @@ def test_the_run_log_command_records_the_detail_as_it_is(tmp_path):
 
 # The one rule sentence every SKILL.md carries, word for word. It names the flag's value, not only the flag: Claude
 # Code runs a subagent in the background when the flag is left out, so "never with `run_in_background`" read word for
-# word started one there (#1037).
+# word started one there (#1037). It holds on a host whose Agent tool has no such flag too: the 13.0.0 dogfood host
+# answered each dispatch at once with a launch acknowledgement, so the output is read only after the completion result
+# or notification. An interactive Claude Code session in fork mode (its default) can only deliver that in a later
+# turn, so the turn ends there; only `claude -p` and the SDK, where Claude can wait, stay in the turn.
 FOREGROUND_RULE = (
-    "- Run every subagent in the foreground, passing `run_in_background: false` on every Agent call (Claude Code runs "
-    "a subagent in the background when the flag is left out), with parallel ones as several such calls in one "
-    "message, and wait for every long-running command to exit before the next instruction; in a headless run, never "
-    "end a turn while either still runs, since under `claude -p` a run stops when its turn ends.")
+    "- Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a "
+    "subagent's output only after its completion result or notification, never at a launch acknowledgement; if "
+    "that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each "
+    "long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an "
+    "hour after launch failed: stop it if the host can, and wait no more.")
+# Each thing the rule must say, so a reworded copy that drops one fails here as well as on the word-for-word check.
+FOREGROUND_CLAUSES = (
+    "Agent calls: pass `run_in_background: false` where the tool offers it",
+    "Read a subagent's output only after its completion result or notification, never at a launch acknowledgement",
+    "if that comes only in a later turn, end the turn and resume the step without dispatching again",
+    "Wait for each long-running command to exit",
+    "under `claude -p` or the SDK end no turn while either runs",
+    "A subagent silent an hour after launch failed: stop it if the host can, and wait no more",
+)
+# The clause before 13.1's round-1 review: it kept every run in its turn, which an interactive session in fork mode,
+# whose subagent result only comes in a later turn, cannot do.
+UNQUALIFIED_TURN = "never end a turn while either still runs"
+# The wording the rule had before 13.1: it asked for the flag on every Agent call, which a host without it cannot do.
+UNCONDITIONAL_FLAG = "on every Agent call"
 SKILLS = sorted(d.name for d in SRC.iterdir() if d.name.startswith("skf-") and (d / "SKILL.md").is_file())
 # Ferris, the agent, states his standing rules under Critical Actions; each workflow under Workflow Rules.
 RULES_HEADING = {skill: "## Critical Actions" if skill == "skf-forger" else "## Workflow Rules" for skill in SKILLS}
@@ -544,17 +586,18 @@ NEGATION_RE = re.compile(r"(?i)\b(?:never|not|no|nor|without|omit(?:s|ted|ting)?
 INTERACTIVE_INDEX = ("in an interactive run, an index that can outlast that timeout may run in the background "
                      "instead, the step waiting for it to exit before it goes on; a headless run keeps it in the "
                      "foreground")
-# The one other "in the background" the scan allows: the rule's reason for passing the flag, which names the tool's
-# default only right after the instruction that overrides it (#1037).
-FLAG_DEFAULT = ("passing `run_in_background: false` on every Agent call (Claude Code runs a subagent in the "
+# The one other "in the background" the scan allows: a reason for passing the flag, which names the tool's default
+# only right after the instruction that overrides it (#1037). The shared rule no longer gives it, to fit the host split
+# into Setup Forge's SKILL.md budget.
+FLAG_DEFAULT = ("pass `run_in_background: false` where the tool offers it (Claude Code runs a subagent in the "
                 "background when the flag is left out)")
 SCANNED = {".md", ".py", ".yaml", ".toml", ".json", ".csv"}
 # The sites that recommended a background run, or a timeout only a background run enforces, and what they say now.
 FORMER_BACKGROUND_SITES = {
     "bmod-skf/scripts/knowledge/tool-resolution.md": (
-        "Several Agent calls in one message, each with `run_in_background: false`",
+        "Several Agent calls in one message, each with `run_in_background: false` where offered",
         "`xargs -P` (it waits for every job)",
-        "Agent tool with `run_in_background: false`, sequential per unit"),
+        "Agent tool with `run_in_background: false` where offered, sequential per unit"),
     "skf-init-forge/references/ccc-index.md": (
         f"Run the call in the foreground with the shell's longest timeout ({INTERACTIVE_INDEX}); a call the shell "
         "stops at that timeout goes on as the paragraph after the command says:",
@@ -565,7 +608,8 @@ FORMER_BACKGROUND_SITES = {
         "section 4 however it ends, as section 2 does."),
     "skf-create-stack-skill/references/parallel-extract.md": (
         "stop and return what it has after about 20 tool calls",
-        "and wait for it in the foreground",
+        "and wait for its completion result or notification (a launch acknowledgement is no response) before §3 "
+        "stores or fails it; one with none within an hour returned no usable data.",
         "One whose subprocess returned no usable data is a complete failure (§3): it goes in `failed[]` with an "
         "`extraction-failed` warning and counts toward the `all-extractions-failed` halt.",
         "Do NOT abort the batch on a single library that reached its budget or failed.",
@@ -676,6 +720,286 @@ def test_every_skill_md_keeps_subagents_and_long_commands_waited_for(skill):
     assert text.count(FOREGROUND_RULE) == 1, skill
 
 
+def test_the_rule_holds_on_a_host_without_the_flag():
+    """13.1 (dogfood F-8): the flag is passed where the tool offers it, and a launch acknowledgement is never read
+    as the subagent's response. A host that delivers the result only in a later turn ends the turn for it and
+    resumes the step without dispatching again; only `claude -p` and the SDK stay in the turn. The wait is bounded,
+    and a subagent past it is stopped where the host can and waited for no more."""
+    for clause in FOREGROUND_CLAUSES:
+        assert clause in FOREGROUND_RULE, clause
+    assert FOREGROUND_RULE.index(FOREGROUND_CLAUSES[1]) < FOREGROUND_RULE.index(FOREGROUND_CLAUSES[2])
+    # the old clause kept an interactive run in its turn, where the result can only come in a later one
+    assert UNQUALIFIED_TURN not in FOREGROUND_RULE
+    assert "end no turn" not in FOREGROUND_RULE.split("under `claude -p` or the SDK", 1)[0]
+
+
+def test_no_file_still_asks_for_the_flag_on_every_agent_call():
+    found = [f"{path.relative_to(REPO).as_posix()}:{n}" for path in sorted(SRC.rglob("*.md"))
+             for n, paragraph in _paragraphs(_read(path))
+             if "run_in_background" in paragraph and UNCONDITIONAL_FLAG in paragraph]
+    assert found == []
+
+
+# ─── the call sites that read a subagent's file wait for it to finish ──────
+
+def _flat(path: Path) -> str:
+    return " ".join(_read(path).split())
+
+
+def test_test_skill_saves_the_inventory_only_once_its_subagent_finished():
+    """coverage-check.md §1: "afterwards" is once the subagent's completion arrived, so a launch acknowledgement
+    is never saved as `inventory-response.txt`, and a subagent that never finishes HALTs `helper-failed`."""
+    text = _flat(SRC / "skf-test-skill" / "references" / "coverage-check.md")
+    one = text.split("### 1. ", 1)[1].split("#### 1a. ", 1)[0]
+    wait = ("Wait for its completion result or notification, at most an hour, else HALT (`halt_reason: "
+            "\"helper-failed\"`, phase `coverage-check:inventory`): \"coverage-check: the inventory subagent did not "
+            "finish.\" A launch acknowledgement is no response and is never saved.")
+    save = ("When the subagent returned the JSON rather than the path, or the file is absent or empty once it "
+            "finished, save its response, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool.")
+    assert wait in one and save in one and one.index(wait) < one.index(save)
+    assert "absent or empty afterwards" not in text
+    # §1a reads the file only after that save.
+    assert one.index(save) < text.index("uv run {validateInventoryScript} --input \"{run_dir}/inventory-response.txt\"")
+
+
+def test_test_skill_saves_a_signature_judge_only_once_it_finished():
+    text = _flat(SRC / "skf-test-skill" / "references" / "coverage-check.md")
+    two = text.split("### 2. Analyze Source Code", 1)[1].split("### 2b.", 1)[0]
+    rule = ("Save each batch's response to `{run_dir}/signatures-<n>.txt` with the Write tool, `<n>` counting the "
+            "batches from 1, once its judge's completion result or notification arrives, never a launch "
+            "acknowledgement; none within an hour HALTs (`halt_reason: \"helper-failed\"`, phase "
+            "`coverage-check:surface`): \"coverage-check: the signature judge of batch <n> did not finish.\"")
+    assert rule in two
+    # `score` reads those files after §2 saved them.
+    assert text.index(rule) < text.index('--results "{run_dir}/signatures-<n>.txt"')
+
+
+def test_test_skill_renews_its_lock_when_a_subagent_finishes():
+    rules = _read(SRC / "skf-test-skill" / "SKILL.md").split("\n## Workflow Rules\n", 1)[1].split("\n## ", 1)[0]
+    assert ("renew the run lock each time a subagent finishes, when its completion result or notification arrives "
+            "and never at its launch acknowledgement (once for parallel calls sent in one message, as the last "
+            "finishes)") in rules
+    assert "dispatch returns" not in rules
+
+
+def test_verify_stack_merges_the_summaries_only_once_every_subagent_reported():
+    text = _flat(SRC / "skf-verify-stack" / "references" / "integrations.md")
+    batch = ("Launch the next batch, or run the merge below, only once every subagent of the batch has reported its "
+             "completion result or notification (a launch acknowledgement is no report); one with none within an "
+             "hour failed, and the merge rejects the summary it did not write.")
+    merge = "**Merge the summaries.** Once every subagent has reported, as above, run the helper"
+    assert batch in text and merge in text
+    assert text.index("Launch up to **8 subagents concurrently**") < text.index(batch) < text.index(merge)
+    assert text.index(merge) < text.index('uv run {skillSummariesScript} merge --dir "{run_dir}/summaries"')
+
+
+def test_verify_stack_merge_rejects_a_summary_a_subagent_never_wrote(tmp_path):
+    """A subagent that never reported wrote no summary: the merge lists it in `rejected[]`, which the stage
+    re-reads, so a launch acknowledgement never stands in for a summary."""
+    script = SRC / "skf-verify-stack" / "scripts" / "skf-skill-summaries.py"
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(json.dumps({"skills": [
+        {"skill_dir": "zod", "name": "zod", "language": "typescript", "exports": ["z"], "exports_documented": 1},
+    ]}), encoding="utf-8")
+    summaries = tmp_path / "summaries"
+    summaries.mkdir()
+    proc = subprocess.run([sys.executable, str(script), "merge", "--dir", str(summaries), "--inventory",
+                           str(inventory), "--skills", "zod", "--subagent-skills", "zod",
+                           "-o", str(tmp_path / "skill-summaries.json")],
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    assert [r["skill"] for r in out["rejected"]] == ["zod"], out
+
+
+def test_stack_compose_writes_the_bundle_only_once_every_reader_finished():
+    text = _flat(SRC / "skf-create-stack-skill" / "references" / "compose-extract.md")
+    wait = ("each with `run_in_background: false` where the Agent tool offers it, and wait for every one's "
+            "completion result or notification (a launch acknowledgement is no response) before you launch more or "
+            "write the bundle; one with none within an hour returned nothing usable.")
+    assert wait in text
+    assert text.index(wait) < text.index("### 3. Write the Bundle")
+
+
+def test_stack_code_mode_stores_an_extraction_only_once_its_subagent_finished():
+    text = _flat(SRC / "skf-create-stack-skill" / "references" / "parallel-extract.md")
+    wait = ("and wait for its completion result or notification (a launch acknowledgement is no response) before §3 "
+            "stores or fails it; one with none within an hour returned no usable data.")
+    assert wait in text and "in the foreground" not in text
+    assert text.index("Launch subprocesses in parallel") < text.index(wait) < text.index("### 3. Handle Extraction")
+
+
+# The call sites tool-resolution.md names as repeating the rule, each with the text that repeats it.
+WAIT_SITES = {
+    "Test Skill's coverage-check.md (§1 and §2)": ("skf-test-skill/references/coverage-check.md",
+                                                   "A launch acknowledgement is no response and is never saved."),
+    "Verify Stack's integrations.md": ("skf-verify-stack/references/integrations.md",
+                                       "(a launch acknowledgement is no report)"),
+    "Stack Skill's compose-extract.md": ("skf-create-stack-skill/references/compose-extract.md",
+                                         "(a launch acknowledgement is no response)"),
+    "parallel-extract.md": ("skf-create-stack-skill/references/parallel-extract.md",
+                            "(a launch acknowledgement is no response)"),
+}
+
+
+def test_tool_resolution_says_how_to_wait_on_any_host():
+    text = _flat(SRC / "bmod-skf" / "scripts" / "knowledge" / "tool-resolution.md")
+    for needle in ("Pass `run_in_background: false` where the Agent tool offers it.",
+                   "answer at once with a launch acknowledgement (an agent or task id), which is no response",
+                   "read what the subagent returns or writes only after its completion result or notification has "
+                   "arrived",
+                   "An interactive Claude Code session with fork mode on, its default, delivers that only in a later "
+                   "turn: end the turn to receive it, then carry on at the same step without dispatching again.",
+                   "Under `claude -p` or the SDK, stay in the turn until it arrives.",
+                   "Count the hour from the launch (note the time when you dispatch)",
+                   "failed and is no longer waited for, so stop it if the host can",
+                   "Test Skill HALTs `helper-failed`",
+                   "renews it when a subagent finishes, never when it launches"):
+        assert needle in text, needle
+    # no reason that the dogfood contradicts, and no tool the current host has removed
+    assert "work is lost" not in text and "waits for a task's output" not in text
+    # each site it names as repeating the rule does repeat it
+    for name, (rel, repeat) in WAIT_SITES.items():
+        assert name in text, name
+        assert repeat in _flat(SRC / rel), rel
+
+
+# ─── Create Skill clears its staged files through a helper, never an rm on a placeholder path ──
+
+CREATE_REFS = SRC / "skf-create-skill" / "references"
+CLEAR_HELPER = "{project-root}/_bmad/skf/scripts/skf-clear-staged.py"
+CLEAR_SCRIPT = SRC / "bmod-skf" / "scripts" / "skf-clear-staged.py"
+# Each step that clears staged files, and the helper call it documents.
+CLEAR_CALLS = {
+    "fetch-docs.md": (
+        'uv run {clearStagedHelper} clear --project-root "{project-root}" --matching "{docs_staging}/*.md" '
+        '--mkdir "{docs_staging}"',
+        'uv run {clearStagedHelper} clear --project-root "{project-root}" '
+        '--tree "{project-root}/_bmad-output/{skill-name}-docs"'),
+    "extract.md": (
+        'uv run {clearStagedHelper} clear --project-root "{project-root}" --file "{extraction_inventory}" '
+        '--file "{detected_json}" --file "{extraction_json}" --file "{co_imports_json}" --file "{components_json}" '
+        '--file "{read_by_eye_json}" --file "{project-root}/_bmad-output/.skf-stage/{skill-name}.language-guide.json"',),
+    "compile.md": (
+        'uv run {clearStagedHelper} clear --project-root "{project-root}" '
+        '--tree "{project-root}/_bmad-output/.skf-stage/{skill-name}" '
+        '--mkdir "{project-root}/_bmad-output/.skf-stage/{skill-name}/references"',),
+}
+# An rm whose path is a placeholder followed by a glob or a recursive rm of a path built from placeholders: the
+# shapes an agent turns into `rm -f "$D"/*.md` or `rm -rf "$ROOT/..."`.
+PLACEHOLDER_RM_RE = re.compile(r'\brm\s+-[a-z]*\s+"?\{[^}]+\}"?/\*|\brm\s+-[a-z]*r[a-z]*\s+"\{project-root\}/')
+
+
+def _clear_values(root: str) -> dict[str, str]:
+    """Each placeholder as a step binds it, every path built on `{project-root}` as written."""
+    stage = f"{root}/_bmad-output/.skf-stage"
+    return {
+        "{clearStagedHelper}": CLEAR_SCRIPT.as_posix(), "{project-root}": root,
+        "{skill-name}": "demo", "{docs_staging}": f"{root}/_bmad-output/demo-docs",
+        **{f"{{{name}}}": f"{stage}/demo.{suffix}.json" for name, suffix in (
+            ("extraction_inventory", "inventory"), ("detected_json", "detected"), ("extraction_json", "extraction"),
+            ("co_imports_json", "co-imports"), ("components_json", "components"),
+            ("read_by_eye_json", "read-by-eye"))},
+    }
+
+
+# How an agent may write `{project-root}`, run from the project folder: the helper reads the parts below
+# `_bmad-output` as written, never the root's own.
+ROOT_FILLS = {
+    "absolute": lambda project: project.as_posix(),
+    "trailing-separator": lambda project: project.as_posix() + "/",
+    "dot": lambda project: ".",
+    "dot-separator": lambda project: "./",
+    "dot-part-inside": lambda project: f"{project.parent.as_posix()}/./{project.name}",
+}
+
+
+def _clear_proc(call: str, project: Path, root: str | None = None, **values: str) -> subprocess.CompletedProcess:
+    # Split the documented line as a POSIX shell would, then run it without one: Windows runners have no usable
+    # bash (`bash` there is the WSL launcher), and the quoting is what an agent copies.
+    argv = shlex.split(call)
+    assert argv[:2] == ["uv", "run"], argv
+    values = {**_clear_values(project.as_posix() if root is None else root),
+              **{f"{{{name}}}": value for name, value in values.items()}}
+    filled = []
+    for arg in [sys.executable, *argv[2:]]:
+        for name, value in values.items():
+            arg = arg.replace(name, value)
+        assert "{" not in arg, arg
+        filled.append(arg)
+    return subprocess.run(filled, capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=project)
+
+
+def _run_clear(call: str, project: Path, root: str | None = None) -> dict:
+    proc = _clear_proc(call, project, root)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+@pytest.mark.parametrize("name", sorted(CLEAR_CALLS))
+def test_create_skill_clears_its_staged_files_through_the_helper(name):
+    text = _read(CREATE_REFS / name)
+    front = text.split("\n---\n", 1)[0]
+    assert f"clearStagedHelper: '{CLEAR_HELPER}'" in front.splitlines()
+    for call in CLEAR_CALLS[name]:
+        assert f"`{call}`" in text or f"\n{call}\n" in text, call
+    assert "refuses an empty path or one outside `_bmad-output`" in " ".join(text.split())
+    assert PLACEHOLDER_RM_RE.findall(text) == [], name
+
+
+def test_no_create_skill_step_runs_an_rm_on_a_placeholder_path_with_a_glob_or_recursively():
+    found = [f"{path.name}: {m.group(0)}" for path in sorted(CREATE_REFS.glob("*.md"))
+             for m in PLACEHOLDER_RM_RE.finditer(_read(path))]
+    assert found == []
+    for shape in ('rm -f "{docs_staging}"/*.md', 'rm -rf "{project-root}/_bmad-output/.skf-stage/{skill-name}"',
+                  'rm -rf "{project-root}/_bmad-output/{skill-name}-docs/"'):
+        assert PLACEHOLDER_RM_RE.search(shape), shape
+
+
+@pytest.mark.parametrize("fill", sorted(ROOT_FILLS))
+def test_the_documented_calls_remove_only_what_each_step_names(tmp_path, fill):
+    project = tmp_path / "project"
+    root = ROOT_FILLS[fill](project)
+    out = project / "_bmad-output"
+    stage = out / ".skf-stage"
+    docs = out / "demo-docs"
+    for rel in ("demo-docs/page-1.md", "demo-docs/subpage-1-1.md", "demo-docs/notes.txt",
+                ".skf-stage/demo/SKILL.md", ".skf-stage/demo/references/full-api.md",
+                ".skf-stage/demo.inventory.json", ".skf-stage/demo.extraction.json",
+                ".skf-stage/demo.language-guide.json", ".skf-stage/other.inventory.json", "skf-skills/demo/SKILL.md"):
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        (out / rel).write_text("x", encoding="utf-8")
+    # fetch-docs §3 empties the docs folder of its pages and keeps every other file.
+    _run_clear(CLEAR_CALLS["fetch-docs.md"][0], project, root)
+    assert sorted(p.name for p in docs.iterdir()) == ["notes.txt"]
+    # extract §2a removes this skill's staged files beside the staging folder, and nothing of another skill.
+    cleared = _run_clear(CLEAR_CALLS["extract.md"][0], project, root)
+    assert len(cleared["removed"]) == 3 and len(cleared["absent"]) == 4
+    assert sorted(p.name for p in stage.iterdir() if p.is_file()) == ["other.inventory.json"]
+    # compile §1a leaves an empty staging folder with its references/.
+    _run_clear(CLEAR_CALLS["compile.md"][0], project, root)
+    assert [p.relative_to(stage / "demo").as_posix() for p in (stage / "demo").rglob("*")] == ["references"]
+    # fetch-docs §5c removes the docs folder alone.
+    _run_clear(CLEAR_CALLS["fetch-docs.md"][1], project, root)
+    assert not docs.exists() and (out / "skf-skills" / "demo" / "SKILL.md").is_file()
+    assert (stage / "other.inventory.json").is_file()
+
+
+@pytest.mark.parametrize("fill", sorted(ROOT_FILLS))
+def test_compile_reset_with_an_empty_skill_name_removes_nothing(tmp_path, fill):
+    """An empty `{skill-name}` (a shell variable set in an earlier call) leaves compile.md §1a naming `.skf-stage/`
+    and `.skf-stage//references`: the helper refuses the call, and no other skill's staged files go."""
+    stage = tmp_path / "project" / "_bmad-output" / ".skf-stage"
+    staged = ["demo/SKILL.md", "demo.inventory.json", "other/SKILL.md", "other.inventory.json"]
+    for rel in staged:
+        (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+        (stage / rel).write_text("x", encoding="utf-8")
+    proc = _clear_proc(CLEAR_CALLS["compile.md"][0], tmp_path / "project", ROOT_FILLS[fill](tmp_path / "project"),
+                       **{"skill-name": ""})
+    assert proc.returncode == 1 and json.loads(proc.stderr)["status"] == "refused", (proc.stdout, proc.stderr)
+    assert all((stage / rel).is_file() for rel in staged) and not (stage / "references").exists()
+
+
 def test_ferris_ends_a_headless_failure_on_its_result_line():
     """#1171 architecture-3 and enhancement-7: a `claude -p` caller reads the last line, so a failed headless code
     ends on the workflow's envelope line (or its halt reason), a headless chain on its pipeline summary, and only an
@@ -740,6 +1064,8 @@ def test_no_src_file_recommends_a_background_run():
     "On every Agent call `run_in_background: false` is left out.",
     # the flag's default is allowed only as the reason right after the instruction that passes it false
     "Claude Code runs a subagent in the background.",
+    "Run every subagent in the foreground, passing `run_in_background: false` on every Agent call (Claude Code runs "
+    "a subagent in the background when the flag is left out).",
     "Run every subagent in the foreground (Claude Code runs a subagent in the background when the flag is left out).",
     # the interactive allowance needs its headless half: without it, a background index is a background run
     "In an interactive run, an index that can outlast that timeout may run in the background instead.",
@@ -752,10 +1078,10 @@ def test_the_background_scan_catches_each_form(text):
 
 @pytest.mark.parametrize("text", [
     FOREGROUND_RULE,
-    "Run every subagent in the foreground, passing `run_in_background: false` on every Agent call (Claude Code runs "
-    "a\nsubagent in the background when the flag is left out), with parallel ones as several such calls.",
-    "Several Agent calls in one message, each with `run_in_background: false`.",
-    "Agent tool with `run_in_background: false`, sequential per unit.",
+    "Agent calls: pass `run_in_background: false` where the tool offers it (Claude Code runs a\nsubagent in the "
+    "background when the flag is left out), parallel ones in one message.",
+    "Several Agent calls in one message, each with `run_in_background: false` where offered.",
+    "Agent tool with `run_in_background: false` where offered, sequential per unit.",
     "Run the call in the foreground with the shell's longest timeout.",
     f"Run the call in the foreground with the shell's longest timeout ({INTERACTIVE_INDEX}); a call the shell stops "
     "at that timeout goes on.",

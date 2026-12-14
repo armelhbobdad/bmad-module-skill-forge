@@ -812,10 +812,11 @@ def test_the_inventory_is_written_at_the_end_of_extraction():
             "`{extraction_json}` ← `{project-root}/_bmad-output/.skf-stage/{skill-name}.extraction.json`, "
             "`{co_imports_json}` ← `{project-root}/_bmad-output/.skf-stage/{skill-name}.co-imports.json`, "
             "`{components_json}` ← `{project-root}/_bmad-output/.skf-stage/{skill-name}.components.json` and "
-            "`{read_by_eye_json}` ← `{project-root}/_bmad-output/.skf-stage/{skill-name}.read-by-eye.json`, and run "
-            '`rm -f "{extraction_inventory}" "{detected_json}" "{extraction_json}" "{co_imports_json}" '
-            '"{components_json}" "{read_by_eye_json}" '
-            '"{project-root}/_bmad-output/.skf-stage/{skill-name}.language-guide.json"`') in extract
+            "`{read_by_eye_json}` ← `{project-root}/_bmad-output/.skf-stage/{skill-name}.read-by-eye.json`, and, "
+            'from `{project-root}`, run `uv run {clearStagedHelper} clear --project-root "{project-root}" '
+            '--file "{extraction_inventory}" --file "{detected_json}" --file "{extraction_json}" '
+            '--file "{co_imports_json}" --file "{components_json}" --file "{read_by_eye_json}" '
+            '--file "{project-root}/_bmad-output/.skf-stage/{skill-name}.language-guide.json"`') in extract
     five = _section(extract, "### 5. Build Extraction Inventory", "### 6.")
     helper = 'uv run {extractionInventoryHelper} '
     inventory = '--inventory "{extraction_inventory}"'
@@ -912,8 +913,9 @@ def test_step_7_promotes_instead_of_rewriting():
         text = _read(path)
         assert "in-context copies" not in text and "in-context copy step 7" not in text, path.name
     compile_1a = _section(_read(REFS / "compile.md"), "### 1a. Create Staging Directory", "### 1b.")
-    assert ('rm -rf "{project-root}/_bmad-output/.skf-stage/{skill-name}" && mkdir -p '
-            '"{project-root}/_bmad-output/.skf-stage/{skill-name}/references"') in compile_1a
+    assert ('uv run {clearStagedHelper} clear --project-root "{project-root}" '
+            '--tree "{project-root}/_bmad-output/.skf-stage/{skill-name}" '
+            '--mkdir "{project-root}/_bmad-output/.skf-stage/{skill-name}/references"') in compile_1a
     assert "step 7 promotes this folder byte for byte" in compile_1a
 
 

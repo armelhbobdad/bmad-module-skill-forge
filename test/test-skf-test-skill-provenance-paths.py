@@ -713,14 +713,18 @@ def test_report_renews_the_lock_before_it_writes_the_result_files(tmp_path):
 def test_each_subagent_dispatch_renews_the_lock(tmp_path):
     """#1044: the coverage reader, the signature judges and the discovery subagents
     all run before report.md §4c, and the lock goes stale 60 minutes after it was
-    taken or last renewed, so SKILL.md has the run renew it as each dispatch returns
+    taken or last renewed, so SKILL.md has the run renew it as each subagent finishes
     and before the discovery subagents start, until report.md §7 releases it. A run
     without subagents does that work in the main thread (coverage-check.md §1 and §2,
-    coherence-check.md), so it renews as that work ends."""
+    coherence-check.md), so it renews as that work ends. A host whose Agent tool
+    answers a dispatch at once with a launch acknowledgement has not finished it, so
+    the renewal waits for the completion result or notification (13.1 headless
+    safety)."""
     rules = _slice(_read(SKILL_MD), "## Workflow Rules", "## Stages")
     rule = _flow(next((line for line in rules.splitlines() if RENEW in line), ""))
-    for needle in ("renew the run lock each time a subagent dispatch returns",
-                   "(once for parallel calls sent in one message)",
+    for needle in ("renew the run lock each time a subagent finishes, when its completion result or notification "
+                   "arrives and never at its launch acknowledgement",
+                   "(once for parallel calls sent in one message, as the last finishes)",
                    "or, without subagents, the main thread finishes the work a step gives a subagent",
                    "before report.md §4b.2 spawns its discovery subagents",
                    "until report.md §7 releases it", "60 minutes after it was taken or last renewed",
@@ -728,6 +732,13 @@ def test_each_subagent_dispatch_renews_the_lock(tmp_path):
                    "exit 1 or 2, or no JSON, HALTs `helper-failed`",
                    "phase `<step>:run-lock` (`coverage-check:run-lock`, say)"):
         assert needle in rule, needle
+    assert "dispatch returns" not in rule
+    # init.md's comment and the user docs time the renewal the same way.
+    assert ("as each subagent finishes (its completion result or notification, never its launch; or, without "
+            "subagents, as the main thread finishes a subagent's work)") in _flow(_read(INIT).replace("\n#", ""))
+    assert ("each time a subagent finishes (its completion result or notification arrives, never at its launch) "
+            "or, without subagents, the main thread finishes a subagent's work;") in _flow(
+        _read(REPO_ROOT / "docs" / "troubleshooting.md"))
     # Its HALTs come after §6a, so the release rule above it covers them.
     assert rules.index(RELEASE) < rules.index(RENEW)
     assert "report.md §4c renews the lock through it" not in _read(INIT)
@@ -937,7 +948,8 @@ def test_the_contract_documents_the_lock():
     row = next(line for line in text.splitlines() if line.startswith("| **Concurrency** |"))
     for needle in ("`{forge_version}/.test-skill.lock`", "`skf-run-lock.py`", "report.md §4c renews it",
                    '`halt_reason: "another-run-active"`', "(exit 1)",
-                   "SKILL.md Workflow Rules renew it each time a subagent dispatch returns",
+                   "SKILL.md Workflow Rules renew it each time a subagent finishes (its completion result or "
+                   "notification, never its launch)",
                    "or, without subagents, the main thread finishes the work a step gives a subagent"):
         assert needle in row, needle
     envelope = _slice(text, "## Result Envelope (Headless)", "## Result Files")
@@ -2691,7 +2703,8 @@ def test_a_qualified_usage_heading_a_props_row_call_and_a_fenced_comment_are_rea
 def test_the_inventory_subagent_writes_its_own_response():
     """#814: the §1 subagent writes its JSON to the run file with the Write tool, never through a shell, and returns
     the path, or returns the JSON itself when it cannot write files; the parent saves the response with the Write
-    tool only when the subagent returned the JSON or the file is absent or empty afterwards. Before the one
+    tool only when the subagent returned the JSON or the file is absent or empty once it finished (its completion
+    result or notification arrived: a launch acknowledgement is no response and is never saved). Before the one
     re-dispatch the refused file is deleted, so a stale response is never validated twice. The signature subagents'
     responses are still the parent's to save."""
     text = _read(COVERAGE)
@@ -2703,8 +2716,9 @@ def test_the_inventory_subagent_writes_its_own_response():
             "files. The JSON's shape and the contract the validator checks are in `{inventoryContractFile}`, whose "
             "absolute path (under `{skill-root}`) the subagent is given.") in section1
     # The parent's side: a save only when there is no file to validate.
-    assert ("When the subagent returned the JSON rather than the path, or the file is absent or empty afterwards, "
-            "save its response, as it came back, to `{run_dir}/inventory-response.txt` with the Write tool.") in section1
+    assert ("When the subagent returned the JSON rather than the path, or the file is absent or empty once it "
+            "finished, save its response, as it came back, to `{run_dir}/inventory-response.txt` with the Write "
+            "tool.") in section1
     assert "Save the subagent's response" not in section1 and "Save the response of a subagent" not in section1
     branches = _read(COVERAGE_BRANCHES)
     rm = 'rm -f "{run_dir}/inventory-response.txt"'
@@ -4040,7 +4054,8 @@ def test_signatures_and_the_fallback_scan_are_judged_in_batches():
                      "and returns only a JSON array, one object per `files[]` entry it was given, with no prose and "
                      "no markdown fences:",
                      "Save each batch's response to `{run_dir}/signatures-<n>.txt` with the Write tool, `<n>` "
-                     "counting the batches from 1.",
+                     "counting the batches from 1, once its judge's completion result or notification arrives, "
+                     "never a launch acknowledgement;",
                      # Review loop 2: one response file per batch, the main thread's too, so each answers for its
                      # own batch alone.
                      "save the same JSON, one array per batch in its own `signatures-<n>.txt`."):

@@ -3863,7 +3863,9 @@ def test_each_constituent_is_read_by_its_own_subagent():
     assert "(<the file:line it cites>)" in returned["usage_patterns"][0]
     assert list(returned["signatures"]) == ["<listed export>"]
     for token in ("launch one per confirmed skill, at most five in one message, each with `run_in_background: "
-                  "false`, and wait for every one before you launch more",
+                  "false` where the Agent tool offers it, and wait for every one's completion result or notification "
+                  "(a launch acknowledgement is no response) before you launch more or write the bundle",
+                  "one with none within an hour returned nothing usable",
                   "Tell each to stop and return what it has after about 20 tool calls",
                   "With no subagent support, read them one at a time here and keep only the fields below",
                   "the export names its `{stackInventoryFile}` entry lists",

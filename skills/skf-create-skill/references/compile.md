@@ -14,6 +14,7 @@ extractionInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-extraction-inve
 extractionPatternsDataHelper: '{project-root}/_bmad/skf/scripts/shared/references/extraction-patterns.md'
 sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
+clearStagedHelper: '{project-root}/_bmad/skf/scripts/skf-clear-staged.py'
 ---
 
 # Step 5: Compile
@@ -51,13 +52,13 @@ For a whole-language reference, also load `{project-root}/_bmad-output/.skf-stag
 
 ### 1a. Create Staging Directory
 
-Create `_bmad-output/.skf-stage/{skill-name}/` (and `_bmad-output/.skf-stage/{skill-name}/references/`) under `{project-root}`, empty, under `.skf-stage` so it never collides with a `skills_output_folder` or `forge_data_folder` set to `_bmad-output`: SKF never reads a `.skf-` name as a skill. Remove what an earlier run of this skill left there first, since step 7 promotes the whole folder; the inventory and the runner JSON beside it stay:
+Create `_bmad-output/.skf-stage/{skill-name}/` (and `_bmad-output/.skf-stage/{skill-name}/references/`) under `{project-root}`, empty, under `.skf-stage` so it never collides with a `skills_output_folder` or `forge_data_folder` set to `_bmad-output`: SKF never reads a `.skf-` name as a skill. Remove what an earlier run of this skill left there first, since step 7 promotes the whole folder; the inventory and the runner JSON beside it stay. From `{project-root}`, `{clearStagedHelper}` (SKF's `skf-clear-staged.py` helper under the module root) removes the folder, a link there as a link, and creates it again; it refuses an empty path or one outside `_bmad-output`:
 
 ```bash
-rm -rf "{project-root}/_bmad-output/.skf-stage/{skill-name}" && mkdir -p "{project-root}/_bmad-output/.skf-stage/{skill-name}/references"
+uv run {clearStagedHelper} clear --project-root "{project-root}" --tree "{project-root}/_bmad-output/.skf-stage/{skill-name}" --mkdir "{project-root}/_bmad-output/.skf-stage/{skill-name}/references"
 ```
 
-If the command fails, **HARD HALT** (exit code 4, `write-failed`, phase `compile`), with `"path"` the staging folder: "Cannot create the staging folder `_bmad-output/.skf-stage/{skill-name}/`: {the first stderr line}."
+If the command exits non-zero, **HARD HALT** (exit code 4, `write-failed`, phase `compile`), with `"path"` the staging folder: "Cannot create the staging folder `_bmad-output/.skf-stage/{skill-name}/`: {the helper's `message`, or its first stderr line when it printed no JSON}."
 
 All artifacts produced in sections 1c to 7 below are written here:
 
