@@ -1,3 +1,4 @@
 type: docs
 summary: |
   BMAD Synergy now covers more of BMAD v7. The phase playbook places `bmad-forge-idea` and `bmad-deep-recon` before a brief or a stack choice, says how `bmad-build` reaches a content skill (the managed section, or a `file:` entry in its `persistent_facts`), what an unattended `bmad-build-auto` run needs from SKF and the headless SKF runs that prepare it, how `bmad-walkthrough` gives a skill a human review, and how `bmad-eval` differs from Test Skill. New sections cover BMAD plugin installs and BMAD knowledge sources, and the delivery section explains how the `AGENTS.md` block `bmad-project-context` keeps sits beside SKF's managed section.
+prs: [1347]
