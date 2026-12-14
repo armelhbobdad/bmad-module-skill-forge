@@ -71,6 +71,11 @@ Output (JSON on stdout):
   root at the top level, such as a workspace clone, is compared by commit
   alone, as is a pinned value that is not 7 to 40 hex digits.
 
+  The halt message's checkout line names source_ref only when git can
+  check it out: for an unset ref, `local` (what a local folder records),
+  `HEAD`, `null` or `none`, it names the pinned commit, and for `local`
+  it adds that update-skill records the folder's current commit.
+
 Exit codes:
   0  — caller may continue (status is ok, skipped, or overridden)
   1  — script error (bad args, source_root missing, git unavailable)
@@ -291,7 +296,7 @@ against a drifted tree silently produces wrong results (symbols appear at
 unintended locations). Re-sync the workspace before re-running:
 
   git -C "{source_root}" checkout {checkout_target}
-
+{record_hint}
 Or, to intentionally proceed against the current workspace HEAD (accepting
 that spot-checks will read bytes that differ from the pinned commit),
 re-run update-skill with `--allow-workspace-drift`."""
@@ -308,7 +313,7 @@ Test-skill verifies against the source the skill was extracted from.
 Testing against a drifted tree produces false gaps and mismatches. Re-sync:
 
   git -C "{source_root}" checkout {checkout_target}
-
+{record_hint}
 Or re-run test-skill with `--allow-workspace-drift` to test against the
 current workspace (accepts that findings reflect HEAD, not the pin)."""
 
@@ -317,6 +322,22 @@ HALT_MESSAGES = {
     "test-skill": TEST_HALT_MESSAGE_TEMPLATE,
 }
 WORKFLOWS = tuple(HALT_MESSAGES)
+
+# A source_ref git cannot check out: unset, `local` (every local folder
+# records it), `HEAD` (checking it out moves nothing) or a null written as
+# text. The checkout line names the pinned commit instead.
+NO_CHECKOUT_REFS = frozenset({"", "local", "head", "null", "none"})
+# For a local folder, the other way out: record the commit it is on.
+RECORD_HINTS = {
+    "update-skill": (
+        "\nOr run update-skill without `--from-test-report` to record the "
+        "folder's current commit, then re-run test-skill.\n"
+    ),
+    "test-skill": (
+        "\nOr run update-skill to record the folder's current commit, "
+        "then re-run test-skill.\n"
+    ),
+}
 
 
 def build_halt_message(
@@ -328,13 +349,16 @@ def build_halt_message(
     workflow: str = "update-skill",
 ) -> str:
     ref_display = source_ref if source_ref else "unset"
-    checkout_target = source_ref if source_ref else pinned_commit
+    ref = (source_ref or "").strip()
+    checkout_target = pinned_commit if ref.lower() in NO_CHECKOUT_REFS else ref
+    record_hint = RECORD_HINTS[workflow] if ref.lower() == "local" else ""
     return HALT_MESSAGES[workflow].format(
         pinned_commit=pinned_commit,
         source_ref=ref_display,
         source_root=str(source_root),
         head_sha=head_sha_full,
         checkout_target=checkout_target,
+        record_hint=record_hint,
     )
 
 

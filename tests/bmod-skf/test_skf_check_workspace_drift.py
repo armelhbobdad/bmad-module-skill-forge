@@ -295,6 +295,91 @@ class TestWorkflowMessage:
         assert "--workflow" in result.stderr
 
 
+class TestCheckoutTarget:
+    """The checkout line names source_ref only when git can check it out.
+
+    Every local folder records source_ref `local`, which names no ref, and
+    `git checkout HEAD` moves nothing: the line names the pinned commit."""
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    @pytest.mark.parametrize(
+        "source_ref",
+        [None, "", "local", "LOCAL", " local ", "HEAD", "head", "null", "None", "none"],
+    )
+    def test_a_ref_that_names_nothing_checks_out_the_pin(
+        self, tmp_path: Path, source_ref, workflow
+    ) -> None:
+        sha1 = _init_repo(tmp_path / "repo")
+        _add_commit(tmp_path / "repo")
+        result = mod.check(
+            tmp_path / "repo",
+            pinned_commit=sha1,
+            source_ref=source_ref,
+            allow_drift=False,
+            workflow=workflow,
+        )
+        message = result["halt_message"]
+        assert result["status"] == "mismatch"
+        assert f'checkout {sha1}\n' in message
+        assert message.count("checkout ") == 1
+        hint = "to record the folder's current commit" in message
+        assert hint is ((source_ref or "").strip().lower() == "local")
+        # the pinned ref line still shows what metadata.json records
+        assert f"pinned ref (metadata.source_ref): {source_ref or 'unset'}\n" in message
+
+    @pytest.mark.parametrize(
+        "workflow, hint",
+        [
+            (
+                "test-skill",
+                "Or run update-skill to record the folder's current commit, "
+                "then re-run test-skill.",
+            ),
+            (
+                "update-skill",
+                "Or run update-skill without `--from-test-report` to record "
+                "the folder's current commit, then re-run test-skill.",
+            ),
+        ],
+    )
+    def test_a_local_folder_is_told_how_to_record_its_commit(
+        self, tmp_path: Path, workflow, hint
+    ) -> None:
+        sha1 = _init_repo(tmp_path / "repo")
+        _add_commit(tmp_path / "repo")
+        message = mod.check(
+            tmp_path / "repo",
+            pinned_commit=sha1,
+            source_ref="local",
+            allow_drift=False,
+            workflow=workflow,
+        )["halt_message"]
+        assert f"checkout {sha1}\n\n{hint}\n\nOr" in message
+        assert "checkout local" not in message
+        assert "\u2014" not in mod.RECORD_HINTS[workflow]
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    def test_a_real_ref_keeps_todays_message(self, tmp_path: Path, workflow) -> None:
+        sha1 = _init_repo(tmp_path / "repo")
+        sha2 = _add_commit(tmp_path / "repo")
+        message = mod.build_halt_message(
+            source_root=tmp_path / "repo",
+            pinned_commit=sha1,
+            head_sha_full=sha2,
+            source_ref="main",
+            workflow=workflow,
+        )
+        assert message == mod.HALT_MESSAGES[workflow].format(
+            pinned_commit=sha1,
+            source_ref="main",
+            source_root=str(tmp_path / "repo"),
+            head_sha=sha2,
+            checkout_target="main",
+            record_hint="",
+        )
+        assert "checkout main\n\nOr" in message
+
+
 # --------------------------------------------------------------------------
 # check(): a folder below its repository's top level
 # --------------------------------------------------------------------------

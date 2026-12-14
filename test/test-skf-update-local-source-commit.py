@@ -277,3 +277,11 @@ def test_the_docs_say_a_local_update_records_its_commit():
     assert ("For a source folder below its repository's top level, such as a folder of your own project, a commit "
             "that changes no file under that folder is not drift") in verifying
 
+
+def test_troubleshooting_names_a_checkout_that_works():
+    """The halt's checkout line names the pinned commit for a local folder, whose source_ref `local` names no ref."""
+    trouble = _slice(_read(DOCS / "troubleshooting.md"), "### Test Skill stops with `workspace-drift`", "\n### ")
+    for token in ("names the skill's `source_ref` when that is a tag or a branch, and the pinned commit otherwise",
+                  "records `source_ref` `local`, which names no ref",
+                  "A commit elsewhere in your project does not stop a skill built from one of its folders"):
+        assert token in trouble, token
