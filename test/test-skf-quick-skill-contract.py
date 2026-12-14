@@ -1026,7 +1026,7 @@ def test_the_halt_contract_has_the_input_invalid_code():
     raised = sorted((name, _filled(_staged(segment, "halt.json"))["phase"])
                     for name, code, _, segment in _halt_sites() if code == 2)
     assert raised == [("batch-mode.md", "batch-mode"), ("batch-mode.md", "on-activation"),
-                      ("resolve-target.md", "resolve-target"), ("resolve-target.md", "resolve-target")]
+                      ("resolve-target.md", "resolve-target")]
     [row4] = [line for line in codes.splitlines() if line.startswith("| 4 ")]
     assert row4.split("|")[2].strip() == "write-failure"
     # The envelope's fields moved from a table here to the JSON Schema.
@@ -1520,10 +1520,9 @@ def test_the_scan_finds_every_hard_halt():
     # batch-mode.md gained the halts for a failing next, a second failing record and a failing summarize (#903).
     # ecosystem-check.md lost its two, which no input reached until agentskills.io has a registry API (#1173).
     # compile.md gained the halts for a metadata renderer that is missing or fails twice (#1174).
-    # resolve-target.md gained the refusal of a --description no skill can carry, empty or over 1024 characters (13.1).
     # resolve-target.md gained the [X] cancel of the missing-tag gate (#1175).
     assert per_file == {"SKILL.md": 5, "batch-mode.md": 6, "compile.md": 3, "finalize.md": 1,
-                        "quick-extract.md": 5, "resolve-target.md": 14, "write-and-validate.md": 7}
+                        "quick-extract.md": 5, "resolve-target.md": 13, "write-and-validate.md": 7}
     assert set(per_file) - {"SKILL.md", "batch-mode.md"} == set(STAGES) - {"ecosystem-check.md"}
 
 
@@ -1562,13 +1561,13 @@ def test_no_stage_halts_without_an_exit_code():
     assert '"reason": "Headless mode requires a target argument."' in gate
 
 
-@pytest.mark.parametrize("site", range(41), ids=lambda i: f"halt-{i}")
+@pytest.mark.parametrize("site", range(40), ids=lambda i: f"halt-{i}")
 def test_every_hard_halt_emits_through_the_emitter(site):
     """#593: each HARD HALT runs the emitter, and its payload builds the envelope it names, except the runtime
     halt, which no emitter can serve (test_a_missing_runtime_halts_before_the_run_folder). #1173: a site that
     names no command of its own stages `{run_dir}/halt.json` for the standard command its file's Rules state."""
     sites = _halt_sites()
-    assert len(sites) == 41
+    assert len(sites) == 40
     name, code, reason, segment = sites[site]
     if _runtime_halt(segment):
         assert name == "SKILL.md"
@@ -3247,8 +3246,8 @@ def _description_rule() -> str:
 def test_compile_asks_for_a_use_when_clause_and_50_characters():
     """Quick Skill's description carries a literal `Use when` and 50 characters, the two description rules SKF
     Skill Check scores, so a campaign's Tier B gate reads a full description score. A `--description` or [E] text
-    is the user's and is used as written within 1 to 1024 characters; an interactive preview says once what it
-    lacks and what that costs."""
+    is the user's and is used as written unless no skill can carry it (empty, blank or over 1024 characters), which
+    is dropped with a warning; an interactive preview says once what it lacks and what that costs."""
     text = _read(COMPILE)
     rule = _flat(_description_rule())
     assert rule.startswith("- `description`: non-empty, max 1024 chars, optimized for agent discovery. Use third-person "
@@ -3266,17 +3265,26 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
         assert phrase.lower() in rule.lower(), (phrase, rule)
     [override] = [_flat(line) for line in text.splitlines() if line.startswith("- **Description:** ")]
     for phrase in ("used as written", "never reword it, add a `Use when` clause to it or lengthen it",
-                   "It still holds 1 to 1024 characters: step 1 §1 refused any other `--description`.",
+                   "An empty, blank (whitespace only) or over-1024-character override cannot be a skill's description: "
+                   "do not use it, word the description by the `description` rule above",
+                   'record `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
+                   '"description-override-dropped: --description was <empty, blank, or N characters long>; Quick Skill '
+                   'wrote the description"` naming which, and §5 says so.',
                    "worded by the `description` rule above"):
         assert phrase in override, (phrase, override)
     [edit] = [_flat(line) for line in text.splitlines() if line.startswith("- **IF E**")]
-    for phrase in ("When the reply is empty or over 1024 characters, say that a description holds 1 to 1024 characters "
-                   "and ask again", "otherwise use it as written, as §2 uses an override."):
+    for phrase in ("When the reply is empty, blank (whitespace only) or over 1024 characters, say that a description "
+                   "holds 1 to 1024 characters and ask again", "otherwise use it as written, as §2 uses an override."):
         assert phrase in edit, (phrase, edit)
     preview = _section(text, "### 5. Present Compiled Output for Review", "### 6. ")
     headless, interactive = preview.split("**Otherwise (interactive mode):**")
     assert "Use when" not in headless
-    [note] = [_flat(line) for line in interactive.splitlines() if line.startswith("{only in the first preview")]
+    [dropped] = [_flat(line) for line in interactive.splitlines()
+                 if line.startswith("{only in the first preview after §2 dropped `--description`: ")]
+    assert dropped.endswith("so it was not used and Quick Skill wrote this one from the extraction; [E] replaces "
+                            "it.}"), dropped
+    [note] = [_flat(line) for line in interactive.splitlines()
+              if line.startswith("{only in the first preview of a description")]
     assert ("came from `--description` or [E] and holds no `Use when` clause (in any letter case) or runs under 50 "
             "characters") in note, note
     assert note.endswith("(85 at most, 70 with both). [C] keeps it; [E] replaces it.}"), note
@@ -3284,17 +3292,14 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
     template = _flat(_read(TEMPLATE))
     assert 'then a "Use when ..." clause, at least 50 characters in all.' in template
     assert "Mention what NOT to use it for only when the README says so." in template
-    # The flag table keeps the override as written; step 1 refuses one no skill can carry before it resolves anything.
-    assert ("| `--description \"<string>\"` | Replaces the extracted description in step 4 §2, which uses it as written; "
-            "step 1 §1 halts on one that is empty or over 1024 characters. |") in _flat(_read(SKILL))
-    accept = _flat(_section(_read(RESOLVE_TARGET), "### 1. Accept User Input", "### 1b. "))
-    refusal = ("**Description override:** a `--description` that is empty or over 1024 characters cannot be a skill's "
-               "description: HARD HALT with **exit code 2 (input-invalid)** before anything else")
-    assert refusal in accept and accept.index(refusal) < accept.index("**Single-target mode**"), accept
+    # The flag table keeps the override as written, unless no skill can carry it; no step halts on it.
+    assert ("| `--description \"<string>\"` | Replaces the extracted description in step 4 §2, which uses it as written "
+            "unless it is empty, blank or over 1024 characters. |") in _flat(_read(SKILL))
+    assert "--description" not in _read(RESOLVE_TARGET)
     [flag] = [_flat(line) for line in _read(DOCS).splitlines() if line.startswith('- `--description "<string>"`: ')]
     for phrase in ("Quick Skill uses it as written, so give it a `Use when` clause and at least 50 characters",
-                   "It must hold 1 to 1024 characters: an empty or longer one stops the run before it resolves the target, "
-                   "with exit `2` (`input-invalid`)."):
+                   "An empty, blank or over-1024-character one is not used: Quick Skill writes the description itself and "
+                   "records a warning that says why."):
         assert phrase in flag, (phrase, flag)
     campaign = _flat(_read(CAMPAIGN_DOCS))
     for phrase in ("a description with no `Use when` clause (in any letter case)",
