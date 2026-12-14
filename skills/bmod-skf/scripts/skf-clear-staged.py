@@ -35,8 +35,8 @@ a place outside it does not count as inside. The checks run on every path
 before anything is removed, so a refused call changes nothing. Refused: an
 empty path, one that still holds a `{placeholder}`, one with an empty part
 (a doubled or trailing separator, which an empty value leaves) or a `.` or
-`..` part, read as written, one outside `_bmad-output` or `_bmad-output`
-itself, a `--file` that is a folder, a
+`..` part below its last `_bmad-output` part, read as written, one outside
+`_bmad-output` or `_bmad-output` itself, a `--file` that is a folder, a
 `--tree` that is a file, and a `--matching` path whose last part holds no
 glob character (`*`, `?` or `[`).
 
@@ -96,9 +96,12 @@ def _inside(target: Path, base: Path) -> bool:
 def _parts_checked(raw: str, shown: str, option: str) -> None:
     """Refuse an empty part (a doubled or trailing separator: what an empty value leaves, as `.skf-stage/` for
     `.skf-stage/{skill-name}`) and a `.` or `..` part, read as written, since os.path.abspath folds each into the
-    folder above."""
+    folder above. Only the parts below the last `_bmad-output` part are read: the values that can come out empty
+    sit there, and the project root before it may be written `.`, `./` or with a trailing separator."""
     parts = SEPARATOR_RE.split(os.path.splitdrive(raw)[1])
-    if len(parts) > 1 and parts[0] == "":  # the leading separator of an absolute path
+    if OUTPUT_FOLDER in parts:
+        parts = parts[len(parts) - parts[::-1].index(OUTPUT_FOLDER):]
+    elif len(parts) > 1 and parts[0] == "":  # the leading separator of an absolute path
         parts = parts[1:]
     if any(part in ("", ".", "..") for part in parts):
         raise Refused(f"{option} {shown} has an empty, `.` or `..` part")

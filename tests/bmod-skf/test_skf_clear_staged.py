@@ -152,12 +152,31 @@ EMPTY_OR_DOT_FORMS = ["{x}/", "{x}//demo", "{x}/./demo", "{x}/demo/.."]
 
 @pytest.mark.parametrize("option", ["--file", "--tree", "--mkdir"])
 @pytest.mark.parametrize("form", EMPTY_OR_DOT_FORMS)
-def test_a_path_with_an_empty_dot_or_dot_dot_part_is_refused(project: Path, option: str, form: str):
+@pytest.mark.parametrize("written", ["absolute", "dot"])
+def test_a_path_with_an_empty_dot_or_dot_dot_part_is_refused(project: Path, option: str, form: str, written: str):
     stage = project / "_bmad-output" / ".skf-stage"
     kept = [_write(stage / "demo" / "SKILL.md"), _write(stage / "demo.inventory.json"),
             _write(stage / "other" / "SKILL.md")]
-    _refused(_run(project, option, form.replace("{x}", stage.as_posix())), "has an empty, `.` or `..` part")
+    x = stage.as_posix() if written == "absolute" else "./_bmad-output/.skf-stage"
+    _refused(_run(project, option, form.replace("{x}", x)), "has an empty, `.` or `..` part")
     assert all(path.is_file() for path in kept) and not (stage / "references").exists()
+
+
+@pytest.mark.parametrize("root", ["{p}", "{p}/", ".", "./", "{parent}/./{name}"])
+def test_a_project_root_written_with_a_dot_or_a_trailing_separator_is_read_as_its_folder(project: Path, root: str):
+    """Only the parts below `_bmad-output` are read as written: the root's own `.` parts and separators are the
+    agent's spelling of the project folder, not an empty value."""
+    root = root.format(p=project.as_posix(), parent=project.parent.as_posix(), name=project.name)
+    stage = project / "_bmad-output" / ".skf-stage"
+    _write(stage / "demo" / "SKILL.md")
+    other = _write(stage / "other" / "SKILL.md")
+    proc = subprocess.run([sys.executable, str(SCRIPT), "clear", "--project-root", root,
+                           "--tree", f"{root}/_bmad-output/.skf-stage/demo",
+                           "--mkdir", f"{root}/_bmad-output/.skf-stage/demo/references"],
+                          capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=project)
+    out = _ok(proc)
+    assert len(out["removed"]) == 1 and (stage / "demo" / "references").is_dir() and other.is_file()
+    assert sorted(p.name for p in (stage / "demo").iterdir()) == ["references"]
 
 
 @pytest.mark.parametrize("form", ["{x}//*.md", "{x}/./*.md", "{x}/sub/../*.md"])

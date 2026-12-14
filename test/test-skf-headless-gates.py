@@ -890,24 +890,37 @@ CLEAR_CALLS = {
 PLACEHOLDER_RM_RE = re.compile(r'\brm\s+-[a-z]*\s+"?\{[^}]+\}"?/\*|\brm\s+-[a-z]*r[a-z]*\s+"\{project-root\}/')
 
 
-def _clear_values(project: Path) -> dict[str, str]:
-    stage = project / "_bmad-output" / ".skf-stage"
+def _clear_values(root: str) -> dict[str, str]:
+    """Each placeholder as a step binds it, every path built on `{project-root}` as written."""
+    stage = f"{root}/_bmad-output/.skf-stage"
     return {
-        "{clearStagedHelper}": CLEAR_SCRIPT.as_posix(), "{project-root}": project.as_posix(),
-        "{skill-name}": "demo", "{docs_staging}": (project / "_bmad-output" / "demo-docs").as_posix(),
-        **{f"{{{name}}}": (stage / f"demo.{suffix}.json").as_posix() for name, suffix in (
+        "{clearStagedHelper}": CLEAR_SCRIPT.as_posix(), "{project-root}": root,
+        "{skill-name}": "demo", "{docs_staging}": f"{root}/_bmad-output/demo-docs",
+        **{f"{{{name}}}": f"{stage}/demo.{suffix}.json" for name, suffix in (
             ("extraction_inventory", "inventory"), ("detected_json", "detected"), ("extraction_json", "extraction"),
             ("co_imports_json", "co-imports"), ("components_json", "components"),
             ("read_by_eye_json", "read-by-eye"))},
     }
 
 
-def _clear_proc(call: str, project: Path, **values: str) -> subprocess.CompletedProcess:
+# How an agent may write `{project-root}`, run from the project folder: the helper reads the parts below
+# `_bmad-output` as written, never the root's own.
+ROOT_FILLS = {
+    "absolute": lambda project: project.as_posix(),
+    "trailing-separator": lambda project: project.as_posix() + "/",
+    "dot": lambda project: ".",
+    "dot-separator": lambda project: "./",
+    "dot-part-inside": lambda project: f"{project.parent.as_posix()}/./{project.name}",
+}
+
+
+def _clear_proc(call: str, project: Path, root: str | None = None, **values: str) -> subprocess.CompletedProcess:
     # Split the documented line as a POSIX shell would, then run it without one: Windows runners have no usable
     # bash (`bash` there is the WSL launcher), and the quoting is what an agent copies.
     argv = shlex.split(call)
     assert argv[:2] == ["uv", "run"], argv
-    values = {**_clear_values(project), **{f"{{{name}}}": value for name, value in values.items()}}
+    values = {**_clear_values(project.as_posix() if root is None else root),
+              **{f"{{{name}}}": value for name, value in values.items()}}
     filled = []
     for arg in [sys.executable, *argv[2:]]:
         for name, value in values.items():
@@ -917,8 +930,8 @@ def _clear_proc(call: str, project: Path, **values: str) -> subprocess.Completed
     return subprocess.run(filled, capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=project)
 
 
-def _run_clear(call: str, project: Path) -> dict:
-    proc = _clear_proc(call, project)
+def _run_clear(call: str, project: Path, root: str | None = None) -> dict:
+    proc = _clear_proc(call, project, root)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
 
@@ -943,8 +956,10 @@ def test_no_create_skill_step_runs_an_rm_on_a_placeholder_path_with_a_glob_or_re
         assert PLACEHOLDER_RM_RE.search(shape), shape
 
 
-def test_the_documented_calls_remove_only_what_each_step_names(tmp_path):
+@pytest.mark.parametrize("fill", sorted(ROOT_FILLS))
+def test_the_documented_calls_remove_only_what_each_step_names(tmp_path, fill):
     project = tmp_path / "project"
+    root = ROOT_FILLS[fill](project)
     out = project / "_bmad-output"
     stage = out / ".skf-stage"
     docs = out / "demo-docs"
@@ -955,23 +970,23 @@ def test_the_documented_calls_remove_only_what_each_step_names(tmp_path):
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         (out / rel).write_text("x", encoding="utf-8")
     # fetch-docs §3 empties the docs folder of its pages and keeps every other file.
-    _run_clear(CLEAR_CALLS["fetch-docs.md"][0], project)
+    _run_clear(CLEAR_CALLS["fetch-docs.md"][0], project, root)
     assert sorted(p.name for p in docs.iterdir()) == ["notes.txt"]
     # extract §2a removes this skill's staged files beside the staging folder, and nothing of another skill.
-    cleared = _run_clear(CLEAR_CALLS["extract.md"][0], project)
+    cleared = _run_clear(CLEAR_CALLS["extract.md"][0], project, root)
     assert len(cleared["removed"]) == 3 and len(cleared["absent"]) == 4
     assert sorted(p.name for p in stage.iterdir() if p.is_file()) == ["other.inventory.json"]
     # compile §1a leaves an empty staging folder with its references/.
-    _run_clear(CLEAR_CALLS["compile.md"][0], project)
+    _run_clear(CLEAR_CALLS["compile.md"][0], project, root)
     assert [p.relative_to(stage / "demo").as_posix() for p in (stage / "demo").rglob("*")] == ["references"]
     # fetch-docs §5c removes the docs folder alone.
-    _run_clear(CLEAR_CALLS["fetch-docs.md"][1], project)
+    _run_clear(CLEAR_CALLS["fetch-docs.md"][1], project, root)
     assert not docs.exists() and (out / "skf-skills" / "demo" / "SKILL.md").is_file()
     assert (stage / "other.inventory.json").is_file()
 
 
-
-def test_compile_reset_with_an_empty_skill_name_removes_nothing(tmp_path):
+@pytest.mark.parametrize("fill", sorted(ROOT_FILLS))
+def test_compile_reset_with_an_empty_skill_name_removes_nothing(tmp_path, fill):
     """An empty `{skill-name}` (a shell variable set in an earlier call) leaves compile.md §1a naming `.skf-stage/`
     and `.skf-stage//references`: the helper refuses the call, and no other skill's staged files go."""
     stage = tmp_path / "project" / "_bmad-output" / ".skf-stage"
@@ -979,9 +994,11 @@ def test_compile_reset_with_an_empty_skill_name_removes_nothing(tmp_path):
     for rel in staged:
         (stage / rel).parent.mkdir(parents=True, exist_ok=True)
         (stage / rel).write_text("x", encoding="utf-8")
-    proc = _clear_proc(CLEAR_CALLS["compile.md"][0], tmp_path / "project", **{"skill-name": ""})
+    proc = _clear_proc(CLEAR_CALLS["compile.md"][0], tmp_path / "project", ROOT_FILLS[fill](tmp_path / "project"),
+                       **{"skill-name": ""})
     assert proc.returncode == 1 and json.loads(proc.stderr)["status"] == "refused", (proc.stdout, proc.stderr)
     assert all((stage / rel).is_file() for rel in staged) and not (stage / "references").exists()
+
 
 def test_ferris_ends_a_headless_failure_on_its_result_line():
     """#1171 architecture-3 and enhancement-7: a `claude -p` caller reads the last line, so a failed headless code
