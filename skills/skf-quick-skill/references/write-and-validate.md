@@ -28,7 +28,7 @@ To install the SKILL.md, context-snippet.md and metadata.json step 4 staged in `
 
 ### 1. Check Ownership, Then Create Output Directory
 
-Resolve `{version}` ← the `version` of `{run_dir}/metadata.json`, which step 4 §3 rendered: the version the target pinned, else the manifest's, else `1.0.0`. The version folder and the file's `version` are then one value.
+Resolve `{version}` ← the `version` of `{run_dir}/metadata.json`, which step 4 §3 rendered: the version the target pinned (less a leading `v`), else the manifest's, else `1.0.0`. The version folder and the file's `version` are then one value.
 
 **Ownership check.** Run it before creating any directory and before the overwrite prompt below. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 

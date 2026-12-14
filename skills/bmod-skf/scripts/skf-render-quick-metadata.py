@@ -54,7 +54,9 @@ takes its value from them:
                  wins)
   dependencies   every extraction's dependencies[], each once
   version        the first extraction's version that is set, else "1.0.0"
-                 (a payload version, the target's pinned version, wins)
+                 (a payload version, the target's pinned version, wins),
+                 less one leading v before a digit: the tag pin v2.0.3
+                 gives version 2.0.3, while source_commit keeps the tag
   source_package the first extraction's package_name, else name
   description    the first extraction's description
 
@@ -71,7 +73,7 @@ Without --input, the whole payload comes on stdin, every field typed:
 
   {
     "name":           "foo",
-    "version":        "1.2.3",                      (default "1.0.0")
+    "version":        "1.2.3",                      (default "1.0.0"; "v1.2.3" gives "1.2.3")
     "description":    "...",                         (default "")
     "language":       "python",
     "source_repo":    "https://github.com/x/y",
@@ -102,6 +104,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -132,6 +135,11 @@ def _normalize_exports(raw) -> list[str]:
             seen.add(name)
             out.append(name)
     return out
+
+
+def _plain_version(raw) -> str:
+    """The version less one leading v or V before a digit: the tag pin v2.0.3 names version 2.0.3. "" when unset."""
+    return re.sub(r"^[vV](?=\d)", "", str(raw or "").strip())
 
 
 def _iso_utc_now() -> str:
@@ -241,7 +249,7 @@ def render_metadata(payload: dict, *, now_fn=_iso_utc_now) -> dict:
 
     metadata = {
         "name": payload["name"],
-        "version": payload.get("version") or "1.0.0",
+        "version": _plain_version(payload.get("version")) or "1.0.0",
         "description": payload.get("description") or "",
         "skill_type": "single",
         "source_authority": "community",

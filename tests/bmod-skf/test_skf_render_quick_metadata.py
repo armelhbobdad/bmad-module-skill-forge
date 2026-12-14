@@ -560,3 +560,68 @@ class TestFileModeErrors:
 
     def test_a_missing_required_field_returns_1(self, tmp_path, capsys):
         assert mod.main(["--input", _write(tmp_path / "in.json", {**STAGED, "source_repo": ""})]) == 1
+
+
+# --------------------------------------------------------------------------
+# A tag pin: dequal@v2.0.3 names version 2.0.3
+# --------------------------------------------------------------------------
+
+_REPO = Path(__file__).parents[2]
+_vo_spec = importlib.util.spec_from_file_location(
+    "skf_validate_output_for_tag_pin", _REPO / "skills" / "bmod-skf" / "scripts" / "skf-validate-output.py",
+)
+validate_output = importlib.util.module_from_spec(_vo_spec)
+_vo_spec.loader.exec_module(validate_output)
+
+
+def _snippet_header(skill_name: str, version: str) -> str:
+    """The first two lines of Quick Skill's context-snippet.md format, filled as compile.md §4 fills them."""
+    template = (_REPO / "skills" / "skf-quick-skill" / "assets" / "skill-template.md").read_text(encoding="utf-8")
+    lines = [line for line in template.splitlines() if line.startswith(("[{skill_name} v{version}]", "|IMPORTANT:"))]
+    assert len(lines) == 2, lines
+    return "\n".join(line.replace("{skill_name}", skill_name).replace("{version}", version) for line in lines)
+
+
+class TestTagPin:
+    """A campaign Tier B pins a repository that tags with v as `<url>@v2.0.3`, and Quick Skill stages that version:
+    metadata.json, the version folder and the snippet header name 2.0.3, and source_commit keeps the tag."""
+
+    @pytest.mark.parametrize("given, expected", [
+        ("v2.0.3", "2.0.3"),
+        ("V1.0", "1.0"),
+        ("v1.2.3-rc.1", "1.2.3-rc.1"),
+        ("2.0.3", "2.0.3"),
+        ("vnext", "vnext"),
+        ("vv2.0.3", "vv2.0.3"),
+    ])
+    def test_one_leading_v_before_a_digit_is_dropped(self, given, expected):
+        assert mod.render_metadata(_payload(version=given), now_fn=lambda: FROZEN_TS)["version"] == expected
+
+    def test_source_commit_keeps_the_tag(self):
+        m = mod.render_metadata(_payload(version="v2.0.3", source_commit="v2.0.3"), now_fn=lambda: FROZEN_TS)
+        assert (m["version"], m["source_commit"]) == ("2.0.3", "v2.0.3")
+
+    def test_a_manifest_version_written_as_a_tag_loses_its_v(self, tmp_path, capsys):
+        assert _render_files(tmp_path, extractions=({**EXTRACT, "version": "v0.4.0"},)) == 0
+        assert json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))["version"] == "0.4.0"
+
+    def test_the_snippet_header_has_no_doubled_v(self, tmp_path, capsys):
+        staged = {**STAGED, "name": "dequal", "version": "v2.0.3", "source_commit": "v2.0.3"}
+        assert _render_files(tmp_path, staged=staged) == 0
+        version = json.loads((tmp_path / "metadata.json").read_text(encoding="utf-8"))["version"]
+        package = tmp_path / "skills" / "dequal" / version / "dequal"
+        package.mkdir(parents=True)
+        (package / "metadata.json").write_text((tmp_path / "metadata.json").read_text(encoding="utf-8"),
+                                               encoding="utf-8")
+        draft = tmp_path / "draft"
+        draft.mkdir()
+        snippet = _snippet_header("dequal", version) + "\n|api: dequal()\n"
+        (draft / "context-snippet.md").write_text(snippet, encoding="utf-8")
+
+        result = validate_output.check_snippet_draft(draft, package)
+        assert package.parent.name == "2.0.3"
+        assert snippet.startswith("[dequal v2.0.3]|root: skills/dequal/")
+        assert "vv" not in snippet
+        assert result["version"] == "2.0.3"
+        assert [i for i in result["issues"] if i["field"] == "header"] == [], result["issues"]
+        assert "vv" not in json.dumps(result["issues"])
