@@ -3257,12 +3257,15 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
                    "takes 15 points off the quality score for each one missed",
                    "in plain words from the README or the manifest",
                    "without marketing claims, superlatives or second-person imperatives",
-                   "then add `Use when` and the tasks it serves", "never a bare verb after it (`Use when parses ...`)",
+                   "Then add `Use when` and the tasks it serves", "never a bare verb after it (`Use when parses ...`)",
                    "Name only tasks the lead or an extracted export names, never one you infer",
-                   "when neither names one, write `Use when working with {package_name} in a {language} project`",
-                   "`{package_name}` is the inventory's `package_name` from the manifest, or `{repo_name}` when there is none",
+                   "when neither names one, write `Use when working with {package_name} in a {language} project`, the "
+                   "language written as its users write it (TypeScript, Python, Go)",
+                   "Name the package as the manifest names it (what users install or depend on): `{package_name}` is the "
+                   "inventory's `package_name`, or `{repo_name}` when there is none or it names a multi-module parent (it "
+                   "ends in `-parent`, or the build has no exports of its own)",
                    "Over 1024 characters, shorten the lead, never the clause."):
-        assert phrase.lower() in rule.lower(), (phrase, rule)
+        assert phrase in rule, (phrase, rule)
     [override] = [_flat(line) for line in text.splitlines() if line.startswith("- **Description:** ")]
     for phrase in ("used as written", "never reword it, add a `Use when` clause to it or lengthen it",
                    "An empty, blank (whitespace only) or over-1024-character override cannot be a skill's description: "
@@ -3312,8 +3315,10 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
 def _example(rule: str, lead: str) -> str:
     """The description the rule's example (`gives`) or its clause fallback (`write`) quotes, for a package `acme`."""
     found = re.search(lead + r' ["`]([^"`]+)["`]', rule)
-    assert found, (lead, rule)
-    return found.group(1).replace("{package_name}", "acme").replace("{language}", "JavaScript")
+    assert found and "{package_name}" in found.group(1), (lead, rule)
+    filled = found.group(1).replace("{package_name}", "acme").replace("{language}", "typescript")
+    assert "{" not in filled, filled
+    return filled
 
 
 @pytest.mark.parametrize(("description", "missed", "points"), [
