@@ -95,6 +95,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -846,7 +847,7 @@ PLACEHOLDER_RM_RE = re.compile(r'\brm\s+-[a-z]*\s+"?\{[^}]+\}"?/\*|\brm\s+-[a-z]
 def _clear_values(project: Path) -> dict[str, str]:
     stage = project / "_bmad-output" / ".skf-stage"
     return {
-        "{clearStagedHelper}": f'"{CLEAR_SCRIPT.as_posix()}"', "{project-root}": project.as_posix(),
+        "{clearStagedHelper}": CLEAR_SCRIPT.as_posix(), "{project-root}": project.as_posix(),
         "{skill-name}": "demo", "{docs_staging}": (project / "_bmad-output" / "demo-docs").as_posix(),
         **{f"{{{name}}}": (stage / f"demo.{suffix}.json").as_posix() for name, suffix in (
             ("extraction_inventory", "inventory"), ("detected_json", "detected"), ("extraction_json", "extraction"),
@@ -856,12 +857,18 @@ def _clear_values(project: Path) -> dict[str, str]:
 
 
 def _run_clear(call: str, project: Path) -> dict:
-    line = call.replace("uv run ", f'"{sys.executable}" ', 1)
-    for name, value in _clear_values(project).items():
-        line = line.replace(name, value)
-    assert "{" not in line, line
-    proc = subprocess.run(["bash", "-c", line], capture_output=True, text=True, encoding="utf-8", timeout=60,
-                          cwd=project)
+    # Split the documented line as a POSIX shell would, then run it without one: Windows runners have no usable
+    # bash (`bash` there is the WSL launcher), and the quoting is what an agent copies.
+    argv = shlex.split(call)
+    assert argv[:2] == ["uv", "run"], argv
+    values = _clear_values(project)
+    filled = []
+    for arg in [sys.executable, *argv[2:]]:
+        for name, value in values.items():
+            arg = arg.replace(name, value)
+        assert "{" not in arg, arg
+        filled.append(arg)
+    proc = subprocess.run(filled, capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=project)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
 
@@ -886,7 +893,6 @@ def test_no_create_skill_step_runs_an_rm_on_a_placeholder_path_with_a_glob_or_re
         assert PLACEHOLDER_RM_RE.search(shape), shape
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 def test_the_documented_calls_remove_only_what_each_step_names(tmp_path):
     project = tmp_path / "project"
     out = project / "_bmad-output"
