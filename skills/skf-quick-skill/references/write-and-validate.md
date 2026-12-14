@@ -166,6 +166,12 @@ uv run {securityScanHelper} run --package "{skill_package}" > "{run_dir}/securit
 
 It runs SKF's built-in security checks, which need no account or token, so every run scans the package; rely on the JSON it prints, never on an exit code. Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{security_note}` ← its `note` in `{run_dir}/security.json`, whose `findings[]` §6 lists as advisory validation issues: security findings do not block output. For `skipped`, log "security scan skipped: {security_note}" in the validation results. When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and `{security_note}` ← `skf-security-scan.py missing`; when the file holds no JSON object, bind `skipped` and `skf-security-scan.py printed no result`. Log either one as a skipped scan.
 
+**Every skipped scan goes to the run log too**, these two included, so a headless caller reads why `security_result` is `skipped`: write `security-scan-skipped: {security_note}` to `{run_dir}/security-warning.txt` with a file write, never `echo` (the note can hold quotes or a path), then run:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/security-warning.txt")"
+```
+
 ### 5. Validate Body, Snippet, and Metadata via skf-validate-output.py
 
 Run the shared output validator against the on-disk skill package: it performs the body-structure, snippet-format, and metadata-shape checks. Pass `--skip-frontmatter` since §3 has already covered frontmatter.

@@ -2634,6 +2634,44 @@ def test_step_5_does_not_retell_its_validators():
 
 
 SCAN_CALL = 'uv run {securityScanHelper} run --package "{skill_package}" > "{run_dir}/security.json"\n'
+SKIPPED_SCAN_LOG = "**Every skipped scan goes to the run log too**"
+SKIPPED_SCAN_RECORD = ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
+                       '"$(cat "{run_dir}/security-warning.txt")"\n')
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's command through a POSIX shell")
+@pytest.mark.parametrize("note", ["skf-security-scan.py printed no result", "skf-security-scan.py missing",
+                                  'time limit reached in "my $HOME" `x` $(echo no)'])
+def test_a_skipped_scan_names_its_reason_in_the_envelope(tmp_path, note):
+    """accept-verify F5: a headless run never prints its validation results and deletes its run folder, so the
+    reason a scan was skipped reaches the caller only through warnings[]. §4's call, run by bash as written over
+    the file the step writes, records the note verbatim, and the success envelope carries it and still validates."""
+    scan = _section(_read(WRITE_AND_VALIDATE), "### 4. Scan for Security Issues", "### 5. ")
+    m = re.search(r"write `(security-scan-skipped: \{security_note\})` to `\{run_dir\}/security-warning\.txt` "
+                  r"with a file write", scan)
+    assert m, scan
+    run_dir = tmp_path / "skf-quick-skill-ab12cd34"
+    run_dir.mkdir()
+    (run_dir / "security-warning.txt").write_text(m.group(1).replace("{security_note}", note), encoding="utf-8")
+    command = (_bash_block(scan, "security-warning.txt")
+               .replace("uv run {emitEnvelopeHelper}", f'"{sys.executable}" "{EMITTER.as_posix()}"')
+               .replace("{run_dir}", run_dir.as_posix()))
+    done = subprocess.run([_tool("bash"), "-c", command], capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    package = tmp_path / "skills" / "demo" / "1.0.0" / "demo"
+    package.mkdir(parents=True)
+    section = _section(_read(FINALIZE), "### 3. Result Envelope and Result Contract", "### 4. ")
+    payload = _success_payload(section).replace("{skill_package}", package.as_posix())
+    proc = subprocess.run([sys.executable, str(EMITTER), "emit", "--workflow", "skf-quick-skill", "--run-dir",
+                           str(run_dir), "--result-dir", str(package)], input=payload.encode("utf-8"),
+                          capture_output=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    [line] = [line for line in proc.stdout.decode("utf-8").splitlines()
+              if line.startswith("SKF_QUICK_SKILL_RESULT_JSON: ")]
+    envelope = json.loads(line.split(": ", 1)[1])
+    assert envelope["summary"]["security_result"] == "skipped"
+    assert envelope["warnings"] == [f"security-scan-skipped: {note}"]
+    assert _emitter().contract_errors(_schema(), envelope) == []
 
 
 def test_step_5_reads_the_security_scan_from_the_helper():
@@ -2665,6 +2703,14 @@ def test_step_5_reads_the_security_scan_from_the_helper():
                    "`{security_note}` ← `skf-security-scan.py missing`",
                    "rely on the JSON it prints, never on an exit code"):
         assert needle in scan, needle
+    # accept-verify F5: the reason reaches warnings[] for every skipped branch, through a file the note cannot
+    # break out of, as SKILL.md On Activation step 3 records the resolver's reason.
+    assert scan.index("Log either one as a skipped scan.") < scan.index(SKIPPED_SCAN_LOG)
+    assert ("**Every skipped scan goes to the run log too**, these two included, so a headless caller reads why "
+            "`security_result` is `skipped`: write `security-scan-skipped: {security_note}` to "
+            "`{run_dir}/security-warning.txt` with a file write, never `echo` (the note can hold quotes or a path), "
+            "then run:") in scan
+    assert _bash_block(scan, "security-warning.txt") == SKIPPED_SCAN_RECORD
     assert "security_result" not in three
     report = _section(text, "### 6. Report Validation Results", "### 7. ")
     assert "**Security:** {security_result}\n{`{security_note}`, then each §4 security finding}\n" in report

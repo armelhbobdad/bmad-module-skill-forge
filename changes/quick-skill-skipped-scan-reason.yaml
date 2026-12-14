@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-quick-skill
+summary: |
+  When Quick Skill's security scan does not run or does not finish, the run's result envelope now says why: its `warnings` carry `security-scan-skipped: <reason>` beside `security_result: skipped`, such as `security-scan-skipped: skf-security-scan.py printed no result`. The reason used to appear only in the validation report the run displays, which a pipeline reading the result line never sees, so a pipeline got `skipped` with no cause.
