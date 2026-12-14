@@ -4,6 +4,7 @@ frontmatterValidatorHelper: '{project-root}/_bmad/skf/scripts/skf-validate-front
 outputValidatorHelper: '{project-root}/_bmad/skf/scripts/skf-validate-output.py'
 descriptionGuardHelper: '{project-root}/_bmad/skf/scripts/skf-description-guard.py'
 skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
+quickMetadataRendererHelper: '{project-root}/_bmad/skf/scripts/skf-render-quick-metadata.py'
 atomicWriteHelper: '{project-root}/_bmad/skf/scripts/skf-atomic-write.py'
 hashContentHelper: '{project-root}/_bmad/skf/scripts/skf-hash-content.py'
 securityScanHelper: '{project-root}/_bmad/skf/scripts/skf-security-scan.py'
@@ -28,7 +29,7 @@ To install the SKILL.md, context-snippet.md and metadata.json step 4 staged in `
 
 ### 1. Check Ownership, Then Create Output Directory
 
-Resolve `{version}` ← the `version` of `{run_dir}/metadata.json`, which step 4 §3 rendered: the version the target pinned, else the manifest's, else `1.0.0`. The version folder and the file's `version` are then one value.
+Resolve `{version}` ← the `version` of `{run_dir}/metadata.json`, which step 4 §3 rendered: the version the target pinned (less a leading `v`), else the manifest's, else `1.0.0`. The version folder and the file's `version` are then one value.
 
 **Ownership check.** Run it before creating any directory and before the overwrite prompt below. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 
@@ -46,6 +47,20 @@ Bind `{write_verdict}` ← `write_check.verdict`, `{write_folder}` ← `write_ch
 - When the helper is missing, continue only when nothing exists at `{skill_group}` (no folder, no file, not even a broken link). Otherwise refuse with `halt_reason: "not-skf-output"` and the same message, giving "SKF cannot check who generated `{skill_group}`: `skf-skill-inventory.py` is missing; re-install SKF" in place of "`{write_folder}` {write_detail}".
 
 Each refusal is a HARD HALT with **exit code 9 (state-conflict)**: stage `{"phase": "write-and-validate", "halt_reason": "<the halt reason>", "reason": "<the message's first sentence>", "skill_package": null, "details": {"folder": "<the folder the message names>"}}` as `{run_dir}/halt.json` and emit it with no `--result-dir` (`references/halt-contract.md`). This halt writes no result file on disk: `{skill_package}` would sit in a folder SKF did not generate. It is a HALT, not a gate, so it has no headless default.
+
+**A tag pin beside another workflow's build.** When the check lets the run go on, `{existing_generator}` is neither `quick-skill` nor null, and the `version` of `{run_dir}/metadata-input.json` (the pin step 4 §3 staged) is `{version}` with one leading `v` or `V` (the renderer dropped it: the pin `v2.0.3` gave `2.0.3`), write the skill to the pin as written, as Quick Skill did before SKF 13.1, in every mode and without asking. Bind `{plain_version}` ← `{version}` and `{kept_generator}` ← `{existing_generator}`, then render `{run_dir}/metadata.json` again with the version as pinned: `{quickMetadataRenderer}` is `{quickMetadataRendererHelper}`, SKF's `skf-render-quick-metadata.py` helper under the module root; pass the `--extraction` files step 4 §3 passed (a failure halts as a second failure there does).
+
+```bash
+uv run {quickMetadataRenderer} --input "{run_dir}/metadata-input.json" --extraction "{run_dir}/extract.json" --skf-root "{project-root}/_bmad/skf" --output "{run_dir}/metadata.json" --keep-version-prefix
+```
+
+Rebind `{version}` ← the `version` of `{run_dir}/metadata.json` and `{skill_package}` ← `{skills_output_folder}/{repo_name}/{version}/{repo_name}/`, stage `{run_dir}/context-snippet.md` again as step 4 §4 did, with this `{version}` (not when `{overrides.skip_snippet}` is set), and record the warning:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "tag-pin-version-kept: {repo_name}/{plain_version} holds a {kept_generator} build, so the skill was written to {repo_name}/{version} as before"
+```
+
+Then run the ownership check above again with this `{version}` and bind its outputs again: its refusals and the overwrite question below apply to that package as before.
 
 Then create the skill output directories:
 
