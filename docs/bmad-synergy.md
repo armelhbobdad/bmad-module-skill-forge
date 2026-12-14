@@ -1,6 +1,6 @@
 ---
 title: BMAD Synergy
-description: "How SKF workflows pair with BMAD v7: the BMAD Method's agents and build skills, Core Tools, optional modules (TEA, Toolsmith, Creative), knowledge sources and plugin installs. Integration patterns, entry points, and artifact flow"
+description: "How SKF pairs with BMAD v7: the Method's agents and build skills, Core Tools, TEA, Toolsmith and Creative, plugin installs and knowledge sources"
 ---
 
 This page builds on BMAD concepts: the BMAD Method module, whose agents take a project from idea to shipped code (Mary the analyst, John the product manager, Sally the UX designer, Winston the architect, Sofia the product owner and Amelia the developer), TEA (the Test Architect module), and BMAD's other optional modules. It follows BMAD v7, the BMAD that Skill Forge 13 is a module of; Skill Forge 12 still runs on a BMAD v6 project, where the same entry points fall in the phases of BMM, v6's BMAD Method module. New to BMAD? Start with the [BMAD docs](https://docs.bmad-method.org/) first. New to SKF? Read [Getting Started](/docs/getting-started.md) instead.
@@ -20,9 +20,9 @@ Since Skill Forge 13, SKF is a BMAD v7 module like TEA or Toolsmith: the skills 
 
 ## BMAD Plugin Installs
 
-BMAD v7 can also be installed from a plugin marketplace. BMAD's install guide gives the Claude Code commands (`/plugin marketplace add bmad-code-org/bmad-plugins`, then `/plugin install bmad-core-tools@bmad` and `/plugin install bmad-method@bmad`), and still recommends its own installer, `npx bmad-method`. A module that came from a plugin belongs to that plugin: update it through your tool's plugin manager, then run `bmad setup` to refresh `_bmad/` (in Claude Code the command carries the plugin's name: `/bmad-core-tools:bmad setup`). `bmad` does not remove such a module; remove or disable the plugin instead. When you add a module from BMAD's catalog and that module ships as a plugin, `bmad` offers to add the plugin, then runs `bmad setup` for the module.
+BMAD v7 can also be installed from a plugin marketplace. [BMAD's install guide](https://docs.bmad-method.org/start/install-bmad/) gives the Claude Code commands (`/plugin marketplace add bmad-code-org/bmad-plugins`, then `/plugin install bmad-core-tools@bmad` and `/plugin install bmad-method@bmad`), and still recommends its own installer, `npx bmad-method`. A module that came from a plugin belongs to that plugin: update it through your tool's plugin manager, then run `bmad setup` to refresh `_bmad/` (in Claude Code the command carries the plugin's name: `/bmad-core-tools:bmad setup`). `bmad` does not remove such a module; remove or disable the plugin instead. When you add a module from BMAD's catalog and that module ships as a plugin, `bmad` offers to add the plugin, then runs `bmad setup` for the module.
 
-Skill Forge itself does not come as a plugin. Installing Skill Forge 13 as a Claude Code plugin is not verified and not supported in 13.0.0 (see [Not supported in 13.0.0](/docs/upgrading-to-13.md#not-supported-in-1300)). Add it with the skills CLI and run `bmad setup skf`, as [Getting Started](/docs/getting-started.md#install) shows, whether BMAD came from a plugin or from its installer. The content skills SKF builds do not depend on either: EX writes them into the managed section of your context files, and the `npx skills add <path>` command it gives installs a skill into your IDE's skill folder.
+Skill Forge's repository has a `.claude-plugin/marketplace.json` that lists a `skf` plugin, but installing Skill Forge 13 from it is not verified and not supported in 13.0.0 (see [Not supported in 13.0.0](/docs/upgrading-to-13.md#not-supported-in-1300)). Add it with the skills CLI and ask your agent to run `bmad setup skf`, as [Getting Started](/docs/getting-started.md#install) shows, whether BMAD came from a plugin or from its installer. With BMAD from a plugin, the Claude Code command carries the plugin's name: `/bmad-core-tools:bmad setup skf`. The content skills SKF builds do not depend on either: EX lists them in the managed section of your context files, and the `npx skills add <path>` command it gives installs a skill into your IDE's skill folder.
 
 ---
 
@@ -36,7 +36,7 @@ A BMAD project that also uses SKF ends up with two different kinds of `SKILL.md`
 | **File contains** | How a BMAD agent or workflow runs: its persona, steps and checks | The instructions themselves, with citations to real source code |
 | **Updates when** | You reinstall or upgrade BMAD | You run `@Ferris US` after the upstream source changes |
 | **Provenance** | Ships with its BMAD module, at that module's version | Points to upstream repo commits, files, and line ranges |
-| **Checked by** | `bmad-eval`, which runs the skill's own eval cases | `@Ferris TS` against its source, `@Ferris AS` for drift |
+| **Checked by** | `bmad-eval` (from Toolsmith), on eval cases you write and keep under `evals/`, such as those for a skill Smithy builds | `@Ferris TS` against its source, `@Ferris AS` for drift |
 | **Example** | `bmad-agent-pm/SKILL.md` runs John, who coaches a PRD | `skills/hono/4.6.0/hono/SKILL.md` contains verified Hono API signatures |
 
 > BMAD skills *run workflows*. SKF skills *are a workflow's output, frozen with citations*. Both coexist in the same IDE skills directory on purpose.
@@ -69,7 +69,7 @@ The [BMAD Method](https://docs.bmad-method.org/) groups its skills in four phase
 
 ```mermaid
 flowchart TD
-    P1[BMAD Analyze<br/>Mary: brief · research<br/>forge-idea · deep-recon] -.->|unfamiliar deps| AN[SKF: Analyze Source]
+    P1[BMAD Analyze<br/>Mary: brief · bmad-deep-recon<br/>bmad-forge-idea] -.->|unfamiliar deps| AN[SKF: Analyze Source]
     AN --> BS[SKF: Brief Skill]
     BS -.->|risk register| P1
 
@@ -98,6 +98,8 @@ flowchart TD
 
 ### Analyze
 
+**Before a product brief or a stack choice:** two Core Tools skills sharpen the question that SKF then answers from source. `bmad-forge-idea` pressure-tests a half-formed idea in conversation, one question at a time, and keeps a short record of what survived for planning to build on. While the customer and the problem are still blank, BMAD suggests it, or `bmad-brainstorming`, before Mary's PRFAQ (a Working Backwards press release with hard customer and internal FAQs). `bmad-deep-recon` runs research that serves one decision, such as picking a stack, with a source behind every claim, and compares candidates when you ask it to help you choose between them. Its codebase mode researches your own repository: how the code works and why it is built that way. Research tells you which library to pick and why; an SKF skill tells your agents what that library's API actually is. Once the research narrows the field, run `@Ferris QS` on each candidate, or `@Ferris AN` on a large repository, before you commit to one.
+
 **Trigger:** A brownfield repo (an existing codebase) or an unfamiliar third-party dependency surfaces while Mary works on a product brief or on research (`bmad-deep-recon`). The team can't answer "what does this library actually expose?" from training data.
 
 **SKF command:** `@Ferris AN` on the repo, then `@Ferris BS` to scope each priority library.
@@ -105,8 +107,6 @@ flowchart TD
 **What flows back:** Recommended skill boundaries, an analysis report of the discovered units, and one skill-brief per library that's ready to compile later. The scoping data is what PMs typically feed into their own risk register.
 
 **Why now, not later:** Catching surprise libraries during analysis keeps the PRD honest. Discovering the same unknowns during implementation forces course corrections that a two-paragraph risk entry could have prevented.
-
-**Before a brief or a stack choice:** two Core Tools skills sharpen the question before SKF answers it from source. `bmad-forge-idea` pressure-tests a half-formed idea in conversation, one question at a time, and keeps a short record of what survived for planning to build on; BMAD suggests it, or `bmad-brainstorming`, before a PRFAQ when the customer and the problem are still blank. `bmad-deep-recon` runs research that serves one decision, such as picking a stack, with a source behind every claim, and compares candidates when you ask it to help you choose between them. Its codebase mode researches your own repository: how the code works and why it is built that way. Research tells you which library to pick and why; an SKF skill tells your agents what that library's API actually is. Once the research narrows the field, run `@Ferris QS` on each candidate, or `@Ferris AN` on a large repository, before the brief commits to one.
 
 ### Plan: the PRD
 
@@ -167,7 +167,16 @@ Two distinct triggers fire here, one before each story is built and one after ea
 
 **What flows back:** A verified content skill `bmad-build` can consult during implementation, so no one guesses function signatures from training data. After `CS` or `SS`, run `@Ferris TS` and then `@Ferris EX` before the story starts. Until EX runs, the skill is a draft that your agent's context files don't list. (forge-auto already includes both steps.)
 
-**How `bmad-build` reaches the skill:** it has no SKF step of its own. It finds a content skill the way any session in your IDE does: the managed section EX writes into `CLAUDE.md`, `AGENTS.md` or `.cursorrules` lists the skill and tells the agent to read its `SKILL.md` before writing code with that library. Its default review reads `AGENTS.md` and `CLAUDE.md` as the project's rules too. To keep one skill in front of every build, add it to `persistent_facts` in `_bmad/custom/bmad-build.toml` as a `file:` entry: the path to its `SKILL.md` from the project root.
+**How `bmad-build` reaches the skill:** it has no SKF step of its own. It finds a content skill the way any session in your IDE does: the managed section EX writes into `CLAUDE.md`, `AGENTS.md` or `.cursorrules` lists the skill and tells the agent to read its `SKILL.md` before writing code with that library. Its default review reads `AGENTS.md` and `CLAUDE.md` as the project's rules too.
+
+To keep one skill in front of the `bmad-build` session, which plans each story and writes the code of a small one itself, add its `SKILL.md` to `persistent_facts` under `[workflow]` in `_bmad/custom/bmad-build.toml`, as a `file:` path from the project root:
+
+```toml
+[workflow]
+persistent_facts = ["file:.claude/skills/hono/SKILL.md"]
+```
+
+Point it at the installed skill in your IDE's skill folder, as above, which changes only when you install a new version, or at `skills/<name>/active/<name>/SKILL.md`, which follows every update, exported or not. A path through a version folder, such as `skills/hono/4.6.0/hono/SKILL.md`, keeps that version after an update. On a larger story, `bmad-build` hands the code to a subagent that starts without the session's context and loads the plan and the files the plan's `context:` lists. To put the skill in front of that implementer and the reviewer, list its `SKILL.md` in the story's `context:`: the plan copies those paths.
 
 **Trigger B (after `bmad-retrospective`):** The retrospective flagged something like "we kept getting API X wrong in this epic."
 
@@ -179,15 +188,17 @@ Two distinct triggers fire here, one before each story is built and one after ea
 
 #### Unattended Builds
 
-`bmad-build-auto` builds one story with nobody at the keyboard, for teams that drive builds from their own loop harness; BMAD recommends `bmad-build` whenever a person is there. It asks no questions, so it cannot stop for a missing skill: the skills a story needs must already be tested, exported and installed when the orchestrator starts it. Build them in a run nobody watches either. Start a pipeline such as `forge-auto` with `--headless` (`-H`), or seed a campaign with `--manifest <file>` or `--brief <file>`, which implies headless; `headless_mode: true` in Ferris's preferences makes headless the default. A headless SKF workflow ends with one result line a script can read: Verify Stack's `SKF_VERIFY_STACK_RESULT_JSON` carries the stack's `overall_verdict`, which a harness can check before the first build, and Campaign's `SKF_CAMPAIGN_RESULT_JSON` lists in `export_failures` any skill it could not export. See [Headless Mode](/docs/workflows.md#headless-mode) and [Campaign: Headless / Automation](/docs/campaign.md#headless--automation).
+`bmad-build-auto` builds one story with nobody at the keyboard, for teams that drive builds from their own loop harness; BMAD recommends `bmad-build` whenever a person is there. It asks no questions, so it cannot ask for a missing skill, and it halts `blocked` when the working tree is not clean. The skills a story needs must already be tested, exported, installed and committed when the orchestrator starts it.
+
+You can build those skills unattended too: start a pipeline such as `forge-auto` with `--headless` (`-H`), or seed a campaign with `--manifest <file>` or `--brief <file>`, which implies headless; `headless_mode: true` in Ferris's preferences makes headless the default. These runs test and export a skill but do not install it, so the harness then runs the `npx skills add` command from [Getting Started](/docs/getting-started.md#3-install-the-skill-in-your-project) for each skill, again after each update, and commits what the runs wrote. A headless SKF workflow ends with one result line a script can read. Verify Stack's `SKF_VERIFY_STACK_RESULT_JSON` carries the stack's `overall_verdict`, which a harness can check before the first build. In Campaign's `SKF_CAMPAIGN_RESULT_JSON`, check that `skills_exported` names every skill the stories need; it is null when the Export stage did not run. `export_failures` lists only the skills whose export failed: a skill whose build failed is counted in `skills_failed`, and one the quality gate kept from export is in `skills_excluded`. See [Headless Mode](/docs/workflows.md#headless-mode) and [Campaign: Headless / Automation](/docs/campaign.md#headless--automation).
 
 #### Human Review of a Skill
 
-`bmad-walkthrough` guides a person through a commit, pull request, file or folder one block at a time, from intent to detail, and changes nothing unless asked. Use it on a skill before EX puts that skill in shared context: commit what `@Ferris US` or `@Ferris CS` wrote, then run `bmad-walkthrough` on that commit, or on the skill's folder. Test Skill scores the skill against its source; a walkthrough is a person reading what changed and deciding whether the team should rely on it.
+`bmad-walkthrough` guides a person through a commit, pull request, file or folder one block at a time, from intent to detail. It fixes nothing in what it reviews unless asked, and writes its review narrative and log to a `walkthrough-<slug>/` folder under BMAD's output folder. Use it on a skill before EX puts that skill in shared context: commit what `@Ferris CS` or `@Ferris US` wrote, then run `bmad-walkthrough` on that commit, or on the skill's folder. A US run writes a whole new version folder beside the previous one (a `--from-test-report` run updates the current version in place instead), so its commit shows every file of the new version as added: review it beside the previous version, or with the change summary US gives at the end of its run. Test Skill scores the skill against its source; a walkthrough is a person reading the skill and deciding whether the team should rely on it.
 
 #### bmad-eval and Test Skill
 
-`bmad-eval`, from BMAD's Toolsmith module, runs a skill's own eval cases through the agent harness you work in. It answers questions about how a BMAD skill behaves: does it beat the bare model, does a section earn its place, does the output meet a rubric, does its description load it for the right requests. `@Ferris TS` answers a different question about a content skill: does what it says match the library's source, and does it cover the API it should. Neither replaces the other, and SKF's module record tells `bmad` that measuring a BMAD skill is `bmad-eval`'s job. One mode looks across both kinds: the trigger matrix runs your requests against every skill in the folders you name, so you can include the folder you install exported skills into and see whether a request loads a content skill where you expected a BMAD skill, or the reverse.
+`bmad-eval`, from BMAD's Toolsmith module, runs eval cases through the agent harness you work in. The cases do not ship with a skill: you write them, or Smithy can as it builds one, and keep them under `evals/` in your project, outside the skill; when it finds none, `bmad-eval` stops and says so. It answers questions about how a BMAD skill behaves: does it beat the bare model, does a section earn its place, does the output meet a rubric, does its description load it for the right requests. `@Ferris TS` answers a different question about a content skill: does what it says match the library's source, and does it cover the API it should. Neither replaces the other, and SKF's module record tells `bmad` that measuring a BMAD skill is `bmad-eval`'s job. One mode looks across both kinds: the trigger matrix runs your requests (a `trigger-matrix.json` under `evals/suites/`) against every skill in the folders you name, so you can include the folder you install exported skills into and see whether a request loads a content skill where you expected a BMAD skill, or the reverse.
 
 ---
 
@@ -245,7 +256,9 @@ Beyond briefing, BMAD's Creative module and SKF don't overlap. Creative (Clio, t
 
 This matters specifically in a BMAD project: you may have multiple BMAD modules, each with its own skills, plus SKF content skills, all trying to contribute context. Only skills you explicitly export reach an agent's passive context. EX refuses a skill whose package fails its structure checks, but a missing or failing test report only earns a warning, so run `@Ferris TS` before `@Ferris EX`. EX writes only between its `SKF:BEGIN` and `SKF:END` markers and leaves the rest of each file alone, so its section coexists cleanly with whatever BMAD wrote in the same files.
 
-BMAD v7's `bmad-project-context` keeps a short, verified block of project rules in `AGENTS.md`, between `<!-- bmad:context -->` and `<!-- /bmad:context -->`, and asks before every write. Its splice touches nothing outside its own markers, so its block and SKF's section sit side by side. When it adopts a file, every instruction outside its block goes into a ledger with a proposed decision (such as keep, move or delete) that you approve, and on a refresh any change it proposes outside its block does too: keep SKF's section as it is. If you move or delete it, the next EX writes it again, at the end of the file.
+BMAD v7's `bmad-project-context` keeps a short, verified block of project rules in `AGENTS.md`, between `<!-- bmad:context -->` and `<!-- /bmad:context -->`, and asks before every write. Its splice touches nothing outside its own markers, so its block and SKF's section sit side by side. When it adopts a file, every instruction outside its block goes into a ledger with a proposed decision (such as keep, move or delete) that you approve, and on a refresh any change it proposes outside its block does too: keep SKF's section as it is. If you move or delete it, the next EX writes it again, at the end of the file. Adopt also folds in `CLAUDE.md`, and it may propose cutting that file down to an `@AGENTS.md` import. EX writes SKF's section into `CLAUDE.md` for Claude Code and appends it there again when it is missing, so keep it in `CLAUDE.md` rather than moving it into `AGENTS.md`.
+
+Most SKF workflows load any `project-context.md` in your project as a standing rule for the whole run; none of them loads the `bmad:context` block that way. If `bmad-project-context` offers to absorb a `project-context.md` from BMAD's retired skills, keep the file, or add `"file:{project-root}/AGENTS.md"` to `persistent_facts` under `[workflow]` in `_bmad/custom/<skill-name>.toml` for each SKF workflow that should load the block (see [Customizing a Workflow](/docs/workflows.md#customizing-a-workflow)).
 
 The pipelines (`forge`, `forge-auto`, `forge-quick`, `maintain`) are stricter than a standalone `@Ferris EX`: they stop before export when Test Skill fails. To keep untested skills out of shared context files, export through a pipeline, or run `@Ferris TS` first and export only when it passes.
 
@@ -255,15 +268,15 @@ For long-running BMAD projects, `@Ferris RS` (rename) and `@Ferris DS` (drop) ke
 
 ## BMAD Knowledge Sources
 
-BMAD v7 lets a team name where its existing knowledge lives, such as a wiki behind an MCP server, a CLI, a folder or a URL. Each source is a `[core.knowledge_sources.<id>]` table in `_bmad/custom/config.toml` (committed, for the team) or `_bmad/custom/config.user.toml` (personal), with a `kind` (`mcp`, `cli`, `path` or `url`) and a `target`, plus an optional `tool`, `scope`, `guidance` and `mode`. A team can also keep topic notes in `_bmad/custom/knowledge/*.md`. The `bmad` advisor reads both when it answers. `bmad setup` does not ask about them, and BMAD's configuration reference says its bundled skills are still being brought onto them.
+BMAD v7 lets a team name where its existing knowledge lives, such as a wiki behind an MCP server, a CLI, a folder or a URL. Each source is a `[core.knowledge_sources.<id>]` table in `_bmad/custom/config.toml` (committed, for the team) or `_bmad/custom/config.user.toml` (personal), with a `kind` (`mcp`, `cli`, `path` or `url`) and a `target`, plus an optional `tool`, `scope`, `guidance` and `mode`. A team can also keep topic notes in `_bmad/custom/knowledge/*.md`. The `bmad` advisor reads both when it answers. `bmad setup` does not ask about them, and [BMAD's configuration reference](https://docs.bmad-method.org/reference/configuration/) says its bundled skills are still being brought onto them.
 
-SKF content skills do not need a knowledge source to reach an agent: EX's managed section already puts each exported skill in the context file every session loads. If your team lists its sources anyway, a `path` source can name the folder SKF saves its skills in (`skills_output_folder`, `{project-root}/skills` unless you changed it at setup), so `bmad` can point people to it:
+SKF content skills do not need a knowledge source to reach an agent: EX's managed section already puts each exported skill in the context file every session loads. If your team lists its sources anyway, a `path` source can name the folder SKF saves its skills in (`skills_output_folder`, `{project-root}/skills` unless you changed it at setup), so `bmad` can point people to it. That folder also holds drafts EX has not exported and older versions, so let the guidance send readers to the skills your context file's SKF section lists, at the version each row names:
 
 ```toml
 [core.knowledge_sources.skf-skills]
 kind = "path"
 target = "{project-root}/skills"
-guidance = "Skills that Skill Forge compiled from each library's source. Read a library's SKILL.md before writing code with it."
+guidance = "Skills that Skill Forge compiled from each library's source. Use only a skill the SKF section of your context file (CLAUDE.md, AGENTS.md or .cursorrules) lists, at the version it names; other folders here can be drafts or older versions."
 ```
 
 ---
