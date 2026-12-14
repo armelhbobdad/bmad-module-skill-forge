@@ -15,6 +15,9 @@ Detection chain (all four methods attempted, results aggregated):
   3. pages_api      — GitHub Pages site URL
   4. docs_folder    — markdown files in the repo's docs/ directory
 
+The README scan reads no link inside a code span or a fenced code block:
+there a link is example text, not a page to fetch.
+
 CLI:
   uv run skills/bmod-skf/scripts/skf-detect-docs.py \\
       --repo-url <url> [--local-path <path>] [--skip-pages-api] [--ref <ref>]
@@ -397,6 +400,7 @@ _EXCLUSION_PATTERNS = re.compile(
 # ---------------------------------------------------------------------------
 
 _MD_LINK_RE = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
+_BACKTICKS_RE = re.compile(r"`+")
 _HTML_LINK_RE = re.compile(r'<a\s[^>]*href=["\']([^"\']+)["\']', re.IGNORECASE)
 _BARE_URL_RE = re.compile(r"^(https?://\S+)$", re.MULTILINE)
 
@@ -662,6 +666,57 @@ def _detect_homepage_url(owner: str, repo: str) -> List[Dict[str, Any]]:
 # Detection method 2 — README link scanning
 # ---------------------------------------------------------------------------
 
+def _without_code_spans(line: str) -> str:
+    """`line` with each inline code span replaced by a space: a run of
+    backticks opens one and the next run of the same length closes it; a run
+    no such run follows stays as it is. One pass over the line's backtick
+    runs, so a line of many unclosed runs costs no more than its length."""
+    runs = [(m.start(), m.end()) for m in _BACKTICKS_RE.finditer(line)]
+    following: List[Optional[int]] = [None] * len(runs)
+    last: Dict[int, int] = {}
+    for i in range(len(runs) - 1, -1, -1):
+        size = runs[i][1] - runs[i][0]
+        following[i] = last.get(size)
+        last[size] = i
+    pieces, kept_from, i = [], 0, 0
+    while i < len(runs):
+        close = following[i]
+        if close is None:
+            i += 1
+            continue
+        pieces += [line[kept_from:runs[i][0]], " "]
+        kept_from, i = runs[close][1], close + 1
+    pieces.append(line[kept_from:])
+    return "".join(pieces)
+
+
+def _outside_code(markdown: str) -> str:
+    """`markdown` with its fenced code blocks and inline code spans blanked,
+    so a code literal shaped like a link (`[API](https://...)` shown as an
+    example, or `Key[Pool]("db")`) is never read as one. A fence opens on
+    a line that starts with three or more backticks or tildes (a backtick
+    fence whose info string holds a backtick is a code span instead) and
+    closes on a line of the same character, at least as long, and nothing
+    else; one left open runs to the end. A code span is replaced by a space,
+    so the words on either side stay apart."""
+    out: List[str] = []
+    fence: Optional[str] = None
+    for line in markdown.splitlines():
+        if fence is not None:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence[0]} and len(stripped) >= len(fence):
+                fence = None
+            out.append("")
+            continue
+        m = _FENCE_OPEN_RE.match(line)
+        if m and not (m.group(1)[0] == "`" and "`" in line[m.end():]):
+            fence = m.group(1)
+            out.append("")
+            continue
+        out.append(_without_code_spans(line))
+    return "\n".join(out)
+
+
 def _detect_readme_links(owner: str, repo: str, ref: Optional[str] = None) -> List[Dict[str, Any]]:
     raw = _run_gh(["api", f"repos/{owner}/{repo}/readme{_ref_query(ref)}"])
     if not raw:
@@ -678,6 +733,7 @@ def _detect_readme_links(owner: str, repo: str, ref: Optional[str] = None) -> Li
     except Exception:
         return []
 
+    readme_text = _outside_code(readme_text)
     urls_with_text: List[tuple] = []
     for text, url in _MD_LINK_RE.findall(readme_text):
         urls_with_text.append((url.strip(), text.strip()))

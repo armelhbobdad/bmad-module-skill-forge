@@ -902,6 +902,85 @@ class TestReadmeBareUrls:
 
 
 # --------------------------------------------------------------------------
+# README code literals that look like links (Skill Seekers' D3)
+# --------------------------------------------------------------------------
+
+# Skill Seekers 3.11.0 read `ContextKey[asyncpg.Pool]("pg_db")` in a docs
+# page as a link and fetched it. Every link-shaped literal below sits in a
+# code span or a fenced block, where it is example text: none is a doc
+# source, and none is fetched.
+README_WITH_CODE_LITERALS = """# demo
+
+Read the [documentation](https://docs.demo.dev/start/) first.
+
+Write a link as `[API](https://docs.example.com/api/span)` in your notes,
+or as ``[Ref](https://docs.example.com/api/double-span)``.
+
+```markdown
+See [the API reference](https://docs.example.com/api/fenced) for details.
+<a href="https://docs.example.com/api/fenced-anchor">docs</a>
+https://docs.example.com/reference/fenced-bare
+```
+
+~~~python
+pool = ContextKey[asyncpg.Pool]("pg_db")
+docs = Link[Page](https://docs.example.com/api/tilde)
+~~~
+
+````md
+```
+[Inner](https://docs.example.com/api/nested)
+```
+[Still code](https://docs.example.com/api/still-fenced)
+````
+
+```py``` is a span, so [the guide](https://docs.demo.dev/guide/) is a link.
+
+After the fences, the [API reference](https://docs.demo.dev/api/) is read again.
+
+```
+[Unclosed](https://docs.example.com/api/unclosed)
+"""
+
+
+class TestReadmeCodeLiterals:
+    def test_no_link_inside_code_is_detected_or_fetched(self):
+        readme_json = _make_readme_content(README_WITH_CODE_LITERALS)
+        fetched: List[str] = []
+
+        def gh_side(args):
+            return readme_json if "readme" in args[1] else None
+
+        def fetch(url):
+            fetched.append(url)
+            return None
+
+        with patch.object(mod, "_run_gh", side_effect=gh_side):
+            with patch.object(mod, "_fetch_and_hash", side_effect=fetch):
+                results = mod.detect(REPO_URL, skip_pages_api=True)
+
+        kept = ["https://docs.demo.dev/start/", "https://docs.demo.dev/guide/", "https://docs.demo.dev/api/"]
+        assert [r["url"] for r in results] == kept
+        assert {r["detected_via"] for r in results} == {"readme_link"}
+        assert sorted(fetched) == sorted(kept)
+
+    def test_the_text_outside_code_keeps_its_lines(self):
+        text = "a `b` c\n```\n[x](https://h/)\n```\nd ``e ` f`` g\n"
+        assert mod._outside_code(text).split("\n") == ["a   c", "", "", "", "d   g"]
+
+    @pytest.mark.parametrize("line, kept", [
+        ("`lone [x](https://h/)", "`lone [x](https://h/)"),
+        ("``open `a` [x](https://h/)", "``open   [x](https://h/)"),
+        ("```js``` [x](https://h/)", "  [x](https://h/)"),
+        ("`a` `` b ` c `` d", "    d"),
+        ("no code at all", "no code at all"),
+    ], ids=["unclosed-run", "unclosed-then-span", "span-at-line-start", "longer-span", "none"])
+    def test_a_code_span_closes_on_a_run_of_its_own_length(self, line, kept):
+        """A run of backticks no run of the same length follows is text, as in CommonMark."""
+        assert mod._outside_code(line) == kept
+
+
+# --------------------------------------------------------------------------
 # Gap: CLI exit code 0 (results found) and exit code 1 (none found)
 # --------------------------------------------------------------------------
 
