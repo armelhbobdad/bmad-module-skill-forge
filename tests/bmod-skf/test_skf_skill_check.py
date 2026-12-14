@@ -2907,3 +2907,87 @@ def test_a_nul_in_the_report_folder_names_the_folder_and_one_in_the_name_comes_a
     assert err == node_received(shown)
     # 1.2.0 makes the report's folders before writeFileSync refuses the name; skf refuses before anything
     assert (tmp_path / "out" / "sub").is_dir() == ("sub" in report_path and profile == "parity")
+
+
+# --------------------------------------------------------------------------- tool.version: SKF's record
+
+_hc_spec = importlib.util.spec_from_file_location(
+    "skf_health_check_seen_for_skill_check", REPO / "skills" / "bmod-skf" / "scripts" / "skf-health-check-seen.py")
+health_check = importlib.util.module_from_spec(_hc_spec)
+_hc_spec.loader.exec_module(health_check)
+
+
+def _skf_record(skills: Path, version: str | None = None, text: str | None = None) -> None:
+    """SKF's record, bmod-skf/bmod.toml, in the skills folder `skills`, as the skills CLI installs it."""
+    write(skills / "bmod-skf" / "bmod.toml",
+          text if text is not None else f'[bmod]\nname = "bmod-skf"\nversion = "{version}"\n')
+
+
+def _run_copy(scripts: Path, cwd: Path, home: Path, fmt: str) -> dict:
+    """Run a copy of the script placed in `scripts` from `cwd`, with `home` as the home folder; its parsed output."""
+    scripts.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SCRIPT, scripts / SCRIPT.name)
+    home.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+    proc = subprocess.run([sys.executable, str(scripts / SCRIPT.name), "check", "skills", "--format", fmt],
+                          cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def test_tool_version_in_a_project_install_is_the_record_in_the_agent_skills_folder(tmp_path):
+    """`bmad setup skf` copies the script into <project>/_bmad/skf/scripts/ without the record, which the skills CLI
+    put in the project's agent skills folder: the check names that version, not "unknown"."""
+    project = tmp_path / "project"
+    skill(project, "ok")
+    _skf_record(project / ".claude" / "skills", "13.1.0")
+    scripts = project / "_bmad" / "skf" / "scripts"
+    report = _run_copy(scripts, project, tmp_path / "home", "json")
+    assert report["tool"]["version"] == "13.1.0"
+    sarif = _run_copy(scripts, project, tmp_path / "home", "sarif")
+    assert sarif["runs"][0]["tool"]["driver"]["version"] == "13.1.0"
+
+
+def test_tool_version_in_the_source_tree_is_the_record_beside_the_scripts_folder(tmp_path):
+    """A checkout's, a plugin's or an agent's skills folder holds the record beside scripts/: only that one counts."""
+    skill(tmp_path, "ok")
+    _skf_record(tmp_path / "src" / "skills", "9.9.9")
+    _skf_record(tmp_path / ".claude" / "skills", "13.1.0")  # a project record, not this script's
+    report = _run_copy(tmp_path / "src" / "skills" / "bmod-skf" / "scripts", tmp_path, tmp_path / "home", "json")
+    assert report["tool"]["version"] == "9.9.9"
+
+
+def test_tool_version_of_the_checkout_is_its_record():
+    import tomllib
+
+    record = tomllib.loads((SCRIPT.parent.parent / "bmod.toml").read_text(encoding="utf-8"))
+    assert sc.skf_version() == record["bmod"]["version"]
+
+
+@pytest.mark.parametrize("layout", ["project", "home", "both", "none", "broken-first", "sorted", "home-is-project"])
+def test_tool_version_finds_the_record_skf_health_check_seen_finds(tmp_path, monkeypatch, layout):
+    """skf_version searches the folders skf-health-check-seen.py's record_version searches, in the same order."""
+    project, home = tmp_path / "project", tmp_path / "home"
+    scripts = project / "_bmad" / "skf" / "scripts"
+    scripts.mkdir(parents=True)
+    home.mkdir()
+    if layout in ("project", "both"):
+        _skf_record(project / ".claude" / "skills", "13.1.0")
+    if layout in ("home", "both"):
+        _skf_record(home / ".agents" / "skills", "13.0.9")
+    if layout == "broken-first":
+        _skf_record(project / ".a" / "skills", text="[bmod\nversion = 1\n")
+        _skf_record(project / ".b" / "skills", "13.1.1")
+    if layout == "sorted":
+        _skf_record(project / ".claude" / "skills", "13.1.0")
+        _skf_record(project / ".agents" / "skills", "13.0.0")
+    if layout == "home-is-project":
+        _skf_record(project / ".claude" / "skills", "13.1.0")
+        home = project
+    monkeypatch.setattr(sc, "__file__", str(scripts / SCRIPT.name))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    expected = {"project": "13.1.0", "home": "13.0.9", "both": "13.1.0", "none": "unknown",
+                "broken-first": "13.1.1", "sorted": "13.0.0", "home-is-project": "13.1.0"}[layout]
+    assert sc.skf_version() == expected
+    assert (health_check.record_version(scripts, home=home) or "unknown") == expected

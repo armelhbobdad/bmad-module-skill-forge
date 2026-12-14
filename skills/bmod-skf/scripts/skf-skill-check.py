@@ -4364,15 +4364,48 @@ def apply_fixes(analysis: Analysis, fix_description: bool) -> tuple[list[dict], 
 
 
 def skf_version() -> str:
-    """The [bmod] version of bmod-skf/bmod.toml beside this scripts folder."""
+    """The [bmod] version of SKF's record, bmod-skf/bmod.toml: the one beside this scripts folder (a checkout's, a
+    plugin's or an agent's skills folder), else, when this scripts folder is an install's module root,
+    <project>/_bmad/skf/scripts/, which `bmad setup skf` fills without the record, the first that gives one in the
+    project's agent skills folders (<project>/.<agent>/skills/, by name), then in the home folder's, where
+    `npx skills add -g` puts it; "unknown" without one."""
     try:
         import tomllib
-
-        with open(Path(__file__).resolve().parent.parent / "bmod.toml", "rb") as handle:
-            version = tomllib.load(handle).get("bmod", {}).get("version")
-        return str(version) if version else "unknown"
-    except (OSError, ValueError, ImportError):
+    except ImportError:
         return "unknown"
+
+    here = Path(__file__).resolve().parent
+    records = [here.parent / "bmod.toml"]
+    if here.parent.name == "skf" and here.parent.parent.name == "_bmad":
+        # The folders skf-health-check-seen.py's skills_folders and record_version search, in the same order, written
+        # out here since this script loads no sibling.
+        project = here.parents[2]
+        try:
+            home = Path.home()
+        except (RuntimeError, KeyError, OSError):
+            home = None
+        bases = [project]
+        if home is not None:
+            try:
+                same = home.resolve() == project.resolve()
+            except (OSError, RuntimeError):
+                same = home == project
+            if not same:
+                bases.append(home)
+        for base in bases:
+            try:
+                records += sorted(base.glob(".*/skills/bmod-skf/bmod.toml"))
+            except OSError:
+                continue
+    for record in records:
+        try:
+            data = tomllib.loads(record.read_text(encoding="utf-8-sig")).get("bmod")
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError):
+            continue
+        version = data.get("version") if isinstance(data, dict) else None
+        if isinstance(version, str) and version.strip() and version.strip() != "unknown":
+            return version.strip()
+    return "unknown"
 
 
 def tool_block(profile: str) -> dict:
