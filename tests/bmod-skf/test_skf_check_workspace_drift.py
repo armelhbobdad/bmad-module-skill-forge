@@ -322,7 +322,7 @@ class TestCheckoutTarget:
         assert result["status"] == "mismatch"
         assert f'checkout {sha1}\n' in message
         assert message.count('" checkout ') == 1
-        hint = "records the folder's current commit" in message
+        hint = "records the folder's current commit" in " ".join(message.split())
         assert hint is ((source_ref or "").strip().lower() == "local")
         # the pinned ref line still shows what metadata.json records
         assert f"pinned ref (metadata.source_ref): {source_ref or 'unset'}\n" in message
@@ -332,17 +332,21 @@ class TestCheckoutTarget:
         [
             (
                 "test-skill",
-                "Or run update-skill, then re-run test-skill. An update that writes\n"
-                "records the folder's current commit; one that finds no change keeps\n"
-                "this pin, and then only the checkout above or `--allow-workspace-drift`\n"
-                "below gets past this halt.",
+                "That checkout moves the whole repository the folder is in: a skill\n"
+                "committed to it after the pin leaves the disk until you check out your\n"
+                "branch again. Or run update-skill, then re-run test-skill. An update\n"
+                "that writes records the folder's current commit; one that finds no\n"
+                "change keeps this pin, and then only `--allow-workspace-drift` below or\n"
+                "the checkout above gets past this halt.",
             ),
             (
                 "update-skill",
-                "Or run update-skill without `--from-test-report`, then re-run\n"
-                "test-skill. An update that writes records the folder's current commit;\n"
-                "one that finds no change keeps this pin, and then only the checkout\n"
-                "above or `--allow-workspace-drift` below gets past this halt.",
+                "That checkout moves the whole repository the folder is in: a skill\n"
+                "committed to it after the pin leaves the disk until you check out your\n"
+                "branch again. Or run update-skill without `--from-test-report`, then\n"
+                "re-run test-skill. An update that writes records the folder's current\n"
+                "commit; one that finds no change keeps this pin, and then only\n"
+                "`--allow-workspace-drift` below or the checkout above gets past this halt.",
             ),
         ],
     )
@@ -351,7 +355,9 @@ class TestCheckoutTarget:
     ) -> None:
         """An update records the folder's commit only when it writes: one that
         finds no change keeps the pin, so the hint names the ways past the halt
-        that still work then (#1344 review K1)."""
+        that still work then (#1344 review K1), the flag first. The checkout of
+        a folder in the user's own project moves that whole repository, so the
+        hint says what it does to a skill committed there (#1344 round 1 RC2)."""
         sha1 = _init_repo(tmp_path / "repo")
         _add_commit(tmp_path / "repo")
         message = mod.check(

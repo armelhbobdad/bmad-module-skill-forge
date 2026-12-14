@@ -331,7 +331,8 @@ LOCAL_NO_CHANGE = (
     "files, but none this skill tracks), add instead: \"The folder moved to `{local_head_commit}`, but no file this "
     "skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`. If test-skill stops "
     "with `workspace-drift`, re-run it with `--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out "
-    "`{source_commit}` in the folder first.\" With that sentence, leave "
+    "`{source_commit}` in the folder first: that moves the whole repository the folder is in, so a skill committed to "
+    "it after `{source_commit}` leaves the disk until you check out your branch again.\" With that sentence, leave "
     "out the recommendation \"No action required. Run audit-skill periodically to monitor for drift.\": the sentence "
     "says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so "
     "test-skill does not stop), add nothing and keep that recommendation.")
@@ -366,6 +367,9 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     assert (code, out["status"]) == (2, "mismatch")
     flat = " ".join(out["halt_message"].split())
     assert "An update that writes records the folder's current commit; one that finds no change keeps this pin" in flat
+    # #1344 round 1 review RC2: the checkout moves the whole project repository, skill and all
+    assert ("That checkout moves the whole repository the folder is in: a skill committed to it after the pin leaves "
+            "the disk until you check out your branch again.") in flat
 
     # the update reads the new HEAD ...
     code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
@@ -470,7 +474,9 @@ def test_troubleshooting_names_a_checkout_that_works():
     # an update records the folder's commit only when it writes (#1344 review K1), and the check reads commits
     for token in ("offers to run Update Skill, which records the commit the folder is on when it writes. An update "
                   "that finds no change (the commit changed only files the skill does not track) keeps the pin, and "
-                  "then only the checkout or `--allow-workspace-drift` gets past the stop.",
+                  "then only `--allow-workspace-drift` or the checkout gets past the stop. For such a folder the "
+                  "checkout moves the whole repository the folder is in, so a skill committed to that repository "
+                  "after the pin leaves the disk until you check out your branch again: the message says so.",
                   "only a commit that changes a file under that folder does. Uncommitted edits are not checked: the "
                   "check compares the folder's committed files."):
         assert token in trouble, token

@@ -74,8 +74,9 @@ Output (JSON on stdout):
   The halt message's checkout line names source_ref only when git can
   check it out: for an unset ref, `local` (what a local folder records),
   `HEAD`, `null` or `none`, it names the pinned commit, and for `local`
-  it adds that an update-skill run that writes records the folder's
-  current commit, while one that finds no change keeps the pin.
+  it adds that the checkout moves the whole repository the folder is in,
+  and that an update-skill run that writes records the folder's current
+  commit, while one that finds no change keeps the pin.
 
 Exit codes:
   0  — caller may continue (status is ok, skipped, or overridden)
@@ -330,19 +331,26 @@ WORKFLOWS = tuple(HALT_MESSAGES)
 NO_CHECKOUT_REFS = frozenset({"", "local", "head", "null", "none"})
 # For a local folder, another way out: an update that writes records the
 # commit the folder is on. One that finds no change (no file the skill tracks
-# changed) writes nothing and keeps the pin, so the hint says so.
+# changed) writes nothing and keeps the pin, so the hint says so. The checkout
+# moves the whole repository the folder is in, which for a folder of the
+# user's own project takes a skill committed after the pin off the disk, so
+# the hint says that first and names `--allow-workspace-drift` before it.
 RECORD_HINTS = {
     "update-skill": (
-        "\nOr run update-skill without `--from-test-report`, then re-run\n"
-        "test-skill. An update that writes records the folder's current commit;\n"
-        "one that finds no change keeps this pin, and then only the checkout\n"
-        "above or `--allow-workspace-drift` below gets past this halt.\n"
+        "\nThat checkout moves the whole repository the folder is in: a skill\n"
+        "committed to it after the pin leaves the disk until you check out your\n"
+        "branch again. Or run update-skill without `--from-test-report`, then\n"
+        "re-run test-skill. An update that writes records the folder's current\n"
+        "commit; one that finds no change keeps this pin, and then only\n"
+        "`--allow-workspace-drift` below or the checkout above gets past this halt.\n"
     ),
     "test-skill": (
-        "\nOr run update-skill, then re-run test-skill. An update that writes\n"
-        "records the folder's current commit; one that finds no change keeps\n"
-        "this pin, and then only the checkout above or `--allow-workspace-drift`\n"
-        "below gets past this halt.\n"
+        "\nThat checkout moves the whole repository the folder is in: a skill\n"
+        "committed to it after the pin leaves the disk until you check out your\n"
+        "branch again. Or run update-skill, then re-run test-skill. An update\n"
+        "that writes records the folder's current commit; one that finds no\n"
+        "change keeps this pin, and then only `--allow-workspace-drift` below or\n"
+        "the checkout above gets past this halt.\n"
     ),
 }
 
