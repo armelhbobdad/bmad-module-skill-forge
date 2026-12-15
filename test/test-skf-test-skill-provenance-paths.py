@@ -3167,9 +3167,10 @@ def test_the_forge_tier_extraction_runs_once_without_a_head_cap():
             "and gives its result the first check's first `bound` `file` as `file`.") in forge
     assert "its judge compares only bound forms and gives" not in forge
     # #781: a check the citations do not settle names each candidate
+    # #1354 review F6: one at each candidate, so no judge picks the closest; score keeps the least severe
     assert ("A check with `candidates` reads each as above and reports a mismatch only when the documented signature "
-            "matches none: one, at the closest candidate, its `file` and `line` on the mismatch object (the "
-            "result's `file` stays its `files[]` entry) and its `difference` tagged against it") in forge
+            "matches none: one at each candidate, its `file` and `line` on the mismatch object (the result's `file` "
+            "stays its `files[]` entry) and its `difference` tagged against it.") in forge
     # #826: a check that offers a name's other documented forms is compared with each, by the rules file
     assert ("A check with `alternatives` (the other forms the skill documents for the name) is compared with each of "
             "them too, as `{signatureRulesFile}` says, each mismatch naming its form as `form`.") in forge

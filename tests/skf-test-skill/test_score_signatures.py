@@ -52,10 +52,13 @@ unchecked subagent JSON, with `total_types` defined nowhere. The script:
     citations name (#918), read at the place the inventory's `at` gives: a
     surface record, or a same-named declaration no entry point exports (the
     surface's `otherDeclarations`); the judge compares a bound form with it
-    alone and score takes its mismatch there, while a form bound to nothing
-    is planned as before and a plan with no binding is byte for byte the
-    one before; such a declaration is never the planned record or a
-    candidate, and joins no name, set or count; a neighbouring line that is
+    alone (with both, for a form citing a JavaScript declaration that the
+    declaration file beside it types, #1354) and score takes its
+    mismatch there, while a form bound to nothing is planned as before and a
+    plan with no binding is byte for byte the one before; such a declaration
+    is never the planned record, a candidate only as a declaration file that
+    types a JavaScript record (#1354), and joins no name, set or count; a
+    neighbouring line that is
     another place of the name never lends a form its citations
   - compares a signature documented with no argument (#794): `params` of
     `""` or `[]` is a signature, and of a name listed twice the entry with
@@ -5939,3 +5942,545 @@ def test_a_fallback_plan_is_over_no_surface(tmp_path):
     inventory = _write(tmp_path / "inventory.json", {"exports": FOLD_FORMS[:1], "cross_check_mismatches": []})
     plan = json.loads(_run("plan", "--inventory", inventory).stdout)
     assert plan["overSurface"] is False and plan["files"] == []
+
+
+# --------------------------------------------------------------------------
+# A JavaScript export typed by a declaration file the package ships (Phase C PC-5, campaign C7 on lukeed/uid v2.0.2)
+# --------------------------------------------------------------------------
+
+UID_JS_SIG = "export function uid(len) {"
+UID_DTS_SIG = "export function uid(length?: number): string;"
+UID_JS = {"name": "uid", "kind": "function", "file": "src/index.js", "line": 4, "signatureLine": UID_JS_SIG,
+          "origin": "extraction"}
+UID_DTS = {"name": "uid", "kind": "function", "file": "src/index.d.ts", "line": 6, "signatureLine": UID_DTS_SIG}
+# The surface of the uid run: the entry point's src/index.js is the record; the other modes' files and every
+# declaration file are other declarations.
+UID_OTHERS = [
+    UID_DTS,
+    {"name": "uid", "kind": "function", "file": "src/secure.d.ts", "line": 6, "signatureLine": UID_DTS_SIG},
+    {"name": "uid", "kind": "function", "file": "src/secure.js", "line": 6, "signatureLine": UID_JS_SIG},
+    {"name": "uid", "kind": "function", "file": "src/single.d.ts", "line": 6, "signatureLine": UID_DTS_SIG},
+    {"name": "uid", "kind": "function", "file": "src/single.js", "line": 4, "signatureLine": UID_JS_SIG},
+]
+# SKILL.md's line of the uid skill (skills/uid/2.0.2/uid/SKILL.md:105): the declaration file's form, then the
+# implementation's, each with its citation, so the line names both declarations of the pair and binds its form to
+# the pair (#1354 review F1).
+UID_LINE = (f"`{UID_DTS_SIG}` [AST:src/index.d.ts:L6], implemented as `export function uid(len)` "
+            "[AST:src/index.js:L4]")
+UID_SKILL = f"# uid\n\n## uid (default mode)\n\n{UID_LINE}\n"
+UID_FORM = {"name": "uid", "kind": "function", "params": "length?: number", "return_type": "string",
+            "at": "SKILL.md:5"}
+
+
+def _uid_check(plan: dict) -> tuple[str, dict]:
+    [group] = plan["files"]
+    [check] = group["checks"]
+    return group["file"], check
+
+
+def test_a_javascript_export_typed_by_a_declaration_file_offers_it_as_a_candidate(tmp_path):
+    """PC-5 (test-report-uid-20261215T012754Z, hc-skf-test-skill-20261215-013752): the skill documents
+    `uid(length?: number): string` from the package's hand-written src/index.d.ts, and the check sat at
+    src/index.js alone, `uid(len)`, so the judge read the `?` as a Critical optionality mismatch and the hard gate
+    failed a correct skill. The declaration file beside the JavaScript one (never the other modes') is now a
+    candidate too: a form that matches either is no mismatch."""
+    plan = _plan_in(tmp_path, {"SKILL.md": UID_SKILL}, [UID_FORM], [UID_JS], UID_OTHERS)
+    file, check = _uid_check(plan)
+    assert file == "src/index.js"
+    assert check["candidates"] == [{"file": "src/index.js", "line": 4, "signatureLine": UID_JS_SIG},
+                                   {"file": "src/index.d.ts", "line": 6, "signatureLine": UID_DTS_SIG}]
+    # the line cites both files of the pair, so its form is bound to the pair, at the JavaScript one (#1354 F1)
+    assert check["bound"] == [{"form": 0, "file": "src/index.js", "line": 4, "signatureLine": UID_JS_SIG,
+                               "candidates": check["candidates"]}]
+
+
+@pytest.mark.parametrize("declaration", ["index.d.ts", "types/index.d.ts", "types/index.d.mts", "lib/index.D.TS"])
+def test_a_declaration_file_not_beside_the_javascript_is_a_candidate_when_none_is(tmp_path, declaration):
+    """A package whose declaration file sits elsewhere (dequal's root index.d.ts for src/index.js, a types/
+    folder): with none beside the JavaScript file, each declaration file of the name is a candidate."""
+    typed = {**UID_DTS, "file": declaration, "line": 1}
+    plan = _plan_in(tmp_path, {"SKILL.md": UID_SKILL.replace("src/index.d.ts:L6", f"{declaration}:L1")},
+                    [UID_FORM], [UID_JS], [typed])
+    _, check = _uid_check(plan)
+    assert check["candidates"] == [{"file": "src/index.js", "line": 4, "signatureLine": UID_JS_SIG},
+                                   {"file": declaration, "line": 1, "signatureLine": UID_DTS_SIG}]
+
+
+def test_a_javascript_export_with_no_declaration_file_keeps_its_one_declaration(tmp_path):
+    """The other direction stays strict: with no declaration file of the name, the check sits at the JavaScript
+    declaration alone, so a form that marks a required parameter optional (no default, no `?`) is compared with
+    `uid(len)` and is a mismatch, as before."""
+    plan = _plan_in(tmp_path, {"SKILL.md": "# uid\n\n## uid\n\n`uid(length?: number): string` [AST:src/index.js:L4]\n"},
+                    [UID_FORM], [UID_JS], [o for o in UID_OTHERS if not o["file"].endswith(".d.ts")])
+    file, check = _uid_check(plan)
+    assert (file, "candidates" in check) == ("src/index.js", False)
+
+
+@pytest.mark.parametrize("record", [
+    {**UID_JS, "file": "src/index.ts", "signatureLine": "export function uid(len: number): string {"},
+    {**UID_DTS, "origin": "extraction"},
+], ids=["typescript-source", "declaration-file-record"])
+def test_a_check_at_a_typed_declaration_takes_no_declaration_file_candidate(tmp_path, record):
+    """Only a JavaScript declaration takes the declaration file as a candidate: a TypeScript source, or a check
+    that already sits at the declaration file, keeps the plan it had."""
+    others = [o for o in UID_OTHERS if o["file"] != record["file"]]
+    plan = _plan_in(tmp_path, {"SKILL.md": f"# uid\n\n## uid\n\n`uid(length?: number): string`\n"}, [UID_FORM],
+                    [record], others)
+    file, check = _uid_check(plan)
+    assert (file, "candidates" in check) == (record["file"], False)
+
+
+UID_JS_CANDIDATE = {"file": "src/index.js", "line": 4, "signatureLine": UID_JS_SIG}
+UID_DTS_CANDIDATE = {"file": "src/index.d.ts", "line": 6, "signatureLine": UID_DTS_SIG}
+UID_PAIR = [UID_JS_CANDIDATE, UID_DTS_CANDIDATE]
+
+
+def test_a_form_citing_the_javascript_declaration_is_compared_with_its_declaration_file_too(tmp_path):
+    """#1354 review F1: a JavaScript declaration and the declaration file beside it that types it are one
+    declaration for binding (#918). A form whose own citation names src/index.js alone is bound to it with
+    src/index.d.ts as its `candidates`, as a form bound to an overload set is compared with the whole set, so
+    `uid(length?: number): string` has a declaration it matches. It used to be bound to `uid(len)` alone, and the
+    `?` was a Critical."""
+    tree = {"SKILL.md": "# uid\n\n## uid\n\n`uid(length?: number): string` [AST:src/index.js:L4]\n"}
+    plan = _plan_in(tmp_path, tree, [UID_FORM], [UID_JS], UID_OTHERS)
+    file, check = _uid_check(plan)
+    assert file == "src/index.js"
+    assert check == {"name": "uid", "line": 4, "signatureLine": UID_JS_SIG,
+                     "documented": {"params": "length?: number", "return_type": "string"},
+                     "candidates": UID_PAIR, "bound": [{"form": 0, **UID_JS_CANDIDATE, "candidates": UID_PAIR}]}
+
+
+# The uid skill of review-1354/prose/uid1, as Create Skill writes it: a Quick Start line citing the declaration
+# file (L10), a Key API Summary row citing the JavaScript file and writing `uid(length?)` (L16), and a Full API line
+# that writes both forms and cites both files (L22).
+UID1_SKILL = (
+    "---\nname: uid\ndescription: Generates fixed-length random ID strings with uid.\n---\n\n# uid\n\n"
+    "## Quick Start\n\n- `uid(length?: number): string` [AST:src/index.d.ts:L6]\n\n## Key API Summary\n\n"
+    "| Function | Kind | Purpose | Key parameters |\n|---|---|---|---|\n"
+    "| `uid` | function | Random hexadecimal ID [AST:src/index.js:L4] | `uid(length?)` |\n\n"
+    "## Full API Reference\n\n### uid\n\n"
+    "`export function uid(length?: number): string;` [AST:src/index.d.ts:L6], implemented as "
+    "`export function uid(len)` [AST:src/index.js:L4]\n")
+UID1_FORMS = [
+    {"name": "uid", "kind": "function", "params": "length?: number", "return_type": "string", "at": "SKILL.md:10"},
+    {"name": "uid", "kind": "function", "params": "length?", "at": "SKILL.md:16"},
+    {"name": "uid", "kind": "function", "params": "length?: number", "return_type": "string", "at": "SKILL.md:22"},
+    {"name": "uid", "kind": "function", "params": "len", "at": "SKILL.md:22"},
+]
+
+
+def test_each_form_of_the_single_entry_uid_skill_has_a_declaration_it_matches(tmp_path):
+    """#1354 review F1 (repro review-1354/prose/uid1): the row's `uid(length?)` (form 1) cites src/index.js alone
+    and was bound to `uid(len)` alone, a Critical. It is now bound to the pair, compared with src/index.d.ts too.
+    `uid(length?: number): string` (form 0) cites the declaration file alone on the Quick Start line and stays
+    bound to it alone, as on main (round 2, R1-REG-1). The Full API line writes two forms (a shared place) and the
+    name has two declarations, so that line lends no citation, as on main, and `uid(len)` (form 2), written only
+    there, is bound to nothing: it is compared with the check's candidates, the pair."""
+    plan = _plan_in(tmp_path, {"SKILL.md": UID1_SKILL}, UID1_FORMS, [UID_JS], [UID_DTS])
+    _, check = _uid_check(plan)
+    assert (check["documented"], check["alternatives"]) == (
+        {"params": "length?: number", "return_type": "string"}, [{"params": "length?"}, {"params": "len"}])
+    assert check["candidates"] == UID_PAIR
+    assert check["bound"] == [{"form": 0, **UID_DTS_CANDIDATE},
+                              {"form": 1, **UID_JS_CANDIDATE, "candidates": UID_PAIR}]
+
+
+def test_a_form_citing_only_the_declaration_file_is_bound_to_it_alone(tmp_path):
+    """#1354 round 2, R1-REG-1: a form whose own citations name the declaration file alone is bound to it alone, as
+    on main, so its types are checked against the file it cites. Bound to the pair, it also matched the untyped
+    `uid(len)`, whose parameters carry no type to compare, and a wrong type passed."""
+    tree = {"SKILL.md": "# uid\n\n## uid\n\n`uid(length?: number): string` [AST:src/index.d.ts:L6]\n"}
+    plan = _plan_in(tmp_path, tree, [UID_FORM], [UID_JS], [UID_DTS])
+    _, check = _uid_check(plan)
+    assert check["bound"] == [{"form": 0, **UID_DTS_CANDIDATE}]
+
+
+def test_a_form_written_only_at_a_shared_place_of_a_pair_is_bound_to_nothing(tmp_path):
+    """#1354 round 2: a JavaScript declaration and the declaration file beside it are two declarations of the name
+    when a place writes two differing forms of it (a shared place), as on main, so that place lends no citation and
+    its forms are bound to nothing: compared with the check's candidates, the pair, never with the declaration file
+    alone, which main never did for them."""
+    tree = {"SKILL.md": "# uid\n\n## uid\n\n`uid(len: string)` or `uid(length?: number): string` "
+                        "[AST:src/index.d.ts:L6]\n"}
+    forms = [{"name": "uid", "kind": "function", "params": "len: string", "at": "SKILL.md:5"},
+             {"name": "uid", "kind": "function", "params": "length?: number", "return_type": "string",
+              "at": "SKILL.md:5"}]
+    plan = _plan_in(tmp_path, tree, forms, [UID_JS], [UID_DTS])
+    _, check = _uid_check(plan)
+    assert check["candidates"] == UID_PAIR
+    assert "bound" not in check
+
+
+def test_a_javascript_declaration_typed_elsewhere_is_bound_alone(tmp_path):
+    """Only the declaration file beside the JavaScript one (the same path less its extension) joins it for binding:
+    a form citing src/index.js in a package whose types sit in a root index.d.ts is bound to `uid(len)` alone, as
+    before, and so is a form citing src/single.js beside which no declaration file lies."""
+    root = {**UID_DTS, "file": "index.d.ts", "line": 1}
+    tree = {"SKILL.md": "# uid\n\n## uid\n\n`uid(length?: number): string` [AST:src/index.js:L4]\n"}
+    plan = _plan_in(tmp_path, tree, [UID_FORM], [UID_JS], [root])
+    _, check = _uid_check(plan)
+    assert check["bound"] == [{"form": 0, **UID_JS_CANDIDATE}]
+
+
+def _score_uid(tmp_path: Path, skill: str, forms: list[dict], others: list[dict],
+               mismatches: list[dict]) -> dict:
+    """plan, then score with one judge result that reports `mismatches` at src/index.js's group, over the uid surface
+    (src/index.js the record, `others` its other declarations): score's JSON."""
+    _write(tmp_path / "skill" / "SKILL.md", skill)
+    inventory = _write(tmp_path / "inventory.json", {"exports": forms, "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {"exports": [UID_JS], "sets": {"all": ["uid"]},
+                                                  "otherDeclarations": others, "internalDeclarations": []})
+    plan = tmp_path / "signature-plan.json"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
+                "--output", str(plan))
+    assert proc.returncode == 0, proc.stderr
+    results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": "src/index.js",
+                                                                  "signature_mismatches": mismatches}]))
+    proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", str(plan), "--results", results)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return json.loads(proc.stdout)
+
+
+# review-1354/prose/uid3/closest: `uid(length: string): string` differs from `uid(len)` by a parameter name alone
+# (Low: the JavaScript declares no type) and from the declaration file by a type (Critical).
+CLOSEST_AT_JS = {"name": "uid", "file": "src/index.js", "line": 4, "source_sig": "(len)",
+                 "documented_sig": "(length: string) => string",
+                 "issue": "parameter named 'length' where the source names it 'len'", "difference": "parameter-name"}
+CLOSEST_AT_DTS = {"name": "uid", "file": "src/index.d.ts", "line": 6, "source_sig": "(length?: number) => string",
+                  "documented_sig": "(length: string) => string",
+                  "issue": "parameter type 'string' where the declaration file declares 'number'"}
+
+
+@pytest.mark.parametrize("cited", ["", " [AST:src/index.js:L4]"], ids=["unbound", "bound-to-the-javascript"])
+def test_a_form_that_matches_neither_declaration_keeps_its_least_severe_mismatch(tmp_path, cited):
+    """#1354 review F6 (repro review-1354/prose/uid3/closest): `uid(length: string)` is Low against `uid(len)` (a
+    parameter name: it passed on 13.0.1) and Critical against the declaration file. The judge reports a form that
+    matches no declaration it is offered at each one it differs from, and score keeps the least severe, so the
+    verdict never turns on which declaration a judge calls closest: Low, at src/index.js, unbound or bound to
+    the pair by its citation of the JavaScript file."""
+    form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+            "at": "SKILL.md:5"}
+    skill = f"# uid\n\n## uid\n\n`uid(length: string): string`{cited}\n"
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], [CLOSEST_AT_DTS, CLOSEST_AT_JS])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.js", 4, "Low")]
+    assert out["signatureAccuracy"] == 100
+    assert not [w for w in out["warnings"] if "`uid`" in w], out["warnings"]
+
+
+@pytest.mark.parametrize("cited, reported", [(" [AST:src/index.js:L4]", 2), (" [AST:src/index.d.ts:L6]", 1)],
+                         ids=["bound-to-the-pair", "bound-to-the-declaration-file"])
+def test_a_bound_form_that_matches_neither_declaration_is_still_critical(tmp_path, cited, reported):
+    """The strict direction, for a form bound to the pair: `uid(len?: number)` where both files declare `len`
+    required differs from each by its `?`, an untagged Critical at each, so the Critical stands, once, at the
+    declaration the judge reported it at first by file and line. A form citing the declaration file alone is bound
+    to it alone, and its judge reports it there."""
+    strict = {**UID_DTS, "signatureLine": "export function uid(len: number): string;"}
+    form = {"name": "uid", "kind": "function", "params": "len?: number", "return_type": "string", "at": "SKILL.md:5"}
+    skill = f"# uid\n\n## uid\n\n`uid(len?: number): string`{cited}\n"
+    issue = "documented optional ('?') where the source declares 'len' required"
+    mismatches = [{"name": "uid", "file": "src/index.js", "line": 4, "source_sig": "(len)",
+                   "documented_sig": "(len?: number) => string", "issue": issue},
+                  {"name": "uid", "file": "src/index.d.ts", "line": 6, "source_sig": "(len: number) => string",
+                   "documented_sig": "(len?: number) => string", "issue": issue}][-reported:]
+    out = _score_uid(tmp_path, skill, [form], [strict], mismatches)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.d.ts", 6, "Critical")]
+    assert out["signatureAccuracy"] == 0
+    assert not [w for w in out["warnings"] if "`uid`" in w], out["warnings"]
+
+
+def test_a_form_citing_only_the_declaration_file_keeps_its_types_checked(tmp_path):
+    """#1354 round 2, R1-REG-1 (repro review-1354/recheck-r1/regress/cases/X3): `uid(length: string): string`
+    citing src/index.d.ts alone differs from that file by a type, a Critical, as on main. Bound to the pair it took
+    the Low its judge reported at `uid(len)`, which declares no type, and a wrong type passed: SA 100. A report at
+    the JavaScript file is now taken at the declaration the form is bound to, as for any bound form, and the most
+    severe of the two stands there."""
+    form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string): string` [AST:src/index.d.ts:L6]\n"
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], [CLOSEST_AT_DTS, CLOSEST_AT_JS])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.d.ts", 6, "Critical")]
+    assert out["signatureAccuracy"] == 0
+
+
+@pytest.mark.parametrize("at_js, at_dts", [
+    ("(length: string) => string", "uid(length: string): string"),
+    ("(length: string): string", "(length: string) => string"),
+], ids=["with-the-name", "colon-or-arrow"])
+def test_a_form_its_judge_writes_two_ways_keeps_its_least_severe_mismatch(tmp_path, at_js, at_dts):
+    """#1354 round 2, R1-bucket-split (repro review-1354/recheck-r1/fixcheck/cases/f6, gts): a judge that reports a
+    form at each candidate may write it one way at one and another way at the other, with its name or without, a
+    `: string` or a `=> string` return. score keeps one mismatch per form of a check that offered several files,
+    its least severe, whatever text the judge wrote it in, so the Critical at the declaration file no longer stands
+    beside the Low at `uid(len)`."""
+    form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string): string`\n"
+    mismatches = [{**CLOSEST_AT_DTS, "documented_sig": at_dts}, {**CLOSEST_AT_JS, "documented_sig": at_js}]
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], mismatches)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.js", 4, "Low")]
+    assert out["signatureAccuracy"] == 100
+
+
+def test_a_form_reported_twice_at_one_declaration_keeps_its_most_severe_there(tmp_path):
+    """#1354 round 3, R2-REG-1(a) (repro review-1354/recheck-r2/check/cases/new/twoatone): one form reported twice
+    at one declaration, in two texts (a Low parameter name, and a Critical written with its name), keeps its most
+    severe grade there, as any declaration reported twice against one form does; only then is the least severe
+    across the declarations it was offered kept. Here both are Critical: SA 0, as on main. Keyed by form alone, the
+    Low at src/index.js stood for all three."""
+    form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string): string`\n"
+    second = {**CLOSEST_AT_JS, "documented_sig": "uid(length: string): string", "difference": None,
+              "issue": "returns string | undefined where the source returns a string (a second difference there)"}
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], [CLOSEST_AT_JS, second, CLOSEST_AT_DTS])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.d.ts", 6, "Critical")]
+    assert out["signatureAccuracy"] == 0
+
+
+@pytest.mark.parametrize("cited", ["", " [AST:src/index.js:L4]"], ids=["unbound", "bound-to-the-javascript"])
+def test_a_report_that_quotes_no_form_is_kept_apart_from_form_0(tmp_path, cited):
+    """#1354 round 3, R2-REG-1(b) (repro review-1354/recheck-r2/check/cases/new/uid2f-*): a name with two forms whose
+    judge gives no `form` and writes the second as `(seed: Object, extra: Number)`, a text that quotes no form, is
+    graded against form 0; keyed by form alone, its Critical at both declarations fell behind form 0's Low. A text
+    that quotes no form of a name with several keeps its own least severe pick: a Critical, SA 0, as on main."""
+    forms = [{"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+              "at": "SKILL.md:5"},
+             {"name": "uid", "kind": "function", "params": "seed: object, extra: number", "return_type": "string",
+              "at": "SKILL.md:7"}]
+    skill = (f"# uid\n\n## uid\n\n`uid(length: string): string`{cited}\n\n"
+             f"`uid(seed: object, extra: number): string`{cited}\n")
+    seed = "(seed: Object, extra: Number): string"
+    mismatches = [{**CLOSEST_AT_JS, "documented_sig": "(length: string): string"},
+                  {**CLOSEST_AT_DTS, "documented_sig": "(length: string): string"},
+                  {"name": "uid", "file": "src/index.js", "line": 4, "source_sig": "(len)", "documented_sig": seed,
+                   "issue": "two parameters where the source declares one"},
+                  {"name": "uid", "file": "src/index.d.ts", "line": 6, "source_sig": "(length?: number): string",
+                   "documented_sig": seed, "issue": "two parameters where the declaration file declares one"}]
+    out = _score_uid(tmp_path, skill, forms, [UID_DTS], mismatches)
+    assert [(m["file"], m["line"], m["severity"], m["documented_sig"]) for m in out["mismatches"]] == [
+        ("src/index.d.ts", 6, "Critical", seed), ("src/index.js", 4, "Low", "(length: string): string")]
+    assert out["signatureAccuracy"] == 0
+
+
+def test_each_usage_of_a_list_keeps_its_own_least_severe_mismatch(tmp_path):
+    """Each usage of a `usage_signature` list is a form of its own: the least severe pick keeps one mismatch per
+    usage, the usage its text quotes (with its name or without), so a Low for one usage never hides a Critical for
+    another."""
+    form = {"name": "uid", "kind": "function", "usage_signature": ["uid(length: string)", "uid(seed: object)"],
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string)` or `uid(seed: object)`\n"
+    first_js = {**CLOSEST_AT_JS, "documented_sig": "(length: string)"}
+    first_dts = {**CLOSEST_AT_DTS, "documented_sig": "uid(length: string)"}
+    second = {**CLOSEST_AT_DTS, "documented_sig": "uid(seed: object)",
+              "issue": "parameter type 'object' where the declaration file declares 'number'"}
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], [first_dts, first_js, second])
+    assert sorted((m["file"], m["line"], m["severity"], m["documented_sig"]) for m in out["mismatches"]) == [
+        ("src/index.d.ts", 6, "Critical", "uid(seed: object)"), ("src/index.js", 4, "Low", "(length: string)")]
+
+
+def test_a_bound_form_s_mismatch_at_its_declaration_file_is_recorded_there(tmp_path):
+    """A form bound to the pair by its citation of src/index.js whose judge reports it at src/index.d.ts alone is
+    recorded at src/index.d.ts:6, one of the declarations it was bound to, with no warning; one that names a file
+    outside the pair is still taken at its bound declaration, with a warning, as for any bound form."""
+    form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string): string` [AST:src/index.js:L4]\n"
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], [CLOSEST_AT_DTS])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.d.ts", 6, "Critical")]
+    assert not [w for w in out["warnings"] if "`uid`" in w], out["warnings"]
+    elsewhere = {**CLOSEST_AT_DTS, "file": "src/other.js", "line": 2}
+    out = _score_uid(tmp_path / "elsewhere", skill, [form], [UID_DTS], [elsewhere])
+    assert [(m["file"], m["line"]) for m in out["mismatches"]] == [("src/index.js", 4)]
+    assert [w for w in out["warnings"] if "is bound to the declaration at src/index.js:4" in w], out["warnings"]
+
+
+def test_a_mismatch_at_the_declaration_file_candidate_is_recorded_there(tmp_path):
+    """A form that matches neither declaration is still a mismatch: the judge reports it at the closest candidate,
+    the declaration file, and score records it there, an untagged Critical, as for any candidate (`uid(len: number)`
+    declared required in both files, documented `uid(len?: number)`)."""
+    strict_sig = "export function uid(len: number): string;"
+    others = [{**UID_DTS, "signatureLine": strict_sig}]
+    _write(tmp_path / "skill" / "SKILL.md", UID_SKILL)
+    inventory = _write(tmp_path / "inventory.json", {"exports": [{**UID_FORM, "params": "len?: number"}],
+                                                     "cross_check_mismatches": []})
+    surface = _write(tmp_path / "surface.json", {"exports": [UID_JS], "sets": {"all": ["uid"]},
+                                                  "otherDeclarations": others, "internalDeclarations": []})
+    plan = tmp_path / "signature-plan.json"
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"),
+                "--output", str(plan))
+    assert proc.returncode == 0, proc.stderr
+    mismatch = {"name": "uid", "file": "src/index.d.ts", "line": 6, "source_sig": "(len: number) => string",
+                "documented_sig": "(len?: number) => string",
+                "issue": "documented optional ('?') where both declarations declare 'len' required"}
+    results = _write(tmp_path / "signatures-1.txt", json.dumps([{"file": "src/index.js",
+                                                                  "signature_mismatches": [mismatch]}]))
+    proc = _run("score", "--inventory", inventory, "--surface", surface, "--plan", str(plan), "--results", results)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.d.ts", 6, "Critical")]
+    assert out["signatureAccuracy"] == 0
+    assert not [w for w in out["warnings"] if "no file the plan offered" in w], out["warnings"]
+
+
+UID_TREE = {
+    "package.json": ('{"name": "uid", "version": "2.0.2", "module": "dist/index.mjs", "main": "dist/index.js", '
+                     '"types": "index.d.ts", "exports": {".": {"types": "./index.d.ts", "import": "./dist/index.mjs", '
+                     '"require": "./dist/index.js"}}}\n'),
+    "src/index.js": ("var IDX=256, HEX=[], SIZE=256, BUFFER;\nwhile (IDX--) HEX[IDX] = (IDX + 256).toString(16)"
+                     ".substring(1);\n\nexport function uid(len) {\n\tvar i=0, tmp=(len || 11);\n"
+                     "\treturn BUFFER.substring(IDX, IDX++ + tmp);\n}\n"),
+    "src/index.d.ts": ("/**\n * Produce a UID of desired length.\n * @NOTE Relies on a hexadecimal alphabet (A-E, 0-9).\n"
+                       " * @param {number} [length] Defaults to `11`\n */\n" + UID_DTS_SIG + "\n"),
+    "src/pick.js": "export function pick(list) {\n\treturn list[0];\n}\n",
+}
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+def test_the_uid_package_is_planned_against_its_declaration_file(tmp_path):
+    """PC-5 end to end, on a copy of uid's layout: the runner records src/index.js and src/index.d.ts, the surface
+    keeps the JavaScript file as the record and the declaration file as an other declaration, and the plan offers
+    both, so the skill's `uid(length?: number): string` has a declaration it matches. `pick(list)`, which no
+    declaration file types, keeps its one declaration, so `pick(list?)` is still compared with `(list)`."""
+    source = tmp_path / "src-repo"
+    for rel, text in UID_TREE.items():
+        _write(source / rel, text)
+    extraction, surface = tmp_path / "extract-full.json", tmp_path / "surface.json"
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source),
+                           "--tier", "Forge", "--head-cap", "0", "--output", str(extraction)],
+                          capture_output=True, text=True, timeout=600)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    proc = subprocess.run([sys.executable, str(LOADER), "surface", "--extraction", str(extraction), "--output",
+                           str(surface)], capture_output=True, text=True, timeout=600)
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(surface.read_text(encoding="utf-8"))
+    assert [(r["name"], r["file"]) for r in data["exports"] if r["name"] == "uid"] == [("uid", "src/index.js")]
+    assert ("uid", "src/index.d.ts") in [(r["name"], r["file"]) for r in data["otherDeclarations"]]
+    _write(tmp_path / "skill" / "SKILL.md",
+           f"{UID_SKILL}\n## pick\n\n`pick(list?: unknown[])` [AST:src/pick.js:L1]\n")
+    pick = {"name": "pick", "kind": "function", "params": "list?: unknown[]", "at": "SKILL.md:9"}
+    inventory = _write(tmp_path / "inventory.json", {"exports": [UID_FORM, pick], "cross_check_mismatches": []})
+    proc = _run("plan", "--inventory", inventory, "--surface", str(surface), "--skill-dir", str(tmp_path / "skill"))
+    assert proc.returncode == 0, proc.stderr
+    checks = {c["name"]: (g["file"], c) for g in json.loads(proc.stdout)["files"] for c in g["checks"]}
+    file, check = checks["uid"]
+    assert file == "src/index.js"
+    assert [(c["file"], c["line"]) for c in check["candidates"]] == [("src/index.js", 4), ("src/index.d.ts", 6)]
+    file, check = checks["pick"]
+    assert file == "src/pick.js" and "candidates" not in check
+
+
+def _decl(name: str, file: str, line: int, sig: str, origin: bool = False) -> dict:
+    return {"name": name, "kind": "function", "file": file, "line": line, "signatureLine": sig,
+            **({"origin": "extraction"} if origin else {})}
+
+
+PARSE_INDEX = _decl("parse", "src/index.js", 1, "export function parse(input) {", True)
+PARSE_LEGACY_DTS = _decl("parse", "src/legacy.d.ts", 1, "export function parse(a?: string, b?: number): string;")
+PARSE_LEGACY_JS = _decl("parse", "src/legacy.js", 1, "export function parse(a, b) {")
+PARSE_SKILL = ("# pa\n\n## parse\n\n`parse(a?: string, b?: number): string` parses input [SRC:README.md:L3]\n\n"
+               "## parse cited\n\n`parse(input?: string)` [AST:src/index.js:L1]\n")
+PARSE_FORM = {"name": "parse", "kind": "function", "params": "a?: string, b?: number", "return_type": "string",
+              "at": "SKILL.md:5"}
+FORMAT_SKILL = "# pi\n\n## format\n\n`format(value: number, precision?: number, locale?: string): string`\n"
+FORMAT_FORM = {"name": "format", "kind": "function", "params": "value: number, precision?: number, locale?: string",
+               "return_type": "string", "at": "SKILL.md:5"}
+CREATE_SKILL = ("# pmi\n\n## create\n\n`create(port?: number, host?: string): object`\n\n"
+                "The client factory `create` [AST:lib/client.js:L1].\n")
+CREATE_FORM = {"name": "create", "kind": "function", "params": "port?: number, host?: string",
+               "return_type": "object", "at": "SKILL.md:5"}
+CREATE_CLIENT_DTS = _decl("create", "types/client.d.ts", 1, "export function create(options?: object): object;")
+CREATE_SERVER_DTS = _decl("create", "types/server.d.ts", 1,
+                          "export function create(port?: number, host?: string): object;")
+CREATE_CLIENT = _decl("create", "lib/client.js", 1, "export function create(options) {", True)
+CREATE_SERVER = _decl("create", "lib/server.js", 1, "export function create(port, host) {", True)
+SPLIT_SKILL = "# ab\n\n## go\n\n`go(n?: number)`\n"
+SPLIT_FORM = {"name": "go", "kind": "function", "params": "n?: number", "at": "SKILL.md:5"}
+
+
+@pytest.mark.parametrize("skill, form, exports, others, expected", [
+    # A: an entry point's src/legacy.js and its src/legacy.d.ts type another `parse` than src/index.js's
+    (PARSE_SKILL, PARSE_FORM, [PARSE_INDEX, {**PARSE_LEGACY_DTS, "origin": "extraction"},
+                               {**PARSE_LEGACY_JS, "origin": "extraction"}], [], None),
+    # A2: the same, legacy no entry point
+    (PARSE_SKILL, PARSE_FORM, [PARSE_INDEX], [PARSE_LEGACY_DTS, PARSE_LEGACY_JS], None),
+    # I: lib/utils.d.ts types lib/utils.js, not src/utils.js, though the basenames match
+    (FORMAT_SKILL, FORMAT_FORM, [_decl("format", "src/utils.js", 1, "export function format(value) {", True)],
+     [_decl("format", "lib/utils.d.ts", 1,
+            "export function format(value: number, precision?: number, locale?: string): string;"),
+      _decl("format", "lib/utils.js", 1, "export function format(value, precision, locale) {")], None),
+    # B2: a vendored copy's declaration file
+    ("# pb\n\n## parse\n\n`parse(src?: string, opts?: object)` parses YAML\n",
+     {"name": "parse", "kind": "function", "params": "src?: string, opts?: object", "at": "SKILL.md:5"},
+     [_decl("parse", "src/index.js", 2, "export function parse(text) {", True)],
+     [_decl("parse", "vendor/yaml-lite/index.d.ts", 1, "export function parse(src?: string, opts?: object): unknown;"),
+      _decl("parse", "vendor/yaml-lite/index.js", 1, "export function parse(src, opts) { return src; }")], None),
+    # C: an example's declaration file
+    ("# pc\n\n## create\n\n`create(port?: number, host?: string): Server`\n",
+     {"name": "create", "kind": "function", "params": "port?: number, host?: string", "return_type": "Server",
+      "at": "SKILL.md:5"},
+     [_decl("create", "src/index.js", 1, "export function create(options) {", True)],
+     [_decl("create", "examples/plugin/index.d.ts", 1,
+            "export function create(port?: number, host?: string): Server;")], None),
+    # MI: the citation settles lib/client.js, which types/client.d.ts types, never types/server.d.ts
+    (CREATE_SKILL, CREATE_FORM,
+     [CREATE_CLIENT, CREATE_SERVER, {**CREATE_CLIENT_DTS, "origin": "extraction"},
+      {**CREATE_SERVER_DTS, "origin": "extraction"}], [],
+     [("lib/client.js", 1), ("types/client.d.ts", 1)]),
+    # MI2: types/server.d.ts types lib/server.js, so lib/client.js, with no declaration file of its own, takes none
+    (CREATE_SKILL, CREATE_FORM, [CREATE_CLIENT, CREATE_SERVER, {**CREATE_SERVER_DTS, "origin": "extraction"}], [],
+     None),
+    # two JavaScript records the skill does not settle: each one's declaration file beside it is a candidate
+    (SPLIT_SKILL, SPLIT_FORM, [_decl("go", "src/a.js", 1, "export function go(n) {", True),
+                               _decl("go", "src/b.js", 1, "export function go(n) {", True)],
+     [_decl("go", "src/a.d.ts", 1, "export function go(n?: number): void;"),
+      _decl("go", "src/b.d.ts", 1, "export function go(n?: number): void;")],
+     [("src/a.js", 1), ("src/b.js", 1), ("src/a.d.ts", 1), ("src/b.d.ts", 1)]),
+], ids=["A", "A2", "I", "B2", "C", "MI", "MI2", "two-records"])
+def test_a_declaration_file_that_types_another_declaration_is_no_candidate(tmp_path, skill, form, exports, others,
+                                                                           expected):
+    """#1354 review scorer F1 and prose F3 (cases review-1354/scorer/cases): with no declaration file beside the
+    JavaScript record, plan offered every declaration file of the name, one typing a different same-named function
+    too, so a form copied from it matched. Now a declaration file is left out when it sits beside another JavaScript
+    declaration of the name or shares its basename (it types that one), or in a folder classify-stale's lookup
+    skips (vendored, examples, fixtures); one with the record's basename comes first, and each JavaScript candidate
+    takes the declaration file beside it."""
+    plan = _plan_in(tmp_path, {"SKILL.md": skill}, [form], exports, others)
+    [group] = plan["files"]
+    [check] = group["checks"]
+    got = [(c["file"], c["line"]) for c in check["candidates"]] if "candidates" in check else None
+    assert got == expected
+
+
+@pytest.mark.parametrize("folder", ["esm", "dist", "types"])
+def test_a_declaration_file_the_surface_exports_is_a_candidate_in_any_folder(tmp_path, folder):
+    """#1354 round 2, sidenote-dts-elsewhere (repro review-1354/recheck-r1/fixcheck/cases/sidenote/L2-lib-esm): the
+    folder rule (a folder the source walk skips) leaves out an other declaration only. A declaration file the
+    surface records as one of the package's exports, its types entry in esm/ or dist/, is a candidate for the
+    JavaScript record another citation settles the check at."""
+    typed = {**UID_DTS, "file": f"{folder}/index.d.ts", "origin": "extraction"}
+    record = {**UID_JS, "file": "lib/index.js"}
+    skill = "# lx\n\n## uid\n\n`uid(length?: number): string`\n\nImplemented in `uid` [AST:lib/index.js:L4]\n"
+    plan = _plan_in(tmp_path, {"SKILL.md": skill}, [UID_FORM], [typed, record], [])
+    file, check = _uid_check(plan)
+    assert file == "lib/index.js"
+    assert [(c["file"], c["line"]) for c in check["candidates"]] == [("lib/index.js", 4), (f"{folder}/index.d.ts", 6)]
+    assert "bound" not in check
+
+
+def test_a_deep_tier_doc_check_takes_the_declaration_file_candidate_too(tmp_path):
+    """#1354 review prose F7: a Deep-tier check of a name documented only by its members, at a JavaScript class
+    the declaration file beside it types, lists that file among its candidates, as a form's check does."""
+    record = {"name": "Client", "kind": "class", "file": "src/index.js", "line": 1,
+              "signatureLine": "export class Client {", "origin": "extraction"}
+    typed = {"name": "Client", "kind": "class", "file": "src/index.d.ts", "line": 1,
+             "signatureLine": "export declare class Client {"}
+    entry = {"name": "Client", "kind": "class", "properties": ["host: string"], "at": "SKILL.md:5"}
+    _write(tmp_path / "skill" / "SKILL.md", "# c\n\n## Client\n\n`Client` holds `host: string`.\n")
+    plan = mod.plan([entry], ["Client"], [record], str(tmp_path / "skill"), [typed], None, True)
+    [group] = plan["files"]
+    [check] = group["checks"]
+    assert check["candidates"] == [{"file": "src/index.js", "line": 1, "signatureLine": "export class Client {"},
+                                   {"file": "src/index.d.ts", "line": 1,
+                                    "signatureLine": "export declare class Client {"}]
