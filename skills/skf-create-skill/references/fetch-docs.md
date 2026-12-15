@@ -85,30 +85,30 @@ It prints `discover_subpages`, true when the page is a documentation root with l
 1. **Read robots.txt and list the files to try:** fetch `{origin}/robots.txt` once per host (a later root on the same `{host}` reuses the saved file), then run the ladder:
 
    ```bash
-   curl -fsSL --max-time 30 "{origin}/robots.txt" -o "{run_dir}/robots-{host}.txt"
+   curl -fsSL --max-time 30 --max-filesize 1M "{origin}/robots.txt" -o "{run_dir}/robots-{host}.txt"
    uv run {detectDocsHelper} docs-ladder --root "{url}" "{run_dir}/robots-{host}.txt" > "{run_dir}/docs-ladder-{n}.json"
    ```
 
-   When your fetch tool reports the user agent it sends, add `--user-agent "{agent}"` to this call and to every `filter-urls` call below. The ladder lists in `llms[]` the `llms-full.txt` and `llms.txt` files to try, in `{url}`'s folder first, and in `sitemaps[]` the sitemaps to read, each one robots.txt allows (`uv run {detectDocsHelper} docs-ladder --help` gives the order and the rules). A missing robots.txt leaves nothing out, and its rules judge only URLs on `{origin}`. When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.
+   When your fetch tool reports the user agent it sends, add `--user-agent "{agent}"` to this call and to every `filter-urls` call below. The ladder lists in `llms[]` the `llms-full.txt` and `llms.txt` files to try, in `{url}`'s folder first, and in `sitemaps[]` the sitemaps to read, each one robots.txt allows (`uv run {detectDocsHelper} docs-ladder --help` gives the order and the rules). Neither the ladder nor `filter-urls` lists a URL holding whitespace, a quote, a backtick, `$` or a backslash, which a crafted robots.txt, llms file or sitemap can name to run a command through the quoted lines below: each lists such URLs, percent-encoded, in `unsafe[]` alone, and none of them is fetched. A missing robots.txt leaves nothing out, and its rules judge only URLs on `{origin}`. When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.
 
-2. **Try the llms files:** fetch each URL of `llms[]` in order (`{i}` counts them from 1) until one is used; a failed fetch is not used:
+2. **Try the llms files:** fetch each URL of `llms[]` in order (`{i}` counts them from 1) until one is used; a failed fetch (a missing file, or one over 5 MB) is not used, nor is a file `filter-urls` exits non-zero on:
 
    ```bash
-   curl -fsSL --max-time 30 "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" --from "{llms-url}" "{run_dir}/llms-{n}-{i}.txt"
+   curl -fsSL --max-time 30 --max-filesize 5M "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" --from "{llms-url}" "{run_dir}/llms-{n}-{i}.txt"
    ```
 
-   Its `from.used` is true for a file these docs can use. A used `llms-full.txt` holds the whole docs: copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other subpage for this root. A used `llms.txt` lists the docs pages: its `kept[]` are the subpages item 4 chooses from, and item 3 is skipped.
+   Its `from.used` is true for a file these docs can use, and `from.reason` says why another is not: an `llms-full.txt` over 512 KiB, for one, would not fit as one page, and the next file is tried. A used `llms-full.txt` holds the whole docs: copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other subpage for this root. A used `llms.txt` lists the docs pages: its `kept[]` are the subpages item 4 chooses from, and item 3 is skipped.
 
-3. **Attempt sitemap/map discovery** when no llms file was used. Use whatever discovery tool is available:
+3. **Attempt sitemap/map discovery** when no llms file was used. Use whatever discovery tool is available, and a crawl only when no map or sitemap is: a crawl fetches every page it finds, those robots.txt disallows too, before the helper can drop them:
    - Firecrawl: `firecrawl_map({url})` to discover all subpages
-   - Manual: fetch each sitemap of the ladder's `sitemaps[]`
+   - Manual: fetch each sitemap of the ladder's `sitemaps[]` (at most six: the docs folder's and up to five that robots.txt names)
    - Crawl: if a crawl tool is available, use it with depth=1 on the root URL
    - If no discovery tool is available, keep the root page content as-is and continue
 
    Keep the subpages of the root's own site: pass what discovery found to the helper on stdin: pipe each sitemap in as below, or feed the map or crawl result (its JSON, or one URL per line) to the same command through a heredoc:
 
    ```bash
-   curl -fsSL --max-time 30 "{sitemap-url}" | uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" -
+   curl -fsSL --max-time 30 --max-filesize 50M "{sitemap-url}" | uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" -
    ```
 
    It lists in `kept[]` the URLs on the root page's own site that may hold API content, each with the API words its path or title holds (`terms`), and in `sitemaps[]` the sitemaps a sitemap index names: filter each of them the same way (`uv run {detectDocsHelper} filter-urls --help` gives the rules). When it exits non-zero, leave that input out.

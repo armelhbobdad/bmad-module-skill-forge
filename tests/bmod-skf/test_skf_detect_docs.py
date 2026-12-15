@@ -13,9 +13,11 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+import tracemalloc
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
@@ -2523,6 +2525,13 @@ class TestDocsFolder:
         ("https://example.com/docs/index.html", "/docs/"),
         ("https://example.com", "/"),
         ("https://example.com/?q=1", "/"),
+        # a dotted segment is a folder unless its extension names a page
+        ("https://docs.python.org/3.12", "/3.12/"),
+        ("https://example.com/docs/v2.3", "/docs/v2.3/"),
+        ("https://example.com/v20.11.0", "/v20.11.0/"),
+        ("https://example.com/docs/html", "/docs/html/"),
+        ("https://example.com/a/README.MD", "/a/"),
+        ("https://example.com/x.aspx", "/"),
     ])
     def test_the_folder_a_root_names(self, root, folder):
         assert mod.docs_folder(root) == folder
@@ -2684,6 +2693,259 @@ class TestFilterUrlsLadder:
             "https://docs.example.com/intro", mod._candidate_urls(SITEMAP, "<test>"))
 
 
+# Review of #1350. A crafted robots.txt, llms file or sitemap could name a
+# URL that leaves the quotes step 3c types it in (its curl lines take
+# "{sitemap-url}" and "{llms-url}", and step-doc-sources §2a takes each
+# cited URL in '...'): the helper lists none.
+PWNED_SITEMAPS = [
+    "https://docs.example.com/sitemap.xml$(touch${IFS}PWNED)",
+    "https://docs.example.com/a`touch${IFS}PWNED`.xml",
+    'https://docs.example.com/b";touch PWNED;".xml',
+    "https://docs.example.com/c d.xml",
+    "https://docs.example.com/e\\f.xml",
+    "https://docs.example.com/g\t.xml",
+    "https://docs.example.com/h\x00.xml",
+]
+PWNED_LLMS = """# Foo
+
+- [API reference](https://docs.example.com/docs/api';touch${IFS}PWNED;')
+- [Home](https://docs.example.com/docs/guide$HOME)
+- [Guide](https://docs.example.com/docs/guide)
+"""
+
+
+def _emitted(out: dict) -> List[str]:
+    """Every URL a docs-ladder or filter-urls result gives step 3c to fetch or to show."""
+    urls = [*out.get("llms", []), *out.get("sitemaps", []), *out.get("disallowed", [])]
+    return urls + [k["url"] for k in out.get("kept", [])]
+
+
+class TestShellSafeUrls:
+    @pytest.mark.parametrize("url, safe", [
+        ("https://docs.example.com/docs/api?q=1&b=2#x", True),
+        ("https://docs.example.com/docs/%24(id)", True),
+        ("https://docs.example.com/docs/café", True),
+        *[(u, False) for u in PWNED_SITEMAPS],
+        ("https://docs.example.com/docs/a'b", False),
+        ("https://docs.example.com/docs/a b", False),
+        ("https://docs.example.com/docs/a\x85b", False),
+    ])
+    def test_shell_safe(self, url, safe):
+        assert mod.shell_safe(url) is safe
+
+    def test_the_ladder_lists_no_url_a_shell_would_read(self):
+        robots = "User-agent: *\nDisallow: /docs/private/\n" + "".join(
+            f"Sitemap: {u}\n" for u in PWNED_SITEMAPS) + "Sitemap: https://docs.example.com/docs/safe.xml\n"
+        out = mod.docs_ladder("https://docs.example.com/docs/", robots)
+        assert out["sitemaps"] == ["https://docs.example.com/docs/sitemap.xml",
+                                   "https://docs.example.com/docs/safe.xml"]
+        assert all(mod.shell_safe(u) for u in _emitted(out) + out["unsafe"])
+        assert out["unsafe"] == [
+            "https://docs.example.com/sitemap.xml%24(touch%24{IFS}PWNED)",
+            "https://docs.example.com/a%60touch%24{IFS}PWNED%60.xml",
+            "https://docs.example.com/b%22;touch%20PWNED;%22.xml",
+            "https://docs.example.com/c%20d.xml",
+            "https://docs.example.com/e%5Cf.xml",
+            "https://docs.example.com/g%09.xml",
+            "https://docs.example.com/h%00.xml",
+        ]
+
+    def test_a_root_a_shell_would_read_leaves_out_its_folders_files(self):
+        out = mod.docs_ladder("https://docs.example.com/$(id)/", None)
+        assert (out["llms"], out["sitemaps"]) == (
+            ["https://docs.example.com/llms-full.txt", "https://docs.example.com/llms.txt"], [])
+        assert out["unsafe"] == ["https://docs.example.com/%24(id)/llms-full.txt",
+                                 "https://docs.example.com/%24(id)/llms.txt",
+                                 "https://docs.example.com/%24(id)/sitemap.xml"]
+
+    def test_filter_urls_keeps_no_url_a_shell_would_read(self, tmp_path):
+        out = _filter(tmp_path, PWNED_LLMS.replace("docs.example.com", "example.com"),
+                      "--from", "https://example.com/docs/llms.txt")
+        assert [k["url"] for k in out["kept"]] == ["https://example.com/docs/guide"]
+        assert out["unsafe"] == ["https://example.com/docs/api%27;touch%24{IFS}PWNED;%27",
+                                 "https://example.com/docs/guide%24HOME"]
+        assert (out["stats"]["unsafe"], out["from"]["used"]) == (2, True)
+        index = ("<sitemapindex><sitemap><loc>https://example.com/$(touch${IFS}PWNED)/s.xml</loc></sitemap>"
+                 "<sitemap><loc>http://127.0.0.1\\@example.com/api</loc></sitemap>"
+                 "<sitemap><loc>https://example.com/docs/s.xml</loc></sitemap></sitemapindex>")
+        robots = tmp_path / "robots.txt"
+        robots.write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
+        for flags in ([], ["--robots", str(robots)]):
+            out = _filter(tmp_path, index, *flags)
+            assert all(mod.shell_safe(u) for u in _emitted(out) + out["unsafe"])
+            assert out["stats"]["unsafe"] == 2
+        assert out["disallowed"] == ["https://example.com/docs/s.xml"]
+
+    @pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None, reason="runs the lines in bash")
+    def test_the_quoted_lines_run_nothing_the_helper_gives_them(self, tmp_path):
+        """step 3c's quoting, filled in: a raw value runs its command, and no URL the helper gives does."""
+        lines = ['printf "%s\\n" "{url}" >/dev/null', "printf '%s' '[\"{url}\"]' >/dev/null"]
+
+        def ran(url: str) -> bool:
+            for line in lines:
+                subprocess.run(["bash", "-c", line.replace("{url}", url)], cwd=tmp_path, capture_output=True,
+                               timeout=30)
+            hit = (tmp_path / "PWNED").exists()
+            (tmp_path / "PWNED").unlink(missing_ok=True)
+            return hit
+
+        assert ran(PWNED_SITEMAPS[0]) and ran("https://example.com/docs/api';touch${IFS}PWNED;'")
+        robots = "User-agent: *\n" + "".join(f"Sitemap: {u}\n" for u in PWNED_SITEMAPS if "\x00" not in u)
+        ladder = mod.docs_ladder("https://docs.example.com/docs/", robots)
+        kept = _filter(tmp_path, PWNED_LLMS.replace("docs.example.com", "example.com"),
+                       "--from", "https://example.com/docs/llms.txt")
+        for url in _emitted(ladder) + ladder["unsafe"] + _emitted(kept) + kept["unsafe"]:
+            assert not ran(url), url
+
+
+class TestMarkdownLinkScan:
+    def test_link_text_holds_no_bracket(self):
+        assert mod._markdown_links("[[a](https://example.com/docs/x) and ![i](https://example.com/i.png)") == [
+            ("https://example.com/docs/x", "a")]
+
+    def test_unclosed_brackets_cost_one_pass(self, tmp_path):
+        """Review of #1350 (H1): 1 MB of these blocks took 43 s, 5 MB over 300 s."""
+        block = "[" * 500 + "](" + "a" * 2048
+        text = "x\n" + block * (1_000_000 // len(block))
+        started = time.perf_counter()
+        assert mod._markdown_links(text) == []
+        out = _filter(tmp_path, text, "--from", "https://example.com/docs/llms.txt")
+        assert time.perf_counter() - started < 5.0
+        assert out["kept"] == []
+
+
+class TestLlmsFullTxt:
+    def test_one_over_the_limit_is_not_used(self, tmp_path):
+        head = "# Docs\n\n"
+        at_limit = head + "x" * (mod.LLMS_FULL_MAX_BYTES - len(head))
+        flags = ("--from", "https://example.com/docs/llms-full.txt")
+        assert _filter(tmp_path, at_limit, *flags)["from"]["used"] is True
+        over = _filter(tmp_path, at_limit + "x", *flags)["from"]
+        assert (over["used"], over["reason"]) == (False, f"too large: {mod.LLMS_FULL_MAX_BYTES + 1} bytes, over "
+                                                         f"{mod.LLMS_FULL_MAX_BYTES}")
+
+    def test_one_fetched_gzip_compressed_is_not_used(self, tmp_path):
+        """step 3c copies a used llms-full.txt as fetched: compressed bytes would make no page."""
+        source = tmp_path / "llms.gz"
+        source.write_bytes(gzip.compress(LLMS_DOCS.encode("utf-8")))
+        runs = {name: json.loads(subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), "filter-urls", "--root", "https://example.com/docs/", "--from",
+             f"https://example.com/docs/{name}", str(source)],
+            capture_output=True, text=True, encoding="utf-8", timeout=30, check=True).stdout)
+            for name in ("llms-full.txt", "llms.txt")}
+        assert (runs["llms-full.txt"]["from"]["used"], runs["llms-full.txt"]["from"]["reason"]) == (
+            False, "gzip compressed as fetched")
+        assert len(runs["llms.txt"]["kept"]) == 2  # an llms.txt is only read
+
+    @pytest.mark.parametrize("text, used", [
+        ("Not Found\n", False),
+        ('{"error": "not found"}', False),
+        ("<SYSTEM>The whole docs of Demo</SYSTEM>\n\n# Demo\n\nText.\n", True),
+        ("# UI lib\n\n```html\n<html><body></body></html>\n```\n", True),
+        ("\n  <!doctype html>\n<html><body># Demo</body></html>\n", False),
+    ], ids=["soft-404", "json-error", "preamble", "html-in-a-fence", "html-page"])
+    def test_one_must_look_like_markdown(self, tmp_path, text, used):
+        assert _filter(tmp_path, text, "--from", "https://example.com/docs/llms-full.txt")["from"]["used"] is used
+
+
+class TestRobotsRead:
+    def _robots(self, tmp_path, data: bytes) -> "mod._Robots":
+        path = tmp_path / "robots.txt"
+        path.write_bytes(data)
+        return mod._Robots("https://example.com/docs/", mod._robots_text(str(path)), None)
+
+    def test_a_gzip_robots_txt_is_inflated_no_further_than_the_limit(self, tmp_path):
+        """Review of #1350 (H9): 1.5 MB of gzip held 1.5 GB and ran each --robots call out of memory."""
+        data = gzip.compress(b"User-agent: *\nDisallow: /docs/private/\n" + b"\n" * 50_000_000)
+        robots = self._robots(tmp_path, data)
+        assert robots.allows("https://example.com/docs/private/x") is False
+        tracemalloc.start()
+        try:
+            text = mod._robots_text(str(tmp_path / "robots.txt"))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert len(text) <= mod.ROBOTS_MAX_BYTES
+        assert peak < 8 * mod.ROBOTS_MAX_BYTES  # the whole 50 MB, inflated, before
+
+    @pytest.mark.parametrize("compress", [False, True], ids=["plain", "gzip"])
+    def test_a_line_the_limit_cuts_is_dropped(self, tmp_path, compress):
+        """Review of #1350 (H8): `Disallow: /docs-internal/` cut to `Disallow: /` disallowed the whole site."""
+        head = b"User-agent: *\nDisallow: /search/\n"
+        line = b"Disallow: /docs-internal/\n"
+        data = head + b"#" * (mod.ROBOTS_MAX_BYTES - len(head) - 12) + b"\n" + line
+        robots = self._robots(tmp_path, gzip.compress(data) if compress else data)
+        assert robots.allows("https://example.com/docs/api") is True
+        assert robots.allows("https://example.com/search/x") is False
+
+    def test_a_byte_that_is_not_utf8_leaves_the_rules_read(self, tmp_path):
+        """Review of #1350 (prose-6): one such byte read the whole file as none."""
+        robots = self._robots(tmp_path, b"User-agent: *\nDisallow: /docs/private/\n# caf\xe9 \xff\xfe\n")
+        assert (robots.read, robots.allows("https://example.com/docs/private/x")) == (True, False)
+
+    def test_dot_segments_are_resolved_before_the_rules_match(self, tmp_path):
+        robots = self._robots(tmp_path, b"User-agent: *\nDisallow: /news/\n")
+        for path in ("/docs/../news/x", "/docs/%2e%2E/news/x", "/docs/./../news/x"):
+            assert robots.allows("https://example.com" + path) is False, path
+        assert robots.allows("https://example.com/docs/news/x") is True
+
+
+class TestLadderRound1:
+    def test_a_version_root_reads_its_own_sitemap(self):
+        """Review of #1350 (prose-4): `/3.12` was read as a file, so the sitemap step 3c read moved up."""
+        assert mod.docs_ladder("https://docs.python.org/3.12", None)["sitemaps"] == [
+            "https://docs.python.org/3.12/sitemap.xml"]
+
+    def test_a_version_root_checks_a_host_root_file(self, tmp_path):
+        source = tmp_path / "llms.txt"
+        source.write_text("# Latest\n\n- [API](https://docs.example.com/latest/api)\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), "filter-urls", "--root", "https://docs.example.com/v2.3", "--from",
+             "https://docs.example.com/llms-full.txt", str(source)],
+            capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
+        assert json.loads(result.stdout)["from"]["used"] is False
+
+    def test_robots_names_at_most_five_sitemaps_the_docs_folders_first(self):
+        robots = "User-agent: *\n" + "".join(f"Sitemap: https://example.com/s/{i}.xml\n" for i in range(8)) + (
+            "Sitemap: https://example.com/docs/a.xml\nSitemap: https://example.com/docs/b.xml\n")
+        assert mod.docs_ladder("https://example.com/docs/", robots)["sitemaps"] == [
+            "https://example.com/docs/sitemap.xml", "https://example.com/docs/a.xml", "https://example.com/docs/b.xml",
+            "https://example.com/s/0.xml", "https://example.com/s/1.xml", "https://example.com/s/2.xml"]
+
+    @pytest.mark.parametrize("text", [
+        "# Blog\n- [Docs](https://example.com/docs/)\n- [Post](/news/launch)\n- [Learn](/learn/api-guide)\n",
+        "# Mixed\n- [Docs](https://example.com/docs/api)\n- [Shop](https://shop.example.com/products/sdk)\n",
+        "# Dots\n- [A](https://example.com/docs/../news/api-launch)\n",
+        "# Dots\n- [A](https://example.com/docs/%2e%2e/news/api-launch)\n",
+    ], ids=["root-relative", "other-subdomain", "dot-segments", "encoded-dot-segments"])
+    def test_a_host_root_file_is_judged_by_the_pages_it_leads_to(self, tmp_path, text):
+        """Review of #1350 (H5): each of these led to pages outside /docs/ and was used."""
+        out = _filter(tmp_path, text, "--from", "https://example.com/llms.txt")
+        assert (out["kept"], out["from"]["used"]) == ([], False)
+        assert out["from"]["reason"].startswith("outside /docs/ and names ")
+
+    def test_a_url_per_line_input_keeps_its_bare_urls(self, tmp_path):
+        """Review of #1350 (H10): one link-shaped line made the whole input read as Markdown."""
+        text = ("https://example.com/docs/a\n- [API](https://example.com/docs/api)\nhttps://example.com/docs/b\n"
+                "https://example.com/docs/c[b](d)\n")
+        out = _filter(tmp_path, text)
+        assert [k["url"] for k in out["kept"]] == ["https://example.com/docs/a", "https://example.com/docs/b",
+                                                   "https://example.com/docs/c[b](d)"]
+        assert out["stats"]["not_http"] == 1
+        source = tmp_path / "bad.json"
+        source.write_text("[API](https://example.com/docs/api)\n", encoding="utf-8")
+        bad = subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), "filter-urls", "--root", "https://example.com/docs/", str(source)],
+            capture_output=True, text=True, encoding="utf-8", timeout=30)
+        assert bad.returncode == 2 and "malformed JSON" in bad.stderr
+
+    @pytest.mark.parametrize("head", ["<SYSTEM>The docs of Demo</SYSTEM>\n\n", "<!-- generated -->\n"])
+    def test_an_llms_txt_is_read_as_markdown_whatever_it_opens_with(self, tmp_path, head):
+        """Review of #1350 (prose-7): a file opening with `<` was read as a sitemap and kept nothing."""
+        out = _filter(tmp_path, head + LLMS_DOCS, "--from", "https://example.com/docs/llms.txt")
+        assert (len(out["kept"]), out["from"]["used"]) == (2, True)
+
+
 # --------------------------------------------------------------------------
 # fetch-docs.md reads the JSON instead of counting (#605 determinism-10)
 # --------------------------------------------------------------------------
@@ -2758,10 +3020,11 @@ class TestFetchDocsProse:
         assert one < two < three < section.index("4. **Fetch the top subpages:**")
         flat = " ".join(section.split())
         for token in (
-            'curl -fsSL --max-time 30 "{origin}/robots.txt" -o "{run_dir}/robots-{host}.txt"',
+            'curl -fsSL --max-time 30 --max-filesize 1M "{origin}/robots.txt" -o "{run_dir}/robots-{host}.txt"',
             'uv run {detectDocsHelper} docs-ladder --root "{url}" "{run_dir}/robots-{host}.txt" > '
             '"{run_dir}/docs-ladder-{n}.json"',
-            'curl -fsSL --max-time 30 "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} '
+            'curl -fsSL --max-time 30 --max-filesize 5M "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run '
+            '{detectDocsHelper} '
             'filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" --from "{llms-url}" '
             '"{run_dir}/llms-{n}-{i}.txt"',
             "fetch `{origin}/robots.txt` once per host",
@@ -2774,6 +3037,22 @@ class TestFetchDocsProse:
         ):
             assert token in flat, token
         assert "{url}/sitemap.xml`" not in flat.replace("read `{url}/sitemap.xml` in item 3", "")
+
+    def test_the_ladder_caps_each_fetch_and_types_no_unsafe_url(self):
+        """Review of #1350: the size caps, the URLs left out, the exit that leaves a file unused, and a crawl
+        only after a map or a sitemap."""
+        flat = " ".join(_fetch_docs_section_3().split())
+        for token in (
+            'curl -fsSL --max-time 30 --max-filesize 50M "{sitemap-url}" | uv run {detectDocsHelper} filter-urls',
+            "each lists such URLs, percent-encoded, in `unsafe[]` alone, and none of them is fetched",
+            "a failed fetch (a missing file, or one over 5 MB) is not used, nor is a file `filter-urls` exits "
+            "non-zero on",
+            f"an `llms-full.txt` over {mod.LLMS_FULL_MAX_BYTES // 1024} KiB, for one, would not fit as one page",
+            "and a crawl only when no map or sitemap is",
+            f"(at most six: the docs folder's and up to {'five' if mod.ROBOTS_SITEMAPS_MAX == 5 else '?'} that "
+            "robots.txt names)",
+        ):
+            assert token in flat, token
 
     def test_a_docs_only_corpus_is_kept(self):
         text = FETCH_DOCS.read_text(encoding="utf-8")
