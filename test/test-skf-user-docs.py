@@ -679,8 +679,9 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
     for token in ("`ok`", "`upgrade to >= <minimum>`", "`missing`", "`optional`", "`installed, version unknown`",
                   "never changes the command's exit code", "never runs `npx`",
                   "upgrade to >= " + _ast_grep_minimum(), "`optional, runs through npx`",
-                  "The report has no line for skill-check or for a security scanner, even in a project whose older SKF "
-                  "still lists them"):
+                  # #1339 F1: the 3.0 and 4.0 lists gave skill_check a version_command, so only 5.0 to 13.0 lose it
+                  "The report has no line for skill-check or for a security scanner, even in a project whose Skill "
+                  "Forge 5.0 to 13.0 still lists them"):
         assert token in report, token
     commands = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
     install = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
