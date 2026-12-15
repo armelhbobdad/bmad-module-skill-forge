@@ -2,21 +2,15 @@
  * Em Dash Validator
  *
  * The project writes no em dashes (U+2014). This tool enforces that rule on
- * the published docs and the shipped skill text as a whole and on every new
- * line anywhere else.
+ * the published docs and the shipped skills as a whole and on every new line
+ * anywhere else.
  *
  * What it checks:
  * - Clean set: every tracked text file in README.md, docs/ (except
- *   docs/_internal/) and website/, and every TOML file and help/ file
- *   directly in a skills/<skill>/ folder (each bmod.toml and customize.toml,
- *   the module record's files), holds no em dash at all. These files are
- *   already clean, so any em dash in them is a regression.
- * - Skill descriptions: the frontmatter description of every
- *   skills/<skill>/SKILL.md, the text an agent reads to pick the skill. The
- *   rest of a SKILL.md is checked as added lines only. Descriptions written
- *   before this rule came over in the layout move as renamed lines, which the
- *   added-lines check does not count, so only a check of the whole field
- *   catches them.
+ *   docs/_internal/), website/ and skills/ holds no em dash at all. These
+ *   files are already clean, so any em dash in them is a regression. skills/
+ *   covers every file a skill ships: its SKILL.md, references, assets,
+ *   scripts, records and help, and the module's own files.
  * - Added lines: every line the branch adds, anywhere in the repository,
  *   compared with its merge base on the base branch. Existing lines outside
  *   the clean set are left alone until someone edits them.
@@ -26,14 +20,16 @@
  * named entity mdash, or the decimal 8212 and hex 2014 numeric references).
  * One line shape is exempt: the context-snippet lines
  * SKF writes into every generated skill, such as "|IMPORTANT: ..." and
- * "|key-types:SKILL.md#key-types ...". They start with a pipe followed
- * directly by a key and a colon (a Markdown table row starts "| " and stays
- * checked). SKF's snippet format still puts an em dash in them, and docs quote
- * them verbatim.
+ * "|key-types:SKILL.md#key-types ...". They start at the beginning of the line
+ * with a pipe followed directly by a key and a colon. A Markdown table row
+ * starts "| " and stays checked, and so does an indented line of that shape,
+ * which is prose or code. SKF's snippet format still puts an em dash in them,
+ * and docs quote them verbatim.
  *
- * Not checked: CHANGELOG.md, whose older blocks come from commit subjects
- * older than this rule (new blocks are rendered from change fragments, which
- * tools/changes.js checks), and any package-lock.json, which npm generates.
+ * Not checked: the root CHANGELOG.md, whose older blocks come from commit
+ * subjects older than this rule (new blocks are rendered from change
+ * fragments, which tools/changes.js checks), and any package-lock.json, which
+ * npm generates. A CHANGELOG.md anywhere else is an ordinary file.
  *
  * Base branch for the added-lines and commit checks: --base <ref>, else
  * $EM_DASH_BASE, else origin/$GITHUB_BASE_REF on a pull request, else
@@ -55,13 +51,12 @@ const path = require('node:path');
 // Assembled from parts so that this file does not trip its own check.
 const AMP = '&';
 const EM_DASH = new RegExp(`${String.fromCodePoint(0x20_14)}|${AMP}mdash;|${AMP}#8212;|${AMP}#x2014;`, 'i');
-const EXEMPT_LINE = /^\s*\|[A-Za-z][\w-]*:/;
-const CLEAN_SET = ['README.md', 'docs/', 'website/'];
+const EXEMPT_LINE = /^\|[A-Za-z][\w-]*:/;
+const CLEAN_SET = ['README.md', 'docs/', 'website/', 'skills/'];
 const CLEAN_SET_EXCLUDED = ['docs/_internal/'];
-// A skill folder's own TOML files (bmod.toml, customize.toml, the module record's) and its help/ folder.
-const SKILL_RECORD_FILE = /^skills\/[^/]+\/(?:[^/]+\.toml|help\/.+)$/;
-const SKILL_MD = /^skills\/[^/]+\/SKILL\.md$/;
-const GENERATED = new Set(['CHANGELOG.md', 'package-lock.json']);
+// The root changelog by path, and npm's lock file by name wherever it sits.
+const GENERATED_PATHS = new Set(['CHANGELOG.md']);
+const GENERATED_NAMES = new Set(['package-lock.json']);
 const HINT = 'rewrite it with a colon, a comma, parentheses or a new sentence';
 
 function argValue(argv, flag) {
@@ -75,37 +70,14 @@ function hasEmDash(line) {
 }
 
 function isGenerated(file) {
-  return GENERATED.has(path.posix.basename(file));
+  return GENERATED_PATHS.has(file) || GENERATED_NAMES.has(path.posix.basename(file));
 }
 
 /** True for repository-relative POSIX paths in the published, fully clean set. */
 function inCleanSet(file) {
   if (isGenerated(file)) return false;
   if (CLEAN_SET_EXCLUDED.some((prefix) => file.startsWith(prefix))) return false;
-  if (SKILL_RECORD_FILE.test(file)) return true;
   return CLEAN_SET.some((entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry));
-}
-
-/**
- * The lines of a SKILL.md's frontmatter `description` field: its own line
- * and the indented or blank lines that continue it, numbered from 1.
- *
- * @param {string} text - The SKILL.md as read
- * @returns {{line: number, text: string}[]}
- */
-function descriptionLines(text) {
-  const lines = text.split(/\r?\n/);
-  if (lines[0]?.trim() !== '---') return [];
-  const found = [];
-  let inDescription = false;
-  for (let index = 1; index < lines.length; index++) {
-    const line = lines[index];
-    if (line.trim() === '---') break;
-    if (/^description\s*:/.test(line)) inDescription = true;
-    else if (inDescription && line.trim() !== '' && !/^\s/.test(line)) inDescription = false;
-    if (inDescription) found.push({ line: index + 1, text: line });
-  }
-  return found;
 }
 
 /**
@@ -148,12 +120,11 @@ function makeGit(root) {
     });
 }
 
-/** Every em dash in a clean-set file, and in the frontmatter description of a skills/<skill>/SKILL.md. */
+/** Every em dash in a clean-set file. */
 function checkCleanSet(root, git) {
   const findings = [];
   for (const file of git(['ls-files', '-z']).split('\0').filter(Boolean)) {
-    const whole = inCleanSet(file);
-    if (!whole && !SKILL_MD.test(file)) continue;
+    if (!inCleanSet(file)) continue;
     let buffer;
     try {
       buffer = fs.readFileSync(path.join(root, file));
@@ -162,9 +133,8 @@ function checkCleanSet(root, git) {
     }
     if (buffer.includes(0)) continue; // binary
     const text = buffer.toString('utf8');
-    const lines = whole ? text.split(/\r?\n/).map((line, index) => ({ line: index + 1, text: line })) : descriptionLines(text);
-    for (const entry of lines) {
-      if (hasEmDash(entry.text)) findings.push({ file, line: entry.line, text: entry.text });
+    for (const [index, line] of text.split(/\r?\n/).entries()) {
+      if (hasEmDash(line)) findings.push({ file, line: index + 1, text: line });
     }
   }
   return findings;
@@ -214,11 +184,7 @@ function main(argv = process.argv.slice(2), env = process.env) {
     console.error('Fetch it (actions/checkout with fetch-depth: 0) or pass --base <ref>.');
     return 2;
   }
-  // A description line the branch adds is in both lists: report it once.
-  const reported = new Set(clean.map((finding) => `${finding.file}:${finding.line}`));
-  const added = base.mergeBase
-    ? checkAddedLines(git, base.mergeBase).filter((finding) => !reported.has(`${finding.file}:${finding.line}`))
-    : [];
+  const added = base.mergeBase ? checkAddedLines(git, base.mergeBase) : [];
   const commits = base.mergeBase ? checkCommitMessages(git, base.mergeBase) : [];
 
   for (const finding of [...clean, ...added]) {
@@ -232,8 +198,8 @@ function main(argv = process.argv.slice(2), env = process.env) {
 
   const total = clean.length + added.length + commits.length;
   const scope = base.mergeBase
-    ? `published docs, skill descriptions and records, lines added since ${base.ref} and their commit messages`
-    : `published docs, skill descriptions and records only (added lines and commit messages skipped: ${base.ref} not found)`;
+    ? `published docs and skills, lines added since ${base.ref} and their commit messages`
+    : `published docs and skills only (added lines and commit messages skipped: ${base.ref} not found)`;
   if (total === 0) {
     console.log(`No em dashes: ${scope}.`);
     return 0;
@@ -246,4 +212,4 @@ if (require.main === module) {
   process.exitCode = main();
 }
 
-module.exports = { hasEmDash, inCleanSet, descriptionLines, findAddedEmDashes, main };
+module.exports = { hasEmDash, inCleanSet, findAddedEmDashes, main };
