@@ -52,8 +52,8 @@ unchecked subagent JSON, with `total_types` defined nowhere. The script:
     citations name (#918), read at the place the inventory's `at` gives: a
     surface record, or a same-named declaration no entry point exports (the
     surface's `otherDeclarations`); the judge compares a bound form with it
-    alone (with both, for a JavaScript declaration and the declaration file
-    beside it, one declaration for binding, #1354) and score takes its
+    alone (with both, for a form citing a JavaScript declaration that the
+    declaration file beside it types, #1354) and score takes its
     mismatch there, while a form bound to nothing is planned as before and a
     plan with no binding is byte for byte the one before; such a declaration
     is never the planned record, a candidate only as a declaration file that
@@ -6069,28 +6069,46 @@ UID1_FORMS = [
 ]
 
 
-def test_each_form_of_the_single_entry_uid_skill_is_bound_to_both_declarations(tmp_path):
-    """#1354 review F1 (repro review-1354/prose/uid1): in a single-entry package every form cites src/index.js,
-    src/index.d.ts or both, and each is bound to the pair. The Full API line cites both and writes two forms (a
-    shared place), which still lends its citations, since the pair is declared once: `uid(length?: number): string`
-    (form 0, written there and on the Quick Start line) and `uid(len)` (form 2) name both files and are bound at
-    the JavaScript one, and the row's `uid(length?)` (form 1) cites it alone. None is compared with `uid(len)`
-    alone, as form 1 was, a Critical."""
+def test_each_form_of_the_single_entry_uid_skill_has_a_declaration_it_matches(tmp_path):
+    """#1354 review F1 (repro review-1354/prose/uid1): the row's `uid(length?)` (form 1) cites src/index.js alone
+    and was bound to `uid(len)` alone, a Critical. It is now bound to the pair, compared with src/index.d.ts too.
+    `uid(length?: number): string` (form 0) cites the declaration file alone on the Quick Start line and stays
+    bound to it alone, as on main (round 2, R1-REG-1). The Full API line writes two forms (a shared place) and the
+    name has two declarations, so that line lends no citation, as on main, and `uid(len)` (form 2), written only
+    there, is bound to nothing: it is compared with the check's candidates, the pair."""
     plan = _plan_in(tmp_path, {"SKILL.md": UID1_SKILL}, UID1_FORMS, [UID_JS], [UID_DTS])
     _, check = _uid_check(plan)
     assert (check["documented"], check["alternatives"]) == (
         {"params": "length?: number", "return_type": "string"}, [{"params": "length?"}, {"params": "len"}])
     assert check["candidates"] == UID_PAIR
-    assert check["bound"] == [{"form": form, **UID_JS_CANDIDATE, "candidates": UID_PAIR} for form in range(3)]
+    assert check["bound"] == [{"form": 0, **UID_DTS_CANDIDATE},
+                              {"form": 1, **UID_JS_CANDIDATE, "candidates": UID_PAIR}]
 
 
-def test_a_form_citing_only_the_declaration_file_is_bound_there_with_the_pair(tmp_path):
-    """A form whose own citations name the declaration file alone keeps it as its bound declaration, with the pair
-    as its candidates."""
+def test_a_form_citing_only_the_declaration_file_is_bound_to_it_alone(tmp_path):
+    """#1354 round 2, R1-REG-1: a form whose own citations name the declaration file alone is bound to it alone, as
+    on main, so its types are checked against the file it cites. Bound to the pair, it also matched the untyped
+    `uid(len)`, whose parameters carry no type to compare, and a wrong type passed."""
     tree = {"SKILL.md": "# uid\n\n## uid\n\n`uid(length?: number): string` [AST:src/index.d.ts:L6]\n"}
     plan = _plan_in(tmp_path, tree, [UID_FORM], [UID_JS], [UID_DTS])
     _, check = _uid_check(plan)
-    assert check["bound"] == [{"form": 0, **UID_DTS_CANDIDATE, "candidates": UID_PAIR}]
+    assert check["bound"] == [{"form": 0, **UID_DTS_CANDIDATE}]
+
+
+def test_a_form_written_only_at_a_shared_place_of_a_pair_is_bound_to_nothing(tmp_path):
+    """#1354 round 2: a JavaScript declaration and the declaration file beside it are two declarations of the name
+    when a place writes two differing forms of it (a shared place), as on main, so that place lends no citation and
+    its forms are bound to nothing: compared with the check's candidates, the pair, never with the declaration file
+    alone, which main never did for them."""
+    tree = {"SKILL.md": "# uid\n\n## uid\n\n`uid(len: string)` or `uid(length?: number): string` "
+                        "[AST:src/index.d.ts:L6]\n"}
+    forms = [{"name": "uid", "kind": "function", "params": "len: string", "at": "SKILL.md:5"},
+             {"name": "uid", "kind": "function", "params": "length?: number", "return_type": "string",
+              "at": "SKILL.md:5"}]
+    plan = _plan_in(tmp_path, tree, forms, [UID_JS], [UID_DTS])
+    _, check = _uid_check(plan)
+    assert check["candidates"] == UID_PAIR
+    assert "bound" not in check
 
 
 def test_a_javascript_declaration_typed_elsewhere_is_bound_alone(tmp_path):
@@ -6133,14 +6151,13 @@ CLOSEST_AT_DTS = {"name": "uid", "file": "src/index.d.ts", "line": 6, "source_si
                   "issue": "parameter type 'string' where the declaration file declares 'number'"}
 
 
-@pytest.mark.parametrize("cited", ["", " [AST:src/index.js:L4]", " [AST:src/index.d.ts:L6]"],
-                         ids=["unbound", "bound-to-the-javascript", "bound-to-the-declaration-file"])
+@pytest.mark.parametrize("cited", ["", " [AST:src/index.js:L4]"], ids=["unbound", "bound-to-the-javascript"])
 def test_a_form_that_matches_neither_declaration_keeps_its_least_severe_mismatch(tmp_path, cited):
     """#1354 review F6 (repro review-1354/prose/uid3/closest): `uid(length: string)` is Low against `uid(len)` (a
     parameter name: it passed on 13.0.1) and Critical against the declaration file. The judge reports a form that
     matches no declaration it is offered at each one it differs from, and score keeps the least severe, so the
     verdict never turns on which declaration a judge calls closest: Low, at src/index.js, unbound or bound to
-    the pair by either citation."""
+    the pair by its citation of the JavaScript file."""
     form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
             "at": "SKILL.md:5"}
     skill = f"# uid\n\n## uid\n\n`uid(length: string): string`{cited}\n"
@@ -6150,11 +6167,13 @@ def test_a_form_that_matches_neither_declaration_keeps_its_least_severe_mismatch
     assert not [w for w in out["warnings"] if "`uid`" in w], out["warnings"]
 
 
-@pytest.mark.parametrize("cited", [" [AST:src/index.js:L4]", " [AST:src/index.d.ts:L6]"])
-def test_a_bound_form_that_matches_neither_declaration_is_still_critical(tmp_path, cited):
+@pytest.mark.parametrize("cited, reported", [(" [AST:src/index.js:L4]", 2), (" [AST:src/index.d.ts:L6]", 1)],
+                         ids=["bound-to-the-pair", "bound-to-the-declaration-file"])
+def test_a_bound_form_that_matches_neither_declaration_is_still_critical(tmp_path, cited, reported):
     """The strict direction, for a form bound to the pair: `uid(len?: number)` where both files declare `len`
     required differs from each by its `?`, an untagged Critical at each, so the Critical stands, once, at the
-    declaration the judge reported it at first by file and line."""
+    declaration the judge reported it at first by file and line. A form citing the declaration file alone is bound
+    to it alone, and its judge reports it there."""
     strict = {**UID_DTS, "signatureLine": "export function uid(len: number): string;"}
     form = {"name": "uid", "kind": "function", "params": "len?: number", "return_type": "string", "at": "SKILL.md:5"}
     skill = f"# uid\n\n## uid\n\n`uid(len?: number): string`{cited}\n"
@@ -6162,11 +6181,60 @@ def test_a_bound_form_that_matches_neither_declaration_is_still_critical(tmp_pat
     mismatches = [{"name": "uid", "file": "src/index.js", "line": 4, "source_sig": "(len)",
                    "documented_sig": "(len?: number) => string", "issue": issue},
                   {"name": "uid", "file": "src/index.d.ts", "line": 6, "source_sig": "(len: number) => string",
-                   "documented_sig": "(len?: number) => string", "issue": issue}]
+                   "documented_sig": "(len?: number) => string", "issue": issue}][-reported:]
     out = _score_uid(tmp_path, skill, [form], [strict], mismatches)
     assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.d.ts", 6, "Critical")]
     assert out["signatureAccuracy"] == 0
     assert not [w for w in out["warnings"] if "`uid`" in w], out["warnings"]
+
+
+def test_a_form_citing_only_the_declaration_file_keeps_its_types_checked(tmp_path):
+    """#1354 round 2, R1-REG-1 (repro review-1354/recheck-r1/regress/cases/X3): `uid(length: string): string`
+    citing src/index.d.ts alone differs from that file by a type, a Critical, as on main. Bound to the pair it took
+    the Low its judge reported at `uid(len)`, which declares no type, and a wrong type passed: SA 100. A report at
+    the JavaScript file is now taken at the declaration the form is bound to, as for any bound form, and the most
+    severe of the two stands there."""
+    form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string): string` [AST:src/index.d.ts:L6]\n"
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], [CLOSEST_AT_DTS, CLOSEST_AT_JS])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.d.ts", 6, "Critical")]
+    assert out["signatureAccuracy"] == 0
+
+
+@pytest.mark.parametrize("at_js, at_dts", [
+    ("(length: string) => string", "uid(length: string): string"),
+    ("(length: string): string", "(length: string) => string"),
+], ids=["with-the-name", "colon-or-arrow"])
+def test_a_form_its_judge_writes_two_ways_keeps_its_least_severe_mismatch(tmp_path, at_js, at_dts):
+    """#1354 round 2, R1-bucket-split (repro review-1354/recheck-r1/fixcheck/cases/f6, gts): a judge that reports a
+    form at each candidate may write it one way at one and another way at the other, with its name or without, a
+    `: string` or a `=> string` return. score keeps one mismatch per form of a check that offered several files,
+    its least severe, whatever text the judge wrote it in, so the Critical at the declaration file no longer stands
+    beside the Low at `uid(len)`."""
+    form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string): string`\n"
+    mismatches = [{**CLOSEST_AT_DTS, "documented_sig": at_dts}, {**CLOSEST_AT_JS, "documented_sig": at_js}]
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], mismatches)
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.js", 4, "Low")]
+    assert out["signatureAccuracy"] == 100
+
+
+def test_each_usage_of_a_list_keeps_its_own_least_severe_mismatch(tmp_path):
+    """Each usage of a `usage_signature` list is a form of its own: the least severe pick keeps one mismatch per
+    usage, the usage its text quotes (with its name or without), so a Low for one usage never hides a Critical for
+    another."""
+    form = {"name": "uid", "kind": "function", "usage_signature": ["uid(length: string)", "uid(seed: object)"],
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string)` or `uid(seed: object)`\n"
+    first_js = {**CLOSEST_AT_JS, "documented_sig": "(length: string)"}
+    first_dts = {**CLOSEST_AT_DTS, "documented_sig": "uid(length: string)"}
+    second = {**CLOSEST_AT_DTS, "documented_sig": "uid(seed: object)",
+              "issue": "parameter type 'object' where the declaration file declares 'number'"}
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], [first_dts, first_js, second])
+    assert sorted((m["file"], m["line"], m["severity"], m["documented_sig"]) for m in out["mismatches"]) == [
+        ("src/index.d.ts", 6, "Critical", "uid(seed: object)"), ("src/index.js", 4, "Low", "(length: string)")]
 
 
 def test_a_bound_form_s_mismatch_at_its_declaration_file_is_recorded_there(tmp_path):
@@ -6342,6 +6410,22 @@ def test_a_declaration_file_that_types_another_declaration_is_no_candidate(tmp_p
     [check] = group["checks"]
     got = [(c["file"], c["line"]) for c in check["candidates"]] if "candidates" in check else None
     assert got == expected
+
+
+@pytest.mark.parametrize("folder", ["esm", "dist", "types"])
+def test_a_declaration_file_the_surface_exports_is_a_candidate_in_any_folder(tmp_path, folder):
+    """#1354 round 2, sidenote-dts-elsewhere (repro review-1354/recheck-r1/fixcheck/cases/sidenote/L2-lib-esm): the
+    folder rule (a folder the source walk skips) leaves out an other declaration only. A declaration file the
+    surface records as one of the package's exports, its types entry in esm/ or dist/, is a candidate for the
+    JavaScript record another citation settles the check at."""
+    typed = {**UID_DTS, "file": f"{folder}/index.d.ts", "origin": "extraction"}
+    record = {**UID_JS, "file": "lib/index.js"}
+    skill = "# lx\n\n## uid\n\n`uid(length?: number): string`\n\nImplemented in `uid` [AST:lib/index.js:L4]\n"
+    plan = _plan_in(tmp_path, {"SKILL.md": skill}, [UID_FORM], [typed, record], [])
+    file, check = _uid_check(plan)
+    assert file == "lib/index.js"
+    assert [(c["file"], c["line"]) for c in check["candidates"]] == [("lib/index.js", 4), (f"{folder}/index.d.ts", 6)]
+    assert "bound" not in check
 
 
 def test_a_deep_tier_doc_check_takes_the_declaration_file_candidate_too(tmp_path):

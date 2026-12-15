@@ -727,9 +727,8 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
     assert ("A form the check binds (`bound`: its own citations name one declaration of the name) is compared "
             "with its bound declaration alone, and its mismatch is reported there, at that declaration's file and "
             "line, whatever the check's location and candidates. A `bound` item with `candidates` of its own is a "
-            "JavaScript declaration and the declaration file beside it, one declaration (above): the form is "
-            "compared with both, and when it matches neither its mismatch is reported at each, as with a check's "
-            "`candidates`.") in reading
+            "JavaScript declaration and the declaration file beside it (above): the form is compared with both, and "
+            "when it matches neither its mismatch is reported at each, as with a check's `candidates`.") in reading
     coverage = _read(COVERAGE)
     bound = _paragraph(coverage, "A check's `bound` lists each form")
     assert "of its `surface.json` `otherDeclarations`" in bound
@@ -753,8 +752,9 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
                           "and `line` on the mismatch object, except an unrecorded one whose span declares no such "
                           "name, as above. Read a `bound` item's own `candidates` as a check's."), bound
     section2b = _flow(_slice(coverage, "### 2b.", "### 2c."))
-    assert ("A bound form's mismatch is recorded at its bound declaration, a judge that names another file listed "
-            "in `warnings`; a bound declaration joins no name, set or count.") in section2b
+    # #1354 round 2, R1-REG-5(c): a bound pair's mismatch is recorded at the one the judge names, the least severe
+    assert ("A bound form's mismatch is recorded at its bound declaration or its `candidates` one the judge names (the "
+            "least severe), another file in `warnings`; a bound declaration joins no name, set or count.") in section2b
     contract_text = _read(REFS / "inventory-contract.md")
     contract = _paragraph(contract_text, "The contract `validate-inventory.py` checks")
     # #1088: a `method` that gives an `owner` is compared, so it gives its place as any compared form does.
@@ -789,9 +789,10 @@ def test_a_javascript_function_typed_by_a_declaration_file_matches_either_declar
     """Phase C PC-5 (campaign C7 on lukeed/uid v2.0.2, hc-skf-test-skill-20261215-013752): a skill that documents
     `uid(length?: number): string` from the package's src/index.d.ts was compared with src/index.js alone,
     `uid(len)`, and its `?` failed the hard gate as a Critical optionality mismatch. The plan now offers the
-    declaration file as a candidate, binds a form citing either file to both (#1354 review F1), and the rules say a
-    form matching either declaration matches, while a form matching neither is reported at each (#1354 review F6),
-    so a `?` both declare required stays a mismatch."""
+    declaration file as a candidate, binds a form citing the JavaScript file to both (#1354 review F1) and one citing
+    the declaration file alone to it alone (round 2, R1-REG-1: its types stay checked), and the rules say a form
+    compared with both matches when it matches either, while a form matching neither is reported at each (#1354
+    review F6), so a `?` both declare required stays a mismatch."""
     reading = _section("Reading a form")
     for needle in (
             "A JavaScript function the package also declares in a TypeScript declaration file (a `.d.ts`, `.d.mts` or "
@@ -799,13 +800,17 @@ def test_a_javascript_function_typed_by_a_declaration_file_matches_either_declar
             "declarations",
             "`score-signatures.py`'s plan lists that declaration among the check's `candidates`, beside the "
             "JavaScript one: the declaration file beside it, else one that types no other JavaScript declaration of "
-            "the name (beside it, or with its basename) and lies in no vendored, example or fixture folder, one with "
-            "the JavaScript file's basename first",
-            "A JavaScript declaration and the declaration file beside it are one declaration for binding: a form "
-            "whose own citations name either, or both, is bound to the pair, which its `bound` item lists as its "
-            "`candidates`, and is compared with both, as a form bound to an overload set is compared with the whole "
-            "set.",
-            "Either way a form matches when it matches either",
+            "the name (beside it, or with its basename), one with the JavaScript file's basename first",
+            # round 2, proseF2 / R1-REG-4: the folder rule by name, not an incomplete list, and an export never drops
+            "never one the extraction records outside the package's exports in a folder the source walk skips, such "
+            "as vendored, example, fixture, build output or test folders.",
+            # round 2, R1-REG-1: the pair for a form citing the JavaScript declaration; the declaration file alone
+            # for one citing it alone
+            "A form whose own citations name the JavaScript declaration, alone or with the declaration file beside "
+            "it, is bound to the pair, which its `bound` item lists as its `candidates`, and is compared with both, "
+            "as a form bound to an overload set is compared with the whole set; a form whose citations name that "
+            "declaration file alone is bound to it alone, its types checked against the file it cites.",
+            "A form compared with both matches when it matches either",
             "A form that matches neither is a mismatch, reported at each (below), so a `?` on a parameter both "
             "declare required (no `?` or default in the declaration file, no default in the JavaScript) still is "
             "one."):
@@ -821,6 +826,8 @@ def test_a_javascript_function_typed_by_a_declaration_file_matches_either_declar
     # #1354 review scorer F4 / prose F7: no docstring still says an other declaration is never a candidate
     assert "never a candidate, but for one exception" not in script
     assert "its `others` are never a check's location or candidates" not in script
+    assert "one declaration for binding" not in reading + script
+    assert "lies in no vendored, example or fixture folder" not in reading
 
 
 def test_a_component_whose_props_live_outside_the_source_is_checked_only_as_a_component():

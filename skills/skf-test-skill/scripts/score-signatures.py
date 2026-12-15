@@ -136,12 +136,14 @@ documentation errors a Deep-tier judge returns.
          surface record or an other declaration, that type it: the one
          beside the record (`src/index.d.ts` for `src/index.js`) when there
          is one, else one that types no other JavaScript declaration of the
-         name and lies in no folder classify-stale's lookup skips, one with
-         the record's basename first (_typed_declarations); each JavaScript
-         candidate takes the one beside it. A JavaScript declaration and the
-         declaration file beside it are one declaration for binding: a form
-         whose own citations name either, or both, is bound to the pair,
-         listed as the bound item's `candidates` (_typing_pairs). Such a
+         name, an other declaration only when it lies in no folder the source
+         walk skips (classify-stale's lookup), one with the record's
+         basename first (_typed_declarations); each JavaScript candidate
+         takes the one beside it. A form whose own citations name a
+         JavaScript declaration, alone or with the declaration file beside
+         it, is bound to the pair, listed as the bound item's `candidates`
+         (_typing_pairs); one whose citations name that declaration file
+         alone is bound to it alone, as any form citing one declaration. Such a
          file states the types and the optionality a caller is checked
          against, which an untyped JavaScript parameter list leaves out, so
          a form that matches either declaration is no mismatch
@@ -331,9 +333,11 @@ documentation errors a Deep-tier judge returns.
          mismatches of one unbound form of a check that offered several
          files, or of a form bound with `candidates`, the least severe stands
          (the closest candidate), the first by
-         file and line on a tie: one documented form, one gap. Each form's mismatch
+         file and line on a tie, whatever text the judge wrote the form in at
+         each: one documented form, one gap. Each form's mismatch
          stands on its own (each usage of a `usage_signature` list too: the
-         mismatch's `documented_sig` is part of the declaration's key), and
+         mismatch's `documented_sig` is part of the declaration's key, and
+         the least severe is kept per usage, the one it quotes), and
          a gap of a name with several forms names its form, counted from 1,
          in its title (`Signature mismatch: {name} (form n of m)`) and its
          Issue. For such a name the form's own label lowers a grade only when
@@ -477,8 +481,11 @@ score write their result to that file and print only its summary):
           "candidates": [{"file", "line", "signatureLine"}] (only when the
           citation does not settle the declaration, or when a declaration
           file types a JavaScript record), "bound": [{"form",
-          "file", "line", "signatureLine"}] (only when a form's own
-          citations name one declaration of the name), "imports": [{"at",
+          "file", "line", "signatureLine", "candidates": [{"file", "line",
+          "signatureLine"}] (only for a JavaScript declaration and the
+          declaration file beside it, the pair)}] (only when a form's own
+          citations name one declaration of the name, or a JavaScript one
+          with that declaration file), "imports": [{"at",
           "statement"}], "members": [{"at", "fields", "properties",
           "methods", "file", "line" (only when `at` is a place of a bound
           form: its bound declaration)}] (with --doc-errors, only when the
@@ -1431,19 +1438,22 @@ def _beside(record: dict, declarations: list[dict]) -> list[dict]:
     return [d for d in declarations if _record_file(d) and _declaration_file_stem(_record_file(d)) == stem]
 
 
-def _typed_declarations(record: dict, declarations: list[dict]) -> list[dict]:
+def _typed_declarations(record: dict, records: list[dict], others: list[dict]) -> list[dict]:
     """The declarations that type a JavaScript declaration of a name, the
     check's `record` or a candidate in a `.js`, `.jsx`, `.mjs` or `.cjs`
-    file (JS_EXTENSIONS), of `declarations` (the name's surface records and
-    its `otherDeclarations`): those in the TypeScript declaration file
+    file (JS_EXTENSIONS), of the name's surface `records` and its `others`
+    (its `otherDeclarations`): those in the TypeScript declaration file
     (TYPE_DECLARATION_ENDINGS) beside it (_beside) when there is one. Else
     those in another declaration file, less one beside another JavaScript
     declaration of the name or sharing its basename (`lib/utils.d.ts` types
-    `lib/utils.js`, `types/server.d.ts` types `lib/server.js`), and less one
-    in a file classify-stale's lookup never reads (a vendored, example or
-    fixture folder, a test file: skf-verify-provenance-completeness.py
-    lookup_skips_declaration), as it would type a different function of the
-    name; of those left, the ones with the record's basename
+    `lib/utils.js`, `types/server.d.ts` types `lib/server.js`), as it would
+    type a different function of the name, and less an other declaration in
+    a file classify-stale's lookup never reads (a folder the source walk
+    skips, such as a vendored, example, fixture, build output or test
+    folder, or a test file: skf-verify-provenance-completeness.py
+    lookup_skips_declaration), never one of the package's exports the
+    surface records (its types entry in `dist/` or `esm/`, say); of those
+    left, the ones with the record's basename
     (`types/client.d.ts` for `lib/client.js`) when there are any, else each
     one, such as a root `index.d.ts` that types `src/index.js`. A
     declaration file states the types and the optionality a caller is
@@ -1454,34 +1464,38 @@ def _typed_declarations(record: dict, declarations: list[dict]) -> list[dict]:
     stem = _javascript_stem(_record_file(record))
     if stem is None:
         return []
+    declarations = [*records, *others]
     beside = _beside(record, declarations)
     if beside:
         return beside
     base = stem.rsplit("/", 1)[-1]
-    others = {s for s in (_javascript_stem(_record_file(d)) for d in declarations) if s is not None and s != stem}
-    taken = {s.rsplit("/", 1)[-1] for s in others} - {base}
+    typing_others = {s for s in (_javascript_stem(_record_file(d)) for d in declarations)
+                     if s is not None and s != stem}
+    taken = {s.rsplit("/", 1)[-1] for s in typing_others} - {base}
     lookup = _lookup()
     typed = []
     for d in declarations:
         file = _record_file(d)
         typing = _declaration_file_stem(file) if file else None
-        if (typing is None or typing in others or typing.rsplit("/", 1)[-1] in taken
-                or lookup.lookup_skips_declaration(d.get("name") or "", _path(file), [], [])):
+        if (typing is None or typing in typing_others or typing.rsplit("/", 1)[-1] in taken
+                or (any(d is o for o in others)
+                    and lookup.lookup_skips_declaration(d.get("name") or "", _path(file), [], []))):
             continue
         typed.append(d)
     same = [d for d in typed if _declaration_file_stem(_record_file(d)).rsplit("/", 1)[-1] == base]
     return same or typed
 
 
-def _with_typed_candidates(record: dict, candidates: list[dict] | None,
-                           declarations: list[dict]) -> list[dict] | None:
-    """`candidates` (_check_at's, or None) with each declaration that types
-    one of them (_typed_declarations), the record itself when there were
+def _with_typed_candidates(record: dict, candidates: list[dict] | None, records: list[dict],
+                           others: list[dict]) -> list[dict] | None:
+    """`candidates` (_check_at's, or None) with each declaration of the
+    name's surface `records` and its `others` that types one of them
+    (_typed_declarations), the record itself when there were
     none, added once per file and line: the record first when there were
     none, so the judge reads both and a form matching either is no
     mismatch."""
     offered = list(candidates) if candidates else [_candidate(record)]
-    typed = [d for c in offered for d in _typed_declarations(c, declarations)]
+    typed = [d for c in offered for d in _typed_declarations(c, records, others)]
     if not typed:
         return candidates
     seen = {(_path(c["file"]), c.get("line")) for c in offered if c.get("file")}
@@ -1514,8 +1528,9 @@ def _typing_pairs(declarations: list[dict]) -> dict[tuple[str, object], list[dic
     that no other JavaScript declaration of them shares its path less its
     extension with (one line, one file: `src/index.js` beside no
     `src/index.mjs`), with the declarations of the declaration file beside
-    it that types it (_beside) after it. Binding reads a pair as one
-    declaration (#1354), as an overload set is one."""
+    it that types it (_beside) after it. A form whose own citations name
+    the JavaScript declaration of a pair is bound to the pair (_bindings,
+    #1354)."""
     pairs: dict[tuple[str, object], list[dict]] = {}
     stems = [_javascript_stem(_record_file(d)) for d in declarations]
     for declaration, stem in zip(declarations, stems):
@@ -1552,12 +1567,12 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     range that holds a line of its span, from its line to the line before
     the next declaration `located` records in that file (_span_end). A form
     whose citations name none, or two, is bound to nothing, except that a
-    JavaScript declaration and the declaration file beside it that types
-    it are one declaration (_typing_pairs, #1354): a form whose citations
-    name either is bound to the one they name, or, when they name both, to
-    the JavaScript one, with the pair as its `candidates`, so the judge
-    compares it with both, as a bound overload set is the whole set, and
-    the name counts as declared once when the pair is all it has. Another
+    form whose citations name a JavaScript declaration, alone or with the
+    declaration file beside it that types it (_typing_pairs, #1354), is
+    bound to the JavaScript one with the pair as its `candidates`, so the
+    judge compares it with both, as a bound overload set is the whole set;
+    one whose citations name that declaration file alone is bound to it
+    alone, its types checked against the file it cites. Another
     form whose citations name none is bound to nothing, except, with
     `unrecorded` (a name that is no method's `{owner}.{name}`) for a name
     with other than one surface record that names a file (none, or two or
@@ -1587,14 +1602,13 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
     # The check's location and candidates come from the surface records alone: an other declaration never counts.
     recorded = {(_path(_record_file(r)), r.get("line")) for r in _lined_records(records) if _record_file(r)}
     ends = [_span_end(located, _record_file(d), d.get("line")) for d in declarations]
-    # A JavaScript declaration and the declaration file beside it that types it are one declaration (#1354).
+    # A JavaScript declaration and the declaration file beside it that types it (#1354).
     pairs = _typing_pairs(declarations)
-    ones = [d for d in declarations if pairs.get((_path(_record_file(d)), d.get("line")), [d])[0] is d]
     # declared once (one file, at most one line in it, a per-file record with no line beside it, one kept only when
     # no surface record there has a line): no other declaration a shared place's citation could bind a form to, so
     # its shared places still bind
-    homonyms = (len({_path(_record_file(d)) for d in ones}) > 1
-                or sum(_is_line(d.get("line")) for d in ones) > 1)
+    homonyms = (len({_path(_record_file(d)) for d in declarations}) > 1
+                or sum(_is_line(d.get("line")) for d in declarations) > 1)
     bound = []
     for index, at in enumerate(places):
         citations = set()
@@ -1606,9 +1620,13 @@ def _bindings(name: str, records: list[dict], others: list[dict], places: list[l
         named = [d for d, end in zip(declarations, ends)
                  if inventory.cites_declaration(citations, _record_file(d), d.get("line"), end)]
         pair = pairs.get((_path(_record_file(named[0])), named[0].get("line"))) if named else None
-        if len(named) == 1 or (pair is not None and all(any(d is m for m in pair) for d in named)):
-            item = {"form": index, **_candidate(named[0] if len(named) == 1 else pair[0])}
-            if pair is not None:
+        # citations of the JavaScript declaration of a pair, alone or with its declaration file: bound to both; of
+        # the declaration file alone: bound to it alone, so its types are checked against the file cited
+        typed = (pair is not None and any(d is pair[0] for d in named)
+                 and all(any(d is m for m in pair) for d in named))
+        if len(named) == 1 or typed:
+            item = {"form": index, **_candidate(pair[0] if typed else named[0])}
+            if typed:
                 item["candidates"] = [_candidate(m) for m in pair]
             bound.append(item)
         elif unrecorded and not named and len(recorded) != 1:
@@ -1756,8 +1774,8 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
             owner, member = methods.get(name, (name, name))
             record, candidates = _check_at(owner, by_name.get(owner) or [], skill_dir, lines)
             # A JavaScript declaration the package types in a declaration file: that file's is a candidate too.
-            candidates = _with_typed_candidates(record, candidates,
-                                                (by_name.get(owner) or []) + (others_by_name.get(owner) or []))
+            candidates = _with_typed_candidates(record, candidates, by_name.get(owner) or [],
+                                                others_by_name.get(owner) or [])
             check = {"name": name, **({"member": member} if name in methods else {})}
             check.update({
                 "line": record.get("line"),
@@ -2011,8 +2029,8 @@ def _add_doc_checks(inventory: list[dict], universe: set[str], forms: dict, by_n
         record, candidates = _check_at(name, by_name.get(name) or [], skill_dir, lines)
         if not _record_file(record):
             continue
-        candidates = _with_typed_candidates(record, candidates,
-                                            (by_name.get(name) or []) + ((others_by_name or {}).get(name) or []))
+        candidates = _with_typed_candidates(record, candidates, by_name.get(name) or [],
+                                            (others_by_name or {}).get(name) or [])
         check = {"name": name, "line": record.get("line"), "signatureLine": record.get("signatureLine")}
         if candidates:
             check["candidates"] = candidates
@@ -2756,6 +2774,28 @@ def _quotes(documented_sig: str, form: dict) -> bool:
     return bool({_sig_text(documented_sig), _sig_text(head), _sig_text(named)} & texts)
 
 
+def _usage_quoted(documented_sig: str, form: dict) -> int | str | None:
+    """Of a form whose `usage_signature` is a list of several usages, each
+    a form of its own: the index of the usage `documented_sig` quotes
+    (_quotes), else of the one whose parameter group it writes (each read
+    without a name or a dotted receiver before it and without a return,
+    so a judge's `(length: string) => string` is `uid(length: string)`),
+    else that group's text. None for any other form, whatever its text."""
+    usage = form.get("usage_signature")
+    usages = [u for u in usage if isinstance(u, str) and u.strip()] if isinstance(usage, list) else []
+    if len(usages) < 2:
+        return None
+
+    def group(text: str) -> str:
+        head = CALL_RECEIVER_RE.sub("", _signature_parts(text)[0], count=1)
+        return _sig_text(LEADING_NAME_RE.sub("", head, count=1))
+
+    quoted = next((j for j, u in enumerate(usages) if _quotes(documented_sig, {"usage_signature": u})), None)
+    if quoted is None:
+        quoted = next((j for j, u in enumerate(usages) if group(u) == group(documented_sig)), None)
+    return quoted if quoted is not None else group(documented_sig)
+
+
 def _form_gap_record(m: dict, index: int, forms: list[dict]) -> dict:
     """_gap_record's record. For a name with several forms its title and Issue name the documented form the mismatch
     concerns, counted from 1, so the ledger keeps one gap per form (its dedupe reads the title, never the Issue)."""
@@ -3105,16 +3145,19 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                            "issue": entry["issue"], "difference": difference, "severity": severity}
             if difference == CONTRADICTED:
                 graded[key]["evidence_line"] = entry.get("evidence_line")
-    # A check that offered several files keeps one mismatch per form, its least severe (the closest candidate);
-    # a bound form was offered its one declaration, or a JavaScript one and the declaration file that types it,
-    # whose least severe stands too (#1354). Each form's mismatch stands on its own.
+    # A check that offered several files keeps one mismatch per form, its least severe (the closest candidate),
+    # whatever text the judge wrote it in at each (#1354); a bound form was offered its one declaration, or a
+    # JavaScript one and the declaration file that types it, whose least severe stands too (#1354). Each form's
+    # mismatch stands on its own.
     def order(item: tuple) -> tuple:
         (_, _, _, index, text), m = item
         return m["file"], m["line"], m["name"], index, text
 
     kept, closest = [], {}
     for key, m in sorted(graded.items(), key=order):
-        bucket = (m["name"], key[3], key[4])
+        # one per form, whatever text the judge wrote it in (its name or none, a `:` or a `=>` return): a usage of a
+        # list is a form of its own, the one its text quotes
+        bucket = (m["name"], key[3], _usage_quoted(m["documented_sig"], forms[m["name"]][key[3]]))
         at = bound.get(m["name"], {}).get(key[3])
         single = (at is not None and not at.get("candidates")) or (at is None and len(
             {_path(f) for f in _offered_files(offered, offer_by, m["name"])}) < 2)
