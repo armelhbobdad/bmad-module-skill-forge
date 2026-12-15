@@ -157,8 +157,8 @@ Output (stdout, one object):
   }
 
 Exit codes:
-  0  — scan emitted successfully (including the zero-match case)
-  1  — invalid arguments (no feeders supplied)
+  0: scan emitted successfully (including the zero-match case)
+  1: invalid arguments (no feeders supplied)
 """
 
 from __future__ import annotations
@@ -804,7 +804,7 @@ def scan_files(
         export_feeder = path != skill_md and Path(path).name in EXPORT_FEEDERS
         matches.extend(scan_text(text, path, exports, export_feeder))
 
-    # Frontmatter first, then the §4b section — the two windows are disjoint, so
+    # Frontmatter first, then the §4b section: the two windows are disjoint, so
     # the total is order-independent, but running them in file order keeps the
     # attribution obvious when debugging a run.
     matches, front_excluded = apply_frontmatter_exclusion(matches, skill_md, skill_md_text)

@@ -9,13 +9,13 @@ extractionInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-extraction-inve
 
 ## STEP GOAL:
 
-To enrich the extraction inventory with temporal context from QMD knowledge searches — issues, PRs, changelogs, and migration notes that add T2-confidence annotations to extracted functions. Deep tier only; Quick, Forge, and Forge+ tiers skip this step entirely.
+To enrich the extraction inventory with temporal context from QMD knowledge searches: issues, PRs, changelogs, and migration notes that add T2-confidence annotations to extracted functions. Deep tier only; Quick, Forge, and Forge+ tiers skip this step entirely.
 
 ## Rules
 
-- Focus only on QMD searches to annotate extracted functions — enrichment is additive only
+- Focus only on QMD searches to annotate extracted functions; enrichment is additive only
 - Do not begin compilation (Step 05)
-- QMD failures degrade gracefully — continue without enrichment
+- QMD failures degrade gracefully: continue without enrichment
 - Quick, Forge, and Forge+ tiers: skip this step entirely, auto-proceed
 
 ## MANDATORY SEQUENCE
@@ -58,13 +58,13 @@ For each major exported function (the **top-level public API surface**, typicall
 
 Read the functions and their source files from `{extraction_inventory}`, the extraction inventory step 3 §5 wrote, leaving out each export marked `public: false`. For each function, derive the **module context** from its source file path (e.g., `src/graph/neo4j/index.ts` → module context `graph neo4j`). This context improves search relevance by scoping results to the function's subsystem without adding extra queries.
 
-**Primary searches (BM25 — always runs, no GPU/VRAM dependency):**
+**Primary searches (BM25, always runs, no GPU/VRAM dependency):**
 
 1. **Issues/PRs:** `qmd_bridge.query(searches=[{type:'lex', query:'{module_context} {function_name}', intent:'issues-prs'}], collections={enrichment_collections})`: related discussions, scoped by module context
 2. **Changelog entries:** `qmd_bridge.query(searches=[{type:'lex', query:'{function_name} changelog', intent:'changelog'}], collections={enrichment_collections})`: version history and breaking changes (kept generic, since changelogs rarely use module paths)
 3. **Migration notes:** `qmd_bridge.query(searches=[{type:'lex', query:'{function_name} migration deprecated breaking', intent:'migration'}], collections={enrichment_collections})`: deprecation or migration context, by exact keyword matching
 
-**Supplemental search (best-effort — requires GPU/VRAM, may fail):**
+**Supplemental search (best-effort, requires GPU/VRAM, may fail):**
 
 4. **Semantic migration context:** `qmd_bridge.query(searches=[{type:'vec', query:'{module_context} {function_name} migration deprecated', intent:'semantic-migration'}], collections={enrichment_collections})`: adds semantic matches (synonyms, paraphrases) that BM25 keyword search may miss. Merge results with search #3, deduplicating by document ID. If the `vec`-type search fails (VRAM, GPU driver, model loading), discard silently: the BM25 (`lex`) results from search #3 provide baseline coverage.
 
@@ -78,7 +78,7 @@ SKF_WARN
 
 **Tool resolution for qmd_bridge:** QMD MCP exposes a single `query` tool that accepts a `searches[]` array and a `collections` list. Each search has a `type` field (`'lex'` for BM25 keyword search, `'vec'` for semantic vector search, `'hyde'` for hypothetical-document retrieval) plus `query` and `intent` fields. Claude Code: `mcp__plugin_qmd-plugin_qmd__query`. Cursor: qmd MCP server. CLI: `qmd search "{query}"` (BM25) or `qmd vsearch "{query}"` (semantic), with one `-c {collection}` for each collection of `{enrichment_collections}`. See `knowledge/tool-resolution.md`.
 
-**Tool probe (graceful degradation):** If any tool-not-found error surfaces while invoking `query` (e.g., legacy `vector_search` still expected by an older client, or a bridge returns "tool not registered"), treat it as a non-fatal failure for that function's enrichment and continue with the remaining functions. Do not retry against the stale `vector_search` tool name — that name was removed from the QMD MCP server. Record the degradation in context for the evidence report.
+**Tool probe (graceful degradation):** If any tool-not-found error surfaces while invoking `query` (e.g., legacy `vector_search` still expected by an older client, or a bridge returns "tool not registered"), treat it as a non-fatal failure for that function's enrichment and continue with the remaining functions. Do not retry against the stale `vector_search` tool name: that name was removed from the QMD MCP server. Record the degradation in context for the evidence report.
 
 **For each QMD result from a collection of `{enrichment_collections}`** (drop a result from any other collection):
 

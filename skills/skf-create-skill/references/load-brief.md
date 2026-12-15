@@ -14,7 +14,7 @@ To load and validate the skill-brief.yaml compilation config, resolve the source
 
 ## Rules
 
-- Focus only on loading brief, resolving source, and determining tier — do not begin extraction or compilation
+- Focus only on loading brief, resolving source, and determining tier; do not begin extraction or compilation
 - Write nothing but the brief's run folder (§0) and the decisions recorded in it: this step loads and validates
 - A HARD HALT emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound: it stages `{"phase": "<phase>", "halt_reason": "<halt_reason>", "reason": "<the halt message, one line>", "summary": {"halt_reason": "<halt_reason>", "evidence_report": null}}`, plus `"path"` when the HALT names a file or folder, as `{run_dir}/halt.json`, runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"`, displays the line it prints (the halt message alone when the emitter is missing) and stops with the HALT's exit code. After its envelope, under `--batch` it ends only this brief: return to `references/batch-mode.md` §3, even when the halt reads as the end of the run.
 
@@ -49,9 +49,9 @@ Load `{forgeTierFile}` completely.
 Extract and report:
 - `tier`: Quick, Forge, Forge+, or Deep
 - `tools`: which tools are available (gh, ast-grep, ccc, qmd)
-- `ccc_index`: ccc index state (status, indexed_path, last_indexed) — needed by step 2b
+- `ccc_index`: ccc index state (status, indexed_path, last_indexed), needed by step 2b
 
-**Apply tier override:** Read `{preferencesFile}`. If `tier_override` is set and is one of the exact valid tier values (`Quick`, `Forge`, `Forge+`, `Deep`), use it instead of the detected tier. **If `tier_override` is set but is not one of those four values:** log a warning — "Unknown tier_override `{value}` in preferences.yaml; falling back to detected tier `{detected_tier}`. Valid values: Quick, Forge, Forge+, Deep." — and use the detected tier. Never silently apply an unknown override value, and never map it heuristically to a tier.
+**Apply tier override:** Read `{preferencesFile}`. If `tier_override` is set and is one of the exact valid tier values (`Quick`, `Forge`, `Forge+`, `Deep`), use it instead of the detected tier. **If `tier_override` is set but is not one of those four values:** log a warning ("Unknown tier_override `{value}` in preferences.yaml; falling back to detected tier `{detected_tier}`. Valid values: Quick, Forge, Forge+, Deep.") and use the detected tier. Never silently apply an unknown override value, and never map it heuristically to a tier.
 
 **Record the decision** in the run sink per the Workflow Rules, in every mode, on the valid-override path and on the rejected-override path alike: stage the object as `{run_dir}/decision.json` and run `uv run {emitEnvelopeHelper} record --workflow skf-create-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`.
 
@@ -97,10 +97,10 @@ The brief's fields and rules: the module root's `schemas/skill-brief.v1.json` an
 
 ### 4. Resolve Source Code Location
 
-**If `source_type: "docs-only"`:** Skip source resolution. Set `source_root: null` in context. Proceed directly to section 5 (Report Initialization) — docs-only skills have no source to resolve.
+**If `source_type: "docs-only"`:** Skip source resolution. Set `source_root: null` in context. Proceed directly to section 5 (Report Initialization): docs-only skills have no source to resolve.
 
 **If source_repo is a GitHub URL or owner/repo format:**
-- Verify repository exists via `gh_bridge.list_tree(owner, repo, branch)` — **Tool resolution:** `gh api repos/{owner}/{repo}/git/trees/{branch}?recursive=1` or direct file listing if local; see `knowledge/tool-resolution.md`
+- Verify repository exists via `gh_bridge.list_tree(owner, repo, branch)`. **Tool resolution:** `gh api repos/{owner}/{repo}/git/trees/{branch}?recursive=1` or direct file listing if local; see `knowledge/tool-resolution.md`
 - If branch not specified, detect default branch
 - Store resolved: owner, repo, branch, file tree. Note: `source_root` for remote repos is initially set to the remote URL (for detection and API access purposes), and step 3 source resolution then sets it to the private tree it reads the source into, at Forge tier and above
 - **Version-to-tag pinning intent:** If `brief.target_version` is absent but `brief.version` is present, record the intent to apply **implicit tag resolution** from `brief.version` when step 3 resolves the source. Do not resolve the tag here: tag resolution runs in step 3 alongside the clone. This step only notes the pinning intent so step 3 knows to attempt it. See `shared/references/source-resolution-protocols.md`, "Implicit Tag Resolution".
@@ -123,7 +123,7 @@ Display initialization summary:
 **Source:** {source_repo} @ {branch}
 **Language:** {language}
 **Scope:** {scope}
-**Tier:** {tier} — {tier_description}
+**Tier:** {tier} ({tier_description})
 **Tools:** {available_tools_list}
 
 Proceeding to extraction..."
@@ -132,7 +132,7 @@ Where tier_description follows positive capability framing:
 - Quick: "Source reading and spec validation"
 - Forge: "AST-backed structural extraction"
 - Forge+: "AST-backed structural extraction plus ccc semantic discovery"
-- Deep: "Full intelligence — structural + contextual + QMD knowledge synthesis"
+- Deep: "Full intelligence: structural + contextual + QMD knowledge synthesis"
 
 ### 6. Auto-Proceed
 

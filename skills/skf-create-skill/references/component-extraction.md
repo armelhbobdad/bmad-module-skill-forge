@@ -88,7 +88,7 @@ Wait for user response (interactive only). On `Y`, the registry is `selected`: s
 
 "**No component registry detected.** Component-library extraction works best with a registry file. Options:
 - **[P]** Provide the registry file path
-- **[S]** Skip registry — proceed with standard props-first extraction only"
+- **[S]** Skip registry: proceed with standard props-first extraction only"
 
 **GATE [default: S]**: if `{headless_mode}` is true: auto-select [S] Skip (props-first extraction without registry), log "headless: no registry detected, auto-skip to props-first extraction (no usable path in brief.scope.registry_path)", and record it per the Workflow Rules: stage `{"step": "component-extraction", "gate": "provide-or-skip-registry", "decision": "S", "rationale": "headless mode: no human to provide registry path"}` as `{run_dir}/decision.json` and run `uv run {emitEnvelopeHelper} record --workflow skf-create-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`.
 
@@ -182,7 +182,7 @@ Display: "**Variant consolidation: {components_unique} unique components across 
 
 Step 3 §5 takes the runner's exports from `{extraction_json}` as it wrote them. Prepare what it sends on top: an entry below for each export read by eye (Quick tier, a `file_issues` file, a file an `errors[]` item lists in `unread`, or the runner's fallback), the list Step 4 writes to `{read_by_eye_json}`, and each Props interface's fields as its `params`:
 
-**Per-export entry (for Props interfaces — primary API):**
+**Per-export entry (for Props interfaces, primary API):**
 
 - Interface name (e.g., `NativeLiquidButtonProps`)
 - Full interface with all fields and types

@@ -11,11 +11,11 @@ Annotate the compiled SKILL.md with a `## CORRECTION` block for each live upstre
 
 ## Rules
 
-- Auto-proceed step — no user interaction required
-- Graceful skip — if no corrections are found in any feeder artifact, proceed without modification
+- Auto-proceed step: no user interaction required
+- Graceful skip: if no corrections are found in any feeder artifact, proceed without modification
 - Only modify the compiled SKILL.md (correction block insertion), references (if corrections target referenced content) and §4's `doc-rot-corrections.json`
-- Do not modify feeder artifacts (evidence-report.md, provenance-map.json, metadata.json) — this step READS them only
-- Do not modify frontmatter — correction blocks are body content only
+- Do not modify feeder artifacts (evidence-report.md, provenance-map.json, metadata.json): this step READS them only
+- Do not modify frontmatter: correction blocks are body content only
 - Write a block only for a candidate the §2 judgment pass keeps: a keyword match alone is never a correction
 
 ## MANDATORY SEQUENCE
@@ -29,7 +29,7 @@ Identify the feeder artifacts for the current skill. The ones compile wrote (ite
 3. **Temporal context (Deep tier):** the changelog, release, issue and PR files at `{forge_data_folder}/{skill-name}/.skf-temporal/*.md`, which step 3b fetched on this run or kept from an earlier fetch on a cache hit. Step 3b keeps that folder after indexing it into QMD and binds `{temporal_feeder}` to it whenever the run passed its eligibility checks. Before the checks below, set `{temporal_feeder_notice}` to null, so that in a `--batch` run one brief's notice never carries into the next. When `{temporal_feeder}` is null or was never bound (a tier other than Deep, a source other than GitHub, or no authenticated `gh`), no temporal feeder was expected and there is nothing to report. When it is set but the folder holds no `.md` file (every fetch failed and no earlier fetch left files there, or the folder was deleted), bind `{temporal_feeder_notice}` ← `Temporal feeder missing: step 3b left no files in the skill's .skf-temporal/ folder, so the doc-rot scan read no upstream changelog, release, issue or PR text.` and display it: step 7 writes it into the evidence report's `## Remaining Warnings`, so a lost feeder never goes unnoticed. The notice names the folder, not its resolved path, which is local to this machine.
 4. **Compiled SKILL.md:** the staged `{project-root}/_bmad-output/.skf-stage/{skill-name}/SKILL.md` itself, for its `[QMD:...]` and `[EXT:...]` annotations referencing corrections. **Do not treat its own self-authored regions as correction sources:** compile already wrote the `## Migration & Deprecation Warnings` section (step 5 §4b) and the frontmatter `description` (step 5 §2) from the same T2-future annotations, so both restate already-surfaced corrections, and the §2 scan excludes matches that land in either.
 
-For each artifact, attempt to load its content. If an artifact does not exist or is empty, skip it — this is not an error.
+For each artifact, attempt to load its content. If an artifact does not exist or is empty, skip it; this is not an error.
 
 Store: `feeder_artifacts_scanned: [{list of artifacts that were loaded}]`
 
@@ -105,7 +105,7 @@ For each entry in `correction_matches`, insert a `## CORRECTION` block into the 
 **Insertion rules:**
 - **After the relevant API section** in SKILL.md if the `affected` function or section can be identified and located in the document
 - **At the end of SKILL.md body** (before any trailing sections like `## Manual Sections`) if the affected section cannot be determined
-- **Never inside frontmatter** — body content only
+- **Never inside frontmatter**: body content only
 - Each correction block is self-contained with its own source citation
 - Multiple corrections produce multiple `## CORRECTION` blocks
 

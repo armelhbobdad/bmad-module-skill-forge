@@ -33,7 +33,7 @@ To extract all public exports, function signatures, type definitions, and co-imp
 
 ## Rules
 
-- Focus only on extracting exports, signatures, types from source code — do not compile SKILL.md
+- Focus only on extracting exports, signatures, types from source code; do not compile SKILL.md
 - Write only beside the staging folder (the recipe runner's JSON and the co-import counts, §4, the detector's JSON, §4c, and the extraction inventory, §2a and §5), and the brief only through §2b's protocol
 - Every extracted item must have a provenance citation: `[AST:{file}:L{line}]` or `[SRC:{file}:L{line}]`
 - A HARD HALT, once step 3 §2a has bound `{source_tree}`, first runs `uv run {sourceTreeHelper} close --tree "{source_tree}"` from `{project-root}` and goes on whatever it prints, and emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound: it stages `{"phase": "<phase>", "halt_reason": "<halt_reason>", "reason": "<the halt message, one line>", "summary": {"halt_reason": "<halt_reason>", "evidence_report": null}}`, plus `"path"` when the HALT names a file or folder, as `{run_dir}/halt.json`, runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"`, displays the line it prints (the halt message alone when the emitter is missing) and stops with the HALT's exit code. After its envelope, under `--batch` it ends only this brief: return to `references/batch-mode.md` §3, even when the halt reads as the end of the run.
@@ -49,8 +49,8 @@ Resolve `{extractionPatternsData}` ← `{extractionPatternsDataHelper}` (the mod
 From the brief, apply scope and pattern filters:
 
 - `scope.type`: what to extract (`full-library`, `specific-modules`, `public-api`, `component-library`, `reference-app` or `docs-only`). A `reference-app` brief documents a whole app's wiring patterns rather than public exports: it triggers the overrides in `references/assembly-reference-app.md`, which replace "Key API Summary" with a "Pattern Surface" section and make `stats.exports_documented` count patterns.
-- `scope.include` — file globs to include
-- `scope.exclude` — file globs to exclude
+- `scope.include`: file globs to include
+- `scope.exclude`: file globs to exclude
 
 At Forge tier and above the recipe runner (§4) applies these globs to the source tree itself: its `files_in_scope_list` and `files_without_recipes_list` are the filtered file list, and `files_in_scope` its count. Where a step reads the list without the runner (at Quick tier, for a `component-library` brief (§2c), and in a §4 branch that extracts without the runner), resolve `{extractPublicApiHelper}` as §4 does and build it from the source tree resolved in step 1 by step 1 of `{entryPointsByHandData}`. When a call of that file fails as its step 4 says, **HARD HALT** (exit code 4, `write-failed`, phase `extract`, or exit code 3, `helper-missing`, when the helper is missing): "Cannot list or count the public API: {its `error:` line}. Fix the brief, or ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."
 
@@ -295,7 +295,7 @@ Display the extraction findings for user confirmation, the numbers from the §5 
 
 {if §7 auto-proceeds a clean `--batch` extraction: No zero-export or head-cap warning. Auto-proceeding.}{otherwise: Review the extraction summary above, then confirm to continue.}"
 
-### 7. Gate 2 — Confirm Extraction
+### 7. Gate 2: Confirm Extraction
 
 Docs-only mode (`extraction_mode: "docs-only"`) needs no confirmation: auto-proceed to `{nextStepFile}`.
 

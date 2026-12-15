@@ -24,7 +24,7 @@ To display the final compilation summary (skill name, version, source, export co
 
 ### 1. Display Forge Completion Banner
 
-"**Skill forged: {name} v{version} — {export_count} functions, {primary_confidence} confidence.**"
+"**Skill forged: {name} v{version}, {export_count} functions, {primary_confidence} confidence.**"
 
 Bind `{export_count}` as the paragraph after §2's block says. Use `{renderMetadataStatsHelper}` (SKF's `skf-render-metadata-stats.py` helper under the module root) and, from `{project-root}`, run it in check mode, which writes nothing:
 
@@ -43,7 +43,7 @@ Bind `{primary_confidence}` ← its `primary_confidence`: the label of the large
 | **Skill** | {name} v{version} |
 | **Source** | {source_repo} @ {branch} ({commit_short}) |
 | **Language** | {language} |
-| **Forge Tier** | {tier} — {tier_description} |
+| **Forge Tier** | {tier} ({tier_description}) |
 | **Files Scanned** | {file_count} |
 | **Exports Documented** | {documented_count} public API ({public_api_coverage}%) / {total_count} total ({total_coverage}%) |
 
@@ -56,14 +56,14 @@ Bind `{primary_confidence}` ← its `primary_confidence`: the label of the large
 | T3 (External) | {t3_count} | Sourced from external documentation URLs |
 
 **Output Files:**
-- `{skill_package}/SKILL.md` — Active skill with trigger-based usage
-- `{skill_package}/context-snippet.md` — Passive context snippet (used by export-skill)
-- `{skill_package}/metadata.json` — Machine-readable birth certificate
-- `{skill_package}/references/` — Progressive disclosure ({ref_count} files)
-- `{forge_version}/provenance-map.json` — Source map with AST bindings
-- `{forge_version}/evidence-report.md` — Build audit trail
-- `{forge_version}/extraction-rules.yaml` — Reproducible extraction schema
-- `{skill_group}/active` -> `{version}` — Symlink to current version"
+- `{skill_package}/SKILL.md`: Active skill with trigger-based usage
+- `{skill_package}/context-snippet.md`: Passive context snippet (used by export-skill)
+- `{skill_package}/metadata.json`: Machine-readable birth certificate
+- `{skill_package}/references/`: Progressive disclosure ({ref_count} files)
+- `{forge_version}/provenance-map.json`: Source map with AST bindings
+- `{forge_version}/evidence-report.md`: Build audit trail
+- `{forge_version}/extraction-rules.yaml`: Reproducible extraction schema
+- `{skill_group}/active` -> `{version}`: Symlink to current version"
 
 Before §1's banner, bind the counts from the promoted `{skill_package}/metadata.json`: `{export_count}` and `{documented_count}` ← `stats.exports_documented`, `{total_count}` ← `stats.exports_total`, `{public_api_coverage}` and `{total_coverage}` ← `stats.public_api_coverage` and `stats.total_coverage` times 100 (`n/a` when null), and `{t1_count}`, `{t1_low_count}`, `{t2_count}` and `{t3_count}` ← `confidence_distribution.t1`, `t1_low`, `t2` and `t3`.
 
@@ -83,9 +83,9 @@ If no warnings, omit this section entirely.
 ### 4. Suggest Next Steps
 
 "**Recommended next steps:**
-- **[TS] Test Skill** — verify completeness and accuracy before export
-- **[EX] Export Skill** — publish to your skill library or agentskills.io
-- **[US] Update Skill** — edit specific sections or add manual content
+- **[TS] Test Skill**: verify completeness and accuracy before export
+- **[EX] Export Skill**: publish to your skill library or agentskills.io
+- **[US] Update Skill**: edit specific sections or add manual content
 
 To use it now, run [EX] Export Skill, after [TS] if you want the quality gate."
 
