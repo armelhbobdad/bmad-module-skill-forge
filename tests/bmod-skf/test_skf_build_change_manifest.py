@@ -4666,7 +4666,7 @@ class TestBaselineGaps:
         assert result.returncode == 1 and result.stdout == ""
         assert result.stderr.startswith("error: cannot load skf-verify-provenance-completeness.py beside "
                                         "skf-build-change-manifest.py: ")
-        assert "re-install SKF" in result.stderr and "Traceback" not in result.stderr
+        assert result.stderr.rstrip().endswith(mod.SETUP_REMEDY) and "Traceback" not in result.stderr
         assert not paths["out"].exists()
 
     @pytest.mark.parametrize("bad, content, message", [

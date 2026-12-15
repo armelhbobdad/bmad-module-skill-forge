@@ -437,8 +437,9 @@ Apply (update-skill write.md §3):
                             no-source-root, verifier-missing,
                             spot-check-failed) takes its own fix in
                             their place: give update-skill the source
-                            tree, re-install SKF, or fix what the check
-                            failed on, then re-run update-skill
+                            tree, ask the bmad skill to run bmad setup
+                            skf from the project root, or fix what the
+                            check failed on, then re-run update-skill
     rescoped                the entry removed
   The signature: when §4a found the export's record (its verification
   record has an extraction_method), every part from it, a params or
@@ -1151,6 +1152,10 @@ def build_manifest(payload: dict) -> dict:
         "category_d": d_lists,
     }
 
+
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 
 # Category D's lists, in the order build counts them.
 D_KEYS = ("scripts_modified", "scripts_added", "scripts_deleted", "assets_modified", "assets_added",
@@ -2443,7 +2448,7 @@ def _detector():
         path = Path(__file__).resolve().parent / "skf-detect-scripts-assets.py"
         spec = importlib.util.spec_from_file_location("skf_detect_scripts_assets", path)
         if spec is None or spec.loader is None or not path.is_file():
-            raise ValueError(f"cannot load {path.name} beside {Path(__file__).name}: re-install SKF")
+            raise ValueError(f"cannot load {path.name} beside {Path(__file__).name}: {SETUP_REMEDY}")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _DETECTOR = module
@@ -2966,7 +2971,8 @@ DRIFT_COMPLETENESS = "a line from the tree (rule R3)"
 DRIFT_NOT_IN_MAP = "a line and a signature from the tree"
 DRIFT_IN_MAP = "a signature from the tree"
 REACHABILITY = ("public", "internal-unreachable")
-VERIFIER_MISSING = "provenance: spot-checks not run: skf-verify-provenance-completeness.py is missing; re-install SKF"
+VERIFIER_MISSING = ("provenance: spot-checks not run: skf-verify-provenance-completeness.py is missing; "
+                    f"{SETUP_REMEDY}")
 OUTCOMES = ("verified", "moved", "missing", "re-extracted", "rescoped", "unknown")
 # Why an entry ends `unknown` (its unknown_reason, see "Gap records"), with the words apply's warning gives it.
 UNKNOWN_REASONS = {
@@ -2991,7 +2997,7 @@ TAKE_FILE = "change the brief's scope so it takes that file (its scope.include o
 # A cited-elsewhere entry's citation_check that read nothing at the cited file, with the fix that lets a re-run read it.
 UNREAD = {
     "no-source-root": "give update-skill the source tree",
-    "verifier-missing": "re-install SKF",
+    "verifier-missing": SETUP_REMEDY,
     "spot-check-failed": "fix what its spot-check failed on, which the `spot-check failed` warning names",
 }
 _DEFINITION_LINES = re.compile(r"definition lines?\s*\(([\d,\s]+)\)", re.IGNORECASE)
@@ -3036,14 +3042,14 @@ def _brief_scope(path: Path, cited: set[str] | frozenset = frozenset()):
         spec.loader.exec_module(classifier)
     except Exception as exc:  # noqa: BLE001 - a classifier (or the resolver it loads) missing or failing
         raise ValueError(f"cannot load the brief's scope test, {CLASSIFIER_FILE} beside "
-                         f"{Path(__file__).name}: {exc}; re-install SKF") from exc
+                         f"{Path(__file__).name}: {exc}; {SETUP_REMEDY}") from exc
     try:
         return classifier.load_scope(path, cited)
     except ValueError as exc:  # a brief it cannot find or read (a YAML error spans several lines)
         raise ValueError(re.sub(r"\s*[\r\n]\s*", " ", str(exc).strip())) from exc
     except Exception as exc:  # noqa: BLE001 - an out-of-date classifier, or a resolver beside it that fails
         raise ValueError(f"cannot load the brief's scope test, {CLASSIFIER_FILE} beside "
-                         f"{Path(__file__).name}: {exc}; re-install SKF") from exc
+                         f"{Path(__file__).name}: {exc}; {SETUP_REMEDY}") from exc
 
 
 def _takes(scope, path: str) -> bool:
@@ -3052,7 +3058,7 @@ def _takes(scope, path: str) -> bool:
     try:
         return bool(scope.takes(path))
     except Exception as exc:  # noqa: BLE001 - whatever the scope test raises, the run reports it on one line
-        raise ValueError(f"the brief's scope test failed on {path}: {exc}; re-install SKF") from exc
+        raise ValueError(f"the brief's scope test failed on {path}: {exc}; {SETUP_REMEDY}") from exc
 
 
 def _scope_rel(path: object, root: Path | None) -> str | None:
@@ -3847,18 +3853,18 @@ def _quick_metadata():
         path = Path(__file__).resolve().parent / "skf-render-quick-metadata.py"
         cannot = f"cannot load {path.name} beside {Path(__file__).name}"
         if not path.is_file():
-            raise ValueError(f"{cannot}: it is missing; re-install SKF")
+            raise ValueError(f"{cannot}: it is missing; {SETUP_REMEDY}")
         spec = importlib.util.spec_from_file_location("skf_render_quick_metadata", path)
         if spec is None or spec.loader is None:
-            raise ValueError(f"{cannot}: re-install SKF")
+            raise ValueError(f"{cannot}: {SETUP_REMEDY}")
         module = importlib.util.module_from_spec(spec)
         try:
             spec.loader.exec_module(module)
         except (ImportError, SyntaxError, OSError) as exc:
-            raise ValueError(f"{cannot} ({type(exc).__name__}: {' '.join(str(exc).split())}): re-install "
-                             f"SKF") from exc
+            raise ValueError(f"{cannot} ({type(exc).__name__}: {' '.join(str(exc).split())}): "
+                             f"{SETUP_REMEDY}") from exc
         if not callable(getattr(module, "probe_skf_version", None)):
-            raise ValueError(f"{cannot}: it has no probe_skf_version; re-install SKF")
+            raise ValueError(f"{cannot}: it has no probe_skf_version; {SETUP_REMEDY}")
         _QUICK_METADATA = module
     return _QUICK_METADATA
 
@@ -3875,18 +3881,18 @@ def _description_guard():
         path = Path(__file__).resolve().parent / "skf-description-guard.py"
         cannot = f"cannot load {path.name} beside {Path(__file__).name}"
         if not path.is_file():
-            raise ValueError(f"{cannot}: it is missing; re-install SKF")
+            raise ValueError(f"{cannot}: it is missing; {SETUP_REMEDY}")
         spec = importlib.util.spec_from_file_location("skf_description_guard", path)
         if spec is None or spec.loader is None:
-            raise ValueError(f"{cannot}: re-install SKF")
+            raise ValueError(f"{cannot}: {SETUP_REMEDY}")
         module = importlib.util.module_from_spec(spec)
         try:
             spec.loader.exec_module(module)
         except (ImportError, SyntaxError, OSError) as exc:
-            raise ValueError(f"{cannot} ({type(exc).__name__}: {' '.join(str(exc).split())}): re-install "
-                             f"SKF") from exc
+            raise ValueError(f"{cannot} ({type(exc).__name__}: {' '.join(str(exc).split())}): "
+                             f"{SETUP_REMEDY}") from exc
         if not callable(getattr(module, "read_description", None)):
-            raise ValueError(f"{cannot}: it has no read_description; re-install SKF")
+            raise ValueError(f"{cannot}: it has no read_description; {SETUP_REMEDY}")
         _DESCRIPTION_GUARD = module
     return _DESCRIPTION_GUARD
 
@@ -4096,9 +4102,9 @@ def _baseline_verifier():
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     except Exception as exc:  # whatever the script raises, the call reports it
-        raise ValueError(f"{where}: {exc}; re-install SKF") from exc
+        raise ValueError(f"{where}: {exc}; {SETUP_REMEDY}") from exc
     if not callable(getattr(module, "baseline_gaps", None)):
-        raise ValueError(f"{where}: it has no baseline_gaps; re-install SKF")
+        raise ValueError(f"{where}: it has no baseline_gaps; {SETUP_REMEDY}")
     return module
 
 

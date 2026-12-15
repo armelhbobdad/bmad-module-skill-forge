@@ -240,6 +240,9 @@ _LABELED_CONFIDENCE = ("T1", "T1-LOW")
 # --skill-md: the table walker's script, beside this one, and the heading whose
 # tables a reference app's pattern surfaces are the data rows of.
 _SCAN_HELPER = "skf-scan-skill-md-structure.py"
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 _PATTERN_SURFACE_HEADING = "Pattern Surface"
 
 
@@ -398,7 +401,7 @@ def _scan_helper():
     Raises ValueError when it is not there or cannot be loaded."""
     path = Path(__file__).resolve().parent / _SCAN_HELPER
     if not path.is_file():
-        raise ValueError(f"{_SCAN_HELPER} not found beside {Path(__file__).name}; re-install SKF")
+        raise ValueError(f"{_SCAN_HELPER} not found beside {Path(__file__).name}; {SETUP_REMEDY}")
     try:
         spec = importlib.util.spec_from_file_location("skf_scan_skill_md_structure_stats", path)
         if spec is None or spec.loader is None:

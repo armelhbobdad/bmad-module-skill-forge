@@ -57,6 +57,9 @@ SHARED_SCRIPTS = Path(__file__).resolve().parent
 MANIFEST_OPS = "skf-manifest-ops.py"
 INVENTORY = "skf-skill-inventory.py"
 MANIFEST_FILE = ".export-manifest.json"
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 # What a shared helper raises on a file it cannot read as it expects (a
 # manifest of the wrong shape or encoding, a folder it cannot list).
 HELPER_ERRORS = (AttributeError, TypeError, ValueError, OSError)
@@ -70,7 +73,7 @@ def _load(filename: str):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     except (ImportError, OSError, AttributeError, SyntaxError) as e:
-        return None, f"cannot load {filename} from {SHARED_SCRIPTS} ({e}): re-install SKF"
+        return None, f"cannot load {filename} from {SHARED_SCRIPTS} ({e}): {SETUP_REMEDY}"
     return module, None
 
 

@@ -577,6 +577,9 @@ def run_batch(skill_group: Path, versions, old_name: str, new_name: str,
 # --- Predict: what the batch would leave for the verifier ----------------------
 
 VERIFIER = "skf-verify-no-trace.py"
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 # The verifier's scan_content kind for each rewrite kind.
 SCAN_KIND = {"skill-frontmatter": "skill-md", "metadata-json": "metadata-json",
              "context-snippet": "context-snippet", "provenance-json": "provenance-json"}
@@ -591,7 +594,7 @@ def _load_scan():
         spec.loader.exec_module(module)
         return module.scan_content, None
     except (ImportError, OSError, AttributeError, SyntaxError) as e:
-        return None, f"cannot load {VERIFIER} from {path.parent} ({e}): re-install SKF"
+        return None, f"cannot load {VERIFIER} from {path.parent} ({e}): {SETUP_REMEDY}"
 
 
 def run_predict(skill_group: Path, versions, old_name: str, new_name: str,

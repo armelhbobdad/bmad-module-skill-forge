@@ -251,6 +251,9 @@ SNIPPET_FILE = "context-snippet.md"
 METADATA_FILE = "metadata.json"
 CONTENT_SUFFIX = ".skf-content"
 MANIFEST_OPS = Path(__file__).resolve().parent / "skf-manifest-ops.py"
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 IDE_DATA_FILE = Path(__file__).resolve().parent / "shared" / "data" / "ide-context-files.json"
 FILE_NOT_FOUND = "File not found: "
 
@@ -885,7 +888,7 @@ def _read_manifest(skills_folder):
         ops = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ops)
     except (ImportError, OSError, AttributeError) as e:
-        return None, f"cannot load {MANIFEST_OPS.name} beside this script ({e}): re-install SKF"
+        return None, f"cannot load {MANIFEST_OPS.name} beside this script ({e}): {SETUP_REMEDY}"
     manifest_path = Path(skills_folder) / MANIFEST_FILE
     try:
         data, err = ops.read_manifest(manifest_path)

@@ -124,6 +124,9 @@ RUN_LOCK_HELPER = HERE / "skf-run-lock.py"
 EMITTER = HERE / "skf-emit-result-envelope.py"
 WORKFLOW = "skf-update-skill"
 OWNER_PREFIX = "update-skill"
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 HELPER_TIMEOUT_SEC = 120
 
 
@@ -425,7 +428,7 @@ def run_dir_of_owner(run_root: Path, owner: str, skill: str | None) -> Path | No
 def _call(helper: Path, args: list[str], stdin: str | None = None) -> tuple[int | None, str, str]:
     """Run a helper beside this script: (exit code, stdout, stderr); None when it could not run."""
     if not helper.is_file():
-        return None, "", f"{helper.name} is missing beside {Path(__file__).name}; re-install SKF"
+        return None, "", f"{helper.name} is missing beside {Path(__file__).name}; {SETUP_REMEDY}"
     try:
         proc = subprocess.run([sys.executable, str(helper), *args], input=stdin, capture_output=True,
                               encoding="utf-8", errors="replace", timeout=HELPER_TIMEOUT_SEC)

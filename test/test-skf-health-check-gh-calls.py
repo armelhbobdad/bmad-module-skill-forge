@@ -653,7 +653,7 @@ def test_the_setup_docs_name_the_host_gh_reads_and_the_actions_runtime():
 
 
 def test_a_refused_helper_call_or_write_is_no_missing_helper():
-    """A refusal never ran the call: it is neither the missing-helper case ("re-install SKF") nor a failed Write that
+    """A refusal never ran the call: it is neither the missing-helper case ("bmad setup skf") nor a failed Write that
     drops the finding. One before the gate skips it (round 1, architecture-3): the gate would show drafts and offer
     submissions that do not exist."""
     text = _read(SHARED_HEALTH_CHECK)

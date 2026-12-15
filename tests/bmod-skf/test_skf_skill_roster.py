@@ -196,7 +196,8 @@ def test_a_missing_shared_script_is_helper_missing(tmp_path, project, missing):
     code, result = _run("skills", str(skills), "--forge-data-folder", str(forge),
                         script=_copy_without(tmp_path, missing))
     assert code == 1 and (result["status"], result["code"]) == ("error", "helper-missing")
-    assert missing in result["error"] and "re-install SKF" in result["error"]
+    assert missing in result["error"]
+    assert result["error"].endswith("ask the bmad skill to run bmad setup skf from the project root")
 
 
 def test_the_copy_beside_its_shared_scripts_runs(tmp_path, project):

@@ -956,7 +956,7 @@ class TestStackStructure:
         with tempfile.TemporaryDirectory() as tmp:
             section = structure(make_full_stack(tmp, meta_overrides={"confidence_tier": "T1"}))
             assert [(i["severity"], i["field"]) for i in section["issues"]] == [("low", "confidence_tier")]
-            assert "re-install SKF" in section["issues"][0]["message"]
+            assert "(ask the bmad skill to run bmad setup skf from the project root)" in section["issues"][0]["message"]
             assert section["observed"]["dominant_tier"] is None
 
     def test_the_rule_is_loaded_from_beside_the_validator(self):

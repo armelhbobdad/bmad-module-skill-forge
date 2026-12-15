@@ -1475,7 +1475,7 @@ class TestPredict:
         rc, out, before = _predict(tmp_path / "project", self.OLD, self.NEW, "x\n", script=script)
         assert (rc, out["status"], out["error"]["stage"]) == (2, "error", "predict")
         assert Path(out["error"]["path"]) == scripts / VERIFY_SCRIPT.name
-        assert "re-install SKF" in out["error"]["message"]
+        assert out["error"]["message"].endswith("ask the bmad skill to run bmad setup skf from the project root")
         assert out["renamed_versions"] == [] and _files(tmp_path / "project") == before
 
     @pytest.mark.parametrize("args, message", [

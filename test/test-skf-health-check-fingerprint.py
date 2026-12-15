@@ -280,7 +280,8 @@ def test_the_step_hashes_nothing_and_works_no_cache_by_hand():
     # A finding with no fingerprint has no header the queue call reads: its hand-written draft stands in.
     assert ("A finding with the fingerprint `N/A` gets no queue call, and nor does any finding when `{healthCheckRepo}` "
             "is no repository (§3) or after a refused call (§3): list its draft (§3) in the queue file's place") in queue
-    assert '"SKF\'s health-check helper is missing; re-install SKF to submit these."' in queue
+    assert ('"SKF\'s health-check helper is missing; ask the bmad skill to run `bmad setup skf` from the project '
+            'root to submit these."') in queue
     draft = _flow(_slice(text, WRITE_DRAFT, "**Writing rules"))
     assert ("A finding with the fingerprint `N/A` has no `body_header`: write its header by hand in the same form, "
             "with the workflow, the step file as `src/{workflow}/references/{file}.md`") in draft
