@@ -16,7 +16,7 @@ Count the files under `{scan_root}` that import each dependency, rank by usage, 
 
 ## Rules
 
-- Focus on counting imports, ranking, and getting user confirmation — do not extract documentation (Step 04)
+- Focus on counting imports, ranking, and getting user confirmation; do not extract documentation (Step 04)
 - Take every count and the recommended scope from `skf-count-imports.py`; never count imports or work out the scope by hand
 
 ## MANDATORY SEQUENCE

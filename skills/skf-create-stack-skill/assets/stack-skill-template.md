@@ -6,8 +6,8 @@
 ---
 name: {stack_name}
 description: >
-  Stack skill for {project_name} — {lib_count} libraries with
-  {integration_count} integration patterns. Use when working with
+  Stack skill for {project_name} ({lib_count} libraries with
+  {integration_count} integration patterns). Use when working with
   this project's technology stack. NOT for: individual library usage
   outside this project's conventions.
 ---
@@ -19,7 +19,7 @@ description: >
 ## Integration Patterns
 
 ### Cross-Cutting Patterns
-[Patterns that span 3+ libraries — middleware chains, shared config, etc.]
+[Patterns that span 3+ libraries: middleware chains, shared config, etc.]
 
 ### Library Pair Integrations
 [For each detected integration pair:]
@@ -64,7 +64,7 @@ ceilings at compile time:
   (heuristic: **> 6 libraries OR > 6 integration patterns**, the point at which
   the inline catalog crowds the 500-line budget), author both into
   `references/stack-catalog.md` and leave only an inline pointer in SKILL.md (see
-  below). For a **small stack**, keep them inline — inline passive context yields
+  below). For a **small stack**, keep them inline: inline passive context yields
   higher task accuracy than on-demand retrieval, and small stacks fit comfortably.
   Integration Patterns and Conventions stay inline regardless (Tier 1, load-bearing).
   Whenever the catalog moves into `references/stack-catalog.md`, at compile time
@@ -76,7 +76,7 @@ ceilings at compile time:
   ```markdown
   ## Library Catalog
 
-  {lib_count} libraries indexed in [references/stack-catalog.md](references/stack-catalog.md) —
+  {lib_count} libraries indexed in [references/stack-catalog.md](references/stack-catalog.md):
   reference-index table + per-library summaries. Load it for a specific library's exports or role.
   ```
 
@@ -84,7 +84,7 @@ ceilings at compile time:
   library by name; the generic "{lib_count} libraries with {integration_count}
   integration patterns" form already scales. If a per-library parenthetical is
   used, cap it to the top libraries by import/export count with a `+{N} more`
-  suffix — the full list lives in `metadata.json` `libraries[]` and the catalog.
+  suffix; the full list lives in `metadata.json` `libraries[]` and the catalog.
 
 ## context-snippet.md Format (Vercel-Aligned)
 
@@ -109,7 +109,7 @@ form's `references/{name}.md` would resolve to `references/references/{name}.md`
 from here.
 
 ```markdown
-# {project_name} Stack — Library Catalog
+# {project_name} Stack: Library Catalog
 
 > Reference index + per-library summaries extracted from SKILL.md to keep the
 > capstone under the body-size budget. See SKILL.md for integration patterns.

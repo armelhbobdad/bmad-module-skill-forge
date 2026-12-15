@@ -114,24 +114,24 @@ That is a HALT (exit 3, `halt_reason: "forge-tier-missing"`, phase `init:forge-t
 **If forge-tier.yaml exists:**
 
 Extract:
-- `forge_tier` — Quick, Forge, Forge+, or Deep
+- `forge_tier`: Quick, Forge, Forge+, or Deep
 - `available_tools`: list of detected tools (gh_bridge, ast_bridge, qmd_bridge)
-- `project_root` — project root path
+- `project_root`: project root path
 
 **Apply tier override:** Read `{sidecar_path}/preferences.yaml`. If `tier_override` is set and is a valid tier value (Quick, Forge, Forge+, or Deep), use it instead of the detected tier.
 
 ### 2. Validate Available Tools
 
 **Tier-dependent tools:**
-- **Forge:** ast_bridge (ast-grep structural analysis) — required for Forge tier
+- **Forge:** ast_bridge (ast-grep structural analysis), required for Forge tier
 - **Forge+:** ast_bridge + ccc_bridge (CCC semantic search, which step 5 uses to pick the files that best show each integration)
-- **Deep:** qmd_bridge (QMD temporal enrichment) — required for Deep tier
+- **Deep:** qmd_bridge (QMD temporal enrichment), required for Deep tier
 
 See `knowledge/tool-resolution.md` for how each bridge name resolves to concrete tools per IDE environment.
 
 Report tool availability. If a tier-required tool is missing, downgrade tier and note:
 
-"**Tier adjusted:** {original_tier} → {adjusted_tier} — {missing_tool} unavailable."
+"**Tier adjusted:** {original_tier} → {adjusted_tier} ({missing_tool} unavailable)."
 
 ### 3. Bind Inputs and Choose the Mode
 

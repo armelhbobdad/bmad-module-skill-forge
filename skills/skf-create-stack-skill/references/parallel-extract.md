@@ -62,7 +62,7 @@ Deep-tier temporal findings are T2 annotations, never export labels.
 
 **If AST tool is unavailable at Forge/Deep tier:**
 
-⚠️ **Warn the user explicitly:** "AST tools are unavailable — extraction will use source reading (T1-low). Run [SF] Setup Forge to detect and configure AST tools for T1 confidence."
+⚠️ **Warn the user explicitly:** "AST tools are unavailable; extraction will use source reading (T1-low). Run [SF] Setup Forge to detect and configure AST tools for T1 confidence."
 
 Degrade to Quick tier extraction, and append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "ast-degraded"`, `message`: the tier and the reason), which the evidence report lists.
 
@@ -88,7 +88,7 @@ If ast-grep fails on an individual file (parse error, unsupported syntax), fall 
 
 ### 2. Launch Parallel Extraction
 
-**Launch subprocesses in parallel** (max_parallel_generation: 3–5 concurrent Agent tool calls in Claude Code, IDE-dependent in Cursor, CPU core count in CLI) — one per confirmed library:
+**Launch subprocesses in parallel** (max_parallel_generation: 3 to 5 concurrent Agent tool calls in Claude Code, IDE-dependent in Cursor, CPU core count in CLI), one per confirmed library:
 
 Each subprocess reads the files that import its library (its `files[]` in `{importCountsFile}`, step 3's import counts, whose paths are relative to `{project_root}`, as `source_file` is) and returns the library's usage patterns and one record per export the project uses, labeled by the tool that read it (§1); at Deep tier it also runs §1's QMD queries for its library and returns their findings in `temporal`:
 
