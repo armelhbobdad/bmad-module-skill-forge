@@ -969,6 +969,13 @@ def test_drop_checks_the_forge_folder_before_any_change():
     assert ('`{roster}.inventory` is false, the call exits non-zero, or its result has no `purge_check`'
             in guard), "a roster without the inventory helper must refuse the purge"
     assert 'bind `{purge_verdict}` and `{purge_reason}` to `"unknown"`' in guard
+    # The roster loads the inventory helper from the skills folder, which `bmad setup skf` never restores: that
+    # `unknown` quotes the roster's error, which names the skills CLI step for a missing file (#1315 item 15).
+    unknown = next(line for line in guard.splitlines() if line.startswith("- `skill-foreign`, `reserved-name` or "))
+    assert ('for `unknown` it is "the inventory helper in your skills folder could not run: '
+            '{the roster\'s `inventory_error`}" when `{roster}.inventory` is false') in unknown
+    assert ('else "the inventory helper is missing, or the installed `skf-skill-inventory.py` has no purge check; '
+            'ask the bmad skill to run `bmad setup skf` from the project root"') in unknown
     assert '--forge-data-folder "{forge_data_folder}"' in guard
     for needle in ("`forge-mixed-whole`", "`forge-version-mixed`",
                    "`{forge_left_in_place}` the forge folder a purge leaves where it is"):
