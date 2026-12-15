@@ -334,7 +334,9 @@ documentation errors a Deep-tier judge returns.
          files, or of a form bound with `candidates`, the least severe stands
          (the closest candidate), the first by
          file and line on a tie, whatever text the judge wrote the form in at
-         each: one documented form, one gap. Each form's mismatch
+         each (a declaration reported twice against the form, in two texts,
+         keeps its most severe grade first; a text that quotes no form of a
+         name with several stands apart): one documented form, one gap. Each form's mismatch
          stands on its own (each usage of a `usage_signature` list too: the
          mismatch's `documented_sig` is part of the declaration's key, and
          the least severe is kept per usage, the one it quotes), and
@@ -3153,17 +3155,28 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
         (_, _, _, index, text), m = item
         return m["file"], m["line"], m["name"], index, text
 
-    kept, closest = [], {}
+    kept, worst, closest = [], {}, {}
     for key, m in sorted(graded.items(), key=order):
         # one per form, whatever text the judge wrote it in (its name or none, a `:` or a `=>` return): a usage of a
-        # list is a form of its own, the one its text quotes
-        bucket = (m["name"], key[3], _usage_quoted(m["documented_sig"], forms[m["name"]][key[3]]))
+        # list is a form of its own, the one its text quotes, and so is a text that quotes no form of a name with
+        # several, which _form_index graded against its `form` or `documented` for want of one (#1354)
+        own = forms[m["name"]]
+        usage = _usage_quoted(m["documented_sig"], own[key[3]])
+        if usage is None and len(own) > 1 and not _quotes(m["documented_sig"], own[key[3]]):
+            usage = ("text", key[4])
+        bucket = (m["name"], key[3], usage)
         at = bound.get(m["name"], {}).get(key[3])
         single = (at is not None and not at.get("candidates")) or (at is None and len(
             {_path(f) for f in _offered_files(offered, offer_by, m["name"])}) < 2)
         if single:
             kept.append((key, m))
-        elif bucket not in closest or GRADES.index(m["severity"]) > GRADES.index(closest[bucket][1]["severity"]):
+            continue
+        # one declaration reported twice against one form, in two texts, keeps its most severe grade there
+        where = (bucket, m["file"], m["line"])
+        if where not in worst or GRADES.index(m["severity"]) < GRADES.index(worst[where][1]["severity"]):
+            worst[where] = (key, m)
+    for (bucket, _, _), (key, m) in sorted(worst.items(), key=lambda item: order(item[1])):
+        if bucket not in closest or GRADES.index(m["severity"]) > GRADES.index(closest[bucket][1]["severity"]):
             closest[bucket] = (key, m)
     kept = sorted(kept + list(closest.values()), key=order)
     mismatches = [m for _, m in kept]

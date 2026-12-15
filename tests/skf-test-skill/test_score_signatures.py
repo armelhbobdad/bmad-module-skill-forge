@@ -6221,6 +6221,47 @@ def test_a_form_its_judge_writes_two_ways_keeps_its_least_severe_mismatch(tmp_pa
     assert out["signatureAccuracy"] == 100
 
 
+def test_a_form_reported_twice_at_one_declaration_keeps_its_most_severe_there(tmp_path):
+    """#1354 round 3, R2-REG-1(a) (repro review-1354/recheck-r2/check/cases/new/twoatone): one form reported twice
+    at one declaration, in two texts (a Low parameter name, and a Critical written with its name), keeps its most
+    severe grade there, as any declaration reported twice against one form does; only then is the least severe
+    across the declarations it was offered kept. Here both are Critical: SA 0, as on main. Keyed by form alone, the
+    Low at src/index.js stood for all three."""
+    form = {"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+            "at": "SKILL.md:5"}
+    skill = "# uid\n\n## uid\n\n`uid(length: string): string`\n"
+    second = {**CLOSEST_AT_JS, "documented_sig": "uid(length: string): string", "difference": None,
+              "issue": "returns string | undefined where the source returns a string (a second difference there)"}
+    out = _score_uid(tmp_path, skill, [form], [UID_DTS], [CLOSEST_AT_JS, second, CLOSEST_AT_DTS])
+    assert [(m["file"], m["line"], m["severity"]) for m in out["mismatches"]] == [("src/index.d.ts", 6, "Critical")]
+    assert out["signatureAccuracy"] == 0
+
+
+@pytest.mark.parametrize("cited", ["", " [AST:src/index.js:L4]"], ids=["unbound", "bound-to-the-javascript"])
+def test_a_report_that_quotes_no_form_is_kept_apart_from_form_0(tmp_path, cited):
+    """#1354 round 3, R2-REG-1(b) (repro review-1354/recheck-r2/check/cases/new/uid2f-*): a name with two forms whose
+    judge gives no `form` and writes the second as `(seed: Object, extra: Number)`, a text that quotes no form, is
+    graded against form 0; keyed by form alone, its Critical at both declarations fell behind form 0's Low. A text
+    that quotes no form of a name with several keeps its own least severe pick: a Critical, SA 0, as on main."""
+    forms = [{"name": "uid", "kind": "function", "params": "length: string", "return_type": "string",
+              "at": "SKILL.md:5"},
+             {"name": "uid", "kind": "function", "params": "seed: object, extra: number", "return_type": "string",
+              "at": "SKILL.md:7"}]
+    skill = (f"# uid\n\n## uid\n\n`uid(length: string): string`{cited}\n\n"
+             f"`uid(seed: object, extra: number): string`{cited}\n")
+    seed = "(seed: Object, extra: Number): string"
+    mismatches = [{**CLOSEST_AT_JS, "documented_sig": "(length: string): string"},
+                  {**CLOSEST_AT_DTS, "documented_sig": "(length: string): string"},
+                  {"name": "uid", "file": "src/index.js", "line": 4, "source_sig": "(len)", "documented_sig": seed,
+                   "issue": "two parameters where the source declares one"},
+                  {"name": "uid", "file": "src/index.d.ts", "line": 6, "source_sig": "(length?: number): string",
+                   "documented_sig": seed, "issue": "two parameters where the declaration file declares one"}]
+    out = _score_uid(tmp_path, skill, forms, [UID_DTS], mismatches)
+    assert [(m["file"], m["line"], m["severity"], m["documented_sig"]) for m in out["mismatches"]] == [
+        ("src/index.d.ts", 6, "Critical", seed), ("src/index.js", 4, "Low", "(length: string): string")]
+    assert out["signatureAccuracy"] == 0
+
+
 def test_each_usage_of_a_list_keeps_its_own_least_severe_mismatch(tmp_path):
     """Each usage of a `usage_signature` list is a form of its own: the least severe pick keeps one mismatch per
     usage, the usage its text quotes (with its name or without), so a Low for one usage never hides a Critical for
