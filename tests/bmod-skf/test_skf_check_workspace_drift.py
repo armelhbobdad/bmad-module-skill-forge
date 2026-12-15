@@ -321,7 +321,7 @@ class TestCheckoutTarget:
         message = result["halt_message"]
         assert result["status"] == "mismatch"
         assert f'checkout {sha1}\n' in message
-        assert message.count('" checkout ') == 1
+        assert message.count(f'" checkout {sha1}') == 1
         hint = "records the folder's current commit" in " ".join(message.split())
         assert hint is ((source_ref or "").strip().lower() == "local")
         # the pinned ref line still shows what metadata.json records
@@ -334,22 +334,27 @@ class TestCheckoutTarget:
                 "test-skill",
                 "That checkout moves the whole repository the folder is in: a skill\n"
                 "committed to it after the pin leaves the disk, and test-skill cannot\n"
-                "find it, until you return to your branch with `git switch -` (or\n"
-                "`git checkout <your branch>`) in that repository. Or run update-skill,\n"
-                "then re-run test-skill. An update that writes records the folder's\n"
-                "current commit; one that finds no change keeps this pin, and then only\n"
-                "`--allow-workspace-drift` below or the checkout above gets past this halt.",
+                "find it, until you return the repository to where it was:\n"
+                "\n"
+                '  git -C "{source_root}" checkout -\n'
+                "\n"
+                "Or run update-skill, then re-run test-skill. An update that writes\n"
+                "records the folder's current commit; one that finds no change keeps\n"
+                "this pin, and then only `--allow-workspace-drift` below or checking out\n"
+                "the pin gets past this halt.",
             ),
             (
                 "update-skill",
                 "That checkout moves the whole repository the folder is in: a skill\n"
                 "committed to it after the pin leaves the disk, and update-skill cannot\n"
-                "find it, until you return to your branch with `git switch -` (or\n"
-                "`git checkout <your branch>`) in that repository. Or run update-skill\n"
-                "without `--from-test-report`, then re-run test-skill. An update that\n"
-                "writes records the folder's current commit; one that finds no change\n"
-                "keeps this pin, and then only `--allow-workspace-drift` below or the\n"
-                "checkout above gets past this halt.",
+                "find it, until you return the repository to where it was:\n"
+                "\n"
+                '  git -C "{source_root}" checkout -\n'
+                "\n"
+                "Or run update-skill without `--from-test-report`, then re-run test-skill.\n"
+                "An update that writes records the folder's current commit; one that\n"
+                "finds no change keeps this pin, and then only `--allow-workspace-drift`\n"
+                "below or checking out the pin gets past this halt.",
             ),
         ],
     )
@@ -362,9 +367,12 @@ class TestCheckoutTarget:
         a folder in the user's own project moves that whole repository, so the
         hint says what it does to a skill committed there (#1344 round 1 RC2),
         that the workflow cannot find it then, and how to get back (#1351
-        review F3)."""
+        review F3), as `git -C "<folder>" checkout -`, which returns to a branch
+        or a commit, in the folder's own repository (#1353 review
+        R1353-SWITCH-DETACHED)."""
         sha1 = _init_repo(tmp_path / "repo")
         _add_commit(tmp_path / "repo")
+        hint = hint.replace("{source_root}", str(tmp_path / "repo"))
         message = mod.check(
             tmp_path / "repo",
             pinned_commit=sha1,
@@ -378,8 +386,9 @@ class TestCheckoutTarget:
         after = message.split(hint, 1)[1]
         assert "`--allow-workspace-drift`" in after and f"re-run {workflow} with" in after
         assert "\u2014" not in mod.RECORD_HINTS[workflow]
-        # the hint stays within the template's width
-        assert max(len(line) for line in hint.splitlines()) <= 74
+        # the hint stays within the template's width, but for the command line, which holds the path as the
+        # checkout line does
+        assert max(len(line) for line in mod.RECORD_HINTS[workflow].splitlines() if "git -C" not in line) <= 74
 
     @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
     @pytest.mark.parametrize("source_ref", [None, "", "null", "None", " none "])
@@ -402,11 +411,48 @@ class TestCheckoutTarget:
         local = mod.check(
             folder, pinned_commit=pin, source_ref="local", allow_drift=False, workflow=workflow
         )["halt_message"]
-        assert f'checkout {pin}\n{mod.RECORD_HINTS[workflow]}\nOr' in message
+        assert f'checkout {pin}\n{mod.RECORD_HINTS[workflow].format(source_root=folder)}\nOr' in message
         assert message.replace(
             f"pinned ref (metadata.source_ref): {source_ref or 'unset'}\n",
             "pinned ref (metadata.source_ref): local\n",
         ) == local
+
+    @pytest.mark.parametrize("start", ["branch", "detached", "nested", "pinned twice"])
+    def test_the_way_back_returns_the_repository_to_where_it_was(self, tmp_path: Path, start) -> None:
+        """#1353 review R1353-SWITCH-DETACHED: `git switch -` failed (exit 128)
+        when HEAD was already detached before the pin's checkout, and run from
+        the project root it moved the outer repository when the folder sits in
+        a nested one. The message's two command lines, run as printed, check
+        out the pin and then return the folder's own repository to the branch
+        or commit it was on, the skill committed after the pin back on disk."""
+        project = tmp_path / "proj"
+        _project_repo(project)
+        repo = project / "vendor" / "lib" if start == "nested" else project
+        if start == "nested":
+            _init_repo(repo)
+            _commit_file(repo, "libs/tinylib/text.py", "x = 1\n")
+        pin = _commit_file(repo, "libs/tinylib/b.py", "x = 1\n")
+        _commit_file(repo, "skills/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
+        _commit_file(repo, "libs/tinylib/b.py", "x = 2\n")
+        if start == "detached":
+            _git(repo, "checkout", "-q", "--detach", "HEAD")
+        before = (_git(repo, "rev-parse", "HEAD"), _git(repo, "branch", "--show-current"))
+        outer = _git(project, "branch", "--show-current")
+        folder = repo / "libs" / "tinylib"
+        message = mod.check(
+            folder, pinned_commit=pin, source_ref="local", allow_drift=False, workflow="test-skill"
+        )["halt_message"]
+        checkout, back = [line.strip() for line in message.splitlines() if line.startswith("  git -C ")]
+        assert (checkout, back) == (f'git -C "{folder}" checkout {pin}', f'git -C "{folder}" checkout -')
+        env = {k: v for k, v in os.environ.items() if k not in mod.GIT_LOCATION_VARS}
+        runs = [checkout, checkout] if start == "pinned twice" else [checkout]
+        for line in runs:
+            subprocess.run(line, shell=True, cwd=project, check=True, capture_output=True, env=env)
+        assert not (repo / "skills" / "tinylib" / "SKILL.md").exists()
+        subprocess.run(back, shell=True, cwd=project, check=True, capture_output=True, env=env)
+        assert (_git(repo, "rev-parse", "HEAD"), _git(repo, "branch", "--show-current")) == before
+        assert (repo / "skills" / "tinylib" / "SKILL.md").is_file()
+        assert _git(project, "branch", "--show-current") == outer
 
     @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
     @pytest.mark.parametrize("source_ref", ["HEAD", "main", "v1.0.0"])

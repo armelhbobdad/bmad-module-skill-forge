@@ -332,8 +332,8 @@ LOCAL_NO_CHANGE = (
     "skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`. If test-skill stops "
     "with `workspace-drift`, re-run it with `--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out "
     "`{source_commit}` in the folder first: that moves the whole repository the folder is in, so a skill committed to "
-    "it after `{source_commit}` leaves the disk, and test-skill cannot find it, until you return to your branch with "
-    "`git switch -` (or `git checkout <your branch>`) in that repository.\" With that sentence, leave "
+    "it after `{source_commit}` leaves the disk, and test-skill cannot find it, until `git -C \"{source_root}\" "
+    "checkout -` returns the repository to where it was.\" With that sentence, leave "
     "out the recommendation \"No action required. Run audit-skill periodically to monitor for drift.\": the sentence "
     "says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so "
     "test-skill does not stop), keep that recommendation, and when `{local_head_commit}` does not start with "
@@ -371,10 +371,11 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     flat = " ".join(out["halt_message"].split())
     assert "An update that writes records the folder's current commit; one that finds no change keeps this pin" in flat
     # #1344 round 1 review RC2: the checkout moves the whole project repository, skill and all; #1351 review F3:
-    # test-skill cannot find that skill then, and `git switch -` comes back
+    # test-skill cannot find that skill then; #1353 review R1353-SWITCH-DETACHED: the folder's own `checkout -`
+    # returns its repository to a branch or a detached commit alike
     assert ("That checkout moves the whole repository the folder is in: a skill committed to it after the pin leaves "
-            "the disk, and test-skill cannot find it, until you return to your branch with `git switch -` (or "
-            "`git checkout <your branch>`) in that repository.") in flat
+            "the disk, and test-skill cannot find it, until you return the repository to where it was: "
+            f'git -C "{folder}" checkout - Or run update-skill') in flat
 
     # the update reads the new HEAD ...
     code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
@@ -514,8 +515,8 @@ def test_troubleshooting_names_a_checkout_that_works():
                   "that finds no change (the commit changed only files the skill does not track) keeps the pin, and "
                   "then only `--allow-workspace-drift` or the checkout gets past the stop. For such a folder the "
                   "checkout moves the whole repository the folder is in, so a skill committed to that repository "
-                  "after the pin leaves the disk, and Test Skill cannot find it, until you return to your branch "
-                  "with `git switch -` (or `git checkout <your branch>`): the message says so.",
+                  "after the pin leaves the disk, and Test Skill cannot find it, until `git -C <source> checkout -` "
+                  "returns the repository to where it was: the message says so.",
                   "only a commit that changes a file under that folder does. Uncommitted edits are not checked: the "
                   "check compares the folder's committed files."):
         assert token in trouble, token

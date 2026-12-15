@@ -75,9 +75,10 @@ Output (JSON on stdout):
   check it out: for an unset ref, `local` (what a local folder records),
   `HEAD`, `null` or `none`, it names the pinned commit. For a local
   folder, it adds that the checkout moves the whole repository the folder
-  is in and that `git switch -` returns to the branch, and that an
-  update-skill run that writes records the folder's current commit, while
-  one that finds no change keeps the pin. A local folder is one whose
+  is in and that `git -C "<folder>" checkout -` returns that repository to
+  the branch or commit it was on, and that an update-skill run that writes
+  records the folder's current commit, while one that finds no change
+  keeps the pin. A local folder is one whose
   source_ref is `local`, or, for a skill made before SKF recorded
   source_ref, one with no ref that sits strictly below its repository's
   top level (a folder at the top level with no ref may be SKF's workspace
@@ -356,27 +357,36 @@ UNSET_REFS = frozenset({"", "null", "none"})
 # changed) writes nothing and keeps the pin, so the hint says so. The checkout
 # moves the whole repository the folder is in, which for a folder of the
 # user's own project takes a skill committed after the pin off the disk, where
-# the workflow cannot find it, until the user switches back, so the hint says
+# the workflow cannot find it, until the user goes back, so the hint says
 # that first, with the way back, and names `--allow-workspace-drift` before it.
+# The way back is `checkout -`, which returns to a branch or to a commit HEAD
+# was detached at (`git switch -` takes a branch only), run with `-C` in the
+# folder's own repository, as the checkout line is: a hint formatted with
+# source_root.
 RECORD_HINTS = {
     "update-skill": (
         "\nThat checkout moves the whole repository the folder is in: a skill\n"
         "committed to it after the pin leaves the disk, and update-skill cannot\n"
-        "find it, until you return to your branch with `git switch -` (or\n"
-        "`git checkout <your branch>`) in that repository. Or run update-skill\n"
-        "without `--from-test-report`, then re-run test-skill. An update that\n"
-        "writes records the folder's current commit; one that finds no change\n"
-        "keeps this pin, and then only `--allow-workspace-drift` below or the\n"
-        "checkout above gets past this halt.\n"
+        "find it, until you return the repository to where it was:\n"
+        "\n"
+        '  git -C "{source_root}" checkout -\n'
+        "\n"
+        "Or run update-skill without `--from-test-report`, then re-run test-skill.\n"
+        "An update that writes records the folder's current commit; one that\n"
+        "finds no change keeps this pin, and then only `--allow-workspace-drift`\n"
+        "below or checking out the pin gets past this halt.\n"
     ),
     "test-skill": (
         "\nThat checkout moves the whole repository the folder is in: a skill\n"
         "committed to it after the pin leaves the disk, and test-skill cannot\n"
-        "find it, until you return to your branch with `git switch -` (or\n"
-        "`git checkout <your branch>`) in that repository. Or run update-skill,\n"
-        "then re-run test-skill. An update that writes records the folder's\n"
-        "current commit; one that finds no change keeps this pin, and then only\n"
-        "`--allow-workspace-drift` below or the checkout above gets past this halt.\n"
+        "find it, until you return the repository to where it was:\n"
+        "\n"
+        '  git -C "{source_root}" checkout -\n'
+        "\n"
+        "Or run update-skill, then re-run test-skill. An update that writes\n"
+        "records the folder's current commit; one that finds no change keeps\n"
+        "this pin, and then only `--allow-workspace-drift` below or checking out\n"
+        "the pin gets past this halt.\n"
     ),
 }
 
@@ -404,7 +414,9 @@ def build_halt_message(
     ref_display = source_ref if source_ref else "unset"
     ref = (source_ref or "").strip()
     checkout_target = pinned_commit if ref.lower() in NO_CHECKOUT_REFS else ref
-    record_hint = RECORD_HINTS[workflow] if is_local_folder(source_root, ref) else ""
+    record_hint = ""
+    if is_local_folder(source_root, ref):
+        record_hint = RECORD_HINTS[workflow].format(source_root=str(source_root))
     return HALT_MESSAGES[workflow].format(
         pinned_commit=pinned_commit,
         source_ref=ref_display,
