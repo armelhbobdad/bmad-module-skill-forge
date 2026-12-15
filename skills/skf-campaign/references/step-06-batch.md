@@ -15,7 +15,7 @@ validateScript: 'scripts/campaign-validate-state.py'
 
 ## STEP GOAL:
 
-Batch all Tier B skills through QS `--batch` mode, recording per-skill results in campaign state. Tier B skills use a faster, simpler path than the full Tier A pipeline — QS handles each target end-to-end in a single invocation.
+Batch all Tier B skills through QS `--batch` mode, recording per-skill results in campaign state. Tier B skills use a faster, simpler path than the full Tier A pipeline: QS handles each target end-to-end in a single invocation.
 
 ## RULES
 

@@ -2,12 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "jsonschema>=4.0"]
 # ///
-"""Campaign Validate State — schema check for _campaign-state.yaml on disk.
+"""Campaign Validate State: schema check for _campaign-state.yaml on disk.
 
 Replaces the per-step "mentally validate the loaded state against the schema"
 prose with a deterministic check. Every campaign step that loads state runs
 this once on entry instead of asking the LLM to validate a draft-07 schema
-(nested objects, enums, additionalProperties:false, date-time) by hand — the
+(nested objects, enums, additionalProperties:false, date-time) by hand: the
 exact check an LLM does unreliably and which, when wrong, silently corrupts a
 multi-session campaign.
 
@@ -135,7 +135,7 @@ def _translate(err) -> dict:
     if validator == "additionalProperties":
         return {
             "field": field,
-            "message": f"State validation failed: `{field}` — {err.message}",
+            "message": f"State validation failed: `{field}`: {err.message}",
         }
     if validator == "format":
         return {
@@ -152,7 +152,7 @@ def _translate(err) -> dict:
         }
     return {
         "field": field,
-        "message": f"State validation failed: `{field}` — {err.message}",
+        "message": f"State validation failed: `{field}`: {err.message}",
     }
 
 

@@ -60,7 +60,7 @@ Run these steps once, in order, before dispatching to Mode Routing.
    | `--headless` / `-H` | Force `{headless_mode} = true` (see step 2). |
    | `--brief <file>` | Seed step-01 targets from a `campaign-brief.yaml` instead of interactive prompts. Implies `--headless`. |
    | `--manifest <file>` | Seed step-01 targets from a plain-text `name,repo_url,tier,pin` manifest. Implies `--headless`. |
-   | `--from <skill>` | Resume override — see Mode Routing. |
+   | `--from <skill>` | Resume override (see Mode Routing). |
    | `--unattended` | With `campaign resume`: from then on the skill loop takes each blocked skill's headless default and logs it (type `auto`), while every other gate, Export's included, still asks (step-resume §4). A new campaign chooses it at the plan gate, `[U]nattended`. |
 
    If `--brief` or `--manifest` is set, force `{headless_mode} = true` (log "headless: coerced by --brief/--manifest" if it was false). This is deliberate: a seeded run is an unattended run (CI), so it takes the default at every gate. To review the plan and the export, give the same file at the Setup question instead, which stays interactive. step-01 §1 documents the manifest format and validates every target.

@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""Campaign Validate Pins — validate all version pins in a campaign state file.
+"""Campaign Validate Pins: validate all version pins in a campaign state file.
 
 Campaign-specific wrapper around the shared skf-validate-pins.py module.
 Reads the campaign state and brief, validates every skill's pin against

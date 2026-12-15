@@ -47,7 +47,7 @@ Show one row per `skills[]` entry with its name, tier, quality score, verdict, `
 
 Present the export confirmation gate:
 
-"**Export Gate — Confirm before writing files**
+"**Export Gate: Confirm before writing files**
 
 {N} skill(s) that clear the quality gate, listed in the §3 view, will be exported via `skf-export-skill`:
 
@@ -62,7 +62,7 @@ Choose [E] or [C]:"
 
 #### On `[C]ancel`:
 
-Display: "Export cancelled by operator. Campaign halted gracefully — no files written. Resume later to retry export."
+Display: "Export cancelled by operator. Campaign halted gracefully (no files written). Resume later to retry export."
 
 Log the cancellation (type `decision`), then HALT with exit code 11 (`export-cancelled`). Do NOT mark the campaign as failed: this is a graceful, resumable halt, and nothing of this stage is written, so the operator may resume later at this gate.
 
