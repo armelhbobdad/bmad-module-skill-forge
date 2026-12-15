@@ -519,10 +519,20 @@ def test_a_missing_registry_helper_never_halts(path):
               "fetch-docs.md": "# If `{forgeTierRwHelper}` is missing, §5b skips the registry change with a warning.",
               "generate-artifacts.md": 'If the helper is missing, warn "forge-tier.yaml registry not updated: '
                                        'skf-forge-tier-rw.py is missing; ask the bmad skill to run '
-                                       '`bmad setup skf` from the project root"'}
+                                       'bmad setup skf from the project root"'}
     assert stated[path.name] in text, path.name
     for line in text[end:].splitlines():
         assert not ("{forgeTierRwHelper}" in line and "HALT" in line), line[:100]
+
+
+def test_a_warning_recorded_in_a_double_quoted_argument_holds_no_backtick():
+    """#1315 item 15: step 7 records each warning with `--warning "<the warning>"`, so a warning that put its remedy
+    in backticks would run `bmad setup skf` as a command substitution, and the recorded warning would lose it."""
+    text = _read(GENERATE)
+    assert 'record --run-dir "{run_dir}" --warning "<the warning>"' in text
+    warnings = re.findall(r'\bwarn "([^"\n]*)"', text)
+    assert any("bmad setup skf" in warning for warning in warnings), warnings
+    assert [warning for warning in warnings if "`" in warning or "$" in warning] == []
 
 
 @pytest.mark.parametrize("path", REGISTRY_FILES, ids=[p.name for p in REGISTRY_FILES])

@@ -155,7 +155,7 @@ Proceeding to compilation report..."
 
 Index the generated skill artifacts into a QMD collection so that audit-skill and update-skill can perform high-signal searches against curated extraction data instead of raw source files.
 
-`{forgeTierRwHelper}` is SKF's `skf-forge-tier-rw.py` helper under the module root. Every registry change below goes through it: it holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write of `{forgeTierConfig}`, so no step takes a lock of its own. If the helper is missing, warn "forge-tier.yaml registry not updated: skf-forge-tier-rw.py is missing; ask the bmad skill to run `bmad setup skf` from the project root" and leave out every registry command below.
+`{forgeTierRwHelper}` is SKF's `skf-forge-tier-rw.py` helper under the module root. Every registry change below goes through it: it holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write of `{forgeTierConfig}`, so no step takes a lock of its own. If the helper is missing, warn "forge-tier.yaml registry not updated: skf-forge-tier-rw.py is missing; ask the bmad skill to run bmad setup skf from the project root" and leave out every registry command below.
 
 **Collection creation:** Create (or replace) a QMD collection from the skill artifacts. When `qmd collection add` fails after the `remove`, the collection is gone from QMD, so its registry entry goes too:
 
