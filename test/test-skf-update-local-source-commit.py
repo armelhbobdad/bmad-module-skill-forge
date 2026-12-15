@@ -40,6 +40,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,7 @@ CONTRACTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "referenc
 SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
 DRIFT = SCRIPTS / "skf-check-workspace-drift.py"
 BUILD_MANIFEST = SCRIPTS / "skf-build-change-manifest.py"
+SOURCE_TREE = SCRIPTS / "skf-source-tree.py"
 CLASSIFY = SCRIPTS / "skf-classify-changed-files.py"
 DOCS = REPO_ROOT / "docs"
 DRIFT_PATH = "{project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py"
@@ -163,9 +165,10 @@ def test_a_skipped_source_binds_the_commit_the_folder_is_on():
     bullet = _skipped_bullet()
     assert f"run `{DRIFT_CALL}`" in bullet
     # the HALT for --target-ref comes first: only a run that goes on reads the commit
-    assert bullet.index("HALT as below") < bullet.index("Otherwise, when `{source_ref}` is `local`")
-    assert "Bind `{local_head_commit}` ← its `head_sha` when it reports `ok` or `overridden`." in bullet
-    assert "Leave `{local_head_commit}` unset for any other source and any other result" in bullet
+    assert bullet.index("HALT as below") < bullet.index("Otherwise, when `{source_tree_skip_reason}` is `not-remote`")
+    assert ("When it reports `ok` or `overridden`, bind `{local_head_commit}` ← its `head_sha` and "
+            "`{local_drift_status}` ← its `status`.") in bullet
+    assert "Leave both unset for any other source and any other result" in bullet
     assert "and add no warning" in bullet
     # the call never halts the update: --allow-drift turns a mismatch into `overridden`
     assert "--allow-drift" in DRIFT_CALL
@@ -192,16 +195,57 @@ def test_the_documented_drift_call_gives_the_commit_the_folder_is_on(tmp_path):
     assert (code, out["status"], out["match_kind"], out["head_sha"]) == (0, "ok", "tree-unchanged", elsewhere)
 
 
+def _open_call() -> str:
+    six_b = _slice(_read(LOAD_BASELINE), "### 6b. Prepare the Source Tree", "### 6c.")
+    return _fence(six_b, "uv run {sourceTreeHelper} open")
+
+
 def test_only_a_local_source_binds_the_folder_commit():
     """skf-source-tree.py `open` also skips a remote skill whose source_root is not SKF's clone (`not-workspace-clone`,
     pinned in tests/bmod-skf/test_skf_source_tree.py), and the drift call would read that folder's HEAD: such a skill
-    keeps its recorded commit next to its remote source_ref (#1344 review L1)."""
+    keeps its recorded commit next to its remote source_ref (#1344 review L1). The gate is the helper's own
+    `skip_reason`, so a local skill that records no `source_ref` is a local skill too (#1344 round 1 review RR2)."""
     bullet = _skipped_bullet()
-    gate = ("Otherwise, when `{source_ref}` is `local` (a skill built from a local folder; a remote skill read from a "
-            "folder that is not SKF's clone keeps its recorded commit), read the commit the local folder is on")
+    gate = ("Otherwise, when `{source_tree_skip_reason}` is `not-remote` (a skill built from a local folder, one made "
+            "before SKF recorded `source_ref` included; a remote skill read from a folder that is not SKF's clone "
+            "gives `not-workspace-clone` and keeps its recorded commit), read the commit the local folder is on")
     assert gate in bullet
     assert bullet.index(gate) < bullet.index(f"run `{DRIFT_CALL}`")
-    assert "Leave `{local_head_commit}` unset for any other source and any other result" in bullet
+    assert "`{source_ref}` is `local`" not in bullet
+    six_b = _slice(_read(LOAD_BASELINE), "### 6b. Prepare the Source Tree", "### 6c.")
+    assert "Bind `{source_tree_status}` ← `status`, `{source_tree_skip_reason}` ← `skip_reason`, " in six_b
+
+
+@pytest.mark.parametrize("source_ref", ["local", ""])
+@pytest.mark.parametrize("source_repo", ["libs/tinylib", "{folder}"])
+def test_a_local_folder_with_or_without_a_source_ref_is_not_remote(tmp_path, source_ref, source_repo):
+    """#1344 round 1 review RR2: a skill made from a local folder before SKF recorded `source_ref` (v0.9.0) has
+    none. §6b's `open` call, run from the project root as documented, still reports `not-remote` for its folder,
+    relative or absolute, so the gate binds the folder's commit for it as for one that records `local`."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    values = {"source_repo": source_repo.replace("{folder}", str(folder)), "source_root": str(folder),
+              "source_ref": source_ref, "source_commit": pin, "tree_timeout": "30"}
+    argv = _argv(_open_call(), "sourceTreeHelper", values)
+    proc = subprocess.run([sys.executable, str(SOURCE_TREE), *argv], capture_output=True, encoding="utf-8",
+                          cwd=repo, timeout=60)
+    out = json.loads(proc.stdout)
+    assert (proc.returncode, out["status"], out["skip_reason"]) == (0, "skipped", "not-remote"), out
+
+
+def test_a_remote_skill_outside_the_clone_keeps_its_commit(tmp_path):
+    """The other `skipped` case: a remote source_repo read from a folder that is not SKF's clone. `open` reports
+    `not-workspace-clone`, which the gate does not take, so the skill keeps its recorded commit."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    values = {"source_repo": "https://github.com/acme/tinylib", "source_root": str(folder), "source_ref": "main",
+              "source_commit": pin, "tree_timeout": "30"}
+    argv = _argv(_open_call(), "sourceTreeHelper", values)
+    proc = subprocess.run([sys.executable, str(SOURCE_TREE), *argv], capture_output=True, encoding="utf-8",
+                          cwd=repo, timeout=60)
+    out = json.loads(proc.stdout)
+    assert (proc.returncode, out["status"], out["skip_reason"]) == (0, "skipped", "not-workspace-clone"), out
+    assert "`{source_tree_skip_reason}` is `not-remote`" in _skipped_bullet()
 
 
 def test_no_recorded_commit_or_no_git_binds_nothing(tmp_path):
@@ -222,9 +266,9 @@ def test_the_baseline_shows_the_move_and_the_run_context_keeps_it():
     assert seven.index(local) < seven.index("- any other source: `{source_commit} (read as it stands)`.")
     eight = baseline[baseline.index("### 8. Confirmation Gate"):]
     payload = _fence(eight, "cat > \"{run_dir}/run-context.json\" <<'SKF_JSON'").splitlines()[1]
-    assert '"local_head_commit": "{local_head_commit}"' in payload
+    assert '"local_head_commit": "{local_head_commit}", "local_drift_status": "{local_drift_status}"' in payload
     doc = json.loads(re.sub(r"\{[a-z_]+\}", "null", re.sub(r'"\{[a-z_]+\}"', '"x"', payload)))
-    assert "local_head_commit" in doc
+    assert "local_head_commit" in doc and "local_drift_status" in doc
 
 
 # --------------------------------------------------------------------------
@@ -282,6 +326,18 @@ def test_the_metadata_call_records_the_folder_commit_and_keeps_source_ref_local(
 # --------------------------------------------------------------------------
 
 
+LOCAL_NO_CHANGE = (
+    "When `{local_drift_status}` is `overridden` (load-baseline.md §6b: a commit changed the folder's committed "
+    "files, but none this skill tracks), add instead: \"The folder moved to `{local_head_commit}`, but no file this "
+    "skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`. If test-skill stops "
+    "with `workspace-drift`, re-run it with `--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out "
+    "`{source_commit}` in the folder first: that moves the whole repository the folder is in, so a skill committed to "
+    "it after `{source_commit}` leaves the disk until you check out your branch again.\" With that sentence, leave "
+    "out the recommendation \"No action required. Run audit-skill periodically to monitor for drift.\": the sentence "
+    "says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so "
+    "test-skill does not stop), add nothing and keep that recommendation.")
+
+
 def test_the_report_names_the_local_commit():
     report = _read(REPORT)
     planned = _slice(report, "**Planned writes (skipped):**", "**Recommendation:**")
@@ -290,12 +346,9 @@ def test_the_report_names_the_local_commit():
     assert ("for a local git folder, `source_commit` → `{local_head_commit}`, the commit the folder is on, when "
             "load-baseline.md §6b bound it") in planned
     one = _slice(report, "### 1. Handle No-Change Shortcut", "### 1a.")
-    assert ("When `{local_head_commit}` is bound and does not start with `{source_commit}`, add instead: \"The folder "
-            "moved to `{local_head_commit}`, but no file this skill tracks changed, so nothing was written and the "
-            "skill stays pinned at `{source_commit}`. If test-skill stops with `workspace-drift`, re-run it with "
-            "`--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out `{source_commit}` in the "
-            "folder first.\" With that sentence, leave out the recommendation \"No action required. Run audit-skill "
-            "periodically to monitor for drift.\": the sentence says what to do.") in one
+    assert LOCAL_NO_CHANGE in one
+    # #1344 round 1 review RR1: the sentence keys on the drift status §6b bound, never on a bound HEAD alone
+    assert "When `{local_head_commit}` is bound and does not start with `{source_commit}`" not in one
 
 
 def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
@@ -312,8 +365,11 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     test_skill = [str(folder), "--pinned-commit", pin, "--source-ref", "local", "--workflow", "test-skill"]
     code, out = _run(DRIFT, test_skill)
     assert (code, out["status"]) == (2, "mismatch")
-    assert "An update that writes\nrecords the folder's current commit; one that finds no change keeps\nthis pin" \
-        in out["halt_message"]
+    flat = " ".join(out["halt_message"].split())
+    assert "An update that writes records the folder's current commit; one that finds no change keeps this pin" in flat
+    # #1344 round 1 review RC2: the checkout moves the whole project repository, skill and all
+    assert ("That checkout moves the whole repository the folder is in: a skill committed to it after the pin leaves "
+            "the disk until you check out your branch again.") in flat
 
     # the update reads the new HEAD ...
     code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
@@ -345,7 +401,7 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     assert code == 0 and out["no_changes"] is True, out
     # so report.md §1 runs: its local sentence names the way out, in place of "No action required"
     one = _slice(_read(REPORT), "### 1. Handle No-Change Shortcut", "### 1a.")
-    local = _slice(one, "When `{local_head_commit}` is bound", "\n")
+    local = _slice(one, "When `{local_drift_status}` is `overridden`", "\n")
     assert "re-run it with `--allow-workspace-drift`" in local
     assert "leave out the recommendation \"No action required." in local
 
@@ -353,6 +409,31 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     assert "passing `--allow-drift` only when the user passed `--allow-workspace-drift`" in _read(TS_INIT)
     code, out = _run(DRIFT, [*test_skill, "--allow-drift"])
     assert (code, out["status"], out["head_sha"]) == (0, "overridden", head)
+
+
+def test_committing_the_skill_keeps_no_action_required(tmp_path):
+    """#1344 round 1 review RR1 (repros recheck-r1/repoA and adv-r1r2/proj): create the skill from a folder of the
+    project, commit the skill, run Update Skill. §6b's call reads a new HEAD, but the folder's committed files are
+    the pin's (`ok`, `tree-unchanged`), so Test Skill does not stop: the no-change report gives no advice about a
+    halt that never comes and keeps "No action required". Only `overridden` fires the local sentence."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    head = _commit(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
+    code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
+                                  {"source_root": str(folder), "source_commit": pin}))
+    assert (code, out["status"], out["match_kind"], out["head_sha"]) == (0, "ok", "tree-unchanged", head)
+    # §6b binds both from that result; the report's sentence fires on the status alone
+    bullet = _skipped_bullet()
+    assert ("When it reports `ok` or `overridden`, bind `{local_head_commit}` ← its `head_sha` and "
+            "`{local_drift_status}` ← its `status`.") in bullet
+    one = _slice(_read(REPORT), "### 1. Handle No-Change Shortcut", "### 1a.")
+    local = _slice(one, "When `{local_drift_status}` is `overridden`", "\n")
+    assert out["status"] != "overridden"
+    assert "When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so test-skill " \
+        "does not stop), add nothing and keep that recommendation." in local
+    # and Test Skill, run as its init.md runs the check, does not stop
+    code, out = _run(DRIFT, [str(folder), "--pinned-commit", pin, "--source-ref", "local", "--workflow", "test-skill"])
+    assert (code, out["status"]) == (0, "ok")
 
 
 def test_gap_driven_says_what_an_ok_check_means_for_a_folder():
@@ -393,7 +474,9 @@ def test_troubleshooting_names_a_checkout_that_works():
     # an update records the folder's commit only when it writes (#1344 review K1), and the check reads commits
     for token in ("offers to run Update Skill, which records the commit the folder is on when it writes. An update "
                   "that finds no change (the commit changed only files the skill does not track) keeps the pin, and "
-                  "then only the checkout or `--allow-workspace-drift` gets past the stop.",
+                  "then only `--allow-workspace-drift` or the checkout gets past the stop. For such a folder the "
+                  "checkout moves the whole repository the folder is in, so a skill committed to that repository "
+                  "after the pin leaves the disk until you check out your branch again: the message says so.",
                   "only a commit that changes a file under that folder does. Uncommitted edits are not checked: the "
                   "check compares the folder's committed files."):
         assert token in trouble, token
