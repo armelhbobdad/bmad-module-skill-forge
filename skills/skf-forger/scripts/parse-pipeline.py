@@ -10,7 +10,7 @@ Pipeline Mode (references/pipeline-mode.md §1-2) turns a raw code sequence
 anti-patterns.
 Splitting the tokens, expanding aliases against a fixed table, classifying each
 bracket argument, and detecting anti-patterns (duplicates, ordering, missing
-prerequisites) is set/order plumbing with exactly one correct answer per input —
+prerequisites) is set/order plumbing with exactly one correct answer per input,
 so it runs here, not in the prompt. The prompt keeps only the judgment the
 script cannot make: interpreting the user's freeform request into a code
 sequence, and deciding whether to proceed past a warned anti-pattern.
@@ -141,10 +141,10 @@ KNOWN_CODES = frozenset(
     {"SF", "AN", "BS", "CS", "QS", "SS", "US", "AS", "VS", "RA", "TS", "EX", "RS", "DS"}
 )
 
-# The skill each code runs and its description, as the Capabilities rows in
-# the forger's SKILL.md give them (the dash that joins two clauses there
-# reads ": " here). Every plan entry carries both: Pipeline Mode reports the
-# description and invokes the skill by that exact name.
+# The skill each code runs and its description, exactly as the Capabilities
+# rows in the forger's SKILL.md give them. Every plan entry carries both:
+# Pipeline Mode reports the description and invokes the skill by that exact
+# name.
 SKILLS = {
     "SF": ("skf-init-forge", "Initialize forge environment, detect tools, set tier"),
     "AN": ("skf-analyze-source", "Discover what to skill in a large repo: produces recommended skill briefs"),
@@ -171,7 +171,7 @@ SKILLS = {
 # code, a `min:N` bracket is ignored (recorded as `min: null`, with a warning).
 THRESHOLD_CODES = frozenset({"AN", "TS"})
 
-# Alias table — mirrors pipeline-contracts.md. `forge-auto`'s TS[min:90] gate is
+# Alias table: mirrors pipeline-contracts.md. `forge-auto`'s TS[min:90] gate is
 # non-default and is kept in lockstep with init.md §1b's forge-auto → 90 lookup.
 ALIASES = {
     "forge-auto": ["AN[auto]", "BS[auto]", "CS", "TS[min:90]", "EX"],
@@ -180,7 +180,7 @@ ALIASES = {
     "maintain": ["AS", "US", "TS", "EX"],
 }
 DEPRECATED_ALIASES = {"deepwiki": "forge-auto"}  # renamed; still expands
-REMOVED_ALIASES = {"onboard"}  # no expansion — the forger HALTs
+REMOVED_ALIASES = {"onboard"}  # no expansion; the forger HALTs
 
 # The arguments each alias takes after it, in order. Each names the input of
 # the alias's first workflow that receives it: analyze-source's project_path,
@@ -230,7 +230,7 @@ VALUE_FLAGS = {"--pin": "pin"}
 IGNORED_FLAGS = frozenset({"--headless", "-H"})
 
 _TOKEN_RE = re.compile(r"^([A-Za-z]+)(?:\[([^\]]*)\])?$")
-_ARROWS = re.compile(r"->|→|—>|»")
+_ARROWS = re.compile(r"->|→|\u2014>|»")
 _MIN_RE = re.compile(r"min:(\d+)", re.IGNORECASE)
 # `min`, `min:`, `min=80`, `MIN:80%`: a threshold written wrong. A target such
 # as `minimatch` does not match, because no `:` or `=` follows `min`.
@@ -407,7 +407,7 @@ def _detect_anti_patterns(plan, *, forge_data_folder=None, skills_output_folder=
             {
                 "pattern": "ex-before-ts",
                 "codes": ["EX", "TS"],
-                "message": "EX (export) runs before TS (test) — exporting an untested skill",
+                "message": "EX (export) runs before TS (test): exporting an untested skill",
                 "suggestion": "move TS before EX",
             }
         )
@@ -418,7 +418,7 @@ def _detect_anti_patterns(plan, *, forge_data_folder=None, skills_output_folder=
             {
                 "pattern": "cs-without-brief",
                 "codes": ["CS"],
-                "message": "CS (compile) has no preceding BS or AN — compiling without a brief",
+                "message": "CS (compile) has no preceding BS or AN: compiling without a brief",
                 "suggestion": "use QS for the quick path, or add AN/BS to produce a brief",
             }
         )
@@ -430,7 +430,7 @@ def _detect_anti_patterns(plan, *, forge_data_folder=None, skills_output_folder=
             {
                 "pattern": "us-without-audit",
                 "codes": ["US"],
-                "message": "US (update) has no preceding AS — updating without an audit",
+                "message": "US (update) has no preceding AS: updating without an audit",
                 "suggestion": "run AS first to detect what changed",
             }
         )
