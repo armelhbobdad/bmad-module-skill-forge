@@ -80,7 +80,8 @@ do not. Every pattern here reads a line in linear time: a heading's closing
 `#`s, its marks and its version are read with string code or anchored
 patterns, and the link and bold patterns stop at the next mark, so a long
 crafted line in a pull request body cannot stall the scan. Nor can a crafted
-number stop it: a version part longer than 9 digits is no version.
+number stop it: a major or minor part longer than 9 digits gives no version,
+and a longer patch part is left off (`1.2.1234567890` reads as 1.2).
 Nothing is silently destroyed: a collapsed record carries `occurrences` and
 `duplicate_of`, and the counts of what was collapsed and capped are reported
 so the step can log them.
