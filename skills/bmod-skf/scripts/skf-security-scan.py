@@ -117,7 +117,8 @@ security_result, from the first rule that applies:
            time limit then stopped the scan (the note says so)
   skipped  the package is not a folder, the scan failed, or the time limit
            passed before the scan finished and nothing was found
-  pass     every file was read and nothing was found
+  pass     every file was read, less the binary images, fonts, audio and
+           video counted in the note, and nothing was found
 
 Exit codes:
   0  a result was printed (every security_result: the scan never fails a run)
