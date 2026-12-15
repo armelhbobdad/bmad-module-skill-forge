@@ -2,7 +2,7 @@
 
 ## Principle
 
-Agent-level knowledge files capture cross-cutting principles and patterns that Ferris applies across multiple workflows. They are distinct from workflow `references/` and `assets/` files, which contain step-specific operational artifacts. Knowledge is loaded just-in-time when a workflow step directs — never preloaded into context.
+Agent-level knowledge files capture cross-cutting principles and patterns that Ferris applies across multiple workflows. They are distinct from workflow `references/` and `assets/` files, which contain step-specific operational artifacts. Knowledge is loaded just-in-time when a workflow step directs, never preloaded into context.
 
 ## Rationale
 
@@ -41,8 +41,8 @@ With knowledge files:
 ## JiT Loading Protocol
 
 1. Ferris receives a task or workflow activation
-2. Consult `skf-knowledge-index.csv` to identify relevant knowledge fragments by tags or description. The `tier` column classifies fragments as `core` (always relevant when the domain applies) or `extended` (load only when the specific scenario is active — e.g., `doc-fetcher.md` only when `doc_urls` are present in the brief)
-3. Load only the files needed for the current task — never bulk-load all knowledge
+2. Consult `skf-knowledge-index.csv` to identify relevant knowledge fragments by tags or description. The `tier` column classifies fragments as `core` (always relevant when the domain applies) or `extended` (load only when the specific scenario is active, e.g., `doc-fetcher.md` only when `doc_urls` are present in the brief)
+3. Load only the files needed for the current task; never bulk-load all knowledge
 4. Apply knowledge principles during workflow execution alongside step-specific `references/` and `assets/` files
 
 ## Knowledge vs. Data
@@ -57,8 +57,8 @@ With knowledge files:
 
 ## Related Fragments
 
-- [confidence-tiers.md](confidence-tiers.md) — the trust model that underpins extraction and scoring
-- [skill-lifecycle.md](skill-lifecycle.md) — the end-to-end pipeline connecting all workflows
-- [progressive-capability.md](progressive-capability.md) — tier philosophy that affects every workflow
+- [confidence-tiers.md](confidence-tiers.md): the trust model that underpins extraction and scoring
+- [skill-lifecycle.md](skill-lifecycle.md): the end-to-end pipeline connecting all workflows
+- [progressive-capability.md](progressive-capability.md): tier philosophy that affects every workflow
 
 _Source: synthesized from the v6 module.yaml, README.md, and workflow README_

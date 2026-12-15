@@ -2,13 +2,13 @@
 
 ## Principle
 
-QMD collections in the Skill Forge follow a **progressive registry architecture**: workflow steps that produce artifacts index them into QMD collections and register them in `forge-tier.yaml`. Downstream workflow steps discover and query collections through the registry — never by convention or assumption. Collections are created by producers, consumed by searchers, and maintained by a janitor.
+QMD collections in the Skill Forge follow a **progressive registry architecture**: workflow steps that produce artifacts index them into QMD collections and register them in `forge-tier.yaml`. Downstream workflow steps discover and query collections through the registry, never by convention or assumption. Collections are created by producers, consumed by searchers, and maintained by a janitor.
 
 ## Rationale
 
 Early SKF versions used a blind auto-index strategy: setup would scan all project directories and index them into QMD collections. This created three problems:
 
-- On fresh workspaces, auto-indexing found nothing — wasted work
+- On fresh workspaces, auto-indexing found nothing: wasted work
 - Raw source code indexing produced low signal-to-noise search results
 - No connection between what was indexed and what workflows actually queried
 
@@ -40,7 +40,7 @@ qmd_collections:
     source_workflow: "brief-skill"
     skill_name: "my-lib"
     created_at: "2026-03-14"
-    # status: "pending"    # Optional — see below
+    # status: "pending"    # Optional (see below)
 ```
 
 `created_at` holds an ISO 8601 date or UTC time. `skf-forge-tier-rw.py register-qmd-collection` stamps the current UTC time, to the second, on an entry that gives none, which is how create-skill registers its collections, and `read --fresh-within-hours` reads either form, a date as midnight UTC.
@@ -53,10 +53,10 @@ The `status` field is present only when the embed check of the workflow that reg
 
 | Type | Producer | Content | Primary Consumers |
 | --- | --- | --- | --- |
-| `extraction` | create-skill step 7 | Compiled SKILL.md, references, context-snippet — structured, confidence-rated exports | audit-skill (drift detection), update-skill (T2 enrichment) |
-| `brief` | brief-skill step 5 | skill-brief.yaml — intent, scope, target repository metadata | Portfolio-level search (cross-skill deduplication) |
-| `temporal` | create-skill step 3b | GitHub issues, PRs, releases, changelogs — historical and planned context at T2 confidence | step 4 enrichment (temporal annotations per exported function) |
-| `docs` | create-skill step 3c | Fetched external documentation — API references, guides, usage examples (T3 confidence) | step 4 enrichment (cross-reference doc context with source-extracted functions) |
+| `extraction` | create-skill step 7 | Compiled SKILL.md, references, context-snippet: structured, confidence-rated exports | audit-skill (drift detection), update-skill (T2 enrichment) |
+| `brief` | brief-skill step 5 | skill-brief.yaml: intent, scope, target repository metadata | Portfolio-level search (cross-skill deduplication) |
+| `temporal` | create-skill step 3b | GitHub issues, PRs, releases, changelogs: historical and planned context at T2 confidence | step 4 enrichment (temporal annotations per exported function) |
+| `docs` | create-skill step 3c | Fetched external documentation: API references, guides, usage examples (T3 confidence) | step 4 enrichment (cross-reference doc context with source-extracted functions) |
 
 ### Lifecycle
 
@@ -83,7 +83,7 @@ A new QMD collection type is justified ONLY when:
 2. The data is not already accessible through existing artifacts (provenance map, file I/O)
 3. QMD search adds value beyond what direct file reading provides
 
-Human readability alone is not sufficient justification — the file is already on disk.
+Human readability alone is not sufficient justification: the file is already on disk.
 
 ## Rejected Candidates
 
@@ -103,7 +103,7 @@ Human readability alone is not sufficient justification — the file is already 
 
 **Proposal:** Index the analyze-source decomposition report as a `{name}-analysis` collection.
 
-**Rejection reason:** Decision artifact, not a compilation input. The analyze-source report tells users which skills to create, but create-stack-skill works from individual skill artifacts, not the analysis report. The only consumer would be a human reading the file — which they can do directly.
+**Rejection reason:** Decision artifact, not a compilation input. The analyze-source report tells users which skills to create, but create-stack-skill works from individual skill artifacts, not the analysis report. The only consumer would be a human reading the file, which they can do directly.
 
 ## Relationship to CCC Index Registry
 
@@ -117,7 +117,7 @@ The `ccc_index_registry` array in forge-tier.yaml is a **parallel but separate**
 | **Janitor** | setup step 3 (orphan/stale QMD collection cleanup, pending-mark clearing) | setup step 3 section 5b (stale path cleanup) |
 | **Availability** | Deep tier only | Forge+ and Deep tiers |
 
-These registries are orthogonal — they never reference each other, and their janitor sections operate independently.
+These registries are orthogonal: they never reference each other, and their janitor sections operate independently.
 
 ## Pattern Examples
 
@@ -149,8 +149,8 @@ Then append/replace the registry entry in forge-tier.yaml. Failures never block 
 
 ## Related Fragments
 
-- [progressive-capability.md](progressive-capability.md) — tier model that gates QMD availability to Deep tier
-- [skill-lifecycle.md](skill-lifecycle.md) — end-to-end pipeline showing where producers and consumers sit
-- [provenance-tracking.md](provenance-tracking.md) — provenance map that provides file:line context without QMD
+- [progressive-capability.md](progressive-capability.md): tier model that gates QMD availability to Deep tier
+- [skill-lifecycle.md](skill-lifecycle.md): end-to-end pipeline showing where producers and consumers sit
+- [provenance-tracking.md](provenance-tracking.md): provenance map that provides file:line context without QMD
 
 _Source: progressive QMD registry architecture implemented across setup, brief-skill, create-skill, audit-skill, and update-skill workflows_

@@ -22,8 +22,8 @@ SKF's config lists IDE identifiers under the `ides` key of `[modules.skf]`, whic
 
 Each IDE has two independent properties:
 
-- **Context File** — the file the IDE reads for passive skill context
-- **Skill Root** — the directory where the installer places skill files (matches `target_dir` in `platform-codes.yaml`)
+- **Context File**: the file the IDE reads for passive skill context
+- **Skill Root**: the directory where the installer places skill files (matches `target_dir` in `platform-codes.yaml`)
 
 ### Dedicated context file IDEs
 

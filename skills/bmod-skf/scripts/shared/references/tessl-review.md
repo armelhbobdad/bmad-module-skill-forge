@@ -30,17 +30,17 @@ The helper prints one JSON object whose keys are always present. Both workflows 
 
 | `status` | Summary starts with | Meaning |
 |---|---|---|
-| `reviewed` | `reviewed — score` | Tessl finished. The scores, validation findings and suggestions are filled in. |
-| `pending` | `no result yet — Tessl Review run` | Tessl accepted the review and SKF has not seen it finish. The calling step collects it again until its sixth `collect`, which reports `timeout` instead. |
-| `off` | `off —` | `tessl_review_workspace` is not set. |
-| `invalid-config` | `not run — tessl_review_workspace must be` | The key holds something that is not a workspace name of letters, digits, `.`, `_` and `-`. |
-| `not-installed` | `not run — tessl is not installed` | Neither `tessl` nor a cached npm launcher was found. |
-| `signed-out` | `not run — not signed in to Tessl` | `tessl whoami` or the review reported that the user is not signed in. |
-| `command-unavailable` | `not run — the installed tessl has no working review run command` | The installed tessl lacks or replaced `tessl review run`. |
-| `unknown-run` | `no result — Tessl has no review run` | `tessl review view` found no review with the run id `collect` was given, or that id is not a Tessl run id. |
-| `timeout` | `no result — Tessl Review run` | SKF had not seen the review finish when the sixth `collect` ended: Tessl was still working, or its last checks failed or did not answer. The review may still complete in the workspace (`tessl review view <run id>`). |
-| `failed` | `failed —` | tessl's own message, for example about the workspace, or a skill file the helper could not read, or a tessl call that did not answer in time. The steps record `failed — stopped before skf-tessl-review.py reported a result` when the shell tool stopped a helper call, and keep the run id when Tessl had accepted the review. |
-| `parse-failure` | `failed — Tessl Review output could not be read` | tessl printed no review SKF can read. |
+| `reviewed` | `reviewed: score` | Tessl finished. The scores, validation findings and suggestions are filled in. |
+| `pending` | `no result yet: Tessl Review run` | Tessl accepted the review and SKF has not seen it finish. The calling step collects it again until its sixth `collect`, which reports `timeout` instead. |
+| `off` | `off:` | `tessl_review_workspace` is not set. |
+| `invalid-config` | `not run: tessl_review_workspace must be` | The key holds something that is not a workspace name of letters, digits, `.`, `_` and `-`. |
+| `not-installed` | `not run: tessl is not installed` | Neither `tessl` nor a cached npm launcher was found. |
+| `signed-out` | `not run: not signed in to Tessl` | `tessl whoami` or the review reported that the user is not signed in. |
+| `command-unavailable` | `not run: the installed tessl has no working review run command` | The installed tessl lacks or replaced `tessl review run`. |
+| `unknown-run` | `no result: Tessl has no review run` | `tessl review view` found no review with the run id `collect` was given, or that id is not a Tessl run id. |
+| `timeout` | `no result: Tessl Review run` | SKF had not seen the review finish when the sixth `collect` ended: Tessl was still working, or its last checks failed or did not answer. The review may still complete in the workspace (`tessl review view <run id>`). |
+| `failed` | `failed:` | tessl's own message, for example about the workspace, or a skill file the helper could not read, or a tessl call that did not answer in time. The steps record `failed: stopped before skf-tessl-review.py reported a result` when the shell tool stopped a helper call, and keep the run id when Tessl had accepted the review. |
+| `parse-failure` | `failed: Tessl Review output could not be read` | tessl printed no review SKF can read. |
 
 Only `reviewed` produces a score. For every other status the scores are null, and test-skill then scores External Validation from SKF Skill Check alone.
 

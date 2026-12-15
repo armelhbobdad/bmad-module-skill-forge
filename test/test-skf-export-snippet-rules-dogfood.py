@@ -214,7 +214,7 @@ def test_the_key_api_summary_header_is_one_the_floor_reads():
     table, so their floor came out empty. The assembly rules now give the literal header, and its first cell
     (and the mixed table's `Export`) is one `_floor_table_header` accepts; `Name` stays out on purpose. The header
     has a Kind column (13.1.0 review), the one the floor needs to check a Key parameters form (#997)."""
-    section_4 = _slice(_read(ASSEMBLY), "**Section 4 \u2014 Key API Summary", "**Section 4b")
+    section_4 = _slice(_read(ASSEMBLY), "**Section 4: Key API Summary", "**Section 4b")
     [header] = re.findall(r"`(\| [^`]+ \|)`", section_4)
     cells = [cell.strip() for cell in header.strip("|").split("|")]
     assert (cells, header) == (["Function", "Kind", "Purpose", "Key parameters"],
@@ -248,7 +248,7 @@ def test_the_kind_cell_uses_the_words_the_floor_reads_as_callable():
     """Round 2 of the review: a Kind cell that copied `export_type` as `async_function` or `dataclass` would name
     no callable to the floor, so the row's Key parameters form went unchecked. The rule maps each such kind to the
     floor's word, as its PROVENANCE_KINDS does, and every word it gives a callable kind is one the floor reads."""
-    section_4 = _slice(_read(ASSEMBLY), "**Section 4 \u2014 Key API Summary", "**Section 4b")
+    section_4 = _slice(_read(ASSEMBLY), "**Section 4: Key API Summary", "**Section 4b")
     bullet = _slice(section_4, "- Each row's Kind cell", "\n")
     found = re.search(r"`function` for (.+?), `class` for (.+?), and the map's own word for any other kind", bullet)
     assert found, bullet

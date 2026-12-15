@@ -24,7 +24,7 @@ The forger also accepts common pipeline aliases:
 | `forge-quick` | `QS TS EX` | Quick skill pipeline |
 | `maintain` | `AS US TS EX` | Maintenance cycle (audit → update → test → export) |
 
-**Deprecated alias:** `deepwiki` resolves to `forge-auto` (renamed to avoid collision with the DeepWiki MCP — the pipeline auto-forges a verified skill and does not call that MCP). It still works but emits a one-time deprecation notice.
+**Deprecated alias:** `deepwiki` resolves to `forge-auto` (renamed to avoid collision with the DeepWiki MCP; the pipeline auto-forges a verified skill and does not call that MCP). It still works but emits a one-time deprecation notice.
 
 **Setup first:** `SF` before an alias, as in `SF forge-auto <repo-or-doc-url>`, runs Setup Forge, then the alias's chain. The alias keeps its threshold (forge-auto's `TS[min:90]`), and its arguments go to the workflow after SF. `SF deepwiki <url>` works too, and `SF onboard` stops as `onboard` does.
 
@@ -32,12 +32,12 @@ The forger also accepts common pipeline aliases:
 
 ## Pipeline Rules
 
-1. **Left to right execution** — each workflow completes before the next begins
-2. **Headless implied** — pipelines activate `{headless_mode}` automatically for all workflows in the chain (the user already committed to the sequence)
-3. **Data forwarding** — the forger resolves output-to-input mapping between adjacent workflows (see Data Flow table)
-4. **Circuit breakers** — if a workflow's output fails its quality check, the pipeline halts with a summary of what completed and what remains
-5. **Error halts propagate** — if any workflow hard-halts, the pipeline stops immediately
-6. **Progress reporting** — the forger reports completion of each workflow before starting the next
+1. **Left to right execution**: each workflow completes before the next begins
+2. **Headless implied**: pipelines activate `{headless_mode}` automatically for all workflows in the chain (the user already committed to the sequence)
+3. **Data forwarding**: the forger resolves output-to-input mapping between adjacent workflows (see Data Flow table)
+4. **Circuit breakers**: if a workflow's output fails its quality check, the pipeline halts with a summary of what completed and what remains
+5. **Error halts propagate**: if any workflow hard-halts, the pipeline stops immediately
+6. **Progress reporting**: the forger reports completion of each workflow before starting the next
 7. **A missing result line halts**: a workflow that printed no envelope line has no result to read, whatever the process exit code: it was cut off, or could not write its result, so the pipeline halts with `no-result` (SF: with the line it did display, or `no-result` when it displayed none), and the forger never reads a `-latest.json` file in its place
 
 ## Pipeline Arguments
@@ -56,7 +56,7 @@ How outputs from one workflow become inputs to the next:
 | AN | CS | `skill-brief.yaml` paths from generated briefs | Forger passes each `brief_path` written by AN to CS; in batch mode, CS processes all sequentially |
 | BS | CS | `skill-brief.yaml` path | Forger passes the brief path written by BS as `brief_path` to CS |
 | CS | TS | skill name (derived from brief) | Forger passes the `skill_name` from the completed CS to TS |
-| CS | EX | skill name | Same — forger resolves the created skill's name |
+| CS | EX | skill name | Same: forger resolves the created skill's name |
 | TS | EX | skill name + settled verdict | EX runs only when TS settled PASS (`next_workflow` is `export-skill`); FAIL, INCONCLUSIVE and pass-with-drift halt the pipeline before EX, with the verdict as the halt reason |
 | QS | TS | skill name (from `repo_name`) | Forger passes the quick-skill's output name to TS. TS tests the version `active` names: QS runs headless here, so when `active` names another workflow's build QS keeps it there (`summary.active_pointer` `kept-prior-active`) and TS tests that build, not the quick skill |
 | QS | EX | skill name | Same, so EX then exports the build `active` names |
@@ -87,8 +87,8 @@ Override syntax: `TS[min:80]` sets the test-skill threshold to 80 for this pipel
 Brackets after a workflow code (`CODE[value]`) are parsed as follows:
 
 - **Circuit breaker override**: `min:N` where N is a number, on AN or TS (the override syntax above), e.g. `TS[min:80]`
-- **Mode flag**: `auto` — e.g., `AN[auto]` activates auto mode for that workflow. The workflow's first step reads the flag from pipeline data context and routes to the appropriate auto-mode step file.
-- **Target argument**: any other value — e.g., `CS[cocoindex]` passes "cocoindex" as the target to CS
+- **Mode flag**: `auto`, e.g., `AN[auto]` activates auto mode for that workflow. The workflow's first step reads the flag from pipeline data context and routes to the appropriate auto-mode step file.
+- **Target argument**: any other value, e.g., `CS[cocoindex]` passes "cocoindex" as the target to CS
 
 The keywords `min` and `auto` match in any case (`TS[MIN:80]`). A bracket that starts like `min` but is not `min:<number>` (`TS[min:80%]`, `TS[min=80]`) is malformed: the pipeline stops before any workflow runs rather than pass it on as a target.
 

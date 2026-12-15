@@ -2,7 +2,7 @@
 
 ## Principle
 
-Every instruction, signature, parameter, and behavioral claim in a generated skill must trace to a verifiable source location. Content that cannot be cited from source code, documentation, or verified external references is excluded — never guessed, inferred, or fabricated.
+Every instruction, signature, parameter, and behavioral claim in a generated skill must trace to a verifiable source location. Content that cannot be cited from source code, documentation, or verified external references is excluded, never guessed, inferred, or fabricated.
 
 ## Rationale
 
@@ -31,7 +31,7 @@ With zero hallucination enforcement:
 [AST:src/parser.ts:L42]
 
 ## `validate(data: unknown): boolean`
-[SRC:src/validator.ts:L18] — parameter type not annotated in source
+[SRC:src/validator.ts:L18] (parameter type not annotated in source)
 ```
 
 **Key Points:**
@@ -47,14 +47,14 @@ With zero hallucination enforcement:
 
 ```
 ### Coverage Gaps
-- `initializeCache()` — internal caching behavior not fully traceable;
+- `initializeCache()`: internal caching behavior not fully traceable;
   implementation references external service not available for inspection
 ```
 
 **Key Points:**
 - Absence is documented as a gap, not filled with speculation
 - Coverage gaps inform the test-skill scoring (reduces coverage score, not coherence)
-- Gaps are actionable — they tell the user what to add via \[MANUAL\] sections
+- Gaps are actionable: they tell the user what to add via \[MANUAL\] sections
 
 ### Example 3: Quick Tier Without AST
 
@@ -76,16 +76,16 @@ With zero hallucination enforcement:
 ```
 
 **Key Points:**
-- Quick tier skills are legitimate — lower confidence, not lower integrity
+- Quick tier skills are legitimate: lower confidence, not lower integrity
 - T1-low citations still reference real source locations
 - Metadata makes the confidence distribution transparent
 
 ## Anti-Patterns
 
-- Inferring return types from variable names or function names — use `unknown` if not annotated
+- Inferring return types from variable names or function names: use `unknown` if not annotated
 - Copying usage examples from README without verifying they match current source signatures
 - Describing "typical usage patterns" from training data rather than from the actual codebase
-- Omitting the confidence tier from citations — every citation must declare its trust level
+- Omitting the confidence tier from citations: every citation must declare its trust level
 
 ## Checklist
 
@@ -97,8 +97,8 @@ With zero hallucination enforcement:
 
 ## Related Fragments
 
-- [confidence-tiers.md](confidence-tiers.md) — defines the T1/T1-low/T2/T3 trust model
-- [provenance-tracking.md](provenance-tracking.md) — the mechanism for recording and verifying citations
-- [progressive-capability.md](progressive-capability.md) — how tier affects extraction without compromising integrity
+- [confidence-tiers.md](confidence-tiers.md): defines the T1/T1-low/T2/T3 trust model
+- [provenance-tracking.md](provenance-tracking.md): the mechanism for recording and verifying citations
+- [progressive-capability.md](progressive-capability.md): how tier affects extraction without compromising integrity
 
 _Source: distilled from agent principles, create-skill extraction logic, and update-skill merge rules_

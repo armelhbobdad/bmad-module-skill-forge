@@ -35,7 +35,7 @@ prdAvailable: <true|false>
 
 `architectureDoc`, the path of the architecture document the report verified, is optional: a consumer can offer it as its own default, and reads an empty or absent value as none.
 
-**Unknown `schemaVersion` MUST fail loudly in consumers — never silently proceed.** Consumers check `schemaVersion == "1.0"` and emit an explicit error if mismatched.
+**Unknown `schemaVersion` MUST fail loudly in consumers, never silently proceed.** Consumers check `schemaVersion == "1.0"` and emit an explicit error if mismatched.
 
 ## Per-pair verdict tokens (case-sensitive)
 

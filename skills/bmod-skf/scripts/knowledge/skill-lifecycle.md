@@ -6,7 +6,7 @@ The 15 SKF workflows form an end-to-end pipeline from source discovery through v
 
 ## Rationale
 
-Skills are not created in a single step — they move through discovery, design, compilation, verification, and distribution phases. Each phase has dedicated workflows with specific inputs and outputs. The lifecycle model prevents users from skipping critical steps and ensures artifacts flow cleanly between workflows.
+Skills are not created in a single step; they move through discovery, design, compilation, verification, and distribution phases. Each phase has dedicated workflows with specific inputs and outputs. The lifecycle model prevents users from skipping critical steps and ensures artifacts flow cleanly between workflows.
 
 Without lifecycle awareness:
 - Users jump to create-skill without proper analysis or briefing
@@ -15,7 +15,7 @@ Without lifecycle awareness:
 
 With lifecycle awareness:
 - Ferris recommends the appropriate entry point based on the user's context
-- Artifact dependencies are explicit — each workflow declares its inputs
+- Artifact dependencies are explicit: each workflow declares its inputs
 - The full pipeline produces verified, export-ready skills with complete provenance
 
 ## Pipeline Phases
@@ -25,10 +25,10 @@ With lifecycle awareness:
 | Setup | SF (Setup Forge) | Detect environment and set capability tier | `forge-tier.yaml` |
 | Discovery | AN (Analyze Source) | Scan project, identify skillable units | Analysis report, skill briefs |
 | Design | BS (Brief Skill) | Interactive scope definition for one skill | `skill-brief.yaml` |
-| Compilation | CS, QS, SS (Create/Quick/Stack) | Extract source and compile skill | `SKILL.md`, metadata, provenance, `scripts/`, `assets/` (when source contains them) — written to `{skill_package}` and `{forge_version}` (see [version-paths.md](version-paths.md)) |
+| Compilation | CS, QS, SS (Create/Quick/Stack) | Extract source and compile skill | `SKILL.md`, metadata, provenance, `scripts/`, `assets/` (when source contains them), written to `{skill_package}` and `{forge_version}` (see [version-paths.md](version-paths.md)) |
 | Architecture Verification | VS, RA (Verify Stack, Refine Architecture) | Pre-code feasibility check and architecture refinement | Feasibility report, refined architecture doc |
 | Maintenance | US, AS (Update/Audit) | Detect drift and refresh skills | Updated `SKILL.md`, drift report |
-| Verification | TS (Test Skill) | Quality gate — completeness scoring | Test report, pass/fail decision |
+| Verification | TS (Test Skill) | Quality gate: completeness scoring | Test report, pass/fail decision |
 | Distribution | EX (Export Skill) | Package and inject into agent context | agentskills.io bundle, snippets |
 | Management | RS, DS (Rename/Drop) | Rename or retire skills and versions | Renamed skill group, deprecated/purged versions |
 | Orchestration | CA (Campaign) | Drive many skills through the pipeline in dependency order, across sessions | `_campaign-state.yaml`, `campaign-report.md`, and each skill's own artifacts |
@@ -66,7 +66,7 @@ SF → QS → EX
 ```
 
 1. **SF** ensures environment is configured
-2. **QS** resolves a package name or URL to source and compiles directly — no brief needed
+2. **QS** resolves a package name or URL to source and compiles directly, no brief needed
 3. **EX** packages for distribution (optional TS between QS and EX for quality assurance)
 
 ### Pre-Code Stack Verification
@@ -77,7 +77,7 @@ SF → CS×N (per library) → VS → RA → SS (compose) → TS → EX
 
 1. **SF** ensures environment is configured
 2. **CS** compiles individual skills for each library in the stack
-3. **VS** cross-references skills against architecture and PRD — produces a feasibility report with verdicts
+3. **VS** cross-references skills against architecture and PRD, and produces a feasibility report with verdicts
 4. **RA** refines the architecture document using skill API evidence and VS findings
 5. **SS** (compose-mode) synthesizes the stack skill from individual skills + refined architecture
 6. **TS** verifies the composed stack skill
@@ -101,8 +101,8 @@ RS or DS → EX
 ```
 
 1. **RS** renames a skill across all versions (transactional copy-verify-delete), OR
-2. **DS** drops a specific version (soft — deprecate, or hard — purge) or the entire skill
-3. **EX** rebuilds platform context files (CLAUDE.md/AGENTS.md/.cursorrules) to reflect the management operation — deprecated versions are excluded, renamed skills appear under their new name
+2. **DS** drops a specific version (soft: deprecate, or hard: purge) or the entire skill
+3. **EX** rebuilds platform context files (CLAUDE.md/AGENTS.md/.cursorrules) to reflect the management operation: deprecated versions are excluded, renamed skills appear under their new name
 
 ## Pattern Examples
 
@@ -125,7 +125,7 @@ RS or DS → EX
 
 **Key Points:**
 - SF is always prerequisite (but only needs to run once per project)
-- Quick skill (QS) skips briefing — appropriate for well-known packages
+- Quick skill (QS) skips briefing, appropriate for well-known packages
 - Analyze source (AN) is the brownfield entry point for large projects
 
 ### Example 2: Artifact Flow Between Workflows
@@ -139,9 +139,9 @@ SF → forge-tier.yaml
 AN → analysis-report.md + skill-brief.yaml[]
        ↓ (briefs consumed by CS)
 CS → {skill_package}/SKILL.md + metadata.json + {forge_version}/provenance-map.json + scripts/ + assets/ (when present) + evidence-report.md
-       ↓ (skill consumed by TS — resolved via active version)
+       ↓ (skill consumed by TS, resolved via active version)
 TS → {forge_version}/test-report.md (pass/fail gate)
-       ↓ (passing skill consumed by EX — resolved via export manifest v2)
+       ↓ (passing skill consumed by EX, resolved via export manifest v2)
 EX → agentskills.io bundle + context snippets (flat platform paths)
 
 VS → feasibility-report-{project_slug}-{timestamp}.md + a feasibility-report-{project_slug}-latest.md copy (verdict + integration verdicts)
@@ -152,10 +152,10 @@ SS (compose) → SKILL.md (stack skill synthesized from individual skills + arch
 ```
 
 **Key Points:**
-- `forge-tier.yaml` is the universal dependency — all workflows read it
+- `forge-tier.yaml` is the universal dependency: all workflows read it
 - Skill briefs are the handoff between discovery/design and compilation
-- TS acts as a gate — failing skills do not proceed to EX
-- VS/RA form a pre-code verification loop — rerun after architecture changes
+- TS acts as a gate: failing skills do not proceed to EX
+- VS/RA form a pre-code verification loop; rerun after architecture changes
 
 ### Example 3: Stack Skill vs. Individual Skills
 
@@ -191,18 +191,18 @@ Pipelines automatically activate headless mode. The forger passes data between w
 
 ## Integration Points
 
-- **Setup Forge** must run before any other workflow — it establishes the tier
+- **Setup Forge** must run before any other workflow: it establishes the tier
 - **Analyze Source** and **Brief Skill** are alternative entry points to compilation
-- **Test Skill** is optional but recommended — the quality gate before export
+- **Test Skill** is optional but recommended: the quality gate before export
 - **Audit Skill** and **Update Skill** form the maintenance loop
 - **Verify Stack** and **Refine Architecture** form the pre-code verification path
-- **Export Skill** is the terminal workflow — it produces the distributable artifact
+- **Export Skill** is the terminal workflow; it produces the distributable artifact
 
 ## Related Fragments
 
-- [progressive-capability.md](progressive-capability.md) — how the forge tier affects each pipeline phase
-- [agentskills-spec.md](agentskills-spec.md) — the output format that export-skill packages
-- [provenance-tracking.md](provenance-tracking.md) — how provenance flows through the pipeline
-- [version-paths.md](version-paths.md) — version-aware storage layout, path templates, and migration rules
+- [progressive-capability.md](progressive-capability.md): how the forge tier affects each pipeline phase
+- [agentskills-spec.md](agentskills-spec.md): the output format that export-skill packages
+- [provenance-tracking.md](provenance-tracking.md): how provenance flows through the pipeline
+- [version-paths.md](version-paths.md): version-aware storage layout, path templates, and migration rules
 
 _Source: synthesized from all 15 workflow SKILL.md files (including VS, RA, RS, DS, CA) and module-help.csv_

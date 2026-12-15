@@ -2,7 +2,7 @@
 
 ## Principle
 
-Sections marked with `[MANUAL]` delimiters contain developer-authored content that the forge never modifies, regenerates, or removes. The merge algorithm treats \[MANUAL\] blocks as inviolable during updates — they are preserved in place, and any conflict between generated content and manual content is escalated to the user.
+Sections marked with `[MANUAL]` delimiters contain developer-authored content that the forge never modifies, regenerates, or removes. The merge algorithm treats \[MANUAL\] blocks as inviolable during updates: they are preserved in place, and any conflict between generated content and manual content is escalated to the user.
 
 ## Rationale
 
@@ -35,7 +35,7 @@ by the forge during updates or regeneration.
 - `section-name` must be unique within the file
 - Opening and closing markers must match exactly
 - Multiple \[MANUAL\] blocks allowed per file
-- Nested \[MANUAL\] blocks are forbidden — trigger an ERROR if detected
+- Nested \[MANUAL\] blocks are forbidden: trigger an ERROR if detected
 - Markers apply to any output file: `SKILL.md`, `references/*.md`, integration files
 
 ### [MANUAL] Subdirectories
@@ -61,7 +61,7 @@ Runs pending database migrations in sequence.
 **Parameters:**
 | Name | Type | Required | Default |
 | --- | --- | --- | --- |
-| config | `MigrateConfig` | yes | — |
+| config | `MigrateConfig` | yes | none |
 
 [AST:src/migrate.ts:L15]
 
@@ -70,7 +70,7 @@ Runs pending database migrations in sequence.
 ### Migration Gotchas
 
 - Always run `backupDatabase()` before migration in production
-- Migrations are not reversible after v2.3.0 — the rollback API was removed
+- Migrations are not reversible after v2.3.0: the rollback API was removed
 - If using connection pooling, set `pool.max = 1` during migration to avoid lock conflicts
 
 <!-- [/MANUAL:migrate-notes] -->
@@ -95,7 +95,7 @@ Runs pending database migrations in sequence.
 **Key Points:**
 - \[MANUAL\] blocks are extracted before regeneration and re-inserted after
 - Position is determined by parent section, not absolute line number
-- The merge is deterministic — same inputs always produce same output
+- The merge is deterministic: same inputs always produce same output
 
 ### Example 3: Conflict Resolution
 
@@ -142,7 +142,7 @@ WARNING: Orphaned [MANUAL] block detected
 
 The audit-skill workflow detects \[MANUAL\] section integrity issues:
 - **Malformed markers**: Missing closing tag, mismatched names
-- **Nested markers**: \[MANUAL\] inside \[MANUAL\] — always an error
+- **Nested markers**: \[MANUAL\] inside \[MANUAL\] (always an error)
 - **Stale references**: \[MANUAL\] content mentioning exports that no longer exist
 - **Orphaned blocks**: Parent section no longer in the skill
 
@@ -150,15 +150,15 @@ These findings appear in the drift report with appropriate severity classificati
 
 ## Anti-Patterns
 
-- Modifying content inside \[MANUAL\] markers during automated updates — always preserve exactly
-- Silently removing orphaned \[MANUAL\] blocks — always escalate to user
-- Nesting \[MANUAL\] blocks — one level only, nesting is an error
-- Using \[MANUAL\] markers in provenance-map.json or metadata.json — markers are for markdown content files only
+- Modifying content inside \[MANUAL\] markers during automated updates: always preserve exactly
+- Silently removing orphaned \[MANUAL\] blocks: always escalate to user
+- Nesting \[MANUAL\] blocks: one level only, nesting is an error
+- Using \[MANUAL\] markers in provenance-map.json or metadata.json: markers are for markdown content files only
 
 ## Related Fragments
 
-- [provenance-tracking.md](provenance-tracking.md) — how \[MANUAL\] sections interact with provenance (no source location, author: "manual")
-- [zero-hallucination.md](zero-hallucination.md) — \[MANUAL\] sections are the designated space for human-authored claims
-- [skill-lifecycle.md](skill-lifecycle.md) — \[MANUAL\] preservation is critical in the update and audit phases
+- [provenance-tracking.md](provenance-tracking.md): how \[MANUAL\] sections interact with provenance (no source location, author: "manual")
+- [zero-hallucination.md](zero-hallucination.md): \[MANUAL\] sections are the designated space for human-authored claims
+- [skill-lifecycle.md](skill-lifecycle.md): \[MANUAL\] preservation is critical in the update and audit phases
 
 _Source: consolidated from manual-section-rules.md, merge-conflict-rules.md, and update-skill steps_
