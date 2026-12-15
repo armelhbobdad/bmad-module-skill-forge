@@ -107,7 +107,7 @@ Never `rm` and `ln -s` the link by hand: the helper's lock and its refusal to re
 
 ### 4b. Scan the Promoted Package
 
-Run the scan whether or not step 6's SKF Skill Check printed a result. The package is complete once §4 has flipped `active`, so the scan reads what a user gets: every file of `{skill_package}`, the scripts and assets §3 copied from the source and the `scripts/[MANUAL]/` and `assets/[MANUAL]/` files it carried included, and none of the workspace files §3 wrote to `{forge_version}`. Under `--batch`, each brief's step 7 scans that brief's own package.
+Scan the package §3 promoted, which is what a user gets: every file of `{skill_package}`, the scripts and assets §3 copied from the source and the `scripts/[MANUAL]/` and `assets/[MANUAL]/` files it carried included, and none of the workspace files §3 wrote to `{forge_version}`. Under `--batch`, each brief's step 7 scans that brief's own package.
 
 **Once per compile.** When the `- Security:` row under `## Validation Results` in `{forge_version}/evidence-report.md` already starts with `pass`, `warn` or `skipped`, this compile scanned already (the step was resumed after this section): bind `{security_result}` ← that word and go on to §5. Each compile's §3 promotes the staged report, whose row step 6 left as `[PENDING: populated by step 7]`, so a compile that runs again scans again.
 

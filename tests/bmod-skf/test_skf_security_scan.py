@@ -852,8 +852,9 @@ def test_the_helper_runs_whether_or_not_skill_check_is_available():
     quick, create, update, stack = (STEP_FILES[name].read_text(encoding="utf-8") for name in
                                     ("quick-skill", "create-skill", "update-skill", "create-stack-skill"))
     assert "### 4. Scan for Security Issues\n\nRun the scan whether or not SKF Skill Check printed a result." in quick
-    assert ("### 4b. Scan the Promoted Package\n\nRun the scan whether or not step 6's SKF Skill Check printed a "
-            "result.") in create
+    # Create scans in step 7, after step 6's SKF Skill Check, so its opener names the package it scans instead
+    assert "### 4b. Scan the Promoted Package\n\nScan the package \u00a73 promoted, which is what a user gets:" in create
+    assert "complete once \u00a74 has flipped `active`" not in create
     assert "**Security scan**, whether or not SKF Skill Check printed a result:" in update
     assert "### 9. Security Scan\n\nRun the scan whether or not SKF Skill Check printed a result." in stack
     assert "security scan skipped: skill-check unavailable" not in quick + create + update + stack

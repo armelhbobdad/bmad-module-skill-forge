@@ -1348,13 +1348,16 @@ def _scan_reading(text: str) -> str:
 
 
 def test_the_security_scan_reads_the_helpers_result():
-    """#892: step 7 runs skf-security-scan.py on the promoted package whether or not SKF Skill Check printed a
-    result, since SKF Skill Check runs no scan, and binds the Security row from the helper's JSON: its
+    """#892: step 7 runs skf-security-scan.py on the package §3 promoted, on every run, since SKF Skill Check runs no
+    scan (#1345 moved it out of step 6, so no opener ties it to step 6's result), and binds the Security row from the
+    helper's JSON: its
     `security_result` and `note`, each finding an advisory warning, a missing helper `skipped`. The checks are SKF's
     own and keyless."""
     generate = _read(REFS / "generate-artifacts.md")
     scan = _section(generate, "### 4b. Scan the Promoted Package", "### 5. ")
-    assert ("Run the scan whether or not step 6's SKF Skill Check printed a result.") in scan
+    assert scan.startswith("### 4b. Scan the Promoted Package\n\nScan the package §3 promoted, which is what a user "
+                           "gets:")
+    assert "step 6's SKF Skill Check printed" not in scan and "once §4 has flipped" not in scan
     assert _scan_reading(scan) == _scan_reading(_read(QUICK_WRITE)), "read as Quick Skill reads it"
     assert ("It runs SKF's built-in security checks, which need no account or token, so every run scans the "
             "package;") in scan
