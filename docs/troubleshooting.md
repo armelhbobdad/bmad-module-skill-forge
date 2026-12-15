@@ -68,7 +68,7 @@ This is BMAD v6 stopping on purpose, before it changes anything. Skill Forge 13 
 
 ### A message says "Re-install SKF"
 
-Since Skill Forge 13.1, a halt message names the step that brings back a missing file: "ask the bmad skill to run `bmad setup skf`" for a file in `_bmad/skf/scripts/`, or "add Skill Forge again with the skills CLI at the installed version, then ask the bmad skill to run `bmad setup skf`" for a file in your agent's skills folder. A Skill Forge 13.0 message ends with "Re-install SKF" or "Re-install SKF, then re-run ..." instead, wording that comes from Skill Forge 12, whose npm installer copied every file. On Skill Forge 13 it means:
+Since Skill Forge 14.0, a halt message names the step that brings back a missing file: "ask the bmad skill to run `bmad setup skf`" for a file in `_bmad/skf/scripts/`, or "add Skill Forge again with the skills CLI at the installed version, then ask the bmad skill to run `bmad setup skf`" for a file in your agent's skills folder. A Skill Forge 13.0 message ends with "Re-install SKF" or "Re-install SKF, then re-run ..." instead, wording that comes from Skill Forge 12, whose npm installer copied every file. On Skill Forge 13 it means:
 
 1. When the missing file belongs to a skill, in that skill's folder in your agent's skills folder, first add Skill Forge again with the skills CLI at the version you have installed: `npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`, with `-g` for a global install. `<version>` is `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder.
 2. Ask your agent to run `bmad setup skf` (in Claude Code, `/bmad setup skf`). It reinstalls the module scripts in `_bmad/skf/scripts/`, where most of the files these messages name live.

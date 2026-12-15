@@ -8,7 +8,7 @@ Quick Skill, Create Skill, Update Skill and Create Stack Skill run this
 helper on the skill package they wrote. It reads the package's files and
 never runs, imports or uploads any of them: the checks need no account, no
 token and no network, so nothing leaves the machine. They replace the Snyk
-Agent Scan SKF ran before 13.1.
+Agent Scan SKF ran before 14.0.
 
   run    read the package and print one JSON result.
   parse  read a saved `run` stdout and exit code the way a step reads them

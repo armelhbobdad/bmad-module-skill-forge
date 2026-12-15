@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The shared snippet rules and the files that draft a snippet agree (13.0.0 dogfood findings, 13.1.0).
+"""The shared snippet rules and the files that draft a snippet agree (13.0.0 dogfood findings, 14.0.0).
 
 - One T2 rule: the snippet carries no T2 annotation, label or citation, and T2-future content reaches its
   gotchas line only through SKILL.md's `## Migration & Deprecation Warnings` section. skill-sections.md,
@@ -187,7 +187,7 @@ def test_a_null_score_leaves_its_clause_out():
 
 
 def test_a_not_found_note_names_the_reports_the_helper_skipped(tmp_path):
-    """13.1.0 review: a report with no verdict in its frontmatter is skipped as unfinished, and the helper says
+    """14.0.0 review: a report with no verdict in its frontmatter is skipped as unfinished, and the helper says
     `not-found`; the note now names the skipped file, so an operator who expected a finished report can open it."""
     four_b = _slice(_read(LOAD), "### 4b. Check Test Report (Quality Gate)", "### 5.")
     not_found = _slice(four_b, '- `status: "not-found"`', "\n")
@@ -213,7 +213,7 @@ def test_the_key_api_summary_header_is_one_the_floor_reads():
     """The dogfood's skills headed the table `| Name | Purpose | ...|`, a header the floor reads as no export
     table, so their floor came out empty. The assembly rules now give the literal header, and its first cell
     (and the mixed table's `Export`) is one `_floor_table_header` accepts; `Name` stays out on purpose. The header
-    has a Kind column (13.1.0 review), the one the floor needs to check a Key parameters form (#997)."""
+    has a Kind column (14.0.0 review), the one the floor needs to check a Key parameters form (#997)."""
     section_4 = _slice(_read(ASSEMBLY), "**Section 4: Key API Summary", "**Section 4b")
     [header] = re.findall(r"`(\| [^`]+ \|)`", section_4)
     cells = [cell.strip() for cell in header.strip("|").split("|")]

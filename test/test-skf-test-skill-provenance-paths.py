@@ -718,7 +718,7 @@ def test_each_subagent_dispatch_renews_the_lock(tmp_path):
     without subagents does that work in the main thread (coverage-check.md §1 and §2,
     coherence-check.md), so it renews as that work ends. A host whose Agent tool
     answers a dispatch at once with a launch acknowledgement has not finished it, so
-    the renewal waits for the completion result or notification (13.1 headless
+    the renewal waits for the completion result or notification (14.0 headless
     safety)."""
     rules = _slice(_read(SKILL_MD), "## Workflow Rules", "## Stages")
     rule = _flow(next((line for line in rules.splitlines() if RENEW in line), ""))

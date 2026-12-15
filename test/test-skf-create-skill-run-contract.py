@@ -1639,7 +1639,7 @@ def test_the_documented_reconciliation_keeps_the_brief_version_over_a_placeholde
 
 
 # --------------------------------------------------------------------------
-# The run's version: a tag pin's v (`v2.0.3`) in a brief written before SKF 13.1
+# The run's version: a tag pin's v (`v2.0.3`) in a brief written before SKF 14.0
 # --------------------------------------------------------------------------
 
 SKILL_INVENTORY_HELPER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
@@ -1711,7 +1711,7 @@ def _run_version(skills: Path, forge: Path, check: str, brief_version: str) -> t
 
 
 def test_a_brief_version_whose_plain_folder_step_7_refuses_keeps_its_v(tmp_path):
-    """The keep-the-old-path rule of SKF 13.1: when `skills/dequal/2.0.3/` holds a folder SKF did not generate,
+    """The keep-the-old-path rule of SKF 14.0: when `skills/dequal/2.0.3/` holds a folder SKF did not generate,
     step 7 §1 refuses the plain version, where a brief holding `v2.0.3` used to write `v2.0.3/` and exit 0. The
     documented check, run on that folder and on the version as the brief wrote it, picks the `v` folder and
     records the warning; a build another workflow made at `2.0.3` (Quick Skill's) is SKF's own and keeps the
@@ -1722,7 +1722,7 @@ def test_a_brief_version_whose_plain_folder_step_7_refuses_keeps_its_v(tmp_path)
     assert f"```bash\n{check}\n```" in generate  # the same call step 7 §1 makes
     assert record == KEPT_RECORD
     assert ("When both calls give status `ok`, the second gives `write_check.verdict` `\"ok\"` and one of these "
-            "holds, write the skill to `{brief_version}`, as Create Skill did before SKF 13.1, in every mode and "
+            "holds, write the skill to `{brief_version}`, as Create Skill did before SKF 14.0, in every mode and "
             "without asking:") in rule
     assert "Every other case, a missing helper included, keeps the plain `{version}`." in rule
     refused = _kept_lines(rule)["Step 7 §1 would refuse the plain version's folder."]
@@ -1748,7 +1748,7 @@ def test_a_brief_version_whose_plain_folder_step_7_refuses_keeps_its_v(tmp_path)
 
 
 def test_an_old_v_brief_whose_v_folder_holds_its_earlier_build_keeps_that_folder(tmp_path):
-    """Round 1 K1 of #1346: before SKF 13.1, running an old brief holding `v2.0.3` again replaced
+    """Round 1 K1 of #1346: before SKF 14.0, running an old brief holding `v2.0.3` again replaced
     `skills/dequal/v2.0.3/` in place and carried its [MANUAL] blocks and files, which step 7 reads only from the
     folder it writes. A plain `2.0.3` would start a new folder and leave them behind, so with no build at `2.0.3`
     the run keeps `v2.0.3` and its carry source, and says so. Once a build sits at `2.0.3`, the plain one wins."""
@@ -1773,7 +1773,7 @@ def test_an_old_v_brief_whose_v_folder_holds_its_earlier_build_keeps_that_folder
     assert (skills / "dequal" / version / "dequal" / "SKILL.md").is_file()
     pinned = _write_check(skills, forge, check, "v2.0.3")
     assert pinned["version_generated_by"] == "create-skill"
-    _package(skills, "2.0.3", "create-skill")  # a run of SKF 13.1 wrote the plain folder
+    _package(skills, "2.0.3", "create-skill")  # a run of SKF 14.0 wrote the plain folder
     assert _run_version(skills, forge, check, "v2.0.3") == ("2.0.3", None)
     empty = tmp_path / "empty"
     assert _run_version(empty, forge, check, "v2.0.3") == ("2.0.3", None)

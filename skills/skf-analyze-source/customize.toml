@@ -54,7 +54,7 @@ persistent_facts = [
 # frontmatter keys and the six `## ...` sections with their
 # `[Appended by <step>]` placeholders, since each step replaces its own.
 # A bare path under templates/, where Skill Forge kept this skeleton
-# before 13.1, is read from assets/.
+# before 14.0, is read from assets/.
 
 analysis_report_template_path = "assets/analysis-report-template.md"
 

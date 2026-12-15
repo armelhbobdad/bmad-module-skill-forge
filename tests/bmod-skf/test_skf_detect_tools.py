@@ -306,7 +306,7 @@ def test_probe_qmd_absent():
 
 
 def test_the_security_scan_is_always_available_whatever_the_environment():
-    """SKF's built-in checks need no token: no variable, set or unset, changes the probe (13.1)."""
+    """SKF's built-in checks need no token: no variable, set or unset, changes the probe (14.0)."""
     for env in ({"SNYK_TOKEN": "abc123"}, {"SNYK_TOKEN": "   "},
                 {k: v for k, v in os.environ.items() if k != "SNYK_TOKEN"}):
         with patch.dict(os.environ, env, clear=True):

@@ -420,11 +420,11 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
         assert token in sidecar, token
     assert "which `bmad setup skf` does not fix: see the next entry" in entry
     # Halt messages carried over from 12.0.1 say "Re-install SKF": on SKF 13 that is setup, after a re-add with
-    # the skills CLI when a skill's own files are missing, never the old installer. From 13.1 the messages name
+    # the skills CLI when a skill's own files are missing, never the old installer. From 14.0 the messages name
     # that step themselves (#1315 item 15), and the entry still explains the older wording.
     reinstall = _slice(troubleshooting, '### A message says "Re-install SKF"', "\n### ")
     for token in (
-        "Since Skill Forge 13.1, a halt message names the step that brings back a missing file",
+        "Since Skill Forge 14.0, a halt message names the step that brings back a missing file",
         'A Skill Forge 13.0 message ends with "Re-install SKF" or "Re-install SKF, then re-run ..." instead',
         "`bmad setup skf`",
         "reinstalls the module scripts in `_bmad/skf/scripts/`",
@@ -1028,7 +1028,7 @@ def test_campaign_path_settings_name_their_defaults_and_the_start_check():
     assert "brief_template_path" not in templates and "brief_template_path" not in workflow
     for token in ("Each ships its bundled file under `assets/`, in the installed skill's folder, which every "
                   "update overwrites: keep your copy outside it and name it as `{project-root}/<path to the copy>`.",
-                  "A bare path under `templates/`, where Skill Forge kept these templates before 13.1, is read from "
+                  "A bare path under `templates/`, where Skill Forge kept these templates before 14.0, is read from "
                   "`assets/`.",
                   "When one names no readable file, the campaign stops as it starts, before Setup or a resume, with "
                   "exit code 2 (`invalid-input`), naming the setting and the path; `campaign status` does not check "
@@ -1493,8 +1493,8 @@ def test_campaign_doc_names_the_capstone_apart_from_the_projects_own_stack():
                   "untouched",
                   "as a campaign named `marketing` in a project named `marketing-campaign` would, the capstone takes "
                   "`-capstone` instead",
-                  "From 13.1 on, a later campaign with the same name composes the same capstone again",
-                  "A capstone composed before 13.1 stays where it was, at `<campaign name>-stack` (`<project>-stack` "
+                  "From 14.0 on, a later campaign with the same name composes the same capstone again",
+                  "A capstone composed before 14.0 stays where it was, at `<campaign name>-stack` (`<project>-stack` "
                   "for a campaign named after your project)"):
         assert token in capstone, token
 

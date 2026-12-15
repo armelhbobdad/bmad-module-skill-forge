@@ -83,7 +83,7 @@ Headless callers: the inputs, flags, gates, outputs and exit codes live in `refe
 
    Then bind, so stage files use the variable with no conditional at the usage site:
 
-   - `{analysisReportTemplatePath}` ← `workflow.analysis_report_template_path` (the bundled `assets/analysis-report-template.md` when an override leaves it empty), bound as the file it names: `{project-root}` replaced, a bare path taken from `{skill-root}` with `assets/` in place of a leading `templates/`, the folder Skill Forge kept this template in before 13.1
+   - `{analysisReportTemplatePath}` ← `workflow.analysis_report_template_path` (the bundled `assets/analysis-report-template.md` when an override leaves it empty), bound as the file it names: `{project-root}` replaced, a bare path taken from `{skill-root}` with `assets/` in place of a leading `templates/`, the folder Skill Forge kept this template in before 14.0
    - `{onCompleteCommand}` ← `workflow.on_complete` (empty: no hook)
 
    Run `workflow.activation_steps_prepend` now, and treat `workflow.persistent_facts` as standing context for the run (the bundled default loads every `project-context.md` under `{project-root}`, none in `{project-root}/_bmad-output/.skf-run/`; if the resolver ran, `--facts` has applied each `!` entry, which drops each earlier entry it names, and expanded each glob, so a `file:` entry names one file).

@@ -2181,7 +2181,7 @@ class TestGotchasRead:
                      id="first-export-reads-each-piece"),
         pytest.param(RE_EXPORTED, [{"text": "a; b; c; d; e", "already_carried": False, "read_whole": True}],
                      id="re-export-reads-it-whole"),
-        # 13.1.0 review: first export is per skill, as snippet-content-rules.md §2.5 says: a new version of an
+        # 14.0.0 review: first export is per skill, as snippet-content-rules.md §2.5 says: a new version of an
         # exported skill takes its line from update-skill or a creator capped at 3, so a longer one reads whole.
         pytest.param({"active_version": "1.4.0",
                       "versions": {"1.3.0": {"last_exported": "2026-01-01"}, "1.4.0": {"status": "active"}}},
@@ -2189,7 +2189,7 @@ class TestGotchasRead:
                      id="a-new-version-of-an-exported-skill-reads-it-whole"),
     ])
     def test_a_longer_creator_line_is_read_piece_by_piece_until_an_export(self, tmp_path, entry, expected):
-        """13.1.0 dogfood: until an export records the skill, the line is the one the creating workflow wrote,
+        """14.0.0 dogfood: until an export records the skill, the line is the one the creating workflow wrote,
         with no cap, so `prior` gives each of its 5 pitfalls on its own; once exported, more than 3 pieces come
         from a hand-written or older line and read whole."""
         skills = tmp_path / "skills"
@@ -2284,7 +2284,7 @@ RESOLVE_ROWS = [
                  id="carry-then-no-slot"),
     pytest.param("a; b", [False, False], ["a (x; y)"], True, ("a (x, y); a; b", [], [], []),
                  id="a-new-gotcha-written-unlike-the-prior-one-is-new"),
-    # 13.1.0 dogfood: a first export's longer creator line, read piece by piece. Its backed pitfalls past the 3
+    # 14.0.0 dogfood: a first export's longer creator line, read piece by piece. Its backed pitfalls past the 3
     # slots are named in left_off with the new gotchas after them, never passed over in silence.
     pytest.param("a; b; c; d; e", [True] * 5, [], True, ("a; b; c", ["d", "e"], [], []),
                  id="first-export-longer-line-all-backed"),

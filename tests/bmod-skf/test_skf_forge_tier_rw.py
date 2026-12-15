@@ -96,7 +96,7 @@ def _payload_with_arrays() -> dict:
 
 
 def test_the_security_checks_read_as_available_when_a_payload_leaves_them_out(tmp_path):
-    """SKF's built-in security checks ship with SKF (13.1): a stdin payload or a staged detector output with no
+    """SKF's built-in security checks ship with SKF (14.0): a stdin payload or a staged detector output with no
     security_scan key records them as available, and an explicit value is kept."""
     payload = _baseline_payload()
     del payload["tools"]["security_scan"]

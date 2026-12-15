@@ -61,7 +61,7 @@ commands it documents:
   snippet format holds only its title, the parse-critical note and the two
   templates, so each snippet rule lives in generate-snippet.md alone. The
   documented calls run here on a fixture skill.
-- 13.1.0 dogfood: the current SKILL.md is the one gotchas source, its
+- 14.0.0 dogfood: the current SKILL.md is the one gotchas source, its
   `## Migration & Deprecation Warnings` section the way T2-future annotations
   reach the line (the evidence report never listed them, so step 1 binds no
   evidence report); a gotchas heading also names pitfalls, caveats or
@@ -980,7 +980,7 @@ def test_load_skill_resolves_the_version_through_the_inventory_helper():
     for binding in ("`{resolved_version}` ← `chosen_version`", "`{resolved_skill_package}` ← `skill_package`",
                     "`{forge_version}` ← `forge_version`"):
         assert binding in step, binding
-    assert "{forge_evidence_report}" not in load, "13.1.0: no gotchas source reads the evidence report"
+    assert "{forge_evidence_report}" not in load, "14.0.0: no gotchas source reads the evidence report"
     assert "emit the helper's `detail` as an Info note" in step
     assert "`uv run {skillInventoryHelper} {skills_output_folder} --skill {skill-name}`" in step, (
         "the flat_skf ownership gate keeps its --skill call: resolve does not decide ownership")
@@ -1246,7 +1246,7 @@ def test_both_skill_types_use_one_gotchas_resolution():
     stack = _section(generate, "### 3c. Stack Skills", None)
     assert "{manifestOpsHelper}" not in text and " get {skill-name}" not in text, "#1164: the helper reads the manifest"
     assert "{forge_evidence_report}" not in shared and "the one current source" in shared, \
-        "13.1.0: SKILL.md is the one gotchas source"
+        "14.0.0: SKILL.md is the one gotchas source"
     assert [RESOLVE_CALL] in _fenced_blocks(shared)
     assert "- **If " not in shared and "decision tree" not in text and "first-export branch" not in text
     assert "is_first_export" not in single and "is_first_export" not in stack
@@ -1351,7 +1351,7 @@ def test_the_snippet_format_holds_only_its_templates():
                      "the rebuild helper's `gotchas` action", "no bare `|` line")
 
 
-# §3a's one current source and the gotchas heading every place and warning of it reads (13.1.0 dogfood).
+# §3a's one current source and the gotchas heading every place and warning of it reads (14.0.0 dogfood).
 ONE_SOURCE_CLAUSE = ("from the current SKILL.md (`{resolved_skill_package}/SKILL.md`, the published, test-verified "
                      "artifact), the one current source. T2-future annotations reach the line only through it: "
                      "compile writes each as a bullet of its `## Migration & Deprecation Warnings` section, in plain "
@@ -1376,7 +1376,7 @@ GONE_SOURCE_1 = ("a T2-future annotation in the evidence report", "the evidence 
 
 
 def test_a_gotcha_the_current_skill_md_states_is_derived_not_carried():
-    """#810: a deprecation SKILL.md states is kept without `[CARRIED]`. 13.1.0 dogfood: the current SKILL.md is
+    """#810: a deprecation SKILL.md states is kept without `[CARRIED]`. 14.0.0 dogfood: the current SKILL.md is
     the one source, its Migration & Deprecation Warnings section the way T2-future annotations reach the line,
     since the evidence report records only their count (skill-sections.md's evidence-report.md Structure)."""
     text = _snippet_steps()
@@ -1469,7 +1469,7 @@ def test_the_api_line_has_one_ranking():
     assert "Take each name once, only when metadata.json `exports` lists it or the provenance map at " \
            "`{forge_provenance_map}` holds an entry of that name (an extracted export the package's entry points do " \
            "not export, such as a `specific-modules` skill's, included; any name, for a `docs-only` or " \
-           "`reference-app` skill)" in rank, "13.1.0 dogfood: a name the map holds keeps its place"
+           "`reference-app` skill)" in rank, "14.0.0 dogfood: a name the map holds keeps its place"
     assert "Match a row's name to `exports` and to the provenance map without backticks" in rank
     assert "never one the current SKILL.md marks deprecated or removed: a bullet of a section whose heading names " \
            "deprecations, migration or breaking changes gives it as the deprecated, removed or renamed name (not as " \
@@ -1580,7 +1580,7 @@ MAIN_CLAIM_CLAUSE = ("SKILL.md still says a pitfall when it states the pitfall's
                      "states it), stays unbacked.")
 NEW_GOTCHAS_CLAUSE = ("New gotchas come only from source 1's places: a pitfall SKILL.md states only elsewhere is "
                       "kept when the prior line holds it, never added as a new one.")
-# 13.1.0 dogfood: one closed list of the forms of a prior pitfall that joins several, an `and` among them.
+# 14.0.0 dogfood: one closed list of the forms of a prior pitfall that joins several, an `and` among them.
 JOINS_SEVERAL_CLAUSE = ("A prior pitfall **joins several** pitfalls exactly when it is one of these four: a pitfall "
                         "`gotchas prior` marks `read_whole`; the one pitfall such a value reads back as once §3a has "
                         "written it (its `; ` written as `, `); an older export's line that joined its pitfalls with "
@@ -1604,7 +1604,7 @@ NO_SLOT_REMEDY = ("to give a left-off gotcha a slot, remove from the `|gotchas:`
                   "prose, then re-run export. A pitfall one of those SKILL.md places states comes back as a new "
                   "gotcha, in source order, so removing it frees a slot only for a left-off gotcha stated before "
                   "it.")
-# 13.1.0 review: a prior pitfall past the 3 slots (a first export's longer creator line) is off the line once the
+# 14.0.0 review: a prior pitfall past the 3 slots (a first export's longer creator line) is off the line once the
 # export writes it, and SKILL.md prose never makes it a new gotcha, so the remedy above cannot bring it back.
 LEFT_OFF_PRIOR_REMEDY = ("A left-off prior pitfall is different: this export takes it off the line, and no later "
                          "export brings it back on its own. To keep one, write it back onto the `|gotchas:` line of "
@@ -1718,7 +1718,7 @@ START_UI = "`cognee.start_ui` is sync (not async) and requires a `pid_callback` 
 def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
     """#1092: source 2 keeps a prior pitfall, carried or not, whose main claim the current SKILL.md still states
     anywhere; new gotchas come only from source 1's places, and one left without a slot is named with the way
-    to free a slot; a pitfall that joins several (13.1.0: one of a closed list of four forms) needs one
+    to free a slot; a pitfall that joins several (14.0.0: one of a closed list of four forms) needs one
     source-1 place stating it whole, and a prior pitfall a source states is written once. The judgments file
     and the carry and drop warnings say the same; the snippet format no longer restates it."""
     text, fmt = _snippet_steps(), _read(SNIPPET_FORMAT)
@@ -1726,7 +1726,7 @@ def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
     three = _line(_sources(shared), "2. **A prior pitfall still stated:**")
     assert _in_order(three, PRIOR_STATED_CLAUSE, MAIN_CLAIM_CLAUSE, NEW_GOTCHAS_CLAUSE, JOINS_SEVERAL_CLAUSE,
                      ONE_DETAIL_CLAUSE, ONE_PITFALL_CLAUSE, WRITTEN_ONCE_CLAUSE)
-    assert "such as a pitfall `gotchas prior` marks `read_whole`" not in three, "13.1.0: a closed list, not examples"
+    assert "such as a pitfall `gotchas prior` marks `read_whole`" not in three, "14.0.0: a closed list, not examples"
     assert "in its own wording" not in three, "SKILL.md's own words: a check of meaning, never of text"
     for clause in (FORMAT_PRIOR_STATED_CLAUSE, FORMAT_MAIN_CLAIM_CLAUSE, FORMAT_NEW_GOTCHAS_CLAUSE,
                    FORMAT_JOINED_CLAUSE):
@@ -1789,7 +1789,7 @@ def test_a_prior_pitfall_the_current_skill_md_still_says_anywhere_is_derived():
                  (rms.write_gotchas([(START_UI, False)]), [], [], []), id="a-gotchas-bullet-states-a-joined-one-whole"),
     pytest.param("a, b", [("Overview", "a"), ("description", "b")], False, ("a, b",),
                  ("[CARRIED] a, b", ["a, b"], [], []), id="prose-states-a-joined-ones-parts-apart"),
-    # 13.1.0 dogfood: the Quick Start's awaited calls are one gotcha, after every bullet and row, though the
+    # 14.0.0 dogfood: the Quick Start's awaited calls are one gotcha, after every bullet and row, though the
     # Quick Start comes first in SKILL.md.
     pytest.param("", [("Quick Start async", "q"), ("gotchas bullet", "n1"), ("deprecated Key API Summary row", "d"),
                       ("gotchas bullet", "n2")],
@@ -1848,7 +1848,7 @@ def test_a_prior_value_that_joins_several_pitfalls_is_carried_once_then_dropped(
     dropped = _resolve_gotchas(carried[0], skill_md, is_first_export=False, several=(joined,))
     assert dropped == ("d", [], [joined], [])
     assert _resolve_gotchas(dropped[0], skill_md, is_first_export=False) == ("d", [], [], [])
-    # 13.1.0 dogfood: a first export reads the line the creating workflow wrote piece by piece, so the
+    # 14.0.0 dogfood: a first export reads the line the creating workflow wrote piece by piece, so the
     # Overview backs each of a, b, c and d, the first 3 take the slots and d, which a gotchas bullet states, is
     # named as left off rather than read whole and dropped.
     assert rms.read_gotchas(whole, first_export=True) == [
@@ -1909,7 +1909,7 @@ def test_removing_a_prior_pitfall_gives_a_left_off_gotcha_its_slot():
 
 
 def test_a_left_off_prior_pitfall_comes_back_only_the_way_the_warning_says():
-    """13.1.0 review: a first export of a 4-pitfall creator line SKILL.md states in prose leaves the 4th off. The
+    """14.0.0 review: a first export of a 4-pitfall creator line SKILL.md states in prose leaves the 4th off. The
     remedy for new gotchas, removing a prior pitfall, frees a slot nothing refills; writing the 4th back in place
     of another keeps it. Stating it as a gotchas bullet brings it back only into a free slot: on the full line the
     first export left, the bullet alone leaves it off, and removing a prose-only prior pitfall as well brings it

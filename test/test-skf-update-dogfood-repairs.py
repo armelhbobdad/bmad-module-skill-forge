@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update Skill repairs the 13.0.0 dogfood run found in its step prose (13.1.0).
+"""Update Skill repairs the 13.0.0 dogfood run found in its step prose (14.0.0).
 
 Step prose is not executed by any test, so these checks pin the clauses and run the helpers they name:
 
@@ -66,7 +66,7 @@ def _load(path: Path, name: str):
 # --------------------------------------------------------------------------
 
 ZERO_USAGE_BULLET = "- **A zero-usage finding** (an entry whose `category` is `structural`"
-# 13.1.0 review: the change-manifest entry merge reads has no title, so the bullet keys on the entry's own fields and
+# 14.0.0 review: the change-manifest entry merge reads has no title, so the bullet keys on the entry's own fields and
 # reads the title's prefix from gaps.json, a prefix the test lane's rewording of the title keeps. The prefix is
 # required: a structural entry with a name can also be another finding about that export (round 2 of the review).
 RECOGNISED = ("(an entry whose `category` is `structural`, whose `name` is not null and whose title in "
@@ -313,7 +313,7 @@ def test_a_docs_only_repair_skips_the_path_check():
 
 
 def test_a_docs_only_skip_adds_no_report_note():
-    """13.1.0 review: §3 now binds `skipped` for a docs-only skill without running the guard, so there is no
+    """14.0.0 review: §3 now binds `skipped` for a docs-only skill without running the guard, so there is no
     `skip_reason` for report.md's skip note to print."""
     row = _slice(_read(REPORT), "- `gap-driven.md §3` skipped the workspace-drift guard", "\n")
     assert row.endswith("A docs-only skill's skip adds no note: §3 runs no helper for it, so there is no "
@@ -321,7 +321,7 @@ def test_a_docs_only_skip_adds_no_report_note():
 
 
 def test_a_docs_only_unresolved_halt_gives_docs_only_advice():
-    """13.1.0 review: a docs-only skill has no file:line to add to a Source field or a Remediation, so its halt
+    """14.0.0 review: a docs-only skill has no file:line to add to a Source field or a Remediation, so its halt
     offers a re-run of Test Skill and the downgrade instead."""
     halt = _slice(_read(SPOT_CHECK), "   - **`unresolved`:**", "   - **`needs-judgment`:**")
     assert "a) Add a `file:line` citation to the Gap Report `Source:` field." in halt
@@ -332,7 +332,7 @@ def test_a_docs_only_unresolved_halt_gives_docs_only_advice():
 
 
 def test_update_skill_leaves_a_null_score_out():
-    """13.1.0 review: as export's §4b does, the unconsumed-report prompt and init's log line print no `score null`."""
+    """14.0.0 review: as export's §4b does, the unconsumed-report prompt and init's log line print no `score null`."""
     interactive = _slice(_read(LOAD_BASELINE), "- **Interactive:** present the choice below", "\n")
     assert ("leaving out `, score {score}` when its `score` is null (a report that records no score, as a hard-gate "
             "FAIL can), so it reads `({testResult})`") in interactive

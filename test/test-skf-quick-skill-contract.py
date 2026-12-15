@@ -3020,7 +3020,7 @@ def test_a_yes_over_another_generator_replaces_the_package_whole(tmp_path):
 
 # --------------------------------------------------------------------------
 # #1341 round 1: a tag pin whose plain version holds another workflow's build is
-# written to the pin as written, as before SKF 13.1, never over that build
+# written to the pin as written, as before SKF 14.0, never over that build
 # --------------------------------------------------------------------------
 
 TAG_PIN = "**A tag pin beside another workflow's build.**"
@@ -3061,7 +3061,7 @@ def test_a_tag_pin_beside_another_workflows_build_keeps_its_v_folder():
     for needle in ("When the check lets the run go on, `{existing_generator}` is neither `quick-skill` nor null, "
                    "and the `version` of `{run_dir}/metadata-input.json` (the pin step 4 §3 staged) is `{version}` "
                    "with one leading `v` or `V`",
-                   "write the skill to the pin as written, as Quick Skill did before SKF 13.1, in every mode and "
+                   "write the skill to the pin as written, as Quick Skill did before SKF 14.0, in every mode and "
                    "without asking",
                    "Bind `{plain_version}` ← `{version}` and `{kept_generator}` ← `{existing_generator}`",
                    "`{quickMetadataRenderer}` is `{quickMetadataRendererHelper}`, SKF's "
@@ -3177,7 +3177,7 @@ def _tag_pin_fires(run, run_dir: Path) -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
 def test_a_tag_pin_over_a_create_skill_build_is_written_to_its_v_folder(tmp_path):
     """The documented commands run as written: the rule renders v2.0.3 again, whose write check finds no build, so
-    the run writes v2.0.3/ as before SKF 13.1 and leaves the build and `active` alone. The warning waits in its
+    the run writes v2.0.3/ as before SKF 14.0 and leaves the build and `active` alone. The warning waits in its
     file until §2 has written the files, then §2's call records it in the run sink as the rule worded it."""
     group, run_dir, run = _tag_pin_scene(tmp_path)
     _tag_pin_fires(run, run_dir)
@@ -3553,7 +3553,7 @@ def test_the_drafts_are_staged_in_the_run_folder_and_installed_as_written(tmp_pa
 
 
 # --------------------------------------------------------------------------
-# 13.1: the description SKF Skill Check scores in full
+# 14.0: the description SKF Skill Check scores in full
 # --------------------------------------------------------------------------
 
 SKILL_CHECK_PORT = REPO / "skills" / "bmod-skf" / "scripts" / "skf-skill-check.py"
