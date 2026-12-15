@@ -91,7 +91,7 @@ From `normalized`, before step 2 runs:
 - **Description:** compose 1-3 sentences that say what the skill is and contain a literal `Use when` clause, in the spirit of `{descriptionVoiceExamplesPath}` (load it), from the first seed available:
   1. `intent`.
   2. The repository's own description, when `target_repo` is a GitHub URL: `gh api repos/{owner}/{repo} --jq .description` (5-second timeout). When it is not empty, log `"info: description seeded from GitHub repo description"`.
-  3. None (a local path, an empty description, a failed call): write `"Use the {skill_name} skill to work with code or content from {target_repo}."`, log `"warn: description synthesized without intent or repo description: narrow registry text."` and record it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "warn: description synthesized without intent or repo description: narrow registry text."`.
+  3. None (a local path, an empty description, a failed call): write `"The {skill_name} skill, from {target_repo}. Use when working with code or content from {target_repo}."`, log `"warn: description synthesized without intent or repo description: narrow registry text."` and record it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "warn: description synthesized without intent or repo description: narrow registry text."`.
 
 Use `{checkUrlsHelper}` (SKF's `skf-check-urls.py` helper under the module root) and pass the `doc_urls` URLs one per line, without their labels:
 
