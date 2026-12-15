@@ -2,3 +2,4 @@ type: fixed
 scope: skf-quick-skill
 summary: |
   When `active` points at another workflow's build in a version folder named with its `v`, such as `v2.0.3`, Quick Skill's question about moving it, its log when you keep it, a headless run's decision and the completion summary now name that version `v2.0.3`, not `vv2.0.3`.
+prs: [1358]
