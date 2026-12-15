@@ -144,7 +144,7 @@ Log each entry of `resolve.errors` (a broken `active` link, for example), and `r
 - `newest-on-disk`: version folders exist, but neither the export manifest nor a working `active` link names one. The Reading Workflows rules test only a version one of them names, so take the SKILL.md error below.
 - Any other error, or no JSON: HALT (`halt_reason: "helper-failed"`, phase `init:resolve`) with the helper's stderr message. Nothing is written.
 
-If the helper is missing, SKF can neither choose the version nor check a flat skill's marker. Nothing moves: when `{skillsOutputFolder}/{skill_name}/SKILL.md` exists, take the `flat-layout` case's Otherwise branch; else HALT (`halt_reason: "helper-missing"`, phase `init:resolve`) with "Error: cannot locate skf-skill-inventory.py at {project-root}/_bmad/skf/scripts/skf-skill-inventory.py. Install the SKF module."
+If the helper is missing, SKF can neither choose the version nor check a flat skill's marker. Nothing moves: when `{skillsOutputFolder}/{skill_name}/SKILL.md` exists, take the `flat-layout` case's Otherwise branch; else HALT (`halt_reason: "helper-missing"`, phase `init:resolve`) with "Error: cannot locate skf-skill-inventory.py at {project-root}/_bmad/skf/scripts/skf-skill-inventory.py. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 Check that the skill package contains required files:
 
@@ -169,7 +169,7 @@ This skill has not been created yet. Run the **create-skill** workflow first." I
 
 ### 3. Validate Frontmatter Compliance
 
-**3a. Bind `{frontmatterScript}`** ← `{frontmatterScriptHelper}`, SKF's `skf-validate-frontmatter.py` helper under the module root. If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:frontmatter`) with: "Error: cannot locate skf-validate-frontmatter.py at {project-root}/_bmad/skf/scripts/skf-validate-frontmatter.py. Install the SKF module." No test report is written.
+**3a. Bind `{frontmatterScript}`** ← `{frontmatterScriptHelper}`, SKF's `skf-validate-frontmatter.py` helper under the module root. If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:frontmatter`) with: "Error: cannot locate skf-validate-frontmatter.py at {project-root}/_bmad/skf/scripts/skf-validate-frontmatter.py. Ask the bmad skill to run `bmad setup skf` from the project root." No test report is written.
 
 **3b. Run the validator (30s timeout: the deterministic validator should finish in under 1s, and the cap only guards against runaway python).**
 
@@ -202,7 +202,7 @@ This skill will fail `npx skills add` and SKF Skill Check. {If warn:} Consider f
 
 **`--tier=<...>` flag bypass (precedes the forge-tier call).** If `tier_flag` is set in workflow context (from §1's `--tier=<Quick|Forge|Forge+|Deep>` flag, which §1 checked): set `detected_tier` directly to the flag's value, leave `ast_grep`/`gh_cli`/`qmd` availability flags unset (downstream steps treat unset as "unknown": analysis proceeds without tool-specific enrichment), log Info note "tier: supplied via --tier flag, sidecar bypassed", and skip the call below, its HALTs and §4b: the flag's tier is the run's tier, and `tier_override` does not change it. Continue at §5.
 
-**Otherwise (no `--tier` flag):** use `{forgeTierRwHelper}` (SKF's `skf-forge-tier-rw.py` helper under the module root). If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:forge-tier`) with "Error: cannot locate skf-forge-tier-rw.py at {project-root}/_bmad/skf/scripts/skf-forge-tier-rw.py. Install the SKF module." From `{project-root}`, run it once. It reads the tier and the tool flags from `{sidecarFile}` and applies the `tier_override` of `{sidecar_path}/preferences.yaml` only when it names Quick, Forge, Forge+ or Deep, capital letters included:
+**Otherwise (no `--tier` flag):** use `{forgeTierRwHelper}` (SKF's `skf-forge-tier-rw.py` helper under the module root). If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:forge-tier`) with "Error: cannot locate skf-forge-tier-rw.py at {project-root}/_bmad/skf/scripts/skf-forge-tier-rw.py. Ask the bmad skill to run `bmad setup skf` from the project root." From `{project-root}`, run it once. It reads the tier and the tool flags from `{sidecarFile}` and applies the `tier_override` of `{sidecar_path}/preferences.yaml` only when it names Quick, Forge, Forge+ or Deep, capital letters included:
 
 ```bash
 uv run {forgeTierRwHelper} effective --target "{sidecarFile}" --preferences "{sidecar_path}/preferences.yaml"
@@ -233,7 +233,7 @@ Read `metadata.json` to extract:
 
 Test-skill reads `{source_path}` during coverage and coherence analysis. If the local workspace has drifted from `metadata.source_commit`, gap and signature-mismatch findings silently reflect the drifted tree, not the skill's pinned source: false positives that downstream update-skill runs may then "repair" by corrupting correct documentation.
 
-The guard runs through `{checkWorkspaceDriftHelper}`, never through `git` commands run by hand. `{checkWorkspaceDriftHelper}` is SKF's `skf-check-workspace-drift.py` helper under the module root. If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:workspace-drift`) with: "Error: cannot locate skf-check-workspace-drift.py at {project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py. Install the SKF module." No test report is written.
+The guard runs through `{checkWorkspaceDriftHelper}`, never through `git` commands run by hand. `{checkWorkspaceDriftHelper}` is SKF's `skf-check-workspace-drift.py` helper under the module root. If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:workspace-drift`) with: "Error: cannot locate skf-check-workspace-drift.py at {project-root}/_bmad/skf/scripts/skf-check-workspace-drift.py. Ask the bmad skill to run `bmad setup skf` from the project root." No test report is written.
 
 Run it once per source tree, from `{project-root}`, passing `--allow-drift` only when the user passed `--allow-workspace-drift`:
 
@@ -254,7 +254,7 @@ Log each call's `log_message`, then act on the statuses together:
 
 ### 6. Create Output Document
 
-**6a. Take the run lock and the run id.** A run spans many tool calls and turns, so no process can hold a lock for it: the lock is a file, `{forge_version}/.test-skill.lock`, that names its owner and the time, and it keeps two test-skill runs against this version from writing the same result files. Use `{runLockHelper}` (SKF's `skf-run-lock.py` helper under the module root); it stays bound for the rest of the run. If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:run-lock`) with: "Error: cannot locate skf-run-lock.py at {project-root}/_bmad/skf/scripts/skf-run-lock.py. Install the SKF module." From `{project-root}`, run:
+**6a. Take the run lock and the run id.** A run spans many tool calls and turns, so no process can hold a lock for it: the lock is a file, `{forge_version}/.test-skill.lock`, that names its owner and the time, and it keeps two test-skill runs against this version from writing the same result files. Use `{runLockHelper}` (SKF's `skf-run-lock.py` helper under the module root); it stays bound for the rest of the run. If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:run-lock`) with: "Error: cannot locate skf-run-lock.py at {project-root}/_bmad/skf/scripts/skf-run-lock.py. Ask the bmad skill to run `bmad setup skf` from the project root." From `{project-root}`, run:
 
 ```bash
 uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "test-skill:{skill_name}"

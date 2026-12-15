@@ -4958,7 +4958,7 @@ def test_init_3a_resolves_the_frontmatter_validator_in_one_paragraph():
                    'If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:frontmatter`) with: '
                    '"Error: cannot locate skf-validate-frontmatter.py at '
                    "{project-root}/_bmad/skf/scripts/skf-validate-frontmatter.py.",
-                   "Install the SKF module.\" No test report is written."):
+                   "Ask the bmad skill to run `bmad setup skf` from the project root.\" No test report is written."):
         assert needle in section, needle
     assert "development checkout" not in section and "src/" not in section
     assert "manual fallback" not in text.lower()

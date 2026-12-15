@@ -1396,12 +1396,13 @@ def _shipped_files():
 
 
 def test_no_shipped_file_says_reinstall_skf():
-    """SKF 12's remedy for a missing helper. In SKF 13 the helpers sit in the module root, _bmad/skf/scripts/, which
-    `bmad setup skf` installs, so every helper-missing halt names that command instead (HELPERS_REMEDY and each
-    step's own halt)."""
+    """SKF 12's remedy for a missing helper, "reinstall SKF" or "Install the SKF module" (the guard below covers
+    "re-install", which the troubleshooting guide still quotes for 13.0's messages). In SKF 13 the helpers sit in the
+    module root, _bmad/skf/scripts/, which `bmad setup skf` installs, so every helper-missing halt names that command
+    instead (HELPERS_REMEDY and each step's own halt)."""
     hits = [f"{p.relative_to(REPO).as_posix()}:{n}" for p in _shipped_files()
             for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
-            if re.search(r"(?i)\breinstall skf\b", line)]
+            if re.search(r"(?i)\b(?:reinstall skf|install the skf module)\b", line)]
     assert hits == []
     assert mod.HELPERS_REMEDY == "Ask the bmad skill to run bmad setup skf from the project root, then retry."
     files = list(_shipped_files())
