@@ -236,7 +236,7 @@ Each reference file includes:
 - `file_entries` remains optional; omit when no scripts, assets, or promoted docs exist.
 - Single skills omit `integrations` and `constituents` arrays entirely (not empty arrays).
 
-**`file_type` enum: canonical values:**
+**Canonical `file_type` enum values:**
 
 | Value | Source inventory | Copied to skill package? | `extraction_method` | Purpose |
 |---|---|---|---|---|
@@ -310,6 +310,6 @@ t2_future_count: {N}
 - {when step 6 §6b loaded references/tessl-review-collect.md: the lines its Report the Review section gives}
 ```
 
-**Frontmatter: pinned detection contract:** the `t2_future_count` field is the authoritative forward-looking-annotation count for downstream gate checks (e.g. skf-test-skill §2b migration-section rule). Emit **always**, even when 0: omission is indistinguishable from "no T2-future data" and silently flips the gate into Case 2/3 for a Case-1 skill. `generated` and `forge_tier` mirror the narrative header for consumers that read only the frontmatter. Downstream gate rules parse `t2_future_count` from frontmatter, not prose: prose drift (heading renames, alternate phrasings like "forward-looking annotations") silently breaks grep-based detection.
+**Frontmatter (pinned detection contract):** the `t2_future_count` field is the authoritative forward-looking-annotation count for downstream gate checks (e.g. skf-test-skill §2b migration-section rule). Emit **always**, even when 0: omission is indistinguishable from "no T2-future data" and silently flips the gate into Case 2/3 for a Case-1 skill. `generated` and `forge_tier` mirror the narrative header for consumers that read only the frontmatter. Downstream gate rules parse `t2_future_count` from frontmatter, not prose: prose drift (heading renames, alternate phrasings like "forward-looking annotations") silently breaks grep-based detection.
 
 **Description Guard slot:** populated by step 6 §0 (create-skill) and §0 (update-skill) when the guard protocol fires. `Restored: true` indicates that a tool (SKF Skill Check's `--fix` or the `skf-shard-body.py` body split, which create-skill and update-skill both run) rewrote the frontmatter `description` and the guard restored the pre-tool value. SKF Skill Check changes `description` only with `--fix-description`, which neither workflow passes, so a restore after its call names a defect to report. When `Restored: false`, leave `Triggering tool`, `Original description preserved`, and `Notes` as the no-fire dash the template above shows. When `Restored: true`, fill all four fields: tool name, whether the original was successfully written back, and a one-sentence note describing what the tool had changed (e.g., "replaced with generic summary", "truncated at 80 chars", "angle-bracket tokens re-introduced"). Downstream test-skill assertions can grep for `Restored: true` to detect unintended tool rewrites without parsing free-form warning prose.

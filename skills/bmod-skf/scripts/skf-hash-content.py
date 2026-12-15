@@ -161,8 +161,8 @@ CLI examples:
 Exit codes:
   0:   operation succeeded (including: file in compare missing on disk, its
        classification is DELETED_FILE; and manual-verify completing with
-       ok=false (an integrity failure is a *result*, read from the `ok`
-       field, not an operation error))
+       ok=false: an integrity failure is a *result*, read from the `ok`
+       field, not an operation error)
   1:   user error (bad path, malformed JSON, missing required field)
 """
 

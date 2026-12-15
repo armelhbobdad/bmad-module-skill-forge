@@ -93,7 +93,7 @@ These sections form the essential standalone body. Target: **under 300 lines tot
 - **Skip entirely** when no scripts or assets detected in extraction inventory; do not emit an empty section
 - Like Sections 4b and 7, parsers must treat this section as optional
 
-**Section 8: Manual Sections:**
+**Section 8 (Manual Sections):**
 - Seed empty `<!-- [MANUAL] -->` markers:
 ```markdown
 <!-- [MANUAL:additional-notes] -->

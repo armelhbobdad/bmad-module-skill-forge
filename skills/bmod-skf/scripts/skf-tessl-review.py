@@ -608,7 +608,7 @@ def submit_review(skill_dir: Path, prefs_path: Path) -> dict:
             if SIGNED_OUT_RE.search(f"{err}\n{out}"):
                 return _result("signed-out", SUMMARIES["signed-out"], detail=message, workspace=workspace,
                                tessl_version=version)
-            return _result("failed", f"failed: tessl whoami: {message}", detail=message, workspace=workspace,
+            return _result("failed", f"failed: tessl whoami said {message}", detail=message, workspace=workspace,
                            tessl_version=version)
         try:
             bundle = stage_bundle(skill_dir, Path(tmp))

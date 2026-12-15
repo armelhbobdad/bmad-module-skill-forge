@@ -233,7 +233,7 @@ def _translate_jsonschema_error(err) -> dict:
     # Fallback: preserve raw message but with consistent prefix
     return {
         "field": field,
-        "message": f"Brief validation failed: `{field}`: {err.message}",
+        "message": f"Brief validation failed: `{field}` is invalid ({err.message})",
     }
 
 

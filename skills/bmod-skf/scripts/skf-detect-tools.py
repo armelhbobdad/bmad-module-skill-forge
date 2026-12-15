@@ -756,7 +756,7 @@ def main() -> None:
     parser.add_argument(
         "--tier-override",
         default=None,
-        help="Force a specific tier (must be one of Quick, Forge, Forge+, Deep, case-sensitive)."
+        help="Force a specific tier (must be one of Quick, Forge, Forge+ or Deep; case-sensitive)."
              " Invalid values are flagged in the output rather than rejected, so step 4 can"
              " surface the warning to the user.",
     )
