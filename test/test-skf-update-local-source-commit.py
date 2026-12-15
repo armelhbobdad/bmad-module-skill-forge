@@ -30,6 +30,7 @@ the real helpers, on a scratch project repository.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -480,12 +481,19 @@ def test_gap_driven_says_what_an_ok_check_means_for_a_folder():
 
 def test_the_repair_route_for_workspace_drift_names_the_update():
     row = next(line for line in _read(CONTRACTS).splitlines() if line.startswith("| TS | `pass-with-drift`"))
-    assert ("put the source back at the commit the skill pins or, for a skill built from a folder of your project, "
-            "run `US <skill>`, which records the folder's commit when it writes (one that finds no change keeps the "
-            "pin)") in row
-    # #1351 review F2: the checkout of a folder of the project moves the whole repository, as the halt says
-    assert ("(one that finds no change keeps the pin); for such a folder, that checkout moves the whole repository "
-            "and takes a skill committed after the pin off the disk |") in row
+    # #1351 review F2: the checkout of a folder of the project moves the whole repository, as the halt says;
+    # #1353 review R1353-ROUTE-READ: the caveat sits with the checkout, so the forge route's ", then TS ..." follows
+    # the update's clause, as it did before the caveat
+    action = ("put the source back at the commit the skill pins (for a skill built from a folder of your project, "
+              "that checkout moves the whole repository and takes a skill committed after the pin off the disk) or, "
+              "for such a folder, run US <skill>, which records the folder's commit when it writes (one that finds "
+              "no change keeps the pin)")
+    assert f"| {action.replace('US <skill>', '`US <skill>`')} |" in row
+    spec = importlib.util.spec_from_file_location("pipeline_journal",
+                                                  REPO_ROOT / "skills" / "skf-forger" / "scripts" / "pipeline-journal.py")
+    journal = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(journal)
+    assert journal.USER_ACTIONS["retest-at-pinned-commit"] == action
 
 
 def test_the_docs_say_a_local_update_records_its_commit():
