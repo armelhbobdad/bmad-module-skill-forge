@@ -420,9 +420,12 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
         assert token in sidecar, token
     assert "which `bmad setup skf` does not fix: see the next entry" in entry
     # Halt messages carried over from 12.0.1 say "Re-install SKF": on SKF 13 that is setup, after a re-add with
-    # the skills CLI when a skill's own files are missing, never the old installer.
+    # the skills CLI when a skill's own files are missing, never the old installer. From 13.1 the messages name
+    # that step themselves (#1315 item 15), and the entry still explains the older wording.
     reinstall = _slice(troubleshooting, '### A message says "Re-install SKF"', "\n### ")
     for token in (
+        "Since Skill Forge 13.1, a halt message names the step that brings back a missing file",
+        'A Skill Forge 13.0 message ends with "Re-install SKF" or "Re-install SKF, then re-run ..." instead',
         "`bmad setup skf`",
         "reinstalls the module scripts in `_bmad/skf/scripts/`",
         "add Skill Forge again with the skills CLI at the version you have installed",
