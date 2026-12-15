@@ -419,8 +419,8 @@ orchestrator a namespace exports. They are no records: they join no set,
 no count and no guard. score-signatures.py plan reads them, binding a
 documented form to one when the form's own citations name it and no other
 declaration of the name, and offering one in a declaration file (`.d.ts`)
-that types a JavaScript record as a candidate beside it (a JavaScript
-declaration and the declaration file beside it bind as one), and so does
+that types a JavaScript record as a candidate beside it (a form citing a
+JavaScript declaration is bound with the declaration file beside it), and so does
 test-skill's Split-Body Sources
 (coverage-check-branches.md), which lets one declaration settle a
 split-body pair only on a list.
