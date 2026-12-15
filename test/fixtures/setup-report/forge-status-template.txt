@@ -53,7 +53,7 @@
   CCC Index:
   {if ccc_index_result is "fresh": up to date, semantic discovery ready}
   {if ccc_index_result is "created": indexed this run, semantic discovery ready}
-  {if ccc_index_tier_unused is true: not used at {tier} tier, so setup ran no `ccc init` and built no index; Forge+ and Deep tiers use it}
+  {if ccc_index_tier_unused is true: not used at {calculated_tier} tier, so setup ran no `ccc init` and built no index; Forge+ and Deep tiers use it}
   {if ccc_index_result is "skipped" and ccc_index_deferred is false and ccc_index_held is false and ccc_index_tier_unused is false: skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to build or refresh the index when you're ready}
   {if ccc_index_result is "skipped" and ccc_index_deferred is true: skipped (--require-tier not met). The next `/skf-init-forge` run that meets the required tier builds or refreshes the index}
   {if ccc_index_result is "skipped" and ccc_index_held is true: skipped at your choice before the first index. The next `/skf-init-forge` run asks again; the first ccc search, from any SKF workflow or your own `ccc` use, builds it without asking}

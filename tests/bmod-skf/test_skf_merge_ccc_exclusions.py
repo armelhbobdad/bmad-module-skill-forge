@@ -4590,6 +4590,25 @@ def test_a_tier_in_another_case_or_with_spaces_is_that_tier(given, tier, monkeyp
     assert seen["tier"] == tier and json.loads(capsys.readouterr().out) == {"status": "ok"}
 
 
+def test_the_step_tells_the_user_of_ccc_init_and_an_index_only_at_forge_plus_or_deep():
+    """Round 1 of #1352: at Quick or Forge the script runs no `ccc init` and builds no index, but section 1 said the
+    skip lane runs `ccc init`, section 2 displayed the index line and its `ccc status` advice at every tier, and the
+    first-run preamble said `--ccc-skip-index` still creates .cocoindex_code/ and reports a first index's size."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    first = text.split("### 1. Check Eligibility", 1)[1].split("###", 1)[0]
+    assert "`--ccc-skip-index`: at Forge+ or Deep tier the skip lane still prepares settings.yml" in first
+    assert "At Quick or Forge it runs no `ccc init` (section 2)." in first
+    prepare = text[text.index("### 2. Prepare"):text.index("### 3. Ask Before a First Index")]
+    assert prepare.split("\n\n")[1].startswith(
+        "Unless `{quiet_mode}` is true or `{calculated_tier}` is Quick or Forge (where the script builds no index), "
+        "display:")
+    detect = (CCC_INDEX_STEP.parent / "detect-and-tier.md").read_text(encoding="utf-8")
+    about = next(line for line in detect.splitlines() if line.startswith("**About the ccc index:**"))
+    assert about.startswith("**About the ccc index:** at Forge+ or Deep tier (Quick and Forge build none), ccc builds "
+                            "it with the embedding provider")
+    assert "To set up at those tiers without building it, run it with `--ccc-skip-index`" in about
+
+
 def test_setup_passes_the_tier_it_acts_on():
     """ccc-index.md section 2 passes `{calculated_tier}`, the tier step 1 binds with tier_override applied, so the
     script decides; section 1 still sends every ccc run there (a prose-only skip would record a failed index)."""

@@ -1439,9 +1439,11 @@ def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_ou
     first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
     line = next(l for l in first_run.splitlines() if l.startswith("**About the ccc index:**"))
     # #1315: it names where ccc's embedder is set, and the order that keeps folders out of a first index.
-    assert line == ("**About the ccc index:** ccc builds it with the embedding provider its own `global_settings.yml` "
+    assert line == ("**About the ccc index:** at Forge+ or Deep tier (Quick and Forge build none), ccc builds it "
+                    "with the embedding provider its own `global_settings.yml` "
                     "names, which may be a remote API that receives the project's files SKF does not exclude, and a "
-                    "first index of a large project can take many minutes. To set up without building it, run it "
+                    "first index of a large project can take many minutes. To set up at those tiers without building "
+                    "it, run it "
                     "with `--ccc-skip-index`, though `ccc init` still creates `.cocoindex_code/`, which a ccc plugin "
                     "or hook in your agent that runs `ccc index` whenever that folder exists takes as the go-ahead to "
                     "build it; to leave folders out of the first index, run it with "

@@ -27,11 +27,11 @@ When ccc is available, run `{mergeCccExclusionsHelper}` once (an interactive run
 
 ### 1. Check Eligibility
 
-If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise continue to section 2, at any tier and with or without `--ccc-skip-index`: the skip lane still prepares settings.yml, running `ccc init` when it is missing, which creates `.cocoindex_code/`. Only the index build is skipped: a ccc plugin or hook in the user's agent that runs `ccc index` whenever that folder exists can still build it, and the script's `ccc_project_initialized` warning says so.
+If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise continue to section 2, at any tier and with or without `--ccc-skip-index`: at Forge+ or Deep tier the skip lane still prepares settings.yml, running `ccc init` when it is missing, which creates `.cocoindex_code/`. Only the index build is skipped: a ccc plugin or hook in the user's agent that runs `ccc index` whenever that folder exists can still build it, and the script's `ccc_project_initialized` warning says so. At Quick or Forge it runs no `ccc init` (section 2).
 
 ### 2. Prepare the Settings and the Index
 
-Unless `{quiet_mode}` is true, display: "**Preparing the ccc settings, then the semantic index if it needs building: a first index can take several minutes on large codebases (1000+ files).**" Add "**Run `ccc status` in another terminal to monitor progress.**" only when the call below goes without `--hold-first-index`: `ccc status` itself starts an index build, so a run that holds a first index shows that line in section 3, once the user chose to build it.
+Unless `{quiet_mode}` is true or `{calculated_tier}` is Quick or Forge (where the script builds no index), display: "**Preparing the ccc settings, then the semantic index if it needs building: a first index can take several minutes on large codebases (1000+ files).**" Add "**Run `ccc status` in another terminal to monitor progress.**" only when the call below goes without `--hold-first-index`: `ccc status` itself starts an index build, so a run that holds a first index shows that line in section 3, once the user chose to build it.
 
 Pass `{calculated_tier}` (from step 1) as `--tier`, as step 1 bound it: at Quick or Forge, which use no ccc index, the script runs no `ccc init` and builds no index, whatever the other flags say, and only keeps the SKF exclusions of an existing settings.yml current.
 

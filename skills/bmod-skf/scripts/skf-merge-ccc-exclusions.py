@@ -486,7 +486,7 @@ Output (single JSON document on stdout, ASCII only):
                                          has no embedding block
     "index":                     only with --build-index:
                                  {"status": "fresh" | "created" | "skipped"
-                                            | "failed",
+                                            | "failed" | "none",
                                   "indexed_path": str | null,
                                   "last_indexed": str | null,  ISO-8601 UTC
                                   "file_count": int | null,
