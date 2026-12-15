@@ -4590,3 +4590,70 @@ def test_setup_passes_the_tier_it_acts_on():
     bullet = next(line for line in detect.splitlines() if line.startswith("- When ccc is available:"))
     assert bullet.startswith("- When ccc is available: at Forge+ or Deep tier, prepare")
     assert "at Quick or Forge tier, which use no ccc index, run no `ccc init` and build no index" in bullet
+
+
+# ─── ccc init that leaves no index: a ccc hook can still build one ──────────
+
+
+INIT_NOTE = "ccc_project_initialized: "
+
+
+@pytest.mark.parametrize("skip,defer,action", [(True, False, "skip"), (False, True, "defer")],
+                         ids=["ccc-skip-index", "require-tier-miss"])
+def test_a_first_run_that_builds_no_index_says_ccc_init_made_the_folder(skip, defer, action, tmp_project, fake_init):
+    """--ccc-skip-index (or a --require-tier miss) skips the index build, but ccc init still creates
+    .cocoindex_code/, which a ccc plugin or hook that runs `ccc index` whenever that folder exists (the
+    cocoindex-code agent plugin does, at session start and after each edit) takes as the go-ahead: it indexed the
+    project with the configured embedder right after a skip run. The run now says so."""
+    result = mod.run_merge(tmp_project, "skills", "forge-data", skip_index=skip, defer_index=defer)
+    assert fake_init.calls == [tmp_project] and (tmp_project / ".cocoindex_code").is_dir()
+    assert (result["ccc_init"], result["index_action"]) == ("created", action)
+    [note] = _warnings_with(result, INIT_NOTE)
+    assert note == (
+        "ccc_project_initialized: ccc init created .cocoindex_code/ and setup built no index; a ccc plugin or hook "
+        "that runs ccc index whenever that folder exists (the SessionStart and PostToolUse hooks of the "
+        "cocoindex-code agent plugin do) will index this project with the embedder the ccc global_settings.yml "
+        "names; delete .cocoindex_code/ now to keep the project unindexed (the next /skf-init-forge run creates it "
+        "again)")
+    assert note.startswith(INIT_NOTE) and mod._payload_safe(note) == note
+
+
+@pytest.mark.parametrize("case", ["settings-existed", "index-built", "forge-tier"])
+def test_no_init_note_when_the_run_made_no_folder_or_built_the_index(case, tmp_project, monkeypatch, fake_init):
+    if case == "settings-existed":
+        _seed_ccc_settings(tmp_project)
+    result = mod.run_merge(tmp_project, "skills", "forge-data", skip_index=case != "index-built",
+                           tier="Forge" if case == "forge-tier" else None)
+    assert result["index_action"] == {"settings-existed": "skip", "index-built": "index", "forge-tier": "none"}[case]
+    assert not _warnings_with(result, INIT_NOTE)
+
+
+def test_a_held_first_index_carries_no_init_note_before_or_after_its_build(tmp_project, tmp_path, monkeypatch,
+                                                                           capsys, fake_init):
+    """An interactive first index waits for its question, then [B] builds it (every one under 1000 files, without
+    asking): a note raised at the hold would survive that build and say no index was built."""
+    _tree(tmp_project, ["a.py"])
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    result_to = tmp_path / "ccc-exclusions.json"
+    args = [a for a in _setup_args(tmp_project, result_to, "--hold-first-index") if a != "--no-ccc-init"]
+    held = _cli(monkeypatch, capsys, *args)
+    assert (held["ccc_init"], held["index_held"]) == ("created", True)
+    assert not _warnings_with(held, INIT_NOTE)
+    monkeypatch.setattr(mod, "_run_ccc", _FakeCcc([_status(1)]))
+    built = _cli(monkeypatch, capsys, "--project-root", str(tmp_project), "--build-from", str(result_to))
+    assert built["index"]["status"] == "created" and not _warnings_with(built, INIT_NOTE)
+
+
+def test_the_step_says_the_skip_lane_still_runs_ccc_init():
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    first = text.split("### 1. Check Eligibility", 1)[1].split("###", 1)[0]
+    assert ("the skip lane still prepares settings.yml, running `ccc init` when it is missing, which creates "
+            "`.cocoindex_code/`. Only the index build is skipped: a ccc plugin or hook in the user's agent that runs "
+            "`ccc index` whenever that folder exists can still build it, and the script's `ccc_project_initialized` "
+            "warning says so.") in first
+    # [S] already named the hook; [X], which stops to edit exclude_patterns first, now does too.
+    assert ("**[X]** Stop setup here, to add folders to `exclude_patterns` in `.cocoindex_code/settings.yml` first, "
+            "though a ccc plugin or hook in your agent that runs `ccc index` can build it before you do") in text
+    note = emit.fold_staged({}, {emit.STAGED_CCC: {"status": "ok", "written": True, "index_action": "skip",
+                                                   "warnings": [mod.INIT_WITHOUT_INDEX]}})
+    assert note["ccc_exclusion_warnings"] == [mod.INIT_WITHOUT_INDEX]

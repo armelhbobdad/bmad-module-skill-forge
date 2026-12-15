@@ -27,7 +27,7 @@ When ccc is available, run `{mergeCccExclusionsHelper}` once (an interactive run
 
 ### 1. Check Eligibility
 
-If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise continue to section 2, at any tier and with or without `--ccc-skip-index`: the skip lane still prepares settings.yml, and only the index build is skipped.
+If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise continue to section 2, at any tier and with or without `--ccc-skip-index`: the skip lane still prepares settings.yml, running `ccc init` when it is missing, which creates `.cocoindex_code/`. Only the index build is skipped: a ccc plugin or hook in the user's agent that runs `ccc index` whenever that folder exists can still build it, and the script's `ccc_project_initialized` warning says so.
 
 ### 2. Prepare the Settings and the Index
 
@@ -63,7 +63,7 @@ When the call printed a JSON object whose `index_held` is `true` (only a run wit
 
 **[B]uild** it now (default)
 **[S]kip** it for now: setup finishes without it, and the next `/skf-init-forge` run asks again, but the first ccc search, from any SKF workflow or your own `ccc` use, builds it without asking, and so can a ccc plugin or hook in your agent that runs `ccc index`
-**[X]** Stop setup here, to add folders to `exclude_patterns` in `.cocoindex_code/settings.yml` first"
+**[X]** Stop setup here, to add folders to `exclude_patterns` in `.cocoindex_code/settings.yml` first, though a ccc plugin or hook in your agent that runs `ccc index` can build it before you do"
 
 Wait for the user's choice.
 

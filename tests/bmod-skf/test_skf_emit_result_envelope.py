@@ -3103,6 +3103,25 @@ def test_a_tier_without_ccc_reads_as_unused_not_as_skip_index(tmp_path, action, 
     assert not any(w.startswith("ccc_indexing_failed") for w in env["warnings"])
 
 
+def test_the_ccc_init_note_reaches_the_envelope_and_the_banner(tmp_path):
+    """The merge helper's `ccc_project_initialized` note (ccc init made .cocoindex_code/ on a run that built no
+    index) is an exclusion note like the others: a --headless run gets it in `warnings`, an interactive one under
+    "CCC exclusion notes"."""
+    note = ("ccc_project_initialized: ccc init created .cocoindex_code/ and setup built no index; a ccc plugin or "
+            "hook that runs ccc index whenever that folder exists (...) will index this project")
+    skipped = {**CCC_RESULT, "index_action": "skip", "warnings": [note],
+               "index": {"status": "skipped", "indexed_path": None, "last_indexed": None, "file_count": None,
+                         "failed_reason": None}}
+    detect = _detect_output()
+    detect["tools"]["ccc"] = {"available": True, "daemon": "healthy", "version": None}
+    run_dir = _stage(tmp_path / "skf-setup-RUN", detect=detect, ccc=skipped)
+    done = _cli_in(["emit", "--run-dir", str(run_dir)], json.dumps(REPORT_CONTEXT))
+    assert done.returncode == 0, done.stderr
+    assert note in _envelope_of(done.stdout)["skf_setup"]["warnings"]
+    lines = mod.render_report(_banner_payload(**_ccc(index="skipped"), ccc_exclusion_warnings=[note]), COPY)
+    assert lines[lines.index("  CCC exclusion notes:") + 1] == f"  - {note}"
+
+
 # ─── emit-halt: the payload from options, the reason from stdin or stderr ────
 
 

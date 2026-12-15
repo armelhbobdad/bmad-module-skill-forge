@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  A Setup Forge run that creates `.cocoindex_code/` but builds no ccc index (`--ccc-skip-index`, or a run that missed `--require-tier`) now says so with a `ccc_project_initialized` warning, in the envelope's `warnings` and among FORGE STATUS's CCC exclusion notes. `ccc init` still runs then, so SKF's exclusions are in place before the first index. But a ccc plugin or hook that runs `ccc index` whenever that folder exists, such as the cocoindex-code agent plugin's session hooks, indexes the project anyway with ccc's embedder. The warning, the setup notice and the `--ccc-skip-index` docs now say so; deleting `.cocoindex_code/` keeps the project unindexed.

@@ -350,6 +350,12 @@ the prior index is not fresh, or "defer" in its place under --defer-index;
 otherwise "keep". --defer-index changes only a due build: a fresh index
 is still kept, its record carried forward, which --skip-index would null.
 
+A run whose ccc init created settings.yml and whose action is "skip" or
+"defer" adds the `ccc_project_initialized` warning (INIT_WITHOUT_INDEX):
+.cocoindex_code/ now exists, and a ccc plugin or hook that runs `ccc index`
+whenever that folder exists builds the index anyway. A first index that
+--hold-first-index holds gets no such warning: its action is "index".
+
 With --tier Quick or --tier Forge the script runs no `ccc init`, so it
 creates no settings.yml and rebuilds none (a file that needs a rebuild is
 left alone, with a warning), and the decision is "none" when no
@@ -697,6 +703,15 @@ DEFAULT_EMBEDDER = "litellm"
 # The index actions after which a first index's size is reported: the one that
 # builds it, and the two that leave it for a later run.
 FIRST_INDEX_ACTIONS = ("index", "skip", "defer")
+# A run whose ccc init created .cocoindex_code/ and that leaves the index for
+# later: a ccc plugin or hook that indexes whenever that folder exists builds
+# it anyway. No apostrophe: payload-safe as it stands.
+INIT_WITHOUT_INDEX = (
+    "ccc_project_initialized: ccc init created .cocoindex_code/ and setup built no index; a ccc plugin or hook "
+    "that runs ccc index whenever that folder exists (the SessionStart and PostToolUse hooks of the "
+    "cocoindex-code agent plugin do) will index this project with the embedder the ccc global_settings.yml "
+    "names; delete .cocoindex_code/ now to keep the project unindexed (the next /skf-init-forge run creates it "
+    "again)")
 # How long the walk that counts a first index may take, in seconds, and the
 # count it stops at: either way its count is a lower bound.
 ESTIMATE_WALK_SEC = 10
@@ -2163,6 +2178,8 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
             f"-{len(state['removed'])}) but the index was not rebuilt; run ccc index in "
             "the project root or re-run /skf-init-forge without --ccc-skip-index"
         )
+    if state["ccc_init"] == "created" and action in ("skip", "defer"):
+        warnings.append(INIT_WITHOUT_INDEX)
     estimate, partial = None, False
     # A run that skips or defers a first index reports its size too, while
     # exclude_patterns can still keep folders out of it.

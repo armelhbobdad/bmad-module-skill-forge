@@ -75,3 +75,17 @@ def test_workflows_says_how_a_headless_run_gets_the_count_first():
     for needle in ("`..., the build failed this run`", "`..., not built yet`", "`at least <n>`",
                    "run it once with `--ccc-skip-index` to get that count before anything is built"):
         assert needle in text, needle
+
+
+def test_workflows_says_ccc_skip_index_still_creates_the_ccc_folder():
+    """--ccc-skip-index skips the build, not `ccc init`: a ccc plugin or hook that indexes whenever .cocoindex_code/
+    exists built the index right after a skip run. The flag's bullet says so and names the warning."""
+    text = WORKFLOWS.read_text(encoding="utf-8")
+    bullet = next(line for line in text.splitlines() if line.startswith("- `--ccc-skip-index`:"))
+    for needle in ("which runs `ccc init` when `.cocoindex_code/settings.yml` is missing",
+                   "a ccc plugin or hook in your agent that runs `ccc index` whenever that folder exists",
+                   "the envelope's `warnings` then hold `ccc_project_initialized`",
+                   "deleting `.cocoindex_code/` keeps the project unindexed"):
+        assert needle in bullet, needle
+    assert ("to get that count before anything is built (unless a ccc plugin or hook builds it first, as "
+            "`--ccc-skip-index` above says).") in text
