@@ -1924,6 +1924,11 @@ def test_a_doc_urls_string_is_split_as_the_argument_table_says():
     comma_url = json.loads(listed[0])[0]
     assert comma_url in validator.validate({**docs_only, "doc_urls": comma_url})["warnings"][0]["message"]
     assert "on the ratify route (`from_brief`), which reads `doc_urls` from the brief, it is a warning" in note
+    # review of #1358 (D5): the contract's exit 2 row names the doc_urls cause headless-args.md names
+    [row] = [line for line in _read(CONTRACT).splitlines() if line.startswith("| 2    | input-missing / input-invalid |")]
+    assert ("a `doc_urls` entry that is not an http(s) URL (derive route only: the ratify route reads `doc_urls` "
+            "from the brief and only warns)") in row
+    assert "a `doc_urls` entry that is not an http(s) URL" in _read(HEADLESS_ARGS)
     out = validator.validate({**docs_only, "doc_urls": "https://a.dev/docs|Docs, v2"})
     assert out["halt_reason"] == "input-invalid" and "`input-invalid` (exit 2)" in note
     step = _section(_read(HEADLESS_ARGS), "### 2. Validate the Arguments")
