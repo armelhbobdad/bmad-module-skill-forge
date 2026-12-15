@@ -11,7 +11,7 @@ To finalize the skill by creating the active-version pointer, displaying the com
 
 ## Rules
 
-- Do not rewrite deliverables — they were written and validated in step 5
+- Do not rewrite deliverables: they were written and validated in step 5
 - Emit the result envelope and contract through the shared emitter, never by hand; when it is missing or fails twice, say the contract was not written and go on (§3)
 - A HARD HALT prints, after its envelope, this step's `halt` event when `{headless_mode}` is true. Under `--batch` it ends only this target: then return to `references/batch-mode.md` §3, even when the halt reads as the end of the run (`references/halt-contract.md`).
 - A headless gate stages the decision its site gives as `{run_dir}/decision.json` and runs `uv run {emitEnvelopeHelper} record --workflow skf-quick-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`.
@@ -81,8 +81,8 @@ Bind `{exports_documented}` ← `stats.exports_documented` of `{skill_package}/m
 
 **Recommended next steps:**
 
-1. **test-skill** (advisory) — Run cognitive completeness verification on the generated skill
-2. **export-skill** — Package and distribute the skill with platform-aware context injection
+1. **test-skill** (advisory): Run cognitive completeness verification on the generated skill
+2. **export-skill**: Package and distribute the skill with platform-aware context injection
 
 **Note:** This is a best-effort community skill. For deeper analysis with AST-verified exports and provenance tracking, use the full **create-skill** workflow with a skill brief."
 

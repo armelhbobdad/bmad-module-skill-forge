@@ -13,7 +13,7 @@ To read the resolved GitHub repository source and extract the public API surface
 
 ## Rules
 
-- Best-effort extraction — completeness is not required; surface-level reading only, no AST
+- Best-effort extraction: completeness is not required; surface-level reading only, no AST
 - Do not begin compilation or write output files
 - If no exports found, use README content as fallback
 - A HARD HALT stages the payload its site gives as `{run_dir}/halt.json` and runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-quick-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"`, unless its site names its own command, and a headless gate stages the decision its site gives as `{run_dir}/decision.json` and runs `uv run {emitEnvelopeHelper} record --workflow skf-quick-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`. A HARD HALT prints, after its envelope, this step's `halt` event when `{headless_mode}` is true. Under `--batch` it ends only this target: then return to `references/batch-mode.md` §3, even when the halt reads as the end of the run (`references/halt-contract.md`).
@@ -63,14 +63,14 @@ The signals are the README and `{run_dir}/sniff.json`, which `{skillsModuleHelpe
 **Classify as one of:**
 
 - **skills-module**: `skills_module` is true: the repository ships agent skills rather than code, in the skill folders of `skills_root`. Skill folders alone qualify (a plain Agent Skills package), a BMAD v6 module's `module-help.csv` adds menu codes, and a BMAD v7 module's record folder (`bmod-<code>/`, which holds `bmod.toml` beside member skill folders that each hold one) counts as no skill. The shape is library-like: record `repo_shape: skills-module` and `skills_root` in the extraction inventory, proceed with no gate, and follow the skills-module branch of §2 and §3. A library with a manifest and one `skill/SKILL.md` stays a library: the helper gives it `skills_module: false`.
-- **library** (default) — README has installation / usage / API content; manifest at root with publishable metadata. Proceed normally.
-- **awesome-list** — README H1 contains "awesome" (case-insensitive) or `awesome-` is in the repo name; README body is dominated by curated bullet links of the form `- [name](url) — desc`; no manifest at root.
-- **docs-site / website** — README is short (under ~50 non-empty lines) and primarily points elsewhere ("See https://… for docs"); root has no manifest, or only a docs-framework manifest (e.g. `docusaurus.config.js`, `astro.config.mjs`, `mkdocs.yml`).
-- **examples-only / tutorial** — README explicitly labels the repo as examples or a tutorial ("Code examples for…", "Tutorial: …", "Learn X by building Y"); typically no published package; many small standalone files instead of a single API surface.
+- **library** (default): README has installation / usage / API content; manifest at root with publishable metadata. Proceed normally.
+- **awesome-list**: README H1 contains "awesome" (case-insensitive) or `awesome-` is in the repo name; README body is dominated by curated bullet links of the form `- [name](url)` with a short description; no manifest at root.
+- **docs-site / website**: README is short (under ~50 non-empty lines) and primarily points elsewhere ("See https://… for docs"); root has no manifest, or only a docs-framework manifest (e.g. `docusaurus.config.js`, `astro.config.mjs`, `mkdocs.yml`).
+- **examples-only / tutorial**: README explicitly labels the repo as examples or a tutorial ("Code examples for…", "Tutorial: …", "Learn X by building Y"); typically no published package; many small standalone files instead of a single API surface.
 
 **If an awesome-list, docs-site or examples-only shape is detected**, soft-warn and gate before continuing:
 
-"**Heads up — `{repo_name}` looks like a `{shape}` repo, not a library.**
+"**Heads up: `{repo_name}` looks like a `{shape}` repo, not a library.**
 
 Quick-skill is designed to wrap a library's public API. The compiled SKILL.md will likely have a thin Description and an empty Key Exports list. You can continue anyway, or abort and pick a target library.
 
@@ -189,7 +189,7 @@ Offer the user a chance to retry with hints before producing a degenerate output
 
 "**Extraction yielded zero exports and no README description.**
 
-The compiled SKILL.md would be effectively empty — no API surface to document and no description to fall back on.
+The compiled SKILL.md would be effectively empty: no API surface to document and no description to fall back on.
 
 Common causes:
 - Wrong scope (extraction read the repo root, but the public API lives in a subdir)
