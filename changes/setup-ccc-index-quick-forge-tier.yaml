@@ -2,3 +2,4 @@ type: fixed
 scope: skf-init-forge
 summary: |
   Setup Forge no longer runs `ccc init` or builds a ccc index at Quick or Forge tier, where no SKF workflow reads one. With ccc installed, it created `.cocoindex_code/` and indexed the whole project with ccc's embedder even when `tier_override` pinned Forge, or when ccc without a usable ast-grep detected as Quick. FORGE STATUS now says the index is not used at that tier, and the envelope's `ccc_index.status` is `none`, or `skipped` when an existing `.cocoindex_code/settings.yml` still has SKF's exclusions kept current. An index an earlier Forge+ or Deep run left current keeps its record. Forge+ and Deep runs are unchanged.
+prs: [1352]
