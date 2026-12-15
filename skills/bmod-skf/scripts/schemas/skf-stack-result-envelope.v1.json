@@ -81,7 +81,7 @@
     "security_result": {
       "type": "string",
       "enum": ["pass", "warn", "skipped"],
-      "description": "The outcome of step 8's security scan. 'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read every file of the package, less the binary images, fonts, audio and video they count without reading, and found nothing. 'warn': they reported findings, each high or review (a file they could not read is one). 'skipped': the scan did not run or did not finish (no uv, a helper that failed, or a run that ran out of time before any finding). Absent at every halt."
+      "description": "The outcome of step 8's security scan. 'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read every file of the package, less the image, font, audio and video files they count without reading, and found nothing. 'warn': they reported findings, each high or review (a file they could not read is one). 'skipped': the scan did not run or did not finish (no uv, a helper that failed, or a run that ran out of time before any finding). Absent at every halt."
     },
     "exit_code": {
       "type": "integer",
