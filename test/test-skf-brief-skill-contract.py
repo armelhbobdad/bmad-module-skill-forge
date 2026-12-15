@@ -1208,8 +1208,9 @@ def test_no_brief_file_keeps_a_rule_another_file_or_helper_owns():
     # The bindings the cut list alone stated: §2 shows these before step 5 runs.
     assert ("On a derive run, `forge_tier` is the `tier` step 0 §1 bound, `created` is today's date and `created_by` "
             "is `{author_name}`; an unset `scripts_intent` or `assets_intent` is `detect`.") in assemble
-    assert ("Version:    {version; a derive run's is the detected version when it is full X.Y.Z, else 1.0.0 "
-            "(default)}\n") in confirm
+    # shown as the writer writes it, as Target Version is: a ratified brief's v1.4.0 is written 1.4.0
+    assert ("Version:    {version, less one leading v before a digit, as the brief is written: v1.4.0 shows 1.4.0; a "
+            "derive run's is the detected version when it is full X.Y.Z, else 1.0.0 (default)}\n") in confirm
     # Step 5 passes the payload and branches on the result; the writer's internals are its own.
     write = _section(_read(WRITE_BRIEF), "### 3. Write the Brief")
     assert "Pass every key, `null` when unset: the writer decides what reaches the YAML." in write

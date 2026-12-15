@@ -67,7 +67,7 @@ Source Authority: {source_authority}
 Target Version: {target_version, less one leading v before a digit, as the brief is written: v2.0.3 shows 2.0.3} (user-specified)
 Detected Version: {detected_version or "N/A"}
 {Else:}
-Version:    {version; a derive run's is the detected version when it is full X.Y.Z, else 1.0.0 (default)}
+Version:    {version, less one leading v before a digit, as the brief is written: v1.4.0 shows 1.4.0; a derive run's is the detected version when it is full X.Y.Z, else 1.0.0 (default)}
 
 Created:    {created}
 Created by: {created_by}
