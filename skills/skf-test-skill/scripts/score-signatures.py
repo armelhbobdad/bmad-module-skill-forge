@@ -126,9 +126,20 @@ documentation errors a Deep-tier judge returns.
          that name's when the form's own place documents it too (a line that
          documents two names), and one with no line binds nothing. An other
          declaration is never the planned
-         record and never a candidate: it reaches the judge only as a bound
-         form's declaration. With no form bound the plan is the one a
-         surface without `otherDeclarations` gives. A `method` entry that
+         record and never a candidate, but for one exception: it reaches
+         the judge only as a bound form's declaration. With no form bound
+         the plan is the one a surface without `otherDeclarations` gives,
+         but for that exception. A check whose record sits in a
+         JavaScript file (`.js`, `.jsx`, `.mjs` or `.cjs`) also lists, as
+         `candidates` beside that record, the name's declarations in a
+         TypeScript declaration file the package ships (`.d.ts`, `.d.mts`
+         or `.d.cts`), a surface record or an other declaration: the one
+         beside the record (`src/index.d.ts` for `src/index.js`) when there
+         is one, else each one (_typed_declarations). Such a file states the
+         types and the optionality a caller is checked against, which an
+         untyped JavaScript parameter list leaves out, so a form that
+         matches either declaration is no mismatch
+         (signature-comparison-rules.md, Reading a form). A `method` entry that
          gives an `owner` (a non-empty string) is a form of
          `{owner}.{name}` (#1088), never merged with a function of its bare
          name, and is checked under that name, with its bare name as
@@ -454,7 +465,8 @@ score write their result to that file and print only its summary):
           (only when the name has another form that lists members or
           states a return type),
           "candidates": [{"file", "line", "signatureLine"}] (only when the
-          citation does not settle the declaration), "bound": [{"form",
+          citation does not settle the declaration, or when a declaration
+          file types a JavaScript record), "bound": [{"form",
           "file", "line", "signatureLine"}] (only when a form's own
           citations name one declaration of the name), "imports": [{"at",
           "statement"}], "members": [{"at", "fields", "properties",
@@ -624,6 +636,10 @@ RECEIVER_RE = re.compile(r"self|cls|this|mut self|&(?:'\w+ )?(?:mut )?self")
 ELLIPSES = ("...", "…")
 # The TS/JS source files, where a parameter with no type and a literal default has that literal's type.
 TS_JS_EXTENSIONS = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"})
+# The JavaScript source files a package may type in a TypeScript declaration file (_typed_declarations), and the
+# endings of such a file: `src/index.d.ts` types `src/index.js`, `index.d.mts` types `index.mjs`.
+JS_EXTENSIONS = frozenset({".js", ".jsx", ".mjs", ".cjs"})
+TYPE_DECLARATION_ENDINGS = (".d.ts", ".d.mts", ".d.cts")
 # A literal default's type (signature-comparison-rules.md, Annotations): a bigint, a number, a string or template
 # literal, a boolean.
 LITERAL_TYPES = (
@@ -1347,6 +1363,58 @@ def _check_at(name: str, records: list[dict], skill_dir: str | None,
     return first, [_candidate(r) for r in filed]
 
 
+def _declaration_file_stem(file: str) -> str | None:
+    """A TypeScript declaration file's path (as _path reads it) less its
+    `.d.ts`, `.d.mts` or `.d.cts` (`src/index` for `src/index.d.ts`), any
+    letter case; None for any other file."""
+    path = _path(file)
+    for ending in TYPE_DECLARATION_ENDINGS:
+        if path.lower().endswith(ending):
+            return path[: -len(ending)]
+    return None
+
+
+def _typed_declarations(record: dict, declarations: list[dict]) -> list[dict]:
+    """The declarations of a JavaScript export's name that type it, when the
+    check of the name sits at `record` in a `.js`, `.jsx`, `.mjs` or `.cjs`
+    file (JS_EXTENSIONS): of `declarations` (the name's surface records and
+    its `otherDeclarations`), those in a TypeScript declaration file
+    (TYPE_DECLARATION_ENDINGS) the package ships, the one beside the record
+    (`src/index.d.ts` for `src/index.js`) when there is one, else each one,
+    such as a root `index.d.ts` that types `src/index.js`. A hand-written
+    declaration file is the signature a caller's editor and compiler check
+    a call against, and it states the types and the optionality an untyped
+    JavaScript parameter list leaves out (`uid(length?: number): string`
+    for `uid(len)`), so plan offers each as a candidate beside the
+    JavaScript declaration. [] for a record in any other file."""
+    file = _record_file(record)
+    if not file or _extension(file) not in JS_EXTENSIONS:
+        return []
+    typed = [d for d in declarations if _record_file(d) and _declaration_file_stem(_record_file(d)) is not None]
+    stem = _path(file)[: -len(_extension(file))]
+    beside = [d for d in typed if _declaration_file_stem(_record_file(d)) == stem]
+    return beside or typed
+
+
+def _with_typed_candidates(record: dict, candidates: list[dict] | None,
+                           declarations: list[dict]) -> list[dict] | None:
+    """`candidates` (_check_at's, or None) with each declaration that types
+    the JavaScript record (_typed_declarations) added, once per file and
+    line: the record itself first when there were none, so the judge reads
+    both and a form matching either is no mismatch."""
+    typed = _typed_declarations(record, declarations)
+    if not typed:
+        return candidates
+    offered = list(candidates) if candidates else [_candidate(record)]
+    seen = {(_path(c["file"]), c.get("line")) for c in offered if c.get("file")}
+    for declaration in typed:
+        key = (_path(_record_file(declaration)), declaration.get("line"))
+        if key not in seen:
+            seen.add(key)
+            offered.append(_candidate(declaration))
+    return offered
+
+
 def _span_end(located: list[dict], file: str, line: object) -> int | None:
     """The last line of the declaration at `file` and `line`, for a citation
     of its body: the line before the next declaration `located` (the
@@ -1575,6 +1643,9 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
             # A method's check is its owner's (#1088): the owner's records, declarations and candidates.
             owner, member = methods.get(name, (name, name))
             record, candidates = _check_at(owner, by_name.get(owner) or [], skill_dir, lines)
+            # A JavaScript declaration the package types in a declaration file: that file's is a candidate too.
+            candidates = _with_typed_candidates(record, candidates,
+                                                (by_name.get(owner) or []) + (others_by_name.get(owner) or []))
             check = {"name": name, **({"member": member} if name in methods else {})}
             check.update({
                 "line": record.get("line"),

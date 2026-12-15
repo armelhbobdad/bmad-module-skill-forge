@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill no longer fails a JavaScript skill that documents a function as the package's own type declarations do. When a `.js` export is also declared in a hand-written `.d.ts` (or `.d.mts`, `.d.cts`) file the package ships, the signature check now compares each documented form with both declarations, so `uid(length?: number): string`, which `src/index.d.ts` declares, matches although `src/index.js` declares `uid(len)`. The `?` used to be a Critical mismatch, Signature Accuracy fell to 0% and the hard gate failed a correct skill, so a campaign skipped its export. A form that matches neither declaration, such as a `?` on a parameter both declare required, is still a mismatch.

@@ -781,6 +781,31 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
     assert all("at" in e for e in entries if validator.compared_form(e)), entries
 
 
+def test_a_javascript_function_typed_by_a_declaration_file_matches_either_declaration():
+    """Phase C PC-5 (campaign C7 on lukeed/uid v2.0.2, hc-skf-test-skill-20261215-013752): a skill that documents
+    `uid(length?: number): string` from the package's hand-written src/index.d.ts was compared with src/index.js
+    alone, `uid(len)`, and its `?` failed the hard gate as a Critical optionality mismatch. The plan now offers the
+    declaration file as a candidate, and the rules say a form matching either declaration matches, while a form
+    matching neither, or bound to one, is compared as before."""
+    reading = _section("Reading a form")
+    for needle in (
+            "A JavaScript function the package also declares in a TypeScript declaration file it ships (a "
+            "hand-written `.d.ts`, `.d.mts` or `.d.cts`, such as `src/index.d.ts` beside `src/index.js`) has two "
+            "declarations",
+            "`score-signatures.py`'s plan lists that declaration among the check's `candidates`, beside the "
+            "JavaScript one (the declaration file beside it, else each one the surface records for the name), so a "
+            "form matches when it matches either",
+            "A form that matches neither is a mismatch, so a `?` on a parameter both declare required (no `?` or "
+            "default in the declaration file, no default in the JavaScript) still is one, and a form bound to one of "
+            "them is compared with it alone."):
+        assert needle in reading, needle
+    # it follows the sentence that makes the source's declaration decide, and the candidates rule it relies on stays
+    assert reading.index("The source's declaration decides") < reading.index("A JavaScript function the package")
+    assert "With `candidates`, a form matches when it matches any candidate" in reading
+    script = " ".join((TEST_SKILL / "scripts" / "score-signatures.py").read_text(encoding="utf-8").split())
+    assert "the name's declarations in a TypeScript declaration file the package ships" in script
+
+
 def test_a_component_whose_props_live_outside_the_source_is_checked_only_as_a_component():
     """#837: `const Tabs = TabsPrimitive.Root` aliases another package's component, whose props type the judge cannot
     read in the source tree: its props are left uncompared, and only that it is a component is checked."""
