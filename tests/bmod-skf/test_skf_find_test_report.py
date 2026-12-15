@@ -503,6 +503,9 @@ def test_the_indeterminate_surface_halt_records_itself_and_export_says_so():
     assert ("so a test did run: warn (code `test_report_halted`) \"**Note:** This skill's last test halted before a "
             "verdict: {last_halt.halt_reason} (at {last_halt.phase}). It said: {last_halt.reason} Fix what it names "
             "and run `@Ferris TS` again before export.\"") in load
+    # the library halt's message ends on a list item, with no period to end the quote (#1334 halt follow-up)
+    assert ("Put a period after `{last_halt.reason}` when it does not end with one (the library halt's message ends "
+            "on a list item), so the next sentence does not run on,") in load
     # #1333's skipped[] addendum to the not-found note survives the halt note that replaces it (review of #1334)
     assert ("With `status: \"not-found\"` this note replaces the not-found note's own two sentences and keeps its "
             "`skipped[]` addendum after it;") in load
