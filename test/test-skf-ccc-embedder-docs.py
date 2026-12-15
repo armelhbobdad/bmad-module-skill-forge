@@ -95,14 +95,18 @@ def test_workflows_says_ccc_skip_index_still_creates_the_ccc_folder():
 
 def test_the_docs_say_setup_builds_no_ccc_index_at_quick_or_forge():
     """Round 1 of #1352: at Quick or Forge setup runs no `ccc init` and builds no index, so --ccc-skip-index gives
-    `ccc_index.status` "none" there (or "skipped" when an existing settings.yml is kept current), and settings.yml
-    exists only after a Forge+ or Deep run. The flag's docs, the upgrade guide and Getting Started said setup indexed
-    whenever ccc was installed."""
+    `ccc_index.status` "none" there (or the record of an earlier Forge+ or Deep index, "fresh", while that index is
+    still current and settings.yml unchanged, else "skipped" when an existing settings.yml is kept current), and
+    settings.yml exists only after a Forge+ or Deep run. The flag's docs, the upgrade guide and Getting Started said
+    setup indexed whenever ccc was installed."""
     flag = _bullet(WORKFLOWS, "- `--ccc-skip-index`:")
     assert flag.startswith("- `--ccc-skip-index`: skip building the CCC index (at Forge+ or Deep tier the envelope's "
                            "`ccc_index.status` becomes `\"skipped\"`; at Quick or Forge, which build no index anyway, "
-                           "it is `\"none\"`, or `\"skipped\"` when an existing `.cocoindex_code/settings.yml` has its "
-                           "exclusions kept current). At Forge+ or Deep, SKF still prepares the ccc settings")
+                           "it is `\"none\"` when there is no `.cocoindex_code/settings.yml`; an index an earlier "
+                           "Forge+ or Deep run built keeps its record while it is still current and the run left "
+                           "settings.yml as it was, and otherwise the status is `\"skipped\"`, the run only "
+                           "keeping the exclusions of the existing settings.yml current). At Forge+ or Deep, SKF still "
+                           "prepares the ccc settings")
     row = _bullet(CONTRACT, "| **Flags** |")
     assert ("`--ccc-skip-index` (skip building the CCC index: at Forge+ or Deep tier settings.yml is still prepared "
             "and its SKF exclusions kept current, and the envelope's `ccc_index.status` becomes `\"skipped\"`; at "
@@ -112,8 +116,9 @@ def test_the_docs_say_setup_builds_no_ccc_index_at_quick_or_forge():
     assert ("With ccc installed, at Forge+ or Deep tier, it also runs `ccc init`, which adds lines to `.gitignore`, "
             "and builds the project's semantic index with ccc's configured embedding provider, which may be a remote "
             "API that receives your project's files; at Quick or Forge it builds none. `/skf-init-forge "
-            "--ccc-skip-index` skips the index, though `ccc init` still creates `.cocoindex_code/`, and a ccc plugin "
-            "or hook in your agent that runs `ccc index` whenever that folder exists can build it anyway (the run "
-            "then warns `ccc_project_initialized`).") in step
+            "--ccc-skip-index` skips the index. At Forge+ or Deep, when `.cocoindex_code/settings.yml` is missing, "
+            "`ccc init` still runs and creates it, and a ccc plugin or hook in your agent that runs `ccc index` "
+            "whenever that folder exists can build the index anyway (the run warns `ccc_project_initialized` when it "
+            "created the `.cocoindex_code/` folder).") in step
     exclude = _bullet(GETTING_STARTED, "- **To exclude a folder yourself,**")
     assert "That file exists once setup has run with ccc installed at Forge+ or Deep tier, so" in exclude

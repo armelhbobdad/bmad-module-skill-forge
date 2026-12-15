@@ -1,5 +1,0 @@
-type: fixed
-scope: skf-update-skill
-summary: |
-  When a test report that records no score is newer than the skill, Update Skill's prompt to apply it no longer shows `score null`: it gives the verdict alone, as the run log's line for the report now does too.
-prs: [1333]

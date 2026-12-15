@@ -1,5 +1,5 @@
 type: fixed
-scope: skf-export-skill
+scope: skf-export-skill, skf-update-skill
 summary: |
-  Export Skill's test-report note no longer prints `(score: n/a%)` for a test report that records no score: it leaves the score out, as the summary table's Test column already did.
+  A test report that records no score, as a hard-gate FAIL can, no longer shows a placeholder score. Export Skill's test-report note leaves the score out instead of printing `(score: n/a%)`, as its summary table's Test column already did, and Update Skill's prompt to apply a newer test report gives the verdict alone instead of `score null`, as the run log's line for the report now does too.
 prs: [1333]

@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-export-skill, skf-update-skill
 summary: |
-  The `|api:` line of a skill scoped to specific modules no longer loses the names its package entry points do not export: the ranking now keeps a name the provenance map holds as well as one `exports` in `metadata.json` lists. A gap-driven Update Skill repair now rewrites the line for its api names only when a listed name has left both.
+  The `|api:` line of a skill scoped to specific modules no longer loses the names its package entry points do not export: the ranking now keeps a name the provenance map holds as well as one `exports` in `metadata.json` lists. A gap-driven Update Skill repair no longer rewrites the line for a listed name that left `exports` but that the provenance map still holds.
 prs: [1333]
