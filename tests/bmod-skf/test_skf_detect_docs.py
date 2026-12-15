@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
@@ -965,19 +966,107 @@ class TestReadmeCodeLiterals:
         assert sorted(fetched) == sorted(kept)
 
     def test_the_text_outside_code_keeps_its_lines(self):
-        text = "a `b` c\n```\n[x](https://h/)\n```\nd ``e ` f`` g\n"
-        assert mod._outside_code(text).split("\n") == ["a   c", "", "", "", "d   g"]
+        text = "a `b` c\n```\n[x](https://h/)\n```\nd ``e ` f`` g\r\nh `i\nj` k\n"
+        assert mod._outside_code(text).split("\n") == [
+            "a  b  c", "", "", "", "d  e ` f  g\r", "h  i", "j  k", ""]
 
     @pytest.mark.parametrize("line, kept", [
         ("`lone [x](https://h/)", "`lone [x](https://h/)"),
-        ("``open `a` [x](https://h/)", "``open   [x](https://h/)"),
-        ("```js``` [x](https://h/)", "  [x](https://h/)"),
-        ("`a` `` b ` c `` d", "    d"),
+        ("``open `a` [x](https://h/)", "``open  a  [x](https://h/)"),
+        ("```js``` [x](https://h/)", " js  [x](https://h/)"),
+        ("`a` `` b ` c `` d", " a    b ` c   d"),
         ("no code at all", "no code at all"),
-    ], ids=["unclosed-run", "unclosed-then-span", "span-at-line-start", "longer-span", "none"])
+        ("\\`a` [x](https://h/)", "\\`a` [x](https://h/)"),
+        ("\\\\`a` b", "\\\\ a  b"),
+        ("`[API](https://docs.example.com/api)`", "  API  https   docs.example.com/api  "),
+    ], ids=["unclosed-run", "unclosed-then-span", "span-at-line-start", "longer-span", "none", "escaped",
+            "escaped-backslash", "link-shaped-span"])
     def test_a_code_span_closes_on_a_run_of_its_own_length(self, line, kept):
-        """A run of backticks no run of the same length follows is text, as in CommonMark."""
+        """A run of backticks no run of the same length follows is text, as in CommonMark, and so is a
+        backtick after an odd number of backslashes. A span keeps its words, less what a link is written
+        with."""
         assert mod._outside_code(line) == kept
+
+
+# Prose links main found, which the code scan must keep: the shapes a review
+# of #1348 found the first scan dropped, and the block structure the scan
+# follows (each case's comment gives what main also read, from inside code).
+README_PROSE_CASES = {
+    # A code span may wrap from one line to the next of its paragraph.
+    "wrapped-span": (
+        "To install, run `pip install\nwrapped` and then read the [documentation](https://docs.wrapped.dev/) for "
+        "`Client`.\n\nAnother paragraph that wraps a span: use the `--config\npath` flag; the "
+        "[API reference](https://wrapped.dev/api/) explains `Config` and `Path`.\n",
+        ["https://docs.wrapped.dev/", "https://wrapped.dev/api/"]),
+    # A fence may open after a list marker; main also read in-list-fence.
+    "list-marker-fence": (
+        "1. ```bash\n   pip install listfence\n   [x](https://docs.example.com/in-list-fence)\n   ```\n\n"
+        "Then see [the docs](https://docs.listfence.dev/start/) and the [guide](https://listfence.dev/guide/)."
+        "\n\n2. Configure it:\n\n   ```toml\n   [tool.listfence]\n   ```\n\n"
+        "More in the [reference](https://listfence.dev/reference/).\n",
+        ["https://docs.listfence.dev/start/", "https://listfence.dev/guide/", "https://listfence.dev/reference/"]),
+    # Four spaces outside a list item make an indented code block, not a fence.
+    "four-space-fence": (
+        "Show how to open a fence:\n\n    ```python\n\n"
+        "And the [docs](https://docs.four.dev/) after it, plus [guide](https://four.dev/guide/).\n",
+        ["https://docs.four.dev/", "https://four.dev/guide/"]),
+    # A fence left open in a list item ends with the item; main also read in-item-fence.
+    "unclosed-fence-in-item": (
+        "- Example:\n  ```\n  [x](https://docs.example.com/in-item-fence)\n- [Docs](https://docs.unclosed.dev/)\n",
+        ["https://docs.unclosed.dev/"]),
+    "escaped-backtick": (
+        "Use \\` to start inline code, see the [docs](https://docs.escaped.dev/) and `code`.\n",
+        ["https://docs.escaped.dev/"]),
+    # The link text is a code span, whose words make the link a doc link.
+    "span-as-link-text": (
+        "- [`docs/`](https://github.com/acme/linktext/tree/main/docs)\n- [`API reference`](https://linktext.io/api.html)\n",
+        ["https://github.com/acme/linktext/tree/main/docs", "https://linktext.io/api.html"]),
+    # A bare URL line ending in \r is not read, as main did not; main also read crlf-code.
+    "crlf": (
+        "# crlf\r\n\r\nhttps://docs.crlf.dev/\r\n\r\nSee the [guide](https://crlf.dev/guide/).\r\n\r\n```\r\n"
+        "[x](https://docs.example.com/crlf-code)\r\n```\r\n",
+        ["https://crlf.dev/guide/"]),
+    # An HTML block ends the paragraph, and is read as it is.
+    "html-block": (
+        'Run `open [docs](https://docs.html.dev/)\n<div align="center">\n`code` [guide](https://html.dev/guide/) `\n'
+        "</div>\n",
+        ["https://docs.html.dev/", "https://html.dev/guide/"]),
+    "thematic-break": (
+        "Run `open and\n***\nthe [docs](https://docs.rule.dev/) then `code`.\n",
+        ["https://docs.rule.dev/"]),
+    # GitHub reads each table cell on its own.
+    "table-cells": (
+        "| Topic | Link |\n|---|---|\n| `open words | the [docs](https://docs.table.dev/) `code` |\n",
+        ["https://docs.table.dev/"]),
+    # A lazy line continues the list item, so the fence after it is the item's; main also read
+    # in-lazy-item-fence.
+    "lazy-line-keeps-the-item": (
+        "- the [docs](https://docs.lazy.dev/) `open\nlazily `code` here\n    ```\n"
+        "    [x](https://docs.example.com/in-lazy-item-fence)\n    ```\nAfter it, the [guide](https://lazy.dev/guide/) `open\n",
+        ["https://docs.lazy.dev/", "https://lazy.dev/guide/"]),
+}
+
+
+def _readme_links(text: str) -> List[str]:
+    with patch.object(mod, "_run_gh", return_value=_make_readme_content(text)):
+        return [r["url"] for r in mod._detect_readme_links("acme", "demo")]
+
+
+class TestReadmeProseLinksKept:
+    @pytest.mark.parametrize("name", list(README_PROSE_CASES))
+    def test_a_prose_link_main_found_is_kept(self, name):
+        text, expected = README_PROSE_CASES[name]
+        assert _readme_links(text) == expected
+
+    @pytest.mark.parametrize("unit", ["[`]`", "[a](`)`", "[", "<a ", '<a href="'])
+    def test_a_readme_of_unclosed_link_syntax_is_read_in_one_pass(self, unit):
+        """200 KB of one shape: the first scan's blanked spans made `[`]`` take 30 s here, and `[` alone
+        took 9 s at 40 KB on main. The link patterns stop at the next bracket, so each takes well under a
+        second."""
+        text = unit * (200_000 // len(unit))
+        started = time.perf_counter()
+        _readme_links(text)
+        assert time.perf_counter() - started < 3.0
 
 
 # --------------------------------------------------------------------------

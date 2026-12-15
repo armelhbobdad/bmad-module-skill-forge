@@ -3438,6 +3438,8 @@ class TestSkillSeekersShapes:
         assert (len(entries), unsigned) == (4, [])
 
     def test_async_python_functions_keep_their_marker(self, tmp_path, capsys) -> None:
+        """The runner keeps `async` in each signature. The provenance map, which SKILL.md's signatures come
+        from, has no place for it yet: a known loss, left to a follow-up that changes the map."""
         code, out = _full(capsys, _tree(tmp_path, ASYNC_PY))
         assert (code, out["status"], out["file_issues"]) == (0, "ok", [])
         got = [(e["source_line"], e["export_name"], e["export_type"], e["signature"]) for e in out["exports"]]
@@ -3498,7 +3500,9 @@ class TestSkillSeekersShapes:
         }
         assert {name: (e["signature"], e["params"]) for name, e in by_name.items()} == expected
         assert by_name["split"]["return_type"] == "None"
-        # the provenance map Create Skill writes SKILL.md's signatures from keeps each parameter and default
+        # The provenance map Create Skill writes SKILL.md's signatures from keeps each parameter and default.
+        # It drops the bare `/` and `*` markers (only_kw's x reads as positional): a known loss, left to a
+        # follow-up that changes the map, which would then update this expectation.
         entries, unsigned = inventory.provenance_entries(_seeded(out))
         assert {e["export_name"]: e["params"] for e in entries} == {
             "mixed": ["a", "b = 1", "c = 2", "*args", "d", "e = 3", "**kwargs"],

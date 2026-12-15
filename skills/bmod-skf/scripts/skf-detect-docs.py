@@ -399,9 +399,10 @@ _EXCLUSION_PATTERNS = re.compile(
 # README link scanning patterns
 # ---------------------------------------------------------------------------
 
-_MD_LINK_RE = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
 _BACKTICKS_RE = re.compile(r"`+")
-_HTML_LINK_RE = re.compile(r'<a\s[^>]*href=["\']([^"\']+)["\']', re.IGNORECASE)
+# A tag's attributes stop at the next `<`, so a README of unclosed `<a `
+# costs one pass, not a pass from each.
+_HTML_LINK_RE = re.compile(r'<a\s[^<>]*href=["\']([^"\']+)["\']', re.IGNORECASE)
 _BARE_URL_RE = re.compile(r"^(https?://\S+)$", re.MULTILINE)
 
 # `docs?\.` (not `docs\.`) so a `doc.` subdomain matches too — language doc
@@ -666,55 +667,239 @@ def _detect_homepage_url(owner: str, repo: str) -> List[Dict[str, Any]]:
 # Detection method 2 — README link scanning
 # ---------------------------------------------------------------------------
 
-def _without_code_spans(line: str) -> str:
-    """`line` with each inline code span replaced by a space: a run of
-    backticks opens one and the next run of the same length closes it; a run
-    no such run follows stays as it is. One pass over the line's backtick
-    runs, so a line of many unclosed runs costs no more than its length."""
-    runs = [(m.start(), m.end()) for m in _BACKTICKS_RE.finditer(line)]
+# What a code span keeps of its text: its words, less the characters a
+# link is written with, so `[API](https://...)` shown in one reads as no
+# link while [`API reference`](url) keeps the words its link text holds.
+_SPAN_LINK_CHARS = str.maketrans("[]()<>", "      ")
+_LIST_ITEM_RE = re.compile(r"( *)([-*+]|\d{1,9}[.)])( +|$)")
+_CODE_FENCE_RE = re.compile(r" {0,3}(`{3,}|~{3,})")
+_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:\s|$)")
+_QUOTE_RE = re.compile(r" {0,3}>")
+_TABLE_CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
+_TABLE_DELIMITER_RE = re.compile(r" {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*\r?$")
+_QUOTE_FENCE_RE = re.compile(r"(?: {0,3}> ?)+ {0,3}(?:`{3,}|~{3,})")
+# A thematic break or a setext heading's underline: either ends a paragraph.
+_BREAK_RE = re.compile(r" {0,3}(?:(?:[-*_][ \t]*){3,}|=+[ \t]*|-+[ \t]*)\r?$")
+# The start of a CommonMark HTML block: kinds 1 to 6 may interrupt a
+# paragraph, kind 7 (a lone open or closing tag) only starts one after a
+# blank line. Kinds 1 to 5 end at their own end mark, 6 and 7 at a blank line.
+_HTML_BLOCK_END_RE = {
+    "1": re.compile(r"</(?:script|pre|style|textarea)>", re.IGNORECASE),
+    "2": re.compile(r"-->"), "3": re.compile(r"\?>"), "4": re.compile(r">"), "5": re.compile(r"\]\]>"),
+}
+_HTML_BLOCK_RE = re.compile(
+    r" {0,3}(?:(?P<k1><(?:script|pre|style|textarea)(?:\s|>|$))|(?P<k2><!--)|(?P<k3><\?)|(?P<k5><!\[CDATA\[)"
+    r"|(?P<k4><![A-Za-z])|(?P<k6></?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col"
+    r"|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]"
+    r"|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param"
+    r"|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|/?>|$))"
+    r"|(?P<k7>(?:<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>|</[A-Za-z][A-Za-z0-9-]*\s*>)\s*$))",
+    re.IGNORECASE)
+
+
+def _blank_code_spans(text: str) -> str:
+    """`text` (one paragraph, its lines joined by newlines) with each inline
+    code span's backticks blanked and its text kept less `[ ] ( ) < >` and
+    `://`. A run of backticks opens a span and the next run of the same
+    length closes it, on the same line or a later one; a run no such run
+    follows stays as it is, and a backtick after an odd number of
+    backslashes is escaped, so it opens nothing. One pass over the text's
+    backtick runs, so a text of many unclosed runs costs no more than its
+    length."""
+    runs = [(m.start(), m.end()) for m in _BACKTICKS_RE.finditer(text)]
+    opens: List[int] = []  # where each run starts as an opener
+    previous_end = 0
+    for start, end in runs:
+        slash = start
+        while slash > previous_end and text[slash - 1] == "\\":
+            slash -= 1
+        opens.append(start + (start - slash) % 2)
+        previous_end = end
     following: List[Optional[int]] = [None] * len(runs)
     last: Dict[int, int] = {}
     for i in range(len(runs) - 1, -1, -1):
-        size = runs[i][1] - runs[i][0]
-        following[i] = last.get(size)
-        last[size] = i
+        start, end = runs[i]
+        if end > opens[i]:
+            following[i] = last.get(end - opens[i])
+        last[end - start] = i
     pieces, kept_from, i = [], 0, 0
     while i < len(runs):
         close = following[i]
         if close is None:
             i += 1
             continue
-        pieces += [line[kept_from:runs[i][0]], " "]
+        inner = text[runs[i][1]:runs[close][0]].replace("://", "   ").translate(_SPAN_LINK_CHARS)
+        pieces += [text[kept_from:opens[i]], " ", inner, " "]
         kept_from, i = runs[close][1], close + 1
-    pieces.append(line[kept_from:])
+    pieces.append(text[kept_from:])
     return "".join(pieces)
 
 
 def _outside_code(markdown: str) -> str:
-    """`markdown` with its fenced code blocks and inline code spans blanked,
-    so a code literal shaped like a link (`[API](https://...)` shown as an
-    example, or `Key[Pool]("db")`) is never read as one. A fence opens on
-    a line that starts with three or more backticks or tildes (a backtick
-    fence whose info string holds a backtick is a code span instead) and
-    closes on a line of the same character, at least as long, and nothing
-    else; one left open runs to the end. A code span is replaced by a space,
-    so the words on either side stay apart."""
+    """`markdown`, line for line, with its fenced code blocks and inline code
+    spans blanked, so a code literal shaped like a link (`[API](https://...)`
+    shown as an example, or `Key[Pool]("db")`) is never read as one.
+
+    A fence opens on a line of three or more backticks or tildes, indented
+    at most 3 spaces at the top level or within a list item (after its
+    marker, as in `1. ```bash`); a line indented 4 spaces or more outside a
+    list item is an indented code block, which is not read as code here. A
+    backtick fence whose info string holds a backtick is not a fence. The
+    fence closes on a line of its character, at least as long, and nothing
+    else; one opened in a list item also ends with the item, at the first
+    line indented less than the item's text, and one left open at the top
+    level runs to the end. Its info string is kept. A fence inside a
+    blockquote is not read as code.
+
+    Code spans are paired within a paragraph, so a span can wrap from one
+    line to the next. A paragraph ends at a blank line, a fence (in a
+    blockquote too), an HTML block, an indented code block, a list item, a
+    heading, a thematic break or setext underline, a table, or a blockquote
+    that starts after it. A table (a header row with a pipe, a delimiter
+    row under it, then each line up to a blank line or another block) has
+    each cell of each row read on its own, as GitHub reads it, unless the
+    header row would continue a list item's or a quote's paragraph; an unquoted line after a quoted one
+    continues the quoted paragraph, as a lazy line does. An HTML block (from
+    a line that starts one, as CommonMark says, to its end) and an indented
+    code block are read as they are, as main read them: CommonMark reads no
+    Markdown in the first, and the second is left for later. The text is split on `\\n` alone, so a `\\r` stays on its line."""
     out: List[str] = []
+    paragraph: List[str] = []
+    paragraph_quoted = False
+
+    def flush() -> None:
+        if paragraph:
+            out.extend(_blank_code_spans("\n".join(paragraph)).split("\n"))
+            paragraph.clear()
+
+    def cells(row: str) -> str:
+        return "|".join(_blank_code_spans(cell) for cell in _TABLE_CELL_SPLIT_RE.split(row))
+
+    paragraph_lazy = False  # the paragraph is in a list item or a blockquote, so a line can continue it lazily
     fence: Optional[str] = None
-    for line in markdown.splitlines():
+    fence_item: Optional[int] = None  # the text column of the item a fence opened in
+    item: Optional[int] = None  # the text column of the last list item
+    html_end: Optional[Any] = None  # "blank", or the end mark of the HTML block the line is in
+    table = False
+    lines = markdown.split("\n")
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        blank = not line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+        if html_end is not None:
+            if html_end == "blank" and blank:
+                html_end = None
+                continue
+            if html_end != "blank" and html_end.search(line):
+                html_end = None
+            out.append(line)  # an HTML block is read as it is
+            i += 1
+            continue
         if fence is not None:
+            if fence_item is not None and not blank and indent < fence_item:
+                fence = fence_item = item = None  # the list item, and the fence with it, ended
+                continue
             stripped = line.strip()
             if stripped and set(stripped) == {fence[0]} and len(stripped) >= len(fence):
-                fence = None
+                fence = fence_item = None
             out.append("")
+            i += 1
             continue
-        m = _FENCE_OPEN_RE.match(line)
-        if m and not (m.group(1)[0] == "`" and "`" in line[m.end():]):
-            fence = m.group(1)
-            out.append("")
+        marker = _LIST_ITEM_RE.match(line)
+        if marker:
+            item = len(marker.group(0)) if len(marker.group(3)) < 5 else marker.end(2) + 1
+            base = item
+        elif item is not None and indent >= item:
+            base = item
+        else:
+            base = 0
+            if item is not None and not blank and indent < item and not (paragraph and paragraph_lazy):
+                item = None  # a lazy line continues the item's paragraph; any other line ends the item
+        opener = _CODE_FENCE_RE.match(line, base) if base or indent <= 3 else None
+        if opener and not (opener.group(1)[0] == "`" and "`" in line[opener.end():]):
+            flush()
+            table = False
+            item = item if base else None
+            fence, fence_item = opener.group(1), (item if base else None)
+            out.append(_blank_code_spans(line[opener.end():]))
+            i += 1
             continue
-        out.append(_without_code_spans(line))
+        html = _HTML_BLOCK_RE.match(line, base) if base or indent <= 3 else None
+        if html and (html.lastgroup != "k7" or not paragraph):
+            flush()
+            table = False
+            item = item if base else None
+            kind = html.lastgroup[1]
+            html_end = "blank" if kind in "67" else _HTML_BLOCK_END_RE[kind]
+            if html_end != "blank" and html_end.search(line, html.end()):
+                html_end = None
+            out.append(line)
+            i += 1
+            continue
+        quoted = bool(_QUOTE_RE.match(line))
+        alone = bool(_HEADING_RE.match(line) or _BREAK_RE.match(line) or _QUOTE_FENCE_RE.match(line))
+        if table and not (blank or marker or alone or quoted):
+            out.append(cells(line))  # a table row, as GitHub reads it: each cell on its own
+            i += 1
+            continue
+        table = False
+        if blank or (not base and indent >= 4 and not paragraph):
+            flush()
+            out.append(line)  # a blank line, or an indented code block read as it is
+            i += 1
+            continue
+        lazy = bool(paragraph) and paragraph_lazy and not base and not quoted
+        if ("|" in line and not lazy and i + 1 < len(lines) and "|" in lines[i + 1]
+                and _TABLE_DELIMITER_RE.match(lines[i + 1])):
+            flush()  # a table's header row, which may end a paragraph
+            table = True
+            item = item if base else None
+            out.append(cells(line))
+            i += 1
+            continue
+        if marker or alone or (quoted and not paragraph_quoted):
+            flush()
+            item = item if base else None
+        if not paragraph:
+            paragraph_lazy = bool(base) or quoted
+        # An unquoted line after a quoted one continues its paragraph, as a lazy line does.
+        paragraph_quoted = (paragraph_quoted and bool(paragraph)) or quoted
+        paragraph.append(line)
+        if alone:
+            flush()
+        i += 1
+    flush()
     return "\n".join(out)
+
+
+def _readme_markdown_links(text: str) -> List[Tuple[str, str]]:
+    """(text, target) of each `[text](target)` in `text`: what the pattern
+    `\\[([^\\]]*)\\]\\(([^)]+)\\)` finds, in one pass. The text runs from a `[`
+    to the next `]`, which must be followed by `(`, and the target from
+    there to the next `)`, at least one character long. As the pattern, it
+    scans from each `[` to the next `]` and `)`, but those two are found
+    once for all the `[` before them, so a README of unclosed `[` or `](`
+    costs one pass, not a pass from each."""
+    found: List[Tuple[str, str]] = []
+    close = paren = -1  # the next `]` after the current `[`, and the next `)` after its `](`
+    at = text.find("[")
+    while at >= 0:
+        if close <= at:
+            close = text.find("]", at + 1)
+            if close < 0:
+                break
+        if text.startswith("(", close + 1):
+            if paren < close + 2:
+                paren = text.find(")", close + 2)
+                if paren < 0:
+                    break
+            if paren > close + 2:
+                found.append((text[at + 1:close], text[close + 2:paren]))
+                at = text.find("[", paren + 1)
+                continue
+        at = text.find("[", at + 1)
+    return found
 
 
 def _detect_readme_links(owner: str, repo: str, ref: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -735,7 +920,7 @@ def _detect_readme_links(owner: str, repo: str, ref: Optional[str] = None) -> Li
 
     readme_text = _outside_code(readme_text)
     urls_with_text: List[tuple] = []
-    for text, url in _MD_LINK_RE.findall(readme_text):
+    for text, url in _readme_markdown_links(readme_text):
         urls_with_text.append((url.strip(), text.strip()))
     for url in _HTML_LINK_RE.findall(readme_text):
         urls_with_text.append((url.strip(), ""))
