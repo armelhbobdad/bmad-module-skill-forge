@@ -111,7 +111,7 @@ Run the scan whether or not step 6's SKF Skill Check printed a result. The packa
 
 **Once per compile.** When the `- Security:` row under `## Validation Results` in `{forge_version}/evidence-report.md` already starts with `pass`, `warn` or `skipped`, this compile scanned already (the step was resumed after this section): bind `{security_result}` ← that word and go on to §5. Each compile's §3 promotes the staged report, whose row step 6 left as `[PENDING: populated by step 7]`, so a compile that runs again scans again.
 
-Otherwise use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and, from `{project-root}`, run it with the longest timeout your shell tool takes (it ends within two minutes):
+Otherwise use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and, from `{project-root}`, run it with the longest timeout your shell tool takes (it stops scanning at 110 seconds, and one very long line can hold it past that):
 
 ```bash
 uv run {securityScanHelper} run --package "{skill_package}"

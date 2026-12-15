@@ -841,6 +841,11 @@ def test_each_workflow_runs_the_helper_and_keeps_the_scan_out_of_skill_check(wor
                   "{security_scan_flag}", "Snyk", "SNYK_TOKEN"):
         assert stale not in text and stale not in validation, (workflow, stale)
     assert "SKF's built-in security checks, which need no account or token" in text
+    # the time limit the step gives is the helper's own: "it ends within two minutes" left out what one long line
+    # past the limit adds
+    assert (f"the longest timeout your shell tool takes (it stops scanning at {mod.DEFAULT_TIMEOUT_SEC} seconds, and "
+            "one very long line can hold it past that)") in " ".join(text.split()), workflow
+    assert "within two minutes" not in text
 
 
 def test_the_helper_runs_whether_or_not_skill_check_is_available():
