@@ -1,4 +1,0 @@
-type: docs
-summary: |
-  The prerequisites table in Getting Started now lists Node.js 26 and Python 3.15 as tested: Skill Forge's own checks now run on Node 26, and its Python tests run on Python 3.15 as well as on the 3.11 minimum, on Linux and Windows. The minimums stay Node.js 22 and Python 3.11.
-prs: [1330]

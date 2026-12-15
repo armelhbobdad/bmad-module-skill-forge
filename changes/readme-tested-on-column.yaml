@@ -1,4 +1,0 @@
-type: docs
-summary: |
-  The README's Acknowledgements table now has a Tested on column: the versions of the GitHub CLI, ast-grep, cocoindex-code, QMD and tessl that Skill Forge has run on. Like the prerequisites table in Getting Started, it is generated from `tool-requirements.yaml`, and `node tools/tool-requirements.js --check` fails when the two disagree.
-prs: [1327]
