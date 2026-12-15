@@ -109,12 +109,6 @@ Install the three files step 4 staged into the skill package in this order, `met
 
 Confirm after each write: "Written: metadata.json" / "Written: SKILL.md" / "Written: context-snippet.md". When `--skip-snippet` is active, log "Skipped: context-snippet.md (--skip-snippet)" instead of the snippet write confirmation.
 
-**When `{run_dir}/tag-pin-warning.txt` exists** (§1's tag-pin rule wrote it), record it now that the skill is written to the version the target pinned:
-
-```bash
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/tag-pin-warning.txt")"
-```
-
 **If any write fails, HARD HALT (exit code 4, write-failure):** stage `{"phase": "write-and-validate", "halt_reason": "write-failure", "reason": "Write failed: could not write <path>.", "skill_package": "{skill_package}", "outputs": {<each file that did write before the failure, as "metadata", "skill_md" or "context_snippet" with its path>}, "details": {"failed_path": "<path>", "error": "<details>"}}` as `{run_dir}/halt.json` and run `uv run {emitEnvelopeHelper} emit-halt --workflow skf-quick-skill --run-dir "{run_dir}" --result-dir "{skill_package}" --target stderr < "{run_dir}/halt.json"`. When `metadata.json` itself failed to write, run it without `--result-dir "{skill_package}"`: the contract writes no result file on disk, because a package holding only result files would read as not SKF output to the next run's ownership check.
 
 "**Write failed:** Could not write to `{file_path}`.
@@ -125,6 +119,12 @@ Check:
 - Does the output directory exist and is it writable?
 - Is there sufficient disk space?
 - Are there permission issues?"
+
+**Once every write above succeeded and `{run_dir}/tag-pin-warning.txt` exists** (§1's tag-pin rule wrote it), record it, now that the skill is written to the version the target pinned. A write that failed halted above with exit code 4 and records nothing, so that halt never says the skill was written:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/tag-pin-warning.txt")"
+```
 
 ### 3. Validate SKILL.md via SKF Skill Check
 
