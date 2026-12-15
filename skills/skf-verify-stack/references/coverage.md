@@ -19,7 +19,7 @@ Verify that a generated skill exists for every technology, library, or framework
 
 ## Rules
 
-- Focus only on technology-to-skill coverage mapping — do not analyze API surfaces (Step 03) or requirements (Step 04)
+- Focus only on technology-to-skill coverage mapping; do not analyze API surfaces (Step 03) or requirements (Step 04)
 - Each technology gets exactly one verdict: Covered, Missing or Replaced (§3)
 
 ## MANDATORY SEQUENCE
@@ -63,16 +63,16 @@ Each referenced technology matches a skill of `{inventoryFile}` this way:
 
 **Run the mentions helper again when a technology matches a skill that is not `mentioned`.** Add the technology's term, as the document writes it, to that skill's `aliases` in `{run_dir}/skill-terms.json`. Keep a version written onto the name (`Vue3`, not `Vue`): the helper finds a term only at word boundaries. Once every technology is checked, run the command above once more with the extended array, overwriting `{docMentionsFile}` (the same HALT applies), and take §2's skill rows from the new file: each such skill is in `mentioned` now, and its row, labelled with its `name`, replaces the technology's. The integrations stage then finds that skill's pairs in `candidates[]`. With no such match, skip this run.
 
-**Detect a deliberate-removal signal (from the architecture document):** Before assigning Covered/Missing, check whether the referenced technology is explicitly marked for removal or replacement in the architecture document itself. Be conservative — recognize a removal signal only when one of these is present, and when in doubt leave it as a normal reference (a false removal signal silently drops a real coverage gap):
+**Detect a deliberate-removal signal (from the architecture document):** Before assigning Covered/Missing, check whether the referenced technology is explicitly marked for removal or replacement in the architecture document itself. Be conservative. Recognize a removal signal only when one of these is present, and when in doubt leave it as a normal reference (a false removal signal silently drops a real coverage gap):
 - The technology is listed under a section whose heading matches (case-insensitive) one of: "deprecated", "removed", "legacy", "migrating away", "being replaced", "to be removed", "sunset", "retiring".
 - The technology's own mention carries an inline removal annotation, e.g. "(deprecated)", "(being replaced by …)", "(removing)", "(to be removed)", "(legacy)".
 
 Record the cited section heading or annotation text as evidence for every technology flagged this way.
 
 **Assign verdict:**
-- **Covered** — a matching skill exists in the inventory
-- **Replaced** — no matching skill exists AND a deliberate-removal signal (above) was found; the technology is intentionally being removed/replaced, so no skill should exist for it
-- **Missing** — no matching skill found and no removal signal
+- **Covered**: a matching skill exists in the inventory
+- **Replaced**: no matching skill exists AND a deliberate-removal signal (above) was found; the technology is intentionally being removed/replaced, so no skill should exist for it
+- **Missing**: no matching skill found and no removal signal
 
 **Tally the matrix deterministically.** Write the matrix to `{run_dir}/coverage-rows.json` as `{"rows": [{"technology": "…", "section": "<its source section, or null>", "skill": "<the matching skill's name, or null>", "verdict": "Covered|Missing|Replaced"}, …]}`, one row per technology, and run:
 
@@ -115,14 +115,14 @@ uv run {coverageTallyScript} --render --stdin < "{run_dir}/coverage-rows.json" >
 **All referenced technologies have a matching skill. No extra skills detected.**
 
 {IF any Missing:}
-**Missing Skills — Action Required:**
+**Missing Skills (Action Required):**
 {For each missing technology:}
 - `{tech_name}` → Run **[CS] Create Skill** or **[QS] Quick Skill** for `{tech_name}`, then re-run **[VS]**
 
 {IF any Replaced:}
-**Replaced / Being Removed (informational — no skill needed):**
+**Replaced / Being Removed (informational, no skill needed):**
 {For each replaced technology:}
-- `{tech_name}` — marked for removal/replacement in the architecture document ({cited_removal_evidence}); excluded from coverage. No skill should be created; if the technology is not actually being removed, correct the architecture document and re-run **[VS]**.
+- `{tech_name}`: marked for removal/replacement in the architecture document ({cited_removal_evidence}); excluded from coverage. No skill should be created; if the technology is not actually being removed, correct the architecture document and re-run **[VS]**.
 
 {IF any Extra:}
 **Extra Skills (informational):**

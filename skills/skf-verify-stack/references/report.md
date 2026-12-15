@@ -21,8 +21,8 @@ Present the complete feasibility report to the user. Display the overall verdict
 
 ## Rules
 
-- Focus only on presenting the completed report — no new analysis or changes to verdicts
-- Chains to the local health-check step via `{nextStepFile}` after completion — the user-facing report is not the terminal step
+- Focus only on presenting the completed report: no new analysis or changes to verdicts
+- Chains to the local health-check step via `{nextStepFile}` after completion: the user-facing report is not the terminal step
 
 ## MANDATORY SEQUENCE
 
@@ -66,7 +66,7 @@ With the deterministic gate passed, **extract metrics from `{outputFile}` frontm
 
 ### 2. Present Summary
 
-"**Verify Stack — Feasibility Report**
+"**Verify Stack: Feasibility Report**
 
 ---
 

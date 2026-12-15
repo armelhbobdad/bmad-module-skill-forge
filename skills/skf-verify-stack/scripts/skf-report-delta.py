@@ -14,10 +14,10 @@ of the two reports (--previous-report, --current-report): each one sits in a
 table with a pinned header, so reading it has one correct answer too.
 
 Verdict ranking (higher = healthier):
-  * coverage    — Missing(0) < Covered(1). Replaced is intentional removal, not a
+  * coverage:     Missing(0) < Covered(1). Replaced is intentional removal, not a
     gap; Replaced findings are bucketed separately and never scored improved/
     regressed (mirrors their exclusion from the coverage denominator).
-  * integration — Blocked(0) < Risky(1) < Plausible(2) < Verified(3).
+  * integration:  Blocked(0) < Risky(1) < Plausible(2) < Verified(3).
   * evidence tier: T3(0) < T2(1) < T1-low(2) < T1(3); a drop is a regression.
 
 Tiers use one scale, the confidence tiers T1, T1-low, T2 and T3 (case-sensitive),

@@ -182,12 +182,12 @@ The Summary line shows the counts of `{run_dir}/verdict-tally.json` (`pairs_risk
 **No integration claims detected in the architecture document prose.** Ensure your architecture document describes relationships between technologies in text form (not exclusively in Mermaid diagrams). Coverage-only analysis was performed.
 
 {IF any Risky:}
-**Risky Integrations — Recommendations:**
+**Risky Integrations (Recommendations):**
 {For each risky pair:}
 - `{lib_a}` ↔ `{lib_b}`: {specific concern}. **Recommendation:** {prescriptive action}
 
 {IF any Blocked:}
-**Blocked Integrations — Action Required:**
+**Blocked Integrations (Action Required):**
 {For each blocked pair:}
 - `{lib_a}` ↔ `{lib_b}`: {fundamental incompatibility}. **Recommendation:** {prescriptive action}"
 
