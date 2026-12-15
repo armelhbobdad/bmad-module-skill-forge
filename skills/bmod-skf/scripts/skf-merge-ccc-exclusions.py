@@ -65,7 +65,8 @@ Flags:
   --defer-index           a due index build waits for a later run: setup
                           passes it when the run missed its --require-tier,
                           which ends tier_failure (Index decision, below)
-  --tier                  Quick, Forge, Forge+ or Deep: the tier setup acts
+  --tier                  Quick, Forge, Forge+ or Deep (in any case, spaces
+                          around it dropped): the tier setup acts
                           on. At Quick or Forge, which use no ccc index, the
                           script runs no ccc init and builds no index (Index
                           decision, below); Forge+, Deep and no --tier leave
@@ -2907,6 +2908,14 @@ def _ext_arg(value: str) -> str:
     return ext
 
 
+def _tier_arg(value: str) -> str:
+    """argparse type for --tier: a tier name in any case, spaces around it dropped (`forge+` is Forge+).
+
+    Any other value goes on unchanged, for `choices` to refuse as before.
+    """
+    return {tier.lower(): tier for tier in TIERS}.get(str(value).strip().lower(), value)
+
+
 def _bool_arg(value: str) -> bool:
     """argparse type for true|false (case-insensitive); anything else is a usage error."""
     normalized = str(value).strip().lower()
@@ -2998,7 +3007,7 @@ def main() -> None:
              "--require-tier miss.",
     )
     parser.add_argument(
-        "--tier", choices=TIERS, default=None,
+        "--tier", type=_tier_arg, choices=TIERS, default=None,
         help="Setup mode: the tier the setup run acts on. Quick and Forge use no ccc index, so the script "
              "runs no ccc init and builds no index (index_action none or tier); Forge+ and Deep change "
              "nothing.",

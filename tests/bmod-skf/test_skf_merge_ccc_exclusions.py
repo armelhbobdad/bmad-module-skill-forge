@@ -4567,13 +4567,27 @@ def test_tier_is_a_setup_flag(tmp_project, tmp_path, monkeypatch, capsys):
          "--check-index takes no setup flag (--tier)"),
         (["--project-root", str(tmp_project), "--build-from", str(tmp_path / "r.json"), "--tier", "Forge"],
          "--build-from takes only --project-root (--tier)"),
-        (["--project-root", str(tmp_project), "--tier", "forge"], "invalid choice"),
+        (["--project-root", str(tmp_project), "--tier", "Forge Plus"], "invalid choice"),
+        (["--project-root", str(tmp_project), "--tier", "{calculated_tier}"], "invalid choice"),
     ):
         monkeypatch.setattr(sys, "argv", ["merge", *argv])
         with pytest.raises(SystemExit) as exit_info:
             mod.main()
         assert exit_info.value.code == 2, argv
         assert needle in json.loads(capsys.readouterr().err)["message"], argv
+
+
+@pytest.mark.parametrize("given,tier", [("quick", "Quick"), (" Forge ", "Forge"), ("FORGE", "Forge"),
+                                        ("forge+", "Forge+"), ("deep\n", "Deep")])
+def test_a_tier_in_another_case_or_with_spaces_is_that_tier(given, tier, monkeypatch, capsys):
+    """Round 1 of #1352: --tier took only the exact names, so `forge+` or `Forge ` from a mis-rendered
+    `{calculated_tier}` exited 2 with no result file, and the run recorded a failed index whose reason was lost.
+    The value is stripped and matched case-insensitively first; any other value is still a usage error."""
+    seen = {}
+    monkeypatch.setattr(mod, "run_merge", lambda *args, **kwargs: seen.update(kwargs) or {"status": "ok"})
+    monkeypatch.setattr(sys, "argv", ["merge", "--project-root", ".", "--tier", given])
+    mod.main()
+    assert seen["tier"] == tier and json.loads(capsys.readouterr().out) == {"status": "ok"}
 
 
 def test_setup_passes_the_tier_it_acts_on():
