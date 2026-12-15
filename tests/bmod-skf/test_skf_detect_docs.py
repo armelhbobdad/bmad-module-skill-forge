@@ -2897,6 +2897,14 @@ class TestBackslashInAPath:
         assert [k["url"] for k in out["kept"]] == ["https://docs.example.com/docs/api"]
         assert out["stats"]["duplicate"] == 1
 
+    def test_the_root_s_own_backslash_reads_as_a_slash(self):
+        """Review of #1358 (D4): the root URL is read as the candidates are, so a root `/docs\\guide` is the
+        page `/docs/guide`, a repeat of the root, and its subpages are under it."""
+        out = mod.filter_urls("https://docs.example.com/docs\\guide", [("https://docs.example.com/docs/guide", None),
+                                                                    ("https://docs.example.com/docs/guide/api", None)])
+        assert [k["url"] for k in out["kept"]] == ["https://docs.example.com/docs/guide/api"]
+        assert out["stats"]["root"] == 1
+
     def test_a_backslash_in_the_query_stays_encoded(self):
         out = mod.filter_urls(self.ROOT, [("https://docs.example.com/docs/api?q=a\\b", None)])
         assert [k["url"] for k in out["kept"]] == ["https://docs.example.com/docs/api?q=a%5Cb"]
@@ -3166,8 +3174,9 @@ class TestFetchDocsProse:
         flat = " ".join(_fetch_docs_section_3().split())
         for token in (
             'curl -fsSL --max-time 30 --max-filesize 50M "{sitemap-url}" | uv run {detectDocsHelper} filter-urls',
-            "print each URL with any whitespace, control character, quote, backtick, `$` or backslash "
-            "percent-encoded (`$` as `%24`, a space as `%20`)",
+            "print each URL with a backslash in its http(s) path read as `/`, as browsers and fetch tools read "
+            "it, and any whitespace, control character, quote, backtick, `$` or other backslash percent-encoded "
+            "(`$` as `%24`, a space as `%20`)",
             "and a page such as `/docs/svelte/$state` is still fetched",
             "its first 1 MiB is kept, more than the ladder reads",
             "a failed fetch (a missing file, or one over 5 MiB) is not used, nor is a file `filter-urls` exits "
