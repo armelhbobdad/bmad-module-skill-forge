@@ -3020,7 +3020,9 @@ def test_a_yes_over_another_generator_replaces_the_package_whole(tmp_path):
 # --------------------------------------------------------------------------
 
 TAG_PIN = "**A tag pin beside another workflow's build.**"
-TAG_PIN_RECORD = "**Once every write above succeeded and `{run_dir}/tag-pin-warning.txt` exists**"
+# #1353 review R1353-PROSE-2: a snippet write `--skip-snippet` skipped is not a failed one
+TAG_PIN_RECORD = ("**Once no write above failed (a snippet write that `--skip-snippet` skipped counts as none) and "
+                  "`{run_dir}/tag-pin-warning.txt` exists**")
 WRITE_FAILURE_HALT = "**If any write fails, HARD HALT (exit code 4, write-failure):**"
 
 
@@ -3092,15 +3094,15 @@ def test_a_tag_pin_beside_another_workflows_build_keeps_its_v_folder():
                    "only the version in its two header lines), as `metadata.json` is"):
         assert needle in write, needle
     # #1341 review R1: the warning says the skill was written, so the rule only stages it in a file and §2 records
-    # it once every file is written: a refusal or a kept build that halts below leaves no such warning.
+    # it once no write there failed: a refusal or a kept build that halts below leaves no such warning.
     assert "--warning" not in rule and "{emitEnvelopeHelper}" not in rule
     assert _tag_pin_warning_text() == ("tag-pin-version-kept: {repo_name}/{plain_version} holds a {kept_generator} "
                                        "build, so the skill was written to {repo_name}/{version} as before")
-    assert ("§2 records it once every file is written, so a refusal or the overwrite question below that halts the "
+    assert ("§2 records it once no write there failed, so a refusal or the overwrite question below that halts the "
             "run leaves no such warning.") in flat
     assert _nested_bash_block(write_section, "tag-pin-warning.txt") == (
         'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/tag-pin-warning.txt")"\n')
-    # #1349 review R1349-PROSE-1: the record waits for every write to succeed and sits below the write-failure
+    # #1349 review R1349-PROSE-1: the record waits until no write failed and sits below the write-failure
     # halt, so a run that reads §2 in order halts with exit 4 before it reaches the record.
     record = _section(text, TAG_PIN_RECORD, "### 3. ")
     assert text.index("Confirm after each write:") < text.index(WRITE_FAILURE_HALT) < text.index(record)
@@ -3237,9 +3239,13 @@ def test_a_tag_pin_run_that_halts_says_nothing_was_written(tmp_path, at_v):
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
 def test_a_tag_pin_run_whose_write_fails_says_nothing_was_written(tmp_path):
     """#1349 review R1349-PROSE-1 (repro verify-prose/exit4.py): the rule fired and staged its warning, then §2's
-    metadata.json write landed in v2.0.3/ and the SKILL.md write failed. §2 records the warning only once every write
-    succeeded, below the write-failure halt, so a run that follows §2 in order halts with exit 4 first, and that
-    envelope carries no warning that says the skill was written to dequal/v2.0.3."""
+    metadata.json write landed in v2.0.3/ and the SKILL.md write failed. §2 records the warning only once no write
+    failed, below the write-failure halt, so a run that follows §2 in order halts with exit 4 first.
+
+    The order asserts carry the fix: with the record above the halt, as it was, they fail (#1353 review
+    R1353-TAUTOLOGY). The run below them shows the case they guard, not the fix: §2's own write blocks stop at
+    SKILL.md, and the exit 4 envelope, which never reads tag-pin-warning.txt, carries no warning that says the skill
+    was written to dequal/v2.0.3."""
     group, run_dir, run = _tag_pin_scene(tmp_path)
     _tag_pin_fires(run, run_dir)
     warning = (_tag_pin_warning_text().replace("{repo_name}", "dequal").replace("{plain_version}", "2.0.3")
@@ -3249,7 +3255,7 @@ def test_a_tag_pin_run_whose_write_fails_says_nothing_was_written(tmp_path):
     (run_dir / "context-snippet.md").write_text("[dequal v2.0.3]|root: skills/dequal/\n", encoding="utf-8")
     write_section = _section(_read(WRITE_AND_VALIDATE), "### 2. Write Deliverables", "### 3. ")
     halt_at = write_section.index(WRITE_FAILURE_HALT)
-    # Nothing above the halt records a warning; the record is gated on every write succeeding.
+    # Nothing above the halt records a warning; the record waits until no write failed.
     assert "--warning" not in write_section[:halt_at]
     assert write_section.index(TAG_PIN_RECORD) > halt_at
     # The package's SKILL.md cannot be written: a folder sits where the file goes.

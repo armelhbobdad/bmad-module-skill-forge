@@ -54,7 +54,7 @@ Each refusal is a HARD HALT with **exit code 9 (state-conflict)**: stage `{"phas
 uv run {quickMetadataRenderer} --input "{run_dir}/metadata-input.json" --extraction "{run_dir}/extract.json" --skf-root "{project-root}/_bmad/skf" --output "{run_dir}/metadata.json" --keep-version-prefix
 ```
 
-Rebind `{version}` ← the `version` of `{run_dir}/metadata.json` and `{skill_package}` ← `{skills_output_folder}/{repo_name}/{version}/{repo_name}/`. Unless `{overrides.skip_snippet}` is set, edit `{run_dir}/context-snippet.md` in place and change only the version in its two header lines, the first line (`[{repo_name} v{plain_version}]|root: ...`) and the `|IMPORTANT:` line: write this `{version}` where each says `{plain_version}`, and leave every other line as step 4 staged it, a snippet the user revised at step 4 §6 included. Then write `tag-pin-version-kept: {repo_name}/{plain_version} holds a {kept_generator} build, so the skill was written to {repo_name}/{version} as before` to `{run_dir}/tag-pin-warning.txt` with a file write: §2 records it once every file is written, so a refusal or the overwrite question below that halts the run leaves no such warning.
+Rebind `{version}` ← the `version` of `{run_dir}/metadata.json` and `{skill_package}` ← `{skills_output_folder}/{repo_name}/{version}/{repo_name}/`. Unless `{overrides.skip_snippet}` is set, edit `{run_dir}/context-snippet.md` in place and change only the version in its two header lines, the first line (`[{repo_name} v{plain_version}]|root: ...`) and the `|IMPORTANT:` line: write this `{version}` where each says `{plain_version}`, and leave every other line as step 4 staged it, a snippet the user revised at step 4 §6 included. Then write `tag-pin-version-kept: {repo_name}/{plain_version} holds a {kept_generator} build, so the skill was written to {repo_name}/{version} as before` to `{run_dir}/tag-pin-warning.txt` with a file write: §2 records it once no write there failed, so a refusal or the overwrite question below that halts the run leaves no such warning.
 
 Then run the ownership check above again with this `{version}` and bind its outputs again: its refusals and the overwrite question below apply to that package as before.
 
@@ -120,7 +120,7 @@ Check:
 - Is there sufficient disk space?
 - Are there permission issues?"
 
-**Once every write above succeeded and `{run_dir}/tag-pin-warning.txt` exists** (§1's tag-pin rule wrote it), record it, now that the skill is written to the version the target pinned. A write that failed halted above with exit code 4 and records nothing, so that halt never says the skill was written:
+**Once no write above failed (a snippet write that `--skip-snippet` skipped counts as none) and `{run_dir}/tag-pin-warning.txt` exists** (§1's tag-pin rule wrote it), record it, now that the skill is written to the version the target pinned. A write that failed halted above with exit code 4 and records nothing, so that halt never says the skill was written:
 
 ```bash
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/tag-pin-warning.txt")"
