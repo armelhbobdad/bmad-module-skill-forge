@@ -690,8 +690,10 @@ def test_each_documented_form_of_a_name_is_compared_by_its_own_rules():
     assert ("Compare the declaration with each form the check offers, each by its own reading rules, and report a "
             "mismatch for each form that does not match, with its index as `form` (0 is `documented`, 1 the first "
             "alternative), its `documented_sig` written as that form and its `difference` tagged against it.") in reading
-    assert ("With `candidates`, a form matches when it matches any candidate, and its mismatch is reported at the "
-            "closest candidate.") in reading
+    # #1354 review F6: a judge names no closest candidate; it reports each, and score keeps the least severe
+    assert ("With `candidates`, a form matches when it matches any candidate, and when it matches none its mismatch "
+            "is reported at each candidate, at that candidate's file and line, its `difference` tagged against it: "
+            "`score` keeps the least severe, the closest candidate, so no judge picks one.") in reading
     assert "only when none matches" not in reading and "differs from least" not in reading
     spec = importlib.util.spec_from_file_location("score_signatures", SCORE_SIGNATURES)
     module = importlib.util.module_from_spec(spec)
@@ -722,10 +724,12 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
     says `score` records it there. The contract states the place, and its example, which validates, gives one to
     each entry with a form."""
     reading = _section("Reading a form")
-    assert ("With `candidates`, a form matches when it matches any candidate, and its mismatch is reported at the "
-            "closest candidate. A form the check binds (`bound`: its own citations name one declaration of the "
-            "name) is compared with its bound declaration alone, and its mismatch is reported there, at that "
-            "declaration's file and line, whatever the check's location and candidates.") in reading
+    assert ("A form the check binds (`bound`: its own citations name one declaration of the name) is compared "
+            "with its bound declaration alone, and its mismatch is reported there, at that declaration's file and "
+            "line, whatever the check's location and candidates. A `bound` item with `candidates` of its own is a "
+            "JavaScript declaration and the declaration file beside it, one declaration (above): the form is "
+            "compared with both, and when it matches neither its mismatch is reported at each, as with a check's "
+            "`candidates`.") in reading
     coverage = _read(COVERAGE)
     bound = _paragraph(coverage, "A check's `bound` lists each form")
     assert "of its `surface.json` `otherDeclarations`" in bound
@@ -747,7 +751,7 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
     assert bound.endswith("Compare a bound form with its bound declaration alone, read in full at its `file` and "
                           "`line` as above, whatever the check's `candidates`, and report its mismatch there, `file` "
                           "and `line` on the mismatch object, except an unrecorded one whose span declares no such "
-                          "name, as above."), bound
+                          "name, as above. Read a `bound` item's own `candidates` as a check's."), bound
     section2b = _flow(_slice(coverage, "### 2b.", "### 2c."))
     assert ("A bound form's mismatch is recorded at its bound declaration, a judge that names another file listed "
             "in `warnings`; a bound declaration joins no name, set or count.") in section2b
@@ -783,27 +787,40 @@ def test_a_bound_form_is_compared_with_its_own_declaration_alone():
 
 def test_a_javascript_function_typed_by_a_declaration_file_matches_either_declaration():
     """Phase C PC-5 (campaign C7 on lukeed/uid v2.0.2, hc-skf-test-skill-20261215-013752): a skill that documents
-    `uid(length?: number): string` from the package's hand-written src/index.d.ts was compared with src/index.js
-    alone, `uid(len)`, and its `?` failed the hard gate as a Critical optionality mismatch. The plan now offers the
-    declaration file as a candidate, and the rules say a form matching either declaration matches, while a form
-    matching neither, or bound to one, is compared as before."""
+    `uid(length?: number): string` from the package's src/index.d.ts was compared with src/index.js alone,
+    `uid(len)`, and its `?` failed the hard gate as a Critical optionality mismatch. The plan now offers the
+    declaration file as a candidate, binds a form citing either file to both (#1354 review F1), and the rules say a
+    form matching either declaration matches, while a form matching neither is reported at each (#1354 review F6),
+    so a `?` both declare required stays a mismatch."""
     reading = _section("Reading a form")
     for needle in (
-            "A JavaScript function the package also declares in a TypeScript declaration file it ships (a "
-            "hand-written `.d.ts`, `.d.mts` or `.d.cts`, such as `src/index.d.ts` beside `src/index.js`) has two "
+            "A JavaScript function the package also declares in a TypeScript declaration file (a `.d.ts`, `.d.mts` or "
+            "`.d.cts` the extraction records for the name, such as `src/index.d.ts` beside `src/index.js`) has two "
             "declarations",
             "`score-signatures.py`'s plan lists that declaration among the check's `candidates`, beside the "
-            "JavaScript one (the declaration file beside it, else each one the surface records for the name), so a "
-            "form matches when it matches either",
-            "A form that matches neither is a mismatch, so a `?` on a parameter both declare required (no `?` or "
-            "default in the declaration file, no default in the JavaScript) still is one, and a form bound to one of "
-            "them is compared with it alone."):
+            "JavaScript one: the declaration file beside it, else one that types no other JavaScript declaration of "
+            "the name (beside it, or with its basename) and lies in no vendored, example or fixture folder, one with "
+            "the JavaScript file's basename first",
+            "A JavaScript declaration and the declaration file beside it are one declaration for binding: a form "
+            "whose own citations name either, or both, is bound to the pair, which its `bound` item lists as its "
+            "`candidates`, and is compared with both, as a form bound to an overload set is compared with the whole "
+            "set.",
+            "Either way a form matches when it matches either",
+            "A form that matches neither is a mismatch, reported at each (below), so a `?` on a parameter both "
+            "declare required (no `?` or default in the declaration file, no default in the JavaScript) still is "
+            "one."):
         assert needle in reading, needle
+    # #1354 review F2: nothing checks that a declaration file is hand-written or that the package ships it
+    assert "hand-written" not in reading and "it ships" not in reading
     # it follows the sentence that makes the source's declaration decide, and the candidates rule it relies on stays
     assert reading.index("The source's declaration decides") < reading.index("A JavaScript function the package")
     assert "With `candidates`, a form matches when it matches any candidate" in reading
     script = " ".join((TEST_SKILL / "scripts" / "score-signatures.py").read_text(encoding="utf-8").split())
-    assert "the name's declarations in a TypeScript declaration file the package ships" in script
+    assert ("the name's declarations in a TypeScript declaration file (`.d.ts`, `.d.mts` or `.d.cts`), a surface "
+            "record or an other declaration, that type it") in script
+    # #1354 review scorer F4 / prose F7: no docstring still says an other declaration is never a candidate
+    assert "never a candidate, but for one exception" not in script
+    assert "its `others` are never a check's location or candidates" not in script
 
 
 def test_a_component_whose_props_live_outside_the_source_is_checked_only_as_a_component():
@@ -1847,9 +1864,10 @@ def test_a_form_citing_an_unrecorded_declaration_is_compared_there_alone():
             "bound to nothing, with the check's location and candidates, and report its mismatch there; with "
             "neither (no surface record of the name names a file), report none for it, leave it out of "
             "`unrecorded` and list it in `undecided`, its `at` null.") in bound
-    # Review round 2, SIG-R1-D: the paragraph's last sentence no longer overrides the fallback before it.
+    # Review round 2, SIG-R1-D: the paragraph's last sentence no longer overrides the fallback before it; #1354's
+    # sentence after it only points a bound pair at the candidates rule.
     assert bound.endswith("`file` and `line` on the mismatch object, except an unrecorded one whose span declares "
-                          "no such name, as above.")
+                          "no such name, as above. Read a `bound` item's own `candidates` as a check's.")
     rules = _flow(_read(RULES))
     assert ("A bound declaration marked `unrecorded` is one the surface does not record (a function nested in "
             "another): it is the declaration of the name in the span of the declaration at its `file` and `line` "
