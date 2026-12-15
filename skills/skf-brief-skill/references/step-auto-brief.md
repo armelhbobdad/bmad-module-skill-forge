@@ -14,10 +14,10 @@ To enrich an upstream skill brief (produced by AN auto-scope) with documentation
 
 ## Rules
 
-- Auto-proceed step — no user interaction required
-- This step is conditional — only loaded when `[auto]` flag is present in the pipeline context
+- Auto-proceed step: no user interaction required
+- This step is conditional: only loaded when `[auto]` flag is present in the pipeline context
 - Must produce the same output artifact as the interactive chain: a validated `skill-brief.yaml`
-- Doc detection is best-effort — failures do not halt the pipeline
+- Doc detection is best-effort: failures do not halt the pipeline
 - Keep AN's scope fields as they are: AN derived them from the analysis this route skips.
 - Let the scripts render the YAML and the envelope: one written by hand drifts from the schema.
 
@@ -69,7 +69,7 @@ uv run {detectDocsHelper} --repo-url "{source_repo}" > "{run_dir}/detected.json"
 **Handle exit codes:**
 
 - **Exit 0 (found docs):** Proceed to §3, which reads `{run_dir}/detected.json`.
-- **Exit 1 (none found):** Log: "No external documentation found — brief generated from source analysis only." Proceed to §4 with no doc enrichment.
+- **Exit 1 (none found):** Log: "No external documentation found; brief generated from source analysis only." Proceed to §4 with no doc enrichment.
 - **Exit 2 (error):** Log the warning "Doc detection failed: proceeding without doc enrichment." and record it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "Doc detection failed: proceeding without doc enrichment."`. Go on to §4 without doc enrichment: it is best-effort.
 
 ### 3. Enrich Brief with Detected Docs

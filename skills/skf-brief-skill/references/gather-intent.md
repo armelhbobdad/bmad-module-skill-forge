@@ -15,9 +15,9 @@ qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfoli
 
 ## Rules
 
-- Focus only on gathering intent — do not analyze the repo yet (Step 02)
+- Focus only on gathering intent; do not analyze the repo yet (Step 02)
 - Do not examine source code or list exports in this step
-- Open-ended discovery facilitation — collect target repo, user intent, scope hints, skill name
+- Open-ended discovery facilitation: collect target repo, user intent, scope hints, skill name
 
 ## Sequence
 
@@ -25,16 +25,16 @@ Step 0 (`references/preflight.md`) ran §1 and §1b, and it sends only an intera
 
 ### 2. Welcome and Explain
 
-"**Welcome to Brief Skill — the skill scoping workflow.**
+"**Welcome to Brief Skill, the skill scoping workflow.**
 
-**Wanted something different?** This workflow *creates* a new brief — a YAML scoping document for a skill that doesn't yet exist. If you meant to compile an existing brief into a skill (`/skf-create-skill`), package one for distribution (`/skf-export-skill`), or just ask SKF a question, type `cancel` at any prompt and run that workflow instead.
+**Wanted something different?** This workflow *creates* a new brief: a YAML scoping document for a skill that doesn't yet exist. If you meant to compile an existing brief into a skill (`/skf-create-skill`), package one for distribution (`/skf-export-skill`), or just ask SKF a question, type `cancel` at any prompt and run that workflow instead.
 
 I'll help you define exactly what to skill and produce a `skill-brief.yaml` that drives the create-skill compilation workflow.
 
 {If tier override was applied:}
-**Your forge tier:** {override tier} (overridden from {original tier}) — {tier_gloss}
+**Your forge tier:** {override tier} (overridden from {original tier}), {tier_gloss}
 {Else:}
-**Your forge tier:** {detected tier} — {tier_gloss}
+**Your forge tier:** {detected tier}, {tier_gloss}
 
 (Substitute `{tier_gloss}` with the matching one-liner so the user knows what the tier label means: `Quick` → "text-only extraction; AST and semantic discovery off"; `Forge` → "AST-grep on; semantic and re-ranking off"; `Forge+` → "AST-grep + ccc semantic discovery; re-ranking off"; `Deep` → "full pipeline: AST + ccc + qmd portfolio search + LLM re-ranking". The tier sets the ceiling for what the downstream create-skill workflow can do; you can re-run setup later to change it.)
 
@@ -52,14 +52,14 @@ This section has five sub-flows. Execute exactly one branch, 3.1a *or* 3.2 *or* 
 
 "**What repository or documentation do you want to create a skill for?**
 
-Tell me everything you have — the repo or docs, what you want to skill and why, any scope or version thoughts. Or just paste a URL and we'll go from there.
+Tell me everything you have: the repo or docs, what you want to skill and why, any scope or version thoughts. Or just paste a URL and we'll go from there.
 
 Provide one of:
 - A **GitHub URL** (e.g., `https://github.com/org/repo`)
 - A **package name or registry page** (e.g., `zod`, `requests==2.31.0`, `https://www.npmjs.com/package/zod`), which I resolve to its GitHub repository
 - A **local path** (e.g., `/path/to/project`)
-- **Documentation URLs** for a docs-only skill (e.g., `https://docs.stripe.com/api`) — use this when no source code is available (SaaS, closed-source)
-- A **path to an existing `skill-brief.yaml`** (file path or a directory containing one) — use this to ratify a brief produced by another workflow (e.g. `skf-analyze-source`) without re-deriving fields
+- **Documentation URLs** for a docs-only skill (e.g., `https://docs.stripe.com/api`): use this when no source code is available (SaaS, closed-source)
+- A **path to an existing `skill-brief.yaml`** (file path or a directory containing one): use this to ratify a brief produced by another workflow (e.g. `skf-analyze-source`) without re-deriving fields
 
 Or type `cancel` / `exit` / `[X]` to leave without writing anything.
 
@@ -104,7 +104,7 @@ Pass `--registry` when parse-target set `registry` (a registry page's, PyPI for 
 - **`ambiguous`**: the name may belong to more than one project. Offer every candidate, numbered: `resolved_url` from `registry_used` first, then each `also_found_in` entry that has a `resolved_url`. Let the user pick one by number or paste the GitHub URL they mean, and continue at §3.3 with the pick; its `source_subdir`, when set, joins the scope hints.
 - **`fallthrough`** (no registry gave a GitHub repository), or no JSON: display "**`{package_name}` did not resolve to a GitHub repository** on npm, PyPI or crates.io. Paste its GitHub URL or a local path." and re-display the §3.1 prompt.
 
-#### 3.2 Branch — Documentation URLs (docs-only)
+#### 3.2 Branch: Documentation URLs (docs-only)
 
 - Set `source_type: "docs-only"` in the brief data
 - Collect one or more doc URLs with optional labels
@@ -124,7 +124,7 @@ It prints `[{url, ok, status, error}]` in input order: each URL is asked with HE
 
 Skip §3.3 and continue at the draft-resume check below.
 
-#### 3.3 Branch — Source (GitHub URL or local path)
+#### 3.3 Branch: Source (GitHub URL or local path)
 
 - Set `source_type: "source"` (default)
 - **Pre-validate the target before continuing.** An access problem caught at URL entry spares the user 5+ minutes of intent investment. Never HALT here: the canonical HALT stays in step 2 §1.
@@ -203,10 +203,10 @@ When §3.1 pre-filled the intent, skip the question: §7 shows it. Otherwise ask
 
 Help me understand:
 - **What** specifically do you want to skill from this repo?
-- **Why** — what's the use case? How will an AI agent use this skill?
+- **Why**: what's the use case? How will an AI agent use this skill?
 - **Any initial thoughts** on scope? (Full library? Specific modules? Public API only?)
 
-Take your time — the more context you share, the better the brief."
+Take your time: the more context you share, the better the brief."
 
 Wait for user response. Ask follow-up questions if intent is unclear.
 
@@ -259,7 +259,7 @@ Compose the §7b description first, then show this summary, the description and 
 
 The schema's `description` field is 1-3 sentences and surfaces in skill registries, so compose it here, while the intent is fresh. Load `{descriptionVoiceExamplesPath}` and compose a candidate in that spirit from the target repo, the user's intent, the version if set and any scope hints.
 
-**Whatever lead you choose, the description must contain a literal `Use when` clause somewhere** — validators test for that exact phrase, so alternatives like "Triggers on…" or "Reach for this when…" do not satisfy it on their own. The clause need not lead: a descriptive opener followed by `Use when …` is both good voice and validator-clean.
+**Whatever lead you choose, the description must contain a literal `Use when` clause somewhere**: validators test for that exact phrase, so alternatives like "Triggers on…" or "Reach for this when…" do not satisfy it on their own. The clause need not lead: a descriptive opener followed by `Use when …` is both good voice and validator-clean.
 
 Present it under the §7 summary. When `first_brief` (§4) is true, show beside it one example from `{descriptionVoiceExamplesPath}` whose lead differs from the candidate's, so a new user sees another voice:
 
