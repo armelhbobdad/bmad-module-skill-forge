@@ -810,7 +810,10 @@ def test_a_javascript_function_typed_by_a_declaration_file_matches_either_declar
             "it, is bound to the pair, which its `bound` item lists as its `candidates`, and is compared with both, "
             "as a form bound to an overload set is compared with the whole set; a form whose citations name that "
             "declaration file alone is bound to it alone, its types checked against the file it cites.",
-            "A form compared with both matches when it matches either",
+            # round 3, R2-REG-2: a form citing the declaration file alone is compared with it alone, never with both
+            "A form compared with both matches when it matches either: `uid(length?: number): string` matches "
+            "`export function uid(length?: number): string;` in `src/index.d.ts`, though `src/index.js` declares "
+            "`uid(len)`, whether its citation names the JavaScript file or neither.",
             "A form that matches neither is a mismatch, reported at each (below), so a `?` on a parameter both "
             "declare required (no `?` or default in the declaration file, no default in the JavaScript) still is "
             "one."):
@@ -828,6 +831,7 @@ def test_a_javascript_function_typed_by_a_declaration_file_matches_either_declar
     assert "its `others` are never a check's location or candidates" not in script
     assert "one declaration for binding" not in reading + script
     assert "lies in no vendored, example or fixture folder" not in reading
+    assert "whichever of the two files its citation names" not in reading
 
 
 def test_a_component_whose_props_live_outside_the_source_is_checked_only_as_a_component():
