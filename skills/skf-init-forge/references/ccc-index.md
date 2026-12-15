@@ -27,11 +27,13 @@ When ccc is available, run `{mergeCccExclusionsHelper}` once (an interactive run
 
 ### 1. Check Eligibility
 
-If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise continue to section 2, with or without `--ccc-skip-index`: the skip lane still prepares settings.yml, and only the index build is skipped.
+If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise continue to section 2, at any tier and with or without `--ccc-skip-index`: the skip lane still prepares settings.yml, and only the index build is skipped.
 
 ### 2. Prepare the Settings and the Index
 
 Unless `{quiet_mode}` is true, display: "**Preparing the ccc settings, then the semantic index if it needs building: a first index can take several minutes on large codebases (1000+ files).**" Add "**Run `ccc status` in another terminal to monitor progress.**" only when the call below goes without `--hold-first-index`: `ccc status` itself starts an index build, so a run that holds a first index shows that line in section 3, once the user chose to build it.
+
+Pass `{calculated_tier}` (from step 1) as `--tier`, as step 1 bound it: at Quick or Forge, which use no ccc index, the script runs no `ccc init` and builds no index, whatever the other flags say, and only keeps the SKF exclusions of an existing settings.yml current.
 
 Pass `{ccc_index_fresh}` (from step 1) and `{ccc_skip_index}` as `true` or `false`, and add `--defer-index` only when `{require_tier_satisfied}` (from step 1) is `false`: a run that ends `tier_failure` then builds no index that is due, while a fresh index record still carries forward. Add `--hold-first-index` only when `{headless_mode}` and `{quiet_mode}` are both `false`: a first index then waits for section 3, which shows its size before anything is embedded. Run the call in the foreground with the shell's longest timeout (in an interactive run, an index that can outlast that timeout may run in the background instead, the step waiting for it to exit before it goes on; a headless run keeps it in the foreground); a call the shell stops at that timeout goes on as the paragraph after the command says:
 
@@ -42,6 +44,7 @@ uv run {mergeCccExclusionsHelper} \
     --prior-state-from "{sidecar_path}/forge-tier.yaml" \
     --index-fresh "{ccc_index_fresh}" \
     --skip-index "{ccc_skip_index}" \
+    --tier "{calculated_tier}" \
     [--defer-index] \
     [--hold-first-index] \
     --build-index \
