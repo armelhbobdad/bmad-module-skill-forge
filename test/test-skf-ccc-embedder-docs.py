@@ -110,8 +110,10 @@ def test_the_docs_say_setup_builds_no_ccc_index_at_quick_or_forge():
     row = _bullet(CONTRACT, "| **Flags** |")
     assert ("`--ccc-skip-index` (skip building the CCC index: at Forge+ or Deep tier settings.yml is still prepared "
             "and its SKF exclusions kept current, and the envelope's `ccc_index.status` becomes `\"skipped\"`; at "
-            "Quick or Forge, which build no index anyway, it is `\"none\"`, or `\"skipped\"` when an existing "
-            "settings.yml has its SKF exclusions kept current;") in row
+            "Quick or Forge, which build no index anyway, it is `\"none\"` when there is no settings.yml; an index "
+            "an earlier Forge+ or Deep run built keeps its record while it is still current and the run left "
+            "settings.yml as it was, and otherwise the status is `\"skipped\"`, an existing settings.yml having its "
+            "SKF exclusions kept current;") in row
     step = _bullet(UPGRADING, "5. **Run Setup Forge again:**")
     assert ("With ccc installed, at Forge+ or Deep tier, it also runs `ccc init`, which adds lines to `.gitignore`, "
             "and builds the project's semantic index with ccc's configured embedding provider, which may be a remote "
