@@ -4,7 +4,7 @@
  * Run from an npx folder (a path holding `_npx` or `.npm`), the wrapper starts
  * the CLI as a child process. It must hand every argument over as it was
  * given, with no shell between: `bmad migrate skf` runs
- * `npx bmad-module-skill-forge@13 migrate --project-root "{project-root}"`,
+ * `npx bmad-module-skill-forge@<version> migrate --project-root "{project-root}"`,
  * so a project path with a space has to arrive as one argument, and a `;`,
  * `$(...)`, a backtick or a quote in an argument must never reach a shell.
  *

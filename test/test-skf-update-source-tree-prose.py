@@ -7961,7 +7961,7 @@ def test_stage_text_states_the_step_at_hand():
             "`gotchas`, `anchors`), or `Regenerated: false` with `Triggers fired:` left at the template's empty mark (a "
             "run whose triggers did not fire, such as one that changed only internals), and always a one-sentence "
             "`Notes:` reason.\n") in five
-    assert "(a gap-driven repair, or" not in five, "13.1.0 review: a gap-driven repair can fire two triggers"
+    assert "(a gap-driven repair, or" not in five, "14.0.0 review: a gap-driven repair can fire two triggers"
     assert "field semantics" not in five and "otherwise skip: a skip is the correct outcome" not in five
     assert "Regenerate it only when at least one of these triggers fired.\n" in five
     assert "**If no trigger fired:** skip regeneration" in five

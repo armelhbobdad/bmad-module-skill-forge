@@ -1,5 +1,7 @@
-type: fixed
+type: breaking
 scope: skf-test-skill
 summary: |
-  Test Skill's Signature Accuracy no longer counts a signature no judge compared as matching. When the denominator is rebuilt from the folded provenance map, the coverage check writes `surface.json` again after it planned the signature comparison, and the score read the names the fold added as compared and matching: a skill scored 12 of 12 matching signatures with 4 of them never read. The plan now records that it was built over a surface (`overSurface`), and the score leaves out each name such a plan holds no check for, naming them in a warning the Coverage Analysis section lists.
+  Test Skill's Signature Accuracy no longer counts a signature no judge compared as matching. When the denominator is rebuilt from the folded provenance map, the coverage check writes `surface.json` again after it planned the signature comparison, and the score read the names the fold added as compared and matching: a skill scored 12 of 12 matching signatures with 4 of them never read. The plan now records that it was built over a surface (`overSurface`), and the score leaves out each name such a plan holds no check for, naming them in a warning the Coverage Analysis section lists. Signature Accuracy is now taken over the names a judge compared, so a skill with a mismatch among them scores lower than Skill Forge 13 scored it, and a test near its threshold can go from PASS to FAIL (exit 2) on a skill SKF generated.
+migration: |
+  If a skill's Test Skill verdict drops, fix the signature mismatches its report lists, or the citation when it cites the wrong place, and run Test Skill again.
 prs: [1334]

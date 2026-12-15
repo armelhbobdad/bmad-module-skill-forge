@@ -6,9 +6,9 @@
  * this package's own version. So is every command of this package it prints:
  * npx can reuse a cached Skill Forge 12 copy, which has no migrate, and npm's
  * latest can still be a 12 release. migrate is pinned to this package's
- * major (`@13`), the one form every message gives, skf-preflight.py's
- * included: it finds the newest 13.x release, whose JSON keeps its keys
- * across 13.x. `--skill "*"` is quoted with double quotes, which bash, zsh,
+ * major (`@14` for a 14.x package), the one form every message gives,
+ * skf-preflight.py's included: it finds the newest release of that major,
+ * whose JSON keeps its keys across the major. `--skill "*"` is quoted with double quotes, which bash, zsh,
  * PowerShell and cmd.exe all pass on as `*`.
  */
 
@@ -30,7 +30,7 @@ const LAST_V12_TAG = 'v12.0.1';
 const NOT_LISTED = new Set(['core', MODULE_CODE, 'skill-forge']);
 
 /**
- * What a migrate command pins: the major (`13` for 13.0.1 and 13.1.0-rc.1),
+ * What a migrate command pins: the major (`14` for 14.0.0 and 14.1.0-rc.1),
  * so npx finds the newest release of that line, as skf-preflight.py's remedy
  * says. A prerelease of a new major finds none until that major is released.
  */

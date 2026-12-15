@@ -1957,7 +1957,7 @@ def test_the_steps_say_the_writer_drops_a_leading_v_and_warns():
     write = _read(WRITE_BRIEF)
     assert ("- Do not change any field values without user request: the brief was already approved. The writer drops "
             "one leading `v` of the version") in write
-    assert ("except a leading `v` of the version (`v2.0.3`, a tag pin's in a brief written before SKF 13.1), which it "
+    assert ("except a leading `v` of the version (`v2.0.3`, a tag pin's in a brief written before SKF 14.0), which it "
             "drops from `version` and `target_version` with a warning.") in write
     assert ("Target Version: {target_version, less one leading v before a digit, as the brief is written: v2.0.3 "
             "shows 2.0.3} (user-specified)") in _read(REFERENCES / "confirm-brief.md")

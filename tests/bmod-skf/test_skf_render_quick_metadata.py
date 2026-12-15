@@ -627,7 +627,7 @@ class TestTagPin:
         assert "vv" not in json.dumps(result["issues"])
 
     # #1341 round 1: when the plain-version folder holds another workflow's build, Quick Skill's step 5 renders the
-    # tag pin again with its v, so the skill is written to v2.0.3 as before SKF 13.1, not over that build.
+    # tag pin again with its v, so the skill is written to v2.0.3 as before SKF 14.0, not over that build.
     @pytest.mark.parametrize("given", ["v2.0.3", "V1.0", "2.0.3", "vnext"])
     def test_keep_version_prefix_keeps_the_version_as_written(self, given):
         m = mod.render_metadata(_payload(version=given), now_fn=lambda: FROZEN_TS, keep_version_prefix=True)

@@ -123,9 +123,10 @@ V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbo
 V6_SHORT_PIN = "npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y"
 # The helper command BMAD v6's stop names, which prints the pin with the project's lists filled in (steps.js).
 V6_HELPER = "npx bmad-module-skill-forge@13 update"
-# The one form the docs give for running migrate by hand, the sidecar_path repair included: `@13`, which npx resolves
-# to the newest 13.x, from the project folder, which migrate takes as its project root (#1315).
-MIGRATE_DRY_RUN = "npx bmad-module-skill-forge@13 migrate --dry-run"
+# The one form the docs give for running migrate by hand, the sidecar_path repair included: `@14`, which npx resolves
+# to the newest 14.x, from the project folder, which migrate takes as its project root (#1315). It names the major the
+# docs ship with, which test/test-cli-integration.js checks against the helper's own pin.
+MIGRATE_DRY_RUN = "npx bmad-module-skill-forge@14 migrate --dry-run"
 # BMAD v6's stop: the last two lines of skills/module.yaml, which BMAD v6 prints when it cannot parse the file.
 V6_STOP = SRC / "module.yaml"
 
@@ -420,11 +421,11 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
         assert token in sidecar, token
     assert "which `bmad setup skf` does not fix: see the next entry" in entry
     # Halt messages carried over from 12.0.1 say "Re-install SKF": on SKF 13 that is setup, after a re-add with
-    # the skills CLI when a skill's own files are missing, never the old installer. From 13.1 the messages name
+    # the skills CLI when a skill's own files are missing, never the old installer. From 14.0 the messages name
     # that step themselves (#1315 item 15), and the entry still explains the older wording.
     reinstall = _slice(troubleshooting, '### A message says "Re-install SKF"', "\n### ")
     for token in (
-        "Since Skill Forge 13.1, a halt message names the step that brings back a missing file",
+        "Since Skill Forge 14.0, a halt message names the step that brings back a missing file",
         'A Skill Forge 13.0 message ends with "Re-install SKF" or "Re-install SKF, then re-run ..." instead',
         "`bmad setup skf`",
         "reinstalls the module scripts in `_bmad/skf/scripts/`",
@@ -1028,7 +1029,7 @@ def test_campaign_path_settings_name_their_defaults_and_the_start_check():
     assert "brief_template_path" not in templates and "brief_template_path" not in workflow
     for token in ("Each ships its bundled file under `assets/`, in the installed skill's folder, which every "
                   "update overwrites: keep your copy outside it and name it as `{project-root}/<path to the copy>`.",
-                  "A bare path under `templates/`, where Skill Forge kept these templates before 13.1, is read from "
+                  "A bare path under `templates/`, where Skill Forge kept these templates before 14.0, is read from "
                   "`assets/`.",
                   "When one names no readable file, the campaign stops as it starts, before Setup or a resume, with "
                   "exit code 2 (`invalid-input`), naming the setting and the path; `campaign status` does not check "
@@ -1493,8 +1494,8 @@ def test_campaign_doc_names_the_capstone_apart_from_the_projects_own_stack():
                   "untouched",
                   "as a campaign named `marketing` in a project named `marketing-campaign` would, the capstone takes "
                   "`-capstone` instead",
-                  "From 13.1 on, a later campaign with the same name composes the same capstone again",
-                  "A capstone composed before 13.1 stays where it was, at `<campaign name>-stack` (`<project>-stack` "
+                  "From 14.0 on, a later campaign with the same name composes the same capstone again",
+                  "A capstone composed before 14.0 stays where it was, at `<campaign name>-stack` (`<project>-stack` "
                   "for a campaign named after your project)"):
         assert token in capstone, token
 
@@ -2861,7 +2862,7 @@ def test_getting_started_says_when_uninstall_refuses_and_what_to_run():
 def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     """The install the docs give is pinned to a tag, which `npx skills update` keeps, so the update steps lead with
     the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
-    readd = 'npx skills add armelhbobdad/bmad-module-skill-forge#v13.x.y --skill "*"'
+    readd = 'npx skills add armelhbobdad/bmad-module-skill-forge#v14.x.y --skill "*"'
     for name, section in (
         ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
         ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
@@ -3041,7 +3042,7 @@ def test_the_docs_give_one_command_form_for_migrate():
     assert "@<version> migrate" not in sidecar
     upgrading = _read(UPGRADING)
     manual = _slice(upgrading, "To run it yourself instead, read the plan, then apply it:", "Without `--yes`")
-    assert f"```bash\n   {MIGRATE_DRY_RUN}\n   npx bmad-module-skill-forge@13 migrate --yes\n   ```" in manual
+    assert f"```bash\n   {MIGRATE_DRY_RUN}\n   npx bmad-module-skill-forge@14 migrate --yes\n   ```" in manual
     assert f"`{MIGRATE_DRY_RUN} --json` prints `\"status\": \"nothing-to-do\"`" in upgrading
     assert "Run each command from the project root, in this order." in upgrading
     for path in (README, *sorted(DOCS.glob("*.md"))):
@@ -3126,7 +3127,7 @@ def test_the_upgrade_guide_gives_the_advice_of_the_install_message_it_never_show
     message = tomllib.loads(_read(SRC / "bmod-skf" / "bmod.toml"))["bmod"]["pre_install_message"]
     assert "`bmad migrate skf`" in message and "restores each SKF 12 setting" in message
     steps = _slice(_read(UPGRADING), "## The steps", "## What the migration does")
-    install = _slice(steps, "2. **Install Skill Forge 13**", "3. **Set it up:**")
+    install = _slice(steps, "2. **Install Skill Forge**", "3. **Set it up:**")
     assert ("The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge "
             "itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.") in install
     setup = _slice(steps, "3. **Set it up:**", "4. **Migrate:**")

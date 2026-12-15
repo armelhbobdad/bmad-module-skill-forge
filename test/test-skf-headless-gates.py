@@ -44,7 +44,7 @@ printed no result line. So:
   identical rule: an Agent call passes `run_in_background: false` where the
   tool offers it (#1037); on any host, a subagent's output is read only
   after its completion result or notification, never at a launch
-  acknowledgement (13.1: the 13.0.0 dogfood host's Agent tool had no such
+  acknowledgement (14.0: the 13.0.0 dogfood host's Agent tool had no such
   flag); a host that delivers that result only in a later turn (an
   interactive Claude Code session in fork mode) ends the turn for it and
   resumes the step without dispatching again, while under `claude -p` or
@@ -562,10 +562,10 @@ FOREGROUND_CLAUSES = (
     "under `claude -p` or the SDK end no turn while either runs",
     "A subagent silent an hour after launch failed: stop it if the host can, and wait no more",
 )
-# The clause before 13.1's round-1 review: it kept every run in its turn, which an interactive session in fork mode,
+# The clause before 14.0's round-1 review: it kept every run in its turn, which an interactive session in fork mode,
 # whose subagent result only comes in a later turn, cannot do.
 UNQUALIFIED_TURN = "never end a turn while either still runs"
-# The wording the rule had before 13.1: it asked for the flag on every Agent call, which a host without it cannot do.
+# The wording the rule had before 14.0: it asked for the flag on every Agent call, which a host without it cannot do.
 UNCONDITIONAL_FLAG = "on every Agent call"
 SKILLS = sorted(d.name for d in SRC.iterdir() if d.name.startswith("skf-") and (d / "SKILL.md").is_file())
 # Ferris, the agent, states his standing rules under Critical Actions; each workflow under Workflow Rules.
@@ -721,7 +721,7 @@ def test_every_skill_md_keeps_subagents_and_long_commands_waited_for(skill):
 
 
 def test_the_rule_holds_on_a_host_without_the_flag():
-    """13.1 (dogfood F-8): the flag is passed where the tool offers it, and a launch acknowledgement is never read
+    """14.0 (dogfood F-8): the flag is passed where the tool offers it, and a launch acknowledgement is never read
     as the subagent's response. A host that delivers the result only in a later turn ends the turn for it and
     resumes the step without dispatching again; only `claude -p` and the SDK stay in the turn. The wait is bounded,
     and a subagent past it is stopped where the host can and waited for no more."""

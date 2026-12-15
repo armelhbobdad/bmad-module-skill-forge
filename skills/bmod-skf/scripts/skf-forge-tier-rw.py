@@ -710,7 +710,7 @@ def payload_from_staged(detect_from: Path, ccc_from: Path | None) -> dict:
         "tools": {
             **{key: probe(key).get("available") is True for key in TOOL_KEYS},
             "ccc_daemon": probe("ccc").get("daemon"),
-            # Always true since 13.1: the built-in checks need nothing installed.
+            # Always true since 14.0: the built-in checks need nothing installed.
             "security_scan": probe("security_scan").get("available") is not False,
         },
         "tier": tier["calculated"],

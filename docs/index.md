@@ -61,7 +61,7 @@ Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/)
 
 ```bash
 npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"
-npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"
+npx skills add armelhbobdad/bmad-module-skill-forge#v14.0.0 --skill "*"
 ```
 
 Ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to run `bmad setup skf`, which asks where to save your skills. Then start Ferris, the Skill Forge agent: type `/skf-forger` (`$skf-forger` in Codex), or ask your tool to talk to Ferris. Each line below is a request to Ferris, written as `@Ferris <code>`. Generate your first skill:
@@ -72,4 +72,4 @@ Ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to run 
 @Ferris QS <package>               # Or a quick best-effort draft from a package name
 ```
 
-[forge-auto](/docs/forge-auto.md) is the recommended starting point. Once SF has run, it takes one command and asks you nothing along the way. It scopes, compiles, tests, and exports the skill, then adds it to your agent's context file (such as CLAUDE.md or AGENTS.md). See [Getting Started](/docs/getting-started.md) for the newest release tag, platform support, the tools that decide your tier, and troubleshooting. Coming from Skill Forge 12? See [Upgrading to SKF 13](/docs/upgrading-to-13.md).
+[forge-auto](/docs/forge-auto.md) is the recommended starting point. Once SF has run, it takes one command and asks you nothing along the way. It scopes, compiles, tests, and exports the skill, then adds it to your agent's context file (such as CLAUDE.md or AGENTS.md). See [Getting Started](/docs/getting-started.md) for the newest release tag, platform support, the tools that decide your tier, and troubleshooting. Coming from Skill Forge 12? See [Upgrading to SKF 13](/docs/upgrading-to-13.md). Coming from Skill Forge 13? See [Upgrading from 13 to 14](/docs/upgrading-to-13.md#upgrading-from-13-to-14).

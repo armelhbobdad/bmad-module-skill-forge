@@ -1820,7 +1820,7 @@ class TestTagPinVersion:
         assert "target_version" not in _loaded(tmp_target)
 
     def test_a_brief_on_disk_that_holds_the_v_is_written_plain(self, tmp_path):
-        """A brief written before SKF 13.1, rewritten with --base-brief: both fields lose the v together."""
+        """A brief written before SKF 14.0, rewritten with --base-brief: both fields lose the v together."""
         base = tmp_path / "upstream" / "skill-brief.yaml"
         base.parent.mkdir()
         brief = _loaded(self._plain_base(tmp_path))

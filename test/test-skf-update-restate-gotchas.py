@@ -11,7 +11,7 @@ the citation of the place that states it, as a bullet of SKILL.md's gotchas sect
 section before the first `## Full` heading, so §3a gives the bullets back as gotchas. A single prior pitfall
 gets nothing: §3a's source 2 keeps it while SKILL.md states it anywhere (#1092).
 
-13.1.0 dogfood: §3a reads no evidence report (it never listed the T2-future annotations), its four forms of a
+14.0.0 dogfood: §3a reads no evidence report (it never listed the T2-future annotations), its four forms of a
 pitfall that joins several are a closed list, and its gotchas heading names pitfalls, caveats and warnings too:
 Priority 9 and §4's gate say the same, and Priority 9 writes into a `## Pitfalls`-style section rather than
 adding a second one.
@@ -62,7 +62,7 @@ BINDING_CLAUSE = "bind `prior_gotchas` ← its `prior_gotchas`"
 CARRY_THEN_DROP_CLAUSE = ("otherwise the line carries it once and the next export drops it, although SKILL.md may "
                           "still state each pitfall it joins")
 # The four forms of a prior pitfall that joins several, word for word the same in §3a, merge.md Priority 9 and
-# detect-changes.md §4 (13.1.0 review: the three lists had drifted apart).
+# detect-changes.md §4 (14.0.0 review: the three lists had drifted apart).
 FOUR_FORMS = ("a pitfall `gotchas prior` marks `read_whole`; the one pitfall such a value reads back as once §3a has "
               "written it (its `; ` written as `, `); an older export's line that joined its pitfalls with `, `; or "
               "one whose `and` joins two warnings that each stand on their own")
@@ -172,7 +172,7 @@ def test_merge_declares_the_rebuild_helper():
 
 
 def test_the_four_forms_read_the_same_in_every_place():
-    """13.1.0 review: §3a, merge.md Priority 9 and detect-changes.md §4 give the four forms of a pitfall that joins
+    """14.0.0 review: §3a, merge.md Priority 9 and detect-changes.md §4 give the four forms of a pitfall that joins
     several in the same words, and none of them a shorter list."""
     rules = (REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-content-rules.md")
     detect = UPDATE_REFS / "detect-changes.md"
@@ -384,7 +384,7 @@ CARRIED_JOINED = "[CARRIED] a, b, c, d"
                  id="part-uncited"),
     pytest.param((WHICH_CLAUSE,), "a, b", PROSE_ABCD[:2], ("a, b",), (), True, list("ab"),
                  ("a; b; [CARRIED] a, b", [], []), ("a; b", [], [("a, b", "already-carried")]), id="older-2-part"),
-    # 13.1.0 dogfood: an `and` that joins two warnings that each stand on their own is the fourth form.
+    # 14.0.0 dogfood: an `and` that joins two warnings that each stand on their own is the fourth form.
     pytest.param((WHICH_CLAUSE,), "x is sync and y was removed",
                  [("Overview", "x is sync"), ("Overview", "y was removed")], ("x is sync and y was removed",), (),
                  True, ["x is sync", "y was removed"],
@@ -443,7 +443,7 @@ GATE_WHOLE = ("that no one bullet of a section under a gotchas heading (§3a: on
               "Quick Start async gotcha states whole")
 GATE_PARTS = ("and `{skill_package}/SKILL.md` states, with a citation and uncontradicted, one of its pitfalls "
               "that no such bullet, row or async gotcha states yet")
-# The source the gate read before 13.1.0: an evidence-report section the template never defined.
+# The source the gate read before 14.0.0: an evidence-report section the template never defined.
 GATE_ANNOTATION_GONE = ("T2-future annotation", "evidence-report.md", "Quick Start `await` call")
 GATE_DROP = "a later export drops the joined pitfall"
 GATE_NOT_READ_ONLY = "When the gate holds and neither `detect_only_mode` nor `dry_run_mode` is true"
@@ -564,7 +564,7 @@ def test_an_unchanged_source_update_restates_a_carried_value_before_the_next_exp
     # One pitfall whose wording holds a `, `: no `several` judgment joins it, so Priority 9 writes nothing.
     pytest.param((GATE_JOINS,), "a, b", [("Overview", "a"), ("Overview", "b")], (), False,
                  id="one-pitfall-with-a-comma"),
-    # 13.1.0 dogfood: two warnings an `and` joins are a joined value; an `and` that adds detail is not.
+    # 14.0.0 dogfood: two warnings an `and` joins are a joined value; an `and` that adds detail is not.
     pytest.param((GATE_JOINS,), "x is sync and y was removed", [("Overview", "x is sync"), ("Overview", "y was removed")],
                  ("x is sync and y was removed",), True, id="an-and-that-joins-two-warnings"),
     pytest.param((GATE_JOINS,), "c is async and returns a client", [("Overview", "c is async and returns a client")],

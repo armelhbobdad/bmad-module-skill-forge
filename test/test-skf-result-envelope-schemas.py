@@ -298,7 +298,7 @@ SECURITY_RESULT = [("skf-quick-skill-result-envelope.v1.json", ("summary",)),
 @pytest.mark.parametrize("name,where", SECURITY_RESULT, ids=[name for name, _ in SECURITY_RESULT])
 def test_security_result_is_the_scan_outcome(name, where):
     """#902: an optional `pass`, `warn` or `skipped`, so a pipeline tells a scan that could not run from one that
-    ran; a halt carries none, and `pass` is a scan that read every file and found nothing (#892). Since 13.1 SKF's
+    ran; a halt carries none, and `pass` is a scan that read every file and found nothing (#892). Since 14.0 SKF's
     built-in checks, which need no account or token, set it: no Snyk or token wording is left."""
     schema = _load(SCHEMA_DIR / name)
     holder = schema

@@ -95,7 +95,7 @@ quality_gate_soft_fallback = 80
 # {project-root}/<path to the copy>. On Activation step 3 halts the campaign
 # (exit 2, `invalid-input`) on one that names no readable file, before Setup
 # or a resume (`campaign status` skips it). A bare path under templates/,
-# where Skill Forge kept these templates before 13.1, is read from assets/.
+# where Skill Forge kept these templates before 14.0, is read from assets/.
 
 report_template_path = "assets/campaign-report-template.md"
 kickoff_template_path = "assets/kickoff-template.md"

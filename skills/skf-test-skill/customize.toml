@@ -62,7 +62,7 @@ persistent_facts = [
 # missing or lacks one of them, once it has found the skill and before it
 # creates the report, and the report check halts it (`report-anchor-missing`)
 # on a report a stage left without them. A bare path under templates/,
-# where Skill Forge kept this template before 13.1, is read from assets/.
+# where Skill Forge kept this template before 14.0, is read from assets/.
 
 test_report_template_path = "assets/test-report-template.md"
 

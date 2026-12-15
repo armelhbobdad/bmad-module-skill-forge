@@ -528,7 +528,7 @@ class TestPreflightProjectRootPlaceholder:
         assert "in [modules.skf], which bmad setup skf keeps." in error
         assert ('Set sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
                 "_bmad/custom/config.toml, or run Skill Forge's migration "
-                "(npx bmad-module-skill-forge@13 migrate --dry-run, then the same with --yes, from the project "
+                "(npx bmad-module-skill-forge@14 migrate --dry-run, then the same with --yes, from the project "
                 "folder), and retry.") in error
 
     @pytest.mark.parametrize("config", [{"sidecar_path": ""}, {"sidecar_path": ["_bmad/_memory/forger-sidecar"]}, {}],
@@ -542,7 +542,7 @@ class TestPreflightProjectRootPlaceholder:
         assert error == ("Cannot initialize. sidecar_path is not defined in [modules.skf]. Set sidecar_path = "
                          '"{project-root}/_bmad/_memory/forger-sidecar" under [modules.skf] in '
                          "_bmad/custom/config.toml, or run Skill Forge's migration "
-                         "(npx bmad-module-skill-forge@13 migrate --dry-run, then the same with --yes, from the "
+                         "(npx bmad-module-skill-forge@14 migrate --dry-run, then the same with --yes, from the "
                          "project folder), and retry. If _bmad/custom/config.user.toml sets sidecar_path, set it "
                          "there instead: that file overrides the others, and the migration does not write it.")
         assert "bmad setup skf" not in error
