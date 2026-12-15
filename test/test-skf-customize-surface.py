@@ -568,7 +568,7 @@ def _template_binding(skill: str, key: str) -> str:
 
 
 @pytest.mark.parametrize("skill,key", MOVED_TEMPLATES, ids=[f"{s}:{k}" for s, k in MOVED_TEMPLATES])
-def test_a_template_path_from_before_13_1_reads_the_bundled_file_in_assets(skill, key):
+def test_a_template_path_from_before_14_0_reads_the_bundled_file_in_assets(skill, key):
     value = _workflow_table(skill)[key]
     assert value.startswith("assets/"), (skill, key, value)
     assert not (SRC / skill / "templates").exists(), f"{skill}: a templates/ folder is back"

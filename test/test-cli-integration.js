@@ -5340,25 +5340,29 @@ async function testMigrateLeftoversAndUserFiles() {
     );
     // skf-preflight.py's remedy and the docs (test/test-skf-user-docs.py's MIGRATE_DRY_RUN, which pins the docs to it)
     // give one migrate command: the form steps.js builds, which status gives above, so none can drift (#1315). Being
-    // text, they name the major the tree is released as: this package's, or the next one while a major release is
-    // pending, since its docs merge before the release bumps package.json. steps.js gives the same words at that major.
+    // text, they name the major the tree is released as: this package's, or the next one while that major's release
+    // is pending, since its docs merge before the release bumps package.json. A pending major is one whose lead
+    // fragment, changes/lead-<major>-0-0.yaml, is in the tree; released fragments stay in changes/, so once
+    // package.json holds that major no lead names the one after it and the pin must be this package's again.
+    // steps.js gives the same words at that major.
     const { preflightConfig } = require('../tools/cli/lib/python');
     const lowerPreflight = preflightConfig(PYTHON, lowerLayer);
     const docsDryRun = docsConstant('MIGRATE_DRY_RUN');
     const docsForm = `${docsDryRun}, then the same with --yes, from the project folder`;
     const docsMajor = Number(/^npx bmad-module-skill-forge@(\d+) migrate --dry-run$/.exec(docsDryRun ?? '')?.[1]);
     const packageMajor = Number(PACKAGE_VERSION.split('.')[0]);
+    const nextMajorPending = fs.existsSync(path.join(__dirname, '..', 'changes', `lead-${packageMajor + 1}-0-0.yaml`));
     const { commands: stepCommands } = require('../tools/cli/lib/steps');
     assert(
-      (docsMajor === packageMajor || docsMajor === packageMajor + 1) &&
+      (docsMajor === packageMajor || (nextMajorPending && docsMajor === packageMajor + 1)) &&
         stepCommands(`${docsMajor}.0.0`).migrateByHand === docsForm &&
         stepCommands().migrateByHand === MIGRATE_BY_HAND &&
         lowerPreflight.code === 'SIDECAR_UNDEFINED' &&
         lowerPreflight.error?.includes(
           `under [modules.skf] in _bmad/custom/config.toml, or run Skill Forge's migration (${docsForm}), and retry.`,
         ),
-      "the docs' migrate command (MIGRATE_DRY_RUN), then --yes, from the project folder, at this package's major or the next: steps.js builds it at that major, and skf-preflight.py's remedy gives it",
-      JSON.stringify({ docsDryRun, packageMajor, preflight: lowerPreflight.error }),
+      "the docs' migrate command (MIGRATE_DRY_RUN), then --yes, from the project folder, at this package's major or a pending next one: steps.js builds it at that major, and skf-preflight.py's remedy gives it",
+      JSON.stringify({ docsDryRun, packageMajor, nextMajorPending, preflight: lowerPreflight.error }),
     );
     // uninstall gives the helper's form as well: beside a Skill Forge 13 install with Skill Forge 12 files left, and in
     // its refusal to remove a Skill Forge 12 install that Skill Forge 13 uses. No bare migrate command is left to drift
