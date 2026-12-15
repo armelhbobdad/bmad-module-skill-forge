@@ -123,9 +123,10 @@ V6_PIN = ("npx bmad-method@6 install --custom-source https://github.com/armelhbo
 V6_SHORT_PIN = "npx bmad-method@6 install --custom-source https://github.com/armelhbobdad/bmad-module-skill-forge@v12.0.1 -y"
 # The helper command BMAD v6's stop names, which prints the pin with the project's lists filled in (steps.js).
 V6_HELPER = "npx bmad-module-skill-forge@13 update"
-# The one form the docs give for running migrate by hand, the sidecar_path repair included: `@13`, which npx resolves
-# to the newest 13.x, from the project folder, which migrate takes as its project root (#1315).
-MIGRATE_DRY_RUN = "npx bmad-module-skill-forge@13 migrate --dry-run"
+# The one form the docs give for running migrate by hand, the sidecar_path repair included: `@14`, which npx resolves
+# to the newest 14.x, from the project folder, which migrate takes as its project root (#1315). It names the major the
+# docs ship with, which test/test-cli-integration.js checks against the helper's own pin.
+MIGRATE_DRY_RUN = "npx bmad-module-skill-forge@14 migrate --dry-run"
 # BMAD v6's stop: the last two lines of skills/module.yaml, which BMAD v6 prints when it cannot parse the file.
 V6_STOP = SRC / "module.yaml"
 
@@ -2861,7 +2862,7 @@ def test_getting_started_says_when_uninstall_refuses_and_what_to_run():
 def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     """The install the docs give is pinned to a tag, which `npx skills update` keeps, so the update steps lead with
     the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
-    readd = 'npx skills add armelhbobdad/bmad-module-skill-forge#v13.x.y --skill "*"'
+    readd = 'npx skills add armelhbobdad/bmad-module-skill-forge#v14.x.y --skill "*"'
     for name, section in (
         ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
         ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
@@ -3041,7 +3042,7 @@ def test_the_docs_give_one_command_form_for_migrate():
     assert "@<version> migrate" not in sidecar
     upgrading = _read(UPGRADING)
     manual = _slice(upgrading, "To run it yourself instead, read the plan, then apply it:", "Without `--yes`")
-    assert f"```bash\n   {MIGRATE_DRY_RUN}\n   npx bmad-module-skill-forge@13 migrate --yes\n   ```" in manual
+    assert f"```bash\n   {MIGRATE_DRY_RUN}\n   npx bmad-module-skill-forge@14 migrate --yes\n   ```" in manual
     assert f"`{MIGRATE_DRY_RUN} --json` prints `\"status\": \"nothing-to-do\"`" in upgrading
     assert "Run each command from the project root, in this order." in upgrading
     for path in (README, *sorted(DOCS.glob("*.md"))):
@@ -3126,7 +3127,7 @@ def test_the_upgrade_guide_gives_the_advice_of_the_install_message_it_never_show
     message = tomllib.loads(_read(SRC / "bmod-skf" / "bmod.toml"))["bmod"]["pre_install_message"]
     assert "`bmad migrate skf`" in message and "restores each SKF 12 setting" in message
     steps = _slice(_read(UPGRADING), "## The steps", "## What the migration does")
-    install = _slice(steps, "2. **Install Skill Forge 13**", "3. **Set it up:**")
+    install = _slice(steps, "2. **Install Skill Forge**", "3. **Set it up:**")
     assert ("The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge "
             "itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.") in install
     setup = _slice(steps, "3. **Set it up:**", "4. **Migrate:**")

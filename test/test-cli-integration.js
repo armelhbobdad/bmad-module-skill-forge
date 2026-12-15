@@ -5338,31 +5338,31 @@ async function testMigrateLeftoversAndUserFiles() {
       'an empty sidecar_path in _bmad/config.toml: status says migrate replaces it with the Skill Forge 12 value or the default',
       lowerHint,
     );
-    // skf-preflight.py's remedy gives the one migrate command status gives, so the two cannot drift (#1315).
+    // skf-preflight.py's remedy and the docs (test/test-skf-user-docs.py's MIGRATE_DRY_RUN, which pins the docs to it)
+    // give one migrate command: the form steps.js builds, which status gives above, so none can drift (#1315). Being
+    // text, they name the major the tree is released as: this package's, or the next one while a major release is
+    // pending, since its docs merge before the release bumps package.json. steps.js gives the same words at that major.
     const { preflightConfig } = require('../tools/cli/lib/python');
     const lowerPreflight = preflightConfig(PYTHON, lowerLayer);
-    assert(
-      lowerPreflight.code === 'SIDECAR_UNDEFINED' &&
-        lowerPreflight.error.includes(
-          `under [modules.skf] in _bmad/custom/config.toml, or run Skill Forge's migration (${MIGRATE_BY_HAND}), and retry.`,
-        ),
-      "an empty sidecar_path in _bmad/config.toml: skf-preflight.py's remedy gives status's migrate command",
-      JSON.stringify(lowerPreflight),
-    );
-    // The docs give the same command and steps (test/test-skf-user-docs.py, MIGRATE_DRY_RUN, which pins the docs to
-    // it), so steps.js, skf-preflight.py and the docs cannot drift apart (#1315).
     const docsDryRun = docsConstant('MIGRATE_DRY_RUN');
     const docsForm = `${docsDryRun}, then the same with --yes, from the project folder`;
+    const docsMajor = Number(/^npx bmad-module-skill-forge@(\d+) migrate --dry-run$/.exec(docsDryRun ?? '')?.[1]);
+    const packageMajor = Number(PACKAGE_VERSION.split('.')[0]);
+    const { commands: stepCommands } = require('../tools/cli/lib/steps');
     assert(
-      docsDryRun?.startsWith('npx bmad-module-skill-forge@') &&
-        require('../tools/cli/lib/steps').commands().migrateByHand === docsForm &&
-        lowerHint.includes(`Run ${docsForm}:`) &&
-        lowerPreflight.error?.includes(`(${docsForm}), and retry.`),
-      "the docs' migrate command (MIGRATE_DRY_RUN), then --yes, from the project folder: steps.js, status and skf-preflight.py give it",
-      JSON.stringify({ docsDryRun, preflight: lowerPreflight.error }),
+      (docsMajor === packageMajor || docsMajor === packageMajor + 1) &&
+        stepCommands(`${docsMajor}.0.0`).migrateByHand === docsForm &&
+        stepCommands().migrateByHand === MIGRATE_BY_HAND &&
+        lowerPreflight.code === 'SIDECAR_UNDEFINED' &&
+        lowerPreflight.error?.includes(
+          `under [modules.skf] in _bmad/custom/config.toml, or run Skill Forge's migration (${docsForm}), and retry.`,
+        ),
+      "the docs' migrate command (MIGRATE_DRY_RUN), then --yes, from the project folder, at this package's major or the next: steps.js builds it at that major, and skf-preflight.py's remedy gives it",
+      JSON.stringify({ docsDryRun, packageMajor, preflight: lowerPreflight.error }),
     );
-    // uninstall gives it as well: beside a Skill Forge 13 install with Skill Forge 12 files left, and in its refusal to
-    // remove a Skill Forge 12 install that Skill Forge 13 uses. No bare migrate command is left to drift (#1315).
+    // uninstall gives the helper's form as well: beside a Skill Forge 13 install with Skill Forge 12 files left, and in
+    // its refusal to remove a Skill Forge 12 install that Skill Forge 13 uses. No bare migrate command is left to drift
+    // (#1315).
     const driftRefused = path.join(root, 'drift-uninstall-refused');
     await makeV13Project(driftRefused);
     const driftRefusedRun = runCli(preload, ['uninstall'], driftRefused);
@@ -5372,15 +5372,15 @@ async function testMigrateLeftoversAndUserFiles() {
     const driftLeftRun = runCli(preload, ['uninstall'], driftLeft);
     const { SkillsCliInstallError } = require('../tools/cli/lib/ide-skills');
     const driftRefusal = new SkillsCliInstallError(['.claude/skills/bmod-skf/bmod.toml']).message;
-    const bareMigrate = (output) => /bmad-module-skill-forge(?:@\S+)? migrate/.test(output.replaceAll(docsForm, ''));
+    const bareMigrate = (output) => /bmad-module-skill-forge(?:@\S+)? migrate/.test(output.replaceAll(MIGRATE_BY_HAND, ''));
     assert(
       driftRefusedRun.status === 1 &&
-        driftRefusedRun.output.includes(`Move the Skill Forge 12 files into a backup instead: run ${docsForm}.`) &&
+        driftRefusedRun.output.includes(`Move the Skill Forge 12 files into a backup instead: run ${MIGRATE_BY_HAND}.`) &&
         driftLeftRun.status === 0 &&
-        driftLeftRun.output.includes(`Skill Forge 12 files are left too: move them into a backup first. Run ${docsForm}.`) &&
-        driftRefusal.includes(`run ${docsForm}.`) &&
+        driftLeftRun.output.includes(`Skill Forge 12 files are left too: move them into a backup first. Run ${MIGRATE_BY_HAND}.`) &&
+        driftRefusal.includes(`run ${MIGRATE_BY_HAND}.`) &&
         ![driftRefusedRun.output, driftLeftRun.output, driftRefusal].some(bareMigrate),
-      "the docs' migrate command: uninstall and its refusal give it, and no other migrate command",
+      "the helper's migrate command, the docs' form at this package's major: uninstall and its refusal give it, and no other migrate command",
       `${driftRefusedRun.output}\n${driftLeftRun.output}\n${driftRefusal}`,
     );
     // The same, with Skill Forge 12 files to move: the migration runs, and its preflight check fails, so it exits 1.

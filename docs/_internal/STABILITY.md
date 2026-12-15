@@ -106,10 +106,10 @@ The following surfaces are explicitly excluded from this contract. Changes to an
 
 ## How to Use This Contract
 
-Pin SKF by its major version to get minor and patch updates and nothing breaking: install it with the skills CLI at a release tag of that major (`npx skills add armelhbobdad/bmad-module-skill-forge#v13.0.0 --skill "*"`, then move to a newer `v13.x.y` tag), and run the helper CLI as `npx bmad-module-skill-forge@13`. A package that depends on the helper CLI pins it with a caret range:
+Pin SKF by its major version to get minor and patch updates and nothing breaking: install it with the skills CLI at a release tag of that major (`npx skills add armelhbobdad/bmad-module-skill-forge#v14.0.0 --skill "*"`, then move to a newer `v14.x.y` tag), and run the helper CLI as `npx bmad-module-skill-forge@14`. A package that depends on the helper CLI pins it with a caret range:
 
 ```json
-"bmad-module-skill-forge": "^13.0.0"
+"bmad-module-skill-forge": "^14.0.0"
 ```
 
 Within one major version, releases bring additive changes and internal refactors on covered surfaces, and any change on `@internal` surfaces. If you find that an SKF release broke a covered surface listed in this document, please open an issue at <https://github.com/armelhbobdad/bmad-module-skill-forge/issues> citing the relevant section: it is either a bug in SKF that needs reverting or a missed major-version bump.

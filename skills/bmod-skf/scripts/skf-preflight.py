@@ -71,7 +71,7 @@ still holds a placeholder once `{project-root}` is expanded, halts with
 SIDECAR_UNDEFINED, flag or not. `bmad setup skf` keeps a value that is
 there, empty or not, so its error names only the `_bmad/custom/config.toml`
 line and Skill Forge's migration, which repairs both, as
-`npx bmad-module-skill-forge@13 migrate --dry-run`, then the same with
+`npx bmad-module-skill-forge@14 migrate --dry-run`, then the same with
 `--yes`, from the project folder. Neither reaches past
 `_bmad/custom/config.user.toml`, the top layer, which the migration never
 writes, so the error also says to set the line there when that file sets
@@ -152,7 +152,7 @@ DEFAULT_SIDECAR_PATH = "{project-root}/_bmad/_memory/forger-sidecar"
 # that file to find out.
 SIDECAR_REMEDY = (
     f'Set sidecar_path = "{DEFAULT_SIDECAR_PATH}" under [modules.skf] in _bmad/custom/config.toml, or run Skill '
-    "Forge's migration (npx bmad-module-skill-forge@13 migrate --dry-run, then the same with --yes, from the "
+    "Forge's migration (npx bmad-module-skill-forge@14 migrate --dry-run, then the same with --yes, from the "
     "project folder), and retry. If _bmad/custom/config.user.toml sets sidecar_path, set it there instead: that "
     "file overrides the others, and the migration does not write it."
 )
