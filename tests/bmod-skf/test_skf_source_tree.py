@@ -2106,7 +2106,7 @@ class TestImporterComment:
         text = HELPER.read_text(encoding="utf-8")
         start = text.index("# skf-check-workspace-drift.py (upstream)")
         comment = " ".join(line.lstrip("# ") for line in text[start:text.index("\ndef ", start)].splitlines())
-        named = set(re.findall(r"(?<![\w/-])skf-[\w-]+\.py", comment))
+        named = set(re.findall(r"(?<![\w/-])(?:skf|campaign)-[\w-]+\.py", comment))
         loaders = set()
         for path in sorted((REPO_ROOT / "skills").rglob("*.py")):
             if path == HELPER:

@@ -850,7 +850,8 @@ def _apply_tier_a_pin(skill: dict, result: dict, changed: list[str]) -> bool:
     The pin stays the operator's; an empty one becomes the version of the
     release the pin stage resolved (campaign-validate-pins.py reads it from
     `v2.0.3`, `2.0.3` and a tag named after the repository, `ai@4.0.0`), or
-    stays empty when that tag names no X.Y.Z version (`V2.0.3`), so
+    stays empty when it reads none (`V2.0.3`, or `ai@4.0.0` for a skill not
+    named `ai`, which create-skill would not resolve to that tag), so
     brief-skill detects the version on the default branch: True then, so the
     step logs the release tag that was not used. The tag the pin resolved to
     (`v2.0.3`, `mitt@3.0.1`) goes to `resolved_ref`, the ref

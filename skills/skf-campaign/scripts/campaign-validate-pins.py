@@ -36,8 +36,9 @@ Output (JSON on stdout):
 
 A result's `version` is validate_pin's, read from an `X.Y.Z` or `vX.Y.Z`
 tag; for a tag named after the repository (`ai@4.0.0`, `crate-v0.5.1`) it
-is the version after that name, when match_tag finds that same tag for it;
-else null.
+is the version after that name, when among the repository's tags both
+match_tag and skf-source-tree.py's match_tags with the skill's name find
+that same tag for it; else null.
 
 Exit codes:
   0  all valid/resolved
@@ -62,6 +63,7 @@ sys.dont_write_bytecode = True
 
 SHARED_SCRIPTS = Path(__file__).parent.parent.parent / "bmod-skf" / "scripts"
 VALIDATE_PINS_PATH = SHARED_SCRIPTS / "skf-validate-pins.py"
+SOURCE_TREE_PATH = SHARED_SCRIPTS / "skf-source-tree.py"
 
 
 def _load_pins_module():
@@ -75,24 +77,39 @@ def _load_validate_pin():
     return _load_pins_module().validate_pin
 
 
-def _tag_version(pins, repo_url: str, tag: str) -> Optional[str]:
+def _load_source_tree_module():
+    spec = importlib.util.spec_from_file_location("skf_source_tree", SOURCE_TREE_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _tag_version(pins, tree, repo_url: str, tag: str, skill: str) -> Optional[str]:
     """The version a release tag names after the repository's name, else None.
 
     validate_pin reads a version from an `X.Y.Z` or `vX.Y.Z` tag only. A
     changesets or crate tag names it after the repository's name
-    (`ai@4.0.0`, `crate-v0.5.1`): the tail is that version when match_tag,
-    given it, finds this tag again, so the pin stage and brief-skill resolve
-    the version to this tag. Any other tag (`V2.0.3`) names none.
+    (`ai@4.0.0`, `crate-v0.5.1`): the tail is that version when, among the
+    repository's tags, both resolvers find this tag again for it: match_tag,
+    as the pin stage, brief-skill and provenance resolve the version, and
+    skf-source-tree.py's match_tags with the skill's name, as create-skill
+    resolves it (`--name {brief.name}`, the campaign skill's name). So
+    `ai@4.0.0` names none for a skill named `vercel-ai`, nor `both@4.0.0`
+    in a repository that also tags `v4.0.0`. Any other tag (`V2.0.3`)
+    names none.
     """
     m = pins._GITHUB_URL_RE.match(repo_url.strip())
     if not m:
         return None
     owner, repo = m.group(1), m.group(2)
     name = pins._derive_name_from_url(owner, repo)
+    tags = None
     for prefix in (f"{name}@", f"{name}/v", f"{name}/", f"{name}-v"):
         tail = tag[len(prefix):] if tag.startswith(prefix) else None
-        if tail and pins.extract_version(tail) == tail and pins.match_tag(tail, [tag], owner, repo) == tag:
-            return tail
+        if tail and pins.extract_version(tail) == tail:
+            tags = pins.list_tags(owner, repo, repo_url) if tags is None else tags
+            if pins.match_tag(tail, tags, owner, repo) == tag and tree.match_tags(tags, tail, name=skill) == [tag]:
+                return tail
     return None
 
 
@@ -170,15 +187,17 @@ def run(state_file: str, brief_file: str) -> int:
     for target in targets:
         name_to_repo[target["name"]] = target["repo_url"]
 
-    if not VALIDATE_PINS_PATH.is_file():
-        _emit_error(
-            f"Shared module not found: {VALIDATE_PINS_PATH.as_posix()}",
-            "SHARED_MODULE_NOT_FOUND",
-        )
-        return 2
+    for shared in (VALIDATE_PINS_PATH, SOURCE_TREE_PATH):
+        if not shared.is_file():
+            _emit_error(
+                f"Shared module not found: {shared.as_posix()}",
+                "SHARED_MODULE_NOT_FOUND",
+            )
+            return 2
 
     validate_pin = _load_validate_pin()
     pins = _load_pins_module()
+    tree = _load_source_tree_module()
 
     results: List[Dict[str, Any]] = []
     invalid_count = 0
@@ -198,7 +217,7 @@ def run(state_file: str, brief_file: str) -> int:
         result = validate_pin(repo_url, pin=pin)
         result["name"] = skill_name
         if result.get("ref_type") == "tag" and result.get("version") is None and result.get("resolved_ref"):
-            result["version"] = _tag_version(pins, repo_url, result["resolved_ref"])
+            result["version"] = _tag_version(pins, tree, repo_url, result["resolved_ref"], skill_name)
 
         if result["status"] == "invalid":
             invalid_count += 1
