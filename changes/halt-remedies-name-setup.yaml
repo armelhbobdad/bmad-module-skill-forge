@@ -3,3 +3,4 @@ scope: all workflows
 summary: |
   A halt, warning or helper error about a missing or out-of-date Skill Forge file now names the Skill Forge 13 step that brings it back, in place of "re-install SKF", which came from Skill Forge 12's npm installer and named no command that works on 13. A file in `_bmad/skf/scripts/` comes back when you ask the bmad skill to run `bmad setup skf` from the project root. A file in your agent's skills folder, such as a bundled report template or a script a skill loads from `bmod-skf/scripts/` there, comes back when you add Skill Forge again with the skills CLI at the installed version (`npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`, `-g` for a global install), then run `bmad setup skf`. Exit codes, halt reasons and the other fields are unchanged. The troubleshooting guide's "Re-install SKF" entry still explains that wording for messages from Skill Forge 13.0.
 issues: [1315]
+prs: [1355]
