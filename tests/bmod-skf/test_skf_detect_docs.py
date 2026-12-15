@@ -2879,6 +2879,45 @@ class TestShellEncodedUrls:
             assert not ran(url), url
 
 
+class TestBackslashInAPath:
+    """Round-2 low r2-backslash-whatwg of #1350: a WHATWG fetch tool (Node's fetch, Firecrawl) reads a backslash in
+    an http(s) URL's path as `/`, so `/docs\\api` is the page `/docs/api`. Printed as `%5C`, the URL named a page
+    that is not there (a 404) where 13.0 printed it raw. The helper now reads such a path as those tools do before
+    it checks or prints the URL; a backslash anywhere else is still percent-encoded."""
+
+    ROOT = "https://docs.example.com/docs/"
+
+    def test_a_kept_url_has_its_paths_backslashes_as_slashes(self):
+        out = mod.filter_urls(self.ROOT, [("https://docs.example.com/docs\\api\\hooks", None)])
+        assert [k["url"] for k in out["kept"]] == ["https://docs.example.com/docs/api/hooks"]
+
+    def test_it_is_a_repeat_of_the_page_it_names(self):
+        out = mod.filter_urls(self.ROOT, [("https://docs.example.com/docs/api", None),
+                                          ("https://docs.example.com/docs\\api", None)])
+        assert [k["url"] for k in out["kept"]] == ["https://docs.example.com/docs/api"]
+        assert out["stats"]["duplicate"] == 1
+
+    def test_a_backslash_in_the_query_stays_encoded(self):
+        out = mod.filter_urls(self.ROOT, [("https://docs.example.com/docs/api?q=a\\b", None)])
+        assert [k["url"] for k in out["kept"]] == ["https://docs.example.com/docs/api?q=a%5Cb"]
+
+    def test_robots_txt_reads_the_page_the_tool_fetches(self):
+        robots = mod._Robots(self.ROOT, "User-agent: *\nDisallow: /docs/private/\n", None)
+        out = mod.filter_urls(self.ROOT, [("https://docs.example.com/docs\\private\\keys", None)], robots)
+        assert out["kept"] == [] and out["disallowed"] == ["https://docs.example.com/docs/private/keys"]
+
+    def test_a_robots_sitemap_and_the_docs_folder_read_it_alike(self):
+        robots = "Sitemap: https://docs.example.com/docs\\guide\\more.xml\n"
+        out = mod.docs_ladder("https://docs.example.com/docs\\guide", robots)
+        assert out["docs_folder"] == "/docs/guide/"
+        assert out["sitemaps"] == ["https://docs.example.com/docs/guide/sitemap.xml",
+                                   "https://docs.example.com/docs/guide/more.xml"]
+
+    def test_a_host_root_llms_file_naming_such_a_page_is_under_the_folder(self):
+        text = "# Example\n\n- [API](https://docs.example.com/docs\\api)\n"
+        assert mod.llms_source(self.ROOT, "https://docs.example.com/llms.txt", text)["used"] is True
+
+
 class TestMarkdownLinkScan:
     def test_link_text_holds_no_bracket(self):
         assert mod._markdown_links("[[a](https://example.com/docs/x) and ![i](https://example.com/i.png)") == [

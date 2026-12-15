@@ -345,7 +345,9 @@ Each URL is printed with any character a shell reads inside quotes
 backslash) percent-encoded, `$` as `%24` and a space as `%20`: step 3c
 types each URL into a shell command, and a crafted sitemap or llms file
 can name `https://h/$(...)`, while a real page can hold a `$` (Svelte's
-`/docs/svelte/$state`). Every other URL is printed as before, and the
+`/docs/svelte/$state`). A backslash in an http or https URL's path is
+first read as `/`, as browsers and fetch tools read it (`/docs\\api` is
+the page `/docs/api`). Every other URL is printed as before, and the
 printed URL is the one compared, checked against robots.txt and kept.
 
 A URL is kept when it is http or https, on the root URL's registrable
@@ -2062,6 +2064,26 @@ def _candidate_urls(text: str, source_label: str, markdown: bool = False) -> Lis
     return [(line.strip(), None) for line in text.splitlines() if line.strip()]
 
 
+def _whatwg_path(parts: urllib.parse.SplitResult) -> urllib.parse.SplitResult:
+    """An http(s) URL's parts with each backslash in its path read as `/`,
+    as a WHATWG URL parser (a browser, Node's fetch, Firecrawl) reads it:
+    `/docs\\api` is the page `/docs/api`. A backslash anywhere else stays,
+    for shell_encoded to percent-encode."""
+    if parts.scheme.lower() in ("http", "https") and "\\" in parts.path:
+        return parts._replace(path=parts.path.replace("\\", "/"))
+    return parts
+
+
+def _whatwg_url(url: str) -> str:
+    """A URL with its path read as _whatwg_path reads it, else as it was."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return url
+    read = _whatwg_path(parts)
+    return url if read is parts else urllib.parse.urlunsplit(read)
+
+
 def _url_key(parts: urllib.parse.SplitResult) -> str:
     """A URL as filter-urls compares it: scheme and host in lower case, no `#fragment`."""
     return parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower(), fragment="").geturl()
@@ -2071,7 +2093,7 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]],
                 robots: Optional["_Robots"] = None) -> Dict[str, Any]:
     """Cut subpage candidates to the root page's site, drop non-API pages and,
     when a robots.txt was read, each URL on its site it disallows."""
-    root_parts = urllib.parse.urlsplit(root.strip())
+    root_parts = _whatwg_path(urllib.parse.urlsplit(root.strip()))
     if root_parts.scheme.lower() not in ("http", "https") or not root_parts.hostname:
         raise ValueError(f"root is not an http or https URL: {root!r}")
     domain = registrable_domain(root_parts.hostname)
@@ -2091,7 +2113,7 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]],
             # A crawl may list a page by its path: read it against the root.
             url = urllib.parse.urljoin(root.strip(), url)
         try:
-            parts = urllib.parse.urlsplit(url)
+            parts = _whatwg_path(urllib.parse.urlsplit(url))
             host = parts.hostname
         except ValueError:
             parts, host = None, None
@@ -2230,7 +2252,7 @@ def docs_folder(root: str) -> str:
     when it ends with `/`, the folder above a last segment with a page
     extension (PAGE_EXTENSIONS: `/docs/index.html`), else the path read as
     a folder (`/docs`, `/intro`, and a version such as `/3.12` or `/v2.3`)."""
-    path = urllib.parse.urlsplit(root.strip()).path or "/"
+    path = _whatwg_path(urllib.parse.urlsplit(root.strip())).path or "/"
     if path.endswith("/"):
         return path
     head, _, last = path.rpartition("/")
@@ -2469,6 +2491,7 @@ def docs_ladder(root: str, robots_text: Optional[str], user_agent: Optional[str]
     named: List[Tuple[bool, str]] = []
     seen = set(sitemaps)
     for url in robots.sitemaps:
+        url = _whatwg_url(url)
         try:
             parsed = urllib.parse.urlsplit(url)
             host = parsed.hostname
@@ -2525,7 +2548,7 @@ def _site_pages(root: str, text: str) -> List[Tuple[str, bool]]:
     named += [urllib.parse.urljoin(root.strip(), m.group(2)) if m.group(2).startswith("/") else m.group(2)
               for m in _MD_TARGET_RE.finditer(prose)]
     pages: List[Tuple[str, bool]] = []
-    for url in dict.fromkeys(named):
+    for url in dict.fromkeys(_whatwg_url(u) for u in named):
         try:
             parts = urllib.parse.urlsplit(url)
             page_host = (parts.hostname or "").lower()
