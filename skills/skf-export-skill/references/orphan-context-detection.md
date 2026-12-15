@@ -1,4 +1,4 @@
-# Orphan Context-File Detection — Gate Protocol
+# Orphan Context-File Detection: Gate Protocol
 
 update-context.md §3b loads this gate when `orphaned_context_files` lists a known context file (`CLAUDE.md`, `.cursorrules`, `AGENTS.md`) that holds an SKF managed section while no IDE in the `ides` of SKF's config targets it.
 

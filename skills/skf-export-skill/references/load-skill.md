@@ -12,7 +12,7 @@ To load the target skill's artifacts, validate they meet agentskills.io spec com
 
 ## Rules
 
-- Focus only on loading, validating, and confirming the skill — this is read-only, except the flat-to-versioned migration in §2
+- Focus only on loading, validating, and confirming the skill; this is read-only, except the flat-to-versioned migration in §2
 - Do not write any output files yet: step 3 writes them, after its own gate, or, with passive context off, which skips that gate, after §6's [C]
 - Every HALT names its exit code, `halt_reason` and phase; in headless mode it first emits its envelope as `references/result-envelope.md` states
 
@@ -34,7 +34,7 @@ On `status: "error"` (the file does not parse), HALT (exit code 3, `halt_reason:
 
 **With `--version`**, use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) now, before the skill-selection prompt below, as On Activation resolves the helpers every run needs before any prompt: step 3 §9b runs it, and only a `--version` run needs it. When it is missing, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `load-skill §1`): "`skf-atomic-write.py` is missing. Nothing was changed. Ask the bmad skill to run `bmad setup skf` from the project root."
 
-**Skill Path Discovery (version-aware — see `knowledge/version-paths.md`):**
+**Skill Path Discovery (version-aware; see `knowledge/version-paths.md`):**
 - If user provided one or more skill names or paths as arguments, use that list directly
 - **Headless guard:** if no explicit skill and no `--all` were passed and `{headless_mode}` is true, HALT (exit code 2, `halt_reason: "input-missing"`, phase `load-skill §1`): a non-interactive run cannot answer the skill-selection menu; the operator must pass an explicit `skill_name` or `--all`.
 - Otherwise (no explicit skill), list the skills SKF can export through the inventory helper, passing `--all` only when the run's `--all` flag was passed:
@@ -51,7 +51,7 @@ On `status: "error"` (the file does not parse), HALT (exit code 3, `halt_reason:
 - If multiple skills are found, present the list and accept either a single selection or a comma-/space-separated multi-selection (e.g. `1, 2, 3` or `all`)
 - If no skills found (`skills` is empty), HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `load-skill §1`): "No skills found in {skills_output_folder}/. Run create-skill first."
 
-Store the resolved selection as `skill_batch` — a list of one or more skill names. `len(skill_batch) > 1` activates multi-skill mode (see §1c below).
+Store the resolved selection as `skill_batch`: a list of one or more skill names. `len(skill_batch) > 1` activates multi-skill mode (see §1c below).
 
 **Flag Parsing:**
 - `--all` flag: Check if provided. When true and no explicit skill list was given, `skill_batch` is every `skills[].name` of the `exportable --all` call above.
@@ -213,9 +213,9 @@ Fill the capitalized cells of each skill's row from its §2 to §4b results:
 
 Display: "**Select:** [C] Continue to snippet generation | [X] Cancel and exit (or type `cancel` / `exit` / `:q`)", then wait for the reply.
 
-- **[C]** — proceed with the loaded skill data: load, read entirely, and execute `{nextStepFile}`.
+- **[C]**: proceed with the loaded skill data: load, read entirely, and execute `{nextStepFile}`.
 - **[X]** / `cancel` / `exit` / `:q`: display "Cancelled: no snippet or context file writes were performed." and HALT (exit code 6, `halt_reason: "user-cancelled"`, phase `load-skill §6`).
-- **Any other input** — help the user respond, then redisplay this gate.
+- **Any other input**: help the user respond, then redisplay this gate.
 - **GATE [default: C]**: headless, record the decision in the run sink with the command below, log "headless: auto-continue past skill confirmation", then auto-proceed with [C]. If `record` exits non-zero, display its error line and go on: a failed `record` never stops the run.
 
 ```bash
