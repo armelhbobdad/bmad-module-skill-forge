@@ -2617,7 +2617,7 @@ LLMS_BLOG = """# Demo Blog
 
 def _filter(tmp_path, text: str, *flags: str) -> dict:
     source = tmp_path / "input.txt"
-    source.write_text(text, encoding="utf-8")
+    source.write_text(text, encoding="utf-8", newline="")  # the same bytes on every OS: a size check counts them
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "filter-urls", "--root", "https://example.com/docs/", *flags, str(source)],
         capture_output=True, text=True, encoding="utf-8", timeout=30)
