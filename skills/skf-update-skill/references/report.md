@@ -23,7 +23,7 @@ Present a comprehensive change summary showing what was updated, [MANUAL] sectio
 
 - Focus only on reporting: the skill's files are written. This step writes only the run's result files and prints its line, through the shared emitter (§5b, and §1's no-change exit), and changes no file of the skill
 - Present clear, actionable summary with next step recommendations
-- Chains to the local health-check step via `{nextStepFile}` after completion — the user-facing summary is NOT the terminal step
+- Chains to the local health-check step via `{nextStepFile}` after completion: the user-facing summary is NOT the terminal step
 - **Warnings go to the run log.** Record each warning this step adds to `warnings[]` the moment it is raised: write its text to `{run_dir}/warning.txt` with a file write (a warning can hold quotes, `$` or backticks), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. The halt line and the result line read warnings only from `{run_dir}/warnings.jsonl`.
 - When `{emitEnvelopeHelper}` is not bound, read it again from this file's frontmatter.
 - §5b's post-finalization hook runs `{resolveCustomizationHelper}`, read again from this file's frontmatter when it is not bound.
@@ -38,7 +38,7 @@ Present a comprehensive change summary showing what was updated, [MANUAL] sectio
 
 **Status:** No changes detected
 
-Source code matches provenance map exactly. The skill `{skill_name}` is current — no update was needed.
+Source code matches provenance map exactly. The skill `{skill_name}` is current: no update was needed.
 
 **Provenance age:** {provenance_age_days} days since last extraction
 **Forge tier:** {tier}
@@ -65,18 +65,18 @@ List under **Warnings:** each warning the run recorded (`{run_dir}/warnings.json
 
 **A read-only run stays read-only here.** When `detect_only_mode` or `dry_run_mode` is true (detect-changes.md §4 and gap-driven.md §2 send a read-only run that finds no change here too), stage no `result_contract` and write no result file: in `{headless_mode}`, print the line as §1a does, with `status: "no-changes"` and no `--result-dir`, and never run `{onCompleteCommand}`. Those modes take no run lock, and the result files of the current version stay as the last finished run left them.
 
-→ Load, read the full file, and execute `{nextStepFile}` — the health-check step is the true terminal step of this workflow.
+→ Load, read the full file, and execute `{nextStepFile}`: the health-check step is the true terminal step of this workflow.
 
 ### 1a. Handle Detect-Only Mode
 
 **If `detect_only_mode` is true (routed here from detect-changes.md §5 or gap-driven.md §2):**
 
-"**Update Skill Report: {skill_name} — Detect-Only Mode**
+"**Update Skill Report: {skill_name} (Detect-Only Mode)**
 
 **Status:** Detect-only (no writes)
 **Source commit:** {source_commit_line}
 
-The change manifest below describes what would be updated. No artifact was modified — re-run without `--detect-only` to apply.
+The change manifest below describes what would be updated. No artifact was modified; re-run without `--detect-only` to apply.
 
 {render the change manifest, read from `{run_dir}/change-manifest.json`: §2's Changes Applied table, plus the per-file detail section}
 
@@ -86,13 +86,13 @@ The change manifest below describes what would be updated. No artifact was modif
 
 In `{headless_mode}`, print the line as §5b says, with `status: "detect-only"` and no `--result-dir`, and with no `result_contract`: a detect-only run writes no result file and does not run `{onCompleteCommand}`. `version` and `previous_version` are both the on-disk version (detect-only does not bump), `files_written: []`, `error: null`, and `update_mode` reflects the run's mode (`normal` or `gap-driven` or `degraded`) so consumers know which detection path produced the manifest. The emitter adds the `headless_decisions[]` reconcile-scope.md's §1b / §1c and detect-changes.md's §2.2 gates recorded and the `proposed-amendment:` warnings.
 
-→ Load, read the full file, and execute `{nextStepFile}` (health-check) — even detect-only runs through the terminal health-check step.
+→ Load, read the full file, and execute `{nextStepFile}` (health-check): even detect-only runs through the terminal health-check step.
 
 ### 1b. Handle Dry-Run Mode
 
 **If `dry_run_mode` is true (routed here from re-extract.md §6 or gap-spot-check.md §5):**
 
-"**Update Skill Report: {skill_name} — Dry-Run Mode**
+"**Update Skill Report: {skill_name} (Dry-Run Mode)**
 
 **Status:** Dry-run (no writes)
 **Source commit:** {source_commit_line}
@@ -241,21 +241,21 @@ Where `{skill_package}` = `{skills_output_folder}/{skill_name}/{version}/{skill_
 Based on the update results:"
 
 **If all validations passed:**
-"- **audit-skill** — Run to verify the update resolved known drift
-- **export-skill** — Package the updated skill for distribution
-- **test-skill** — Run test suite against the updated skill"
+"- **audit-skill**: Run to verify the update resolved known drift
+- **export-skill**: Package the updated skill for distribution
+- **test-skill**: Run test suite against the updated skill"
 
 When `{run_dir}/warnings.jsonl` holds a `workspace-clone-not-updated:` line, add: "- test-skill stops with `workspace-drift` until `{workspace_clone}` holds `{target_commit}` (the clone was not moved: {the reason that warning names}). Another skill built from this repository may need the clone where it is; when none does, move it yourself with `git -C "{workspace_clone}" fetch --depth 1 origin {target_commit}` and then `git -C "{workspace_clone}" checkout --detach {target_commit}`, which stops rather than overwrite a local change, and re-run test-skill." Leave out the sentence that names the two commands when that reason is `not-a-clone` or `clone-failed`: there is no SKF clone to move. When that reason is `checkout-interrupted`, keep the fetch and name `git -C "{workspace_clone}" checkout --force --detach {target_commit}` in place of the plain checkout: the time limit stopped the update's own checkout part way, so the clone may hold files of both commits, which stop a plain checkout, and it had no local changes when that checkout began. The fetch stays because no ref keeps that commit in the clone, so git may have pruned it by the time the commands run. test-skill's own message suggests a checkout of `{source_ref}`, which does not reach a new commit of a branch or of `HEAD`.
 
 **If validation warnings/failures exist:**
-"- **audit-skill** — Run to identify remaining issues
+"- **audit-skill**: Run to identify remaining issues
 - Review validation findings above before exporting"
 
 When `{test_report_cap}` is set, add to either list: "- test-skill fails again until the tooling the last test report's cap names is restored ({test_report_cap}): no skill edit lifts a cap."
 
 **If triggered by audit-skill chain:**
-"- **audit-skill** — Re-run to verify CRITICAL/HIGH drift resolved
-- **export-skill** — Package once audit confirms clean state"
+"- **audit-skill**: Re-run to verify CRITICAL/HIGH drift resolved
+- **export-skill**: Package once audit confirms clean state"
 
 ### 5b. Result Contract
 
@@ -322,5 +322,5 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success, l
 
 ### 6. Chain to Health Check
 
-Once the change summary has been presented, the files-written list displayed, and the result contract saved, load, read the full file, and execute `{nextStepFile}`. The health-check step is the true terminal step — do not stop at the report even though it reads as final.
+Once the change summary has been presented, the files-written list displayed, and the result contract saved, load, read the full file, and execute `{nextStepFile}`. The health-check step is the true terminal step; do not stop at the report even though it reads as final.
 

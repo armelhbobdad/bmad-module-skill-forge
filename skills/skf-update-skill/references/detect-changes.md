@@ -228,7 +228,7 @@ cat > "{run_dir}/categories.json" <<'SKF_JSON'
 SKF_JSON
 ```
 
-#### 2.2 — Major-Version Scope Reconciliation (Post-Detection)
+#### 2.2 Major-Version Scope Reconciliation (Post-Detection)
 
 **Purpose:** the safety net when no audit drift report named the restructure.
 
@@ -261,9 +261,9 @@ Renamed/moved exports:  {renamed_or_moved_count}
 The upstream surface appears to have been substantially replaced. The brief's
 `scope.include` patterns may no longer reflect the real public API.
 
-[C] Continue — proceed with re-extraction; the deletion is intentional
-[B] Brief    — halt and re-run skf-brief-skill to refine scope first
-[A] Audit    — halt and run skf-audit-skill to map the new surface, then re-run update-skill
+[C] Continue: proceed with re-extraction; the deletion is intentional
+[B] Brief:    halt and re-run skf-brief-skill to refine scope first
+[A] Audit:    halt and run skf-audit-skill to map the new surface, then re-run update-skill
 ```
 
 **GATE [default: C]**: in headless mode (`{headless_mode}` is true), auto-select `[C] Continue`, append the record `scope_reconciliation_post: {trigger: "deletion-ratio", ratio: X, decision: "headless-continue"}` to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `scope_reconciliation_post` (step 5 §4 lists it in the evidence report), and surface the warning in step 6's report. A non-interactive run must not silently halt, but the user must be able to see the signal post-hoc. **Also record the decision**, from `{project-root}`:
@@ -308,7 +308,7 @@ Pass each helper file its category wrote. On exit 1 or no JSON: HALT with status
 
 "**No changes detected.** Source code matches provenance map exactly.
 
-The skill `{skill_name}` is current — no update needed.
+The skill `{skill_name}` is current: no update needed.
 
 **Skipping to report step...**"
 
@@ -322,7 +322,7 @@ Display one line from the change manifest: "**Detected:** {modified} modified, {
 
 For a docs-only skill, show instead the documents that changed (`changed_urls`) and the ones that could not be fetched.
 
-This step auto-proceeds — no user choices. Once the change manifest is fully built, load and fully read the next file, then execute it, per the branch that applies:
+This step auto-proceeds: no user choices. Once the change manifest is fully built, load and fully read the next file, then execute it, per the branch that applies:
 
 - **`detect_only_mode == true`** → display "**Detect-only mode: skipping re-extract, merge and write.** Loading report..." and load `{noChangeReportFile}` (report.md), which emits status `detect-only`. Do not load `{nextStepFile}`.
 - **No changes detected** (section 4) → load `{noChangeReportFile}` (report.md), which emits status `no-changes`.

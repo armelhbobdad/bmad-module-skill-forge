@@ -66,7 +66,7 @@ The halt leaves `{run_dir}` in place. No HALT in this step adds a `headless_deci
 "**Which skill would you like to update?**
 
 Provide either:
-- A skill name (resolves via version-aware path resolution — see `knowledge/version-paths.md`)
+- A skill name (resolves via version-aware path resolution; see `knowledge/version-paths.md`)
 - A full path to the skill folder
 - A skill name with `--from-test-report` to use the test report's gap findings instead of source drift detection
 
@@ -190,11 +190,11 @@ It finds that run's folder by the run id in the owner (`update-skill:{skill_name
 
 After loading metadata.json, check `skill_type` (absent means `single`):
 - If `skill_type` is `"stack"`: display message:
-  "**Stack skills cannot be surgically updated.** Stack skills compose exports from multiple sources — surgical re-extraction requires re-running the full composition pipeline.
+  "**Stack skills cannot be surgically updated.** Stack skills compose exports from multiple sources: surgical re-extraction requires re-running the full composition pipeline.
   
   **To update this stack skill**, run `skf-create-stack-skill` with the same project path. It will re-analyze manifests (code-mode) or re-read constituent skills (compose-mode) and produce an updated stack.
   
-  If you came here from an audit report, the drift report identifies which constituent libraries changed — use that to decide whether re-composition is needed."
+  If you came here from an audit report, the drift report identifies which constituent libraries changed; use that to decide whether re-composition is needed."
 - Then HALT (halt procedure: `status: "blocked"`, `phase: "init:stack-skill-guard"`, `path: "{resolved_skill_package}"`, `reason: "stack-skill: a stack skill is re-composed with skf-create-stack-skill, never updated"`): the redirect ends the run, and step 2 never runs
 
 No flag (`--detect-only`, `--dry-run`, `--from-test-report`, `--allow-workspace-drift`) bypasses this guard.

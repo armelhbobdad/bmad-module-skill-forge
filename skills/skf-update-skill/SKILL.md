@@ -30,7 +30,7 @@ These rules apply to every step in this workflow:
 
 - Never hallucinate: every statement cites where it was read (an ast-grep match, a source line read by eye, or a docs URL), with that method's confidence label
 - [MANUAL] sections survive regeneration with zero content loss
-- Only load one step file at a time — never preload future steps
+- Only load one step file at a time; never preload future steps
 - Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 - If `{headless_mode}` is true, auto-proceed through confirmation gates with their default action and log each auto-decision
 - Every HALT, ABORT or other exit before step 7 runs the **Halt procedure** of the step file it fires in: one `{runStateHelper}` `halt` call that undoes this run's writes, removes the private source tree, releases the run lock and, headless, prints the halt's line. A halt never falls through to step 6.

@@ -21,7 +21,7 @@ Perform tier-aware extraction on only the changed files identified in step 2, pr
 
 ## Rules
 
-- Focus only on extracting changed exports — do not merge or modify existing skill
+- Focus only on extracting changed exports; do not merge or modify existing skill
 - Only extract files in the change manifest: do not touch unchanged files
 - For each changed file, launch a subprocess (Pattern 2) that reads its exports at the lines step 2 recorded (§1b); if unavailable, extract sequentially
 - When a helper is not bound, read it again from this file's frontmatter: `{emitEnvelopeHelper}` and `{runStateHelper}`.
@@ -99,11 +99,11 @@ For each file `{run_dir}/extract-files.json` lists (step 2 wrote it: the MODIFIE
    ]}
    ```
 
-**For DELETED files:** No extraction needed — deletions handled in merge step.
+**For DELETED files:** No extraction needed; deletions handled in merge step.
 
 **For MOVED files:** Re-extract at new location to update file:line references.
 
-**Re-export tracing (Forge/Deep only):** After extracting changed files, check if any public exports from the package entry point (`__init__.py`, `index.ts`, `lib.rs`) are unresolved — particularly when a changed file is part of a module re-export chain. Follow the **Re-Export Tracing** protocol in `{extractionPatternsTracingData}` to trace unresolved symbols to their actual definition files.
+**Re-export tracing (Forge/Deep only):** After extracting changed files, check if any public exports from the package entry point (`__init__.py`, `index.ts`, `lib.rs`) are unresolved, particularly when a changed file is part of a module re-export chain. Follow the **Re-Export Tracing** protocol in `{extractionPatternsTracingData}` to trace unresolved symbols to their actual definition files.
 
 ### 3. Deep Tier QMD Enrichment (Conditional)
 
@@ -148,7 +148,7 @@ Display one line from §4's results: "**Re-extracted** {exports} exports from {f
 
 ### 6. Route to Next Step
 
-This step auto-proceeds — no user choices. Once all changed files are extracted and results compiled, load and fully read the next file, then execute it, per the branch that applies:
+This step auto-proceeds: no user choices. Once all changed files are extracted and results compiled, load and fully read the next file, then execute it, per the branch that applies:
 
 - **`dry_run_mode == true`** → display "**Dry-run mode: skipping merge and write.** Loading report..." and load `references/report.md` (NOT `{nextStepFile}`); it emits status `dry-run` describing what merge+write would have done. Every route out of this step comes here, the docs-only one (§1) included, so no artifact is modified on disk by this run.
 - **Otherwise** → display "**Proceeding to merge...**" and load `{nextStepFile}` (merge.md) to begin the merge operation.
