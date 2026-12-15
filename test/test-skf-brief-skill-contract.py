@@ -1911,9 +1911,19 @@ def test_a_doc_urls_string_is_split_as_the_argument_table_says():
                                     "doc_urls": old_form})
     assert label_out["normalized"]["doc_urls"] == [{"url": "https://a.dev/docs", "label": "Docs"}]
     assert "https://a.dev/docs|Docs" in label_out["warnings"][0]["message"]
-    [listed] = re.findall(r"needs the list form, such as `([^`]+)`", note)
     docs_only = {"target_repo": "https://a.dev", "skill_name": "a", "source_type": "docs-only"}
-    assert validator.validate({**docs_only, "doc_urls": json.loads(listed)})["valid"] is True
+    # review of #1358 (R3): a 13.0 label holding a comma joins whole, as the note's example says
+    [(joined, joined_label)] = re.findall(r"\(`([^`]+)` gives the label `([^`]+)`\)", note)
+    assert validator.validate({**docs_only, "doc_urls": joined})["normalized"]["doc_urls"] == [
+        {"url": "https://a.dev/docs", "label": joined_label}]
+    # review of #1358 (R2): each list form the note gives passes, the URL holding a comma whole
+    listed = re.findall(r"such as `(\[[^`]+\])`", note)
+    assert len(listed) == 2, listed
+    for value in listed:
+        assert validator.validate({**docs_only, "doc_urls": json.loads(value)})["valid"] is True, value
+    comma_url = json.loads(listed[0])[0]
+    assert comma_url in validator.validate({**docs_only, "doc_urls": comma_url})["warnings"][0]["message"]
+    assert "on the ratify route (`from_brief`), which reads `doc_urls` from the brief, it is a warning" in note
     out = validator.validate({**docs_only, "doc_urls": "https://a.dev/docs|Docs, v2"})
     assert out["halt_reason"] == "input-invalid" and "`input-invalid` (exit 2)" in note
     step = _section(_read(HEADLESS_ARGS), "### 2. Validate the Arguments")

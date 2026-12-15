@@ -717,8 +717,39 @@ class TestDocUrlsString:
         [warning] = out["warnings"]
         assert warning == {"field": "doc_urls", "message": (
             "doc_urls entry 'Docs' read as the label of https://a.dev/docs, the `url,label` form of Skill Forge "
-            "13.0: write https://a.dev/docs|Docs, since a comma now separates entries (if 'Docs' is a URL, give it "
-            "its https://)")}
+            "13.0: write https://a.dev/docs|Docs, since a comma now separates entries. If 'Docs' is part of the "
+            "URL (a comma in its path or query), pass doc_urls as a JSON list instead, "
+            '["https://a.dev/docs,Docs"]; if it is a URL of its own, give it its https://')}
+
+    # review of #1358 (R2): 13.0.1 read a label-less URL holding a comma as `url,label` too, so it still is, and
+    # the warning says how to pass the whole URL
+    @pytest.mark.parametrize("value, url, label", [
+        ("https://a.dev/search?tags=a,b", "https://a.dev/search?tags=a", "b"),
+        ("https://en.wikipedia.org/wiki/Washington,_D.C.", "https://en.wikipedia.org/wiki/Washington", "_D.C."),
+    ])
+    def test_a_url_holding_a_comma_is_read_as_13_0_did_and_the_warning_names_the_list_form(self, value, url, label):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value})
+        assert out["valid"] is True, out["errors"]
+        assert out["normalized"]["doc_urls"] == [{"url": url, "label": label}]
+        [warning] = out["warnings"]
+        assert f"pass doc_urls as a JSON list instead, {json.dumps([value])};" in warning["message"]
+
+    # review of #1358 (R3): 13.0.1's `url,label` form with a label that holds a comma keeps the label as written
+    @pytest.mark.parametrize("value, label", [
+        ("https://a.dev/docs,Docs, v2", "Docs, v2"),
+        ("https://a.dev/docs,Docs,More", "Docs,More"),
+        ("https://a.dev/docs,Docs,,More", "Docs,,More"),
+    ])
+    def test_a_13_0_label_holding_a_comma_stays_whole(self, value, label):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value + ",https://a.dev/faq"})
+        assert out["valid"] is True, out["errors"]
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a.dev/docs", "label": label},
+                                                 {"url": "https://a.dev/faq"}]
+        [warning] = out["warnings"]  # one per entry, not one per piece
+        assert warning["message"].startswith(f"doc_urls entry {label!r} read as the label of https://a.dev/docs, ")
+        # `url|label` would split again on its comma, so the fix it names is the list form
+        assert (f"13.0: write the JSON list form, {json.dumps([{'url': 'https://a.dev/docs', 'label': label}])}, "
+                "since a comma now separates entries.") in warning["message"]
 
     def test_13_0_pairs_and_plain_urls_mix(self):
         out = mod.validate({**DOCS_ONLY,
@@ -732,14 +763,31 @@ class TestDocUrlsString:
 
     @pytest.mark.parametrize("value, piece", [
         ("Docs,https://a.dev/docs", "Docs"),  # no entry before it
-        ("https://a.dev/docs,Docs,More", "More"),  # the entry before it has a label already
-        ("https://a.dev/docs|Docs,More", "More"),  # likewise, from the `url|label` form
+        ("https://a.dev/docs|Docs,More", "More"),  # the entry before it has a `url|label` label already
         ("https://a.dev/docs,docs.example.com|Guide", "docs.example.com|Guide"),  # the `url|label` form, no URL
+        # review of #1358 (R1): a piece that looks like a URL is never a label, so a bad one keeps its error
+        ("https://a.dev/docs,https://a.dev/my docs", "https://a.dev/my docs"),
+        ("https://a.dev/docs,https:/b.dev", "https:/b.dev"),
+        ("https://a.dev/docs,ftp://x.dev/a", "ftp://x.dev/a"),
+        ("https://a.dev/docs,Docs,HTTPS:/b.dev", "HTTPS:/b.dev"),  # nor does it join a comma label
     ])
     def test_any_other_piece_that_is_no_url_still_halts(self, value, piece):
         out = mod.validate({**DOCS_ONLY, "doc_urls": value})
         assert out["valid"] is False and out["halt_reason"] == "input-invalid"
         assert [e["message"].split(" is not")[0] for e in out["errors"]] == [f"doc_urls entry {piece!r}"]
+
+    # review of #1358 (R4): the ratify route reads doc_urls from the brief, so a bad string argument only warns
+    @pytest.mark.parametrize("value, piece", [
+        ("Docs,https://a.dev/docs", "Docs"),
+        ("https://a.dev/docs,ftp://x.dev/a", "ftp://x.dev/a"),
+    ])
+    def test_the_ratify_route_warns_on_a_doc_urls_string_it_does_not_read(self, value, piece):
+        out = mod.validate({"from_brief": "/x/skill-brief.yaml", "doc_urls": value})
+        assert out["valid"] is True and out["errors"] == [] and out["halt_reason"] is None, out["errors"]
+        [warning] = [w for w in out["warnings"] if w["field"] == "doc_urls"]
+        assert warning["message"].startswith(f"doc_urls entry {piece!r} is not an http(s) URL")
+        assert warning["message"].endswith(": the ratify route reads doc_urls from the brief, so this argument is "
+                                           "not used")
 
     def test_only_doc_urls_reports_the_split(self):
         out = mod.validate_fields({"doc_urls": "https://a|A"}, ["doc_urls"])
