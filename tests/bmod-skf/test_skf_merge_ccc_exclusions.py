@@ -4613,9 +4613,25 @@ def test_a_first_run_that_builds_no_index_says_ccc_init_made_the_folder(skip, de
         "ccc_project_initialized: ccc init created .cocoindex_code/ and setup built no index; a ccc plugin or hook "
         "that runs ccc index whenever that folder exists (the SessionStart and PostToolUse hooks of the "
         "cocoindex-code agent plugin do) will index this project with the embedder the ccc global_settings.yml "
-        "names; delete .cocoindex_code/ now to keep the project unindexed (the next /skf-init-forge run creates it "
-        "again)")
+        "names; to keep the project unindexed, delete .cocoindex_code/ now, which also removes its settings.yml and "
+        "the exclude_patterns in it (the next /skf-init-forge run creates both again)")
     assert note.startswith(INIT_NOTE) and mod._payload_safe(note) == note
+
+
+@pytest.mark.parametrize("held", [[], ["target_sqlite.db"]], ids=["empty-folder", "index-database"])
+@pytest.mark.parametrize("skip,defer", [(True, False), (False, True)], ids=["ccc-skip-index", "require-tier-miss"])
+def test_no_init_note_when_the_ccc_folder_was_there_before_ccc_init(held, skip, defer, tmp_project, fake_init):
+    """Round 1 of #1352: ccc init runs when settings.yml is missing, which does not mean .cocoindex_code/ was. A
+    folder that already held an index database got "ccc init created .cocoindex_code/ ... delete .cocoindex_code/
+    now", and following it deleted the user's index. The note now needs the folder to be new."""
+    folder = tmp_project / ".cocoindex_code"
+    folder.mkdir()
+    for name in held:
+        (folder / name).write_bytes(b"db")
+    result = mod.run_merge(tmp_project, "skills", "forge-data", skip_index=skip, defer_index=defer)
+    assert (result["ccc_init"], result["index_action"]) == ("created", "skip" if skip else "defer")
+    assert not _warnings_with(result, INIT_NOTE)
+    assert [path.name for path in folder.iterdir() if path.name in held] == held
 
 
 @pytest.mark.parametrize("case", ["settings-existed", "index-built", "forge-tier"])

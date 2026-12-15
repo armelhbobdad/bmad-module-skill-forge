@@ -350,10 +350,12 @@ the prior index is not fresh, or "defer" in its place under --defer-index;
 otherwise "keep". --defer-index changes only a due build: a fresh index
 is still kept, its record carried forward, which --skip-index would null.
 
-A run whose ccc init created settings.yml and whose action is "skip" or
-"defer" adds the `ccc_project_initialized` warning (INIT_WITHOUT_INDEX):
-.cocoindex_code/ now exists, and a ccc plugin or hook that runs `ccc index`
-whenever that folder exists builds the index anyway. A first index that
+A run whose ccc init created .cocoindex_code/ (the folder was not there
+before the run) and whose action is "skip" or "defer" adds the
+`ccc_project_initialized` warning (INIT_WITHOUT_INDEX): a ccc plugin or
+hook that runs `ccc index` whenever that folder exists builds the index
+anyway. A folder that was already there, perhaps with an index database
+in it, gets none: its advice to delete the folder would delete that index. A first index that
 --hold-first-index holds gets no such warning: its action is "index".
 
 With --tier Quick or --tier Forge the script runs no `ccc init`, so it
@@ -710,8 +712,8 @@ INIT_WITHOUT_INDEX = (
     "ccc_project_initialized: ccc init created .cocoindex_code/ and setup built no index; a ccc plugin or hook "
     "that runs ccc index whenever that folder exists (the SessionStart and PostToolUse hooks of the "
     "cocoindex-code agent plugin do) will index this project with the embedder the ccc global_settings.yml "
-    "names; delete .cocoindex_code/ now to keep the project unindexed (the next /skf-init-forge run creates it "
-    "again)")
+    "names; to keep the project unindexed, delete .cocoindex_code/ now, which also removes its settings.yml and "
+    "the exclude_patterns in it (the next /skf-init-forge run creates both again)")
 # How long the walk that counts a first index may take, in seconds, and the
 # count it stops at: either way its count is a lower bound.
 ESTIMATE_WALK_SEC = 10
@@ -2107,6 +2109,7 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
     gitignore = root / ".gitignore"
     warnings: list[str] = []
     gitignore_before = _read_bytes_or_none(gitignore)
+    folder_existed = (root / SETTINGS_DIR).exists()
 
     # Crash recovery: a leftover backup is the pre-repair original.
     if backup.is_file():
@@ -2178,7 +2181,7 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
             f"-{len(state['removed'])}) but the index was not rebuilt; run ccc index in "
             "the project root or re-run /skf-init-forge without --ccc-skip-index"
         )
-    if state["ccc_init"] == "created" and action in ("skip", "defer"):
+    if state["ccc_init"] == "created" and not folder_existed and action in ("skip", "defer"):
         warnings.append(INIT_WITHOUT_INDEX)
     estimate, partial = None, False
     # A run that skips or defers a first index reports its size too, while
