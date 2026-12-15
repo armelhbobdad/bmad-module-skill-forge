@@ -82,16 +82,16 @@ It prints `discover_subpages`, true when the page is a documentation root with l
 
 **If `discover_subpages` is true:** look for the subpages, the cheapest source first. `{origin}` is `{url}`'s scheme and host, `{host}` its host name; run each command from `{project-root}`:
 
-1. **Read robots.txt and list the files to try:** fetch `{origin}/robots.txt` once per host (a later root on the same `{host}` reuses the saved file), then run the ladder:
+1. **Read robots.txt and list the files to try:** fetch `{origin}/robots.txt` once per host (a later root on the same `{host}` reuses the saved file; its first 1 MiB is kept, more than the ladder reads), then run the ladder:
 
    ```bash
-   curl -fsSL --max-time 30 --max-filesize 1M "{origin}/robots.txt" -o "{run_dir}/robots-{host}.txt"
+   curl -fsSL --max-time 30 "{origin}/robots.txt" | head -c 1048576 > "{run_dir}/robots-{host}.txt"
    uv run {detectDocsHelper} docs-ladder --root "{url}" "{run_dir}/robots-{host}.txt" > "{run_dir}/docs-ladder-{n}.json"
    ```
 
-   When your fetch tool reports the user agent it sends, add `--user-agent "{agent}"` to this call and to every `filter-urls` call below. The ladder lists in `llms[]` the `llms-full.txt` and `llms.txt` files to try, in `{url}`'s folder first, and in `sitemaps[]` the sitemaps to read, each one robots.txt allows (`uv run {detectDocsHelper} docs-ladder --help` gives the order and the rules). Neither the ladder nor `filter-urls` lists a URL holding whitespace, a quote, a backtick, `$` or a backslash, which a crafted robots.txt, llms file or sitemap can name to run a command through the quoted lines below: each lists such URLs, percent-encoded, in `unsafe[]` alone, and none of them is fetched. A missing robots.txt leaves nothing out, and its rules judge only URLs on `{origin}`. When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.
+   When your fetch tool reports the user agent it sends, add `--user-agent "{agent}"` to this call and to every `filter-urls` call below. The ladder lists in `llms[]` the `llms-full.txt` and `llms.txt` files to try, in `{url}`'s folder first, and in `sitemaps[]` the sitemaps to read, each one robots.txt allows (`uv run {detectDocsHelper} docs-ladder --help` gives the order and the rules). The ladder and `filter-urls` print each URL with any whitespace, control character, quote, backtick, `$` or backslash percent-encoded (`$` as `%24`, a space as `%20`), so no URL a crafted robots.txt, llms file or sitemap names can run a command through the quoted lines below, and a page such as `/docs/svelte/$state` is still fetched. A missing robots.txt leaves nothing out, and its rules judge only URLs on `{origin}`. When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.
 
-2. **Try the llms files:** fetch each URL of `llms[]` in order (`{i}` counts them from 1) until one is used; a failed fetch (a missing file, or one over 5 MB) is not used, nor is a file `filter-urls` exits non-zero on:
+2. **Try the llms files:** fetch each URL of `llms[]` in order (`{i}` counts them from 1) until one is used; a failed fetch (a missing file, or one over 5 MiB) is not used, nor is a file `filter-urls` exits non-zero on:
 
    ```bash
    curl -fsSL --max-time 30 --max-filesize 5M "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" --from "{llms-url}" "{run_dir}/llms-{n}-{i}.txt"
@@ -113,7 +113,7 @@ It prints `discover_subpages`, true when the page is a documentation root with l
 
    It lists in `kept[]` the URLs on the root page's own site that may hold API content, each with the API words its path or title holds (`terms`), and in `sitemaps[]` the sitemaps a sitemap index names: filter each of them the same way (`uv run {detectDocsHelper} filter-urls --help` gives the rules). When it exits non-zero, leave that input out.
 
-4. **Fetch the top subpages:** from `kept[]`, choose the subpages most relevant to the skill's API (`terms` points at them) and fetch up to 10 of the most relevant, at most 4 at a time, with the same fetch tool as the root URL. Never fetch a URL the helper did not keep. It drops each URL on `{origin}` that robots.txt disallows, and reads no link inside a code span or a fenced block. Save each one whose fetch succeeded as `{docs_staging}/subpage-{n}-{k}.md` (`{k}` counts this root's subpages from 1); a failed fetch leaves no file (delete any file it wrote), and the stage goes on with the rest. Cite each one `[EXT:{subpage-url}]`.
+4. **Fetch the top subpages:** from `kept[]`, choose the subpages most relevant to the skill's API (`terms` points at them) and fetch up to 10 of the most relevant, at most 4 at a time, with the same fetch tool as the root URL. Never fetch a URL the helper did not keep. Fetch each one as `kept[]` prints it. It drops each URL on `{origin}` that robots.txt disallows, and reads no link inside a code span or a fenced block at the top level or in a list item. Save each one whose fetch succeeded as `{docs_staging}/subpage-{n}-{k}.md` (`{k}` counts this root's subpages from 1); a failed fetch leaves no file (delete any file it wrote), and the stage goes on with the rest. Cite each one `[EXT:{subpage-url}]`.
 
 5. **Rate limiting:** on an HTTP 429, start no further subpage fetch for this root URL, keep what was saved, and log "Subpage discovery stopped due to rate limiting."
 

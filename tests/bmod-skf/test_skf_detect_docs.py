@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 import tracemalloc
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
@@ -2720,51 +2721,128 @@ def _emitted(out: dict) -> List[str]:
     return urls + [k["url"] for k in out.get("kept", [])]
 
 
-class TestShellSafeUrls:
-    @pytest.mark.parametrize("url, safe", [
-        ("https://docs.example.com/docs/api?q=1&b=2#x", True),
-        ("https://docs.example.com/docs/%24(id)", True),
-        ("https://docs.example.com/docs/café", True),
-        *[(u, False) for u in PWNED_SITEMAPS],
-        ("https://docs.example.com/docs/a'b", False),
-        ("https://docs.example.com/docs/a b", False),
-        ("https://docs.example.com/docs/a\x85b", False),
-    ])
-    def test_shell_safe(self, url, safe):
-        assert mod.shell_safe(url) is safe
+PWNED_SITEMAPS_PRINTED = [
+    "https://docs.example.com/sitemap.xml%24(touch%24{IFS}PWNED)",
+    "https://docs.example.com/a%60touch%24{IFS}PWNED%60.xml",
+    "https://docs.example.com/b%22;touch%20PWNED;%22.xml",
+    "https://docs.example.com/c%20d.xml",
+    "https://docs.example.com/e%5Cf.xml",
+    "https://docs.example.com/g%09.xml",
+    "https://docs.example.com/h%00.xml",
+]
+SAFE_URL = "https://docs.example.com/docs/api-ref?a=1&b=2;c|d(e){f}*[g]~%41!h,i+j=k@l:m"
+# Real pages whose URL holds `$`, an apostrophe or a space (Svelte 5 runes, SvelteKit modules,
+# AngularJS services, Angular's $localize, Scaladoc companion objects).
+DOLLAR_SITEMAP = "<urlset>" + "".join(f"<url><loc>https://svelte.dev/docs/{page}</loc></url>" for page in (
+    "svelte/overview", "svelte/$state", "svelte/$derived", "svelte/svelte-reactivity", "kit/$app-navigation",
+    "kit/$env-static-private")) + "</urlset>"
+DOLLAR_MAP = json.dumps([
+    "https://example.com/docs/what's-new", "https://example.com/docs/v2.3/getting started",
+    "https://example.com/docs/api/ng/service/$http", "https://example.com/docs/scala/List$.html",
+    {"url": "https://example.com/docs/api/localize/$localize", "title": "$localize"},
+])
 
-    def test_the_ladder_lists_no_url_a_shell_would_read(self):
+
+def _shell_reads(url: str) -> bool:
+    """True when a URL holds a character a shell reads inside step 3c's quotes."""
+    return any(c in "\"'`$\\" or c.isspace() or unicodedata.category(c) == "Cc" for c in url)
+
+
+class TestShellEncodedUrls:
+    @pytest.mark.parametrize("url, printed", [
+        ("https://docs.example.com/docs/api?q=1&b=2#x", "https://docs.example.com/docs/api?q=1&b=2#x"),
+        ("https://docs.example.com/docs/%24(id)", "https://docs.example.com/docs/%24(id)"),
+        ("https://docs.example.com/docs/café", "https://docs.example.com/docs/café"),
+        (SAFE_URL, SAFE_URL),
+        ("https://docs.example.com/docs/a'b", "https://docs.example.com/docs/a%27b"),
+        ("https://docs.example.com/docs/a b", "https://docs.example.com/docs/a%20b"),
+        ("https://docs.example.com/docs/a\x85b", "https://docs.example.com/docs/a%C2%85b"),
+        ("https://docs.example.com/docs/a　b", "https://docs.example.com/docs/a%E3%80%80b"),
+        *zip(PWNED_SITEMAPS, PWNED_SITEMAPS_PRINTED),
+    ])
+    def test_shell_encoded(self, url, printed):
+        assert mod.shell_encoded(url) == printed
+        assert not _shell_reads(printed)
+
+    def test_it_encodes_each_character_a_shell_reads_and_no_other(self):
+        for code in range(0x3100):  # Unicode's whitespace and control characters all sit below U+3100
+            char = chr(code)
+            assert (mod.shell_encoded(char) != char) is _shell_reads(char), hex(code)
+
+    def test_the_ladder_prints_each_url_with_what_a_shell_reads_encoded(self):
         robots = "User-agent: *\nDisallow: /docs/private/\n" + "".join(
             f"Sitemap: {u}\n" for u in PWNED_SITEMAPS) + "Sitemap: https://docs.example.com/docs/safe.xml\n"
         out = mod.docs_ladder("https://docs.example.com/docs/", robots)
         assert out["sitemaps"] == ["https://docs.example.com/docs/sitemap.xml",
-                                   "https://docs.example.com/docs/safe.xml"]
-        assert all(mod.shell_safe(u) for u in _emitted(out) + out["unsafe"])
-        assert out["unsafe"] == [
-            "https://docs.example.com/sitemap.xml%24(touch%24{IFS}PWNED)",
-            "https://docs.example.com/a%60touch%24{IFS}PWNED%60.xml",
-            "https://docs.example.com/b%22;touch%20PWNED;%22.xml",
-            "https://docs.example.com/c%20d.xml",
-            "https://docs.example.com/e%5Cf.xml",
-            "https://docs.example.com/g%09.xml",
-            "https://docs.example.com/h%00.xml",
-        ]
+                                   "https://docs.example.com/docs/safe.xml", *PWNED_SITEMAPS_PRINTED[:4]]
+        assert not any(_shell_reads(u) for u in _emitted(out)) and "unsafe" not in out
 
-    def test_a_root_a_shell_would_read_leaves_out_its_folders_files(self):
+    def test_a_robots_sitemap_printed_alike_is_listed_once(self):
+        robots = "".join(f"Sitemap: https://docs.example.com/{name}\n" for name in (
+            "docs/sitemap.xml", "c d.xml", "c%20d.xml", "e.xml", "e.xml"))
+        assert mod.docs_ladder("https://docs.example.com/docs/", robots)["sitemaps"] == [
+            "https://docs.example.com/docs/sitemap.xml", "https://docs.example.com/c%20d.xml",
+            "https://docs.example.com/e.xml"]
+
+    def test_a_root_a_shell_would_read_gives_its_folders_files_encoded(self):
         out = mod.docs_ladder("https://docs.example.com/$(id)/", None)
-        assert (out["llms"], out["sitemaps"]) == (
-            ["https://docs.example.com/llms-full.txt", "https://docs.example.com/llms.txt"], [])
-        assert out["unsafe"] == ["https://docs.example.com/%24(id)/llms-full.txt",
-                                 "https://docs.example.com/%24(id)/llms.txt",
-                                 "https://docs.example.com/%24(id)/sitemap.xml"]
+        assert out["llms"] == ["https://docs.example.com/%24(id)/llms-full.txt",
+                               "https://docs.example.com/%24(id)/llms.txt",
+                               "https://docs.example.com/llms-full.txt", "https://docs.example.com/llms.txt"]
+        assert out["sitemaps"] == ["https://docs.example.com/%24(id)/sitemap.xml"]
 
-    def test_filter_urls_keeps_no_url_a_shell_would_read(self, tmp_path):
+    def test_pages_whose_url_holds_a_dollar_are_kept_encoded(self, tmp_path):
+        """Review of #1350 round 1 (medium): main keeps these pages on filter-urls with no flags, and step 4
+        fetches them; round 1 dropped them into `unsafe` and step 3c fetched none."""
+        source = tmp_path / "sitemap.xml"
+        source.write_text(DOLLAR_SITEMAP, encoding="utf-8")
+        out = json.loads(subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), "filter-urls", "--root", "https://svelte.dev/docs/svelte/overview",
+             str(source)], capture_output=True, text=True, encoding="utf-8", timeout=30, check=True).stdout)
+        assert [k["url"] for k in out["kept"]] == [
+            "https://svelte.dev/docs/svelte/%24state", "https://svelte.dev/docs/svelte/%24derived",
+            "https://svelte.dev/docs/svelte/svelte-reactivity", "https://svelte.dev/docs/kit/%24app-navigation",
+            "https://svelte.dev/docs/kit/%24env-static-private"]
+        assert out["stats"] == {"input": 6, "kept": 5, "other_domain": 0, "excluded_path": 0, "not_http": 0,
+                                "duplicate": 0, "root": 1, "sitemap": 0}
+        assert "unsafe" not in out
+
+    def test_a_map_result_keeps_each_page_encoded(self, tmp_path):
+        out = _filter(tmp_path, DOLLAR_MAP)
+        assert [(k["url"], k["title"]) for k in out["kept"]] == [
+            ("https://example.com/docs/what%27s-new", None),
+            ("https://example.com/docs/v2.3/getting%20started", None),
+            ("https://example.com/docs/api/ng/service/%24http", None),
+            ("https://example.com/docs/scala/List%24.html", None),
+            ("https://example.com/docs/api/localize/%24localize", "$localize")]
+        assert out["stats"]["kept"] == 5 and "unsafe" not in out
+
+    def test_an_llms_txt_whose_pages_hold_a_dollar_is_used(self, tmp_path):
+        text = ("# Svelte\n\n- [$state](https://example.com/docs/svelte/$state)\n"
+                "- [$derived](https://example.com/docs/svelte/$derived)\n")
+        out = _filter(tmp_path, text, "--from", "https://example.com/docs/llms.txt")
+        assert [k["url"] for k in out["kept"]] == ["https://example.com/docs/svelte/%24state",
+                                                  "https://example.com/docs/svelte/%24derived"]
+        assert out["from"]["used"] is True
+
+    def test_a_variant_takes_no_later_urls_place(self, tmp_path):
+        """Review of #1350 round 1: the check ran on the URL with its #fragment, after its key took the
+        duplicate slot, so a later plain URL for the same page was dropped as a repeat."""
+        text = ("https://example.com/docs/api#$section\nhttps://example.com/docs/api\n"
+                "https://example.com/docs/guide#a b\nhttps://example.com/docs/guide\n"
+                "https://example.com/docs/a b\nhttps://example.com/docs/a%20b\n")
+        out = _filter(tmp_path, text)
+        assert [k["url"] for k in out["kept"]] == ["https://example.com/docs/api", "https://example.com/docs/guide",
+                                                  "https://example.com/docs/a%20b"]
+        assert out["stats"]["duplicate"] == 3
+
+    def test_filter_urls_keeps_a_url_a_shell_would_read_encoded(self, tmp_path):
         out = _filter(tmp_path, PWNED_LLMS.replace("docs.example.com", "example.com"),
                       "--from", "https://example.com/docs/llms.txt")
-        assert [k["url"] for k in out["kept"]] == ["https://example.com/docs/guide"]
-        assert out["unsafe"] == ["https://example.com/docs/api%27;touch%24{IFS}PWNED;%27",
-                                 "https://example.com/docs/guide%24HOME"]
-        assert (out["stats"]["unsafe"], out["from"]["used"]) == (2, True)
+        assert [k["url"] for k in out["kept"]] == ["https://example.com/docs/api%27;touch%24{IFS}PWNED;%27",
+                                                  "https://example.com/docs/guide%24HOME",
+                                                  "https://example.com/docs/guide"]
+        assert out["from"]["used"] is True and "unsafe" not in out and "unsafe" not in out["stats"]
         index = ("<sitemapindex><sitemap><loc>https://example.com/$(touch${IFS}PWNED)/s.xml</loc></sitemap>"
                  "<sitemap><loc>http://127.0.0.1\\@example.com/api</loc></sitemap>"
                  "<sitemap><loc>https://example.com/docs/s.xml</loc></sitemap></sitemapindex>")
@@ -2772,9 +2850,9 @@ class TestShellSafeUrls:
         robots.write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
         for flags in ([], ["--robots", str(robots)]):
             out = _filter(tmp_path, index, *flags)
-            assert all(mod.shell_safe(u) for u in _emitted(out) + out["unsafe"])
-            assert out["stats"]["unsafe"] == 2
-        assert out["disallowed"] == ["https://example.com/docs/s.xml"]
+            assert not any(_shell_reads(u) for u in _emitted(out)) and "unsafe" not in out
+        assert out["disallowed"] == ["https://example.com/%24(touch%24{IFS}PWNED)/s.xml",
+                                     "https://example.com/docs/s.xml"]
 
     @pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None, reason="runs the lines in bash")
     def test_the_quoted_lines_run_nothing_the_helper_gives_them(self, tmp_path):
@@ -2792,9 +2870,12 @@ class TestShellSafeUrls:
         assert ran(PWNED_SITEMAPS[0]) and ran("https://example.com/docs/api';touch${IFS}PWNED;'")
         robots = "User-agent: *\n" + "".join(f"Sitemap: {u}\n" for u in PWNED_SITEMAPS if "\x00" not in u)
         ladder = mod.docs_ladder("https://docs.example.com/docs/", robots)
+        root_ladder = mod.docs_ladder("https://docs.example.com/$(touch${IFS}PWNED)/", None)
         kept = _filter(tmp_path, PWNED_LLMS.replace("docs.example.com", "example.com"),
                        "--from", "https://example.com/docs/llms.txt")
-        for url in _emitted(ladder) + ladder["unsafe"] + _emitted(kept) + kept["unsafe"]:
+        urls = _emitted(ladder) + _emitted(root_ladder) + _emitted(kept)
+        assert len(urls) == 18  # 4 llms and 6 sitemaps, 4 llms and 1 sitemap, 3 pages
+        for url in urls:
             assert not ran(url), url
 
 
@@ -3020,7 +3101,7 @@ class TestFetchDocsProse:
         assert one < two < three < section.index("4. **Fetch the top subpages:**")
         flat = " ".join(section.split())
         for token in (
-            'curl -fsSL --max-time 30 --max-filesize 1M "{origin}/robots.txt" -o "{run_dir}/robots-{host}.txt"',
+            'curl -fsSL --max-time 30 "{origin}/robots.txt" | head -c 1048576 > "{run_dir}/robots-{host}.txt"',
             'uv run {detectDocsHelper} docs-ladder --root "{url}" "{run_dir}/robots-{host}.txt" > '
             '"{run_dir}/docs-ladder-{n}.json"',
             'curl -fsSL --max-time 30 --max-filesize 5M "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run '
@@ -3033,19 +3114,24 @@ class TestFetchDocsProse:
             "copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other "
             "subpage for this root",
             "Manual: fetch each sitemap of the ladder's `sitemaps[]`",
-            "It drops each URL on `{origin}` that robots.txt disallows, and reads no link inside a code span or a fenced block.",
+            "Never fetch a URL the helper did not keep. Fetch each one as `kept[]` prints it.",
+            "It drops each URL on `{origin}` that robots.txt disallows, and reads no link inside a code span or a "
+            "fenced block at the top level or in a list item.",
         ):
             assert token in flat, token
         assert "{url}/sitemap.xml`" not in flat.replace("read `{url}/sitemap.xml` in item 3", "")
 
-    def test_the_ladder_caps_each_fetch_and_types_no_unsafe_url(self):
-        """Review of #1350: the size caps, the URLs left out, the exit that leaves a file unused, and a crawl
-        only after a map or a sitemap."""
+    def test_the_ladder_caps_each_fetch_and_encodes_what_a_shell_reads(self):
+        """Review of #1350: the size caps, the URLs printed encoded, the exit that leaves a file unused, and a
+        crawl only after a map or a sitemap."""
         flat = " ".join(_fetch_docs_section_3().split())
         for token in (
             'curl -fsSL --max-time 30 --max-filesize 50M "{sitemap-url}" | uv run {detectDocsHelper} filter-urls',
-            "each lists such URLs, percent-encoded, in `unsafe[]` alone, and none of them is fetched",
-            "a failed fetch (a missing file, or one over 5 MB) is not used, nor is a file `filter-urls` exits "
+            "print each URL with any whitespace, control character, quote, backtick, `$` or backslash "
+            "percent-encoded (`$` as `%24`, a space as `%20`)",
+            "and a page such as `/docs/svelte/$state` is still fetched",
+            "its first 1 MiB is kept, more than the ladder reads",
+            "a failed fetch (a missing file, or one over 5 MiB) is not used, nor is a file `filter-urls` exits "
             "non-zero on",
             f"an `llms-full.txt` over {mod.LLMS_FULL_MAX_BYTES // 1024} KiB, for one, would not fit as one page",
             "and a crawl only when no map or sitemap is",

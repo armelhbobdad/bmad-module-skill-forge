@@ -340,11 +340,13 @@ compressed as fetched (step 3c copies the file as it is). An unused file
 gives no URL, an llms-full.txt never does (the file is itself the page),
 and an llms.txt that keeps no URL is not used.
 
-A URL holding a character a shell reads inside quotes (whitespace, a
-control character, a quote, a backtick, `$` or a backslash) is neither
-kept nor listed as a sitemap or as disallowed: step 3c types each URL
-into a shell command, and a crafted sitemap or llms file can name
-`https://h/$(...)`. It goes to `unsafe`, percent-encoded.
+Each URL is printed with any character a shell reads inside quotes
+(whitespace, a control character, a quote, a backtick, `$` or a
+backslash) percent-encoded, `$` as `%24` and a space as `%20`: step 3c
+types each URL into a shell command, and a crafted sitemap or llms file
+can name `https://h/$(...)`, while a real page can hold a `$` (Svelte's
+`/docs/svelte/$state`). Every other URL is printed as before, and the
+printed URL is the one compared, checked against robots.txt and kept.
 
 A URL is kept when it is http or https, on the root URL's registrable
 domain (any subdomain of it), not the root page itself, not a repeat once
@@ -370,9 +372,6 @@ Output (JSON object on stdout):
               "not_http", "duplicate", "root", "sitemap"},
     "disallowed": ["<url>", ...],  # with a robots.txt read; stats then
                                    # count them as "disallowed" too
-    "unsafe": ["<url>", ...],  # when a URL held a character a shell
-                               # reads, that character percent-encoded;
-                               # stats then count them as "unsafe" too
     "from": {"url", "kind": "llms-full" | "llms" | "other",
              "used": true | false, "reason": "..." | null}   # with --from
   }
@@ -423,12 +422,11 @@ Output (JSON object on stdout):
                "rules": [{"allow": true | false, "path": "/..."}]},
     "llms": ["<url>", ...],      # in the order to try them
     "sitemaps": ["<url>", ...],  # to read, each through filter-urls
-    "disallowed": ["<url>", ...], # left out of llms and sitemaps
-    "unsafe": ["<url>", ...]     # left out too: each held a character a
-                                 # shell reads (whitespace, a control
-                                 # character, a quote, a backtick, `$` or
-                                 # a backslash), shown percent-encoded
+    "disallowed": ["<url>", ...]  # left out of llms and sitemaps
   }
+
+Each URL is printed as filter-urls prints it, with any character a shell
+reads inside quotes percent-encoded.
 
 `llms` lists `llms-full.txt`, then `llms.txt`, in the docs folder, then
 at the host root when the docs folder is not the root (filter-urls
@@ -452,7 +450,6 @@ import re
 import socket
 import subprocess
 import sys
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -2078,13 +2075,12 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]],
     if root_parts.scheme.lower() not in ("http", "https") or not root_parts.hostname:
         raise ValueError(f"root is not an http or https URL: {root!r}")
     domain = registrable_domain(root_parts.hostname)
-    root_key = _url_key(root_parts).rstrip("/")
+    root_key = shell_encoded(_url_key(root_parts)).rstrip("/")
     stats = {"input": len(candidates), "kept": 0, "other_domain": 0, "excluded_path": 0,
              "not_http": 0, "duplicate": 0, "root": 0, "sitemap": 0}
     kept: List[Dict[str, Any]] = []
     sitemaps: List[str] = []
     disallowed: List[str] = []
-    unsafe: List[str] = []
     read_robots = robots is not None and robots.read
     if read_robots:
         stats["disallowed"] = 0
@@ -2102,7 +2098,9 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]],
         if parts is None or parts.scheme.lower() not in ("http", "https") or not host:
             stats["not_http"] += 1
             continue
-        key = _url_key(parts)
+        # The URL as printed: each check below reads this key alone, so a
+        # variant (`api#$x`, `a b`) is a repeat of the page it names.
+        key = shell_encoded(_url_key(parts))
         if key.rstrip("/") == root_key:
             stats["root"] += 1
             continue
@@ -2112,9 +2110,6 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]],
         seen.add(key)
         if registrable_domain(host) != domain:
             stats["other_domain"] += 1
-            continue
-        if not shell_safe(url):
-            unsafe.append(_shown(url))
             continue
         if read_robots and not robots.allows(key):
             stats["disallowed"] += 1
@@ -2133,9 +2128,6 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]],
     result = {"root": root, "registrable_domain": domain, "kept": kept, "sitemaps": sitemaps, "stats": stats}
     if read_robots:
         result["disallowed"] = disallowed
-    if unsafe:
-        stats["unsafe"] = len(unsafe)
-        result["unsafe"] = unsafe
     return result
 
 
@@ -2162,8 +2154,8 @@ def _cmd_filter_urls(argv: List[str]) -> int:
         "source",
         help=(
             "a sitemap.xml, a JSON array of URLs or {url, title} objects (or an "
-            "object with a links or urls array), a Markdown text such as an "
-            "llms.txt, or one URL per line; - for stdin"
+            "object with a links or urls array), an llms.txt (read as Markdown "
+            "with --from naming it), or one URL per line; - for stdin"
         ),
     )
     args = parser.parse_args(argv)
@@ -2227,9 +2219,10 @@ _ROBOTS_LINE_RE = re.compile(r"^\s*([A-Za-z-]+)\s*:(.*)$")
 _MD_TARGET_RE = re.compile(
     r"(?<!!)\[([^\[\]\n]{0,500})\]\(\s*<?([^\s()<>]{1,2048}+)>?(?:\s+(?:\"[^\"\n]{0,1000}\"|'[^'\n]{0,1000}'))?\s*\)")
 _NAMED_URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
-# What a shell reads inside the quotes step 3c types a URL in, besides
-# whitespace and control characters.
-_SHELL_QUOTED = frozenset("\"'`$\\")
+# What a shell reads inside the quotes step 3c types a URL in: a quote, a
+# backtick, `$`, a backslash, whitespace (`\s` is str.isspace) and the
+# control characters (Unicode category Cc).
+_SHELL_READ_RE = re.compile(r"[\"'`$\\\s\x00-\x1f\x7f-\x9f]")
 
 
 def docs_folder(root: str) -> str:
@@ -2245,23 +2238,19 @@ def docs_folder(root: str) -> str:
     return head + "/" if dot and extension.lower() in PAGE_EXTENSIONS else path + "/"
 
 
-def _shell_unsafe(c: str) -> bool:
-    return c in _SHELL_QUOTED or c.isspace() or unicodedata.category(c) == "Cc"
+def _percent(match: "re.Match[str]") -> str:
+    return urllib.parse.quote(match.group(), safe="")
 
 
-def shell_safe(url: str) -> bool:
-    """False for a URL holding whitespace, a control character, a quote, a
-    backtick, `$` or a backslash. Step 3c types each URL the helper prints
-    into a quoted shell word, so a URL a crafted robots.txt, llms file or
-    sitemap names with one of these (`$(...)`, `';...;'`) is printed only in
-    `unsafe`, never in a list step 3c fetches from."""
-    return not any(_shell_unsafe(c) for c in url)
-
-
-def _shown(url: str) -> str:
-    """A URL as `unsafe` lists it: each character shell_safe refuses
-    percent-encoded, so the list itself holds none."""
-    return "".join(urllib.parse.quote(c, safe="") if _shell_unsafe(c) else c for c in url)
+def shell_encoded(url: str) -> str:
+    """A URL as the helper prints it: each character a shell reads inside
+    the quotes step 3c types a URL in (whitespace, a control character, a
+    quote, a backtick, `$` or a backslash) percent-encoded, `$` as `%24`
+    and a space as `%20`, and every other character as it was. A crafted
+    robots.txt, llms file or sitemap can name `https://h/$(...)`, and a real
+    page can hold a `$` (`/docs/svelte/$state`): printed so, either is a
+    page to fetch, never a command."""
+    return _SHELL_READ_RE.sub(_percent, url)
 
 
 def _dot_free(path: str) -> str:
@@ -2474,37 +2463,33 @@ def docs_ladder(root: str, robots_text: Optional[str], user_agent: Optional[str]
     llms = [origin + folder + name for name in LLMS_FILES]
     if folder != "/":
         llms += [origin + "/" + name for name in LLMS_FILES]
+    llms = [shell_encoded(u) for u in llms]
     domain = registrable_domain(parts.hostname)
-    sitemaps = [origin + folder + "sitemap.xml"]
+    sitemaps = [shell_encoded(origin + folder + "sitemap.xml")]
     named: List[Tuple[bool, str]] = []
-    unsafe: List[str] = []
+    seen = set(sitemaps)
     for url in robots.sitemaps:
         try:
             parsed = urllib.parse.urlsplit(url)
             host = parsed.hostname
         except ValueError:
             continue
+        shown = shell_encoded(url)
         if parsed.scheme.lower() in ("http", "https") and host and registrable_domain(host) == domain \
-                and url not in sitemaps and url not in (u for _, u in named):
-            if not shell_safe(url):
-                unsafe.append(_shown(url))
-            else:
-                named.append((not _under(_dot_free(parsed.path), folder), url))
+                and shown not in seen:
+            seen.add(shown)
+            named.append((not _under(_dot_free(parsed.path), folder), shown))
     named.sort(key=lambda item: item[0])  # those under the docs folder first, each kind in robots.txt's order
     sitemaps += [url for _, url in named[:ROBOTS_SITEMAPS_MAX]]
-    unsafe = [_shown(u) for u in llms + sitemaps if not shell_safe(u)] + unsafe
-    llms = [u for u in llms if shell_safe(u)]
-    sitemaps = [u for u in sitemaps if shell_safe(u)]
     disallowed = [u for u in llms + sitemaps if not robots.allows(u)]
     return {
         "root": root,
         "docs_folder": folder,
-        "robots": {"url": origin + "/robots.txt", "read": robots.read, "user_agent": robots.user_agent,
+        "robots": {"url": shell_encoded(origin + "/robots.txt"), "read": robots.read, "user_agent": robots.user_agent,
                    "rules": robots.rules},
         "llms": [u for u in llms if robots.allows(u)],
         "sitemaps": [u for u in sitemaps if robots.allows(u)],
         "disallowed": disallowed,
-        "unsafe": unsafe,
     }
 
 
@@ -2591,7 +2576,7 @@ def llms_source(root: str, source_url: str, text: str, gzipped: bool = False) ->
         info.update(used=False, reason=f"outside {folder} and names no page on {registrable_domain(host)}")
     elif outside:
         info.update(used=False, reason=f"outside {folder} and names {len(outside)} page(s) outside it, "
-                                       f"such as {_shown(outside[0])}")
+                                       f"such as {shell_encoded(outside[0])}")
     return info
 
 
