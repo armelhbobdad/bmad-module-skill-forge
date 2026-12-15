@@ -333,20 +333,23 @@ class TestCheckoutTarget:
             (
                 "test-skill",
                 "That checkout moves the whole repository the folder is in: a skill\n"
-                "committed to it after the pin leaves the disk until you check out your\n"
-                "branch again. Or run update-skill, then re-run test-skill. An update\n"
-                "that writes records the folder's current commit; one that finds no\n"
-                "change keeps this pin, and then only `--allow-workspace-drift` below or\n"
-                "the checkout above gets past this halt.",
+                "committed to it after the pin leaves the disk, and test-skill cannot\n"
+                "find it, until you return to your branch with `git switch -` (or\n"
+                "`git checkout <your branch>`) in that repository. Or run update-skill,\n"
+                "then re-run test-skill. An update that writes records the folder's\n"
+                "current commit; one that finds no change keeps this pin, and then only\n"
+                "`--allow-workspace-drift` below or the checkout above gets past this halt.",
             ),
             (
                 "update-skill",
                 "That checkout moves the whole repository the folder is in: a skill\n"
-                "committed to it after the pin leaves the disk until you check out your\n"
-                "branch again. Or run update-skill without `--from-test-report`, then\n"
-                "re-run test-skill. An update that writes records the folder's current\n"
-                "commit; one that finds no change keeps this pin, and then only\n"
-                "`--allow-workspace-drift` below or the checkout above gets past this halt.",
+                "committed to it after the pin leaves the disk, and update-skill cannot\n"
+                "find it, until you return to your branch with `git switch -` (or\n"
+                "`git checkout <your branch>`) in that repository. Or run update-skill\n"
+                "without `--from-test-report`, then re-run test-skill. An update that\n"
+                "writes records the folder's current commit; one that finds no change\n"
+                "keeps this pin, and then only `--allow-workspace-drift` below or the\n"
+                "checkout above gets past this halt.",
             ),
         ],
     )
@@ -357,7 +360,9 @@ class TestCheckoutTarget:
         finds no change keeps the pin, so the hint names the ways past the halt
         that still work then (#1344 review K1), the flag first. The checkout of
         a folder in the user's own project moves that whole repository, so the
-        hint says what it does to a skill committed there (#1344 round 1 RC2)."""
+        hint says what it does to a skill committed there (#1344 round 1 RC2),
+        that the workflow cannot find it then, and how to get back (#1351
+        review F3)."""
         sha1 = _init_repo(tmp_path / "repo")
         _add_commit(tmp_path / "repo")
         message = mod.check(
@@ -373,6 +378,68 @@ class TestCheckoutTarget:
         after = message.split(hint, 1)[1]
         assert "`--allow-workspace-drift`" in after and f"re-run {workflow} with" in after
         assert "\u2014" not in mod.RECORD_HINTS[workflow]
+        # the hint stays within the template's width
+        assert max(len(line) for line in hint.splitlines()) <= 74
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    @pytest.mark.parametrize("source_ref", [None, "", "null", "None", " none "])
+    def test_a_folder_of_the_project_with_no_ref_gets_the_local_hint(
+        self, tmp_path: Path, source_ref, workflow
+    ) -> None:
+        """#1351 review RC2-unset-ref / F1: a skill made from a folder of the
+        user's project before SKF recorded source_ref (v0.9.0) records none.
+        Update Skill treats it as local (skip_reason `not-remote`) and records
+        the folder's commit, so its halt carries the same hint as `local`: the
+        whole-repository sentence, the way back and the update."""
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        _commit_file(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
+        _commit_file(repo, "libs/tinylib/b.py", "x = 1\n")
+        folder = repo / "libs" / "tinylib"
+        message = mod.check(
+            folder, pinned_commit=pin, source_ref=source_ref, allow_drift=False, workflow=workflow
+        )["halt_message"]
+        local = mod.check(
+            folder, pinned_commit=pin, source_ref="local", allow_drift=False, workflow=workflow
+        )["halt_message"]
+        assert f'checkout {pin}\n{mod.RECORD_HINTS[workflow]}\nOr' in message
+        assert message.replace(
+            f"pinned ref (metadata.source_ref): {source_ref or 'unset'}\n",
+            "pinned ref (metadata.source_ref): local\n",
+        ) == local
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    @pytest.mark.parametrize("source_ref", ["HEAD", "main", "v1.0.0"])
+    def test_a_folder_of_the_project_with_a_ref_keeps_its_message(
+        self, tmp_path: Path, source_ref, workflow
+    ) -> None:
+        """Only `local` or no ref marks a local folder: a ref a remote skill
+        records keeps the message it had, below the top level too."""
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        _commit_file(repo, "libs/tinylib/b.py", "x = 1\n")
+        message = mod.check(
+            repo / "libs" / "tinylib",
+            pinned_commit=pin,
+            source_ref=source_ref,
+            allow_drift=False,
+            workflow=workflow,
+        )["halt_message"]
+        assert "whole repository" not in message
+        assert "records the folder's current commit" not in " ".join(message.split())
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    def test_a_top_level_folder_with_no_ref_keeps_its_message(self, tmp_path: Path, workflow) -> None:
+        """A folder at its repository's top level with no ref may be SKF's
+        workspace clone of a remote skill made before SKF recorded source_ref:
+        its update re-reads the remote, so it gets no local hint."""
+        sha1 = _init_repo(tmp_path / "repo")
+        _add_commit(tmp_path / "repo")
+        message = mod.check(
+            tmp_path / "repo", pinned_commit=sha1, source_ref=None, allow_drift=False, workflow=workflow
+        )["halt_message"]
+        assert f"checkout {sha1}\n\nOr" in message
+        assert "whole repository" not in message
 
     @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
     def test_a_real_ref_keeps_todays_message(self, tmp_path: Path, workflow) -> None:

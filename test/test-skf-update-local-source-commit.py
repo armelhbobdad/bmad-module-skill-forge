@@ -332,7 +332,8 @@ LOCAL_NO_CHANGE = (
     "skill tracks changed, so nothing was written and the skill stays pinned at `{source_commit}`. If test-skill stops "
     "with `workspace-drift`, re-run it with `--allow-workspace-drift` (a pass is then `pass-with-drift`), or check out "
     "`{source_commit}` in the folder first: that moves the whole repository the folder is in, so a skill committed to "
-    "it after `{source_commit}` leaves the disk until you check out your branch again.\" With that sentence, leave "
+    "it after `{source_commit}` leaves the disk, and test-skill cannot find it, until you return to your branch with "
+    "`git switch -` (or `git checkout <your branch>`) in that repository.\" With that sentence, leave "
     "out the recommendation \"No action required. Run audit-skill periodically to monitor for drift.\": the sentence "
     "says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so "
     "test-skill does not stop), add nothing and keep that recommendation.")
@@ -367,9 +368,11 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     assert (code, out["status"]) == (2, "mismatch")
     flat = " ".join(out["halt_message"].split())
     assert "An update that writes records the folder's current commit; one that finds no change keeps this pin" in flat
-    # #1344 round 1 review RC2: the checkout moves the whole project repository, skill and all
+    # #1344 round 1 review RC2: the checkout moves the whole project repository, skill and all; #1351 review F3:
+    # test-skill cannot find that skill then, and `git switch -` comes back
     assert ("That checkout moves the whole repository the folder is in: a skill committed to it after the pin leaves "
-            "the disk until you check out your branch again.") in flat
+            "the disk, and test-skill cannot find it, until you return to your branch with `git switch -` (or "
+            "`git checkout <your branch>`) in that repository.") in flat
 
     # the update reads the new HEAD ...
     code, out = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper",
@@ -409,6 +412,25 @@ def test_an_update_that_finds_no_change_names_the_way_past_the_halt(tmp_path):
     assert "passing `--allow-drift` only when the user passed `--allow-workspace-drift`" in _read(TS_INIT)
     code, out = _run(DRIFT, [*test_skill, "--allow-drift"])
     assert (code, out["status"], out["head_sha"]) == (0, "overridden", head)
+
+
+def test_an_older_local_skill_is_told_how_to_record_its_commit(tmp_path):
+    """#1351 review RC2-unset-ref / F1 (repro verify-prose/run.sh): a skill made from a folder of the project before
+    SKF recorded `source_ref` records none, so Test Skill's init.md call passes no `--source-ref`. Update Skill treats
+    it as local and records the folder's commit, so the halt says so, with the whole-repository sentence, as for
+    `local`."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    _commit(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
+    _commit(repo, "libs/tinylib/b.py", "x = 1\n")
+    assert '[--source-ref "{source_ref}"]' in _read(TS_INIT)
+    code, out = _run(DRIFT, [str(folder), "--pinned-commit", pin, "--workflow", "test-skill"])
+    assert (code, out["status"]) == (2, "mismatch")
+    message = out["halt_message"]
+    assert "pinned ref (metadata.source_ref): unset\n" in message
+    flat = " ".join(message.split())
+    assert "That checkout moves the whole repository the folder is in" in flat
+    assert "An update that writes records the folder's current commit" in flat
 
 
 def test_committing_the_skill_keeps_no_action_required(tmp_path):
@@ -469,6 +491,9 @@ def test_troubleshooting_names_a_checkout_that_works():
     trouble = _slice(_read(DOCS / "troubleshooting.md"), "### Test Skill stops with `workspace-drift`", "\n### ")
     for token in ("names the skill's `source_ref` when that is a tag or a branch, and the pinned commit otherwise",
                   "records `source_ref` `local`, which names no ref",
+                  # #1351 review RC2-unset-ref / F1: the hint reaches an older skill from a folder of the project too
+                  "for it, and for a skill made from a folder of your project before SKF recorded `source_ref`, the "
+                  "message also offers to run Update Skill",
                   "A commit elsewhere in your project does not stop a skill built from one of its folders"):
         assert token in trouble, token
     # an update records the folder's commit only when it writes (#1344 review K1), and the check reads commits
@@ -476,7 +501,8 @@ def test_troubleshooting_names_a_checkout_that_works():
                   "that finds no change (the commit changed only files the skill does not track) keeps the pin, and "
                   "then only `--allow-workspace-drift` or the checkout gets past the stop. For such a folder the "
                   "checkout moves the whole repository the folder is in, so a skill committed to that repository "
-                  "after the pin leaves the disk until you check out your branch again: the message says so.",
+                  "after the pin leaves the disk, and Test Skill cannot find it, until you return to your branch "
+                  "with `git switch -` (or `git checkout <your branch>`): the message says so.",
                   "only a commit that changes a file under that folder does. Uncommitted edits are not checked: the "
                   "check compares the folder's committed files."):
         assert token in trouble, token
