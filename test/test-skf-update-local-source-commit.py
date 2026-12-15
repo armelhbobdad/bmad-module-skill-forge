@@ -208,8 +208,8 @@ def test_only_a_local_source_binds_the_folder_commit():
     keeps its recorded commit next to its remote source_ref (#1344 review L1). The gate is the helper's own
     `skip_reason`, so a local skill that records no `source_ref` is a local skill too (#1344 round 1 review RR2)."""
     bullet = _skipped_bullet()
-    gate = ("Otherwise, when `{source_tree_skip_reason}` is `not-remote` (a skill built from a local folder, one made "
-            "before SKF recorded `source_ref` included; a remote skill read from a folder that is not SKF's clone "
+    gate = ("Otherwise, when `{source_tree_skip_reason}` is `not-remote` (a skill built from a local folder, including "
+            "one made before SKF recorded `source_ref`; a remote skill read from a folder that is not SKF's clone "
             "gives `not-workspace-clone` and keeps its recorded commit), read the commit the local folder is on")
     assert gate in bullet
     assert bullet.index(gate) < bullet.index(f"run `{DRIFT_CALL}`")
@@ -288,7 +288,8 @@ def test_write_binds_one_commit_to_record():
                              "the folder was on); else leave it unset (gap-driven mode, docs-only, a folder outside "
                              "git).")
     for token in ('When `{record_commit}` is set, pass `--source-commit "{record_commit}"`',
-                  "A local folder's `source_ref` stays `local`: pass it no `--source-ref`.",
+                  # #1353 review R1353-FU-b: a skill made before SKF recorded source_ref records none
+                  "A local folder's `source_ref` stays as recorded (`local`, or none): pass it no `--source-ref`.",
                   "With `{record_commit}` unset pass neither, which keeps both.",
                   "Bind `{map_source_commit}` ← `{record_commit}` when it is set, else the `source_commit` "
                   "metadata.json records"):
