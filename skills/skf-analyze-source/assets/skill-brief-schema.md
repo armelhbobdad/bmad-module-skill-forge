@@ -9,7 +9,7 @@
 | source_repo | string | GitHub URL or local path                         | Repository or project root (optional when `source_type: "docs-only"`)       |
 | language    | string | Non-empty                                        | Primary programming language                                                |
 | scope       | object | See Scope Object below                           | Boundary definition                                                         |
-| description | string | 1-3 sentences                                    | What the skill covers. Must contain a literal `Use when` clause — validators test for that exact phrase. |
+| description | string | 1-3 sentences                                    | What the skill covers. Must contain a literal `Use when` clause: validators test for that exact phrase. |
 | forge_tier  | string | `Quick` / `Forge` / `Forge+` / `Deep`            | The analysis report's `forge_tier` (Title Case)                             |
 | created     | string | ISO date `YYYY-MM-DD`                            | Generation date                                                             |
 | created_by  | string | author_name (`git config user.name`)             | Who generated the brief                                                     |
@@ -27,7 +27,7 @@ A brief's `detected_version` starts from the manifest scan: it is the `version` 
   Leave `--entry-file` out when the scan root holds no `<package>/__init__.py` (a single module, a namespace package): the extractor exits 2 on an entry file it cannot read, and without one still reads the setup.py and the release tag. Its `version` is the version, and its `version_source` (`file:<path>` or `tag:<tag>`) says where it came from. A non-zero exit or a null `version` leaves `detected_version` null.
 - **A private workspace root that gives none** (JavaScript/TypeScript: the root `package.json` has `"private": true` with `"workspaces"`, or no `"version"`): the `version` the same scan gives a primary workspace package (e.g., `code/core/package.json`, or the first matching `packages/*/package.json`)
 
-The create-skill workflow (extract) also performs version reconciliation at extraction time — if the source version has changed since the brief was created, the extraction step warns and uses the source version.
+The create-skill workflow (extract) also performs version reconciliation at extraction time: if the source version has changed since the brief was created, the extraction step warns and uses the source version.
 
 **Target version override:** When `target_version` is present in the brief, it takes precedence over auto-detection. Auto-detection still runs for informational purposes (displayed as "Detected version" alongside the user-specified "Target version"), but the `target_version` value is used as the brief's `version` field. This is particularly useful for docs-only skills (where no package manifest exists) and when the user wants to compile a skill for a specific older version.
 
@@ -48,11 +48,11 @@ scope:
   #   - 'code/core/src/manager-api/**'
   notes: 'Optional rationale for scope decision'
   # Additional fields when scope.type is "component-library":
-  # registry_path: "path/to/registry.ts"  # Optional — auto-detected if omitted
-  # ui_variants:                           # Optional — design system variants
+  # registry_path: "path/to/registry.ts"  # Optional, auto-detected if omitted
+  # ui_variants:                           # Optional: design system variants
   #   - name: "shadcnui"
   #     package: "packages/components/react-shadcn"
-  # demo_patterns:                         # Optional — auto-detected if omitted
+  # demo_patterns:                         # Optional, auto-detected if omitted
   #   - "**/demo/**"
   #   - "**/*.stories.*"
 ```
@@ -65,7 +65,7 @@ scope:
 | specific-modules  | Selected components or packages                                                      |
 | public-api        | Only exported interfaces                                                             |
 | component-library | UI component libraries with registries, props-based APIs, and design system variants |
-| reference-app     | Whole app whose value is wiring patterns, not public exports (embedded sidecars, CLI demos, integration-pattern demonstrators). Also the home for **language / spec references** — engine- or spec-versioned query languages, grammars, or DSLs (e.g. SurrealQL) whose value is construct idioms, not exports. These have no separate scope type; they ride `reference-app` as a sub-shape (see `skf-create-skill` Language / spec-reference sub-shape) |
-| docs-only         | When source_type is docs-only — no source code available, all content from doc_urls  |
+| reference-app     | Whole app whose value is wiring patterns, not public exports (embedded sidecars, CLI demos, integration-pattern demonstrators). Also the home for **language / spec references**: engine- or spec-versioned query languages, grammars, or DSLs (e.g. SurrealQL) whose value is construct idioms, not exports. These have no separate scope type; they ride `reference-app` as a sub-shape (see `skf-create-skill` Language / spec-reference sub-shape) |
+| docs-only         | When source_type is docs-only: no source code available, all content from doc_urls  |
 
-> **Documented vs source language.** The `language` field records the language the skill *documents*. For a language / spec reference this may differ from the source language it is extracted from — e.g. a SurrealQL reference extracted from a Rust engine records `language: surrealql`, not `rust`. Use the documented language and a matching code-fence default (e.g. ` ```surql `) throughout the brief.
+> **Documented vs source language.** The `language` field records the language the skill *documents*. For a language / spec reference this may differ from the source language it is extracted from (e.g. a SurrealQL reference extracted from a Rust engine records `language: surrealql`, not `rust`). Use the documented language and a matching code-fence default (e.g. ` ```surql `) throughout the brief.

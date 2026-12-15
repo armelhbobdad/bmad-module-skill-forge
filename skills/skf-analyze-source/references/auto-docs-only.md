@@ -9,7 +9,7 @@ skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
 
 Reached from `step-auto-scope.md` §0c when the target is a documentation URL (not a repository URL or local path). It validates the URL, writes a minimal brief and analysis report, emits the result envelope, and chains directly to health-check: the standard auto-scope body (§1 through §9 in `step-auto-scope.md`) never runs for a docs-only target. `{coexistence_suffix}`, `{forge_tier}`, `{author_name}`, `{current_date}`, and the classification set upstream in §0/§0c carry into this file.
 
-## MANDATORY SEQUENCE — §0a
+## MANDATORY SEQUENCE: §0a
 
 Every HARD HALT in this file names its exit code, `halt_reason` and phase. When `{headless_mode}` is true it first prints its envelope on stderr through the shared emitter (`{emitEnvelopeHelper}` and `{run_dir}` come from SKILL.md On Activation): stage `{run_dir}/halt.json` as `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "mode": "auto", "source_type": "docs-only"}`, plus `"path"` when the halt names one, then run
 

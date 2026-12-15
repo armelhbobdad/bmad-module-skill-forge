@@ -17,11 +17,11 @@ To write a valid skill-brief.yaml for each confirmed unit through the brief writ
 
 ## Rules
 
-- Generate only for units in confirmed_units — no extras, no omissions
+- Generate only for units in confirmed_units: no extras, no omissions
 - Do not revisit the per-unit decisions of step 5: the §4 preview confirms only the write
 - Every generated field must trace back to data collected in steps 02-05
 - Briefs are written only by the brief writer, from a context file: never render or hand-edit brief YAML
-- Chains to the local health-check step via `{nextStepFile}` after completion — the user-facing summary is not the terminal step
+- Chains to the local health-check step via `{nextStepFile}` after completion: the user-facing summary is not the terminal step
 
 ## MANDATORY SEQUENCE
 
@@ -63,7 +63,7 @@ The brief writer renders, checks and writes each brief, and applies the version 
 | version | Not set here: `detected_version` comes by {schemaFile}'s **Version Detection**, for the unit's own manifest in its project path's manifest scan, `{run_dir}/manifests-{i}.json` (scan-project and discover-additional-source write it). When that file is missing, as in a session that resumed the report without its earlier run folder, run `uv run {scanManifestsHelper} scan "{scan_root}" > "{run_dir}/manifests-{i}.json"` first, `{scanManifestsHelper}` being SKF's `skf-scan-manifests.py` helper under the module root |
 | source_repo | The unit's project path, the `project_paths[]` entry it was found under (a composite's constituents share one) |
 | target_ref | The unit's ref: its project path's entry in `refs`, else null. Never a version: `target_version` stays null |
-| language | Language the skill **documents** (primary language detected in step 03). For a language / spec reference this is the *documented* language, which may differ from the source language it is extracted from — e.g. a SurrealQL reference extracted from a Rust engine records `surrealql`, not `rust` (see {schemaFile} "Documented vs source language") |
+| language | Language the skill **documents** (primary language detected in step 03). For a language / spec reference this is the *documented* language, which may differ from the source language it is extracted from: e.g. a SurrealQL reference extracted from a Rust engine records `surrealql`, not `rust` (see {schemaFile} "Documented vs source language") |
 | scope.type | Scope type from step 05 recommendation card |
 | scope.include | The `scope.include` patterns of the step 05 recommendation card (a composite's, the union of its constituents', so the brief spans every constituent) |
 | scope.exclude | The `scope.exclude` patterns of the step 05 recommendation card |
@@ -183,13 +183,13 @@ For each generated brief, recommend the appropriate next workflow:
 
 | Condition | Recommendation |
 |-----------|---------------|
-| Brief has `scope.type: full-library` and unit is well-bounded | create-skill — brief is sufficient for direct skill creation |
-| Brief has `scope.type: component-library` and registry defines boundaries | create-skill — component boundaries defined by registry |
-| Brief has `scope.type: specific-modules` or scope needs refinement | brief-skill — refine scope before creating skill |
-| Brief has `scope.type: public-api` or complex interface | brief-skill — detailed scoping needed |
-| Brief has `scope.type: reference-app` | brief-skill — refine the pattern surface and capture `tier_a_include` before creating skill |
-| Unit flagged as stack skill candidate | create-stack-skill — after individual skills exist |
-| Unit flagged as already-skilled | update-skill — refresh existing skill |
+| Brief has `scope.type: full-library` and unit is well-bounded | create-skill: brief is sufficient for direct skill creation |
+| Brief has `scope.type: component-library` and registry defines boundaries | create-skill: component boundaries defined by registry |
+| Brief has `scope.type: specific-modules` or scope needs refinement | brief-skill: refine scope before creating skill |
+| Brief has `scope.type: public-api` or complex interface | brief-skill: detailed scoping needed |
+| Brief has `scope.type: reference-app` | brief-skill: refine the pattern surface and capture `tier_a_include` before creating skill |
+| Unit flagged as stack skill candidate | create-stack-skill: after individual skills exist |
+| Unit flagged as already-skilled | update-skill: refresh existing skill |
 
 ### 7. Append to Report
 

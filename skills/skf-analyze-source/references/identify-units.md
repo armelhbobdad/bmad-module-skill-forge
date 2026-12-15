@@ -17,7 +17,7 @@ To classify each detected boundary from the project scan into discrete skillable
 
 ## Rules
 
-- Focus only on unit classification — do not map exports or integration points yet
+- Focus only on unit classification; do not map exports or integration points yet
 - Do not generate skill-brief.yaml in this step
 - Every classification must cite the detection signals that justify it
 
