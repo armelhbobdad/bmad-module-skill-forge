@@ -1165,6 +1165,21 @@ class TestQuickFiles:
         assert (code, out["exports"]) == (0, [])
         assert out["warnings"][0].startswith("--all-sources found no swift source file under --source-root")
 
+    def test_all_sources_keeps_one_file_name_in_two_packages(self, tmp_path, capsys):
+        """Skill Seekers 3.11.0 named each API page by basename, so one Utils overwrote the other (its D2): both
+        classes stay, each at its own file."""
+        root = _stage(tmp_path / "unit", {
+            "pom.xml": "<project><artifactId>acme</artifactId><version>1.0</version></project>\n",
+            "src/main/java/com/acme/a/Utils.java": "package com.acme.a;\n\npublic class Utils {}\n",
+            "src/main/java/com/acme/b/Utils.java": "package com.acme.b;\n\npublic final class Utils {}\n",
+        })
+        code, out = _quick(capsys, "--language", "java", "--source-root", str(root), "--manifest-file", "pom.xml",
+                           "--all-sources")
+        assert (code, out["export_count"]) == (0, 2)
+        assert [(e["name"], e["type"], e["source_file"]) for e in out["exports"]] == [
+            ("Utils", "class", "src/main/java/com/acme/a/Utils.java"),
+            ("Utils", "class", "src/main/java/com/acme/b/Utils.java")]
+
     @pytest.mark.parametrize(
         "argv,message",
         [
@@ -3319,6 +3334,184 @@ class TestFullRuns:
         out = json.loads(result.stdout)
         assert out["recipes_file"].endswith("_bmad/skf/scripts/shared/data/ast-grep-recipes.yaml")
         assert [e["export_name"] for e in out["exports"]] == ["run"]
+
+
+# --------------------------------------------------------------------------
+# Input shapes Skill Seekers 3.11.0 failed on (its D1 and D2), run through
+# the recipe runner and on into the inventory and provenance map Create Skill
+# builds from its JSON
+# --------------------------------------------------------------------------
+
+_INVENTORY_SPEC = importlib.util.spec_from_file_location(
+    "skf_extraction_inventory_for_shapes", SCRIPTS / "skf-extraction-inventory.py")
+inventory = importlib.util.module_from_spec(_INVENTORY_SPEC)
+_INVENTORY_SPEC.loader.exec_module(inventory)
+
+# D2: two public modules with one basename in two packages. Skill Seekers named
+# each API page by basename, so one overwrote the other.
+SAME_BASENAME = {
+    "pyproject.toml": '[project]\nname = "pkg"\nversion = "1.0.0"\n',
+    "pkg/__init__.py": ("from .a.utils import load as load_a\nfrom .b.utils import load as load_b\n"
+                        "from .a.utils import parse\nfrom .b.utils import render\n"),
+    "pkg/a/__init__.py": "",
+    "pkg/b/__init__.py": "",
+    "pkg/a/utils.py": "def load(path: str) -> bytes:\n    return b''\n\n\ndef parse(text: str) -> dict:\n    return {}\n",
+    "pkg/b/utils.py": ("def load(url: str, *, timeout: float = 5.0) -> str:\n    return ''\n\n\n"
+                       "def render(value: object) -> str:\n    return ''\n"),
+}
+# Async functions, async generators and async methods, then a plain function
+# after them, which a reader that gives up on the file would lose.
+ASYNC_PY = {
+    "pyproject.toml": '[project]\nname = "pkg"\nversion = "1.0.0"\n',
+    "pkg/__init__.py": "from .aio import Client, after, fetch, stream\n",
+    "pkg/aio.py": (
+        "import asyncio\n\n\n"
+        "async def fetch(url: str, *, retries: int = 3) -> bytes:\n    await asyncio.sleep(0)\n    return b''\n\n\n"
+        "async def stream(n: int = 10):\n    for i in range(n):\n        yield i\n\n\n"
+        "class Client:\n"
+        "    async def get(self, path: str, /, *, timeout: float | None = None) -> bytes:\n        return b''\n\n"
+        "    async def pages(self, size: int = 50):\n        yield []\n\n\n"
+        "def after() -> None:\n    pass\n"),
+}
+ASYNC_TS = {
+    "package.json": '{"name": "demo", "exports": {".": "./src/index.ts"}}\n',
+    "src/index.ts": (
+        "export async function fetchAll(url: string, opts: { retries?: number } = {}): Promise<Response[]> {\n"
+        "  return [];\n}\n\n"
+        "export async function* pages(size = 50): AsyncGenerator<string[]> {\n  yield [];\n}\n\n"
+        "export const load = async (id: string): Promise<void> => {};\n\n"
+        "export class Client {\n  async get(path: string): Promise<string> {\n    return \"\";\n  }\n\n"
+        "  async *stream(): AsyncGenerator<string> {\n    yield \"\";\n  }\n}\n\n"
+        "export function after(): void {\n  return;\n}\n"),
+}
+# D1: Skill Seekers read only the plain positional parameters, so a function
+# whose defaults outnumber them (positional-only defaults) raised IndexError
+# and the whole file was dropped; keyword-only, *args and **kwargs were lost.
+PARAM_KINDS = {
+    "pyproject.toml": '[project]\nname = "pkg"\nversion = "1.0.0"\n',
+    "pkg/__init__.py": "from .kinds import defaults_only, mixed, only_kw, only_pos, split\n",
+    "pkg/kinds.py": (
+        "def mixed(a, b=1, /, c=2, *args, d, e=3, **kwargs):\n    pass\n\n\n"
+        "def only_kw(*, x, y=None, z: int = 0):\n    pass\n\n\n"
+        "def only_pos(p, q=1, r=2, /):\n    pass\n\n\n"
+        "def defaults_only(a=1, b=2, /, c=3, *, d=4, e=5):\n    pass\n\n\n"
+        "def split(\n    first,\n    /,\n    second: str = \"x\",\n    *rest: int,\n    key: bool = False,\n"
+        "    **extra: object,\n) -> None:\n    pass\n"),
+}
+
+
+def _seeded(out: dict) -> dict:
+    """The inventory Create Skill's init seeds from the runner's JSON."""
+    return inventory.init("pkg", "source", "Forge", extraction=out)
+
+
+@needs_ast_grep
+class TestSkillSeekersShapes:
+    def test_same_basename_modules_in_two_packages_are_both_kept(self, tmp_path, capsys) -> None:
+        code, out = _full(capsys, _tree(tmp_path, SAME_BASENAME), "--scope-type", "public-api")
+        assert (code, out["status"]) == (0, "ok")
+        assert [(e["source_file"], e["source_line"], e["export_name"], e["citation"]) for e in out["exports"]] == [
+            ("pkg/a/utils.py", 1, "load", "[AST:pkg/a/utils.py:L1]"),
+            ("pkg/a/utils.py", 5, "parse", "[AST:pkg/a/utils.py:L5]"),
+            ("pkg/b/utils.py", 1, "load", "[AST:pkg/b/utils.py:L1]"),
+            ("pkg/b/utils.py", 5, "render", "[AST:pkg/b/utils.py:L5]"),
+        ]
+        # each load keeps its own signature: neither overwrote the other
+        assert [e["signature"] for e in out["exports"] if e["export_name"] == "load"] == [
+            "def load(path: str) -> bytes:", "def load(url: str, *, timeout: float = 5.0) -> str:"]
+        diff = out["entry_point_diff"]
+        assert sorted((p["name"], p["local"], p["file"]) for p in diff["public"]) == [
+            ("load_a", "load", "pkg/a/utils.py"), ("load_b", "load", "pkg/b/utils.py"),
+            ("parse", None, "pkg/a/utils.py"), ("render", None, "pkg/b/utils.py")]
+        assert (diff["extraction_gaps"], diff["other_definitions"], diff["internal"]) == ([], [], [])
+        assert out["counts"]["exports_public_api"] == 4
+        # the inventory marks both public at their own files, and the map keeps an entry for each
+        data = _seeded(out)
+        assert [(e["source_file"], e["export_name"], e["public"]) for e in data["exports"]] == [
+            ("pkg/a/utils.py", "load", True), ("pkg/a/utils.py", "parse", True),
+            ("pkg/b/utils.py", "load", True), ("pkg/b/utils.py", "render", True)]
+        entries, unsigned = inventory.provenance_entries(data)
+        assert [(e["source_file"], e["source_line"], e["export_name"], e["params"]) for e in entries
+                if e["export_name"] == "load"] == [
+            ("pkg/a/utils.py", 1, "load", ["path: str"]),
+            ("pkg/b/utils.py", 1, "load", ["url: str", "timeout: float = 5.0"])]
+        assert (len(entries), unsigned) == (4, [])
+
+    def test_async_python_functions_keep_their_marker(self, tmp_path, capsys) -> None:
+        """The runner keeps `async` in each signature. The provenance map, which SKILL.md's signatures come
+        from, has no place for it yet: a known loss, left to a follow-up that changes the map."""
+        code, out = _full(capsys, _tree(tmp_path, ASYNC_PY))
+        assert (code, out["status"], out["file_issues"]) == (0, "ok", [])
+        got = [(e["source_line"], e["export_name"], e["export_type"], e["signature"]) for e in out["exports"]]
+        assert got == [
+            (4, "fetch", "function", "async def fetch(url: str, *, retries: int = 3) -> bytes:"),
+            (9, "stream", "function", "async def stream(n: int = 10):"),
+            (14, "Client", "class", "class Client:"),
+            (22, "after", "function", "def after() -> None:"),
+        ]
+        by_name = {e["export_name"]: e for e in out["exports"]}
+        assert (by_name["fetch"]["params"], by_name["fetch"]["return_type"]) == (
+            [_p("url", "str"), _p("retries", "int", "3", True)], "bytes")
+        assert (by_name["stream"]["params"], by_name["stream"]["return_type"]) == ([_p("n", "int", "10", True)], None)
+        # an async method is the class's, as any method is: no export of its own
+        diff = out["entry_point_diff"]
+        assert sorted(p["name"] for p in diff["public"]) == ["Client", "after", "fetch", "stream"]
+        assert (diff["extraction_gaps"], diff["internal"]) == ([], [])
+
+    def test_async_typescript_functions_keep_their_marker(self, tmp_path, capsys) -> None:
+        code, out = _full(capsys, _tree(tmp_path, ASYNC_TS))
+        assert (code, out["status"], out["file_issues"]) == (0, "ok", [])
+        got = [(e["source_line"], e["export_name"], e["export_type"], e["signature"], e["return_type"])
+               for e in out["exports"]]
+        assert got == [
+            (1, "fetchAll", "function",
+             "export async function fetchAll(url: string, opts: { retries?: number } = {}): Promise<Response[]> {",
+             "Promise<Response[]>"),
+            (5, "pages", "function", "export async function* pages(size = 50): AsyncGenerator<string[]> {",
+             "AsyncGenerator<string[]>"),
+            (9, "load", "function", "export const load = async (id: string): Promise<void> => {};", "Promise<void>"),
+            (11, "Client", "class", "export class Client {", None),
+            (21, "after", "function", "export function after(): void {", "void"),
+        ]
+        diff = out["entry_point_diff"]
+        assert sorted(p["name"] for p in diff["public"]) == ["Client", "after", "fetchAll", "load", "pages"]
+        assert (diff["extraction_gaps"], diff["internal"]) == ([], [])
+
+    def test_more_defaults_than_plain_positional_parameters(self, tmp_path, capsys) -> None:
+        code, out = _full(capsys, _tree(tmp_path, PARAM_KINDS))
+        assert (code, out["status"], out["file_issues"]) == (0, "ok", [])
+        by_name = {e["export_name"]: e for e in out["exports"]}
+        assert sorted(by_name) == ["defaults_only", "mixed", "only_kw", "only_pos", "split"]
+        # every parameter, with its default; the `/` and `*` markers stay in the signature
+        expected = {
+            "mixed": ("def mixed(a, b=1, /, c=2, *args, d, e=3, **kwargs):",
+                      [_p("a"), _p("b", None, "1", True), _p("c", None, "2", True), _p("*args", None, None, True),
+                       _p("d"), _p("e", None, "3", True), _p("**kwargs", None, None, True)]),
+            "only_kw": ("def only_kw(*, x, y=None, z: int = 0):",
+                        [_p("x"), _p("y", None, "None", True), _p("z", "int", "0", True)]),
+            "only_pos": ("def only_pos(p, q=1, r=2, /):",
+                         [_p("p"), _p("q", None, "1", True), _p("r", None, "2", True)]),
+            "defaults_only": ("def defaults_only(a=1, b=2, /, c=3, *, d=4, e=5):",
+                              [_p("a", None, "1", True), _p("b", None, "2", True), _p("c", None, "3", True),
+                               _p("d", None, "4", True), _p("e", None, "5", True)]),
+            "split": ('def split(first, /, second: str = "x", *rest: int, key: bool = False, **extra: object) -> None:',
+                      [_p("first"), _p("second", "str", '"x"', True), _p("*rest", "int", None, True),
+                       _p("key", "bool", "False", True), _p("**extra", "object", None, True)]),
+        }
+        assert {name: (e["signature"], e["params"]) for name, e in by_name.items()} == expected
+        assert by_name["split"]["return_type"] == "None"
+        # The provenance map Create Skill writes SKILL.md's signatures from keeps each parameter and default.
+        # It drops the bare `/` and `*` markers (only_kw's x reads as positional): a known loss, left to a
+        # follow-up that changes the map, which would then update this expectation.
+        entries, unsigned = inventory.provenance_entries(_seeded(out))
+        assert {e["export_name"]: e["params"] for e in entries} == {
+            "mixed": ["a", "b = 1", "c = 2", "*args", "d", "e = 3", "**kwargs"],
+            "only_kw": ["x", "y = None", "z: int = 0"],
+            "only_pos": ["p", "q = 1", "r = 2"],
+            "defaults_only": ["a = 1", "b = 2", "c = 3", "d = 4", "e = 5"],
+            "split": ["first", 'second: str = "x"', "*rest: int", "key: bool = False", "**extra: object"],
+        }
+        assert unsigned == []
 
 
 @needs_ast_grep
