@@ -101,11 +101,11 @@ RESOLVER_KEY = "workflow.persistent_facts"
 RESOLVE_CUSTOMIZATION_SCRIPT = (
     Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts" / "skf-resolve-customization.py"
 )
-# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back, then
-# `bmad setup skf` installs the module root again.
-READD_REMEDY = ('add Skill Forge again with the skills CLI at the installed version (npx skills add '
-                'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*", -g for a global install), '
-                'then ask the bmad skill to run bmad setup skf from the project root')
+# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back at the version
+# of the record bmod-skf/bmod.toml there, then `bmad setup skf` installs the module root again.
+SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
+SKF_RECORD = RESOLVE_CUSTOMIZATION_SCRIPT.parent.parent / "bmod.toml"
+VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
 # The entries that need the helper; a list of sentences alone, Campaign's empty default included, does not.
 FILE_PREFIX = "file:"
 DROP_PREFIX = "!"
@@ -113,6 +113,27 @@ DROP_PREFIX = "!"
 # follows in the entry's own order.
 BRIEF_FIELDS = ("name", "repo_url", "tier", "pin", "depends_on")
 SLOT_RE = re.compile(r"\{\{[a-z_]+\}\}")
+
+
+def readd_remedy() -> str:
+    """The fix for a file missing from bmod-skf/scripts/ in the skills folder, on one line, as skf-preflight.py's
+    malformed_remedy gives it: the command names the record's [bmod] version when it reads as a version (so nothing
+    else reaches a command the user runs), else `<version>` and where to read it. No backtick, so a step that quotes
+    it in a double-quoted shell argument runs nothing."""
+    version = None
+    try:
+        table = tomllib.loads(SKF_RECORD.read_text(encoding="utf-8-sig")).get("bmod")
+        version = table.get("version") if isinstance(table, dict) else None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError, ValueError):
+        pass
+    if isinstance(version, str) and VERSION_RE.match(version.strip()):
+        tag, where = f"v{version.strip().removeprefix('v')}", ""
+    else:
+        tag = "v<version>"
+        where = "; <version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder"
+    return ("add Skill Forge again with the skills CLI at the installed version (npx skills add "
+            f'{SKF_SKILLS_SOURCE}#{tag} --skill "*", -g for a global install{where}), then ask the bmad skill to run '
+            "bmad setup skf from the project root")
 
 
 def _err(message: str, code: str) -> int:
@@ -216,7 +237,7 @@ def _resolve_customization() -> Any:
     if not RESOLVE_CUSTOMIZATION_SCRIPT.is_file():
         raise HelperMissing(
             f"SKF's customization helper is not at {RESOLVE_CUSTOMIZATION_SCRIPT.as_posix()}: a `file:` or `!` "
-            f"persistent_facts entry needs it, {READD_REMEDY}"
+            f"persistent_facts entry needs it, {readd_remedy()}"
         )
     spec = importlib.util.spec_from_file_location("skf_resolve_customization", RESOLVE_CUSTOMIZATION_SCRIPT)
     module = importlib.util.module_from_spec(spec)

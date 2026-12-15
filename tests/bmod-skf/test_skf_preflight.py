@@ -1424,6 +1424,56 @@ def test_no_skill_file_says_re_install():
     assert REPO / "skills" / "bmod-skf" / "scripts" / "skf-build-change-manifest.py" in files
 
 
+# The skill scripts that load a file from bmod-skf/scripts/ in the skills folder, which the skills CLI installs.
+READD_SCRIPTS = ("skf-campaign/scripts/campaign-render-kickoff.py", "skf-drop-skill/scripts/drop-roster.py",
+                 "skf-test-skill/scripts/combine-external-scores.py", "skf-update-skill/scripts/skf-new-file-diff.py")
+
+
+@pytest.mark.parametrize("script", READD_SCRIPTS, ids=[Path(s).stem for s in READD_SCRIPTS])
+@pytest.mark.parametrize(("record", "tag"), [
+    ('[bmod]\nname = "bmod-skf"\nversion = "13.1.0"\n', "v13.1.0"),
+    ('[bmod]\nversion = "v13.1.0"\n', "v13.1.0"),
+    ('[bmod]\nversion = "13.0.0\' --skill x; rm -rf ~"\n', "v<version>"),
+    ('[bmod]\nversion = 13\n', "v<version>"),
+    ("[bmod\n", "v<version>"),
+    (None, "v<version>"),
+], ids=["version", "v-prefix", "not-a-version", "not-a-string", "unreadable", "no-record"])
+def test_a_skill_scripts_remedy_names_the_records_version(tmp_path, script, record, tag):
+    """#1315 item 15: a skill script that cannot load a file from bmod-skf/scripts/ in the skills folder names the
+    skills CLI at the [bmod] version of the record bmod-skf/bmod.toml there, as malformed_remedy does, or says where
+    to read it. Nothing but a version reaches the command, and the line holds no backtick, so a step that quotes it
+    in a double-quoted shell argument runs nothing."""
+    copy = tmp_path / script
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes((REPO / "skills" / script).read_bytes())
+    if record is not None:
+        (tmp_path / "bmod-skf").mkdir()
+        (tmp_path / "bmod-skf" / "bmod.toml").write_text(record, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(f"readd_{copy.stem.replace('-', '_')}", copy)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    remedy = module.readd_remedy()
+    command = f'npx skills add armelhbobdad/bmad-module-skill-forge#{tag} --skill "*"'
+    assert remedy.startswith("add Skill Forge again with the skills CLI at the installed version "
+                             f"({command}, -g for a global install"), remedy
+    where = "; <version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)"
+    assert (where in remedy) is (tag == "v<version>"), remedy
+    assert remedy.endswith("), then ask the bmad skill to run bmad setup skf from the project root"), remedy
+    assert "\n" not in remedy and "rm -rf" not in remedy and "`" not in remedy
+
+
+def test_every_skills_cli_remedy_says_where_its_version_is():
+    """#1315 item 15: a step file's remedy that adds Skill Forge again at `#v<version>` says where `<version>` is
+    read, as the skill scripts' remedy does when it cannot read the record."""
+    where = "; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder)"
+    files = [p for p in _shipped_files() if p.is_relative_to(REPO / "skills") and p.suffix == ".md"]
+    remedies = [(f"{p.relative_to(REPO).as_posix()}:{n}", line)
+                for p in files for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                if "#v<version> --skill" in line]
+    assert len(remedies) >= 6, remedies
+    assert [at for at, line in remedies if line.count("#v<version> --skill") != line.count(where)] == []
+
+
 class TestForgerMenu:
     """Suite 12: Ferris's menu, WS and modes (#608)."""
 

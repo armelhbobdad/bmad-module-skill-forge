@@ -105,7 +105,9 @@ import argparse
 import importlib.util
 import json
 import math
+import re
 import sys
+import tomllib
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -116,15 +118,36 @@ TESSL = "tessl"
 # skf-summarize-validation.py, whose quality_score() Quick Skill's validation summary also uses.
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 READER = "skf-summarize-validation.py"
-# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back, then
-# `bmad setup skf` installs the module root again.
-READD_REMEDY = ('add Skill Forge again with the skills CLI at the installed version (npx skills add '
-                'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*", -g for a global install), '
-                'then ask the bmad skill to run bmad setup skf from the project root')
+# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back at the version
+# of the record bmod-skf/bmod.toml there, then `bmad setup skf` installs the module root again.
+SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
+SKF_RECORD = SHARED_SCRIPTS.parent / "bmod.toml"
+VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
 # The description rules SKF Skill Check ports from skill-check 1.2.0 (dist/rules/core/description.js, frontmatter.js).
 DESCRIPTION_RULE_PREFIX = "description."
 DESCRIPTION_RULES = frozenset({"frontmatter.description_required"})
 FILE_FLAGS = ("skill_check", "tessl", "skill_dir")
+
+
+def readd_remedy() -> str:
+    """The fix for a file missing from bmod-skf/scripts/ in the skills folder, on one line, as skf-preflight.py's
+    malformed_remedy gives it: the command names the record's [bmod] version when it reads as a version (so nothing
+    else reaches a command the user runs), else `<version>` and where to read it. No backtick, so a step that quotes
+    it in a double-quoted shell argument runs nothing."""
+    version = None
+    try:
+        table = tomllib.loads(SKF_RECORD.read_text(encoding="utf-8-sig")).get("bmod")
+        version = table.get("version") if isinstance(table, dict) else None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError, ValueError):
+        pass
+    if isinstance(version, str) and VERSION_RE.match(version.strip()):
+        tag, where = f"v{version.strip().removeprefix('v')}", ""
+    else:
+        tag = "v<version>"
+        where = "; <version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder"
+    return ("add Skill Forge again with the skills CLI at the installed version (npx skills add "
+            f'{SKF_SKILLS_SOURCE}#{tag} --skill "*", -g for a global install{where}), then ask the bmad skill to run '
+            "bmad setup skf from the project root")
 
 
 def round2(value):
@@ -345,7 +368,7 @@ def _file_mode(args):
                                  "checked"))
     reader = _load_reader()
     if reader is None:
-        return refuse({"error": f"{READER} is missing from {SHARED_SCRIPTS}: {READD_REMEDY}",
+        return refuse({"error": f"{READER} is missing from {SHARED_SCRIPTS}: {readd_remedy()}",
                        "code": "HELPER_MISSING"}, code=1)
     result = from_files(reader, args.skill_check, args.tessl, args.skill_dir)
     if result.get("code") == "INVALID_INPUT":

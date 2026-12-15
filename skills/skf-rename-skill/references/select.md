@@ -202,7 +202,7 @@ uv run {renameNameValidator} \
   --forge-data-folder {forge_data_folder} 2> "{run_dir}/call.err"
 ```
 
-When it prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:validate-new-name`) with "**Rename Skill cannot check the new name:** {the validator's stderr}. Nothing was changed. Add Skill Forge again with the skills CLI at the installed version (`npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`, with -g for a global install), then ask the bmad skill to run `bmad setup skf` from the project root, and re-run." An interactive run reads that stderr in `{run_dir}/call.err`.
+When it prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:validate-new-name`) with "**Rename Skill cannot check the new name:** {the validator's stderr}. Nothing was changed. Add Skill Forge again with the skills CLI at the installed version (`npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*"`, with -g for a global install; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask the bmad skill to run `bmad setup skf` from the project root, and re-run." An interactive run reads that stderr in `{run_dir}/call.err`.
 
 Read `valid`, `first_failure`, `checks`, `interrupted_rename`, `interrupted_after_rekey` and `leftover_folders`. If `valid` is true, store the input as `new_name` and proceed to §6. When `interrupted_after_rekey` is true, take the recovery halt below the list, in both modes. Otherwise branch on `first_failure`. Interactive: display the message and ask the question above again, also when the candidate came from `{new_name_arg}`. Headless: HALT with the mapped code:
 
