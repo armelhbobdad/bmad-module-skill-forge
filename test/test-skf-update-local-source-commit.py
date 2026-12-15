@@ -54,6 +54,7 @@ DETECT = REFS / "detect-changes.md"
 GAP_DRIVEN = REFS / "gap-driven.md"
 GAP_SPOT_CHECK = REFS / "gap-spot-check.md"
 TS_INIT = REPO_ROOT / "skills" / "skf-test-skill" / "references" / "init.md"
+TS_REPORT = REPO_ROOT / "skills" / "skf-test-skill" / "references" / "report.md"
 CONTRACTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "pipeline-contracts.md"
 SCRIPTS = REPO_ROOT / "skills" / "bmod-skf" / "scripts"
 DRIFT = SCRIPTS / "skf-check-workspace-drift.py"
@@ -494,6 +495,15 @@ def test_the_repair_route_for_workspace_drift_names_the_update():
     journal = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(journal)
     assert journal.USER_ACTIONS["retest-at-pinned-commit"] == action
+
+
+def test_a_pass_with_drift_report_says_the_checkout_moves_a_project_repository():
+    """#1353 review R1353-FU-a: Test Skill's own pass-with-drift advice re-syncs the source to the pinned commit,
+    which for a folder of the user's project moves the whole repository, as the halt and the repair route say."""
+    branch = _slice(_read(TS_REPORT), "{IF PASS_WITH_DRIFT:}", "{IF FAIL")
+    assert ("Re-sync the source tree to the pinned commit (or re-extract against current HEAD) and re-run test-skill "
+            "without the drift override before exporting. For a skill built from a folder of your project, prefer "
+            "re-extracting: checking out the pinned commit moves the whole repository the folder is in.") in branch
 
 
 def test_the_docs_say_a_local_update_records_its_commit():
