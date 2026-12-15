@@ -1,4 +1,4 @@
-# Orphan Managed-Section Rows — Gate Protocol
+# Orphan Managed-Section Rows: Gate Protocol
 
 update-context.md §4c.1 loads this gate when `orphan_rows` lists managed-section rows whose skill neither the export manifest nor this run's batch holds, each deduplicated by `(skill_name, version)` across every target context file, with the `source_files` it was found in.
 
@@ -12,9 +12,9 @@ Emit the gate:
 >
 > These skills appear in one or more existing managed sections, but `.export-manifest.json` has no entry for them and this export does not include them. They were likely installed from a different repo and never run through export-skill in this project. Options:
 >
-> - **(a) Drop** — remove these rows from the rebuilt managed section across **all** target context files (strict ADR-K behavior). The skills' on-disk files are not touched, but they will no longer appear in any context file's managed index.
+> - **(a) Drop**: remove these rows from the rebuilt managed section across **all** target context files (strict ADR-K behavior). The skills' on-disk files are not touched, but they will no longer appear in any context file's managed index.
 > - **(b) Preserve verbatim**: copy each orphan's existing snippet line(s) into the rebuilt managed section across **all** target context files unchanged.
-> - **(c) Cancel** — abort export. Before re-running, run export-skill on each of these skills that SKF generated (its `metadata.json` carries an SKF marker) to add it to the manifest, and remove the rows of the other skills from the context files yourself.
+> - **(c) Cancel**: abort export. Before re-running, run export-skill on each of these skills that SKF generated (its `metadata.json` carries an SKF marker) to add it to the manifest, and remove the rows of the other skills from the context files yourself.
 
 Wait for user choice.
 

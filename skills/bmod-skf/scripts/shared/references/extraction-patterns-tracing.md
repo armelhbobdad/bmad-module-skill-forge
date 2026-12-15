@@ -23,13 +23,13 @@ After initial AST extraction, some top-level exports may resolve to **module imp
 **Examples:**
 
 ```python
-# Module re-export — follow required
+# Module re-export: follow required
 from .api.v1.delete import delete    # delete/ is a directory → read delete/__init__.py
 
-# Direct function import — no follow needed
+# Direct function import: no follow needed
 from .api.v1.add.add import add      # add.py exists with def add()
 
-# Aliased re-export — follow through alias
+# Aliased re-export: follow through alias
 # In cognee/api/v1/visualize/__init__.py:
 #   from .start_visualization_server import visualization_server
 # In cognee/__init__.py:
@@ -38,17 +38,17 @@ from .api.v1.add.add import add      # add.py exists with def add()
 #   in the intermediate __init__.py to resolve the chain
 ```
 
-**Unresolvable imports:** If the import statement is a star-import (`from .X import *`) or a conditional import (`try`/`except`), the symbol cannot be reliably traced via this protocol. Record it with `[SRC:{package}/__init__.py:L{line}]` (T1-low) and a note: "star/conditional import — manual trace required."
+**Unresolvable imports:** If the import statement is a star-import (`from .X import *`) or a conditional import (`try`/`except`), the symbol cannot be reliably traced via this protocol. Record it with `[SRC:{package}/__init__.py:L{line}]` (T1-low) and a note: "star/conditional import: manual trace required."
 
 **Scope limit:** Only trace re-exports for symbols listed in the top-level entry point's public API. Do not recursively trace beyond one level of `__init__.py` indirection. If a re-export cannot be resolved after one level, record it with a `[SRC:{package}/__init__.py:L{line}]` citation (T1-low) from the import statement itself.
 
-**Other languages:** JS/TS barrel files (`index.ts` with `export { X } from './module'`) follow the same principle — trace the re-export to the definition file. Rust `pub use` and Go package-level re-exports are less common but follow the same heuristic when encountered.
+**Other languages:** JS/TS barrel files (`index.ts` with `export { X } from './module'`) follow the same principle: trace the re-export to the definition file. Rust `pub use` and Go package-level re-exports are less common but follow the same heuristic when encountered.
 
 ---
 
 ## Script/Asset Extraction Patterns
 
-Scripts and assets are file-level artifacts, not code exports. They follow the **file-copy extraction method** — detected in source, copied with provenance citations.
+Scripts and assets are file-level artifacts, not code exports. They follow the **file-copy extraction method**: detected in source, copied with provenance citations.
 
 ### Detection Heuristics
 
@@ -87,7 +87,7 @@ Scripts and assets are file-level artifacts, not code exports. They follow the *
 ### Provenance and Hashing
 
 Each extracted file receives:
-- Citation: `[SRC:{source_path}:L1]` (T1-low — file verified to exist but content not AST-analyzed)
+- Citation: `[SRC:{source_path}:L1]` (T1-low, file verified to exist but content not AST-analyzed)
 - Content hash: SHA-256 of file content (for drift detection in audit-skill)
 - Extraction method: `"file-copy"` (distinct from `"ast-grep"` and `"source-read"`, the values code exports carry)
 

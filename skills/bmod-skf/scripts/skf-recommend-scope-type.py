@@ -153,11 +153,11 @@ def _registry_entry_count(content: str) -> int:
     """Approximate the number of entries in a registry array literal.
 
     Counts top-level `{ ... }` objects within the first array-like body
-    we encounter. Approximate by design — used only as a >=10 threshold.
+    we encounter. Approximate by design: used only as a >=10 threshold.
     """
     # Strip line comments to reduce noise; do not bother with block comments.
     cleaned = re.sub(r"//.*", "", content)
-    # Find array literals — match `[` followed by whitespace then `{`.
+    # Find array literals: match `[` followed by whitespace then `{`.
     array_match = re.search(r"\[\s*\{", cleaned)
     if not array_match:
         return 0
@@ -195,7 +195,7 @@ def _component_registry_match(
     entry_files: list[dict] | None,
     mode: str,
 ) -> dict | None:
-    """Apply rule 1 — component-library.
+    """Apply rule 1: component-library.
 
     Returns a signals dict on match, or None.
     """
@@ -532,7 +532,7 @@ def _force_utf8(*streams) -> None:
 
     A default Windows console decodes stdio as cp1252, which cannot carry
     non-ASCII JSON (ensure_ascii=False output, raw UTF-8 input). Preserves
-    each stream's existing error handler — reconfigure(encoding=...) alone
+    each stream's existing error handler: reconfigure(encoding=...) alone
     would reset it to 'strict', downgrading e.g. an already-UTF-8 stderr on
     Linux. For stdin this must run before the first read. Skips in-process
     test doubles without reconfigure().

@@ -29,7 +29,7 @@ To validate the compiled SKILL.md content against the agentskills.io specificati
 
 ## Rules
 
-- Focus only on validating compiled content against spec — only fix spec compliance issues
+- Focus only on validating compiled content against spec; only fix spec compliance issues
 - Validation and auto-fix modify files in the staging directory
 - `<staging-skill-dir>` resolves to `_bmad-output/.skf-stage/{skill-name}/` as created by step 5. Its last folder name must match the skill's frontmatter `name` field exactly, and every SKF Skill Check call passes that name as `--skill-dir-name {skill-name}`: its `frontmatter.name_matches_directory` rule rejects any suffix.
 - SKF Skill Check ships with SKF, so it validates on every pass; when a call prints no JSON (§1), §3 checks the frontmatter in its place
@@ -91,7 +91,7 @@ If `restored: true` in the verify-restore output, apply §0's post-restore re-va
 Run the second `hash` call after the last `verify-restore`, a §0 re-run included. When `skill_md_hash_before` and `skill_md_hash_after` differ, record `skill_check_fix_changed: true` for §8. When `{hashContentHelper}` is missing (skip both `hash` calls) or a `hash` call prints no `content_hash`, record `skill_check_fix_changed: unchecked` whatever the other call printed, so §8 says SKILL.md may have been rewritten.
 
 - **Score ≥ 70:** Record "Schema: PASS (score: {score}/100)" in evidence-report
-- **Score < 70:** Log remaining diagnostics as warnings, record "Schema: WARN — score {score}/100, {count} remaining issues", proceed
+- **Score < 70:** Log remaining diagnostics as warnings, record "Schema: WARN (score {score}/100, {count} remaining issues)", proceed
 - **Unfixable errors:** Record specific rule IDs and suggestions, proceed with warnings
 
 ### 3. Validate Frontmatter (Fallback)
@@ -160,7 +160,7 @@ uv run {frontmatterValidator} "<staging-skill-dir>/SKILL.md" --forbid-angle-brac
 Rely on the parsed JSON, not the exit code: the validator also exits 1 for the frontmatter issues §2 and §3 already recorded. Bind `{description_angle_brackets}` ← `description_angle_brackets`.
 
 - **`{description_angle_brackets}` is `0`:** record `Description angle brackets: none` and continue to §6b.
-- **`{description_angle_brackets}` is null** (the description is missing, blank or not a string, which §2 or §3 already recorded): record `Description angle brackets: not checked — no description` and continue to §6b.
+- **`{description_angle_brackets}` is null** (the description is missing, blank or not a string, which §2 or §3 already recorded): record `Description angle brackets: not checked (no description)` and continue to §6b.
 - **`{description_angle_brackets}` is above `0`:** apply step 5 §2a's substitution again, in place. The guard helper rewrites only the `description` field and takes no description on the command line, so backticks and `$` in it are safe:
 
   ```bash
@@ -175,7 +175,7 @@ Rely on the parsed JSON, not the exit code: the validator also exits 1 for the f
 
 Tessl Review runs only when the user opted in by setting `tessl_review_workspace` in `{preferencesFile}`. The helper applies that setting and every other condition, so run it on every pass and let it decide.
 
-Use `{tesslReviewHelper}` (SKF's `skf-tessl-review.py` helper under the module root). If it is missing, set `{tessl_summary}` to `not run {an em dash} skf-tessl-review.py is missing` and `{tessl_warnings}` to the one line `Tessl Review: {tessl_summary}`, add that line to the evidence report's Remaining Warnings and continue to §7. Otherwise submit the review:
+Use `{tesslReviewHelper}` (SKF's `skf-tessl-review.py` helper under the module root). If it is missing, set `{tessl_summary}` to `not run: skf-tessl-review.py is missing` and `{tessl_warnings}` to the one line `Tessl Review: {tessl_summary}`, add that line to the evidence report's Remaining Warnings and continue to §7. Otherwise submit the review:
 
 ```bash
 uv run {tesslReviewHelper} submit "<staging-skill-dir>" --preferences "{preferencesFile}"

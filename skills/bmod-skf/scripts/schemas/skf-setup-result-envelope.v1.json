@@ -98,7 +98,7 @@
         "config_path": {
           "type": "string",
           "minLength": 1,
-          "description": "Absolute path to the forge-tier.yaml this run wrote. A blocked envelope carries error.path here, or '<unknown — halt before config_path resolved>' when the halt has no path."
+          "description": "Absolute path to the forge-tier.yaml this run wrote. A blocked envelope carries error.path here, or '<unknown: halt before config_path resolved>' when the halt has no path."
         },
         "ccc_index": {
           "type": "object",

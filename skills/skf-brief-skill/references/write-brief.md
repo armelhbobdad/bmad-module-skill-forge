@@ -9,7 +9,7 @@ validateBriefSchemaHelper: '{project-root}/_bmad/skf/scripts/skf-validate-brief-
 
 ## Rules
 
-- Focus only on writing the file — all decisions have been made
+- Focus only on writing the file: all decisions have been made
 - Do not change any field values without user request: the brief was already approved. The writer drops one leading `v` of the version (a tag pin's `v2.0.3` is written `2.0.3`, since the version folders hold the release) and says so in its warnings
 
 ## Sequence
@@ -26,9 +26,9 @@ Resolve the target write path:
 - Primary: `{forge_data_folder}/{skill-name}/skill-brief.yaml`
 - Fallback (when `{forge_data_folder}` is not set or doesn't exist): `{output_folder}/forge-data/{skill-name}/skill-brief.yaml` and inform user "**Note:** forge_data_folder not configured. Writing to {output_folder}/forge-data/{skill-name}/ instead."
 
-The script's atomic-write helper creates parent directories as needed (`mkdir -p`) — no separate mkdir call required.
+The script's atomic-write helper creates parent directories as needed (`mkdir -p`): no separate mkdir call required.
 
-### 2b. Existing Brief — Overwrite Policy
+### 2b. Existing Brief: Overwrite Policy
 
 Before writing, check whether the resolved target path already exists.
 
@@ -62,7 +62,7 @@ It holds {count} scope amendments (create-skill's log of scope changes); the new
 Overwrite it with the brief you just approved? [Y/N]"
 
 - **[Y]** Overwrite: proceed to §3.
-- **[N]** Cancel — emit a single-line stderr log `brief-skill: overwrite-cancelled at {path}` and HALT with exit code 5 (do not chain to step 6; the run produced no new artifact).
+- **[N]** Cancel: emit a single-line stderr log `brief-skill: overwrite-cancelled at {path}` and HALT with exit code 5 (do not chain to step 6; the run produced no new artifact).
 
 **GATE [default: HALT unless `force` was supplied]**: headless (`{headless_mode}` is true), unless the ratify check printed `same`:
 
@@ -138,11 +138,11 @@ uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amen
 Either way, on success the writer prints `{status, brief_path, version, bytes, warnings}`, which the call saves in `{run_dir}/brief-write.json`.
 
 **On script failure (non-zero exit):**
-- Exit 1 (validation/invariant): The error JSON on stderr names the offending field. This indicates a context-assembly bug, not a user error — surface the message to the user, log it, then HALT.
-  - Interactive: **HALT** — display the error JSON's `message` field.
+- Exit 1 (validation/invariant): The error JSON on stderr names the offending field. This indicates a context-assembly bug, not a user error: surface the message to the user, log it, then HALT.
+  - Interactive: **HALT** (display the error JSON's `message` field).
   - Headless: emit the halt envelope first, `uv run {emitEnvelopeHelper} emit-halt --workflow skf-brief-skill --run-dir "{run_dir}" --target stderr --halt-reason input-invalid`, then HALT (exit code 2).
 - Exit 2 (I/O failure): The atomic write failed (target unwritable, disk full, etc.). On a ratify run it can also mean the brief at `{ratify_source_path}` could not be read: show the error JSON's `message` field.
-  - Interactive: **HALT** — "**Error:** Failed to write skill-brief.yaml. Check that the directory is writable and try again."
+  - Interactive: **HALT** ("**Error:** Failed to write skill-brief.yaml. Check that the directory is writable and try again.")
   - Headless: emit the halt envelope first, `uv run {emitEnvelopeHelper} emit-halt --workflow skf-brief-skill --run-dir "{run_dir}" --target stderr --halt-reason write-failed`, then HALT (exit code 4).
 
 **On success:** capture `brief_path` and `version` from the response envelope in `{run_dir}/brief-write.json` (§4b, §6 and §6b need them), and record its `warnings[]` with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/brief-write.json"`.

@@ -27,7 +27,7 @@ Execute the drop decisions recorded in step 1: update the export manifest, rebui
 ## Rules
 
 - Focus only on manifest update, context rebuild, and (in purge mode) file deletion
-- Do not re-prompt the user — decisions were made in step 1
+- Do not re-prompt the user: decisions were made in step 1
 - Do not delete files in deprecate mode; do not widen deletion scope beyond `affected_directories`
 - Report each stage's outcome as it completes
 - Record each degraded outcome as a warning the moment it happens, with the text the section names, so the envelope and the result record carry it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'`, a single quote in it written as a backtick. If the command fails, go on: only that entry is lost.

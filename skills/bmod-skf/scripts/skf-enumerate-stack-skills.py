@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Enumerate Stack Skills — inventory skill packages + resolve exports.
+"""SKF Enumerate Stack Skills: inventory skill packages + resolve exports.
 
 Replaces the LLM-orchestrated "Exports resolution order" cascade in
 `skills/skf-create-stack-skill/references/compose-extract.md` §1. The stage
@@ -106,23 +106,23 @@ of another shape, so a caller never reopens metadata.json to read it.
 
 Exports resolution cascade (must match compose-extract.md §1):
 
-  1. metadata.json — if present, valid JSON, and contains an `exports[]`
+  1. metadata.json: if present, valid JSON, and contains an `exports[]`
      array: use the list, mark exports_source="metadata", compute
      metadata_hash = sha256: + sha256(metadata.json content).
-     The metadata.json hash is computed even if exports[] is empty —
+     The metadata.json hash is computed even if exports[] is empty;
      callers may want to detect "exports intentionally empty" vs
      "no metadata at all".
 
-  2. references/*.md — scan top-level `*.md` files under references/
+  2. references/*.md: scan top-level `*.md` files under references/
      for an `## API` or `## Exports` section. Bulleted list items in
      that section become exports. Set exports_source="references"
      (metadata_hash stays the digest of metadata.json when one was read).
 
-  3. SKILL.md prose — look for an `## Exports` or `## API Surface`
+  3. SKILL.md prose: look for an `## Exports` or `## API Surface`
      section and parse its bulleted list. Set exports_source="skill-md"
      (metadata_hash stays the digest of metadata.json when one was read).
 
-  4. None of the above — exports=[], exports_source="unknown",
+  4. None of the above: exports=[], exports_source="unknown",
      confidence="T1-low", append a warning
      `"<skill-name>: no exports found via any resolution path"`.
 
@@ -161,7 +161,7 @@ Cycle detection:
 
   metadata.json may declare `composes: ["<skill-name>", ...]` referencing
   other skill packages in this skills-root (compose mode). If A composes
-  B and B composes A — directly or transitively — append the cycle's
+  B and B composes A, directly or transitively, append the cycle's
   starting node to `cycles[]` and emit a warning. Cycles do not abort
   enumeration; the inventory still lists every skill.
 
@@ -175,7 +175,7 @@ Warnings:
 Per-skill errors (malformed metadata.json, OSError, etc.) are captured
 as warnings on the top-level result; they do not exit the process.
 
-Optional derived output (additive flags — off by default, so existing
+Optional derived output (additive flags, off by default, so existing
 consumers that read only skills/cycles/warnings are unaffected):
 
   --pairs
@@ -192,11 +192,11 @@ consumers that read only skills/cycles/warnings are unaffected):
       Attach the inventory reliability verdict computed from the counts
       the script already owns, over the skills SKF generated and their
       warnings; `not_skf_output` never counts:
-        skill_count       — len(skills)
-        warning_count     — len(warnings)
-        unreliable_ratio  — warning_count / (skill_count + warning_count),
+        skill_count:        len(skills)
+        warning_count:      len(warnings)
+        unreliable_ratio:   warning_count / (skill_count + warning_count),
                             or 0.0 when the inventory is empty
-        inventory_reliable — unreliable_ratio <= 0.20 (the RELIABILITY
+        inventory_reliable: unreliable_ratio <= 0.20 (the RELIABILITY
                             THRESHOLD lives here, in one unit-tested place,
                             so consuming prompts read a boolean instead of
                             re-deriving a ratio + threshold comparison).
@@ -471,7 +471,7 @@ REASON_NO_SKF_PACKAGE = "no-skf-package"
 REASON_OUTSIDE_SKILLS_ROOT = "outside-skills-root"
 
 # Section headings recognised in the references/ cascade and the SKILL.md
-# cascade. Case-sensitive — these are the canonical SKF heading forms
+# cascade. Case-sensitive: these are the canonical SKF heading forms
 # this helper reads; compose-extract.md §1 leaves the cascade to it.
 _REFERENCES_HEADINGS = ("## API", "## Exports")
 _SKILL_MD_HEADINGS = ("## Exports", "## API Surface")
@@ -484,7 +484,7 @@ _LIST_ITEM_RE = re.compile(
     r"^\s*[-*+]\s+`?([A-Za-z_][A-Za-z0-9_.]*)`?",
 )
 
-# H2 boundary — any `## ...` line ends the current section.
+# H2 boundary: any `## ...` line ends the current section.
 _H2_BOUNDARY_RE = re.compile(r"^## ")
 
 
@@ -560,7 +560,7 @@ def _resolve_from_metadata(skill_dir: Path) -> tuple[list[str] | None, str | Non
         data = json.loads(raw_bytes.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         warnings.append(f"metadata.json is not valid JSON: {exc}")
-        # Hash is still useful — record it so callers can correlate
+        # Hash is still useful; record it so callers can correlate
         # malformed files across runs.
         return None, metadata_hash, [], warnings, {}
 
@@ -573,7 +573,7 @@ def _resolve_from_metadata(skill_dir: Path) -> tuple[list[str] | None, str | Non
 
     if "exports" not in data:
         # metadata.json exists and is valid JSON but lacks an exports
-        # field — fall through to references/ cascade. Carry the hash
+        # field: fall through to references/ cascade. Carry the hash
         # forward so callers see metadata existed.
         return None, metadata_hash, composes, warnings, data
 
@@ -795,9 +795,9 @@ def resolve_skill(skill_dir: Path, skill_name: str) -> tuple[dict, list[str], li
     """Build the result entry for a single skill directory.
 
     Returns (entry, composes, warnings).
-      entry      — the dict that will land in result["skills"][]
-      composes   — list of skill names this one declares as composed (cycle input)
-      warnings   — strings to append to result["warnings"][]
+      entry:       the dict that will land in result["skills"][]
+      composes:    list of skill names this one declares as composed (cycle input)
+      warnings:    strings to append to result["warnings"][]
     """
     warnings: list[str] = []
 
@@ -848,7 +848,7 @@ def detect_cycles(graph: dict[str, list[str]]) -> list[str]:
 
     Returns a sorted list of nodes from which a cycle is reachable.
     Each cycle is represented once by the lexicographically-smallest
-    node on it — keeps output deterministic across runs without
+    node on it: keeps output deterministic across runs without
     requiring callers to interpret a path.
 
     Algorithm: DFS with WHITE/GRAY/BLACK colouring. A back-edge to a
@@ -891,7 +891,7 @@ def detect_cycles(graph: dict[str, list[str]]) -> list[str]:
 
 
 def _version_sort_key(name: str) -> tuple:
-    """Sort key for version directory names — higher sorts as newer.
+    """Sort key for version directory names: higher sorts as newer.
 
     Parses the leading dotted numeric core (`N.N.N`); a pre-release suffix
     (`-rc1`, `-beta.2`, ...) ranks below the same core release. Names without
@@ -1137,7 +1137,7 @@ def enumerate_stack_skills(skills_root: Path) -> dict:
         try:
             skill_dir, problems = _skf_package(child, name)
             foreign = skill_dir is None and not problems and _looks_like_skill(child, name)
-        except Exception as exc:  # noqa: BLE001 — per-skill failures are warnings, not fatal
+        except Exception as exc:  # noqa: BLE001 (per-skill failures are warnings, not fatal)
             # An unreadable folder raises OSError; a metadata.json nested
             # too deeply for the JSON parser raises RecursionError.
             result["warnings"].append(f"{name}: failed to resolve package dir ({exc})")
@@ -1160,7 +1160,7 @@ def enumerate_stack_skills(skills_root: Path) -> dict:
 
         try:
             entry, composes, skill_warnings = resolve_skill(skill_dir, name)
-        except Exception as exc:  # noqa: BLE001 — per-skill failures are warnings, not fatal
+        except Exception as exc:  # noqa: BLE001 (per-skill failures are warnings, not fatal)
             result["warnings"].append(f"{name}: enumeration failed: {exc}")
             continue
 
@@ -1188,7 +1188,7 @@ def compute_pairs(skills: list[dict]) -> list[dict]:
     """Deterministic unique library pairs from an inventory's skills[].
 
     Returns `[{"library_a": a, "library_b": b}, ...]` over every
-    combination of the sorted, deduplicated skill names — exactly
+    combination of the sorted, deduplicated skill names: exactly
     N*(N-1)/2 entries for N distinct names. Sorting first makes the order
     independent of directory-scan order and byte-stable across runs; the
     dedup guards against a pathological repeated name yielding a duplicate
@@ -1688,7 +1688,7 @@ def _cmd_enumerate(args: argparse.Namespace) -> int:
             print("error: --bundle-entries names no skill", file=sys.stderr)
             return 1
     result = enumerate_stack_skills(skills_root)
-    # Additive derived output — attached only when the flag is set, so the
+    # Additive derived output: attached only when the flag is set, so the
     # default shape stays {skills, cycles, warnings, not_skf_output}.
     if args.pairs:
         result["pairs"] = compute_pairs(result["skills"])

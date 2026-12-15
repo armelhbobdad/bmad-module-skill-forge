@@ -966,7 +966,7 @@ def _bound(text: str) -> set[str]:
     """The snake_case names a stage file binds, in each form its prose binds one."""
     found = set()
     for pattern in (r"`\{(\w+)\}` ←", r"`(\w+)` ← ", r"`(\w+)` = ", r"`(\w+) = (?:true|false)`",
-                    r"(?:selection|input) as `(\w+)`", r"[Bb]ind `(\w+)` to ", r"^- `(\w+)` \W "):
+                    r"(?:selection|input) as `(\w+)`", r"[Bb]ind `(\w+)` to ", r"^- `(\w+)`(?: \W|:) "):
         found |= set(re.findall(pattern, text, re.M))
     return {name for name in found if name == name.lower()}
 

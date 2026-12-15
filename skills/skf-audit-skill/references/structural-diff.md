@@ -18,7 +18,7 @@ Compare the provenance map create-skill wrote with step 2's re-index snapshot: a
 
 ## Rules
 
-- Focus only on structural comparison — added/removed/changed exports
+- Focus only on structural comparison: added/removed/changed exports
 - Do not classify severity (Step 05) or suggest remediation (Step 06)
 - Save each helper's JSON in `{auditDataFolder}`: step 5 classifies those files, not the tables this step renders, and §5 renders the tables from them
 - `{is_stack_skill}` is the `is_stack_skill` value step 1 §6 wrote into {outputFile}'s frontmatter: read it there, not from memory, so a compacted session still diffs a stack library by library

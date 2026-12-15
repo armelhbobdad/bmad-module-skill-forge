@@ -7,12 +7,12 @@ Skills are stored in a version-nested directory structure that allows multiple v
 ## Rationale
 
 Without version-aware paths:
-- Updating a skill for cognee v0.6.0 overwrites the v0.5.0 skill — users pinned to v0.5.0 lose their instructions
+- Updating a skill for cognee v0.6.0 overwrites the v0.5.0 skill: users pinned to v0.5.0 lose their instructions
 - Audit and provenance comparisons cannot span version boundaries
 - Skills cannot be distributed to registries that serve multiple versions
 
 With version-aware paths:
-- Multiple versions coexist under `{skill-name}/` — no data loss on update
+- Multiple versions coexist under `{skill-name}/`: no data loss on update
 - Provenance, evidence, and test reports are preserved per-version
 - The inner `{skill-name}/` directory is a standalone agentskills.io package, directly installable via `npx skills add`
 
@@ -24,18 +24,18 @@ All workflows MUST use these templates when constructing paths. Never hardcode p
 
 | Template | Resolves To | Usage |
 |----------|------------|-------|
-| `{skill_package}` | `{skills_output_folder}/{skill-name}/{version}/{skill-name}/` | Skill package root — where SKILL.md, metadata.json, context-snippet.md, references/, scripts/, assets/ live |
+| `{skill_package}` | `{skills_output_folder}/{skill-name}/{version}/{skill-name}/` | Skill package root, where SKILL.md, metadata.json, context-snippet.md, references/, scripts/, assets/ live |
 | `{skill_group}` | `{skills_output_folder}/{skill-name}/` | Parent directory for all versions of a skill |
-| `{active_skill}` | `{skills_output_folder}/{skill-name}/active/{skill-name}/` | Resolved via `active` symlink — stable path to the current version |
+| `{active_skill}` | `{skills_output_folder}/{skill-name}/active/{skill-name}/` | Resolved via `active` symlink; stable path to the current version |
 
 ### forge_data_folder (Workspace Artifacts)
 
 | Template | Resolves To | Usage |
 |----------|------------|-------|
-| `{forge_version}` | `{forge_data_folder}/{skill-name}/{version}/` | Version-specific workspace artifacts — provenance-map.json, evidence-report.md, extraction-rules.yaml, test-report |
-| `{forge_group}` | `{forge_data_folder}/{skill-name}/` | Parent directory — contains skill-brief.yaml (version-independent) and version subdirectories |
+| `{forge_version}` | `{forge_data_folder}/{skill-name}/{version}/` | Version-specific workspace artifacts: provenance-map.json, evidence-report.md, extraction-rules.yaml, test-report |
+| `{forge_group}` | `{forge_data_folder}/{skill-name}/` | Parent directory: contains skill-brief.yaml (version-independent) and version subdirectories |
 
-### IDE Skill Root Paths (Unchanged — Flat)
+### IDE Skill Root Paths (Unchanged, Flat)
 
 Each IDE has its own skill root path derived from its `target_dir` in `platform-codes.yaml`. The snippet `root:` line uses this path. Examples:
 
@@ -82,7 +82,7 @@ IDE skill root paths are **not versioned**. The export workflow resolves the act
           integrations/
 ```
 
-The inner `{skill-name}/` directory IS the agentskills.io-compliant skill package. The version directory is an organizational wrapper. The `name` field in SKILL.md frontmatter matches the inner directory name — spec compliance is preserved.
+The inner `{skill-name}/` directory IS the agentskills.io-compliant skill package. The version directory is an organizational wrapper. The `name` field in SKILL.md frontmatter matches the inner directory name: spec compliance is preserved.
 
 ### forge_data_folder
 
@@ -109,11 +109,11 @@ The inner `{skill-name}/` directory IS the agentskills.io-compliant skill packag
   improvement-queue/
 ```
 
-`skill-brief.yaml` stays at `{forge_group}` level — the brief is a workflow input that defines extraction scope, not a versioned output.
+`skill-brief.yaml` stays at `{forge_group}` level: the brief is a workflow input that defines extraction scope, not a versioned output.
 
 `test-findings-{run_id}.json` is test-skill's gap ledger, beside the test report of the same run. test-skill writes that report as `.skf-test-report-{skill-name}-{run_id}.md` while it runs and renames it to `test-report-{skill-name}-{run_id}.md` once its checks pass, so a halted run leaves only the hidden name, which no consumer reads. `.skf-audit/{timestamp}/` holds audit-skill's stage data for the drift report of the same timestamp: the scan list, the recipe runner's extraction and the exports read by eye (`scan-files.json`, `extraction.json`, one `export-details-{n}.json` per worker), `structural-diff.json`, the relocation check's candidates and finds (`relocation-candidates.json`, `relocations.json`), `file-drift.json`, `semantic-findings.json` or, for a compose-mode stack, `constituent-freshness.json`, then `findings.json` and `severity.json`. `manual-backup/` holds an earlier `SKILL.md` that create-skill's promotion kept (`skf-promote-staged.py --carry-manual`) because a re-run of the version lacked one of its hand-written `[MANUAL]` blocks, one file per run that needed it.
 
-The brief's `.bak` copy and `.brief-draft.json` sit beside it, and a stack group also holds `create-stack-skill-result-latest.json`. Names holding `.skf-` (locks such as `.skf-update.lock`, update-skill's `.skf-update-manual-inventory.json` beside it, and staging) and a stack's `*-tmp` staging folders are SKF's too; while a rename runs, its lock is `{forge_data_folder}/.skf-rename-{skill-name}.lock`. `_campaign/` and `improvement-queue/` are SKF's own folders, never a skill's. Older skills may still hold the provenance map, evidence report, extraction rules and test reports directly in `{skill-name}/` (the flat layout — see Migration), and a `.manual-inventory.json` in a version folder, where update-skill once kept the [MANUAL] inventory it now keeps beside its lock.
+The brief's `.bak` copy and `.brief-draft.json` sit beside it, and a stack group also holds `create-stack-skill-result-latest.json`. Names holding `.skf-` (locks such as `.skf-update.lock`, update-skill's `.skf-update-manual-inventory.json` beside it, and staging) and a stack's `*-tmp` staging folders are SKF's too; while a rename runs, its lock is `{forge_data_folder}/.skf-rename-{skill-name}.lock`. `_campaign/` and `improvement-queue/` are SKF's own folders, never a skill's. Older skills may still hold the provenance map, evidence report, extraction rules and test reports directly in `{skill-name}/` (the flat layout; see Migration), and a `.manual-inventory.json` in a version folder, where update-skill once kept the [MANUAL] inventory it now keeps beside its lock.
 
 An `evidence-report-fallback.md` in a version folder is an older test-skill run's threshold fallback record: test-skill now records a fallback in the test report's Completeness Score section, and the inventory still counts the file as SKF's.
 
@@ -141,7 +141,7 @@ When reading artifacts, resolve the skill path using the export manifest:
 2. Look up the skill name in `exports`
 3. Read `active_version` to get the target version
 4. **Manifest-lag guard.** If the `active` symlink at `{skill_group}/active` resolves to a *different* version than the manifest's `active_version`, prefer the **symlink target** and emit an Info note. The manifest `active_version` only changes when `export-skill` runs or `drop-skill` keeps another version, but the `active` symlink is flipped forward by CS, SS and US the instant each commits a new version, and by QS unless it keeps `active` on another workflow's build (Writing Workflows step 6). So in the canonical SS→TS→EX order the manifest lags the just-forged version in the window between forge and export: a manifest-first read would otherwise resolve the *previously exported* version. Preferring the symlink target closes this gap (and, for `export-skill`, makes that export publish the forged version and reconcile the manifest). This guard never overrides legitimate state: a `drop-skill` purge repoints the symlink only when it names the purged version, and then to the manifest's `active_version` when it can. Two workflows can flip the symlink *backward*, each recording that version as `active_version` in the same run: `export-skill --version` (the drop guard's recovery runs it, see Drop below), which halts and asks for the plain export that reconciles them when that manifest write fails after the flip, and `drop-skill`'s Keep, which halts in that case too, and whose re-run with the same arguments reconciles them. So the only other divergence is a backward flip the user makes by hand: the next `export-skill` run then publishes that version, which is what the user asked for.
-5. Resolve to `{skill_package}` using the chosen version — the symlink target when it diverges per step 4, otherwise `active_version`
+5. Resolve to `{skill_package}` using the chosen version: the symlink target when it diverges per step 4, otherwise `active_version`
 6. If manifest does not contain the skill: check for `active` symlink at `{skill_group}/active`
 7. If neither manifest nor symlink: fall back to flat-path resolution, only behind the ownership gate (see Ownership and Migration below)
 
@@ -186,7 +186,7 @@ The export manifest gains version awareness:
 ```
 
 **Fields:**
-- `schema_version`: `"2"` — enables v1-to-v2 migration detection
+- `schema_version`: `"2"` (enables v1-to-v2 migration detection)
 - `active_version`: The version whose `{skill_package}` supplies the context snippet for the managed section. Must match exactly one version with `status: "active"`
 - `versions.{v}.status`: `"active"` (currently exported), `"archived"` (previously exported, retained on disk), `"deprecated"` (dropped via drop-skill workflow, excluded from all exports), `"draft"` (created but never exported)
 - `versions.{v}.ides`: Array of IDE identifiers from the `ides` of SKF's config whose context file this version was last exported to (e.g. `["claude-code", "cursor"]`). NOT context file names, NOT skill root paths: the canonical IDE identifier used by the installer. Pre-rename manifests used `platforms` for this field; `skf-manifest-ops.py` silently upgrades them on read
@@ -282,7 +282,7 @@ Directory names use the semver version with `+{build}` metadata stripped:
 
 | Source Version | Directory Name | Rule |
 |---------------|---------------|------|
-| `1.0.0` | `1.0.0` | Clean — no transformation |
+| `1.0.0` | `1.0.0` | Clean: no transformation |
 | `0.5.0-beta.1` | `0.5.0-beta.1` | Pre-release preserved |
 | `1.0.0-rc.2+build.456` | `1.0.0-rc.2` | Build metadata stripped per semver spec |
 | `2.0.0+20260404` | `2.0.0` | Build metadata stripped |
@@ -318,19 +318,19 @@ When US, AS, TS or EX encounters a skill at the flat path (`{skills_output_folde
 
 The migration leaves `.export-manifest.json` alone: skf-manifest-ops.py writes a v1 manifest back as v2 the next time it writes the manifest, and `resolve` reads either.
 
-**Migration preserves all content** — [MANUAL] sections, provenance, evidence reports, and scripts/assets are moved, not re-generated.
+**Migration preserves all content**: [MANUAL] sections, provenance, evidence reports, and scripts/assets are moved, not re-generated.
 
 ## Anti-Patterns
 
-- Hardcoding `{skills_output_folder}/{skill-name}/SKILL.md` without version resolution — always use `{skill_package}` template
-- Storing `skill-brief.yaml` inside a version directory — the brief is version-independent
-- Versioning platform root paths — platform paths stay flat, version lives in the forge workspace
-- Using glob patterns to discover snippets across all versions — use the export manifest to resolve the active version
-- Creating version directories with `+` in the name — strip build metadata
-- Writing into, migrating, renaming or purging a skill folder without the ownership check — a folder in `{skills_output_folder}` is SKF output only when a `metadata.json` in it carries an SKF marker, and a folder in `{forge_data_folder}` only when it holds SKF's brief, a result file, or a version folder with a provenance map, evidence report or extraction rules file
+- Hardcoding `{skills_output_folder}/{skill-name}/SKILL.md` without version resolution: always use `{skill_package}` template
+- Storing `skill-brief.yaml` inside a version directory: the brief is version-independent
+- Versioning platform root paths: platform paths stay flat, version lives in the forge workspace
+- Using glob patterns to discover snippets across all versions: use the export manifest to resolve the active version
+- Creating version directories with `+` in the name: strip build metadata
+- Writing into, migrating, renaming or purging a skill folder without the ownership check: a folder in `{skills_output_folder}` is SKF output only when a `metadata.json` in it carries an SKF marker, and a folder in `{forge_data_folder}` only when it holds SKF's brief, a result file, or a version folder with a provenance map, evidence report or extraction rules file
 
 ## Related Fragments
 
-- [agentskills-spec.md](agentskills-spec.md) — the format that `{skill_package}` contents must comply with
-- [skill-lifecycle.md](skill-lifecycle.md) — how versioned artifacts flow through the pipeline
-- [provenance-tracking.md](provenance-tracking.md) — provenance is version-bound and stored per-version in `{forge_version}`
+- [agentskills-spec.md](agentskills-spec.md): the format that `{skill_package}` contents must comply with
+- [skill-lifecycle.md](skill-lifecycle.md): how versioned artifacts flow through the pipeline
+- [provenance-tracking.md](provenance-tracking.md): provenance is version-bound and stored per-version in `{forge_version}`

@@ -13,7 +13,7 @@ Compare what the skill documents about each export (retrieved from its QMD extra
 
 ## Rules
 
-- At Quick/Forge/Forge+ tier, skip the entire analysis — append the skip notice only
+- At Quick/Forge/Forge+ tier, skip the entire analysis; append the skip notice only
 - Find meaning-level changes in the current source; QMD only retrieves what the skill says. Do not repeat structural findings from Step 03
 - Do not classify severity (Step 05)
 
@@ -28,7 +28,7 @@ Append to {outputFile}:
 ```markdown
 ## Semantic Drift
 
-**Status:** Skipped — Semantic diff requires Deep tier (current tier: {tier})
+**Status:** Skipped: Semantic diff requires Deep tier (current tier: {tier})
 
 Semantic analysis checks what the skill documents (retrieved from its QMD collection) against the current source for meaning-level changes that structural diff cannot detect. To enable semantic diff, run setup with QMD available to unlock Deep tier.
 ```
@@ -90,5 +90,5 @@ When the command exits non-zero, its JSON `error`, else its first stderr line, s
 
 ### 5. Update Report and Auto-Proceed
 
-Update {outputFile} frontmatter — append `'semantic-diff'` to `stepsCompleted`. Once the ## Semantic Drift section (or skip notice) has been appended, load, read fully, and execute `{nextStepFile}` (severity classification).
+Update {outputFile} frontmatter: append `'semantic-diff'` to `stepsCompleted`. Once the ## Semantic Drift section (or skip notice) has been appended, load, read fully, and execute `{nextStepFile}` (severity classification).
 

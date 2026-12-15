@@ -16,7 +16,7 @@ rebuildManagedSectionsHelper: '{project-root}/_bmad/skf/scripts/skf-rebuild-mana
 
 ## STEP GOAL:
 
-Identify exactly what the user wants to drop — which skill, which version(s), and whether the drop is a soft deprecation (manifest-only) or a hard purge (files deleted). Enforce the active version guard, gather the list of affected directories, and obtain explicit user confirmation before any write or delete operation is scheduled.
+Identify exactly what the user wants to drop: which skill, which version(s), and whether the drop is a soft deprecation (manifest-only) or a hard purge (files deleted). Enforce the active version guard, gather the list of affected directories, and obtain explicit user confirmation before any write or delete operation is scheduled.
 
 ## Rules
 
@@ -166,7 +166,7 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --decision < "{run_dir}
 
 If the command fails, go on: only that entry is lost.
 
-**If `target_in_manifest = false`:** Skip this prompt — soft-deprecate is meaningless without a manifest entry to mark, so only a purge applies. Take the first case that matches:
+**If `target_in_manifest = false`:** Skip this prompt; soft-deprecate is meaningless without a manifest entry to mark, so only a purge applies. Take the first case that matches:
 
 1. A `mode` argument other than `purge`: HALT (exit code 2, `halt_reason: "input-invalid"`, phase `select:mode`), with `skill: "{target_skill}"` in the halt envelope: "`{target_skill}` has no manifest entry, so there is nothing to deprecate. Re-run with `--mode purge` to delete it."
 2. `{headless_mode}` is true and no `mode` argument was passed: HALT (exit code 2, `halt_reason: "input-missing"`, phase `select:mode`), with `skill: "{target_skill}"` in the halt envelope: "headless mode: `{target_skill}` has no manifest entry, so only a purge applies; re-run with `--mode purge`."
@@ -251,7 +251,7 @@ Display the full operation summary with the blast-radius summary line ahead of t
   Scope:   {versions_count} version(s), ~{bytes_total} on disk, will rebuild {context_files_count} context file(s)
   Files:
     {for each path in affected_directories, list one per line}
-    {or "(retained on disk — soft drop)" if drop_mode == "deprecate"}
+    {or "(retained on disk: soft drop)" if drop_mode == "deprecate"}
     {if forge_left_in_place:} Left in place (not SKF output): {forge_left_in_place}{if forge_errors is non-empty: ": " + forge_errors}
 
 {if drop_mode == "purge":}
@@ -265,7 +265,7 @@ Proceed? [Y/N]
 **If `--dry-run` was passed**, it takes precedence over the headless auto-confirm: skip the Y/N prompt even when `{headless_mode}` is true, change nothing, and display the `[DRY RUN]` line with the resolved selection, so the user can re-run with the same values when ready to commit:
 
 ```
-**[DRY RUN] No changes were made — preview above shows what would be dropped.**
+**[DRY RUN] No changes were made: preview above shows what would be dropped.**
 
 Resolved selection:
   Skill:   {target_skill}

@@ -4,10 +4,10 @@ type: static-reference
 
 # provenance-map.json Schema
 
-Canonical schema templates for the workspace `provenance-map.json` artifact written in step 7 §7. Two variants exist — choose by the run's resolved mode:
+Canonical schema templates for the workspace `provenance-map.json` artifact written in step 7 §7. Two variants exist: choose by the run's resolved mode:
 
-- **code-mode** — when the workflow analyzed a real codebase with manifest files and AST-extracted exports
-- **compose-mode** — when the workflow synthesized a stack from pre-generated constituent skills + an architecture document
+- **code-mode**: when the workflow analyzed a real codebase with manifest files and AST-extracted exports
+- **compose-mode**: when the workflow synthesized a stack from pre-generated constituent skills + an architecture document
 
 Both variants share the top-level `provenance_version`, `skill_name`, `skill_type`, `generated_at`, `entries[]`, and `integrations[]` shape. They differ in source-anchor fields (`source_repo` / `source_commit` / `source_ref`), in `entries[].extraction_method` values, in `integrations[].detection_method` values, and in compose-mode's additional `constituents[]` array which enables drift detection via metadata-hash comparison.
 

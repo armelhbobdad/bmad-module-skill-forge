@@ -17,12 +17,12 @@ emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.p
 
 ## STEP GOAL:
 
-Fetch remote documentation from brief-specified URLs using whatever web fetching capability is available in the agent's environment, extract API information, and add T3-confidence content to the extraction inventory. Tool-agnostic — the agent uses Firecrawl, WebFetch, web-reader, curl, or any available web tool.
+Fetch remote documentation from brief-specified URLs using whatever web fetching capability is available in the agent's environment, extract API information, and add T3-confidence content to the extraction inventory. Tool-agnostic: the agent uses Firecrawl, WebFetch, web-reader, curl, or any available web tool.
 
 ## Rules
 
-- No tier gate — runs at any tier when `doc_urls` are present in the brief
-- Tool-agnostic — use whatever web fetching capability is available
+- No tier gate: runs at any tier when `doc_urls` are present in the brief
+- Tool-agnostic: use whatever web fetching capability is available
 - Do not halt the workflow if web fetching is unavailable or fails, with one exception: a `docs-only` brief left with nothing to compile halts at §5's zero-content check, before anything is staged. The user may still stop the run at §5's zero-export gate ([R])
 - Do not override existing T1, T1-low, or T2 extraction data with T3 content
 - Never delete the staging directory of a `docs-only` skill, whose only source corpus is the fetched pages, of a whole-language reference, whose Language Guide step 5 reads from them, or, at Deep tier, of any brief: it is the source path of the `{skill-name}-docs` QMD collection §5b registers
@@ -36,7 +36,7 @@ Evaluate the following conditions. **If the condition fails, skip silently to se
 
 1. **`doc_urls` is present in the brief data:** Check that `doc_urls` contains at least one URL entry from step 1 context. If `doc_urls` is absent or empty, skip silently.
 
-No tier gate — if `doc_urls` are present, this step runs at Quick, Forge, and Deep tiers alike.
+No tier gate: if `doc_urls` are present, this step runs at Quick, Forge, and Deep tiers alike.
 
 **Determine assembly shape (whole-language gate).** Use `{deriveAssemblyShapeHelper}` (SKF's `skf-derive-assembly-shape.py` helper under the module root) and run it on the brief:
 
@@ -48,7 +48,7 @@ If the result's `assembly_shape` is `whole-language-reference` (the brief carrie
 
 ### 2. Security Notice
 
-Display an informational notice (not a gate — the user already approved these URLs in the brief):
+Display an informational notice (not a gate: the user already approved these URLs in the brief):
 
 "**Documentation fetch:** The following external URLs will be fetched:
 {for each URL: `- {label}: {url}`}
@@ -57,7 +57,7 @@ Content fetched from external URLs is classified as **T3** (external, untrusted)
 
 ### 3. Fetch Documentation
 
-**Discover available web fetching capability.** Try tools in any order — use whatever is accessible in the current environment (e.g., Firecrawl scrape, WebFetch, web-reader, MCP fetch, curl, browser tools). If no web fetching capability can be found:
+**Discover available web fetching capability.** Try tools in any order, using whatever is accessible in the current environment (e.g., Firecrawl scrape, WebFetch, web-reader, MCP fetch, curl, browser tools). If no web fetching capability can be found:
 
 - Log warning: "No web fetching capability available in this environment. Skipping documentation fetch."
 - Continue at §5's **Zero-content check**: nothing was fetched.
@@ -211,7 +211,7 @@ SKF_T3
    SKF_REGISTRY_ENTRY
    ```
 
-**If QMD indexing fails:** Warn: "QMD indexing of fetched docs failed. T3 items are still in the extraction inventory — enrichment will proceed without QMD-indexed docs." Continue.
+**If QMD indexing fails:** Warn: "QMD indexing of fetched docs failed. T3 items are still in the extraction inventory; enrichment will proceed without QMD-indexed docs." Continue.
 
 ### 5c. Keep or Remove the Fetched Pages
 
@@ -224,8 +224,8 @@ Display:
 "**Documentation fetch complete.**
 **URLs processed:** {fetched}/{total}
 **T3 items extracted:** {count}
-**Confidence:** All doc-fetched items are T3 — `[EXT:{url}]` citations applied.
-{If docs-only mode: '**Mode:** Docs-only — all skill content is T3. source_authority: community'}
+**Confidence:** All doc-fetched items are T3, with `[EXT:{url}]` citations applied.
+{If docs-only mode: '**Mode:** Docs-only: all skill content is T3. source_authority: community'}
 {If docs-only mode, a whole-language reference or a Deep-tier run that saved a page: '**Docs corpus kept:** `{docs_staging}`{if the `{skill-name}-docs` collection was registered in §5b: ', the source path of QMD collection `{skill-name}-docs`'}'}
 
 Proceeding to enrichment..."

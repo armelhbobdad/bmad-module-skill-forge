@@ -2,12 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Description Guard — defend SKILL.md frontmatter description against
+"""SKF Description Guard: defend SKILL.md frontmatter description against
 well-meaning tool rewrites.
 
 Validators that rewrite a SKILL.md (SKF Skill Check's `check --fix`, and
 skill-check's `check --fix` and `split-body` before it) may
-rewrite the frontmatter `description` field — replace it with a generic
+rewrite the frontmatter `description` field: replace it with a generic
 version, truncate it, or re-introduce angle-bracket tokens that earlier
 sanitization removed. The compiled/merged description on disk is the
 authoritative one; losing it breaks agent discovery quality.
@@ -49,12 +49,12 @@ Subcommands:
       where `description` is the value now on disk. No shell quoting of the
       description is involved, so backticks and `$` in it are safe.
 
-Token-stream comparison is the documented sweet spot — catches replaced
+Token-stream comparison is the documented sweet spot: catches replaced
 words, truncation, and reintroduced angle-brackets while ignoring cosmetic
 whitespace fixes (trailing newline, re-wrapped quoted strings). See
 skills/bmod-skf/scripts/shared/references/description-guard-protocol.md for the full protocol.
 
-CLI — invoke via `uv run` so the PEP 723 PyYAML dependency declared above
+CLI: invoke via `uv run` so the PEP 723 PyYAML dependency declared above
 is auto-resolved:
 
   uv run skf-description-guard.py capture <skill-md>
@@ -66,10 +66,10 @@ is auto-resolved:
   uv run skf-description-guard.py sanitize <skill-md>
 
 Exit codes:
-  0  — operation succeeded (including no-divergence verify)
-  1  — user error (bad args, empty captured description, file missing,
+  0:   operation succeeded (including no-divergence verify)
+  1:   user error (bad args, empty captured description, file missing,
        frontmatter unparseable)
-  2  — operation failure (restore or sanitize write failed)
+  2:   operation failure (restore or sanitize write failed)
 """
 
 from __future__ import annotations
@@ -149,11 +149,11 @@ def classify_divergence(captured: str, current: str) -> str:
     """Compare two descriptions and classify the difference.
 
     Returns one of:
-      "none"            — strings are byte-identical
-      "whitespace-only" — token streams match but raw strings differ
-      "replaced"        — token streams differ (semantic content change)
-      "truncated"       — current's tokens are a strict prefix of captured's
-      "deleted"         — current is empty/whitespace-only and captured is not
+      "none":             strings are byte-identical
+      "whitespace-only":  token streams match but raw strings differ
+      "replaced":         token streams differ (semantic content change)
+      "truncated":        current's tokens are a strict prefix of captured's
+      "deleted":          current is empty/whitespace-only and captured is not
     """
     if captured == current:
         return "none"
@@ -192,7 +192,7 @@ def restore_description(skill_md: Path, captured: str) -> None:
     Key order is preserved (PyYAML's `safe_dump` honours dict insertion order;
     this module's `requires-python = ">=3.11"` guarantees ordered dicts).
     Quoting style of *other* fields may change to whatever `safe_dump`
-    chooses for each scalar — downstream readers parse YAML, so any valid
+    chooses for each scalar; downstream readers parse YAML, so any valid
     YAML emission is acceptable.
     """
     if not captured.strip():
@@ -218,7 +218,7 @@ def restore_description(skill_md: Path, captured: str) -> None:
 
     # `width=10**9` keeps the description on one line regardless of length;
     # PyYAML otherwise inserts line breaks at ~80 chars which would re-introduce
-    # folded-scalar continuation lines — the exact failure mode this rewrite fixes.
+    # folded-scalar continuation lines, the exact failure mode this rewrite fixes.
     new_fm = yaml.safe_dump(
         fm,
         sort_keys=False,

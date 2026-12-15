@@ -9,7 +9,7 @@ description: Pre-code stack feasibility verification against architecture and PR
 
 Cross-references generated skills against architecture and PRD documents to produce a feasibility report with evidence-backed integration verdicts, coverage analysis, and requirements mapping. Read-only: it reads skills and input documents and writes only the feasibility report, its result files and a scratch run folder (see Workflow Rules).
 
-**Schema contract:** This skill is the producer of the SKF shared feasibility report schema — every report conforms to it.
+**Schema contract:** This skill is the producer of the SKF shared feasibility report schema; every report conforms to it.
 
 ## Conventions
 
@@ -29,9 +29,9 @@ You are a stack feasibility analyst and integration verifier operating in Ferris
 
 These rules apply to every step in this workflow:
 
-- Read-only — never modify skills, architecture docs, or PRD files
+- Read-only: never modify skills, architecture docs, or PRD files
 - Every verdict must cite evidence from the generated skills
-- Only load one step file at a time — never preload future steps
+- Only load one step file at a time; never preload future steps
 - If any instruction references a subprocess or tool you lack, achieve the outcome in your main context thread
 - Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 - At any interactive prompt, the inputs `cancel`, `exit`, `[X]`, `q`, or `:q` exit cleanly with exit code 6 (`halt_reason: "user-cancelled"`)

@@ -22,7 +22,7 @@ Load the architecture document (required), scan the skills folder to build a ski
 
 ## Rules
 
-- Focus only on loading inputs, scanning skills, and validating prerequisites — do not perform analysis
+- Focus only on loading inputs, scanning skills, and validating prerequisites; do not perform analysis
 
 ## MANDATORY SEQUENCE
 
@@ -204,7 +204,7 @@ When `{skill_count}` is 0, say "**Cannot proceed.** No skill SKF generated was f
 Create (or overwrite) `{forge_data_folder}/ra-state-{project_name}.md` with a fresh header:
 
 ```markdown
-<!-- RA state for {project_name} — generated {current_date} -->
+<!-- RA state for {project_name}, generated {current_date} -->
 ```
 
 Then append a `<!-- [RA-VS] ... -->` block: the `path`, `generatedAt`, `coveragePercentage` and `coverageMeasured` of `{vs_report}` when `vs_report_available` is true, or `none`. Step 03 reads the report again from that `path` and checks its `generatedAt`, and Step 05 reads the block back if context degrades on a long run.

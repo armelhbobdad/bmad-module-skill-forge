@@ -62,7 +62,7 @@ and use the path it prints as `<name>`. If the rename fails, HARD HALT (exit cod
 
 **Apply tier override:** Read `{sidecar_path}/preferences.yaml`. If `tier_override` is set and is a valid tier value (Quick, Forge, Forge+, or Deep), use it instead of the detected tier.
 
-"**Forge tier detected:** {tier} — analysis depth will be calibrated accordingly."
+"**Forge tier detected:** {tier}. Analysis depth will be calibrated accordingly."
 
 ### 2b. Auto Mode Check
 
@@ -183,5 +183,5 @@ nextWorkflow: ''
 
 ### 7. Proceed to Next Step
 
-Initialization is complete and the report is created — immediately load, read the entire file, then execute {nextStepFile}. This step has no user choices.
+Initialization is complete and the report is created. Immediately load, read the entire file, then execute {nextStepFile}. This step has no user choices.
 

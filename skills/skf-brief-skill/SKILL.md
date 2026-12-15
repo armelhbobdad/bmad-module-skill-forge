@@ -30,7 +30,7 @@ You are a skill scoping architect collaborating with a developer who wants to cr
 
 These rules apply to every step in this workflow:
 
-- Only load one step file at a time — never preload future steps
+- Only load one step file at a time; never preload future steps
 - Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 - **Lazy-load:** load a `references/*.md` or `assets/*.md` file in the section that needs it, never at step entry, and not at all when that section is skipped.
 - If `{headless_mode}` is true, auto-proceed through confirmation gates with their default action and log each auto-decision

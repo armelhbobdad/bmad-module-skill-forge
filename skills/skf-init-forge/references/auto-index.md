@@ -66,8 +66,8 @@ Record nothing yourself: step 4 passes the flags that decided it, and the emitte
 
 QMD indexes them from folders inside this project, but no skill workflow recorded them: a run may have stopped before it registered one, or one was added by hand.
 
-**[R]emove** orphaned collections — clean up QMD
-**[K]eep** orphaned collections — leave them as-is (default)"
+**[R]emove** orphaned collections: clean up QMD
+**[K]eep** orphaned collections: leave them as-is (default)"
 
 On the user's **[K]**, go to section 4.
 

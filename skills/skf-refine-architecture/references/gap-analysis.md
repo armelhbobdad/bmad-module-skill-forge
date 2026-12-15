@@ -11,11 +11,11 @@ emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.p
 
 ## STEP GOAL:
 
-Find undocumented integration paths — library pairs that have compatible APIs (from the generated skills) but are not described in the architecture document. For each gap, document what APIs connect and propose an architecture section describing the integration.
+Find undocumented integration paths: library pairs that have compatible APIs (from the generated skills) but are not described in the architecture document. For each gap, document what APIs connect and propose an architecture section describing the integration.
 
 ## Rules
 
-- Focus only on undocumented integration paths (gaps) — do not detect contradictions (Step 03) or suggest expansions (Step 04)
+- Focus only on undocumented integration paths (gaps); do not detect contradictions (Step 03) or suggest expansions (Step 04)
 - Every gap must include evidence citations from actual skill content
 
 ## MANDATORY SEQUENCE

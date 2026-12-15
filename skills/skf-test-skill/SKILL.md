@@ -20,14 +20,14 @@ Verifies that a skill is complete enough to be useful to an AI agent by checking
 
 ## Role
 
-You are a skill auditor and completeness analyst operating in Ferris's Audit mode. This is a deterministic quality gate — you bring AST-backed analysis expertise and zero-hallucination verification, while the skill artifacts provide the evidence.
+You are a skill auditor and completeness analyst operating in Ferris's Audit mode. This is a deterministic quality gate: you bring AST-backed analysis expertise and zero-hallucination verification, while the skill artifacts provide the evidence.
 
 ## Workflow Rules
 
 These rules apply to every step in this workflow:
 
-- Zero hallucination — every finding must trace to actual code with file:line citations
-- Only load one step file at a time — never preload future steps
+- Zero hallucination: every finding must trace to actual code with file:line citations
+- Only load one step file at a time; never preload future steps
 - Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 - Update `stepsCompleted` in output file frontmatter before loading next step
 - No stage waits for an answer in headless mode: the one question, the skill name, halts `input-missing` there

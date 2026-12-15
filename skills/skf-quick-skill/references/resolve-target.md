@@ -14,7 +14,7 @@ To accept a GitHub URL or package name from the user, resolve it to a GitHub rep
 
 ## Rules
 
-- Focus only on resolving the target to a GitHub repository — do not begin extraction or compilation
+- Focus only on resolving the target to a GitHub repository; do not begin extraction or compilation
 - If resolution fails, hard halt with actionable guidance
 - A HARD HALT stages the payload its site gives as `{run_dir}/halt.json` and runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-quick-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"`, unless its site names its own command, and a headless gate stages the decision its site gives as `{run_dir}/decision.json` and runs `uv run {emitEnvelopeHelper} record --workflow skf-quick-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`. A HARD HALT prints, after its envelope, this step's `halt` event when `{headless_mode}` is true. Under `--batch` it ends only this target: then return to `references/batch-mode.md` §3, even when the halt reads as the end of the run (`references/halt-contract.md`).
 - Bind each `{<stem>}` or `{<stem>Helper}` this step runs ← `helpers.<stem>` in the `helpers.json` SKILL.md On Activation step 1 wrote: in `{run_dir}`, or under `--batch` in the batch folder that holds it, the parent folder of `{run_dir}`. Take the `<stem>Helper` path above only when that file holds no `<stem>`. Each step below that resolves a helper from its frontmatter key binds it by this rule; its halt or fallback for a missing helper still applies, and fires only when neither the file nor the frontmatter key names a path that exists, as when the helper was removed after activation.
@@ -27,7 +27,7 @@ To accept a GitHub URL or package name from the user, resolve it to a GitHub rep
 
 **Single-target mode** (default): when the invocation carried a target, take it, with `--language-hint` as `language_hint` and `--scope-hint` as `scope_hint` when they were passed (SKILL.md On Activation step 4), and go on to §1b without the prompt below, in either mode. Otherwise ask:
 
-"**Quick Skill — fastest path to a skill.**
+"**Quick Skill: fastest path to a skill.**
 
 Provide a **GitHub URL**, a **package name** or its **npm, PyPI or crates.io page** and I'll resolve it to source and compile a best-effort SKILL.md.
 
@@ -114,7 +114,7 @@ Select: [C] Continue with 1 · [2] to [n] Use that candidate · [U] Use another 
 - **IF X**: display "Cancelled. No files were written." and HARD HALT with **exit code 6 (user-cancelled)**: stage `{"phase": "resolve-target", "halt_reason": "user-cancelled", "reason": "Cancelled. No files were written.", "skill_package": null}` as `{run_dir}/halt.json`.
 - **GATE [default: C]**: in headless mode, keep the chain's pick and never halt. Record the resolver's `warning` (`also_found_in: ...`) with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "{warning}"`, and the decision: stage `{"gate": "resolve-target.ambiguous-package", "default_action": "C", "taken_action": "C", "reason": "headless: kept the {registry_used} pick"}` as `{run_dir}/decision.json`. Then continue as on `status: "ok"`. To build another candidate headlessly, pass its GitHub URL or a language hint for its registry (`language=` on a batch line).
 
-**If all methods fail — HARD HALT (exit code 3, resolution-failure):**
+**If all methods fail, HARD HALT (exit code 3, resolution-failure):**
 
 "**Resolution failed.** Could not resolve `{package_name}` to a GitHub repository.
 

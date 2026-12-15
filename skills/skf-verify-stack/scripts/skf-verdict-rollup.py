@@ -5,27 +5,27 @@
 # ///
 """Deterministic overall-feasibility verdict rollup for skf-verify-stack (synthesize.md §1).
 
-Deciding each individual finding — is this integration Blocked, is that technology
-Missing, is a requirement Not Addressed — is judgment and happens upstream in
+Deciding each individual finding (is this integration Blocked, is that technology
+Missing, is a requirement Not Addressed) is judgment and happens upstream in
 Steps 02-04, persisted to the report frontmatter/tables. Rolling those already-decided
 counts up into the single overall verdict is *not* judgment: it is a fixed threshold
 ladder with one correct answer per input. Walking a five-tier ordered ladder (with a
 short-circuit, a downgrade rule, and a post-verdict guard) in-prompt lets the headline
-verdict drift between runs, so the token computation lives here. The rationale prose —
-which co-occurring problems to name, how to phrase the recommendation — stays in the
+verdict drift between runs, so the token computation lives here. The rationale prose
+(which co-occurring problems to name, how to phrase the recommendation) stays in the
 prompt; this script emits only the token plus the stable condition codes the prompt
 cites when it writes that rationale.
 
 The ladder (synthesize.md §1 runs it and cites its condition codes; evaluate top-to-bottom,
 first match wins):
 
-  1. Zero-coverage short-circuit  — coveragePercentage == 0  -> NOT_FEASIBLE
+  1. Zero-coverage short-circuit:   coveragePercentage == 0  -> NOT_FEASIBLE
      (no live coverage: analysis is vacuous; the remainder of the ladder is skipped).
-  2. NOT_FEASIBLE                  — any integration Blocked (pairsBlocked > 0).
-  3. CONDITIONALLY_FEASIBLE        — ANY of: a Missing technology (missingCount > 0),
-     a Risky integration (pairsRisky > 0), or — only when the requirements pass ran —
+  2. NOT_FEASIBLE:                   any integration Blocked (pairsBlocked > 0).
+  3. CONDITIONALLY_FEASIBLE:         ANY of: a Missing technology (missingCount > 0),
+     a Risky integration (pairsRisky > 0), or (only when the requirements pass ran)
      a Not Addressed or Partially Fulfilled requirement.
-  4. FEASIBLE                      — none of the above AND zero pairs capped at
+  4. FEASIBLE:                       none of the above AND zero pairs capped at
      Plausible (pairsPlausible == 0). If any pair sits at Plausible, downgrade to
      CONDITIONALLY_FEASIBLE.
 
@@ -257,7 +257,7 @@ def rollup(inp):
 
     matched: list[str] = []
 
-    # 1. Zero-coverage short-circuit — wins over everything else.
+    # 1. Zero-coverage short-circuit: wins over everything else.
     if pct == 0:
         verdict = "NOT_FEASIBLE"
         matched.append("zero-coverage")

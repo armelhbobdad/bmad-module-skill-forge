@@ -106,7 +106,7 @@ The roster's `skills` holds only the skills SKF generated: rename copies and the
 Display the list only when §4 asks for the skill, one line per entry of `skills` as `{name} ({version_count} versions, active: {active_version})`, with "(not in manifest)" appended when its `in_manifest` is false:
 
 ```
-**Rename Skill — select target**
+**Rename Skill: select target**
 
 Available skills:
 1. cognee (3 versions, active: 0.6.0)
@@ -231,7 +231,7 @@ Display the warning:
 ⚠️  **source_authority: "official"**
 This skill has `source_authority: "official"`. Renaming locally will diverge from any
 published skill at agentskills.io under this name. Consumers fetching from the
-registry will still get the original name. Rename is a LOCAL operation only — it
+registry will still get the original name. Rename is a LOCAL operation only: it
 does not rename anything at the registry.
 ```
 
@@ -302,7 +302,7 @@ Display the full operation summary:
   Directories that will be copied then removed:
     {old_skill_group}  →  {new_skill_group}
     {if forge_move:}{old_forge_group}  →  {new_forge_group}
-    {if forge_left_in_place:}Left in place (not SKF output): {forge_left_in_place} — SKF did not generate it, so it keeps its name.
+    {if forge_left_in_place:}Left in place (not SKF output): {forge_left_in_place}. SKF did not generate it, so it keeps its name.
 
   Inside each version, the inner `{old_name}/` directory will be renamed to `{new_name}/`,
   and the following files will be updated:

@@ -1536,7 +1536,7 @@ def test_step_two_and_the_recommender_show_the_same_export_count(tmp_path):
     """determinism-6: on a barrel that exports one name from two files, step 2 §4.1's documented call writes the
     `export_count` §5 prints, and step 3 §2c's recommender, reading that file, recommends on the same number."""
     analyze = _read(ANALYZE_TARGET)
-    procedure = _section(analyze, "#### 4.1 Procedure \u2014 script-supported languages")
+    procedure = _section(analyze, "#### 4.1 Procedure: script-supported languages")
     [call] = [line for line in re.findall(r"^ *(uv run \{extractPublicApiHelper\} --mode quick [^\n]*)$", procedure,
                                           re.M) if "--entry-file" in line]
     assert '> "{run_dir}/extract.json"' in call
@@ -1642,7 +1642,7 @@ CHECK_URLS_HELPER = "{project-root}/_bmad/skf/scripts/skf-check-urls.py"
 PORTFOLIO_HELPER = "{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py"
 CURL_FALLBACK = ("When `{checkUrlsHelper}` is missing, run `curl -sIL --max-time 5 \"{url}\"` for each URL instead and "
                  "take a 2xx or 3xx on its last status line as `ok`.")
-DOCS_BRANCH = "#### 3.2 Branch \u2014 Documentation URLs (docs-only)"
+DOCS_BRANCH = "#### 3.2 Branch: Documentation URLs (docs-only)"
 SUPPLEMENTAL = "### 2b. Confirm Supplemental Documentation (if doc_urls collected)"
 DERIVE = "### 5. Derive the Brief Fields"
 # Each site that checks doc URLs, the section that holds its check, and the outcome a URL that is not `ok` keeps.

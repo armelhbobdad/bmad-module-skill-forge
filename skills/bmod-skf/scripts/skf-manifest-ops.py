@@ -10,24 +10,24 @@ Used by export-skill, drop-skill, and rename-skill.
 CLI: uv run skf-manifest-ops.py <skills-folder> <command> [args]
 
 Commands:
-  read                          — Read entire manifest
-  get <skill-name>              — Get a single skill entry
+  read:                           Read entire manifest
+  get <skill-name>:               Get a single skill entry
   set <skill-name> <version> [--ides a,b] [--keep-last-exported]
-                                — Add/update skill with active version;
+                                  Add/update skill with active version;
                                   --ides unions a comma-separated IDE list
                                   into the version entry (deduped, sorted);
                                   --keep-last-exported keeps the version's
                                   last_exported date (today only when it has
                                   none), for a version made active again
                                   without an export
-  remove <skill-name>           — Remove skill from manifest
+  remove <skill-name>:            Remove skill from manifest
   deprecate <skill-name> [ver...]
                                   Mark every version, or each version given,
                                   as deprecated: an unknown version fails the
                                   call before any is marked, and the manifest
                                   is written once
-  rename <old-name> <new-name>  — Rename a skill entry
-  affected-versions <name>      — List every version of <name> that a rename must
+  rename <old-name> <new-name>:   Rename a skill entry
+  affected-versions <name>:       List every version of <name> that a rename must
                                   touch: the union of manifest
                                   exports.<name>.versions keys and on-disk
                                   version dirs under <skills-folder>/<name>/
@@ -153,7 +153,7 @@ def cmd_set(manifest_path, skill_name, version, ides=None, keep_last_exported=Fa
     # Preserve existing versions dict, archive every *other* still-active version.
     # Archiving by status (rather than only the entry matching the prior
     # active_version) keeps a single active version even when active_version was
-    # advanced to this version before set() ran — otherwise the genuine prior
+    # advanced to this version before set() ran; otherwise the genuine prior
     # version would stay active, breaking the single-active invariant. Idempotent.
     versions = existing.get("versions", {})
     if isinstance(versions, list):

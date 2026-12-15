@@ -1,4 +1,4 @@
-# Export Manifest v2 — Schema Reference
+# Export Manifest v2: Schema Reference
 
 The v2 shape of `{skills_output_folder}/.export-manifest.json`, which `skf-manifest-ops.py` reads, migrates and writes for export-skill, drop-skill and rename-skill: no step edits the manifest in the prompt or loads this file.
 
@@ -34,7 +34,7 @@ The v2 shape of `{skills_output_folder}/.export-manifest.json`, which `skf-manif
 
 ## Status enum
 
-- `"active"` — currently exported; snippet appears in managed sections
-- `"archived"` — previously exported, not active; files retained for rollback
-- `"deprecated"` — dropped via drop-skill workflow; excluded from all exports (files may or may not exist on disk)
-- `"draft"` — created but never exported
+- `"active"`: currently exported; snippet appears in managed sections
+- `"archived"`: previously exported, not active; files retained for rollback
+- `"deprecated"`: dropped via drop-skill workflow; excluded from all exports (files may or may not exist on disk)
+- `"draft"`: created but never exported

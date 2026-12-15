@@ -116,7 +116,7 @@ class TestParseCapturedReviews:
         assert r["validation"] == {"passed": True, "errors": 0, "warnings": 0, "findings": []}
         assert len(r["description_suggestions"]) == 3 and r["content_suggestions"] == []
         assert r["summary"] == (
-            "reviewed — score 72% (description 38%, content 93%, validation passed: 0 errors, 0 warnings)"
+            "reviewed: score 72% (description 38%, content 93%, validation passed: 0 errors, 0 warnings)"
         )
         assert r["warnings"] == ["Tessl Review description score 38% is below 60%"]
 
@@ -166,7 +166,7 @@ class TestReviewInProgress:
     def test_submit_answer_is_pending(self):
         r = mod.classify(_fixture("submit-pending.json"), "", 0, workspace="skill-forge")
         assert r["status"] == "pending" and r["run_id"] == RUN_ID and r["workspace"] == "skill-forge"
-        assert r["summary"] == (f"no result yet — Tessl Review run {RUN_ID} has not finished in workspace "
+        assert r["summary"] == (f"no result yet: Tessl Review run {RUN_ID} has not finished in workspace "
                                 f"skill-forge (tessl review view {RUN_ID})")
         assert r["warnings"] == [f"Tessl Review: {r['summary']}"]
         assert r["review_score"] is None and r["validation"] is None
@@ -183,7 +183,7 @@ class TestReviewInProgress:
         r = mod.classify("", _fixture("view-unknown-run.stderr"), 1, run_id=UNKNOWN_ID)
         assert r["status"] == "unknown-run" and r["run_id"] == UNKNOWN_ID
         assert r["detail"] == f'Could not find review run "{UNKNOWN_ID}".'
-        assert r["summary"].startswith(f"no result — Tessl has no review run {UNKNOWN_ID}")
+        assert r["summary"].startswith(f"no result: Tessl has no review run {UNKNOWN_ID}")
 
     def test_in_progress_without_a_run_id_is_parse_failure(self):
         assert mod.classify('{"status": "pending"}', "", 0)["status"] == "parse-failure"
@@ -206,7 +206,7 @@ class TestClassifyWithoutJson:
 
     def test_workspace_error_names_the_preference(self):
         r = mod.classify("", "Error: workspace 'nope' not found\n", 1)
-        assert r["summary"].startswith("failed — Error: workspace 'nope' not found")
+        assert r["summary"].startswith("failed: Error: workspace 'nope' not found")
         assert "tessl_review_workspace" in r["summary"]
 
 
@@ -412,7 +412,7 @@ class TestSubmit:
         fake = FakeTessl()
         r = _submit(monkeypatch, tmp_path, fake, prefs_body="headless_mode: true\n")
         assert r["status"] == "off" and fake.calls == [] and r["warnings"] == []
-        assert r["summary"] == "off — set tessl_review_workspace in preferences.yaml to enable"
+        assert r["summary"] == "off: set tessl_review_workspace in preferences.yaml to enable"
 
     def test_invalid_runs_nothing(self, monkeypatch, tmp_path):
         fake = FakeTessl()
@@ -444,7 +444,7 @@ class TestSubmit:
         fake = FakeTessl(**{probe: "timeout"})
         r = _submit(monkeypatch, tmp_path, fake)
         assert r["status"] == "failed"
-        assert r["summary"] == f"failed — {command} did not answer within {mod.PROBE_TIMEOUT_SEC} seconds"
+        assert r["summary"] == f"failed: {command} did not answer within {mod.PROBE_TIMEOUT_SEC} seconds"
         assert all(c[1] != "review" for c in fake.calls) and fake.bundle_name is None
 
     def test_submit_argv_upload_and_isolation(self, monkeypatch, tmp_path):
@@ -552,7 +552,7 @@ class TestCollect:
     def test_final_turns_a_running_review_into_timeout(self, monkeypatch):
         r = _collect(monkeypatch, FakeTessl(views=[INCOMPLETE]), final=True)
         assert r["status"] == "timeout" and r["run_id"] == RUN_ID
-        assert r["summary"] == (f"no result — Tessl Review run {RUN_ID} did not finish while SKF waited; it "
+        assert r["summary"] == (f"no result: Tessl Review run {RUN_ID} did not finish while SKF waited; it "
                                 f"may still finish in workspace skill-forge (tessl review view {RUN_ID})")
         assert r["warnings"] == [f"Tessl Review: {r['summary']}"]
 
@@ -860,7 +860,7 @@ class TestCli:
         res = self._cli("parse", str(FIXTURES / "demo-skill.json"), env={**os.environ, "PYTHONIOENCODING": "ascii"})
         assert res.returncode == 0
         payload = json.loads(res.stdout.decode("utf-8"))
-        assert payload["review_score"] == 72 and payload["summary"].startswith("reviewed — score")
+        assert payload["review_score"] == 72 and payload["summary"].startswith("reviewed: score")
 
     def test_parse_reads_a_pending_answer(self):
         res = self._cli("parse", str(FIXTURES / "submit-pending.json"))
@@ -927,10 +927,9 @@ COUNT_WORDS = {3: ("three", "third"), 4: ("four", "fourth"), 5: ("five", "fifth"
 VALIDATOR_CMD = 'uv run {frontmatterValidator} "<staging-skill-dir>/SKILL.md" --forbid-angle-brackets'
 SANITIZE_CMD = 'uv run {descriptionGuardHelper} sanitize "<staging-skill-dir>/SKILL.md"'
 HALT_MESSAGE = "Description sanitization failed: "
-# The summary a stopped call sets: create-skill's moved line names its em dash in words (#1147), so both write
-# the `failed` prefix the shared reference documents.
-STOPPED = {VALIDATE: "failed {an em dash} stopped before skf-tessl-review.py reported a result",
-           EXTERNAL: "failed \u2014 stopped before skf-tessl-review.py reported a result"}
+# The summary a stopped call sets: both steps write the `failed` prefix the shared reference documents.
+STOPPED = {VALIDATE: "failed: stopped before skf-tessl-review.py reported a result",
+           EXTERNAL: "failed: stopped before skf-tessl-review.py reported a result"}
 
 
 def _shell_fallback(path: Path) -> str:
@@ -941,7 +940,7 @@ def _shell_fallback(path: Path) -> str:
             "the other values the calls before it bound,")
 
 
-MISSING_HELPER = ("If it is missing, set `{tessl_summary}` to `not run {an em dash} skf-tessl-review.py is missing` and "
+MISSING_HELPER = ("If it is missing, set `{tessl_summary}` to `not run: skf-tessl-review.py is missing` and "
                   "`{tessl_warnings}` to the one line `Tessl Review: {tessl_summary}`,")
 RETIRED = ("tessl skill review", "tesslDismissal", "tessl-dismissal-rules", "[TESSL:", 'confidence: "TESSL"',
            "tessl-suggestions", "Content-Quality Gate")
@@ -1196,7 +1195,7 @@ class TestWorkflowWiring:
         assert ("Fill the `## Validation Results`, `## Quality Score Breakdown`, `## Description Guard`, "
                 "`## Auto-Fixed Issues`, `## Remaining Warnings` and `## Tessl Review` blocks of "
                 "`{skillSectionsData}`'s evidence-report.md Structure") in eight
-        assert "- Description angle brackets: {none | re-sanitized ({count} substitutions) | not checked \u2014 no description}" in rows
+        assert "- Description angle brackets: {none | re-sanitized ({count} substitutions) | not checked (no description)}" in rows
         assert "- Tessl Review: {tessl_summary}" in rows and "Content Quality" not in rows
         assert ("## Tessl Review\n- Result: {tessl_summary}\n- {when step 6 §6b loaded "
                 "references/tessl-review-collect.md: the lines its Report the Review section gives}\n") in sections
@@ -1245,11 +1244,11 @@ class TestWorkflowWiring:
                        "did not answer within", "stopped before skf-tessl-review.py reported a result",
                        "something that is not a run id", "letters, digits, `.`, `_` and `-`"):
             assert needle in trouble
-        # the shared reference quotes test-skill's literal; create-skill's moved line names the same dash in words
-        # (#1147), so a stopped call and a failure the helper reports share the `failed` prefix in both reports
+        # the shared reference quotes the steps' literal, so a stopped call and a failure the helper reports share
+        # the `failed` prefix in both reports
         assert f"`{STOPPED[EXTERNAL]}`" in reference and "letters, digits, `.`, `_` and `-`" in reference
         assert STOPPED[EXTERNAL].startswith(_reference_prefixes()["failed"])
-        assert STOPPED[VALIDATE].replace("{an em dash}", "\u2014") == STOPPED[EXTERNAL]
+        assert STOPPED[VALIDATE] == STOPPED[EXTERNAL]
 
     def test_every_call_fits_a_two_minute_shell_limit(self):
         """Hosts whose shell tool stops a command after two minutes must get every result.

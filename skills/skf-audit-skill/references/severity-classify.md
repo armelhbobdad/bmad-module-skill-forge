@@ -16,7 +16,7 @@ Grade every drift finding from Steps 03 and 04 (step 1c for a compose-mode stack
 
 ## Rules
 
-- Only classify existing findings — do not discover new drift items or suggest remediation
+- Only classify existing findings; do not discover new drift items or suggest remediation
 - Build the findings from the JSON the earlier steps saved, never from the report's tables: the helper projects each saved source into one finding per item, with its type, file, line, confidence and detail, and fixes every category the source decides. Judgment is left for the categories a finding leaves open (`category_choices`) and the ambiguous names
 - Never grade, score or count by hand: the helper's rule table does, so grades are stable across runs.
 - A provenance label difference (step 3's **Provenance label differences (not drift)** table) is never a finding: do not classify it, count it or let it move the drift score

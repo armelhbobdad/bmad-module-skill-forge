@@ -12,11 +12,11 @@ resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-custom
 
 ## STEP GOAL:
 
-Present a clear, final summary of what the drop workflow changed — manifest state, platform context files, deleted directories, disk freed, and remaining versions — so the user can verify the outcome and know whether any manual follow-up is required.
+Present a clear, final summary of what the drop workflow changed (manifest state, platform context files, deleted directories, disk freed, and remaining versions) so the user can verify the outcome and know whether any manual follow-up is required.
 
 ## Rules
 
-- Focus only on reporting results stored in context by step 2 — do not re-execute any part of the drop
+- Focus only on reporting results stored in context by step 2; do not re-execute any part of the drop
 - Do not hide verification errors, failed context file rebuilds or folders a purge could not delete
 - When a helper is not bound, read it again from this file's frontmatter: `{emitEnvelopeHelper}`.
 - The post-drop hook runs `{resolveCustomizationHelper}`, read from the frontmatter when it is not bound.

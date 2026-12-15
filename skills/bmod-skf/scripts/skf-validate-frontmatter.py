@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Validate Frontmatter — agentskills.io frontmatter compliance checker.
+"""SKF Validate Frontmatter: agentskills.io frontmatter compliance checker.
 
 Validates SKILL.md frontmatter against the agentskills.io specification.
 Aligned with the canonical reference implementation at
@@ -11,7 +11,7 @@ agentskills/agentskills/skills-ref/src/skills_ref/validator.py.
 Designed for pre-check use in test-skill, create-skill, update-skill, and
 export-skill workflows. Returns structured JSON for deterministic integration.
 
-CLI — invoke via `uv run` so the PEP 723 PyYAML dependency declared
+CLI: invoke via `uv run` so the PEP 723 PyYAML dependency declared
 above is auto-resolved on first call and cached. `docs/getting-started.md`
 documents uv as the runtime prerequisite for exactly this. Bare
 `python3` will fail with `ModuleNotFoundError: No module named 'yaml'`
@@ -31,17 +31,17 @@ Input:
   If omitted, derived from the parent directory of the SKILL.md path.
   Optional --max-body-lines N: when set, emit a high-severity `body` issue
   if the SKILL.md body (lines after the closing frontmatter delimiter)
-  exceeds N lines. Opt-in — when omitted, body size is never checked and
+  exceeds N lines. Opt-in: when omitted, body size is never checked and
   the verdict is unchanged. Callers pass SKF Skill Check's `body.max_lines`
   default (500) to pre-catch that hard reject before commit.
   Optional --max-body-tokens N: when set, emit a low-severity (advisory)
   `body` issue if the estimated body token count exceeds N. Token count is
   estimated as ceil(character_count / 4). SKF Skill Check treats
-  `body.max_tokens` as a non-blocking warning, so this is advisory — the
+  `body.max_tokens` as a non-blocking warning, so this is advisory; the
   hard body pre-check is --max-body-lines.
   Optional --forbid-angle-brackets: when set, count the `<` and `>` in the
   description and emit a high-severity `description` issue when there are
-  any. Opt-in — create-skill passes it; other callers keep today's verdict.
+  any. Opt-in: create-skill passes it; other callers keep today's verdict.
   The Claude platform does not accept a skill description that contains XML
   tags; the agentskills.io specification has no such rule.
   --check-name NAME, in place of the SKILL.md path: check NAME alone
@@ -64,8 +64,8 @@ Output:
   `name` field.
 
 Exit codes:
-  0  — pass (no high-severity issues)
-  1  — fail (high-severity issues found) or error
+  0: pass (no high-severity issues)
+  1: fail (high-severity issues found) or error
 """
 
 from __future__ import annotations
@@ -160,13 +160,13 @@ def parse_frontmatter(content: str) -> tuple[dict | None, list[dict]]:
 
 
 def body_line_count(content: str) -> int | None:
-    """Count the SKILL.md body lines — every line after the closing
+    """Count the SKILL.md body lines: every line after the closing
     frontmatter delimiter.
 
     Mirrors SKF Skill Check's `body.max_lines` definition (body = content past
     the frontmatter block) so a pre-commit gate keyed on this count agrees
     with the post-commit SKF Skill Check verdict. Returns None when the
-    frontmatter delimiters are absent or unclosed — the body boundary is
+    frontmatter delimiters are absent or unclosed: the body boundary is
     then undefined and size cannot be assessed. Uses splitlines() to match
     the line-counting convention used elsewhere in the SKF scripts (handles
     LF/CRLF, no trailing-newline phantom line).
@@ -305,7 +305,7 @@ def validate_frontmatter(
     non-blocking warning. When `forbid_angle_brackets` is true, count the
     `<` and `>` in the description as `description_angle_brackets` and emit
     a high-severity `description` issue when there are any. All three are
-    opt-in — the verdict is unchanged when they are unset. Returns a result
+    opt-in: the verdict is unchanged when they are unset. Returns a result
     dict with status, issues, frontmatter, body_lines, body_tokens,
     description_angle_brackets, and summary.
     """

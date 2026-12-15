@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Detect Workspaces — pure detector for monorepo / multi-package layouts.
+"""SKF Detect Workspaces: pure detector for monorepo / multi-package layouts.
 
 Takes a target repo's file tree plus the contents of a small set of root
 manifests, and returns whether a workspace layout is present, which manifest
@@ -402,7 +402,7 @@ def detect_pnpm_workspaces(
     try:
         import yaml  # local import keeps top-level cheap when YAML is unused
     except ImportError:
-        warnings.append("pyyaml not available — pnpm-workspace.yaml not parsed")
+        warnings.append("pyyaml not available: pnpm-workspace.yaml not parsed")
         return None
     try:
         data = yaml.safe_load(content)
@@ -595,7 +595,7 @@ def detect_generic_folders(
 ) -> Optional[list[dict]]:
     """Last-resort: ≥2 manifested subdirs under any combination of apps/, packages/, libs/, code/.
 
-    Accumulates across all GENERIC_PARENTS — a repo with one manifested child under apps/
+    Accumulates across all GENERIC_PARENTS: a repo with one manifested child under apps/
     and one under packages/ counts as a 2-workspace monorepo. Earlier detectors (npm, pnpm,
     cargo) take priority for repos with a root workspace manifest.
     """
@@ -629,7 +629,7 @@ DETECTORS: list[tuple[str, callable]] = [
 ]
 
 # Language ecosystem each manifest kind belongs to. Drives the cross-ecosystem
-# secondary-manifest warning below. `generic-folders` is intentionally absent —
+# secondary-manifest warning below. `generic-folders` is intentionally absent:
 # it is a tree-shape heuristic, not a distinct root workspace manifest, so it
 # never participates in cross-ecosystem warnings.
 ECOSYSTEM_OF_KIND = {
@@ -680,7 +680,7 @@ def _cross_ecosystem_warnings(
             out.append(
                 f"cross-ecosystem workspace ignored: {kind}{where} resolves "
                 f"{len(result)} member(s) but only {primary_kind} was surfaced. "
-                f"If the skill targets the {kind} ecosystem, re-scope to it — "
+                f"If the skill targets the {kind} ecosystem, re-scope to it: "
                 f"language detection keys off the surfaced manifest_kind."
             )
     return out
@@ -692,7 +692,7 @@ def _cross_ecosystem_warnings(
 
 
 def detect(payload: dict) -> dict:
-    """Pure detection — the CLI wraps this with stdin/stdout I/O and exit-code mapping."""
+    """Pure detection: the CLI wraps this with stdin/stdout I/O and exit-code mapping."""
     tree_raw = payload.get("tree")
     manifests = payload.get("manifests")
     warnings: list[str] = []

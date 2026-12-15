@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Hash Content — SHA-256 hashing helpers for skill workflows.
+"""SKF Hash Content: SHA-256 hashing helpers for skill workflows.
 
 Two patterns recur across the update-skill workflow's stage prose:
 
@@ -12,7 +12,7 @@ Two patterns recur across the update-skill workflow's stage prose:
      `{path, heuristic, size_bytes, line_count, content_hash}` for
      `promoted_docs_new[]`. Deterministic file-read + hashlib.sha256.
 
-  2. **Bulk-compare against provenance** — detect-changes.md §Category D,
+  2. **Bulk-compare against provenance**: detect-changes.md §Category D,
      where the LLM is asked to "for each file_entry: compute current SHA-256
      content hash, compare against stored hash" and classify entries as
      MODIFIED_FILE / DELETED_FILE / (UNCHANGED). Same hashing primitive,
@@ -20,7 +20,7 @@ Two patterns recur across the update-skill workflow's stage prose:
      out of scope here: that lives in `skf-detect-scripts-assets.py`,
      piped into update-skill's `skf-new-file-diff.py`.
 
-  3. **[MANUAL]-section integrity** — the update-skill workflow's headline
+  3. **[MANUAL]-section integrity**: the update-skill workflow's headline
      Workflow Rule is "[MANUAL] sections survive regeneration with zero
      content loss." load-baseline.md §5 captures a pre-write inventory of every
      `<!-- [MANUAL:name] --> … <!-- [/MANUAL:name] -->` block; merge-write.md §6b,
@@ -68,7 +68,7 @@ Subcommands:
         }
       `content_hash` is the SHA-256 of the block's byte-exact interior (the
       bytes between the open marker's `-->` and the close marker's `<!--`,
-      including surrounding newlines — zero normalization). `byte_offset` is
+      including surrounding newlines; zero normalization). `byte_offset` is
       the byte position of the opening marker; `parent_heading` is the text
       of the nearest preceding Markdown heading (or null). Blocks are sorted
       by `byte_offset`. Persist this JSON as the captured pre-write inventory.
@@ -82,7 +82,7 @@ Subcommands:
         - name absent                                       → missing
       Emits {"preserved":[names], "modified":[names], "missing":[names],
       "moved":[names], "ok": bool} where `ok = (modified empty AND missing
-      empty)`. A `moved` block does NOT fail the verdict — a byte-identical
+      empty)`. A `moved` block does NOT fail the verdict: a byte-identical
       block relocated with its logical parent section is a clean outcome.
       The inventory may be the object emitted by `manual-inventory` OR a bare
       `blocks[]` array (handles both shapes).
@@ -135,7 +135,7 @@ Subcommands:
       carries a `reason` (`"metadata-not-found"` when the file is absent on
       disk, `"incomplete-record"` when the provenance entry lacks
       skill_name/skill_path). `skipped_null_hash` holds constituents whose
-      stored `metadata_hash` was null (recorded from a references/ cascade —
+      stored `metadata_hash` was null (recorded from a references/ cascade:
       no baseline to compare against, so never reported as drift). Relative
       `skill_path` values resolve against `--skills-root` (default: current
       directory); absolute `skill_path` values are used as-is. A provenance
@@ -145,7 +145,7 @@ Subcommands:
 
 Hash format: `sha256:` prefix on a hex digest. Matches the convention used
 by skf-detect-scripts-assets.py and the existing prose ("SHA-256 content
-hash" — agnostic about prefix, but the prefix is the SKF convention to make
+hash", agnostic about prefix, but the prefix is the SKF convention to make
 hashes self-describing for future algorithm migrations).
 
 CLI examples:
@@ -159,11 +159,11 @@ CLI examples:
       --plan manual-plan.json --output amended-inventory.json
 
 Exit codes:
-  0  — operation succeeded (including: file in compare missing on disk, its
+  0:   operation succeeded (including: file in compare missing on disk, its
        classification is DELETED_FILE; and manual-verify completing with
-       ok=false — an integrity failure is a *result*, read from the `ok`
+       ok=false: an integrity failure is a *result*, read from the `ok`
        field, not an operation error)
-  1  — user error (bad path, malformed JSON, missing required field)
+  1:   user error (bad path, malformed JSON, missing required field)
 """
 
 from __future__ import annotations
@@ -282,7 +282,7 @@ def classify_entry(source_root: Path, entry: dict) -> dict:
         raise ValueError(f"file_entry missing required `source_file`: {entry!r}")
 
     current = (source_root / source_file).resolve()
-    # guard against ../.. escapes — resolved path must stay inside source_root
+    # guard against ../.. escapes: resolved path must stay inside source_root
     try:
         current.relative_to(source_root.resolve())
     except ValueError:
@@ -357,7 +357,7 @@ def _parent_heading(data: bytes, offset: int) -> str | None:
     """Text of the nearest Markdown heading preceding `offset` (or None).
 
     Returns the heading text with leading `#` markers and surrounding
-    whitespace stripped — e.g. b"## Usage Patterns\\n" -> "Usage Patterns".
+    whitespace stripped (e.g. b"## Usage Patterns\\n" -> "Usage Patterns").
     """
     heading: str | None = None
     for line in data[:offset].split(b"\n"):
@@ -372,7 +372,7 @@ def find_manual_blocks(data: bytes) -> list[dict]:
 
     A block is an opening `<!-- [MANUAL:name] -->` paired with the *earliest*
     following `<!-- [/MANUAL:name] -->` of the same (whitespace-stripped)
-    name. `content_hash` covers the byte-exact interior — the bytes between
+    name. `content_hash` covers the byte-exact interior: the bytes between
     the open marker's `-->` and the close marker's `<!--`, with zero
     normalization, so any interior edit (including an equal-marker-count
     truncation) changes the hash.
@@ -394,7 +394,7 @@ def find_manual_blocks(data: bytes) -> list[dict]:
                 if close_start is None or c_start < close_start:
                     close_start = c_start
         if close_start is None:
-            continue  # unclosed opening marker — malformed, skip
+            continue  # unclosed opening marker: malformed, skip
         content = data[open_end:close_start]
         blocks.append({
             "name": name,
@@ -414,7 +414,7 @@ def classify_manual_blocks(inv_blocks: list[dict], cur_blocks: list[dict]) -> di
       - modified:  name present but no current block's hash matches
       - preserved: a current block matches name + hash + parent_heading
       - moved:     a current block matches name + hash but parent_heading
-                   changed (relocated with its logical section — clean)
+                   changed (relocated with its logical section, clean)
 
     `ok = (modified empty AND missing empty)`; `moved` does not fail it.
     """
@@ -605,7 +605,7 @@ def load_constituents(provenance_path: Path) -> list[dict]:
     Accepts three shapes:
       - top-level object with a `constituents` key (canonical provenance map)
       - top-level object with NO `constituents` field → empty list (a single
-        skill omits the array entirely per skill-sections.md — valid, no drift)
+        skill omits the array entirely per skill-sections.md: valid, no drift)
       - top-level array of constituent records (already extracted)
 
     Raises ValueError on read failure, malformed JSON, or a non-array
@@ -629,7 +629,7 @@ def load_constituents(provenance_path: Path) -> list[dict]:
     if isinstance(data, dict):
         constituents = data.get("constituents")
         if constituents is None:
-            return []  # single skill — no constituents to verify
+            return []  # single skill: no constituents to verify
         if not isinstance(constituents, list):
             raise ValueError(
                 f"`constituents` in {provenance_path} is not an array"
@@ -693,7 +693,7 @@ def compare_constituents(provenance_path: Path, skills_root: Path) -> dict:
             continue
 
         if not isinstance(stored_hash, str) or not stored_hash:
-            # No compile-time baseline (recorded from a references/ cascade) —
+            # No compile-time baseline (recorded from a references/ cascade):
             # cannot be drift; do not flag.
             skipped_null_hash.append({"skill_name": skill_name})
             continue

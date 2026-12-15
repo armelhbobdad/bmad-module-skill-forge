@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "campaign-state",
-  "description": "Schema for _campaign-state.yaml — single source of truth for campaign orchestration state",
+  "description": "Schema for _campaign-state.yaml: single source of truth for campaign orchestration state",
   "type": "object",
   "required": ["campaign", "skills", "dependency_graph"],
   "additionalProperties": false,

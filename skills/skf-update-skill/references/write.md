@@ -30,9 +30,9 @@ Verify the merged SKILL.md that merge-write.md §6b wrote to disk and write the 
 
 ## Rules
 
-- Focus only on verifying merged files and writing derived artifacts — merge content was already written in step 4
+- Focus only on verifying merged files and writing derived artifacts: merge content was already written in step 4
 - Do not modify merged SKILL.md or `references/` content: verify-publish.md §6 and §7 make the only edits after the merge. Any mismatch detected during verification triggers HALT, not repair
-- Do not skip provenance map update — critical for future audits
+- Do not skip provenance map update: critical for future audits
 - HALT immediately on verification failure: §1 halts before any derived artifact is written, and verify-publish.md §8 points the `active` link at the new version only after verify-publish.md §6 and §7, the last checks that can halt, so every halt in this step rolls back a version no reader sees yet. A partial-write skill package is worse than an unchanged one
 - When a helper is not bound, read it again from this file's frontmatter: `{emitEnvelopeHelper}` and `{runStateHelper}`.
 
@@ -69,7 +69,7 @@ SKILL.md was written in merge-write.md §6b. Verify the write landed intact befo
       --inventory "{manual_inventory}"
   ```
 
-  The verdict JSON is `{"preserved":[...], "modified":[...], "missing":[...], "moved":[...], "ok":bool}`. A `modified` block is one whose byte-exact interior changed (an interior truncation); a `missing` block lost its markers entirely; a `moved` block is byte-identical but relocated with its logical parent section (clean — does not fail the gate). `ok == (modified empty AND missing empty)`.
+  The verdict JSON is `{"preserved":[...], "modified":[...], "missing":[...], "moved":[...], "ok":bool}`. A `modified` block is one whose byte-exact interior changed (an interior truncation); a `missing` block lost its markers entirely; a `moved` block is byte-identical but relocated with its logical parent section (clean: does not fail the gate). `ok == (modified empty AND missing empty)`.
 - If `ok == true` and the path resolves: proceed to section 2. merge-write.md §6b checked the same file against the same inventory before it published it, so this is the confirmation that the write landed
 - **If `ok == false`: HALT immediately** with status `halted-for-manual-mismatch`. Do not write `metadata.json`, `provenance-map.json`, or any other artifact: further writes would compound the inconsistency. The halt procedure takes `phase: "write:verify-manual-integrity"`, `path: "{skill_package}/SKILL.md"`, `reason: "[MANUAL] blocks differ from the approved inventory: modified {modified}; missing {missing}"`. Alert the user:
 
@@ -150,7 +150,7 @@ Load, read the full file and follow `references/write-metadata.md`, then go on t
 Append update operation section to `{forge_version}/evidence-report.md` (create the file with a standard header if it does not yet exist):
 
 ```markdown
-## Update Operation — {current_date}
+## Update Operation: {current_date}
 
 **Trigger:** {manual / audit-skill chain / test report {test_report_run_id}}
 **Forge Tier:** {tier}
@@ -194,14 +194,14 @@ Append update operation section to `{forge_version}/evidence-report.md` (create 
 
 ### Description Guard
 - Restored: {true/false}
-- Triggering tool: {tool_name or —}
+- Triggering tool: {tool_name, or an em dash}
 - Original description preserved: {true/false}
-- Notes: {one-sentence detail or —}
+- Notes: {one-sentence detail, or an em dash}
 
 ### Context Snippet
 - Regenerated: {true/false}
-- Triggers fired: {list or —}
-- Notes: {one-sentence detail or —}
+- Triggers fired: {list, or an em dash}
+- Notes: {one-sentence detail, or an em dash}
 ```
 
 **Trigger and Mode:** `Mode` is `{update_mode}`. A gap-driven run writes the test-report Trigger, with the `{test_report_run_id}` of the report it applied, whether `--from-test-report` or load-baseline.md §4b's [G] started it; any other run writes `audit-skill chain` when audit-skill started it, else `manual`.

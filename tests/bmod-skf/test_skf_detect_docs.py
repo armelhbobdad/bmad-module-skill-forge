@@ -550,7 +550,7 @@ class TestExclusionFilter:
         # The detector is shape-agnostic: /whatsnew/, /contribute, /wiki/ are
         # NOT in _EXCLUSION_PATTERNS, so they stay detected here. Suppressing
         # them for whole-language references is the brief-layer merge's job
-        # (skf-merge-doc-urls.py, issue #431) — pushing it down to the detector
+        # (skf-merge-doc-urls.py, issue #431); pushing it down to the detector
         # would wrongly strip those pages for ordinary skills. This guard pins
         # that layering decision.
         for url in (
@@ -1307,7 +1307,7 @@ class TestHomepageNullString:
 
 
 # --------------------------------------------------------------------------
-# compare-hashes subcommand — doc-drift detection (determinism-2)
+# compare-hashes subcommand: doc-drift detection (determinism-2)
 # --------------------------------------------------------------------------
 
 import hashlib as _hashlib
@@ -1337,7 +1337,7 @@ class TestNormalizeHash:
 class TestFetchAndHashReasonByteSymmetry:
     def test_matches_writer_side_hash(self, tmp_path):
         """The reader-side hash must equal the writer-side (_fetch_and_hash)
-        hash for identical bytes — byte-symmetry is the whole point."""
+        hash for identical bytes: byte-symmetry is the whole point."""
         f = tmp_path / "doc.md"
         f.write_bytes(b"documentation body")
         url = "file://" + f.as_posix()
@@ -1866,7 +1866,7 @@ class TestRecordSources:
 
 
 # --------------------------------------------------------------------------
-# hash-urls subcommand — docs-only doc_sources from the brief's doc_urls (#475)
+# hash-urls subcommand: docs-only doc_sources from the brief's doc_urls (#475)
 # --------------------------------------------------------------------------
 
 from datetime import datetime as _datetime
@@ -1953,7 +1953,7 @@ class TestHashUrls:
     )
     def test_scheme_less_url_degrades_instead_of_raising(self, tmp_path, bad_url):
         """A scheme-less or relative entry is legal per the brief schema (any
-        non-empty string). It must land in fetch_failed with a null hash — not
+        non-empty string). It must land in fetch_failed with a null hash, not
         abort the whole run and discard every good hash alongside it."""
         good = tmp_path / "good.md"
         good.write_bytes(b"good")

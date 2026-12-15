@@ -10,7 +10,7 @@ The authoritative frontmatter contract (permitted fields, the `name` and `descri
 
 SKILL.md uses a two-tier structure to ensure actionable content survives `split-body` extraction.
 
-#### Tier 1 — Always Inline (survives split-body, target <300 lines)
+#### Tier 1: Always Inline (survives split-body, target <300 lines)
 
 | #  | Section                              | Budget    | Purpose                                                         |
 |----|--------------------------------------|-----------|-----------------------------------------------------------------|
@@ -25,7 +25,7 @@ SKILL.md uses a two-tier structure to ensure actionable content survives `split-
 | 7b | **Scripts & Assets**                 | ~10 lines | Manifest of included scripts and assets (skip if none detected) |
 | 8  | **Manual Sections**                  | ~5 lines  | `<!-- [MANUAL] -->` markers for update-skill                    |
 
-#### Tier 2 — Reference-Eligible (extracted by split-body into references/)
+#### Tier 2: Reference-Eligible (extracted by split-body into references/)
 
 | # | Section | Purpose |
 |---|---------|---------|
@@ -82,8 +82,8 @@ Indexed pipe-delimited format for CLAUDE.md managed section (~80-120 tokens per 
 
 ### Format rules
 
-- **Line 1:** Skill name + version + root path — version signals training data staleness
-- **Line 2 (IMPORTANT):** Retrieval instruction — always present, tells agent to read SKILL.md before acting
+- **Line 1:** Skill name + version + root path (version signals training data staleness)
+- **Line 2 (IMPORTANT):** Retrieval instruction (always present, tells agent to read SKILL.md before acting)
 - **Lines 3+:** Pipe-delimited index mapping topics to SKILL.md sections (with `#anchor` pointers)
 - **Inline content:** Each index line includes a brief inline summary (~10 words) so the agent can decide whether to read the full section
 - **gotchas line:** at most 3 of the most critical pitfalls or breaking changes, separated by `; `, inline: it prevents mistakes without requiring a file read
@@ -136,10 +136,10 @@ Indexed pipe-delimited format for CLAUDE.md managed section (~80-120 tokens per 
     "assets_count": 0
     // "effective_denominator": 0  // optional: emitted when compile.md §4 passes it (counts.effective_denominator_decision.store and a stratified scope.notes); test-skill uses this as the coverage denominator when present.
   },
-  // scripts[] and assets[] — include ONLY when inventories are non-empty; omit entirely otherwise
+  // scripts[] and assets[]: include ONLY when inventories are non-empty; omit entirely otherwise
   // "scripts": [{ "file": "scripts/{name}", "purpose": "{description}", "source_file": "{source-path}", "confidence": "T1-low" }],
   // "assets": [{ "file": "assets/{name}", "purpose": "{description}", "source_file": "{source-path}", "confidence": "T1-low" }],
-  // doc_sources[] — include ONLY when doc detection ran; omit if detection was skipped entirely
+  // doc_sources[]: include ONLY when doc detection ran; omit if detection was skipped entirely
   // "doc_sources": [{ "url": "https://...", "detected_via": "homepageUrl|readme_link|pages_api|docs_folder|readme_always|brief_doc_urls", "content_hash": "sha256:{hex}|null", "recorded_at": "ISO-8601" }],
   // detected_via "brief_doc_urls" = docs-only skills: the brief's doc_urls (plus subpages step 3c fetched, and each document an update-skill run cited that the skill did not track), hashed by `skf-detect-docs.py hash-urls`
   "generated_by": "{quick-skill|create-skill}",
@@ -156,9 +156,9 @@ One file per major function group or type, grouped by module, file or functional
 
 ```
 references/
-├── {function-group-a}.md    — Detailed reference with full examples
-├── {function-group-b}.md    — Detailed reference with full examples
-└── {type-name}.md           — Type definition details
+├── {function-group-a}.md    Detailed reference with full examples
+├── {function-group-b}.md    Detailed reference with full examples
+└── {type-name}.md           Type definition details
 ```
 
 Each reference file includes:
@@ -168,7 +168,7 @@ Each reference file includes:
 - Complete usage examples
 - Related functions cross-references
 - Temporal annotations (Deep tier: T2-past, T2-future)
-- **Table of contents** (required for files exceeding 100 lines) — a `## Contents` section at the top listing all sub-sections for agent discoverability
+- **Table of contents** (required for files exceeding 100 lines): a `## Contents` section at the top listing all sub-sections for agent discoverability
 
 ---
 
@@ -187,7 +187,7 @@ Each reference file includes:
     {
       "export_name": "getToken",
       "export_type": "function",
-      "source_library": "{library-name — defaults to skill name for single skills}",
+      "source_library": "{library-name (defaults to skill name for single skills)}",
       "params": ["userId: string", "options?: TokenOptions"],
       "return_type": "Token",
       "source_file": "src/auth/index.ts",
@@ -231,12 +231,12 @@ Each reference file includes:
 
 - `provenance_version`: Schema version. `"2.0"` enables unified single/stack support. Audit reads both v1 (no version field) and v2.
 - `source_library`: Identifies which library an export belongs to. For single skills, defaults to the skill/package name. For stack skills, identifies the constituent library.
-- `integrations`: Stack-only. Describes cross-library integration patterns with their own schema — not shoehorned into entries.
+- `integrations`: Stack-only. Describes cross-library integration patterns with their own schema, not shoehorned into entries.
 - `constituents`: Stack-only (compose-mode). Tracks the compose-time snapshot of each source skill for staleness detection. `metadata_hash` enables audit to detect constituent drift without re-reading all constituent files.
-- `file_entries` remains optional — omit when no scripts, assets, or promoted docs exist.
+- `file_entries` remains optional; omit when no scripts, assets, or promoted docs exist.
 - Single skills omit `integrations` and `constituents` arrays entirely (not empty arrays).
 
-**`file_type` enum — canonical values:**
+**Canonical `file_type` enum values:**
 
 | Value | Source inventory | Copied to skill package? | `extraction_method` | Purpose |
 |---|---|---|---|---|
@@ -248,7 +248,7 @@ When `file_type: "doc"`:
 
 - `source_file` is the relative path from the source root to the authoritative doc.
 - `content_hash` is computed at promotion time (step 3 §2b) and persisted here so update-skill Category D can detect drift via hash comparison.
-- `file_name` convention: use the source-relative path prefixed with `docs/authoritative/` to namespace doc entries away from script/asset filenames in tools that iterate `file_entries[]` by `file_name`. Example: `docs/authoritative/apps/docs/public/llms.txt`. Step-07 does not write this path — it is a synthetic namespace used only within the provenance map.
+- `file_name` convention: use the source-relative path prefixed with `docs/authoritative/` to namespace doc entries away from script/asset filenames in tools that iterate `file_entries[]` by `file_name`. Example: `docs/authoritative/apps/docs/public/llms.txt`. Step-07 does not write this path; it is a synthetic namespace used only within the provenance map.
 - `confidence` is `"T1-low"` (the promotion decision is source-level but the content was not AST-parsed).
 
 ---
@@ -284,7 +284,7 @@ t2_future_count: {N}
 - Frontmatter: {pass/fail}
 - Body: {pass/fail} {body split applied if applicable}
 - Security: {pass/warn/skipped} ({the note step 7 §4b's Security row gives})
-- Description angle brackets: {none | re-sanitized ({count} substitutions) | not checked — no description}
+- Description angle brackets: {none | re-sanitized ({count} substitutions) | not checked (no description)}
 - Tessl Review: {tessl_summary}
 - Metadata: {pass/fail}
 - Provenance labels: {pass | relabeled {N} to match extraction_method: {export names}}{; WARN, no node kind found: {export names}}
@@ -295,9 +295,9 @@ t2_future_count: {N}
 
 ## Description Guard
 - Restored: {true/false}
-- Triggering tool: {tool_name or —}
+- Triggering tool: {tool_name, or an em dash}
 - Original description preserved: {true/false}
-- Notes: {one-sentence detail or —}
+- Notes: {one-sentence detail, or an em dash}
 
 ## Auto-Fixed Issues
 - {"SKF Skill Check --fix rewrote SKILL.md" when §2 recorded `skill_check_fix_changed: true`, "SKILL.md may have been rewritten (not hashed) by SKF Skill Check --fix" when it recorded `skill_check_fix_changed: unchecked`, otherwise "none"}
@@ -310,6 +310,6 @@ t2_future_count: {N}
 - {when step 6 §6b loaded references/tessl-review-collect.md: the lines its Report the Review section gives}
 ```
 
-**Frontmatter — pinned detection contract:** the `t2_future_count` field is the authoritative forward-looking-annotation count for downstream gate checks (e.g. skf-test-skill §2b migration-section rule). Emit **always**, even when 0 — omission is indistinguishable from "no T2-future data" and silently flips the gate into Case 2/3 for a Case-1 skill. `generated` and `forge_tier` mirror the narrative header for consumers that read only the frontmatter. Downstream gate rules parse `t2_future_count` from frontmatter, not prose — prose drift (heading renames, alternate phrasings like "forward-looking annotations") silently breaks grep-based detection.
+**Frontmatter (pinned detection contract):** the `t2_future_count` field is the authoritative forward-looking-annotation count for downstream gate checks (e.g. skf-test-skill §2b migration-section rule). Emit **always**, even when 0: omission is indistinguishable from "no T2-future data" and silently flips the gate into Case 2/3 for a Case-1 skill. `generated` and `forge_tier` mirror the narrative header for consumers that read only the frontmatter. Downstream gate rules parse `t2_future_count` from frontmatter, not prose: prose drift (heading renames, alternate phrasings like "forward-looking annotations") silently breaks grep-based detection.
 
 **Description Guard slot:** populated by step 6 §0 (create-skill) and §0 (update-skill) when the guard protocol fires. `Restored: true` indicates that a tool (SKF Skill Check's `--fix` or the `skf-shard-body.py` body split, which create-skill and update-skill both run) rewrote the frontmatter `description` and the guard restored the pre-tool value. SKF Skill Check changes `description` only with `--fix-description`, which neither workflow passes, so a restore after its call names a defect to report. When `Restored: false`, leave `Triggering tool`, `Original description preserved`, and `Notes` as the no-fire dash the template above shows. When `Restored: true`, fill all four fields: tool name, whether the original was successfully written back, and a one-sentence note describing what the tool had changed (e.g., "replaced with generic summary", "truncated at 80 chars", "angle-bracket tokens re-introduced"). Downstream test-skill assertions can grep for `Restored: true` to detect unintended tool rewrites without parsing free-form warning prose.

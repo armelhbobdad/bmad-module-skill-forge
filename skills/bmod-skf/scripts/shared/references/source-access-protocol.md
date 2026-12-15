@@ -5,7 +5,7 @@
 **Source API surface** = the package's top-level public exports. These are the symbols reachable from the primary entry point without importing internal modules:
 
 - **Python:** symbols exported in the package root's `__init__.py` (including re-exports), excluding private (`_prefixed`) names. A sub-package behind a folder with no `__init__.py` (a FastAPI `routers/__init__.py`, say) is not a second package root when the folder of another package root that exports a name holds it, unless `scope.include` or `scope.tier_a_include` lists that `__init__.py`: its names stay out of the `all` and `root` sets (`excluded.nestedEntries`), while the `scope.include` and `tier_a_include` sets still count them and their signatures are still compared
-- **TypeScript/JavaScript:** named exports from `index.ts` / `index.js` — exclude unexported locals
+- **TypeScript/JavaScript:** named exports from `index.ts` / `index.js`; exclude unexported locals
 - **Go:** exported identifiers (capitalized) from the package's public-facing files
 - **Rust:** items in `pub use` from `lib.rs` or `mod.rs`
 
@@ -43,23 +43,23 @@ A map whose raw count equals `stats.effective_denominator` is already canonical:
 
 ## Source Access Resolution
 
-Before analysis, determine source access level. Walk through these states in order — use the first that succeeds:
+Before analysis, determine source access level. Walk through these states in order; use the first that succeeds:
 
-**State 1 — Local source available:**
+**State 1: Local source available:**
 `{run_dir}/access.json` (coverage-check.md §0b) gives `state` 1: `{source_path}` (from metadata.json `source_root`) is a folder on disk. Full analysis at detected tier (AST + signatures). Set `analysis_confidence: full`.
 
-**State 2 — Local absent, provenance-map exists:**
+**State 2: Local absent, provenance-map exists:**
 `access.json` gives `state` 2: `{forge_provenance_map}`, the provenance map init.md §2 bound (the skill version folder's, or the flat copy an older skill may still keep), holds `provenanceEntryCount` entries, at least 1. Use it as the baseline export inventory. Each entry contains the structured fields `export_name`, `export_type`, `params[]`, `return_type`, `source_file`, `source_line`, `confidence`, and `ast_node_type`. Set `analysis_confidence: provenance-map`.
 
 **Cross-reference with metadata.json:** the coverage denominator is the **union** of the provenance-map named exports and the `metadata.json` `exports[]` names, which `surface --provenance --metadata` (coverage-check.md §2) builds: an export in metadata but absent from the map counts as missing documentation, and the `state2` counts (`provenanceCount`, `metadataCount`, `unionCount`) go to step 5, whose scoring script decides whether the two disagree enough for the State 2 undercount deduction. When the union exceeds the map, report: "Provenance-map contains {provenanceCount} named exports but metadata.json lists {metadataCount} exports. Coverage denominator uses the union ({unionCount})." With no `metadata.json` `exports[]`, the map alone is the surface, with the note "Coverage denominator is provenance-map only: it may undercount if extraction was incomplete."
 
-**State 3 — No provenance-map, metadata exports exist (quick-skill path):**
+**State 3: No provenance-map, metadata exports exist (quick-skill path):**
 `access.json` gives `state` 3: no provenance map entry (typical for quick-skill output), so `metadata.json`'s `exports[]` array, its `metadataExportCount` names, is the export name list. Coverage check becomes a self-consistency comparison: are all names in `exports[]` documented in SKILL.md with description, parameters, and return type? Signatures cannot be verified. Set `analysis_confidence: metadata-only`.
 
-**State 4 — No local source, no forge-data, remote tools available:**
+**State 4: No local source, no forge-data, remote tools available:**
 `access.json` gives `state` null (no map entry and no metadata export), but remote reading tools (zread, deepwiki, gh API, or similar) are available and `source_repo` is set in metadata.json: read the entry point remotely to build the export inventory from scratch. Name-matching only, no AST. Set `analysis_confidence: remote-only`.
 
-**State 5 — No source access at all:**
+**State 5: No source access at all:**
 If none of the above succeed, fall through to docs-only mode (as defined in coverage-check.md Section 0: pre-analysis source type detection). Set `analysis_confidence: docs-only`, and write `docsOnly: true` to the frontmatter of `{report_file}` beside the `analysisConfidence` write below, since coverage-check §0 wrote `false`. Warn: "**No source access available.** Coverage check evaluates documentation self-consistency only. Re-run with local clone or remote access for source-backed verification."
 
 Set `analysis_confidence` in context for use in Section 2 analysis depth, step 5 output, and step 5 scoring, and write it at once to the frontmatter of `{report_file}` (init.md §6c created it) as `analysisConfidence: '{analysis_confidence}'`, again each time a later rule changes it (an empty barrel with no brief makes it `docs-only`), so the hard gate and scoring find the value resolved here on disk, never one recalled after the context was compacted; step-hard-gate.md §3 and score.md §7 write the same value again. It names the source access only: tooling health is `toolingStatus`, which init.md records, and the two never overwrite each other.

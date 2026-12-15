@@ -54,8 +54,8 @@ This protocol detects such files, prompts the user, and records the decision in 
 2. **Apply the helper's classification:**
 
    - **`already_in_scope[]`**: the file is in scope and not skipped. Append the record to in-context `promoted_docs[]`, and remove the path from §2's filtered file list when §2 built one. No prompt: authoritative docs must never reach §4 code extraction even when scope.include matches.
-   - **`pre_decided[]` with `prior_action: "promoted"`** — amendment says promoted; **append to `promoted_docs[]`** using the helper-supplied hash/size/lines. Deterministic replay path.
-   - **`pre_decided[]` with `prior_action: "skipped"`** — user previously declined. Do nothing. Move on.
+   - **`pre_decided[]` with `prior_action: "promoted"`**: amendment says promoted; **append to `promoted_docs[]`** using the helper-supplied hash/size/lines. Deterministic replay path.
+   - **`pre_decided[]` with `prior_action: "skipped"`**: user previously declined. Do nothing. Move on.
    - **`unresolved[]`**: proceed to step 3 below (user prompt). A `prior_action` of `deferred-headless` means an earlier headless run met the file and left the decision to the next interactive run.
 
 3. **Prompt.** Present each `unresolved[]` candidate to the user. Use the helper's `preview`, `size_bytes`, `line_count`, and `excluded_by_pattern` fields verbatim so the prompt reports facts rather than recomputing them:
@@ -73,9 +73,9 @@ This protocol detects such files, prompts the user, and records the decision in 
 
    This file is typically authored for AI assistants and may contain canonical usage information not present elsewhere in the source. How should extraction handle it?
 
-   [P] Promote — include in this extraction run AND amend brief for future runs
-   [S] Skip    — honor the brief exclusion AND record skip in amendments (no re-prompt)
-   [U] Update  — halt this run and return to skf-brief-skill to refine scope
+   [P] Promote: include in this extraction run AND amend brief for future runs
+   [S] Skip:    honor the brief exclusion AND record skip in amendments (no re-prompt)
+   [U] Update:  halt this run and return to skf-brief-skill to refine scope
    ```
 
 4. **GATE [default: defer]**: in headless mode (`{headless_mode}` is true), promote nothing and decline nothing: whether a file enters scope is a person's decision, so this run leaves every `unresolved[]` candidate out of extraction and defers it to the next interactive run, which asks. For each candidate:

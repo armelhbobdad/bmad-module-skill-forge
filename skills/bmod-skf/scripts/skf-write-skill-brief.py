@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "jsonschema>=4.0"]
 # ///
-"""SKF Write Skill Brief — Schema-validated atomic writer for skill-brief.yaml.
+"""SKF Write Skill Brief: Schema-validated atomic writer for skill-brief.yaml.
 
 Replaces the prose-driven YAML emission, version-precedence resolution,
 conditional optional-field rendering, and non-atomic file write currently
@@ -97,7 +97,7 @@ Version precedence (resolved into the rendered YAML's `version` field):
 
 When target_version is set, the rendered YAML includes a `target_version`
 field whose value MUST match `version` (the script enforces this
-invariant before write — refuses to emit a brief that violates it).
+invariant before write: refuses to emit a brief that violates it).
 
 The version written drops one leading v or V before a digit, the v of a
 tag pin: target_version and version_resolved lose it before the check
@@ -108,7 +108,7 @@ written as 2.0.3: ...`), and an error names the value as given.
 
 Flat input form (`--from-flat`):
 
-  Identical semantics, friendlier shape for prose-driven callers — scope
+  Identical semantics, friendlier shape for prose-driven callers: scope
   is split across four top-level keys instead of nested, and every
   optional field can be passed as `null` without the caller deciding
   what to omit. The script translates flat → nested and runs the same
@@ -235,12 +235,12 @@ Errors emit `{"status": "error", "message": "...", "field": "..."|null}`
 to stderr and exit non-zero.
 
 Exit codes:
-  0  — success
-  1  — validation failure (bad context, schema violation, invariant
+  0:   success
+  1:   validation failure (bad context, schema violation, invariant
        violation, version-precedence underflow with no fallback path)
        or, for amend, a bad payload, a brief with no scope mapping or
        an amendment that adds a skill-brief.v1.json error
-  2  — I/O failure (atomic write failed, parent directory not writable)
+  2:   I/O failure (atomic write failed, parent directory not writable)
        or, for amend, a brief that cannot be read or a backup that
        cannot be written
 
@@ -436,7 +436,7 @@ def validate_context(ctx: dict[str, Any], given: dict[str, Any] | None = None) -
     if not isinstance(scope["notes"], str):
         _die("scope.notes must be a string (use empty string when no notes)", field="scope.notes")
 
-    # scope.rationale — optional authoring-time scope-type decision record.
+    # scope.rationale: optional authoring-time scope-type decision record.
     # Absent/None → field is simply not present (same null-drop path as
     # doc_urls). When present it must be a complete six-subkey object.
     rationale = scope.get("rationale")
@@ -466,7 +466,7 @@ def validate_context(ctx: dict[str, Any], given: dict[str, Any] | None = None) -
                     field=f"scope.rationale.{rk}",
                 )
 
-    # scope.tier_a_include — optional narrower tier-A include list for
+    # scope.tier_a_include: optional narrower tier-A include list for
     # stratified-scope monorepos (read by skf-test-skill for the coverage
     # denominator). Absent/None → key omitted. When present it must be a list
     # of glob strings; the writer preserves it verbatim so a ratify/re-write
@@ -482,7 +482,7 @@ def validate_context(ctx: dict[str, Any], given: dict[str, Any] | None = None) -
                     field="scope.tier_a_include",
                 )
 
-    # scope.amendments — optional additive audit log written post-authoring by
+    # scope.amendments: optional additive audit log written post-authoring by
     # skf-create-skill / skf-update-skill. The writer is not the amendments
     # schema authority (those workflows own the entry shape); it only preserves
     # the log verbatim on re-write. Light check: a list of objects.
@@ -496,7 +496,7 @@ def validate_context(ctx: dict[str, Any], given: dict[str, Any] | None = None) -
 
     _check_component_fields(scope)
 
-    # target_ref / source_ref — optional git refs (top-level). target_ref is a
+    # target_ref / source_ref: optional git refs (top-level). target_ref is a
     # remote-monorepo tag escape hatch; source_ref is the auto-resolved ref.
     # Both must round-trip on a ratify/re-write rather than being dropped.
     for ref_field in ("target_ref", "source_ref"):
@@ -516,9 +516,9 @@ def validate_context(ctx: dict[str, Any], given: dict[str, Any] | None = None) -
 
     detected = ctx.get("detected_version")
     if detected is not None and (not isinstance(detected, str) or not SEMVER_RE.match(detected)):
-        # Warn rather than HALT — auto-detection upstream may surface odd shapes
+        # Warn rather than HALT: auto-detection upstream may surface odd shapes
         warnings.append(
-            f"detected_version {detected!r} is not full X.Y.Z semver — falling through to default 1.0.0"
+            f"detected_version {detected!r} is not full X.Y.Z semver, falling through to default 1.0.0"
         )
     elif detected is None and tv is None and ctx.get("version_resolved") is None and source_type != "docs-only":
         # The default would otherwise reach a headless caller as if detected.
@@ -651,7 +651,7 @@ def assemble_brief(ctx: dict[str, Any], resolved_version: str) -> dict[str, Any]
         "scope": scope_obj,
     }
 
-    # Conditional: scope.rationale — canonical position is after `notes` and
+    # Conditional: scope.rationale. Canonical position is after `notes` and
     # before `amendments` (amendments is appended post-authoring by other
     # workflows and is never emitted here, so appending after notes yields the
     # canonical order). Absent → key omitted, matching the legacy-brief default.
@@ -666,7 +666,7 @@ def assemble_brief(ctx: dict[str, Any], resolved_version: str) -> dict[str, Any]
             "recorded": scope_rationale["recorded"],
         }
 
-    # Conditional: scope.amendments — additive audit log, emitted verbatim after
+    # Conditional: scope.amendments, additive audit log, emitted verbatim after
     # rationale (matches the schema doc order). The writer preserves it as-is;
     # the writing authority for entry shape is skf-create-skill / skf-update-skill.
     scope_amendments = ctx["scope"].get("amendments")
@@ -691,7 +691,7 @@ def assemble_brief(ctx: dict[str, Any], resolved_version: str) -> dict[str, Any]
             )
         brief["target_version"] = tv
 
-    # Conditional: target_ref / source_ref git refs — preserved verbatim when
+    # Conditional: target_ref / source_ref git refs, preserved verbatim when
     # present (monorepo tag escape hatch + auto-resolved ref). Emitted after
     # target_version so a ratify/re-write does not strip them.
     for ref_field in ("target_ref", "source_ref"):
@@ -704,7 +704,7 @@ def assemble_brief(ctx: dict[str, Any], resolved_version: str) -> dict[str, Any]
     # Each entry carries the {url, label} contract plus an OPTIONAL `source`
     # provenance field (issue #432: language-registry | readme-detection |
     # homepage | pages-api | docs-folder). `source` is emitted ONLY when present
-    # on the input entry — mirroring the source_authority null-drop discipline
+    # on the input entry, mirroring the source_authority null-drop discipline
     # below (lines ~448-454): a legacy/hand-authored entry without `source`
     # round-trips to exactly {url, label}, so a ratify/re-write of an old brief
     # stays byte-identical. (An explicit empty-string source is treated as
@@ -719,13 +719,13 @@ def assemble_brief(ctx: dict[str, Any], resolved_version: str) -> dict[str, Any]
             rendered_doc_urls.append(entry)
         brief["doc_urls"] = rendered_doc_urls
 
-    # Conditional: scripts_intent / assets_intent — emit when explicitly non-detect
+    # Conditional: scripts_intent / assets_intent (emit when explicitly non-detect)
     for intent_field in ("scripts_intent", "assets_intent"):
         v = ctx.get(intent_field)
         if v is not None and v != "detect":
             brief[intent_field] = v
 
-    # Emit source_authority only when non-default — schema lists it as Optional
+    # Emit source_authority only when non-default: schema lists it as Optional
     # in skills/bmod-skf/scripts/shared/references/skill-brief-schema.md, and unconditional
     # emission would inject the field into round-tripped briefs that previously
     # omitted it (false-drift signal for diff tooling). Consumers default to
@@ -740,7 +740,7 @@ def render_yaml(brief: dict[str, Any]) -> str:
     """Dump the brief dict as YAML in canonical key order with a leading document marker.
 
     The step 5 §3 template shows leading and trailing `---` markers, but those were
-    wrapping the example YAML for documentation purposes — actual on-disk YAML uses
+    wrapping the example YAML for documentation purposes; actual on-disk YAML uses
     only the leading `---` (or none). A trailing `---` starts a second, empty
     document: SKF's own readers skip it (they parse a brief with
     skf-resolve-authoritative-files.py's parse_brief_yaml, which reads the SKF 1.x
@@ -782,7 +782,7 @@ def atomic_write(target: Path, content: str) -> int:
     return len(encoded)
 
 
-# Top-level keys that get folded into the nested `scope` sub-object — every
+# Top-level keys that get folded into the nested `scope` sub-object; every
 # other top-level key passes through unchanged so future additions to the
 # schema don't require a translator update.
 _FLAT_SCOPE_KEYS = (
@@ -806,7 +806,7 @@ def flat_to_nested(flat: dict[str, Any]) -> dict[str, Any]:
     `scope_include`, `scope_exclude`, `scope_notes`) instead of nested
     under a `scope` object. Optional top-level fields (`doc_urls`,
     `scripts_intent`, `assets_intent`, `source_authority`,
-    `target_version`, `detected_version`) may be absent or null —
+    `target_version`, `detected_version`) may be absent or null;
     they are simply dropped from the nested output, which matches the
     existing validator's `ctx.get(...) is None` semantics.
 
@@ -829,7 +829,7 @@ def flat_to_nested(flat: dict[str, Any]) -> dict[str, Any]:
         nested[key] = value
 
     # Build the nested scope object. All four scope_* keys (type, include,
-    # exclude, notes) are required at the schema level — null is
+    # exclude, notes) are required at the schema level; null is
     # intentionally treated as "absent" here (same as omitting the key)
     # so validate_context surfaces `scope.<field> is required` rather
     # than e.g. `scope.notes must be a string`. The `""` valid minimum
@@ -851,7 +851,7 @@ def flat_to_nested(flat: dict[str, Any]) -> dict[str, Any]:
         if "scope_rationale" in flat and flat["scope_rationale"] is not None:
             scope["rationale"] = flat["scope_rationale"]
         # Optional stratified-scope tier-A include list and post-authoring
-        # amendments log. Same null-drop semantics — preserved on a ratify
+        # amendments log. Same null-drop semantics: preserved on a ratify
         # re-write so the brief's authored surface and audit trail survive.
         if "scope_tier_a_include" in flat and flat["scope_tier_a_include"] is not None:
             scope["tier_a_include"] = flat["scope_tier_a_include"]

@@ -1,7 +1,7 @@
 ---
 name: 'health-check'
-description: 'Workflow self-improvement health check — captures real friction as GitHub issues'
-# No nextStepFile — this is always the terminal step
+description: 'Workflow self-improvement health check: captures real friction as GitHub issues'
+# No nextStepFile: this is always the terminal step
 healthCheckRepo: '{health_check_repo}'  # §0's settings call reads and checks it
 healthCheckAutosubmit: '{health_check_autosubmit}'  # §0's settings call reads it; off without a helper
 localFallbackFolder: '{forge_data_folder}/improvement-queue'  # SKF's own folder: output_folder resolves differently across co-installed BMad modules
@@ -258,13 +258,13 @@ Each issue this second search finds is only a possible match: the user decides a
 
 Present to user:
 
-> "**Matching report found:** #{N} — {title}
+> "**Matching report found:** #{N}: {title}
 >
 > Your finding has the same fingerprint `{fp}`. Options:
-> - **\[R]** React (👍) on the existing issue — silent upvote, adds no comment
+> - **\[R]** React (👍) on the existing issue: silent upvote, adds no comment
 > - **\[C]** React + comment with YOUR environment/evidence delta (use only if it materially differs from the original)
-> - **\[N]** Create a new issue anyway — only if you're certain this is a distinct defect
-> - **\[S]** Skip — don't submit this finding"
+> - **\[N]** Create a new issue anyway: only if you're certain this is a distinct defect
+> - **\[S]** Skip: don't submit this finding"
 
 **Possible matches.** When the issues were found by `{legacy_fp}`, list each one and present the same options under this opening instead:
 

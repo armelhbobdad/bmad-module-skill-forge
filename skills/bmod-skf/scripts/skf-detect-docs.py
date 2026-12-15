@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Detect Docs — discover documentation URLs for a GitHub repository.
+"""SKF Detect Docs: discover documentation URLs for a GitHub repository.
 
 Standalone doc-detection script that discovers documentation URLs through
 multiple methods.  BS, CS, AS, and campaign workflows all locate a repo's
@@ -10,10 +10,10 @@ docs through this shared entry point, eliminating duplicate detection logic.
 
 Detection chain (all four methods attempted, results aggregated):
 
-  1. homepageUrl    — GitHub repo metadata homepage field
-  2. readme_link    — links parsed from the repo README
-  3. pages_api      — GitHub Pages site URL
-  4. docs_folder    — markdown files in the repo's docs/ directory
+  1. homepageUrl:   GitHub repo metadata homepage field
+  2. readme_link:   links parsed from the repo README
+  3. pages_api:     GitHub Pages site URL
+  4. docs_folder:   markdown files in the repo's docs/ directory
 
 The README scan reads no link inside a code span or a fenced code block:
 there a link is example text, not a page to fetch.
@@ -185,8 +185,8 @@ Subcommand: hash-urls
 ---------------------------------------------------------------------------
 
 Compile-time `doc_sources[]` for docs-only skills (create-skill step 5a).
-The detect path above needs a GitHub repository; a docs-only brief has none
-— its `source_repo` is the documentation site and its corpus is the brief's
+The detect path above needs a GitHub repository; a docs-only brief has none:
+its `source_repo` is the documentation site and its corpus is the brief's
 `doc_urls`.  This subcommand fetches each URL and hashes the raw response
 bytes with the SAME primitive `compare-hashes` uses, so a hash recorded here
 compares byte-for-byte at audit time.  (Hashing the markdown a web-fetch tool
@@ -211,7 +211,7 @@ Output (JSON object on stdout):
 URLs keep their input order and are deduplicated on first occurrence; an
 entry without a usable url string is dropped and counted under
 `stats.invalid`.  A URL that cannot be fetched still gets an entry with
-`content_hash: null` — the audit side files it under `skipped_null_hash`
+`content_hash: null`; the audit side files it under `skipped_null_hash`
 instead of reporting drift.  `doc_sources` is already in the metadata.json
 schema, and the whole object is valid `compare-hashes` input.  Exit 0 on any
 well-formed input; exit 2 on malformed args or JSON.
@@ -492,7 +492,7 @@ _BACKTICKS_RE = re.compile(r"`+")
 _HTML_LINK_RE = re.compile(r'<a\s[^<>]*href=["\']([^"\']+)["\']', re.IGNORECASE)
 _BARE_URL_RE = re.compile(r"^(https?://\S+)$", re.MULTILINE)
 
-# `docs?\.` (not `docs\.`) so a `doc.` subdomain matches too — language doc
+# `docs?\.` (not `docs\.`) so a `doc.` subdomain matches too: language doc
 # sites use the singular form (doc.rust-lang.org, doc.qt.io).
 _DOC_DOMAIN_RE = re.compile(
     r"(?:docs?\.|\.readthedocs\.|wiki\.|documentation\.)",
@@ -693,9 +693,9 @@ def _fetch_and_hash_reason(url: str) -> Tuple[Optional[str], Optional[str]]:
     """Byte-symmetric sibling of `_fetch_and_hash` that surfaces WHY a fetch
     failed for drift reporting.
 
-    Uses the identical fetch+sha256 primitive as the compile side — same
+    Uses the identical fetch+sha256 primitive as the compile side (same
     `USER_AGENT`, same `_FETCH_TIMEOUT`, sha256 of the raw response bytes with
-    the `sha256:` prefix — so a hash produced here compares byte-for-byte
+    the `sha256:` prefix), so a hash produced here compares byte-for-byte
     against a `content_hash` written by `_fetch_and_hash` at compile time.
 
     Returns `(content_hash, None)` on success or `(None, reason)` on failure.
@@ -711,7 +711,7 @@ def _fetch_and_hash_reason(url: str) -> Tuple[Optional[str], Optional[str]]:
         return "sha256:" + hashlib.sha256(content).hexdigest(), None
     try:
         # Request() raises ValueError ("unknown url type") on a scheme-less or
-        # relative URL — a legal brief entry, since the brief schema only
+        # relative URL, a legal brief entry, since the brief schema only
         # requires a non-empty string. Keep it inside the guard so one bad
         # entry lands in fetch_failed instead of aborting the whole run.
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -735,7 +735,7 @@ def _fetch_and_hash_reason(url: str) -> Tuple[Optional[str], Optional[str]]:
 
 
 # ---------------------------------------------------------------------------
-# Detection method 1 — homepageUrl
+# Detection method 1: homepageUrl
 # ---------------------------------------------------------------------------
 
 def _detect_homepage_url(owner: str, repo: str) -> List[Dict[str, Any]]:
@@ -751,7 +751,7 @@ def _detect_homepage_url(owner: str, repo: str) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Detection method 2 — README link scanning
+# Detection method 2: README link scanning
 # ---------------------------------------------------------------------------
 
 # What a code span keeps of its text: its words, less the characters a
@@ -1034,7 +1034,7 @@ def _detect_readme_links(owner: str, repo: str, ref: Optional[str] = None) -> Li
 
 
 # ---------------------------------------------------------------------------
-# Detection method 3 — Pages API
+# Detection method 3: Pages API
 # ---------------------------------------------------------------------------
 
 def _detect_pages_api(owner: str, repo: str) -> List[Dict[str, Any]]:
@@ -1048,7 +1048,7 @@ def _detect_pages_api(owner: str, repo: str) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Detection method 4 — docs/ folder
+# Detection method 4: docs/ folder
 # ---------------------------------------------------------------------------
 
 def _detect_docs_folder(
@@ -1141,7 +1141,7 @@ def detect(
 
 
 # ---------------------------------------------------------------------------
-# compare-hashes subcommand — doc-drift detection for audit-skill
+# compare-hashes subcommand: doc-drift detection for audit-skill
 # ---------------------------------------------------------------------------
 
 def _load_doc_sources(raw_text: str, source_label: str) -> List[Any]:
@@ -1410,7 +1410,7 @@ def _cmd_refresh_hashes(argv: List[str]) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Subcommand: hash-urls — docs-only doc_sources from the brief's doc_urls
+# Subcommand: hash-urls (docs-only doc_sources from the brief's doc_urls)
 # ---------------------------------------------------------------------------
 
 # `doc_sources[].detected_via` value for entries that come from the brief's
@@ -2648,7 +2648,7 @@ def _force_utf8(*streams) -> None:
 
     A default Windows console decodes stdio as cp1252, which cannot carry
     non-ASCII JSON (raw UTF-8 input on stdin for `compare-hashes -` and
-    `hash-urls -`). Preserves each stream's existing error handler —
+    `hash-urls -`). Preserves each stream's existing error handler:
     reconfigure(encoding=...) alone would reset it to 'strict', downgrading
     e.g. an already-UTF-8 stderr on Linux. For stdin this must run before the
     first read. Skips in-process test doubles without reconfigure().

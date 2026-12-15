@@ -4,7 +4,7 @@
 
 When `source_repo` is a remote URL (GitHub URL or owner/repo format) and the tier is Forge or Deep:
 
-- **ast-grep requires local files** — it cannot operate on remote URLs
+- **ast-grep requires local files**: it cannot operate on remote URLs
 
 **Private tree at the resolved commit (preferred):**
 
@@ -14,14 +14,14 @@ When `source_repo` is a remote URL (GitHub URL or owner/repo format) and the tie
 4. For update-skill: a skill forged from a remote repository is read from a checkout of the skill's commit that update-skill prepares for each run (from the workspace clone's objects or the remote), never from the workspace clone as it stands, and `changed_files_from_manifest` scoping is applied as file-level filters at extraction time; a gap-driven repair reads the workspace clone after checking that it holds the skill's pinned commit.
 5. If `resolve` reads the tree: use the tree for AST extraction. Each export an ast-grep rule matches is T1 with an `[AST:...]` citation; an export read by eye stays T1-low (see Source Read by Choice below).
 6. If the remote cannot be reached, or the fetch or checkout fails, no tree is read: fall back to source reading (below). A tree that was read is removed at the end of the run.
-7. Workspace checkouts persist across forges — CCC indexes, tool outputs, and the checkout itself are reused.
+7. Workspace checkouts persist across forges: CCC indexes, tool outputs, and the checkout itself are reused.
 
 **Fallback (no tree can be read, or `git` is unavailable):**
 
-- The extraction step warns the user explicitly before degrading — a silent drop from AST (T1) to source reading (T1-low) would leave them trusting a lower-confidence result without knowing it changed
-- **create-skill:** the warning includes actionable guidance — clone locally and update `source_repo` in the brief to the local path
+- The extraction step warns the user explicitly before degrading: a silent drop from AST (T1) to source reading (T1-low) would leave them trusting a lower-confidence result without knowing it changed
+- **create-skill:** the warning includes actionable guidance (clone locally and update `source_repo` in the brief to the local path)
 - **update-skill:** does not degrade to source reading for a remote skill: when it cannot get the commit to read, it stops before change detection (`init:source-tree`), since reading any other tree would compare the skill with the wrong code; when only the network is down, it reads the pinned commit from the workspace clone.
-- Extraction proceeds using Quick tier strategy (source reading via gh_bridge — resolved as `gh api` commands or direct file I/O; see `knowledge/tool-resolution.md`)
+- Extraction proceeds using Quick tier strategy (source reading via gh_bridge, resolved as `gh api` commands or direct file I/O; see `knowledge/tool-resolution.md`)
 - All results labeled T1-low with `[SRC:...]` citations
 - The degradation reason is recorded in the evidence report
 

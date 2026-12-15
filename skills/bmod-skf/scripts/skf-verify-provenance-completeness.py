@@ -3,17 +3,17 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Verify Provenance Completeness — deterministic Check D for update-skill.
+"""SKF Verify Provenance Completeness: deterministic Check D for update-skill.
 
 update-skill's Check D (Provenance Completeness, now in verify-publish.md §6)
 previously asked the model to perform three deterministic set/citation
 operations by eye, against in-context data:
 
-  1. **Completeness** — verify every documented export has a provenance-map
+  1. **Completeness**: verify every documented export has a provenance-map
      entry (metadata `exports[]` \\ provenance `entries[].export_name`).
-  2. **Orphans** — flag provenance entries whose export was removed
+  2. **Orphans**: flag provenance entries whose export was removed
      (provenance `entries[].export_name` \\ metadata `exports[]`).
-  3. **Stale citations** — flag entries whose `source_file:source_line`
+  3. **Stale citations**: flag entries whose `source_file:source_line`
      no longer resolves (file gone, or line past end of file), or whose
      line is not a line that defines the export (`line-not-definition`).
   4. **Citation prefixes** (only with `--skill-dir`): flag each `[AST:]` /
@@ -42,7 +42,7 @@ verify result.
 
 An LLM set-diff can silently pass a dropped or orphaned entry, and eyeballing
 whether a cited line still exists is not something the model can do reliably.
-Both inputs are machine-readable — `metadata.json` (`exports[]`, a list of
+Both inputs are machine-readable: `metadata.json` (`exports[]`, a list of
 export-name strings) and `provenance-map.json` (`entries[]` with
 `export_name` / `source_file` / `source_line`, plus an optional
 `reexport_map` for stack-skill barrel renames) are written by
@@ -61,7 +61,7 @@ Determinism:
   - Citation resolution reads the source tree at `source_root` (from the
     provenance map, or `--source-root`). When no source root resolves on
     disk, the stale check is SKIPPED (`summary.stale_check` reports it) and
-    only completeness + orphan diffs run — those need no source tree. Same
+    only completeness + orphan diffs run: those need no source tree. Same
     input tree → same output.
 
 Stack-skill canonicalization: a provenance entry's `export_name` may be the
@@ -1157,7 +1157,7 @@ def _coerce_line(value: object) -> int | None | str:
     if value is None:
         return None
     if isinstance(value, bool):
-        # bool is an int subclass — a boolean line number is nonsense
+        # bool is an int subclass; a boolean line number is nonsense
         return "invalid"
     if isinstance(value, int):
         return value
@@ -1181,7 +1181,7 @@ def check_citation(
     does not resolve, or None when it is valid OR tolerated.
 
     Tolerated (returns None): source_file missing/empty, or source_line null
-    or empty — `unknown`-outcome entries legitimately carry null citations
+    or empty; `unknown`-outcome entries legitimately carry null citations
     (write.md §3), so an absent citation is not "stale".
     """
     if not isinstance(source_file, str) or not source_file.strip():
@@ -5999,7 +5999,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if args.verbose:
         if source_root is None:
             print(
-                "verbose: no source root resolved — skipping stale-citation "
+                "verbose: no source root resolved, skipping stale-citation "
                 "check (completeness + orphan diffs only)",
                 file=sys.stderr,
             )

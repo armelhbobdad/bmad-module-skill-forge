@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Validate Pins — resolve and validate version pins for a GitHub repository.
+"""SKF Validate Pins: resolve and validate version pins for a GitHub repository.
 
 Shared pin validation script consumed by skf-analyze-source (AN auto-scope,
 forge-auto --pin) and campaign workflows.  Validates that a user-supplied --pin
@@ -22,7 +22,7 @@ CLI:
 
 Input:
   --repo-url   GitHub repository URL (required)
-  --pin        Version pin to validate (optional — resolves latest release when absent)
+  --pin        Version pin to validate (optional: resolves latest release when absent)
   --format     Restrict matching to tag, branch, or any (optional, default: any)
 
 Output (JSON on stdout):

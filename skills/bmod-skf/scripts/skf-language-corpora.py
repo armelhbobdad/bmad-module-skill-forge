@@ -2,11 +2,11 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Language Corpora — canonical companion prose corpora for a language.
+"""SKF Language Corpora: canonical companion prose corpora for a language.
 
 A whole-language skill (issue #427) is forged from a language-reference repo
 (a compiler/interpreter such as rust-lang/rust). That repo carries the
-language's CODE, but a skill's value comes from the language's PROSE — the
+language's CODE, but a skill's value comes from the language's PROSE: the
 guide/Book, the standard/library API docs, idioms. README detection
 (skf-detect-docs.py) is the primary source for those; this lookup guarantees
 the canonical corpora for well-known languages even when the repo's README
@@ -24,8 +24,8 @@ CLI:
 Output (JSON array on stdout): [{"url": "...", "label": "...", "source": "language-registry"}, ...]
 
 Exit codes:
-  0  registry hit — one or more corpora emitted
-  1  no entry for this language (long-tail / unknown) — emits []
+  0  registry hit: one or more corpora emitted
+  1  no entry for this language (long-tail / unknown): emits []
   2  error (bad args, missing/unreadable/invalid data file)
 """
 
@@ -61,8 +61,8 @@ def corpora_for(language: str) -> list[dict]:
     """Return the `{url, label, source}` corpora for a language id, or [] if none.
 
     Every emitted entry is stamped `source: "language-registry"` (issue #432) so
-    downstream — the brief writer, the noise-suppression filter (#431), and the
-    assembly tier-ordering (#430) — can distinguish a registry-guaranteed
+    downstream (the brief writer, the noise-suppression filter (#431), and the
+    assembly tier-ordering (#430)) can distinguish a registry-guaranteed
     corpus from an opportunistically README-detected doc.
     """
     registry = _load_registry()
@@ -85,7 +85,7 @@ def _force_utf8(*streams) -> None:
 
     A default Windows console decodes stdio as cp1252, which cannot carry
     non-ASCII JSON (ensure_ascii=False output, raw UTF-8 input). Preserves
-    each stream's existing error handler — reconfigure(encoding=...) alone
+    each stream's existing error handler: reconfigure(encoding=...) alone
     would reset it to 'strict', downgrading e.g. an already-UTF-8 stderr on
     Linux. For stdin this must run before the first read. Skips in-process
     test doubles without reconfigure().

@@ -2,28 +2,28 @@
 
 ## Principle
 
-`ccc_bridge.*` references in workflow steps are **conceptual interfaces**, not callable functions. They describe a semantic code discovery operation to perform. Use the `ccc` MCP server tools (when available) or `ccc` CLI commands to execute these operations. See the TOOL/SUBPROCESS FALLBACK rule — if ccc is unavailable, the calling step falls back to direct ast-grep or source reading without ccc pre-discovery. For the complete bridge-to-tool resolution table covering all IDE environments, see [tool-resolution.md](tool-resolution.md).
+`ccc_bridge.*` references in workflow steps are **conceptual interfaces**, not callable functions. They describe a semantic code discovery operation to perform. Use the `ccc` MCP server tools (when available) or `ccc` CLI commands to execute these operations. See the TOOL/SUBPROCESS FALLBACK rule: if ccc is unavailable, the calling step falls back to direct ast-grep or source reading without ccc pre-discovery. For the complete bridge-to-tool resolution table covering all IDE environments, see [tool-resolution.md](tool-resolution.md).
 
 ## Rationale
 
-Without ccc pre-discovery, extraction steps scan all source files uniformly — processing them in directory order or entry-point-first order. On large codebases (500+ files), this means AST extraction in CLI streaming mode uses `head -N` cutoffs that may miss relevant exports in files that appear late in the scan. Integration detection in Stack Skill relies on grep-based co-import counting, which misses semantic relationships between libraries that don't appear in the same file.
+Without ccc pre-discovery, extraction steps scan all source files uniformly, processing them in directory order or entry-point-first order. On large codebases (500+ files), this means AST extraction in CLI streaming mode uses `head -N` cutoffs that may miss relevant exports in files that appear late in the scan. Integration detection in Stack Skill relies on grep-based co-import counting, which misses semantic relationships between libraries that don't appear in the same file.
 
 With ccc pre-discovery:
-- Extraction steps receive a relevance-ranked file queue — the most semantically important files are processed first, before any streaming cutoff
-- Integration detection gains semantic augmentation — pairs below the 2-file co-import threshold can be evaluated via natural language queries
+- Extraction steps receive a relevance-ranked file queue: the most semantically important files are processed first, before any streaming cutoff
+- Integration detection gains semantic augmentation: pairs below the 2-file co-import threshold can be evaluated via natural language queries
 - Audit workflows can detect renamed/moved exports via semantic search before classifying them as deleted
 
 The key architectural constraint: ccc discovers, ast-grep verifies. Discovery method is orthogonal to confidence tier. This keeps the 4-tier confidence system (T1/T1-low/T2/T3) clean and avoids tier proliferation.
 
 ## When ccc Is Used
 
-ccc is a **discovery layer only**. It answers "where should I look?" — it does not produce citations or structural claims. Every path or symbol returned by ccc_bridge must be verified by `ast_bridge` (T1) or source reading (T1-low) before it enters the extraction inventory. ccc results never appear in provenance citations.
+ccc is a **discovery layer only**. It answers "where should I look?"; it does not produce citations or structural claims. Every path or symbol returned by ccc_bridge must be verified by `ast_bridge` (T1) or source reading (T1-low) before it enters the extraction inventory. ccc results never appear in provenance citations.
 
 ccc is **required** at the Forge+ tier (it defines Forge+) and **optionally available** at the Deep tier as an enhancement (when `tools.ccc: true` in forge-tier.yaml).
 
 ## Availability
 
-ccc_bridge operations are available when `tools.ccc: true` in forge-tier.yaml (verified by `ccc --help` + `ccc doctor` in setup). When it is false, calling steps skip ccc discovery silently and proceed with direct ast-grep or source reading. This is standard Forge tier behavior — not a degradation.
+ccc_bridge operations are available when `tools.ccc: true` in forge-tier.yaml (verified by `ccc --help` + `ccc doctor` in setup). When it is false, calling steps skip ccc discovery silently and proceed with direct ast-grep or source reading. This is standard Forge tier behavior, not a degradation.
 
 With ccc available, `ccc_index.status` decides how a step reaches the project index:
 - `"fresh"`, `"created"`, `"skipped"`, or a status the step does not know (such as a `"stale"` an older SKF recorded): the index is usable, and the discovery steps search it with `ccc search --refresh`. After `"skipped"` there may be no index yet, but setup's `--ccc-skip-index` lane still wrote `settings.yml` with the SKF exclusions, so the first refresh search builds the index safely.
@@ -33,9 +33,9 @@ With ccc available, `ccc_index.status` decides how a step reaches the project in
 
 ### `ccc_bridge.search(query, path?, top_k?)`
 
-**Resolves to:** `cd {path} && ccc search --limit {top_k} "{query}"` (CLI) or the `ccc` MCP search tool (preferred). Note: `ccc search` operates on the index in the current working directory — there is no flag to specify a project directory. The `--path` flag is a file path glob filter within the index, not a project selector.
+**Resolves to:** `cd {path} && ccc search --limit {top_k} "{query}"` (CLI) or the `ccc` MCP search tool (preferred). Note: `ccc search` operates on the index in the current working directory; there is no flag to specify a project directory. The `--path` flag is a file path glob filter within the index, not a project selector.
 
-Returns: list of `{file, score, snippet}` entries ranked by semantic relevance to the query. These are **candidates** for ast-grep extraction — not verified exports.
+Returns: list of `{file, score, snippet}` entries ranked by semantic relevance to the query. These are **candidates** for ast-grep extraction, not verified exports.
 
 **Usage context:** Called before extraction in Forge+ and Deep tier steps to discover semantically relevant source regions. The ranking orders the files a step reads by hand; the recipe runner reads every file in scope, so its result does not depend on it.
 
@@ -50,20 +50,20 @@ When `ccc init` exits non-zero with `A parent directory has a project marker`, r
 ### `ccc_bridge.status()`
 
 **Resolves to:** Two-step verification:
-1. `ccc --help` — confirms binary exists (exit 0) AND output contains the `CocoIndex Code` identity marker (rejects unrelated `ccc`-named binaries shadowing PATH)
-2. `ccc doctor` — confirms daemon is running, extracts version string, validates embedding model
+1. `ccc --help`: confirms binary exists (exit 0) AND output contains the `CocoIndex Code` identity marker (rejects unrelated `ccc`-named binaries shadowing PATH)
+2. `ccc doctor`: confirms daemon is running, extracts version string, validates embedding model
 
-**Usage context:** Called exclusively by setup step 1 during tool detection. Downstream workflows read the result from forge-tier.yaml — they do not re-verify.
+**Usage context:** Called exclusively by setup step 1 during tool detection. Downstream workflows read the result from forge-tier.yaml; they do not re-verify.
 
 ## Confidence
 
 ccc discovery does not produce a confidence tier. The provenance chain is:
 
-1. ccc discovers candidate files (internal hint — not cited)
+1. ccc discovers candidate files (internal hint, not cited)
 2. ast-grep verifies exports in those files → **T1** citation `[AST:file:Lnn]`
 3. Or source reading verifies → **T1-low** citation `[SRC:file:Lnn]`
 
-The ccc search is invisible in the output artifact. A Forge+ skill's citations are indistinguishable from a Forge skill's citations — the difference is in extraction coverage, not citation format.
+The ccc search is invisible in the output artifact. A Forge+ skill's citations are indistinguishable from a Forge skill's citations: the difference is in extraction coverage, not citation format.
 
 ## Indexing Lifecycle
 
@@ -96,7 +96,7 @@ ccc reads `settings.yml` again on every index run. After an edit to `exclude_pat
 | `**/_bmad-output` | Build output artifacts (TODO files, reports) |
 | `**/.claude` | Claude Code configuration |
 | `**/_skf-learn` | SKF learning materials |
-| `{skills_output_folder}` | Generated skill files (default `skills`), anchored to the project root — a nested folder with the same name stays indexed. In a folder that also holds content SKF did not generate, one `{skills_output_folder}/<entry>` pattern per SKF entry instead |
+| `{skills_output_folder}` | Generated skill files (default `skills`), anchored to the project root: a nested folder with the same name stays indexed. In a folder that also holds content SKF did not generate, one `{skills_output_folder}/<entry>` pattern per SKF entry instead |
 | `{forge_data_folder}` | Compilation workspace (default `forge-data`), anchored to the project root. Per SKF entry in a folder that also holds other content, as above |
 
 The folder values come from SKF's `[modules.skf]` config, read through `skf-preflight.py`, and are used relative to the project root. Setup lists each folder with git, honouring only `.gitignore` files as ccc does. A skill folder in `{skills_output_folder}` counts as SKF output by the rule the workflows use before they write into, move or delete a skill (see `knowledge/version-paths.md` Ownership): its `metadata.json`, or a version's, carries an SKF marker, or it is `_batch`. The versioned layout, an `active` link, a manifest key or a result file do not count on their own, so a module's skills that an earlier SKF moved into that layout stay indexed. A folder in `{forge_data_folder}` counts as SKF output by the rule drop and rename use for a skill's forge folder: its name contains `.skf-`, it is `_campaign` or `improvement-queue`, or it holds a brief, `.brief-draft.json` or `*-result*.json` file directly, or a provenance map, evidence report, extraction rules or `*-result*.json` file in a folder directly inside it. Both rules read the folder on disk, so a file `.gitignore` hides still counts, and a linked folder never does. Setup handles each folder in one of four ways:
@@ -141,21 +141,21 @@ To prevent excessive daemon calls, workflow steps cap ccc queries:
 
 ## Anti-Patterns
 
-- Using ccc_bridge results as citations without ast-grep verification — ccc output is never a provenance citation
-- Blocking a workflow because ccc is unavailable — ccc is always optional
-- Running ccc_bridge.ensure_index() without checking ccc_index.status first — unnecessary re-indexing
-- Passing ccc results directly to the extraction inventory — they are candidates, not extractions
-- Listing ccc as "unavailable" in reports for Quick/Forge tiers — ccc is a Forge+ capability, not something Quick/Forge tiers are missing
-- Indexing without configuring exclusions — for project root indexes, apply SKF exclusions (framework/output directories); for workspace repo indexes, apply standard build artifact exclusions in the `**/name` form (`**/node_modules`, `**/dist`, `**/build`, etc.), each written as a single-quoted YAML list item (`- '**/build'`), because ccc matches nothing with a trailing-slash form such as `build/`, and YAML reads an unquoted leading `*` as an alias, so ccc cannot load the file
+- Using ccc_bridge results as citations without ast-grep verification: ccc output is never a provenance citation
+- Blocking a workflow because ccc is unavailable: ccc is always optional
+- Running ccc_bridge.ensure_index() without checking ccc_index.status first: unnecessary re-indexing
+- Passing ccc results directly to the extraction inventory: they are candidates, not extractions
+- Listing ccc as "unavailable" in reports for Quick/Forge tiers: ccc is a Forge+ capability, not something Quick/Forge tiers are missing
+- Indexing without configuring exclusions: for project root indexes, apply SKF exclusions (framework/output directories); for workspace repo indexes, apply standard build artifact exclusions in the `**/name` form (`**/node_modules`, `**/dist`, `**/build`, etc.), each written as a single-quoted YAML list item (`- '**/build'`), because ccc matches nothing with a trailing-slash form such as `build/`, and YAML reads an unquoted leading `*` as an alias, so ccc cannot load the file
 - Writing brief-specific `exclude_patterns` to a workspace repo's `settings.yml`: workspace indexes are general-purpose and serve multiple briefs. Apply brief patterns at search result time, not index time.
-- Running `ccc reset` to apply edited patterns or to repair an index missing the source language — a plain `ccc index` applies pattern edits, and a missing language is fixed in `include_patterns`. `ccc reset` deletes the index databases but keeps `settings.yml`; a `ccc index` right after it can fail and leave the project with no index until `ccc daemon restart`; and run from a folder without its own `settings.yml`, it deletes the enclosing project's index. Its real uses (switching the embedding model, or an index database `ccc doctor` reports as unreadable) are outside SKF.
-- Skipping CCC discovery for remote sources without deferring to step 3 — remote repos deserve the same pre-ranking as local sources
+- Running `ccc reset` to apply edited patterns or to repair an index missing the source language: a plain `ccc index` applies pattern edits, and a missing language is fixed in `include_patterns`. `ccc reset` deletes the index databases but keeps `settings.yml`; a `ccc index` right after it can fail and leave the project with no index until `ccc daemon restart`; and run from a folder without its own `settings.yml`, it deletes the enclosing project's index. Its real uses (switching the embedding model, or an index database `ccc doctor` reports as unreadable) are outside SKF.
+- Skipping CCC discovery for remote sources without deferring to step 3: remote repos deserve the same pre-ranking as local sources
 
 ## Related Fragments
 
-- [tool-resolution.md](tool-resolution.md) — canonical bridge-to-tool and subprocess-to-tool mapping per IDE
-- [progressive-capability.md](progressive-capability.md) — Forge+ tier definition and positive framing
-- [confidence-tiers.md](confidence-tiers.md) — why ccc does not create a new confidence tier
-- [qmd-registry.md](qmd-registry.md) — the parallel but separate registry for QMD collections
+- [tool-resolution.md](tool-resolution.md): canonical bridge-to-tool and subprocess-to-tool mapping per IDE
+- [progressive-capability.md](progressive-capability.md): Forge+ tier definition and positive framing
+- [confidence-tiers.md](confidence-tiers.md): why ccc does not create a new confidence tier
+- [qmd-registry.md](qmd-registry.md): the parallel but separate registry for QMD collections
 
 _Source: designed as part of the Forge+ tier integration for cocoindex-code semantic code search_

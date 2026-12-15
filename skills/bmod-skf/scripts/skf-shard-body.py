@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Shard Body — deterministic auto-shard of an oversized SKILL.md body.
+"""SKF Shard Body: deterministic auto-shard of an oversized SKILL.md body.
 
 Owns the line counting, the section boundaries, the size sort, the file
 writes and the blockquote replacements of `skf-create-skill`'s
@@ -28,7 +28,7 @@ What it does (single positional invocation):
   3. If `body_lines_before` <= `--budget` (default 400) and, when
      `--word-budget` is set (default 0, off), `body_words_before` <=
      `--word-budget`: emit `action: "skip"`, write nothing.
-  4. Otherwise enumerate Tier-2 sections — level-2 headings whose text
+  4. Otherwise enumerate Tier-2 sections: level-2 headings whose text
      starts with `Full` (`## Full API Reference`, `## Full Type
      Definitions`, …). Each section spans its heading through the line
      before the next level-1/level-2 heading (or EOF). With
@@ -94,11 +94,11 @@ adjacent script; a local copy of the same pattern is the fallback if the
 sibling is unavailable.
 
 Exit codes:
-  0 — analysis succeeded (skip, shard, or a tier1-violation report the
+  0:  analysis succeeded (skip, shard, or a tier1-violation report the
       caller HALTs on). Emitting a valid report is success; the caller
       gates on `tier1_preserved` / `xref_ok`.
-  1 — user error (file not found, unreadable, bad frontmatter).
-  2 — operation failure (a reference/SKILL.md write could not complete).
+  1:  user error (file not found, unreadable, bad frontmatter).
+  2:  operation failure (a reference/SKILL.md write could not complete).
       The stderr line names the file that failed and each reference file
       already written (`already written: none` when there is none).
 """
@@ -119,7 +119,7 @@ sys.dont_write_bytecode = True
 
 
 # --------------------------------------------------------------------------
-# Heading regex — reuse the sibling scanner's single source of truth
+# Heading regex: reuse the sibling scanner's single source of truth
 # --------------------------------------------------------------------------
 
 
@@ -547,7 +547,7 @@ def _cmd_shard(args: argparse.Namespace) -> int:
     under_word_budget = word_budget <= 0 or body_words_after <= word_budget
 
     # Compute the plan fully before touching disk. Only write when we have a
-    # real extraction AND Tier-1 survived — never leave a half-mutated tree.
+    # real extraction AND Tier-1 survived; never leave a half-mutated tree.
     should_write = (not dry_run) and bool(selected) and tier1_preserved
     if should_write:
         written: list[str] = []

@@ -7,7 +7,7 @@
 
 Arithmetic helper for the SKF test-skill workflow (external-validators.md §4).
 The combined external score feeds compute-score.py as the `externalValidation`
-category input, so — like every other scoring input in this skill — the mean is
+category input, so, like every other scoring input in this skill, the mean is
 computed once by a script rather than by hand, keeping the verdict reproducible
 run-to-run (an odd-sum average such as (80 + 73) / 2 = 76.5 is exactly where an
 in-prompt round swings).
@@ -93,9 +93,9 @@ With --output it prints {"externalScore", "toolsUsed", "skillCheckScore",
 adapter records the gaps from the lists.
 
 Exit codes:
-  0  — score emitted successfully
-  1  — no input / input could not be parsed as JSON
-  2  — input parsed but schema/semantics invalid (error object emitted as JSON)
+  0: score emitted successfully
+  1: no input / input could not be parsed as JSON
+  2: input parsed but schema/semantics invalid (error object emitted as JSON)
 File mode also exits 1 on HELPER_MISSING.
 """
 

@@ -17,7 +17,7 @@ Assemble the main SKILL.md by combining per-library extractions with the integra
 
 ## Rules
 
-- Compile SKILL.md following the stack-skill-template structure — integration patterns go first
+- Compile SKILL.md following the stack-skill-template structure: integration patterns go first
 - Write only the draft in `{draftFolder}`: every file of the package is step 7's, staged from the approved draft
 - Present the stats and the draft's path for review; display the full draft only when the user asks, never in a headless run
 
@@ -51,7 +51,7 @@ Use the template's frontmatter with the counts §1 bound; its Sizing Guidance ca
 
 ### 3. Compile Integration Layer
 
-**Zero-integration guard:** If the integration graph from step 05 has zero edges (no detected integration pairs), skip the integration layer compilation and note: "No integration patterns detected — stack skill will contain library summaries without an integration layer." Proceed directly to section 4 (Per-Library Sections).
+**Zero-integration guard:** If the integration graph from step 05 has zero edges (no detected integration pairs), skip the integration layer compilation and note: "No integration patterns detected; stack skill will contain library summaries without an integration layer." Proceed directly to section 4 (Per-Library Sections).
 
 Otherwise fill the template's Integration Patterns section from `{bundleFile}`: Cross-Cutting Patterns from `cross_cutting` when it lists any, then one Library Pair Integrations entry per `integrations[]` entry, its pattern described with file:line citations and its key files from `key_files`. In compose mode each pair takes the evidence format of `{composeModeRulesPath}` instead, from its entry's `type`, `evidence`, `reference`, `tier` and `qualifier`, with the VS lines and annotation of that file's Feasibility Report Integration when the entry's `vs` is set; a compose pair has no key files. After the pairs, a Hub Library Connections list gives each hub library of §1's `{hubs}` its role in the stack and how it connects to the partners it lists.
 

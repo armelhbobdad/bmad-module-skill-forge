@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Validate Brief Inputs — pre-pass validation for brief-skill headless invocation.
+"""SKF Validate Brief Inputs: pre-pass validation for brief-skill headless invocation.
 
 Validates and normalizes the headless argument set passed to skf-brief-skill
 before the workflow's interactive sequence runs. Catches malformed inputs at
@@ -36,30 +36,30 @@ the rules every later workflow reads the brief's scope with. `include` and
 unmatched glob is no error: Brief Skill's step 3 warns about each one.
 
 Input (JSON object on stdin or via --json):
-  Required (derive route — deriving a new brief from a repo/docs target):
-    target_repo  — string (URL or path); error if absent
-    skill_name   — string (kebab-case); error if absent or malformed
+  Required (derive route, deriving a new brief from a repo/docs target):
+    target_repo:   string (URL or path); error if absent
+    skill_name:    string (kebab-case); error if absent or malformed
 
   Ratify route (ratifying a pre-authored brief):
-    from_brief   — string path to an existing skill-brief.yaml (file or
+    from_brief:    string path to an existing skill-brief.yaml (file or
                    containing directory). When supplied, the run ratifies
                    that brief instead of deriving one: target_repo and
                    skill_name become optional (derived from the brief) and
                    are ignored with a warning if also passed. The path's
                    existence and the brief's schema are checked downstream
-                   by skf-validate-brief-schema.py — this validator only
+                   by skf-validate-brief-schema.py; this validator only
                    enforces that from_brief is a non-empty string.
 
   Optional with enum constraints:
-    source_type      — "source" | "docs-only" (default "source")
-    source_authority — "official" | "community" | "internal" (default "community")
-    scope_type       — "full-library" | "specific-modules" | "public-api"
+    source_type:       "source" | "docs-only" (default "source")
+    source_authority:  "official" | "community" | "internal" (default "community")
+    scope_type:        "full-library" | "specific-modules" | "public-api"
                        | "component-library" | "reference-app" | "docs-only"
-    scripts_intent   — "detect" | "none" | free-text (default "detect")
-    assets_intent    — "detect" | "none" | free-text (default "detect")
+    scripts_intent:    "detect" | "none" | free-text (default "detect")
+    assets_intent:     "detect" | "none" | free-text (default "detect")
 
   Optional with format constraints:
-    target_version — loose semver string (matches 1.2.3, 1.2.3-rc.1, 1.2.3+build.5)
+    target_version: loose semver string (matches 1.2.3, 1.2.3-rc.1, 1.2.3+build.5)
 
   Conditional (derive route only):
     doc_urls: required when source_type == "docs-only". A JSON list (of
@@ -92,9 +92,9 @@ Output (JSON on stdout):
   }
 
 Exit codes:
-  0 — valid (errors empty)
-  1 — invalid (errors present); halt_reason is set
-  2 — internal error (bad JSON input, IO failure)
+  0: valid (errors empty)
+  1: invalid (errors present); halt_reason is set
+  2: internal error (bad JSON input, IO failure)
   A --tree-file that cannot be read is an IO failure: exit 2.
 """
 
@@ -133,7 +133,7 @@ KNOWN_FIELDS = {
 # `preset` is intentionally NOT in KNOWN_FIELDS: it is consumed by the headless input gate
 # (headless-args.md: the LLM merges the named preset YAML into the args dict and drops the `preset` key
 # before calling the validator). If the key leaks through, the validator's existing
-# unknown-field handling emits `"unrecognized field 'preset' — passed through unchanged"`
+# unknown-field handling emits `"unrecognized field 'preset': passed through unchanged"`
 # in `warnings[]` so the missed drop is debuggable rather than silent.
 
 VALID_SOURCE_TYPES = {"source", "docs-only"}
@@ -149,7 +149,7 @@ VALID_SCOPE_TYPES = {
 
 KEBAB_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
 # Require full X.Y.Z form (with optional v prefix and pre-release/build suffix).
-# Loose forms like `1`, `1.2`, `v2` are rejected — the user should write the
+# Loose forms like `1`, `1.2`, `v2` are rejected; the user should write the
 # explicit triple. CalVer (e.g. 2024.04.01) is accepted because it satisfies
 # the X.Y.Z shape.
 SEMVER_RE = re.compile(
@@ -240,7 +240,7 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     skill_name = inp.get("skill_name")
 
     # Ratify route: `from_brief` points at a pre-authored brief to ratify. When
-    # supplied it is the source of truth — target_repo / skill_name are derived
+    # supplied it is the source of truth: target_repo / skill_name are derived
     # from the brief, so they are neither required nor format-checked here, and
     # are ignored (with a warning) if also passed. A null `from_brief` is treated
     # as "absent" so callers can pass it unconditionally.
@@ -259,17 +259,17 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
             errors.append(
                 _err(
                     "from_brief",
-                    "from_brief is required but was empty — supply a path to a "
+                    "from_brief is required but was empty: supply a path to a "
                     "skill-brief.yaml (file or containing directory)",
                 )
             )
         else:
-            # Valid from_brief value — flag any redundant derive-route args.
+            # Valid from_brief value: flag any redundant derive-route args.
             if target_repo:
                 warnings.append(
                     _err(
                         "target_repo",
-                        "target_repo is ignored when from_brief is supplied — the "
+                        "target_repo is ignored when from_brief is supplied: the "
                         "ratify route derives the target from the brief",
                     )
                 )
@@ -277,7 +277,7 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
                 warnings.append(
                     _err(
                         "skill_name",
-                        "skill_name is ignored when from_brief is supplied — the "
+                        "skill_name is ignored when from_brief is supplied: the "
                         "ratify route derives the name from the brief",
                     )
                 )
@@ -347,7 +347,7 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
         elif not SEMVER_RE.match(target_version):
             errors.append(_err("target_version", _version_error(target_version)))
 
-    # docs-only requires doc_urls — derive route only. On the ratify route the
+    # docs-only requires doc_urls (derive route only). On the ratify route the
     # brief on disk is the source of truth for source_type/doc_urls, so a
     # redundant `source_type: docs-only` arg must not HALT a run whose doc_urls
     # live in the brief rather than the args.
@@ -381,8 +381,8 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
             )
         )
 
-    # target_repo shape (warning only — script doesn't HEAD-check). Skipped on
-    # the ratify route, where target_repo is already flagged as ignored above —
+    # target_repo shape (warning only: script doesn't HEAD-check). Skipped on
+    # the ratify route, where target_repo is already flagged as ignored above:
     # a second "doesn't look like a URL" warning would just be noise.
     if not ratify_route and isinstance(target_repo, str) and target_repo:
         looks_like_url = URL_RE.match(target_repo) is not None
@@ -402,7 +402,7 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     # Unknown fields → warn
     for key in inp:
         if key not in KNOWN_FIELDS:
-            warnings.append(_err(key, f"unrecognized field {key!r} — passed through unchanged"))
+            warnings.append(_err(key, f"unrecognized field {key!r}: passed through unchanged"))
 
     # Build normalized payload
     normalized: dict[str, Any] = dict(inp)

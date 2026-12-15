@@ -1,4 +1,4 @@
-# Campaign Report — {{campaign_name}}
+# Campaign Report: {{campaign_name}}
 
 ## Campaign Summary
 

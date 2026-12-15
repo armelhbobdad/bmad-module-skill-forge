@@ -61,7 +61,7 @@ import argparse
 import json
 import re
 import shutil
-import subprocess  # noqa: S404 — invoking the user's authenticated `gh` CLI is the point
+import subprocess  # noqa: S404 (invoking the user's authenticated `gh` CLI is the point)
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -260,7 +260,7 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
     inaccessible = [r for r in results if r["status"] != "accessible"]
     systemic_hint: Optional[str] = None
     if inaccessible and len(inaccessible) == len(results):
-        # Every target failed — if they share a class, surface one root cause.
+        # Every target failed; if they share a class, surface one root cause.
         distinct = set(error_classes)
         if len(distinct) == 1:
             systemic_hint = _SYSTEMIC_HINTS.get(next(iter(distinct)))

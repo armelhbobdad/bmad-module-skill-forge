@@ -132,7 +132,7 @@
               "evidence": {
                 "type": "object",
                 "additionalProperties": true,
-                "description": "Optional gate-specific data — for deletion-ratio, the ratio value and counts; for promoted-doc, the candidate path; etc. Pipelines that want the audit trail richer than reason can read this."
+                "description": "Optional gate-specific data: for deletion-ratio, the ratio value and counts; for promoted-doc, the candidate path; etc. Pipelines that want the audit trail richer than reason can read this."
               }
             }
           },

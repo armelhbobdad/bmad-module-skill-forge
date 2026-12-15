@@ -112,9 +112,9 @@ For a local source (or the `[L]` clone), drop the first two lines and pass the f
 
 The script writes a JSON envelope to `{run_dir}/workspaces.json`: `{is_monorepo, manifest_kind, workspaces[], warnings[]}`. Apply the result deterministically. The module root's `schemas/workspace-detection.v1.json` holds the full contract.
 
-**If `is_monorepo: false`** — skip this section silently and continue to §2.
+**If `is_monorepo: false`**, skip this section silently and continue to §2.
 
-**If `is_monorepo: true`** — present the discovered workspaces and prompt:
+**If `is_monorepo: true`**, present the discovered workspaces and prompt:
 
 ```
 This looks like a monorepo ({manifest_kind}) with these workspaces:
@@ -172,7 +172,7 @@ Identify the public API surface. **Delegate the parsing to `{extractPublicApiHel
 
 Display `Listing the exports...`. This section runs exactly one of §4.1 (script path) or §4.2 (fallback path) based on the detected language, then always §4.3 (the modules and exports §5 shows) and conditionally §4.4 (semantic signals).
 
-#### 4.1 Procedure — script-supported languages
+#### 4.1 Procedure: script-supported languages
 
 `<source root>` is `{run_dir}/files` for a GitHub source. For a local source, or the `[L]` clone, it is `{source_path}`, whose files need no fetch: leave the `{githubFetchHelper}` lines and the extractor's `--repo` and `--ref` out. When §1b picked a workspace, prefix each manifest candidate with `{monorepo_workspace}/` and pass `--scope "{monorepo_workspace}"`.
 
@@ -205,7 +205,7 @@ uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-ro
 
 4. Keep `{run_dir}/extract.json`'s `package_name`, `exports` (each entry's `name`/`type`/`source_file`), `export_count`, `dependency_count` and `warnings` for §5, which prints both counts as the file holds them, and record those `warnings` with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/extract.json"`. Its `version` feeds §4b; step 3's recommender reads its `export_count`, and its tier-A surface its `reexport_files`.
 
-#### 4.2 Procedure — fallback (not script-supported)
+#### 4.2 Procedure: fallback (not script-supported)
 
 Languages outside the script coverage (Ruby / C# / PHP / etc.) take this path. The §4.1 fall-through on script error also lands here.
 
@@ -222,21 +222,21 @@ The number of modules picked is `module_count`, which step 3 §2c passes the sco
 
 #### 4.4 Semantic Signals (Forge+/Deep with ccc only)
 
-**Remote source guard:** If the target source was resolved via GitHub API (remote URL, not a local file path), skip this CCC subsection — CCC requires a local source index and cannot operate on remote-only sources. Note: "CCC semantic discovery skipped — target is remote. CCC discovery will run automatically during create-skill after the source is cloned."
+**Remote source guard:** If the target source was resolved via GitHub API (remote URL, not a local file path), skip this CCC subsection. CCC requires a local source index and cannot operate on remote-only sources. Note: "CCC semantic discovery skipped (target is remote). CCC discovery will run automatically during create-skill after the source is cloned."
 
 If the `tier` step 0 §1 bound (tier_override applied) is Forge+ or Deep and `tools.ccc` is true in the `tools` step 0 §1 bound, supplement the module listing with a semantic discovery pass (otherwise, at Quick or Forge whatever `tools.ccc` says, skip this subsection silently):
 
 **CCC Semantic Discovery:**
-- **Claude Code:** Use `/ccc search "{repo_name} public API exports modules"` from `{source_path}` — the query is variadic, so a trailing path is swallowed into the search string rather than selecting a project
+- **Claude Code:** Use `/ccc search "{repo_name} public API exports modules"` from `{source_path}`. The query is variadic, so a trailing path is swallowed into the search string rather than selecting a project
 - **Cursor:** Use `ccc` MCP server `search` tool with query `"{repo_name} public API exports modules"` and path `{source_path}`
-- **CLI fallback:** `cd {source_path} && ccc search --limit 10 "{repo_name} public API exports modules"` — `ccc search` reads the index in the current working directory and has no project-selector flag (`--path` is a file-path glob filter *within* the index)
+- **CLI fallback:** `cd {source_path} && ccc search --limit 10 "{repo_name} public API exports modules"`. `ccc search` reads the index in the current working directory and has no project-selector flag (`--path` is a file-path glob filter *within* the index)
 
 See `knowledge/tool-resolution.md` for full bridge-to-tool mapping.
 
 If results are returned, display:
 
 "**Semantic Signals (ccc):**
-{numbered list of file:snippet pairs from CCC results — top 5 most relevant}"
+{numbered list of file:snippet pairs from CCC results (top 5 most relevant)}"
 
 This supplements, and never replaces, the module list §4.3 picked. CCC may surface non-obvious entry points (dynamically constructed exports, re-export chains) that static directory analysis misses.
 
@@ -289,7 +289,7 @@ Present the complete analysis, the counts and notable files read from `{run_dir}
 - Docs: {a docs folder in `top_level_dirs` (`docs`, `doc`, `documentation`), or not found}
 - Config: {the configuration files in `top_level_files`}
 {If the target was a GitHub URL:}
-- Analysis ref: {analysis_ref} {append " (resolved from target_version {target_version})" when a tag was matched, or " (no tag matched {target_version} — analyzed default branch)" on the zero-match fallback}
+- Analysis ref: {analysis_ref} {append " (resolved from target_version {target_version})" when a tag was matched, or " (no tag matched {target_version}; analyzed default branch)" on the zero-match fallback}
 
 Store `{analysis_ref}` and `module_count` in workflow context: step 03 (`scope-definition.md`) reuses them, with `{run_dir}/tree.json`, the fetched files and `{run_dir}/extract.json`, so scope analysis reads the same ref as this step.
 

@@ -2,26 +2,26 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Build Change Manifest — aggregate category A/B/C/D detection results.
+"""SKF Build Change Manifest: aggregate category A/B/C/D detection results.
 
 `skf-update-skill/references/detect-changes.md §3` assembles the final
 change manifest from four category result streams the LLM (or its
 subprocess workers) produces upstream:
 
-  - Category A — file-level changes (modified/added/deleted)
-  - Category B — export-level changes (for MODIFIED files)
-  - Category C — rename detection (cross-files and cross-exports)
-  - Category D — script/asset file changes
+  - Category A: file-level changes (modified/added/deleted)
+  - Category B: export-level changes (for MODIFIED files)
+  - Category C: rename detection (cross-files and cross-exports)
+  - Category D: script/asset file changes
 
 The aggregation itself is purely deterministic: count rollups, grouping
 exports under their owning file, deduplicating across categories, and
 emitting the canonical manifest shape that downstream stages consume.
 The §3 prose previously asked the LLM to count entries across four
-streams every run — the helper makes it one bash call with stable
+streams every run; the helper makes it one bash call with stable
 shape.
 
 The same script also implements §2.2's Major-Version Scope
-Reconciliation trigger (the deletion-ratio formula) — same input
+Reconciliation trigger (the deletion-ratio formula): same input
 schema, plus the provenance map for the denominator.
 
 Subcommands:
@@ -206,7 +206,7 @@ Manifest (build's output):
   update-skill's Category A never lists it, so a document-only change still
   counts, and the update records its new hash.
 
-Every category and sub-key is optional — missing keys default to
+Every category and sub-key is optional; missing keys default to
 empty lists. This lets gap-driven runs (which produce no Category D
 results) and degraded runs (which skip Category B) feed the same
 script without sentinel values.
@@ -1260,7 +1260,7 @@ def _build_per_file(
             "exports_affected": exports_by_file.get(path, []),
         })
 
-    # MOVED entries from Category C — emit one record per move with the new path
+    # MOVED entries from Category C: emit one record per move with the new path
     for move in sorted(c_renamed_files, key=lambda m: m.get("new_path") or ""):
         new_path = move.get("new_path")
         if new_path is None:

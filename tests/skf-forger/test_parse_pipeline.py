@@ -57,6 +57,14 @@ def test_arrow_separators_equivalent():
     assert a["codes"] == b["codes"] == ["AN", "CS", "TS", "EX"]
 
 
+def test_every_arrow_the_reader_accepts_separates_codes():
+    """#1315: the source writes the em dash arrow as an escape, and a pipeline typed with it still parses."""
+    for arrow in ("->", "\u2192", "\u2014>", "\u00bb"):
+        r = mod.parse_pipeline(f"AN {arrow} CS {arrow} TS")
+        assert r["codes"] == ["AN", "CS", "TS"], arrow
+        assert r["anti_patterns"] == [], arrow
+
+
 def test_forge_auto_expansion():
     r = mod.parse_pipeline("forge-auto https://github.com/honojs/hono")
     assert r["alias"] == "forge-auto"
@@ -962,10 +970,10 @@ def _capabilities():
 
 
 def test_skills_are_the_capabilities_rows():
-    """#1167: every pipeline code's skill and description, as the menu shows them (its dash read as ": ")."""
+    """#1167: every pipeline code's skill and description, exactly as the menu shows them."""
     rows = _capabilities()
     assert set(mod.SKILLS) == mod.KNOWN_CODES
-    assert mod.SKILLS == {code: (skill, description.replace(" \u2014 ", ": "))
+    assert mod.SKILLS == {code: (skill, description)
                           for code, (skill, description) in rows.items() if code in mod.KNOWN_CODES}
     for skill, _ in mod.SKILLS.values():
         assert (REPO / "skills" / skill / "SKILL.md").is_file(), skill

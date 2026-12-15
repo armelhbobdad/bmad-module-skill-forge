@@ -15,7 +15,7 @@ To map each project path's structure from its file list, its package manifests a
 
 ## Rules
 
-- Focus only on structural scanning — do not classify units or map exports yet
+- Focus only on structural scanning; do not classify units or map exports yet
 - Read no file contents: the helpers read the manifests
 
 ## MANDATORY SEQUENCE

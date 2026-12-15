@@ -2,9 +2,9 @@
  * Tests for tools/validate-no-em-dash.js
  *
  * `npm run validate:em-dash` runs this tool with --strict in CI. These tests
- * pin its three checks (the clean published docs, the lines a branch adds and
- * the branch's commit messages), the exempt snippet line and the base-branch
- * fallback.
+ * pin its three checks (the clean published docs and shipped skills, the lines
+ * a branch adds and the branch's commit messages), the exempt snippet line and
+ * the base-branch fallback.
  *
  * The pure helpers are called directly; the exit-code tests drive the tool
  * against throwaway git repositories through its --root and --base flags.
@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const TOOL = path.join(__dirname, '..', 'tools', 'validate-no-em-dash.js');
-const { hasEmDash, inCleanSet, findAddedEmDashes, descriptionLines } = require(TOOL);
+const { hasEmDash, inCleanSet, findAddedEmDashes } = require(TOOL);
 
 const D = '\u2014';
 // Entity spellings are assembled so that this file does not trip the check it tests.
@@ -126,9 +126,11 @@ test('hasEmDash: hyphens and en dashes pass', () => {
   assert.strictEqual(hasEmDash('steps 2\u201310 - see below'), false);
 });
 
-test('hasEmDash: context-snippet lines are exempt', () => {
+test('hasEmDash: context-snippet lines are exempt at the start of a line only', () => {
   assert.strictEqual(hasEmDash(`|IMPORTANT: zod v3.23.8 ${D} read SKILL.md before writing zod code.`), false);
-  assert.strictEqual(hasEmDash(`  |IMPORTANT: x v1 ${D} read SKILL.md`), false);
+  // SKF writes them at column 0; an indented line of that shape is prose or code, and stays checked.
+  assert.strictEqual(hasEmDash(`  |IMPORTANT: x v1 ${D} read SKILL.md`), true);
+  assert.strictEqual(hasEmDash(`\t|note: see the table ${D} here`), true);
   assert.strictEqual(hasEmDash(`|key-types:SKILL.md#key-types ${D} SearchType: GRAPH_COMPLETION`), false);
   assert.strictEqual(hasEmDash(`|gotchas: v1 removed ${D} import from core`), false);
   assert.strictEqual(hasEmDash(`Note |IMPORTANT: x ${D} y`), true);
@@ -151,38 +153,20 @@ test('inCleanSet: README, docs and website, minus docs/_internal and generated f
   assert.strictEqual(inCleanSet('src/README.md'), false);
 });
 
-test("inCleanSet: a skill folder's TOML files and help/ folder, not its SKILL.md or deeper files", () => {
+test('inCleanSet: every file under skills/', () => {
   assert.strictEqual(inCleanSet('skills/bmod-skf/bmod.toml'), true);
-  assert.strictEqual(inCleanSet('skills/bmod-skf/migration-1.toml'), true);
   assert.strictEqual(inCleanSet('skills/bmod-skf/help/routing.toml'), true);
-  assert.strictEqual(inCleanSet('skills/skf-quick-skill/bmod.toml'), true);
-  assert.strictEqual(inCleanSet('skills/skf-quick-skill/customize.toml'), true);
-  assert.strictEqual(inCleanSet('skills/skf-quick-skill/SKILL.md'), false);
-  assert.strictEqual(inCleanSet('skills/skf-quick-skill/references/notes.toml'), false);
-  assert.strictEqual(inCleanSet('skills/bmod-skf/scripts/knowledge/a.toml'), false);
-  assert.strictEqual(inCleanSet('skills/bmod.toml'), false);
-});
-
-test('descriptionLines: the frontmatter description and its continuation lines, numbered from 1', () => {
-  const text = [
-    '---',
-    'name: skf-demo',
-    `description: First line ${D} a clause,`,
-    `  continued ${D} here.`,
-    '',
-    '  and here.',
-    'other: value',
-    '---',
-    '',
-    `Body ${D} text.`,
-    `description: not frontmatter ${D}`,
-  ].join('\n');
-  assert.deepStrictEqual(
-    descriptionLines(text).map((entry) => entry.line),
-    [3, 4, 5, 6],
-  );
-  assert.deepStrictEqual(descriptionLines(`description: no frontmatter ${D}\n`), []);
-  assert.deepStrictEqual(descriptionLines('---\nname: x\n---\n'), []);
+  assert.strictEqual(inCleanSet('skills/skf-quick-skill/SKILL.md'), true);
+  assert.strictEqual(inCleanSet('skills/skf-quick-skill/references/notes.toml'), true);
+  assert.strictEqual(inCleanSet('skills/skf-quick-skill/assets/skill-template.md'), true);
+  assert.strictEqual(inCleanSet('skills/bmod-skf/scripts/skf-detect-tools.py'), true);
+  assert.strictEqual(inCleanSet('skills/bmod-skf/scripts/schemas/a.v1.json'), true);
+  assert.strictEqual(inCleanSet('skills/bmod.toml'), true);
+  assert.strictEqual(inCleanSet('skills/module.yaml'), true);
+  // Only the root CHANGELOG.md is rendered from older commit subjects.
+  assert.strictEqual(inCleanSet('skills/skf-demo/CHANGELOG.md'), true);
+  assert.strictEqual(inCleanSet('skills/skf-demo/package-lock.json'), false);
+  assert.strictEqual(inCleanSet('skillsets/notes.md'), false);
 });
 
 test('findAddedEmDashes: counts new-file line numbers across hunks and skips removed lines', () => {
@@ -201,10 +185,15 @@ test('findAddedEmDashes: counts new-file line numbers across hunks and skips rem
     '+++ b/CHANGELOG.md',
     '@@ -1,0 +2 @@',
     `+generated ${D} entry`,
+    'diff --git a/src/CHANGELOG.md b/src/CHANGELOG.md',
+    '--- a/src/CHANGELOG.md',
+    '+++ b/src/CHANGELOG.md',
+    '@@ -1,0 +1 @@',
+    `+hand-written ${D} entry`,
   ].join('\n');
   assert.deepStrictEqual(
     findAddedEmDashes(diff).map((f) => `${f.file}:${f.line}`),
-    ['src/a.md:4', 'src/a.md:10'],
+    ['src/a.md:4', 'src/a.md:10', 'src/CHANGELOG.md:1'],
   );
 });
 
@@ -245,14 +234,56 @@ test('an em dash already in the clean set fails even when the branch did not add
   assert.match(out, /docs\/page\.md:1:/);
 });
 
-test('an em dash already in a skill description fails even when the branch did not add it; one in the body does not', () => {
+test('an em dash already anywhere in a shipped skill fails even when the branch did not add it', () => {
   const skill = `---\nname: skf-demo\ndescription: Fast ${D} no brief. Use when asked.\n---\n\nBody ${D} text.\n`;
-  const root = makeRepo({ ...BASE, 'skills/skf-demo/SKILL.md': skill });
+  const root = makeRepo({
+    ...BASE,
+    'skills/skf-demo/SKILL.md': skill,
+    'skills/skf-demo/references/step.md': `Step ${D} one.\n`,
+    'skills/skf-demo/scripts/run.py': `# Helper ${D} reads the brief.\nprint("ok")\n`,
+  });
   const { status, out } = run(root);
   assert.strictEqual(status, 1, out);
   assert.match(out, /skills\/skf-demo\/SKILL\.md:3: description: Fast/);
-  assert.doesNotMatch(out, /SKILL\.md:6:/);
-  assert.match(out, /1 em dash finding/);
+  assert.match(out, /skills\/skf-demo\/SKILL\.md:6: Body/);
+  assert.match(out, /skills\/skf-demo\/references\/step\.md:1:/);
+  assert.match(out, /skills\/skf-demo\/scripts\/run\.py:1:/);
+  assert.match(out, /4 em dash finding/);
+});
+
+test('a context-snippet line in a skill template is exempt', () => {
+  const root = makeRepo({
+    ...BASE,
+    'skills/skf-demo/assets/skill-template.md': `|IMPORTANT: {name} v{version} ${D} read SKILL.md before writing {name} code.\n`,
+  });
+  const { status, out } = run(root);
+  assert.strictEqual(status, 0, out);
+});
+
+test('an em dash already in skills/module.yaml fails even when the branch did not add it', () => {
+  const root = makeRepo({ ...BASE, 'skills/module.yaml': `header: "old ${D} line"\n` });
+  const { status, out } = run(root);
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /skills\/module\.yaml:1: header/);
+});
+
+test('an indented snippet-shaped line in a skill file fails', () => {
+  const root = makeRepo({
+    ...BASE,
+    'skills/skf-demo/scripts/run.py': `HELP = (\n    "|stack: each library ${D} its version"\n)\n`,
+    'skills/skf-demo/references/step.md': `- A note:\n  |note: see the table ${D} below\n`,
+  });
+  const { status, out } = run(root);
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /skills\/skf-demo\/scripts\/run\.py:2:/);
+  assert.match(out, /skills\/skf-demo\/references\/step\.md:2:/);
+});
+
+test('a CHANGELOG.md inside a skill is checked', () => {
+  const root = makeRepo({ ...BASE, 'skills/skf-demo/CHANGELOG.md': `- skill ${D} change\n` });
+  const { status, out } = run(root);
+  assert.strictEqual(status, 1, out);
+  assert.match(out, /skills\/skf-demo\/CHANGELOG\.md:1:/);
 });
 
 test('an em dash already in a skill folder TOML file fails even when the branch did not add it', () => {
@@ -262,7 +293,7 @@ test('an em dash already in a skill folder TOML file fails even when the branch 
   assert.match(out, /skills\/skf-demo\/bmod\.toml:2:/);
 });
 
-test('a description line the branch adds with an em dash is reported once', () => {
+test('a skill line the branch adds with an em dash is reported once', () => {
   const root = makeRepo({ ...BASE, 'skills/skf-demo/SKILL.md': '---\nname: skf-demo\ndescription: Fast. Use when asked.\n---\n' });
   write(root, { 'skills/skf-demo/SKILL.md': `---\nname: skf-demo\ndescription: Fast ${D} now. Use when asked.\n---\n` });
   commitAll(root, 'feat: reword the description');

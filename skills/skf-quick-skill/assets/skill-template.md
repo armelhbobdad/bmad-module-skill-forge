@@ -1,8 +1,8 @@
-# Skill Template — Quick Skill Output
+# Skill Template: Quick Skill Output
 
 ## SKILL.md Section Structure
 
-The following sections should be populated in the generated SKILL.md. Best-effort — not all sections will have data for every skill.
+The following sections should be populated in the generated SKILL.md. Best-effort: not all sections will have data for every skill.
 
 ### Required Sections
 

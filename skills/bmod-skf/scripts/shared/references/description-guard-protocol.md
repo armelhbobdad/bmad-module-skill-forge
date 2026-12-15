@@ -80,11 +80,11 @@ Splitting on whitespace and comparing token lists catches replaced words, trunca
 
 ## What Counts as Divergence
 
-- **`replaced`** — different content (any word changed)
-- **`truncated`** — current tokens are a strict prefix of captured
-- **`deleted`** — the field is empty or whitespace-only on disk
-- **`whitespace-only`** — token streams match but raw strings differ (**not** divergence; do not restore)
-- **`none`** — byte-identical (**not** divergence)
+- **`replaced`**: different content (any word changed)
+- **`truncated`**: current tokens are a strict prefix of captured
+- **`deleted`**: the field is empty or whitespace-only on disk
+- **`whitespace-only`**: token streams match but raw strings differ (**not** divergence; do not restore)
+- **`none`**: byte-identical (**not** divergence)
 
 ## Post-Restore Re-Validation (Optional)
 
@@ -94,7 +94,7 @@ Skills that run frontmatter compliance checks (e.g. `skf-create-skill validate.m
 uv run {frontmatterValidator} <skill-md-path>
 ```
 
-If the validator reports failure for the `description` field, flip the Schema row in the evidence report back to `FAIL` and record `description_guard_revalidation: FAIL` with the validator diagnostic. Do not halt — let the failure surface through the normal artifact path so step health-check and the result contract record it.
+If the validator reports failure for the `description` field, flip the Schema row in the evidence report back to `FAIL` and record `description_guard_revalidation: FAIL` with the validator diagnostic. Do not halt; let the failure surface through the normal artifact path so step health-check and the result contract record it.
 
 ## Why This Protocol Is Centralized
 

@@ -2,7 +2,7 @@
 
 ## Principle
 
-Skills produced by Skill Forge comply with the agentskills.io specification — a format designed for agent consumption through progressive disclosure. The format prioritizes discoverability at low token cost, deterministic procedural instructions, and just-in-time resource loading.
+Skills produced by Skill Forge comply with the agentskills.io specification: a format designed for agent consumption through progressive disclosure. The format prioritizes discoverability at low token cost, deterministic procedural instructions, and just-in-time resource loading.
 
 ## Rationale
 
@@ -38,7 +38,7 @@ description: >
 - `name`: 1-64 characters, lowercase alphanumeric + hyphens, must match parent directory name
   - **Naming convention:** Prefer gerund form (verb + -ing) for clarity: `processing-pdfs`, `analyzing-spreadsheets`, `managing-databases`. Noun phrases (`pdf-processing`) and action-oriented forms (`process-pdfs`) are acceptable alternatives. Avoid vague names (`helper`, `utils`, `tools`).
 - `description`: 1-1024 characters, trigger-optimized for agent matching
-  - **MUST use third-person voice.** The description is injected into the system prompt; inconsistent point-of-view causes discovery problems. Write "Processes Excel files and generates reports" — never "I can help you process Excel files" or "You can use this to process Excel files."
+  - **MUST use third-person voice.** The description is injected into the system prompt; inconsistent point-of-view causes discovery problems. Write "Processes Excel files and generates reports", never "I can help you process Excel files" or "You can use this to process Excel files."
   - **No XML tags.** The Claude platform does not accept a description that contains XML tags; write `{name}` or `NAME` instead of `<name>`. Create-skill replaces every `<` and `>` in the description with `{` and `}` and checks the result.
 
 **Body:** Free-form markdown with no structural restrictions, but Skill Forge follows a consistent section order (see `shared/references/skill-sections.md`).
@@ -53,11 +53,11 @@ skill-name/
 └── assets/               # Templates, schemas, configs
 ```
 
-All subdirectories are exactly one level deep. Files are loaded on demand when SKILL.md directs — never automatically.
+All subdirectories are exactly one level deep. Files are loaded on demand when SKILL.md directs, never automatically.
 
-**Version-aware storage:** Skill Forge stores skills in a version-nested layout: `{skill-name}/{version}/{skill-name}/`. The inner `{skill-name}/` directory is the agentskills.io-compliant package shown above. The outer `{skill-name}/` and `{version}/` directories are organizational wrappers managed by the forge — they are not part of the skill package structure. The "one level deep" subdirectory rule applies to the skill package root (the inner directory), not the forge's storage hierarchy. See [version-paths.md](version-paths.md) for full path resolution rules.
+**Version-aware storage:** Skill Forge stores skills in a version-nested layout: `{skill-name}/{version}/{skill-name}/`. The inner `{skill-name}/` directory is the agentskills.io-compliant package shown above. The outer `{skill-name}/` and `{version}/` directories are organizational wrappers managed by the forge; they are not part of the skill package structure. The "one level deep" subdirectory rule applies to the skill package root (the inner directory), not the forge's storage hierarchy. See [version-paths.md](version-paths.md) for full path resolution rules.
 
-Scripts and assets extracted by Skill Forge inherit provenance from their source repository. Each file receives a `[SRC:{source_path}:L1]` citation (T1-low confidence) and a SHA-256 content hash for drift detection. Scripts must follow the quality principles in the Script Quality section below. Assets are static files loaded on demand — agents use them as directed by SKILL.md instructions.
+Scripts and assets extracted by Skill Forge inherit provenance from their source repository. Each file receives a `[SRC:{source_path}:L1]` citation (T1-low confidence) and a SHA-256 content hash for drift detection. Scripts must follow the quality principles in the Script Quality section below. Assets are static files loaded on demand: agents use them as directed by SKILL.md instructions.
 
 ## Progressive Disclosure Model
 
@@ -105,7 +105,7 @@ the user's configuration against the expected structure.
 
 **Key Points:**
 - The directive is explicit: "Load that file now"
-- Agents do not pre-load reference files — they follow the instruction when they reach it
+- Agents do not pre-load reference files; they follow the instruction when they reach it
 - Relative paths use forward slashes, one level deep only
 
 ### Example 3: Procedural Instructions for Agents
@@ -146,7 +146,7 @@ the user's configuration against the expected structure.
 
 **Key Points:**
 - Compliance is checked during create-skill, not as a post-hoc audit
-- Line count is a guideline — exceeding 500 lines produces a warning
+- Line count is a guideline: exceeding 500 lines produces a warning
 - Path validation prevents broken references in the published skill
 
 ## MCP Tool References
@@ -163,26 +163,26 @@ Skills that include executable scripts in `scripts/` must follow these principle
 
 ## Development Methodology
 
-- **Evaluation-driven development.** Define 2-3 concrete use cases and realistic test prompts before building the skill. Build evaluations before writing extensive documentation — this ensures the skill solves real problems rather than documenting imagined ones.
-- **Realistic test prompts.** Test with prompts the way real users actually talk — with typos, casual abbreviations, and incomplete context. A skill tested only with clean prompts will break in unexpected ways in production.
+- **Evaluation-driven development.** Define 2-3 concrete use cases and realistic test prompts before building the skill. Build evaluations before writing extensive documentation: this ensures the skill solves real problems rather than documenting imagined ones.
+- **Realistic test prompts.** Test with prompts the way real users actually talk: with typos, casual abbreviations, and incomplete context. A skill tested only with clean prompts will break in unexpected ways in production.
 - **Iterative refinement.** Observe how agents navigate and use the skill. Watch for unexpected exploration paths, missed references, overreliance on certain sections, and ignored content. Iterate based on observed behavior, not assumptions.
 
 ## Anti-Patterns
 
 - Writing skills as documentation (README-style) instead of procedural agent instructions
-- Deeply nested directory structures — one level maximum from skill root
-- Vague descriptions ("helps with databases") — descriptions must be specific and trigger-optimized
+- Deeply nested directory structures: one level maximum from skill root
+- Vague descriptions ("helps with databases"): descriptions must be specific and trigger-optimized
 - Including redundant content that duplicates what the agent already knows (standard language features, basic CLI commands)
-- Bundling large library code inside skills — skills reference existing tools, not replace them
-- Time-sensitive instructions ("If before August 2025, use the old API") — use versioned sections instead
-- Offering too many tool/library options without a clear default — provide one recommended approach with escape hatches for edge cases
-- Inconsistent terminology — mixing synonyms ("API endpoint", "URL", "route") confuses agent execution
+- Bundling large library code inside skills: skills reference existing tools, not replace them
+- Time-sensitive instructions ("If before August 2025, use the old API"): use versioned sections instead
+- Offering too many tool/library options without a clear default: provide one recommended approach with escape hatches for edge cases
+- Inconsistent terminology: mixing synonyms ("API endpoint", "URL", "route") confuses agent execution
 
 ## Related Fragments
 
-- [skill-lifecycle.md](skill-lifecycle.md) — where agentskills.io compliance fits in the pipeline
-- [confidence-tiers.md](confidence-tiers.md) — how citations appear within the formatted output
-- [zero-hallucination.md](zero-hallucination.md) — the integrity principle that shapes skill content
-- [version-paths.md](version-paths.md) — version-aware storage layout and path resolution templates
+- [skill-lifecycle.md](skill-lifecycle.md): where agentskills.io compliance fits in the pipeline
+- [confidence-tiers.md](confidence-tiers.md): how citations appear within the formatted output
+- [zero-hallucination.md](zero-hallucination.md): the integrity principle that shapes skill content
+- [version-paths.md](version-paths.md): version-aware storage layout and path resolution templates
 
 _Source: synthesized from agentskills.io specification, what-are-skills.mdx, integrate-skills.mdx, and Best Practices for Creating Agent Skills_

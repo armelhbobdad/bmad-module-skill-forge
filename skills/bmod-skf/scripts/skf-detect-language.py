@@ -2,14 +2,14 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Detect Language — deterministic primary-language detection from a flat file tree.
+"""SKF Detect Language: deterministic primary-language detection from a flat file tree.
 
 Single source of truth for the language-detection rule table that
 skf-brief-skill step 2 §3 applies. The rule walk is purely deterministic:
 manifest-file presence first (Cargo.toml → rust, package.json → js/ts,
 etc.), then extension-frequency fallback. Moving it into a shared script
 saves ~150-250 tokens per workflow invocation and removes a quiet drift
-seam — the JS-vs-TS disambiguation in particular benefits from being
+seam: the JS-vs-TS disambiguation in particular benefits from being
 co-located with a deterministic rule rather than restated in prose.
 
 Detection rules (apply in order, first match wins, but see "Which manifests
@@ -128,11 +128,11 @@ Input (JSON object on stdin or via --json):
                     package.json/tsconfig matches.
 
 Output (JSON on stdout):
-  language          — javascript | typescript | rust | python | go
+  language:           javascript | typescript | rust | python | go
                        | java | kotlin | csharp | ruby | swift | php
                        | unknown
-  confidence        — "high" | "medium" | "low"
-  detection_source  — human-readable string naming what fired (manifest
+  confidence:         "high" | "medium" | "low"
+  detection_source:   human-readable string naming what fired (manifest
                        basename, extension share, etc.); a manifest below
                        the root is named by its path
   fallback_to_extension_frequency: bool (true when rule 11 fired)
@@ -141,7 +141,7 @@ Output (JSON on stdout):
                        `language`: the language of the single most
                        common source extension (by extension, not by
                        family)
-  detected_languages — ordered, deduplicated list of EVERY manifest-level
+  detected_languages: ordered, deduplicated list of EVERY manifest-level
                        match: `language` first, then the others ranked as
                        the winner walk ranks them (folder depth, then rule
                        order), then the languages of the
@@ -223,7 +223,7 @@ _WORKSPACE_SIGNAL_LANGUAGE: dict[str, str] = {
     "python-multi-package": "python",
 }
 
-# Manifest basenames the rule table checks. Kept tight — tree-wide pattern
+# Manifest basenames the rule table checks. Kept tight: tree-wide pattern
 # matches (e.g. *.csproj) are handled separately to avoid false positives
 # from generated artifacts under build/ or dist/.
 _MANIFEST_RULES: list[tuple[str, str, str]] = [
@@ -239,7 +239,7 @@ _MANIFEST_RULES: list[tuple[str, str, str]] = [
     ("Gemfile", "ruby", "Gemfile present"),
 ]
 
-# Glob-style suffix rules — matches anywhere in the tree. csproj/sln are
+# Glob-style suffix rules: matches anywhere in the tree. csproj/sln are
 # C#-specific. Ordered so the first hit wins.
 _SUFFIX_RULES: list[tuple[str, str, str]] = [
     (".csproj", "csharp", ".csproj project file present"),
@@ -383,7 +383,7 @@ def _frequency_fallback(tree: list[str]) -> dict[str, Any]:
         }
 
     # Largest-share extension wins. Ties (e.g. equal counts) broken by
-    # the natural order of _EXTENSION_TO_LANGUAGE — Counter.most_common
+    # the natural order of _EXTENSION_TO_LANGUAGE: Counter.most_common
     # is stable for equal counts and we don't rely on which loses.
     top_ext, top_count = counter.most_common(1)[0]
     share = top_count / total
@@ -467,7 +467,7 @@ def _rule_result(rank: int, context: dict[str, bool]) -> dict[str, Any]:
             return {"language": "kotlin", "confidence": "medium",
                     "detection_source": "build.gradle (Groovy) + src/main/kotlin/ present"}
         return {"language": "java", "confidence": "medium",
-                "detection_source": "build.gradle (Groovy) present without src/main/kotlin/ \u2014 defaulting to java"}
+                "detection_source": "build.gradle (Groovy) present without src/main/kotlin/, defaulting to java"}
     _suffix, language, source = _SUFFIX_RULES[rank - 2 - len(_MANIFEST_RULES)]
     return {"language": language, "confidence": "high", "detection_source": source}
 
@@ -513,7 +513,7 @@ def _detected_languages(payload: dict[str, Any], winner: dict[str, Any]) -> list
     manifest sits at the root, the tree's source language. Two decisive
     short-circuits diverge from a full walk on purpose:
 
-      * A workspace_signal override (rule 0) is authoritative — the workspace
+      * A workspace_signal override (rule 0) is authoritative: the workspace
         root language wins over any nested package.json, so this returns a
         single-element [winner_language] and never surfaces a spurious
         multi-language gate for what workspace detection already resolved.
@@ -542,7 +542,7 @@ def _detected_languages(payload: dict[str, Any], winner: dict[str, Any]) -> list
             langs.append(source)
         return langs
 
-    # No manifest matched — the winner came from the extension-frequency
+    # No manifest matched: the winner came from the extension-frequency
     # fallback (rule 11). Carry its best guess, or [] when it was "unknown".
     fallback_language = winner["language"]
     return [] if fallback_language == "unknown" else [fallback_language]
@@ -660,7 +660,7 @@ def _winner(payload: dict[str, Any]) -> dict[str, Any]:
     if len(tree) == 0:
         _die("payload.tree must be non-empty")
 
-    # Rule 0 — workspace precedence. A non-JS workspace root (from
+    # Rule 0: workspace precedence. A non-JS workspace root (from
     # skf-detect-workspaces.manifest_kind) wins over any nested package.json +
     # tsconfig.json, which would otherwise be misread as a typescript root.
     workspace_signal = payload.get("workspace_signal")
@@ -939,7 +939,7 @@ def _force_utf8(*streams) -> None:
 
     A default Windows console decodes stdio as cp1252, which cannot carry
     non-ASCII JSON (ensure_ascii=False output, raw UTF-8 input). Preserves
-    each stream's existing error handler — reconfigure(encoding=...) alone
+    each stream's existing error handler: reconfigure(encoding=...) alone
     would reset it to 'strict', downgrading e.g. an already-UTF-8 stderr on
     Linux. For stdin this must run before the first read. Skips in-process
     test doubles without reconfigure().

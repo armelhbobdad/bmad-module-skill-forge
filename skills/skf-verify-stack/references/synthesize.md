@@ -18,7 +18,7 @@ Calculate the overall feasibility verdict based on all three analysis passes, ge
 
 ## Rules
 
-- Focus only on synthesizing findings from Steps 02-04 into a verdict — do not discover new findings
+- Focus only on synthesizing findings from Steps 02-04 into a verdict; do not discover new findings
 - Recommendations must name specific tools, libraries, or actions
 
 ## MANDATORY SEQUENCE
@@ -60,8 +60,8 @@ For each non-verified finding across all passes, generate one actionable next st
 - "Run **[CS] Create Skill** or **[QS] Quick Skill** for `{library_name}`, then re-run **[VS]** to verify coverage."
 
 **Replaced / being-removed technology (from Step 02):**
-- "`{library_name}` is marked for removal/replacement in the architecture document — no skill is needed. Remove it from the architecture document (or, if it is in fact staying, correct the document to drop the removal marker), then re-run **[VS]**."
-- Do not emit a [CS]/[QS] recommendation for a Replaced technology — forging a skill for a technology that is being deleted is exactly the misfire this category prevents.
+- "`{library_name}` is marked for removal/replacement in the architecture document; no skill is needed. Remove it from the architecture document (or, if it is in fact staying, correct the document to drop the removal marker), then re-run **[VS]**."
+- Do not emit a [CS]/[QS] recommendation for a Replaced technology: forging a skill for a technology that is being deleted is exactly the misfire this category prevents.
 
 **Risky integration (from Step 03):**
 - If a protocol, type or language gap → name the specific bridge for `{lib_a}` ↔ `{lib_b}`: one already in the stack (Tauri's JS↔Rust IPC, say), else a named library, codec or adapter that closes the gap, and where the architecture document records it, or must add it. If no bridge can be named, write "No named bridge identified: manual research required" and one sentence on the selection criteria the user should apply.
@@ -74,7 +74,7 @@ For each non-verified finding across all passes, generate one actionable next st
 
 **Blocked integration (from Step 03):**
 - Name a replacement for `{blocked_lib}` (whichever of the pair's two libraries gives way) or the bridge that lets it work with `{other_lib}`, and the integration path the architecture document must change; a replacement follows the Named-candidate requirement below, and a bridge is named as the Risky line above names one.
-- **Named-candidate requirement:** For every Blocked integration where the recommendation proposes replacement, propose AT LEAST ONE named alternative library with a one-line justification (e.g., "Consider `{candidate_name}` — same domain as `{blocked_lib}`, native {target_language} support, compatible with `{other_lib}` via {mechanism}."). If you cannot name at least one concrete candidate, state explicitly: "No named candidate identified — manual research required" and still include one sentence on the selection criteria the user should apply. A Blocked recommendation without either a named candidate or the explicit no-candidate notice is a schema violation.
+- **Named-candidate requirement:** For every Blocked integration where the recommendation proposes replacement, propose AT LEAST ONE named alternative library with a one-line justification (e.g., "Consider `{candidate_name}`: same domain as `{blocked_lib}`, native {target_language} support, compatible with `{other_lib}` via {mechanism}."). If you cannot name at least one concrete candidate, state explicitly: "No named candidate identified; manual research required" and still include one sentence on the selection criteria the user should apply. A Blocked recommendation without either a named candidate or the explicit no-candidate notice is a schema violation.
 
 **Not Addressed requirement (from Step 04):**
 - "No library in the stack covers `{requirement}`. Evaluate `{category}` libraries that provide this capability, generate a skill, then re-run **[VS]**."

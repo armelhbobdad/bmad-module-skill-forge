@@ -2,14 +2,14 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""SKF Rewrite Skill Name — field-scoped, meaning-independent rename transforms.
+"""SKF Rewrite Skill Name: field-scoped, meaning-independent rename transforms.
 
 Performs the deterministic in-file name substitutions the rename workflow needs,
 so the LLM never hand-edits JSON or eyeballs "only within the frontmatter". Each
 transform is scoped to a single field / region (for the context snippet, the
 places its template writes the name) and applied by exact-key, anchored-pattern
 or name-token match, then written atomically (stage to <target>.skf-tmp, fsync,
-rename) in the same call — a process kill mid-rewrite leaves the original file
+rename) in the same call: a process kill mid-rewrite leaves the original file
 intact.
 
 Four file kinds (one per --kind), each editing only the skill's name:

@@ -805,7 +805,7 @@
       "result": "PASS",
       "weightSum": 100.01,
       "warnings": [
-        "signatureAccuracy score provided (90) but category is skipped \u2014 score ignored"
+        "signatureAccuracy score provided (90) but category is skipped, score ignored"
       ]
     }
   },
@@ -1437,7 +1437,7 @@
       "result": "PASS",
       "weightSum": 100.0,
       "effectiveResult": "FAIL",
-      "capReason": "docs-only without external validators — capped below threshold",
+      "capReason": "docs-only without external validators: capped below threshold",
       "thresholdFallback": false,
       "originalThreshold": null
     }

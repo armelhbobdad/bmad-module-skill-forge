@@ -36,17 +36,17 @@ Skill Brief: {name}
 Target:      {source_repo}
 Target ref:  {target_ref; omit this line entirely when target_ref is unset}
 Language:    {language}
-Forge Tier:  {forge_tier} — {tier_gloss}
+Forge Tier:  {forge_tier} ({tier_gloss})
 Description: {description}
 
 Scope: {scope.type}
   Include: {scope.include patterns, one per line}
   Exclude: {scope.exclude patterns, one per line}
   Notes:   {scope.notes}
-  Tier-A:  {scope.tier_a_include patterns, one per line — omit this line entirely if scope.tier_a_include unset}
+  Tier-A:  {scope.tier_a_include patterns, one per line; omit this line entirely if scope.tier_a_include unset}
   Registry: {scope.registry_path; omit this line entirely when unset}
   Variants: {scope.ui_variants names; omit this line entirely when unset}
-  Rationale: {chosen} chosen over {recommended} — {reason}
+  Rationale: {chosen} chosen over {recommended}: {reason}
              {omit this line entirely if scope.rationale absent}
 
 {If source_type is "docs-only":}
@@ -77,15 +77,15 @@ Created by: {created_by}
 
 Glosses (substitute the matching one-liner for `{tier_gloss}`, `{scripts_gloss}`, `{assets_gloss}` above so the user can decode each value at a glance):
 
-- **Forge tier glosses** —
+- **Forge tier glosses**:
   - `Quick`: text-only extraction; AST and semantic discovery off
   - `Forge`: AST-grep on; semantic and re-ranking off
   - `Forge+`: AST-grep + ccc semantic discovery; re-ranking off
   - `Deep`: full pipeline: AST + ccc + qmd portfolio search + LLM re-ranking
 
-- **`scripts_intent` / `assets_intent` glosses** —
+- **`scripts_intent` / `assets_intent` glosses**:
   - `detect`: SKF will scan source for the standard `scripts/`/`bin/`/`tools/`/`cli/` (or `assets/`/`templates/`/`schemas/`/`configs/`) directories during create-skill and decide automatically (when one of the four script folders is a Python package, holding `__init__.py`, only its `__main__.py` and the modules with a shebang or a `__main__` block count as scripts)
-  - `none`: no script/asset packaging — create-skill will skip the detection pass
+  - `none`: no script/asset packaging; create-skill will skip the detection pass
   - free-text (anything else): a description of what to package; create-skill treats it as the user's spec"
 
 ### 3. Highlight Items Needing Attention
@@ -141,5 +141,5 @@ Display: **Select an Option:** [R] Revise Scope [C] Approve and Write [X] Cancel
 
 #### Execution rules:
 
-- **GATE [default: C]** — If `{headless_mode}`: auto-proceed with [C] Confirm, log: "headless: auto-confirm brief"
+- **GATE [default: C]**: If `{headless_mode}`: auto-proceed with [C] Confirm, log: "headless: auto-confirm brief"
 

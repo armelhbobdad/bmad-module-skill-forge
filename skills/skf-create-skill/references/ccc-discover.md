@@ -13,7 +13,7 @@ For Quick and Forge tiers, or when ccc is unavailable, skip silently and proceed
 
 ## Rules
 
-- Focus only on running ccc semantic search and storing results — do not extract exports
+- Focus only on running ccc semantic search and storing results; do not extract exports
 - Do not block the workflow if ccc fails
 - Quick and Forge tiers: skip this step entirely and silently
 
@@ -85,7 +85,7 @@ Where:
 
 Set `{ccc_discovery: []}` in context.
 
-Display: "CCC discovery unavailable — proceeding with standard extraction."
+Display: "CCC discovery unavailable: proceeding with standard extraction."
 
 Do not halt. This is not an error.
 
@@ -93,9 +93,9 @@ Do not halt. This is not an error.
 
 Set `{ccc_discovery: []}` in context.
 
-No message needed — empty results are normal for small or highly focused libraries.
+No message needed: empty results are normal for small or highly focused libraries.
 
 ### 5. Auto-Proceed
 
-No user interaction. Load `{nextStepFile}`, read it fully, then execute it. CCC failures degrade and proceed — they never halt.
+No user interaction. Load `{nextStepFile}`, read it fully, then execute it. CCC failures degrade and proceed; they never halt.
 

@@ -2,14 +2,14 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Update Active Symlink — atomic + idempotent + verified flip of
+"""SKF Update Active Symlink: atomic + idempotent + verified flip of
 {skill_group}/active to point at a target version directory.
 
 update-skill's `write.md` (its active-link step) previously asked the LLM to
 "create or update the active symlink at {skill_group}/active pointing
 to the new {version}; if the symlink already exists, remove it first
 and recreate". That two-step (`rm` then `ln`) leaves a brief window
-where the symlink doesn't exist — readers that resolve `active`
+where the symlink doesn't exist: readers that resolve `active`
 mid-update see a `FileNotFoundError`. A second check then re-reads the symlink
 to verify it points where expected and halts on divergence.
 
@@ -64,7 +64,7 @@ Three subcommands:
 
 The target version directory (`{skill-group}/{version}/`) MUST exist
 on disk before this script is called. The helper refuses to point
-the symlink at a path that doesn't resolve — a dangling `active`
+the symlink at a path that doesn't resolve: a dangling `active`
 silently breaks downstream consumers that expect it to resolve.
 
 Output JSON (stdout):
@@ -184,7 +184,7 @@ def read_link_target(link_path: Path) -> str | None:
         stored = os.readlink(link_path)
     except (OSError, ValueError):
         raise ValueError(
-            f"{link_path} exists but is not a symlink — refusing to overwrite "
+            f"{link_path} exists but is not a symlink: refusing to overwrite "
             "(manual recovery required)"
         ) from None
     try:
@@ -232,7 +232,7 @@ def _envelope_missing_target(skill_group: Path, version: str) -> dict:
             f"({skill_group / version} does not exist)"
         ),
         "halt_message": (
-            f"Cannot point {skill_group / ACTIVE_NAME} at `{version}` — "
+            f"Cannot point {skill_group / ACTIVE_NAME} at `{version}`: "
             f"target directory `{skill_group / version}` does not exist on "
             "disk. Verify the version directory was written before the flip runs."
         ),

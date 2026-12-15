@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Source Tree — read a remote skill's source at one commit.
+"""SKF Source Tree: read a remote skill's source at one commit.
 
 A skill forged from a remote repository at Forge tier or above records, as
 its `source_root`, the clone SKF keeps for that repository (the Compute
@@ -440,7 +440,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
     """shutil.which with a CWD-shim guard. Returns the resolved path or None.
 
     shutil.which on Windows searches the current directory ahead of PATH,
-    and CWD here may be a repository SKF does not control — a bare-name
+    and CWD here may be a repository SKF does not control; a bare-name
     lookup resolving into CWD would execute a planted shim (e.g. git.exe).
     Such a resolution is treated as not-found. Explicit paths supplied by
     callers (containing a separator) are honored as-is. Keep the code

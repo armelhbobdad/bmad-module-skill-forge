@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Pre-Apply — apply known workarounds before pipeline iteration.
+"""SKF Pre-Apply: apply known workarounds before pipeline iteration.
 
 Loads a shared seed registry of known workarounds and optionally a project-local
 registry, then scans target directory files for fingerprint matches and applies

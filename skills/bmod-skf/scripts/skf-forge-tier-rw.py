@@ -2,14 +2,14 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Forge Tier RW — Read/write primitives for forger-sidecar YAML files.
+"""SKF Forge Tier RW: Read/write primitives for forger-sidecar YAML files.
 
 Replaces the prose-driven YAML emission in `skills/skf-init-forge/references/
 write-config.md` §1 (and the prose-driven cleanup logic in
 step 3 §4) with one Python invocation. The script is the source
 of truth for the on-disk forge-tier.yaml schema (the canonical
 template is render_forge_tier_yaml below) and guarantees
-that registry arrays are PRESERVED across rewrites — losing
+that registry arrays are PRESERVED across rewrites: losing
 `qmd_collections` or `ccc_index_registry` would break every
 downstream skill (skf-create-skill, skf-audit-skill, skf-update-skill,
 skf-brief-skill) that reads them.
@@ -17,7 +17,7 @@ skf-brief-skill) that reads them.
 Subcommands:
 
   read          Read forge-tier.yaml and emit the parsed structure as JSON
-                on stdout. Missing-file is not an error — emits null
+                on stdout. Missing-file is not an error: emits null
                 payload with status=ok so first-run callers can branch.
                 With --fresh-within-hours N --name NAME (both or
                 neither) it also prints `fresh` and `age_hours` for the
@@ -97,7 +97,7 @@ Subcommands:
   register-qmd-collection
                 Append-or-replace a single entry in the `qmd_collections`
                 array. Reads the entry as JSON on stdin (must include
-                `name`; `name` is the upsert key — existing entry with
+                `name`; `name` is the upsert key: existing entry with
                 the same `name` is replaced, otherwise appended). All
                 other forge-tier state (tools / tier / ccc_index /
                 ccc_index_registry / other qmd_collections entries) is
@@ -122,7 +122,7 @@ Subcommands:
                 `ccc_index_registry` array. Reads the entry as JSON on
                 stdin (must include `source_repo` and `skill_name`;
                 composite key `source_repo`+`skill_name` is the upsert
-                key — existing entry with the same composite key is
+                key: existing entry with the same composite key is
                 replaced, otherwise appended). All other forge-tier
                 state is preserved verbatim. An entry whose `indexed_at`
                 is absent, null or empty gets the current UTC time, as
@@ -187,7 +187,7 @@ A lock older than 15 seconds was left by a call that was killed, and is
 replaced. An empty lock file holds nothing (the helper never writes one;
 an `flock` on the same path leaves one) and is replaced at once.
 
-CLI — invoke via `uv run` so the PEP 723 PyYAML dependency declared
+CLI: invoke via `uv run` so the PEP 723 PyYAML dependency declared
 above is auto-resolved on first call and cached. `docs/getting-started.md`
 documents uv as the runtime prerequisite for exactly this. Bare
 `python3` will fail with `ModuleNotFoundError: No module named 'yaml'`
@@ -446,11 +446,11 @@ def _merge_preserved_fields(payload: dict, existing: dict | None) -> dict:
     """Inject preserved fields from the existing file into the new payload.
 
     Four preservation rules (write-tools in the module docstring):
-    - `qmd_collections` array — preserved entirely from existing.
-    - `ccc_index_registry` array — preserved entirely from existing.
-    - `ccc_index.staleness_threshold_hours` scalar — preserved if user set
+    - `qmd_collections` array: preserved entirely from existing.
+    - `ccc_index_registry` array: preserved entirely from existing.
+    - `ccc_index.staleness_threshold_hours` scalar: preserved if user set
       a non-default value; else uses payload value or DEFAULT.
-    - `ccc_index.exclude_patterns` array — replaced when the payload
+    - `ccc_index.exclude_patterns` array: replaced when the payload
       carries a list; kept from the existing file when the payload sends
       null or omits it (an existing value that is not a list becomes []).
     """

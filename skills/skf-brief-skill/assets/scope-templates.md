@@ -4,29 +4,29 @@
 
 Present these options to the user for selection:
 
-**[F] Full Library** — Include everything. Best for smaller, focused libraries.
+**[F] Full Library**: Include everything. Best for smaller, focused libraries.
 - All public exports, all modules
 - Exclude only tests, build artifacts, and internal utilities
 - *Looks like:* `marked` (single-purpose Markdown→HTML); `nanoid` (id generator); `zod` (validation library)
 
-**[M] Specific Modules** — Select which modules to include. Best for large libraries where only some parts are relevant.
+**[M] Specific Modules**: Select which modules to include. Best for large libraries where only some parts are relevant.
 - You choose which modules/directories
 - Fine-grained control over what's in and out
 - *Looks like:* `lodash` skill scoped to just `lodash/array` and `lodash/string`; `aws-sdk` skill scoped to just S3 and DynamoDB
 
-**[P] Public API Only** — Include only the public-facing API surface. Best for libraries with a clear public/private boundary.
+**[P] Public API Only**: Include only the public-facing API surface. Best for libraries with a clear public/private boundary.
 - Entry points and exported interfaces only
 - Internal implementation excluded
-- *Looks like:* `stripe` (payment intents, subscriptions, webhooks — not internal HTTP plumbing); `redis` client (connection + commands, not protocol parsers)
+- *Looks like:* `stripe` (payment intents, subscriptions, webhooks, not internal HTTP plumbing); `redis` client (connection + commands, not protocol parsers)
 
-**[C] Component Library** — Optimized for UI component libraries with registries, props-based APIs, and design system variants.
+**[C] Component Library**: Optimized for UI component libraries with registries, props-based APIs, and design system variants.
 - Component registry as primary API surface (not individual exports)
 - Props interfaces as API contracts (not function signatures)
 - Auto-exclude demo/example/story files (with user confirmation)
 - Variant consolidation across design systems
 - *Looks like:* `shadcn-ui` (Button, Dialog, Form... 50+ components); Material-UI; Carbon Design System
 
-**[R] Reference App** — Whole-app pattern-reference skill. Use when the source is a working example app and the skill's value is **wiring patterns** (lifecycle, IPC, build-config, distribution) rather than a public library API.
+**[R] Reference App**: Whole-app pattern-reference skill. Use when the source is a working example app and the skill's value is **wiring patterns** (lifecycle, IPC, build-config, distribution) rather than a public library API.
 - Pattern surface as primary API slot (not individual exports)
 - Adoption Steps as primary workflow format (not API-call chains)
 - Tier 2 organized as `references/pattern-*.md` groupings (not per-function)
@@ -75,21 +75,21 @@ Exclusions will include all internal implementation files, tests, and utilities.
 
 **Phase 1: Pattern surface intent**
 
-Ask: "What is the authored pattern surface for this skill? List the files (or directories) the user must touch to adopt the pattern — entry points, config files, lifecycle hooks, build scripts."
+Ask: "What is the authored pattern surface for this skill? List the files (or directories) the user must touch to adopt the pattern: entry points, config files, lifecycle hooks, build scripts."
 
 - Record the user's list as `scope.tier_a_include` when narrower than a broad `scope.include`. Reference-app briefs benefit strongly from `tier_a_include` because the denominator is small and precise.
 - Prompt follow-up: "Any files outside that list that should still be in scope for completeness (tests, fixtures, supporting configs)?"
 
 **Phase 2: Scope.include and exclusions**
 
-Set `scope.include` to the pattern-surface file list (or broader union when the author flagged supporting files). Default exclusions mirror the Full Library defaults (tests, build artifacts, docs source). Record `scope.notes` with a one-sentence description of the pattern (e.g., "Embedded Python sidecar pattern for Electron apps — lifecycle orchestration, RPC proxy, build-copy wiring").
+Set `scope.include` to the pattern-surface file list (or broader union when the author flagged supporting files). Default exclusions mirror the Full Library defaults (tests, build artifacts, docs source). Record `scope.notes` with a one-sentence description of the pattern (e.g., "Embedded Python sidecar pattern for Electron apps: lifecycle orchestration, RPC proxy, build-copy wiring").
 
 ### Docs-Only Boundaries
 
 **No source code access.** Scope is defined by the `doc_urls` collected during intent gathering.
 
 - All content derived from external documentation
-- No include/exclude patterns — coverage determined by fetched documentation
+- No include/exclude patterns: coverage determined by fetched documentation
 - All extractions labeled T3 (`[EXT:{url}]` citations)
 
 Prompt: "Any additional documentation URLs to include? Or URLs to exclude from the ones collected?"

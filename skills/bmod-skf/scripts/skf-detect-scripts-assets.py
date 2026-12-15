@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Detect Scripts & Assets — file-level artifact detection for skill compilation.
+"""SKF Detect Scripts & Assets: file-level artifact detection for skill compilation.
 
 Scans a source tree and identifies script and asset files per the detection
 heuristics documented in
@@ -40,7 +40,7 @@ the script and asset rules. The brief's intents are not read here:
 file, one that cannot be read and an empty one (an unbound brief path)
 exit 1, never an unscoped run. Without --brief every file is in scope.
 
-Detection rules — scripts:
+Detection rules (scripts):
   Directory convention: scripts/, bin/, tools/, cli/ (at any depth). A
     Python package's folder is code, not a script folder: a `.py` file
     under such a folder that holds `__init__.py` is a script only with a
@@ -50,11 +50,11 @@ Detection rules — scripts:
     is_package_module() is that rule.
   Shebang signals: #!/bin/bash, #!/usr/bin/env python|node|bash|sh, etc.
   Entry point declarations: package.json `bin`, pyproject.toml [project.scripts]
-  CLI argument-parser imports are detected for the LLM-judgment tier only —
+  CLI argument-parser imports are detected for the LLM-judgment tier only;
   this script flags the directory/shebang/entry-point cases that are fully
   deterministic.
 
-Detection rules — assets:
+Detection rules (assets):
   Directory convention: assets/, templates/, schemas/, configs/, examples/
   Pattern matches: *.schema.json (contains "$schema"), *.example,
     *.template.*, *.sample, openapi.json, *.graphql, swagger.yaml
@@ -74,7 +74,7 @@ the same new files update-skill's Category D finds through detect.
 
 Size flag:
   Files >max-lines (default 500) get size_flag="oversized" but are still
-  included — the caller decides whether to bundle them.
+  included; the caller decides whether to bundle them.
 
 Output JSON (stdout):
   {
@@ -87,7 +87,7 @@ Output JSON (stdout):
     "stats": { "scripts_found": N, "assets_found": M, "files_scanned": K }
   }
 
-Confidence is always "T1-low" — file existence verified, content not
+Confidence is always "T1-low": file existence verified, content not
 AST-analyzed. Matches the spec at extraction-patterns-tracing.md §Provenance.
 
 Exit codes:
@@ -114,7 +114,7 @@ sys.dont_write_bytecode = True
 
 
 # --------------------------------------------------------------------------
-# Constants — detection rules (single source of truth)
+# Constants: detection rules (single source of truth)
 # --------------------------------------------------------------------------
 
 
@@ -298,7 +298,7 @@ def entry_point_script_paths(source_root: Path) -> set[Path]:
     explicit entry-point scripts. Returns absolute paths that exist on disk.
 
     Other manifest formats (Cargo.toml [[bin]]) are handled by directory
-    convention (`src/bin/` etc.) rather than parsing — adding a Cargo parser
+    convention (`src/bin/` etc.) rather than parsing; adding a Cargo parser
     is future work and not in this script's scope per the deterministic-only
     extraction rule.
     """
@@ -339,7 +339,7 @@ def _parse_package_json_bin(source_root: Path) -> Iterable[Path]:
 
 def _parse_pyproject_scripts(source_root: Path) -> Iterable[Path]:
     """Pyproject [project.scripts] points at a dotted module path, not a file
-    path — we can't deterministically map `mypkg.cli:main` to a script file
+    path; we can't deterministically map `mypkg.cli:main` to a script file
     without invoking the package's installer. We instead surface the existence
     of any [project.scripts] entry as a hint by treating any file under
     `<source_root>/<top-level>/__main__.py` or files matching the cli module
@@ -462,7 +462,7 @@ def asset_type(path: Path, source_root: Path) -> str | None:
             return ASSET_TYPE_CONFIG
         if "examples" in segments:
             return ASSET_TYPE_EXAMPLE
-        # assets/ — type unknown, default to config (safer than template)
+        # assets/: type unknown, default to config (safer than template)
         return ASSET_TYPE_CONFIG
     return None
 

@@ -2,7 +2,7 @@
 
 ## Principle
 
-Selective split is the recommended strategy when `split-body` is needed. Extract only the largest Tier 2 section(s) to stay under the 500-line body guideline — keep all actionable Tier 1 content inline. Full split-body reduces agent accuracy because on-demand retrieval underperforms inline passive context.
+Selective split is the recommended strategy when `split-body` is needed. Extract only the largest Tier 2 section(s) to stay under the 500-line body guideline; keep all actionable Tier 1 content inline. Full split-body reduces agent accuracy because on-demand retrieval underperforms inline passive context.
 
 ## Rationale
 
@@ -21,7 +21,7 @@ With selective split awareness:
 
 A split-body skill is identified by:
 1. A `references/` directory exists alongside SKILL.md
-2. SKILL.md Tier 2 sections (headings starting with `## Full`) contain only stubs or are absent — their content lives in `references/*.md`
+2. SKILL.md Tier 2 sections (headings starting with `## Full`) contain only stubs or are absent; their content lives in `references/*.md`
 3. The skill's full documented content spans SKILL.md + `references/*.md`
 
 When processing a split-body skill, any workflow step that reads SKILL.md content must also traverse `references/*.md` to get the complete picture.
@@ -29,7 +29,7 @@ When processing a split-body skill, any workflow step that reads SKILL.md conten
 ## Anti-Patterns
 
 - Moving every Tier 2 section to `references/` without first attempting selective split
-- Moving Tier 1 sections (Quick Start, Key API Summary) to references/ — these must stay inline
+- Moving Tier 1 sections (Quick Start, Key API Summary) to references/: these must stay inline
 - Splitting before checking whether context snippet anchors will break
 
 ## Recommended Approach
@@ -42,11 +42,11 @@ When the 500-line body guideline is exceeded:
 
 ## Scripts and Assets Interaction
 
-Split-body affects only SKILL.md content movement to `references/`. The `scripts/` and `assets/` directories are unaffected — they remain as top-level siblings of SKILL.md regardless of split-body decisions. They do not count toward the body line limit.
+Split-body affects only SKILL.md content movement to `references/`. The `scripts/` and `assets/` directories are unaffected: they remain as top-level siblings of SKILL.md regardless of split-body decisions. They do not count toward the body line limit.
 
 ## Related Fragments
 
-- [agentskills-spec.md](agentskills-spec.md) — 500-line guideline for SKILL.md body size and the `references/` directory structure
-- [skill-lifecycle.md](skill-lifecycle.md) — where split-body decisions fit in the compilation pipeline
+- [agentskills-spec.md](agentskills-spec.md): 500-line guideline for SKILL.md body size and the `references/` directory structure
+- [skill-lifecycle.md](skill-lifecycle.md): where split-body decisions fit in the compilation pipeline
 
 _Source: derived from agentskills.io split-body guidance and Vercel agent accuracy research (inline vs on-demand retrieval)_

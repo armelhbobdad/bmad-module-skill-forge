@@ -2,7 +2,7 @@
 
 ## Principle
 
-Every capability tier — Quick, Forge, Forge+, and Deep — produces legitimate, useful skills. Tiers describe what tools are available, not a quality hierarchy. A Quick skill is complete at its tier; a Deep skill adds depth, not correctness. Framing is always positive: describe what each tier enables, never what it lacks.
+Every capability tier (Quick, Forge, Forge+, and Deep) produces legitimate, useful skills. Tiers describe what tools are available, not a quality hierarchy. A Quick skill is complete at its tier; a Deep skill adds depth, not correctness. Framing is always positive: describe what each tier enables, never what it lacks.
 
 ## Rationale
 
@@ -33,7 +33,7 @@ With progressive capability:
 
 **Context:** The setup workflow detects available tools and assigns a tier.
 
-**Implementation:** Each tool is verified by executing its version command — presence in PATH is insufficient. The tier is the highest level where all required tools pass verification:
+**Implementation:** Each tool is verified by executing its version command; presence in PATH is insufficient. The tier is the highest level where all required tools pass verification:
 
 ```
 ast-grep --version  → required for Forge and above
@@ -46,7 +46,7 @@ If ast-grep passes but gh fails, the tier is Forge (not a "degraded Deep"). If a
 
 **Key Points:**
 - Tools must be functional, not just installed
-- Tier assignment is deterministic — no ambiguity
+- Tier assignment is deterministic: no ambiguity
 - The result is written to `forge-tier.yaml` in the sidecar and persists across sessions
 
 ### Example 2: Positive Tier Framing
@@ -55,17 +55,17 @@ If ast-grep passes but gh fails, the tier is Forge (not a "degraded Deep"). If a
 
 **Implementation:**
 ```
-Quick:  "Fast, template-driven skill creation — package-name resolution and
+Quick:  "Fast, template-driven skill creation: package-name resolution and
          source reading. Skills ready in minutes."
 
-Forge:  "AST-backed structural analysis — line-level citations with verified
+Forge:  "AST-backed structural analysis: line-level citations with verified
          signatures. Precision-focused compilation."
 
-Forge+: "Semantic-guided precision compilation — cocoindex-code maps the codebase
+Forge+: "Semantic-guided precision compilation: cocoindex-code maps the codebase
          semantically before AST extraction runs. Every skill begins with a ranked
          discovery pass, then AST-backed verification."
 
-Deep:   "Full intelligence pipeline — AST verification plus GitHub exploration
+Deep:   "Full intelligence pipeline: AST verification plus GitHub exploration
          and QMD knowledge synthesis. Maximum provenance depth."
 ```
 
@@ -88,7 +88,7 @@ Deep:   "Full intelligence pipeline — AST verification plus GitHub exploration
 
 **Key Points:**
 - Extraction quality increases with tier, but every tier produces complete output
-- Forge and Deep share the same extraction core — Deep adds enrichment, not better parsing
+- Forge and Deep share the same extraction core: Deep adds enrichment, not better parsing
 - Fallback within a tier (e.g., ast-grep fails on one file) degrades gracefully to T1-low for that file only
 
 ### Example 4: Tier-Adaptive Scoring
@@ -96,44 +96,44 @@ Deep:   "Full intelligence pipeline — AST verification plus GitHub exploration
 **Context:** The test-skill workflow adjusts scoring weights based on the forge tier.
 
 **Implementation:**
-- **Forge/Deep (Naive mode — individual skill):** Coherence weight (18%) redistributed to remaining categories: Export Coverage 45%, Signature Accuracy 25%, Type Coverage 20%, External Validation 10%. All four active categories are scored with AST-backed data.
+- **Forge/Deep (Naive mode, individual skill):** Coherence weight (18%) redistributed to remaining categories: Export Coverage 45%, Signature Accuracy 25%, Type Coverage 20%, External Validation 10%. All four active categories are scored with AST-backed data.
 - **Quick (any mode):** Signature Accuracy and Type Coverage are skipped (no AST available). Their weights redistribute proportionally to remaining active categories. For a Quick-tier individual skill (naive mode): after both adjustments (coherence removal + AST-dependent category removal), only Export Coverage and External Validation remain active, with approximate redistributed weights: Export Coverage ~82%, External Validation ~18% (exact values depend on proportional redistribution; skf-test-skill's `compute-score.py` computes them). When the external validators (SKF Skill Check, and Tessl Review when the user opted in) also produce no score, their weight is further redistributed, leaving Export Coverage as the sole scoring axis.
 - **Forge (Contextual mode):** Export Coverage 36%, Signature Accuracy 22%, Type Coverage 14%, Coherence 18%, External Validation 10%. Full AST-backed verification. When external validation tools are unavailable, their 10% is redistributed proportionally.
 - **Forge+ (Contextual mode):** Same weights as Forge.
 - **Deep (Contextual mode):** Same weights as Forge, plus cross-repo verification and QMD coherence checks feed into the coherence score.
 
 **Key Points:**
-- Pass threshold (80%) is the same across all tiers — quality bar is tier-independent
+- Pass threshold (80%) is the same across all tiers: quality bar is tier-independent
 - Weight redistribution reflects what each tier can actually measure
-- A Quick skill scoring 85% and a Deep skill scoring 85% both pass — different measurements, same bar
+- A Quick skill scoring 85% and a Deep skill scoring 85% both pass: different measurements, same bar
 
 ## Graceful Degradation
 
 When a tool becomes unavailable mid-session (e.g., ast-grep uninstalled between runs):
 1. Setup-forge re-detects and downgrades the tier
-2. Existing skills retain their original citations — they don't retroactively lose confidence
+2. Existing skills retain their original citations: they don't retroactively lose confidence
 3. New extractions use the current tier's capabilities
 4. The tier change is logged in the sidecar for audit trail
 
 When source is remote (GitHub URL) and tier is Forge, Forge+, or Deep:
-1. AST extraction requires local files — ast-grep cannot operate on remote URLs
+1. AST extraction requires local files: ast-grep cannot operate on remote URLs
 2. The extraction step reads the resolved commit into a **private tree** of the run's own (if `git` is available), from SKF's workspace clone of the repository when it holds the commit and from the remote otherwise
 3. If the tree is read: AST extraction proceeds on it, and the tree is removed at the end of the run
 4. If no tree can be read (or `git` is unavailable): the step warns the user explicitly and degrades to source reading (T1-low) with actionable guidance
-5. Silent degradation is forbidden — the user must always know when AST extraction was skipped and why
+5. Silent degradation is forbidden: the user must always know when AST extraction was skipped and why
 
 ## Anti-Patterns
 
-- Describing Quick tier as "basic" or "limited" — it is fast and legitimate
+- Describing Quick tier as "basic" or "limited": it is fast and legitimate
 - Requiring ast-grep for workflows that work fine without it (setup, brief-skill)
 - Mixing tier capabilities in a single extraction (e.g., T1 citations when only source reading was used)
-- Failing a workflow because the tier is "too low" — adapt behavior instead
-- Silent degradation when source is remote at Forge/Deep tier — always warn with actionable guidance
+- Failing a workflow because the tier is "too low": adapt behavior instead
+- Silent degradation when source is remote at Forge/Deep tier: always warn with actionable guidance
 
 ## Related Fragments
 
-- [confidence-tiers.md](confidence-tiers.md) — how tier determines available confidence levels
-- [skill-lifecycle.md](skill-lifecycle.md) — how tier affects workflow selection and artifact flow
-- [zero-hallucination.md](zero-hallucination.md) — Quick tier has lower confidence but the same integrity standard
+- [confidence-tiers.md](confidence-tiers.md): how tier determines available confidence levels
+- [skill-lifecycle.md](skill-lifecycle.md): how tier affects workflow selection and artifact flow
+- [zero-hallucination.md](zero-hallucination.md): Quick tier has lower confidence but the same integrity standard
 
 _Source: distilled from forge-tier.yaml, tier-rules.md, and setup workflow_

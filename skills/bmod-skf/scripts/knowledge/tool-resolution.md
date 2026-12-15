@@ -50,13 +50,13 @@ When a workflow step references a bridge name or subprocess pattern:
 
 1. **Identify** the bridge name (`ast_bridge`, `ccc_bridge`, etc.) or pattern number (Pattern 1–4)
 2. **Check tool availability** in `{sidecar_path}/forge-tier.yaml` → `tools.*` section
-3. **Resolve** using the tables above — use the first available option in priority order: MCP tool → CLI command → Fallback
-4. **Apply fallback** if no resolution is available — fallbacks are always defined and never block the workflow
-5. **Log degradation** when falling back — note the reason in context for the evidence report
+3. **Resolve** using the tables above; use the first available option in priority order: MCP tool → CLI command → Fallback
+4. **Apply fallback** if no resolution is available: fallbacks are always defined and never block the workflow
+5. **Log degradation** when falling back: note the reason in context for the evidence report
 
 ## Related Fragments
 
-- [ccc-bridge.md](ccc-bridge.md) — CCC semantic discovery interface and lifecycle
-- [progressive-capability.md](progressive-capability.md) — Quick/Forge/Forge+/Deep tier philosophy
-- [confidence-tiers.md](confidence-tiers.md) — T1/T1-low/T2/T3 trust model and citation formats
-- [qmd-registry.md](qmd-registry.md) — QMD collection producer/consumer/janitor architecture
+- [ccc-bridge.md](ccc-bridge.md): CCC semantic discovery interface and lifecycle
+- [progressive-capability.md](progressive-capability.md): Quick/Forge/Forge+/Deep tier philosophy
+- [confidence-tiers.md](confidence-tiers.md): T1/T1-low/T2/T3 trust model and citation formats
+- [qmd-registry.md](qmd-registry.md): QMD collection producer/consumer/janitor architecture

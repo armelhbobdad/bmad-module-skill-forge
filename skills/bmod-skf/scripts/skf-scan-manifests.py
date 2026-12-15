@@ -2,21 +2,21 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Scan Manifests — discover and parse package manifests across ecosystems.
+"""SKF Scan Manifests: discover and parse package manifests across ecosystems.
 
 Two skill workflows ask the LLM to perform the same deterministic operation:
 walk a project root, find every recognised dependency manifest, parse each
 one into a `{name, version}` dep list, dedupe across files, and flag whether
 the layout looks like a monorepo.
 
-  1. **skf-create-stack-skill / detect-manifests.md §2–§3** — Scans the
+  1. **skf-create-stack-skill / detect-manifests.md §2 to §3**: Scans the
      project root to enumerate manifest files (depth 0–1), parses every
      manifest to extract dependency names + versions, dedupes the unique
      set, and feeds the dep list into the ranking stage. The prose lists
      every supported ecosystem with parsing hints; that list is exactly the
      ecosystem table this script implements.
 
-  2. **skf-analyze-source / scan-project.md §2** — Finds the same set of
+  2. **skf-analyze-source / scan-project.md §2**: Finds the same set of
      manifest files in the broader project-scan pass: its `candidates[]`
      are the candidate boundaries, its `services[]` lists the Docker,
      compose and serverless files, whose folders are candidate boundaries
@@ -223,7 +223,7 @@ sys.dont_write_bytecode = True
 
 # (manifest filename) → ecosystem label. Order matters only for the scan walk
 # (we test each name in order, but every match is recorded). Lowercase compare
-# is NOT used — manifest filenames are case-sensitive on POSIX, and Windows
+# is NOT used: manifest filenames are case-sensitive on POSIX, and Windows
 # CI normalises case during the FS walk anyway.
 # The same order is `searched_filenames`. The Supported Ecosystems table in
 # skf-create-stack-skill's references/manifest-patterns.md mirrors this dict
@@ -278,7 +278,7 @@ def _is_excluded_dir(name: str) -> bool:
     """Return True if the dir name should be skipped during scan."""
     if name in EXCLUDED_DIRS:
         return True
-    # Hidden directories (".github", ".idea", etc.) — never descend
+    # Hidden directories (".github", ".idea", etc.): never descend
     if name.startswith(".") and name != ".":
         return True
     return False
@@ -581,7 +581,7 @@ def parse_setup_cfg(text: str) -> tuple[list[Dep], list[str]]:
 
 
 def parse_pipfile(text: str) -> tuple[list[Dep], list[str]]:
-    """Pipfile is TOML — read `[packages]` (skip `[dev-packages]`)."""
+    """Pipfile is TOML: read `[packages]` (skip `[dev-packages]`)."""
     warnings: list[str] = []
     try:
         data = tomllib.loads(text)
@@ -667,7 +667,7 @@ def parse_pom_xml(text: str) -> tuple[list[Dep], list[str]]:
     for block in re.finditer(r"<dependency>(.*?)</dependency>", text, re.DOTALL):
         body = block.group(1)
         scope_m = re.search(r"<scope>\s*(.*?)\s*</scope>", body)
-        # skip test/provided/system scopes — runtime + compile + (no-scope) are production
+        # skip test/provided/system scopes: runtime + compile + (no-scope) are production
         if scope_m and scope_m.group(1).strip().lower() in {"test", "provided", "system"}:
             continue
         gid = re.search(r"<groupId>\s*(.*?)\s*</groupId>", body)
@@ -1482,7 +1482,7 @@ def _is_monorepo(manifests: list[dict]) -> bool:
     child relationship. Two `package.json` at `./package.json` and
     `./packages/foo/package.json` ARE overlapping (the second is under the
     first), but `./packages/foo/package.json` and `./packages/bar/package.json`
-    are NOT overlapping siblings — that's the monorepo signal.
+    are NOT overlapping siblings; that's the monorepo signal.
     """
     by_ecosystem: dict[str, list[str]] = {}
     for m in manifests:
@@ -1500,7 +1500,7 @@ def _is_monorepo(manifests: list[dict]) -> bool:
                     continue
                 if _path_is_ancestor(a, b) or _path_is_ancestor(b, a):
                     continue
-                # found a non-overlapping pair — monorepo
+                # found a non-overlapping pair: monorepo
                 return True
     return False
 

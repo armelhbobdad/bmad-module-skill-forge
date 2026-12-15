@@ -1,4 +1,4 @@
-# Skill Kickoff — {{skill_name}}
+# Skill Kickoff: {{skill_name}}
 
 ## Campaign Context
 

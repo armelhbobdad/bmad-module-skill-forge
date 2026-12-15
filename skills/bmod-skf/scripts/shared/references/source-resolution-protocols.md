@@ -56,7 +56,7 @@ When `brief.target_version` is set AND `source_repo` is a local path:
 
 Proceed with local files as-is. Set `source_ref` to `"local"`.
 
-Implicit resolution via `brief.version` is **not applied to local sources** — local paths reflect whatever the user has checked out, and rewriting them from a tag would be out of scope for a local-source workflow.
+Implicit resolution via `brief.version` is **not applied to local sources**: local paths reflect whatever the user has checked out, and rewriting them from a tag would be out of scope for a local-source workflow.
 
 ---
 
@@ -76,15 +76,15 @@ A remote source (a GitHub URL, an `owner/repo` shorthand or another git URL) rea
 
 ## Source Commit Capture (all tiers, source mode only)
 
-**If `source_type: "docs-only"`:** skip — set `source_commit: null`.
+**If `source_type: "docs-only"`:** skip; set `source_commit: null`.
 
 After the source path is accessible, capture the current commit hash for provenance tracking:
 
-- **Local path:** `git -C "{source_root}" rev-parse HEAD` — if the path is a git repo
+- **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo
 - **Remote source at Forge tier or above:** the `source_commit` resolve printed in step 3 §2a, the commit the tree holds
 - **Quick tier (remote, no clone):** `gh api repos/{owner}/{repo}/commits/{source_ref} --jq '.sha'`
 
-Store the result as `source_commit` in context. If capture fails (not a git repo, API unavailable), set `source_commit: null` — this is not an error.
+Store the result as `source_commit` in context. If capture fails (not a git repo, API unavailable), set `source_commit: null`; this is not an error.
 
 Also store `source_ref` in context (from tag resolution above, or `HEAD` if no tag was resolved, or `"local"` for local sources). This value is persisted to metadata.json and provenance-map.json so downstream workflows (update-skill, audit-skill) can re-access the same source ref.
 
@@ -94,9 +94,9 @@ Also store `source_ref` in context (from tag resolution above, or `HEAD` if no t
 
 ## Version Reconciliation (all tiers, source mode only)
 
-**Target version override:** If `brief.target_version` is present, use it as the authoritative version for the skill. Do not warn about a brief-vs-source version mismatch — the user intentionally specified this version. Set the working version to `brief.target_version` and skip the rest of this reconciliation section. The `target_version` field indicates deliberate user intent (e.g., targeting an older version, or providing the version for a docs-only skill).
+**Target version override:** If `brief.target_version` is present, use it as the authoritative version for the skill. Do not warn about a brief-vs-source version mismatch: the user intentionally specified this version. Set the working version to `brief.target_version` and skip the rest of this reconciliation section. The `target_version` field indicates deliberate user intent (e.g., targeting an older version, or providing the version for a docs-only skill).
 
-**If `source_type: "docs-only"`:** skip this section — no source files exist to reconcile.
+**If `source_type: "docs-only"`:** skip this section; no source files exist to reconcile.
 
 After the source path is accessible (local path from step 1, or the private tree from above), read the source's version with `{extractPublicApiHelper}` (SKF's `skf-extract-public-api.py` helper under the module root), never from a version file by eye: it reports a release-time placeholder such as `0.0.0-development`, and a value that is not a string, as no version. The helper picks the version file itself, in this order, and reports it as `manifest_file` with the `rule` that chose it (`name`, `bin` or `root`): in the source root, `pyproject.toml`, else `setup.py`, else `setup.cfg` for Python and `Cargo.toml` for Rust; for JavaScript or TypeScript, the `package.json` whose `name` matches `brief.name`, whole or without its `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else one with a `bin` field, else the root one. Any other language, or a source that holds none of them, gives a null `manifest_file` and `version`, which keeps `brief.version`. From `{project-root}`, run:
 

@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Shape Detect — classify repos into known skill shapes from manifest files.
+"""SKF Shape Detect: classify repos into known skill shapes from manifest files.
 
 Single source of truth for shape-level classification consumed by
 skf-analyze-source (AN auto-scope), skf-brief-skill (BS auto-brief),
@@ -12,16 +12,16 @@ three pipelines.
 
 The five-shape heuristic ladder (apply in order, first match wins):
 
-  1. language-reference — parser/grammar/language-toolchain project
+  1. language-reference: parser/grammar/language-toolchain project
      Signals: a compiler tree, a grammar file, a package named after a
      parser tool (pest, antlr4, tree-sitter, lark ...)
-  2. stack-compose     — multi-ecosystem composite project
+  2. stack-compose:      multi-ecosystem composite project
      Signals: manifests from 2+ distinct ecosystems
-  3. reference-app     — application, CLI, or demo project
+  3. reference-app:      application, CLI, or demo project
      Signals: npm bin field, Rust [[bin]], framework deps
-  4. library-API       — library exposing a programmatic API
+  4. library-API:        library exposing a programmatic API
      Signals: main/module/exports fields, [lib] target, export count
-  5. unknown           — no heuristic matched
+  5. unknown:            no heuristic matched
 
 A reference-app that rests on a framework dependency alone (no bin) in a
 package that names itself a library also carries the signal
@@ -184,7 +184,7 @@ _ALL_PARSER_DEPS = _PARSER_DEPS_NPM | _PARSER_DEPS_PYTHON | _PARSER_DEPS_RUST
 # rungs that classify such repos from tree evidence rather than manifests.
 # ---------------------------------------------------------------------------
 
-# Declared grammars — the strongest, most intentional whole-language signal.
+# Declared grammars: the strongest, most intentional whole-language signal.
 # Matched on extension or whole basename, NEVER on substring.
 _GRAMMAR_EXTS = frozenset({
     ".g4", ".pest", ".lalrpop", ".y", ".gram", ".lark", ".ebnf", ".peg",
@@ -204,7 +204,7 @@ _GRAMMAR_MAX_DEPTH = 4
 _FORMAT_PARSER_DIRS = frozenset({"parsing", "parsers"})
 
 # Concrete parsers a repo CONSUMES. If a repo's own runtime deps contain one of
-# these it delegates parsing — a formatter/linter/bundler, never a
+# these it delegates parsing: a formatter/linter/bundler, never a
 # whole-language reference (prettier→@babel/parser, eslint→espree).
 _CONSUMED_PARSERS = frozenset({
     "espree", "acorn", "@babel/parser", "babel-parser", "flow-parser",
@@ -213,7 +213,7 @@ _CONSUMED_PARSERS = frozenset({
 })
 
 # Tools that own a parser-ish module but consume an external parser and are NOT
-# whole-language references — bundlers, formatters, linters, markup/CSS libs.
+# whole-language references: bundlers, formatters, linters, markup/CSS libs.
 _DELEGATING_TOOL_NAMES = frozenset({
     "prettier", "eslint", "stylelint", "biome", "rome",
     "webpack", "rollup", "esbuild", "vite", "parcel", "terser",
@@ -221,7 +221,7 @@ _DELEGATING_TOOL_NAMES = frozenset({
     "postcss", "css-tree", "less", "sass", "node-sass",
 })
 
-# Markup / DSL / query languages — a real lexer+parser+AST for a
+# Markup / DSL / query languages: a real lexer+parser+AST for a
 # non-general-purpose language (CSS, markdown, GraphQL, JSON). Their identity is
 # a format parser, not a programming-language toolchain.
 _MARKUP_DSL_NAMES = frozenset({
@@ -229,7 +229,7 @@ _MARKUP_DSL_NAMES = frozenset({
     "graphql-schema", "json", "yaml", "toml", "xml",
 })
 
-# Dedicated compiler directories — the primary gate for the tree-triad rung
+# Dedicated compiler directories: the primary gate for the tree-triad rung
 # (Rung B). Matched on a real DIRECTORY by exact path-tail, never a file and
 # never a bare src/lib/language/parser dir. 'Parser' is case-sensitive
 # (CPython's Parser/) so it does not match a lib/parser/ dir.
@@ -245,7 +245,7 @@ _PARSER_STEMS = frozenset({"parser", "parse"})
 _AST_STEMS = frozenset({"ast"})
 
 # Corroborating whole-language member (gate W). A markdown/CSS parser ships a
-# lexer+parser+AST but no code generator, VM, or type checker — so requiring one
+# lexer+parser+AST but no code generator, VM, or type checker, so requiring one
 # of these excludes a markup library that merely sits under a compiler/ dir.
 _CODEGEN_STEMS = frozenset({"codegen", "compile", "ssagen"})
 _VM_STEMS = frozenset({"interpreter", "vm", "eval", "ceval"})
@@ -329,7 +329,7 @@ def _is_grammar_file(path: str) -> bool:
     """Whether a repo-relative path is a declared grammar file.
 
     Matched on whole basename (tree-sitter `grammar.js`, CPython
-    `python.gram`) or extension (`.y`, `.g4`, `.pest`, ...) — never substring,
+    `python.gram`) or extension (`.y`, `.g4`, `.pest`, ...), never substring,
     so a file merely named `grammar_test_data.txt` does not match.
     """
     name = Path(path).name.lower()
@@ -344,7 +344,7 @@ def _whole_language_tree(tree_paths: list[str]) -> tuple[str, str] | None:
     Returns ``(compiler_dir, member_summary)`` when ``tree_paths`` satisfies all
     three structural gates from issue #427, else ``None``:
 
-      (C) a DEDICATED compiler directory — a real directory (trailing ``/``)
+      (C) a DEDICATED compiler directory: a real directory (trailing ``/``)
           whose path-tail is in ``_COMPILER_DIRS`` (case-insensitive) or
           ``_COMPILER_DIRS_CASE`` (case-sensitive ``Parser``). A file named
           ``Parser.js`` or ``compiler.dart`` never satisfies this; a bare
@@ -480,7 +480,7 @@ def _parse_toml(content: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Manifest parsers — each returns a normalised dict
+# Manifest parsers: each returns a normalised dict
 # ---------------------------------------------------------------------------
 
 def _parse_package_json(path: Path) -> dict[str, Any]:
@@ -503,7 +503,7 @@ def _parse_package_json(path: Path) -> dict[str, Any]:
             deps.update(section)
             # Only hard `dependencies` signal app-ness: a framework in
             # devDependencies means "tested against", in peerDependencies means
-            # "this is an adapter for it" — both are library behaviour.
+            # "this is an adapter for it"; both are library behaviour.
             if key == "dependencies":
                 runtime_deps.update(section)
 
@@ -636,7 +636,7 @@ def _parse_cargo_toml(path: Path) -> dict[str, Any]:
 def _parse_go_mod(path: Path) -> dict[str, Any]:
     """Parse a go.mod: the module path (name) and required modules (deps).
 
-    go.mod is line-oriented — `module <path>`, single-line `require <mod> <ver>`,
+    go.mod is line-oriented: `module <path>`, single-line `require <mod> <ver>`,
     and a `require ( ... )` block. The scanner already recognises go.mod; this
     mirror lets shape-detect classify Go repos (most resolve to library-API;
     the Go toolchain itself is caught by the tree-triad rung).
@@ -681,7 +681,7 @@ def _parse_go_mod(path: Path) -> dict[str, Any]:
     }
 
 
-# Maven build plugins that turn a jar into an executable/deployable app — used
+# Maven build plugins that turn a jar into an executable/deployable app: used
 # to mark a pom.xml as a binary (reference-app) rather than a library.
 _MAVEN_APP_PLUGINS = (
     "spring-boot-maven-plugin",
@@ -741,8 +741,8 @@ def _parse_pom_xml(path: Path) -> dict[str, Any]:
 def _parse_gradle(path: Path) -> dict[str, Any]:
     """Parse a Gradle build script (Groovy or Kotlin DSL): dependency coords.
 
-    Gradle scripts rarely declare their own coordinate name, so — like go.mod's
-    bool(module) precedent — a present build script marks a buildable module
+    Gradle scripts rarely declare their own coordinate name, so, like go.mod's
+    bool(module) precedent, a present build script marks a buildable module
     (has_library_structure=True). An `application` plugin (or an Android/Spring
     app plugin) marks a deployable app (reference-app).
     """
@@ -918,7 +918,7 @@ def detect(
     `grammar_files` (grammar files like Grammar/python.gram, *.y, *.g4) and
     `tree_paths` (repo-relative directory/structural signals) are optional
     tree-level signals harvested from the clone; they let whole-language repos
-    that carry no parser-generator dependency — and even manifest-less ones —
+    that carry no parser-generator dependency, and even manifest-less ones,
     be classified. When all three inputs are empty there is nothing to
     classify and we error, exactly as before. With `manifest_dir`, each
     manifest path is relative to it: the file read is the joined path, and
@@ -952,7 +952,7 @@ def detect(
     package_count = len(parsed)
 
     # In a monorepo, a *coordinator* root (the unique shallowest manifest that has
-    # no library structure of its own) holds build/script deps, not the product —
+    # no library structure of its own) holds build/script deps, not the product;
     # exclude it from app-shape signals. A root that is itself the published
     # library (has main/exports) stays in.
     depths = [len(Path(m["_path"]).parts) for m in parsed]
@@ -1012,13 +1012,13 @@ def detect(
     if has_library_structure:
         signals.append("has_library_structure")
 
-    # Collect parser/grammar signals — both directions of the relationship.
+    # Collect parser/grammar signals: both directions of the relationship.
     #
     # PRODUCER (issue #427): a repo whose own published package name is itself a
-    # known parser/grammar tool IS language tooling — pest, lalrpop, lark, peggy
+    # known parser/grammar tool IS language tooling; pest, lalrpop, lark, peggy
     # name *themselves*. A language tool's repo does not depend on a parser
     # generator; it is one, so the old dependency-only check never fired for it.
-    # This keys on own-name ∈ parser-gen-set ONLY — never on substring tokens
+    # This keys on own-name ∈ parser-gen-set ONLY, never on substring tokens
     # like "parser"/"compiler"/"lang", which are false-positive farms (a CSS
     # parser, compiler-builtins, an arg parser are ordinary libraries).
     #
@@ -1054,7 +1054,7 @@ def detect(
     for g in grammar_matches:
         signals.append(f"grammar_file:{g}")
 
-    # Gate G — delegating-consumer exclusion. A repo that depends on a concrete
+    # Gate G: delegating-consumer exclusion. A repo that depends on a concrete
     # parser (prettier→@babel/parser, eslint→espree) or whose own name is a
     # known formatter/linter/bundler delegates parsing; never a whole-language
     # reference, even if it ships a parser-ish module of its own.
@@ -1064,7 +1064,7 @@ def detect(
     )
     if delegating_consumer:
         signals.append("delegating_consumer")
-    # Gate L — language identity. A markup/DSL/format parser (postcss, marked,
+    # Gate L: language identity. A markup/DSL/format parser (postcss, marked,
     # graphql-js) has a real lexer+parser+AST but is not a general-purpose
     # programming-language reference.
     markup_identity = bool(
@@ -1089,7 +1089,7 @@ def detect(
 
     # --- Heuristic ladder (first match wins) ---
 
-    # 1a-pre. language-reference — a hand-written compiler detected from tree
+    # 1a-pre. language-reference: a hand-written compiler detected from tree
     # structure (issue #427): a dedicated compiler/ directory holding a
     # lexer+parser+AST triad plus a codegen/VM/type-checker member. This catches
     # rustc, TypeScript, and the Go toolchain, which declare no parser-generator
@@ -1102,7 +1102,7 @@ def detect(
         return {"shape": "language-reference", "signals": signals,
                 "confidence": 0.85, **result_base}
 
-    # 1a. language-reference — a declared grammar file (issue #427). A repo that
+    # 1a. language-reference: a declared grammar file (issue #427). A repo that
     # ships a grammar (Grammar/python.gram, parse.y, a *.g4) authors a language.
     # This is the strongest signal and ranks above the dependency-based rung so
     # a real grammar outranks an incidental parser dep from a sub-tool. Gate G
@@ -1134,7 +1134,7 @@ def detect(
         return {"shape": "stack-compose", "signals": signals,
                 "confidence": round(confidence, 2), **result_base}
 
-    # 3. reference-app — an application/CLI built on a framework. In a monorepo
+    # 3. reference-app: an application/CLI built on a framework. In a monorepo
     # a lone `bin` (a tooling package among libraries) is not enough; require a
     # core runtime framework. A single-package repo with a bin is an app.
     app_trigger = has_framework if package_count > 1 else (app_has_bin or has_framework)
@@ -1199,7 +1199,7 @@ def _force_utf8(*streams) -> None:
 
     A default Windows console decodes stdio as cp1252, which cannot carry
     non-ASCII JSON (ensure_ascii=False output, raw UTF-8 input). Preserves
-    each stream's existing error handler — reconfigure(encoding=...) alone
+    each stream's existing error handler: reconfigure(encoding=...) alone
     would reset it to 'strict', downgrading e.g. an already-UTF-8 stderr on
     Linux. For stdin this must run before the first read. Skips in-process
     test doubles without reconfigure().

@@ -33,11 +33,11 @@ Populate the SKILL.md section structure from `{skillTemplateData}` § "SKILL.md 
 **Frontmatter rules (agentskills.io compliance):**
 - `name` is `{repo_name}`: step 5 writes that folder and validates the name against it.
 - `description`: non-empty, max 1024 chars, optimized for agent discovery. Use third-person voice ("Processes..." not "I can..." / "You can...") so it reads correctly in the agent's skill index. **It must contain a literal `Use when` clause and run to at least 50 characters:** step 5's SKF Skill Check tests for both (`description.use_when_phrase`, `description.min_recommended_length`) and takes 15 points off the quality score for each one missed, the score a campaign checks a Tier B skill against. `Use this when ...` or `Triggers on ...` on its own does not count. Lead with what the package is or does, in plain words from the README or the manifest (when neither says, as its name, language and exports show), without marketing claims, superlatives or second-person imperatives ("Build X" becomes "Builds X" only when the package itself builds X). Then add `Use when` and the tasks it serves (`Use when parsing JSON ...`), never a bare verb after it (`Use when parses ...`). Name only tasks the lead or an extracted export names, never one you infer; when neither names one, write `Use when working with {package_name} in a {language} project`, the language written as its users write it (TypeScript, Python, Go). Name the package as the manifest names it (what users install or depend on): `{package_name}` is the inventory's `package_name`, or `{repo_name}` when there is none or it names a multi-module parent (it ends in `-parent`, or the build has no exports of its own). The README tagline "A fast JSON parser for Node.js" with the export `parse` gives "Fast JSON parser for Node.js. Use when parsing JSON with {package_name} in a Node.js project." Over 1024 characters, shorten the lead, never the clause.
-- No other frontmatter fields — only `name` and `description` for community skills
+- No other frontmatter fields: only `name` and `description` for community skills
 
 **Per-section override wiring:**
 - **Description:** From `{overrides.description}` if set, used as written: the user chose its words and step 5's description guard keeps them, so never reword it, add a `Use when` clause to it or lengthen it, even when it has no such clause or runs under 50 characters (§5 says what that costs). An empty, blank (whitespace only) or over-1024-character override cannot be a skill's description: do not use it, word the description by the `description` rule above, record `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "description-override-dropped: --description was <empty, blank, or N characters long>, so it was not used"` naming which, and §5 says so. Otherwise from extraction_inventory.description (README-derived), worded by the `description` rule above.
-- **Key Exports:** From `{overrides.exports}` if set (comma-separated names parsed and trimmed; empty items skipped); otherwise from extraction_inventory.exports — list each with name, type, brief description
+- **Key Exports:** From `{overrides.exports}` if set (comma-separated names parsed and trimmed; empty items skipped); otherwise from extraction_inventory.exports. List each with name, type, brief description
 
 **Skills module** (`repo_shape: skills-module`): Unless `{overrides.exports}` is set, Key Exports lists the skills first, each with its description, then the menu codes, each with its description, display name and the skill it runs, in the inventory's order. Usage Patterns gives one entry per usage pattern a BMAD v6 `module-help.csv` gave the inventory; without one, it comes from the README as for a library.
 
@@ -45,7 +45,7 @@ Populate the SKILL.md section structure from `{skillTemplateData}` § "SKILL.md 
 
 **Scripts & Assets Note** (add as an optional section when step 3's `{run_dir}/sniff.json` lists a `scripts/`, `bin/`, `assets/`, `templates/` or `schemas/` folder: its `asset_dir_count` is above 0): "This package may include scripts and assets. Run create-skill for full extraction with provenance tracking."
 
-**If confidence is low** — include a note: "This skill was generated with limited source data. Consider running create-skill for a more thorough compilation."
+**If confidence is low**, include a note: "This skill was generated with limited source data. Consider running create-skill for a more thorough compilation."
 
 Write the assembled SKILL.md to `{run_dir}/SKILL.md` through a quoted heredoc, so a description or an example holding a quote, a backtick or a `$` reaches the file as written:
 
@@ -100,11 +100,11 @@ SKF_SNIPPET
 
 ### 5. Present Compiled Output for Review
 
-**If `{headless_mode}` is true** — skip the inline preview (no human reviewer reads it) and emit a one-line summary instead:
+**If `{headless_mode}` is true**, skip the inline preview (no human reviewer reads it) and emit a one-line summary instead:
 
 "Compiled: SKILL.md ({section_count} sections, {metadata.stats.exports_documented} exports), context-snippet.md (~{snippet_token_count} tokens), metadata.json (version {metadata.version}, confidence {confidence}). Auto-approving [C]."
 
-Then proceed directly to §6 — the GATE default action takes over.
+Then proceed directly to §6: the GATE default action takes over.
 
 **Otherwise (interactive mode):**
 
@@ -140,7 +140,7 @@ Display: **Select:** [C] Continue to Validation · [E] Edit description · [S] A
 
 #### Menu Handling Logic:
 
-- **IF C** — Load, read entire file, then execute {nextStepFile}.
+- **IF C**: Load, read entire file, then execute {nextStepFile}.
 - **IF E**: Ask the user for a replacement description ("New description (1–1024 chars; SKF Skill Check scores it in full only with a `Use when` clause and at least 50 chars):"). When the reply is empty, blank (whitespace only) or over 1024 characters, say that a description holds 1 to 1024 characters and ask again; otherwise use it as written, as §2 uses an override. Write `{run_dir}/SKILL.md` again through §2's quoted heredoc with the new frontmatter `description`, stage `{run_dir}/metadata-input.json` again with the new description and run §3's renderer command again, so `{run_dir}/metadata.json` carries it, then re-render the §5 preview from the files and redisplay this menu. Do not edit `metadata.json` by hand, and do not re-run extraction.
 - **IF S**: Ask the user for an adjusted `scope_hint` ("New scope (e.g. `src/server/`, `packages/core/`):") and optionally a `language_hint`. A non-empty new language hint sets `language` to it, `language_resolution` to `hint` and `detected_languages` to `[]`, as step 1 §4 does for a hint. Update the extraction context with the new hints and delete the drafts (`rm -f "{run_dir}/SKILL.md" "{run_dir}/context-snippet.md"`), then load `references/quick-extract.md` to re-extract. The new extraction returns to §1 of this step on completion. Discards the prior compiled output.
 - **IF Q**: HARD HALT with **exit code 6 (user-cancelled)**: "Compilation cancelled. No files written." Stage `{"phase": "compile", "halt_reason": "user-cancelled", "reason": "Compilation cancelled. No files written.", "skill_package": null}` as `{run_dir}/halt.json` (`references/halt-contract.md`). Do not proceed to validation; do not write any artifacts.

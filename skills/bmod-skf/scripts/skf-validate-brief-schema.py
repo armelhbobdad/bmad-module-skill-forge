@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "jsonschema>=4.0"]
 # ///
-"""SKF Validate Brief Schema — schema check for a skill-brief.yaml on disk.
+"""SKF Validate Brief Schema: schema check for a skill-brief.yaml on disk.
 
 Loads `skill-brief.yaml` from a path (or from stdin/inline-YAML), validates
 it against `schemas/skill-brief.v1.json` (sibling of this script), and applies the
@@ -10,7 +10,7 @@ conditional rules that the JSON schema doesn't express today:
 
   - When `source_type == "docs-only"`: `doc_urls` must have ≥1 entry, and
     `source_authority` must be `community` (the prose says it is "forced
-    to community" — we surface a warning when it disagrees rather than
+    to community"; we surface a warning when it disagrees rather than
     silently rewriting).
   - `version` must be present AND non-empty AND not whitespace-only. The
     schema rejects empty strings via its semver pattern, but a string that
@@ -23,7 +23,7 @@ conditional rules that the JSON schema doesn't express today:
     constraint conditional on `scope.type`, matching brief-skill's
     consumption-time validation.
 
-The script produces skill-friendly error messages — translating raw
+The script produces skill-friendly error messages, translating raw
 jsonschema diagnostics into the "Brief validation failed: ..." form the
 calling stage prose already uses. Calling stages can read `errors[]`
 directly and forward the `message` field to the user.
@@ -46,8 +46,8 @@ Output (JSON on stdout):
   }
 
 Exit codes:
-  0 — valid (errors empty)
-  1 — invalid (errors non-empty) OR file/yaml load failed
+  0: valid (errors empty)
+  1: invalid (errors non-empty) OR file/yaml load failed
 
 `batch` checks the brief contexts (the flat JSON skf-write-skill-brief.py
 --from-flat reads) of one Analyze Source run together, for what no single
@@ -230,10 +230,10 @@ def _translate_jsonschema_error(err) -> dict:
                 f"{err.validator_value} item(s). Update your skill-brief.yaml and re-run."
             ),
         }
-    # Fallback — preserve raw message but with consistent prefix
+    # Fallback: preserve raw message but with consistent prefix
     return {
         "field": field,
-        "message": f"Brief validation failed: `{field}` — {err.message}",
+        "message": f"Brief validation failed: `{field}` is invalid ({err.message})",
     }
 
 
@@ -288,7 +288,7 @@ def _target_version_matches_version_rule(brief: dict) -> list[dict]:
     ratify gate) and only fails later at the writer's `assemble_brief`
     invariant. Surfacing it here turns that into a clean `brief-invalid` at the
     validation step. Non-string values are left to the schema's pattern/type
-    rules — we only compare when both are strings.
+    rules; we only compare when both are strings.
     """
     tv = brief.get("target_version")
     v = brief.get("version")
@@ -310,7 +310,7 @@ def _version_non_empty_rule(brief: dict) -> list[dict]:
     """The §3 prose calls out version-whitespace-only as a hard error."""
     version = brief.get("version")
     if isinstance(version, str) and version.strip() == "" and version != "":
-        # purely whitespace — schema's minLength check on patterns won't catch
+        # purely whitespace: schema's minLength check on patterns won't catch
         # leading/trailing whitespace that strips to empty
         return [
             {

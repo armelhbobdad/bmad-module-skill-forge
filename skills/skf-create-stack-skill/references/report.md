@@ -17,7 +17,7 @@ Display the final summary of the forged stack skill with confidence distribution
 - Write only the §2b result contract (the per-run record and its `-latest` copy in `{forge_version}/`, and the `-latest` copy at the stack group root), then delete the run folder (§3). The rest of the report is console output only
 - Lead with the positive summary, then details, then warnings
 - Recommend next workflows based on what was produced
-- Chains to the local health-check step via `{nextStepFile}` after completion — the user-facing report is NOT the terminal step
+- Chains to the local health-check step via `{nextStepFile}` after completion: the user-facing report is NOT the terminal step
 
 ## MANDATORY SEQUENCE
 

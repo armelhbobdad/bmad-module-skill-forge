@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Atomic Write — Crash-safe artifact writing for skill workflows.
+"""SKF Atomic Write: Crash-safe artifact writing for skill workflows.
 
 Provides four CLI subcommands skills can invoke via bash to avoid
 partial-write corruption and active-symlink races.
@@ -230,7 +230,7 @@ def cmd_commit_dir(target: Path, rollback: bool = False) -> None:
     The swap is two os.replace calls (move prior aside, then move staging
     into place); a crash between them leaves the prior snapshot at
     <target>.skf-rollback-<pid>/ recoverable via --rollback. Concurrent
-    commits against the same target are NOT supported — callers must
+    commits against the same target are NOT supported; callers must
     serialize via the per-target flock provided by flip-link or external
     coordination.
     """

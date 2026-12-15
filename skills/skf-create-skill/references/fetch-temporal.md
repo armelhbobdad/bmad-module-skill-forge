@@ -15,8 +15,8 @@ To fetch temporal context (issues, PRs, changelogs, release notes) from the sour
 
 ## Rules
 
-- Deep tier only — Quick, Forge, and Forge+ tiers skip this step entirely and silently
-- GitHub repositories only — other source types degrade gracefully
+- Deep tier only: Quick, Forge, and Forge+ tiers skip this step entirely and silently
+- GitHub repositories only: other source types degrade gracefully
 - Do not halt the workflow if fetching or indexing fails
 - Do not modify the extraction inventory step 3 wrote: this step only reads its `top_exports`, and writes the temporal feeder folder, the fetch folder that replaces it, and the QMD collection indexed from it
 
@@ -122,5 +122,5 @@ Display brief confirmation:
 
 ### 5. Auto-Proceed
 
-No user interaction. After temporal context is fetched and indexed (or skipped for any reason — non-Deep tier, non-GitHub source, cache hit, or any failure), load `{nextStepFile}`, read it fully, then execute it.
+No user interaction. After temporal context is fetched and indexed (or skipped for any reason: non-Deep tier, non-GitHub source, cache hit, or any failure), load `{nextStepFile}`, read it fully, then execute it.
 

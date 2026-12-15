@@ -65,25 +65,25 @@ Apply merge in the following priority order.
 
 **A split-body skill** (one whose `references/*.md` files document exports, the `## Full` sections a body split moved among them): Priorities 1 to 5 apply their change to every file that documents the export, SKILL.md and each `references/*.md` alike. Priority 1 removes the export's content from each file, and deletes a reference file it leaves documenting nothing and holding no `[MANUAL]` block, with SKILL.md's `> See` pointer to that file; merge-write.md §6b moves its citations (`[AST:]` and `[SRC:]` alike) in each by script (Priority 2), never by hand, Priority 3 renames it in each, Priority 4 replaces its content in each, and Priority 5 adds a new export where the skill documents that kind of export (a `references/*.md` file when the skill keeps that kind there) and corrects any statement, in SKILL.md or a `references/*.md` file, that calls the new export not covered. [MANUAL] blocks are inventoried and verified in SKILL.md only: nothing re-checks one in a `references/*.md` file yet, so the merge leaves such a block untouched, as it never edits inside one in SKILL.md without the user's §4 decision. merge-write.md §6b writes each `references/*.md` file this changes or adds, and deletes each one it removes.
 
-**Priority 1 — Process DELETED exports:**
+**Priority 1: Process DELETED exports:**
 - Remove generated content for deleted exports
 - Check if deleted export has attached [MANUAL] blocks
 - If [MANUAL] attached: flag as ORPHAN conflict (do not remove)
 - If no [MANUAL]: remove generated content cleanly
 - **Gap-driven rescopes** (`DELETED_EXPORT` from gap-driven.md §1 rule R1, verification `rescoped`) are processed here with the same removal. merge-write.md §6b writes the entry's `rescope` (its `scope.amendments[]` entry, `action: "excluded"`, and its `scope.exclude` path) to the skill brief before SKILL.md, and step 5 removes the provenance `entries[]` row and recomputes `stats` from the amended `brief.scope` (write.md §3/§3b). gap-spot-check.md §4 HALTs on a rescope that carries no `rescope`, so no unscoped removal reaches here.
 
-**Priority 2 — Process MOVED exports:**
+**Priority 2: Process MOVED exports:**
 - merge-write.md §6b moves each `MOVED_EXPORT`'s citations (in gap-driven mode, each record marked `moved`) by script: never move a citation by hand. The script moves each `[AST:]` or `[SRC:]` citation of the export's old line to its `new_line`, and, when the change manifest gives it an `old_file` (a move across files), to the file its `per_file` item names, keeping its prefix; a citation another export also claims, or one inside a [MANUAL] block, stays where it is with a `provenance:` warning. A `MODIFIED_EXPORT` with an `old_file` (it also changed) is rewritten whole by Priority 4.
 - **Gap-driven:** move citations only for an export whose gap-spot-check.md §4 spot-check recorded `moved`. A `MOVED_EXPORT` that recorded `unknown` (the drift override among the causes), `verified` or `missing` moves none: write.md §3 leaves its line as it is.
 - Update provenance map file references
 - [MANUAL] blocks unaffected (content unchanged)
 
-**Priority 3 — Process RENAMED exports:**
+**Priority 3: Process RENAMED exports:**
 - Replace old identifier with new identifier in generated content
 - Check if [MANUAL] blocks reference old identifier name
 - If referenced: flag as STALE_REFERENCE conflict
 
-**Priority 4 — Process MODIFIED exports:**
+**Priority 4: Process MODIFIED exports:**
 - Replace generated content for the export with fresh extraction
 - **Gap-driven `MODIFIED_EXPORT`:** its fresh extraction is its record in `files` of `{run_dir}/reextract-records.json`, which gap-spot-check.md §4 copied from §4a's extraction at the line its spot-check located (`verified` or `moved`): document it from that record, as a `re-extracted` one is, taking its signature, parameters and return type from the record, never from the old content or the gap's text, so SKILL.md names the signature step 5's `apply` writes to the provenance map. The record holds no docstring (§4 asks none for it), so keep the export's description. With no record there (its verification record's `extraction_method` is null), repair it from the source line its spot-check read.
 - **Gap-driven `MODIFIED_EXPORT` documented from another declaration** (it recorded `verified` or `moved`, but the export's documentation in SKILL.md or a `references/*.md` file carries its own `[SRC:]` or `[AST:]` citation of another file than the map entry its spot-check located, or of another declaration of the name in that file, such as a nested function or a CLI command of the same name): the documentation describes that other declaration, and the gap compared it with the map entry's. Keep the documentation as it stands, take nothing from the record for it, and add `gap-on-another-declaration: {gap_id}: {name} is documented from {its citation}, not from the map entry at {file}:{line} the gap was checked against; the gap is probably a Test Skill false positive, so re-run Test Skill before acting on it` to `warnings[]`. This bullet comes before the one above for such an export.
@@ -92,7 +92,7 @@ Apply merge in the following priority order.
 - Check for position conflicts (new content shifts [MANUAL] block)
 - If position conflict: flag as POSITION conflict
 
-**Priority 5 — Process NEW exports:**
+**Priority 5: Process NEW exports:**
 - Append new export content to appropriate section
 - Place before any [MANUAL] blocks at section boundary
 - No conflicts expected (new content, no existing [MANUAL])
@@ -109,7 +109,7 @@ For each `STRUCTURAL_FIX` entry gap-spot-check.md §4 forwarded:
 - Apply the surgical edit described in the entry's `remediation` text to the **generated output file only** (e.g., escape an unescaped `|` inside a code span, balance a fence, repair a broken intra-skill anchor in SKILL.md or a `references/*.md`).
 - **A zero-usage finding** (an entry whose `category` is `structural`, whose `name` is not null and whose title in `{run_dir}/gaps.json`, read by its `gap_id`, starts `naive-coherence: exported`, then its kind and name, then `is not referenced`): add one call of the export to a usage-synonym section of SKILL.md, the first one: the section of SKILL.md's first heading whose full text, in any case, is a usage synonym (`Usage`, `Usage Patterns`, `Examples`, `How to use`, `Quickstart`, `Quick Start`, `Getting Started`, `Common Workflows` or `Adoption Steps`), its fenced code included. Test Skill's usage count (`skf-scan-skill-md-structure.py usage-scope`) reads that section whichever body it reads the skill as, single or split, so a call there clears the finding however the next run reads the skill, while a call in a section that is no usage section, or in a `references/*.md` file, may not. Find that heading in SKILL.md as this priority's other edits leave it: when the entries also hold a `naive-coherence: missing required section: usage` gap, fix that one first, whatever the entries' order, and place the call in the section it adds. When SKILL.md still has no usage-synonym heading, add a `## Usage` section just before `## Key API Summary` and place the call there. Take the call's form (its arguments and what it returns) from the export's provenance-map entry and the source line that entry cites, never from the remediation's words; when `{workspace_drift_status}` is `overridden`, take it from the provenance-map entry alone, since the tree is not the pinned commit (gap-driven.md §3). End the line or the code block's lead-in with that entry's citation as the map records it: `[AST:]` or `[SRC:]` for an extracted entry, the `[EXT:]` or `[QMD:]` citation of its source for a docs-only entry, which cites no source line.
 - **A split-body consistency finding** (rule R2: two files of the skill, the SKILL.md body or a `references/*.md` file, document one export differently): edit the file the entry's `package_citation` names, the side the pinned source contradicts (test-skill coverage-check §5b), so it documents the export as the other file does: of two `references/*.md` files no source settled, that is the one whose path sorts last, matched to the other. Without a `package_citation`, edit the file the remediation names to change; when neither names one, edit the `references/*.md` file to match the SKILL.md body, or of two `references/*.md` files the one whose path sorts last to match the other. Several split-body entries that cite one file and line are one edit of it. Change only what the remediation names as contradicting (a parameter, a type, the return type), taking it from the other file, and nothing more when it says both forms agree with the source. A remediation that asks for citations instead (each form documents a different declaration of the name) names no form to take: add each citation it names at the line it names, in either file, with the module or owner it names, and change no form. Keep each file's level of detail: the body keeps its brief form, and a `|` the change puts inside a table cell is escaped (`\|`). Read no source. When the manifest also holds a `MODIFIED_EXPORT` for the same export, Priority 4's rewrite settles the body: skip this edit of SKILL.md for that export.
-- Do **not** add, modify, or remove any provenance `entries[]` row — STRUCTURAL_FIX never touches the provenance map.
+- Do **not** add, modify, or remove any provenance `entries[]` row: STRUCTURAL_FIX never touches the provenance map.
 - Preserve any [MANUAL] blocks; if the fix location overlaps a [MANUAL] block, flag as a POSITION conflict instead of editing.
 - For each entry it edits, append the record `structural_fix: {gap_id, summary, file, line}` (`summary` its remediation in one line, `file` and `line` where the edit landed) to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `structural_fix`. An edit this priority skips for Priority 4's rewrite, or flags as a POSITION conflict, adds none.
 
@@ -120,7 +120,7 @@ For each `STRUCTURAL_FIX` entry gap-spot-check.md §4 forwarded:
 For each `metadata update` entry gap-spot-check.md §4 forwarded:
 
 - Stage the surgical metadata patch the entry's `remediation` describes as one item of `metadata_patches[]`, for write.md §2 to apply **before** write.md §3b's automatic stat recount: its `gap_id`, a one-line `summary` of its remediation, and in `set` each metadata.json field it sets (`a.b` for a nested one) with its value.
-- Touch no provenance `entries[]` row and no generated markdown — this priority only stages the patch; write.md §2 applies it.
+- Touch no provenance `entries[]` row and no generated markdown: this priority only stages the patch; write.md §2 applies it.
 - Append the record `metadata_patch: {gap_id, summary, set}` of each item to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `metadata_patch`.
 
 Once every entry is staged, write the items to `{run_dir}/metadata-patches.json` in one file write, each value as JSON (a string with `"` and `\` escaped), from `{project-root}`:
@@ -168,9 +168,9 @@ Scan all merge operations for flagged conflicts.
 {Detailed description of the conflict with before/after context}
 
 **Options:**
-- **[K]eep** — Preserve [MANUAL] content as-is, adjust generated content around it
-- **[R]emove** — Remove the [MANUAL] block (content will be lost)
-- **[E]dit** — Show me both versions, I'll provide the resolution
+- **[K]eep**: Preserve [MANUAL] content as-is, adjust generated content around it
+- **[R]emove**: Remove the [MANUAL] block (content will be lost)
+- **[E]dit**: Show me both versions, I'll provide the resolution
 
 Select: [K] Keep / [R] Remove / [E] Edit"
 

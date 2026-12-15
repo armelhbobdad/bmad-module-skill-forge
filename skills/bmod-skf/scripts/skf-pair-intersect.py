@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Pair Intersect — compute file-list intersections between library pairs.
+"""SKF Pair Intersect: compute file-list intersections between library pairs.
 
 `detect-integrations.md` §1 prunes the N*(N-1)/2 library pairs by
 intersecting the per-library file lists that step 3's `skf-count-imports.py`
@@ -13,7 +13,7 @@ are its co-import files: §2 reads them, with their import lines from step
 
 This script extracts that intersection from prose-orchestrated work to a
 deterministic helper. The LLM still composes the user-facing warning when
-the Top-K cap kicks in — the script just flags `truncated: true` so the
+the Top-K cap kicks in; the script just flags `truncated: true` so the
 caller knows there's something to warn about.
 
 Subcommand:

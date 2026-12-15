@@ -2,7 +2,7 @@
 
 ## Principle
 
-Every claim in a generated skill has a recorded provenance chain — from the assertion in the skill back to the source location, extraction method, and confidence tier. Provenance is stored in machine-readable format (`provenance-map.json`) alongside human-readable evidence reports, making claims independently verifiable.
+Every claim in a generated skill has a recorded provenance chain: from the assertion in the skill back to the source location, extraction method, and confidence tier. Provenance is stored in machine-readable format (`provenance-map.json`) alongside human-readable evidence reports, making claims independently verifiable.
 
 ## Rationale
 
@@ -76,11 +76,11 @@ With provenance tracking:
 
 **Key Points:**
 - Each entry uses structured fields (`export_name`, `params[]`, `return_type`) for incremental updates
-- `ast_node_type` is null for non-AST extractions — never fabricated
+- `ast_node_type` is null for non-AST extractions, never fabricated
 - `extraction_method` distinguishes how the entry was obtained
 - An ast-grep entry's `ast_node_type` is the `kind` the matching pattern or recipe declares in `shared/references/extraction-patterns.md`, copied because ast-grep's output never reports a match's kind. A TypeScript export records `export_statement`: its `export ...` recipe matches the whole export statement, not the `function_declaration` or `class_declaration` inside it. A name exported through a list records `export_specifier`, the one specifier that names it: a re-export (`export { a, b as c } from '...'`, the `js-reexports` recipe) or a local list with no `from` (`export { a, b as c }`, the `js-local-exports` recipe)
 - Confidence tier is recorded per-entry, not per-file
-- `params` is an array of typed strings (e.g., `"userId: string"`) — enables param-by-param diffing
+- `params` is an array of typed strings (e.g., `"userId: string"`), which enables param-by-param diffing
 
 ### Example 2: Evidence Report
 
@@ -113,7 +113,7 @@ With provenance tracking:
 **Key Points:**
 - Tool versions recorded for reproducibility
 - Coverage calculated against actual public exports, not estimated
-- Gaps explicitly listed — they feed into test-skill scoring
+- Gaps explicitly listed: they feed into test-skill scoring
 
 ### Example 3: Audit Drift Detection Using Provenance
 
@@ -131,7 +131,7 @@ With provenance tracking:
 4. Produce a drift report with severity classifications
 
 **Key Points:**
-- Provenance enables precise diffing — compare specific claims, not entire files
+- Provenance enables precise diffing: compare specific claims, not entire files
 - Severity classification uses the rules from audit-skill/references/severity-rules.md
 - The drift report feeds into the update-skill workflow as re-extraction targets
 
@@ -153,7 +153,7 @@ With provenance tracking:
 7. Regenerate evidence report reflecting the update
 
 **Key Points:**
-- Selective re-extraction — only changed entries are re-processed
+- Selective re-extraction: only changed entries are re-processed
 - Provenance timestamps show when each entry was last verified
 - The merge preserves \[MANUAL\] section provenance (author: "manual", no source location)
 - `source_commit` always names the commit the citations were read from
@@ -181,17 +181,17 @@ Citations appear directly in SKILL.md content:
 
 ## Anti-Patterns
 
-- Generating provenance-map.json with fabricated line numbers — line numbers must come from actual extraction
-- Copying provenance from a previous extraction without re-verifying — timestamps must reflect actual verification time
-- Omitting the evidence report — it is required for every compilation, not optional
-- Using provenance from one source file version against a different version — provenance is version-bound
-- Storing provenance at a flat path (`{forge_data_folder}/{skill-name}/provenance-map.json`) instead of the versioned path (`{forge_version}/provenance-map.json`) — each version has its own provenance chain (see [version-paths.md](version-paths.md))
+- Generating provenance-map.json with fabricated line numbers: line numbers must come from actual extraction
+- Copying provenance from a previous extraction without re-verifying: timestamps must reflect actual verification time
+- Omitting the evidence report: it is required for every compilation, not optional
+- Using provenance from one source file version against a different version: provenance is version-bound
+- Storing provenance at a flat path (`{forge_data_folder}/{skill-name}/provenance-map.json`) instead of the versioned path (`{forge_version}/provenance-map.json`): each version has its own provenance chain (see [version-paths.md](version-paths.md))
 
 ## Related Fragments
 
-- [confidence-tiers.md](confidence-tiers.md) — defines the citation formats used in provenance
-- [zero-hallucination.md](zero-hallucination.md) — the principle that provenance enforces
-- [manual-section-integrity.md](manual-section-integrity.md) — how \[MANUAL\] sections interact with provenance
-- [version-paths.md](version-paths.md) — version-aware storage layout where provenance artifacts are stored per-version
+- [confidence-tiers.md](confidence-tiers.md): defines the citation formats used in provenance
+- [zero-hallucination.md](zero-hallucination.md): the principle that provenance enforces
+- [manual-section-integrity.md](manual-section-integrity.md): how \[MANUAL\] sections interact with provenance
+- [version-paths.md](version-paths.md): version-aware storage layout where provenance artifacts are stored per-version
 
 _Source: consolidated from create-skill steps 03/05/07, audit-skill steps 02/03, and skill-sections.md_

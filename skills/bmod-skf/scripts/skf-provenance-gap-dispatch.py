@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Provenance Gap Dispatch — Major-Version Scope Reconciliation feeder.
+"""SKF Provenance Gap Dispatch: Major-Version Scope Reconciliation feeder.
 
 `skf-update-skill/references/reconcile-scope.md §1c` performs three
 deterministic operations before the LLM can prompt the user:
@@ -75,8 +75,8 @@ An `unresolved` entry with `prior_action: "deferred-headless"` is one a
 headless run deferred; with `null` no run has decided it yet.
 
 Exit codes:
-  0  — operation succeeded (any status)
-  1  — user error (paths invalid, brief unparseable)
+  0: operation succeeded (any status)
+  1: user error (paths invalid, brief unparseable)
 
 A helper beside this script that cannot be loaded also exits 1.
 """
@@ -231,10 +231,10 @@ def _gather_until_next_heading(
 # --------------------------------------------------------------------------
 
 
-# Bullet-list shape: "- `path/to/thing` — evidence text"
-# (em-dash, en-dash, or plain hyphen as separator)
+# Bullet-list shape: "- `path/to/thing` - evidence text", its separator an em dash, an en dash or a
+# plain hyphen (the dashes written as escapes, so this file holds none)
 _BULLET = re.compile(
-    r"^\s*[-*]\s+`(?P<path>[^`]+)`\s*[—–-]\s*(?P<evidence>.+?)\s*$"
+    r"^\s*[-*]\s+`(?P<path>[^`]+)`\s*[\u2014\u2013-]\s*(?P<evidence>.+?)\s*$"
 )
 
 # Table shape: "| path | evidence |"
@@ -248,7 +248,7 @@ def parse_candidates(section_text: str) -> list[dict]:
     r"""Extract (path, evidence) candidates from an Out-of-Scope section.
 
     Recognized formats:
-      - Bullet lines: ``- `path/to` — evidence``
+      - Bullet lines: ``- `path/to` - evidence``, the separator an em dash, an en dash or a hyphen
       - Markdown table: ``| path | evidence |`` (skip header/separator rows)
     """
     if not section_text:
@@ -270,7 +270,7 @@ def parse_candidates(section_text: str) -> list[dict]:
 
         if stripped.startswith("|"):
             if not table_header_seen:
-                # First table-shaped line is the header — skip
+                # First table-shaped line is the header: skip
                 table_header_seen = True
                 continue
             m = _TABLE_ROW.match(stripped)

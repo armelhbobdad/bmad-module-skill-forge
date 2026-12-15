@@ -33,8 +33,8 @@ T2 enrichment content maps to temporal scopes that control where annotations sur
 
 | Sub-type | Content | Surface Level |
 | --- | --- | --- |
-| T2-past | Closed issues, merged PRs, changelogs — historical context explaining why the API looks the way it does | `references/` (full temporal context) |
-| T2-future | Open PRs, deprecation warnings, RFCs — forward-looking context about upcoming changes | `SKILL.md` Section 4b (Migration & Deprecation Warnings) + `references/` |
+| T2-past | Closed issues, merged PRs, changelogs: historical context explaining why the API looks the way it does | `references/` (full temporal context) |
+| T2-future | Open PRs, deprecation warnings, RFCs: forward-looking context about upcoming changes | `SKILL.md` Section 4b (Migration & Deprecation Warnings) + `references/` |
 
 The T2-past/T2-future distinction is operationally significant: T2-future annotations trigger the presence of a Migration & Deprecation Warnings section in SKILL.md, while T2-past annotations live in progressive disclosure reference files only.
 
@@ -43,15 +43,15 @@ The T2-past/T2-future distinction is operationally significant: T2-future annota
 Each tier has a defined citation format used consistently across all skill output:
 
 ```
-T1:     [AST:filepath:Lnn]          — AST-verified, line-level precision
-T1-low: [SRC:filepath:Lnn]          — source-read, line-level but unverified structure
-T2:     [QMD:collection:document]   — QMD knowledge enrichment
-T3:     [EXT:url-or-reference]      — external documentation reference
+T1:     [AST:filepath:Lnn]          AST-verified, line-level precision
+T1-low: [SRC:filepath:Lnn]          source-read, line-level but unverified structure
+T2:     [QMD:collection:document]   QMD knowledge enrichment
+T3:     [EXT:url-or-reference]      external documentation reference
 ```
 
 ## Pattern Examples
 
-### Example 1: T1 — AST-Verified Export
+### Example 1: T1 (AST-Verified Export)
 
 **Context:** ast-grep parses a TypeScript file and extracts a function export with full signature.
 
@@ -64,17 +64,17 @@ Creates and configures an HTTP server instance.
 **Parameters:**
 | Name | Type | Required | Default |
 | --- | --- | --- | --- |
-| options | `ServerOptions` | yes | — |
+| options | `ServerOptions` | yes | none |
 
 [AST:src/server.ts:L23]
 ```
 
 **Key Points:**
-- Signature extracted by AST — structurally guaranteed to match source
+- Signature extracted by AST: structurally guaranteed to match source
 - Line number is exact, not approximate
 - Only available when ast-grep is present (Forge/Deep tier)
 
-### Example 2: T1-low — Source-Read Extraction
+### Example 2: T1-low (Source-Read Extraction)
 
 **Context:** Quick tier extraction reads source files without AST parsing.
 
@@ -87,17 +87,17 @@ Creates and configures an HTTP server instance.
 **Parameters:**
 | Name | Type | Required | Default |
 | --- | --- | --- | --- |
-| options | `object` | yes | — |
+| options | `object` | yes | none |
 
-[SRC:src/server.ts:L23] — type inferred from usage, not structurally verified
+[SRC:src/server.ts:L23] (type inferred from usage, not structurally verified)
 ```
 
 **Key Points:**
-- Same function, but parameter type is `object` not `ServerOptions` — pattern matching missed the type alias
+- Same function, but parameter type is `object` not `ServerOptions`: pattern matching missed the type alias
 - Citation explicitly notes the inference limitation
-- Still useful — location is correct, signature is close
+- Still useful: location is correct, signature is close
 
-### Example 3: T2 — QMD Enrichment
+### Example 3: T2 (QMD Enrichment)
 
 **Context:** Deep tier enriches an extracted API with usage patterns from QMD knowledge base.
 
@@ -127,7 +127,7 @@ Common pattern: create server first, then attach middleware chain before calling
 
 **Key Points:**
 - Higher confidence tiers take precedence in merge conflicts
-- T2 enrichments are additive — they don't conflict with structural claims
+- T2 enrichments are additive: they don't conflict with structural claims
 - T3 references may go stale and are flagged, not auto-removed
 
 ## Confidence Distribution in Metadata
@@ -154,15 +154,15 @@ A stack skill is the exception to that unit: its `confidence_distribution` count
 
 ## Anti-Patterns
 
-- Omitting the confidence tier from a citation — every citation must declare its level
+- Omitting the confidence tier from a citation: every citation must declare its level
 - Using T1 format (`[AST:...]`) when ast-grep was not actually used for that extraction
 - Labeling by forge tier instead of by tool: a signature read by eye is T1-low with a `[SRC:...]` citation even at Forge or Deep tier, because nothing structural verified it
-- Adding T2 enrichment without a QMD citation — enrichment without provenance is hallucination
+- Adding T2 enrichment without a QMD citation: enrichment without provenance is hallucination
 
 ## Related Fragments
 
-- [zero-hallucination.md](zero-hallucination.md) — the principle that motivates tiered confidence
-- [provenance-tracking.md](provenance-tracking.md) — how citations are recorded in provenance-map.json
-- [progressive-capability.md](progressive-capability.md) — how forge tier determines available confidence levels
+- [zero-hallucination.md](zero-hallucination.md): the principle that motivates tiered confidence
+- [provenance-tracking.md](provenance-tracking.md): how citations are recorded in provenance-map.json
+- [progressive-capability.md](progressive-capability.md): how forge tier determines available confidence levels
 
 _Source: consolidated from extraction-patterns.md, create-skill steps 03/05, and scoring-rules.md_

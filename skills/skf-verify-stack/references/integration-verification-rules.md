@@ -27,7 +27,7 @@ For each integration pair (Library A ↔ Library B):
 ### 2. Protocol Compatibility Check
 
 - Input: each skill's `protocols_inferred` and `data_formats_inferred` tokens, inferred from its SKILL.md prose. Conflicting transports or formats with no adapter in the stack flag a risk. A shared or complementary token (e.g. "HTTP client" and "HTTP server"), or no token on either side, flags none: the tokens are too weak to prove compatibility, and a library pair that names no transport usually calls in-process.
-- The load-bearing nudge: **two embedded databases may conflict on lock files — check for multi-writer support** before treating them as compatible.
+- The load-bearing nudge: **two embedded databases may conflict on lock files; check for multi-writer support** before treating them as compatible.
 
 ### 3. Type Compatibility Check
 

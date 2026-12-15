@@ -2,7 +2,7 @@
 
 ## Quick Tier (No AST)
 
-Source reading via gh_bridge — infer exports from file structure and content.
+Source reading via gh_bridge: infer exports from file structure and content.
 
 ### Strategy
 1. Files, entry points: step 3 §2's `files_in_scope_list`, `files_without_recipes_list`, `entry_points.files`
@@ -25,7 +25,7 @@ Source reading via gh_bridge — infer exports from file structure and content.
 
 ## Forge Tier (AST Available)
 
-Structural extraction via ast-grep — verified exports with line-level citations.
+Structural extraction via ast-grep: verified exports with line-level citations.
 
 > **Note:** `ast_bridge.*`, `qmd_bridge.*`, `ccc_bridge.*` and `gh_bridge.*` below are **conceptual interfaces**, not callable functions: `ast_bridge.*` is the ast-grep MCP tools (`find_code`, `find_code_by_rule`) or the `ast-grep` CLI; `qmd_bridge.*` the QMD MCP `query` tool or the `qmd` CLI (`qmd search` / `qmd vsearch`), whose tool-not-found error is non-fatal, as step 4's tool probe says; `ccc_bridge.*` the `/ccc` skill, the ccc MCP server or the `ccc` CLI; `gh_bridge.*` `gh api` or direct file reads of a local source. `knowledge/tool-resolution.md` has the full table.
 
@@ -216,7 +216,7 @@ Past 500 files, run the template per top-level source folder, 20 to 50 files a b
 
 Each recipe declares the `kind` of the node it matches (an export it matched records it as its `ast_node_type`) and captures the export's name as `$NAME`; each is verified on ast-grep 0.45.3 and 0.51.3. The runner's recipe file, `ast-grep-recipes.yaml`, holds the same rules, and `kind-at` reads them here. To run one without the runner, `extraction-patterns-by-hand.md` gives each recipe's notes, and Known Limitation #11 above lists the forms each recipe deliberately does not cover.
 
-**Python — public functions:**
+**Python, public functions:**
 
 ```yaml
 id: python-public-functions
@@ -244,7 +244,7 @@ constraints:
     regex: '^[^_]'
 ```
 
-**Python — public classes:**
+**Python, public classes:**
 
 ```yaml
 id: python-public-classes
@@ -272,7 +272,7 @@ constraints:
     regex: '^[^_]'
 ```
 
-**JavaScript/TypeScript — exported functions:**
+**JavaScript/TypeScript, exported functions:**
 
 ```yaml
 id: js-exported-functions
@@ -315,7 +315,7 @@ rule:
         kind: function_signature
 ```
 
-**JavaScript: exported functions (`.js`, `.jsx`, `.mjs`, `.cjs`):**
+**JavaScript, exported functions (`.js`, `.jsx`, `.mjs`, `.cjs`):**
 
 ```yaml
 id: js-exported-functions
@@ -334,7 +334,7 @@ rule:
       pattern: $NAME
 ```
 
-**JavaScript/TypeScript — exported constants:**
+**JavaScript/TypeScript, exported constants:**
 
 ```yaml
 id: js-exported-constants
@@ -362,7 +362,7 @@ rule:
                 pattern: $VALUE
 ```
 
-**JavaScript/TypeScript — exported arrow functions:**
+**JavaScript/TypeScript, exported arrow functions:**
 
 ```yaml
 id: js-exported-arrow-functions
@@ -391,7 +391,7 @@ rule:
                 pattern: $VALUE
 ```
 
-**JavaScript/TypeScript — exported classes:**
+**JavaScript/TypeScript, exported classes:**
 
 ```yaml
 id: js-exported-classes
@@ -414,7 +414,7 @@ rule:
           kind: class_body
 ```
 
-**TypeScript: exported interfaces, type aliases and enums:**
+**TypeScript (exported interfaces, type aliases and enums):**
 
 ```yaml
 id: ts-exported-types
@@ -447,7 +447,7 @@ rule:
             pattern: $NAME
 ```
 
-**JavaScript/TypeScript: re-exported names:**
+**JavaScript/TypeScript, re-exported names:**
 
 ```yaml
 id: js-reexports
@@ -491,7 +491,7 @@ rule:
                 pattern: $NAME
 ```
 
-**JavaScript/TypeScript: namespace re-exports:**
+**JavaScript/TypeScript, namespace re-exports:**
 
 ```yaml
 id: js-namespace-reexports
@@ -519,7 +519,7 @@ rule:
                 pattern: $NAME
 ```
 
-**JavaScript/TypeScript: local export lists:**
+**JavaScript/TypeScript, local export lists:**
 
 ```yaml
 id: js-local-exports
@@ -556,7 +556,7 @@ rule:
             pattern: $NAME
 ```
 
-**Rust — public functions:**
+**Rust, public functions:**
 
 ```yaml
 id: rust-public-functions
@@ -590,7 +590,7 @@ rule:
           stopBy: end
 ```
 
-**Go — exported functions (capitalized):**
+**Go, exported functions (capitalized):**
 
 ```yaml
 id: go-exported-functions
@@ -613,7 +613,7 @@ constraints:
 
 These patterns are used by create-skill's `component-extraction.md` when `scope.type: "component-library"`. They prioritize Props interfaces and PascalCase component exports.
 
-**React/TypeScript — Props interfaces (primary API contracts):**
+**React/TypeScript, Props interfaces (primary API contracts):**
 
 ```yaml
 id: react-props-interfaces
@@ -636,7 +636,7 @@ constraints:
     regex: '.*Props$'
 ```
 
-**React/TypeScript — Component function exports (PascalCase):**
+**React/TypeScript, Component function exports (PascalCase):**
 
 ```yaml
 id: react-component-functions
@@ -679,7 +679,7 @@ constraints:
     regex: '^\p{Lu}'
 ```
 
-**React/JavaScript: component function exports (`.js`, `.jsx`, `.mjs`, `.cjs`):**
+**React/JavaScript, component function exports (`.js`, `.jsx`, `.mjs`, `.cjs`):**
 
 ```yaml
 id: react-component-functions
@@ -699,7 +699,7 @@ constraints:
     regex: '^\p{Lu}'
 ```
 
-**React/TypeScript — Component arrow function exports:**
+**React/TypeScript, Component arrow function exports:**
 
 ```yaml
 id: react-component-arrow-functions
@@ -732,7 +732,7 @@ constraints:
     regex: '^\p{Lu}'
 ```
 
-**React: wrapped component exports (`memo`, `forwardRef`, `lazy`):**
+**React, wrapped component exports (`memo`, `forwardRef`, `lazy`):**
 
 ```yaml
 id: react-wrapped-components
@@ -767,7 +767,7 @@ constraints:
     regex: '^\p{Lu}'
 ```
 
-**Vue — defineProps extraction:**
+**Vue, defineProps extraction:**
 
 ```yaml
 id: vue-define-props
@@ -789,7 +789,7 @@ rule:
         - kind: switch_case
 ```
 
-**Vue: defineProps extraction for `<script setup lang="tsx">`:**
+**Vue, defineProps extraction for `<script setup lang="tsx">`:**
 
 ```yaml
 id: vue-define-props-tsx

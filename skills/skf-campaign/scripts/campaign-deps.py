@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""Campaign Deps — dependency computation and enforcement for campaign skills.
+"""Campaign Deps: dependency computation and enforcement for campaign skills.
 
 Three modes:
   --compute: topological sort of all skills from depends_on edges

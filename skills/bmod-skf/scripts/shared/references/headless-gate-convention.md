@@ -2,7 +2,7 @@
 
 ## Overview
 
-Gates are user interaction points where a workflow pauses for confirmation or input. In headless mode, gates auto-resolve with their default action. This convention ensures one code path with two behaviors — interactive and headless use the same gates, the same output, and the same progression logic.
+Gates are user interaction points where a workflow pauses for confirmation or input. In headless mode, gates auto-resolve with their default action. This convention ensures one code path with two behaviors: interactive and headless use the same gates, the same output, and the same progression logic.
 
 ## How It Works
 

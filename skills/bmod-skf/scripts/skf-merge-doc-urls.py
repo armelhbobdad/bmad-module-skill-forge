@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Merge Doc URLs — merge corpora-seeded + detected docs for a skill brief.
+"""SKF Merge Doc URLs: merge corpora-seeded + detected docs for a skill brief.
 
 Deterministic merge of an upstream brief's `doc_urls` (registry-seeded
 companion corpora, source: language-registry) with the docs freshly
@@ -21,20 +21,20 @@ reason unknown-detected-via.
 
 Three merge operations, in order:
 
-  1. Normalized-URL dedup — lowercase host, strip a trailing `/index.html`
+  1. Normalized-URL dedup: lowercase host, strip a trailing `/index.html`
      and any trailing `/` before comparing, so a seeded `…/book/` and a
      README's `…/book/index.html` collapse to one entry. Existing
      (corpora-seeded) entries always win and are NEVER dropped.
 
-  2. Non-corpus segment suppression (whole-language references only) — when
+  2. Non-corpus segment suppression (whole-language references only): when
      the brief is a whole-language reference (scope_type == "full-library"
      AND ≥1 existing entry carries source == "language-registry"), drop a
      README-detected entry whose host matches a registry corpus host and
      whose path contains a known non-corpus segment (whatsnew / contribute /
-     wiki). Path-component-anchored, never a bare substring — `/whatsnew/`
+     wiki). Path-component-anchored, never a bare substring: `/whatsnew/`
      and `/whatsnew-2024/` drop, `/docs/whatsnewfeatures/` does not.
 
-  3. Non-primary-locale collapse (whole-language references only) — drop a
+  3. Non-primary-locale collapse (whole-language references only): drop a
      README-detected entry on a registry host whose leading path segment is a
      non-primary locale (e.g. `/ja/master/`) when a locale-stripped twin is
      already kept (e.g. a seeded `/en/master/` or `/master/`). Twin-required:
@@ -43,7 +43,7 @@ Three merge operations, in order:
 Suppression is GATED on the whole-language marker so ordinary skills pass
 through with byte-identical merge behaviour (dedup only). N==0 whole-language
 references (registry miss → no seeded corpora) carry no language-registry
-entry, so the gate is inactive and their README docs are NOT suppressed — the
+entry, so the gate is inactive and their README docs are NOT suppressed; the
 DEGRADED case is intentionally out of scope (there is no canonical corpus host
 to anchor suppression against).
 
@@ -130,7 +130,7 @@ def _norm_parts(url: str) -> tuple[str, str]:
     """Return (lowercased host, normalized path) for dedup / host matching.
 
     Path normalization strips a trailing `/index.html` and any trailing `/`.
-    Scheme, query, and fragment are ignored — a doc page is identified by its
+    Scheme, query, and fragment are ignored: a doc page is identified by its
     host + path.
     """
     parts = urlsplit(url.strip())
@@ -185,7 +185,7 @@ def _matches_non_corpus_segment(path: str) -> bool:
         for token in _NON_CORPUS_SEGMENTS:
             if low == token:
                 return True
-            # component + separator (whatsnew-2024) — but NOT whatsnewfeatures
+            # component + separator (whatsnew-2024), but NOT whatsnewfeatures
             if low.startswith(token) and len(low) > len(token) and not low[len(token)].isalnum():
                 return True
     return False
@@ -247,7 +247,7 @@ def merge_doc_urls(
         url = d["url"]
         key = _norm_key(url)
         if key in seen:
-            continue  # dedup — a seeded/earlier entry already covers this URL
+            continue  # dedup: a seeded/earlier entry already covers this URL
 
         if suppression_active:
             host, path = _norm_parts(url)
@@ -278,7 +278,7 @@ def _force_utf8(*streams) -> None:
 
     A default Windows console decodes stdio as cp1252, which cannot carry
     non-ASCII JSON (ensure_ascii=False output, raw UTF-8 input). Preserves
-    each stream's existing error handler — reconfigure(encoding=...) alone
+    each stream's existing error handler: reconfigure(encoding=...) alone
     would reset it to 'strict', downgrading e.g. an already-UTF-8 stderr on
     Linux. For stdin this must run before the first read. Skips in-process
     test doubles without reconfigure().

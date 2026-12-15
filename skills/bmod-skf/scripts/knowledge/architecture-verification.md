@@ -2,16 +2,16 @@
 
 ## Principle
 
-A tech stack is only as strong as its weakest integration point. Architecture verification cross-references generated skills against architecture documents to produce evidence-backed feasibility verdicts — before a single line of application code is written. Every verdict must cite specific APIs, types, or function signatures from the generated skills. Speculation is labeled; evidence is cited.
+A tech stack is only as strong as its weakest integration point. Architecture verification cross-references generated skills against architecture documents to produce evidence-backed feasibility verdicts, before a single line of application code is written. Every verdict must cite specific APIs, types, or function signatures from the generated skills. Speculation is labeled; evidence is cited.
 
 ## Rationale
 
 Architects commonly evaluate tech stacks by reading documentation, building proof-of-concepts, or asking on forums. This process is slow, incomplete, and leaves integration risks undiscovered until implementation. SKF's pre-code verification pipeline replaces guesswork with systematic cross-referencing:
 
-1. Generate skills for each candidate library (CS/QS) — producing T1/T2 extraction data
-2. Run Verify Stack (VS) — cross-reference extracted APIs against architecture integration claims
-3. Run Refine Architecture (RA) — improve the architecture doc with verified API evidence
-4. Run Stack Skill compose mode (SS) — synthesize a consolidated integration playbook
+1. Generate skills for each candidate library (CS/QS), producing T1/T2 extraction data
+2. Run Verify Stack (VS): cross-reference extracted APIs against architecture integration claims
+3. Run Refine Architecture (RA): improve the architecture doc with verified API evidence
+4. Run Stack Skill compose mode (SS): synthesize a consolidated integration playbook
 
 Without architecture verification:
 - Integration risks surface during implementation (costly, late)
@@ -29,17 +29,17 @@ With architecture verification:
 
 Check that a generated skill exists for every technology referenced in the architecture document. Coverage gaps mean unverified assumptions about library capabilities.
 
-- **Covered**: Skill exists — APIs are known
-- **Missing**: Referenced but no skill — capabilities are assumed, not verified
+- **Covered**: Skill exists; APIs are known
+- **Missing**: Referenced but no skill; capabilities are assumed, not verified
 
 ### Pass 2: Integration Verification
 
 For each integration claim in the architecture document, cross-reference the API surfaces of both libraries:
 
-- **Verified**: APIs demonstrably connect — matching types, documented bridge, or shared protocol
+- **Verified**: APIs demonstrably connect (matching types, documented bridge, or shared protocol)
 - **Plausible**: Compatible types or protocols but no documented integration path
 - **Risky**: Type mismatch, protocol gap, or language boundary requiring a bridge
-- **Blocked**: Fundamental incompatibility — no feasible integration path
+- **Blocked**: Fundamental incompatibility (no feasible integration path)
 
 Cross-reference protocol:
 1. Language boundary check (same language → direct calls; TypeScript↔Rust → needs FFI/IPC)
@@ -84,19 +84,19 @@ Architecture verification sits between individual skill generation and stack ski
 (CS|QS)×N → VS → RA → SS (compose) → TS → EX → Implementation → SS (code-mode)
 ```
 
-VS and RA are pre-code workflows. SS compose-mode synthesizes the implementation playbook. After the codebase grows, SS code-mode (the standard stack-skill mode that analyzes manifests and source) captures actual usage patterns — completing the lifecycle.
+VS and RA are pre-code workflows. SS compose-mode synthesizes the implementation playbook. After the codebase grows, SS code-mode (the standard stack-skill mode that analyzes manifests and source) captures actual usage patterns, completing the lifecycle.
 
 ## Anti-Patterns
 
-- Treating VS verdicts as absolute — they are evidence-based assessments, not guarantees
-- Running VS without generating skills first — VS reads skills, it does not create them
-- Skipping the iteration loop — the first VS run often reveals gaps that require library swaps
-- Using VS output as a SKILL.md — VS produces a feasibility report, not a skill; use SS compose-mode for the stack skill
+- Treating VS verdicts as absolute: they are evidence-based assessments, not guarantees
+- Running VS without generating skills first: VS reads skills, it does not create them
+- Skipping the iteration loop: the first VS run often reveals gaps that require library swaps
+- Using VS output as a SKILL.md: VS produces a feasibility report, not a skill; use SS compose-mode for the stack skill
 
 ## Related Fragments
 
-- [confidence-tiers.md](confidence-tiers.md) — T1/T2/T3 trust model for verdict evidence
-- [skill-lifecycle.md](skill-lifecycle.md) — end-to-end pipeline and workflow connections
-- [progressive-capability.md](progressive-capability.md) — tier philosophy for skill generation
+- [confidence-tiers.md](confidence-tiers.md): T1/T2/T3 trust model for verdict evidence
+- [skill-lifecycle.md](skill-lifecycle.md): end-to-end pipeline and workflow connections
+- [progressive-capability.md](progressive-capability.md): tier philosophy for skill generation
 
 _Source: synthesized from skf-verify-stack/SKILL.md, skf-refine-architecture/SKILL.md, and shared/references/compose-mode-rules.md_

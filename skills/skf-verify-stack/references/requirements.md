@@ -37,7 +37,7 @@ Display the line it prints, then stop with the halt's exit code (`references/exi
 
 **Read `prdAvailable` from `{outputFile}` frontmatter (set in Step 01). If `prdAvailable` is false (no PRD/vision document was provided, or the one given was not found):**
 
-"**Pass 3: Requirements Coverage — Skipped**
+"**Pass 3: Requirements Coverage (Skipped)**
 
 {IF `prdDoc` in the `{outputFile}` frontmatter names a path, not `none`:}The PRD at `{prdDoc}` was not found.{ELSE:}No PRD or vision document was provided.{END IF} Requirements coverage analysis requires a document describing project capabilities and constraints.
 
@@ -53,7 +53,7 @@ uv run {reportUpdateScript} set-counts --report "{outputFile}" --kind requiremen
 
 On exit 1, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `requirements:report`. On exit 2 with `INVALID_INPUT`, or with no JSON (a usage error), fix the file or the call its `error` or usage line names, then run that call and the ones after it again. On exit 2 with `INVALID_REPORT`, HALT (exit code 5, `halt_reason: "schema-violation"`) at phase `requirements:report`, naming its `error`. On exit 3, HALT (exit code 4, `halt_reason: "write-failed"`) at phase `requirements:report`, with `"path": "{outputFile}"`, naming its JSON `error`.
 
-Load, read the full file and then execute `{nextStepFile}`. The no-PRD path ends here — sections 2-6 are the PRD-present branch and do not run.
+Load, read the full file and then execute `{nextStepFile}`. The no-PRD path ends here: sections 2-6 are the PRD-present branch and do not run.
 
 **If PRD/vision document was provided:** Continue to section 2.
 
@@ -62,10 +62,10 @@ Load, read the full file and then execute `{nextStepFile}`. The no-PRD path ends
 Take the PRD's path from `prdDoc` in the `{outputFile}` frontmatter, then parse that document for capability requirements.
 
 **Build a requirements list** with each entry containing:
-- `requirement_id` — sequential identifier (R1, R2, R3...)
-- `requirement_text` — the stated requirement
-- `category` — feature, technical, non-functional, integration, or infrastructure
-- `source_section` — the PRD section where it was found
+- `requirement_id`: sequential identifier (R1, R2, R3...)
+- `requirement_text`: the stated requirement
+- `category`: feature, technical, non-functional, integration, or infrastructure
+- `source_section`: the PRD section where it was found
 
 ### 3. Assess Stack Coverage
 
@@ -74,9 +74,9 @@ For each requirement, evaluate whether the combined capabilities of the generate
 When a verdict turns on a detail no summary holds, delegate it: one subagent reads that skill's SKILL.md and returns only `{"requirement_id": "…", "verdict": "Fulfilled|Partially Fulfilled|Not Addressed", "evidence": "…"}`.
 
 **Assign verdict per requirement:**
-- **Fulfilled** — one or more skills clearly provide the needed capability, with specific exports or patterns identified
-- **Partially Fulfilled** — skills provide related capability but gaps remain (specify what is covered and what is not)
-- **Not Addressed** — no skill in the stack provides capability relevant to this requirement
+- **Fulfilled**: one or more skills clearly provide the needed capability, with specific exports or patterns identified
+- **Partially Fulfilled**: skills provide related capability but gaps remain (specify what is covered and what is not)
+- **Not Addressed**: no skill in the stack provides capability relevant to this requirement
 
 **Count the verdicts deterministically.** Write `{run_dir}/requirement-rows.json` as `{"rows": [{"requirement_id": "R1", "verdict": "Fulfilled|Partially Fulfilled|Not Addressed"}, …]}`, one row per requirement, and run:
 
@@ -92,7 +92,7 @@ uv run {coverageTallyScript} --kind requirements --stdin < "{run_dir}/requiremen
 
 | ID | Requirement | Category | Verdict | Contributing Skills |
 |----|-------------|----------|---------|-------------------|
-| {id} | {requirement_text} | {category} | {Fulfilled/Partially Fulfilled/Not Addressed} | {skill_names or '—'} |
+| {id} | {requirement_text} | {category} | {Fulfilled/Partially Fulfilled/Not Addressed} | {skill_names, or an em dash} |
 
 **Coverage: {requirements_fulfilled} Fulfilled, {requirements_partial} Partially Fulfilled, {requirements_not_addressed} Not Addressed** (from `{run_dir}/requirement-tally.json`)
 
@@ -100,14 +100,14 @@ uv run {coverageTallyScript} --kind requirements --stdin < "{run_dir}/requiremen
 **Not read:** `{skill}`: its API surface could not be read, so no requirement was checked against it: re-run **[VS]**.
 
 {IF any Not Addressed:}
-**Unaddressed Requirements — Recommendations:**
+**Unaddressed Requirements (Recommendations):**
 {For each not addressed requirement:}
 - **{id}:** {requirement_text} → Evaluate `{category}` libraries that provide this capability, generate a skill with **[CS]** or **[QS]**, then re-run **[VS]**
 
 {IF any Partially Fulfilled:}
-**Partial Coverage — Details:**
+**Partial Coverage (Details):**
 {For each partially fulfilled requirement:}
-- **{id}:** Covered by `{skill_names}` — **Gap:** {what remains unaddressed}"
+- **{id}:** Covered by `{skill_names}`. **Gap:** {what remains unaddressed}"
 
 ### 5. Append to Report
 

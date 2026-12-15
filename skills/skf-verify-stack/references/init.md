@@ -20,8 +20,8 @@ Load all generated skills from the skills output folder, accept the architecture
 
 ## Rules
 
-- Focus only on loading inputs, scanning skills, and creating the report skeleton — do not perform analysis
-- Auto-proceed — halts only on validation errors
+- Focus only on loading inputs, scanning skills, and creating the report skeleton; do not perform analysis
+- Auto-proceed: halts only on validation errors
 
 ## MANDATORY SEQUENCE
 

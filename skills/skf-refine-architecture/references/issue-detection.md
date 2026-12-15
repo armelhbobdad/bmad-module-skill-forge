@@ -110,7 +110,7 @@ For each detected issue, cite it in this format:
 **[ISSUE]**: {description}
 
 Architecture states: "{the claim's exact text from §2}" (Section: {section_name})
-Skill reality: {skill_name} exports: `{actual_api}` — {explanation of contradiction}
+Skill reality: {skill_name} exports: `{actual_api}`; {explanation of contradiction}
 {IF VS report}: VS verdict: {verdict} for {pair}: {VS rationale}
 
 Suggestion: {specific correction with API evidence}
