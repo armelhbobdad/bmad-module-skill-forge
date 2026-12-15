@@ -676,8 +676,10 @@ _CODE_FENCE_RE = re.compile(r" {0,3}(`{3,}|~{3,})")
 _HEADING_RE = re.compile(r" {0,3}#{1,6}(?:\s|$)")
 _QUOTE_RE = re.compile(r" {0,3}>")
 _TABLE_CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
-_TABLE_DELIMITER_RE = re.compile(r" {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*\r?$")
-_QUOTE_FENCE_RE = re.compile(r"(?: {0,3}> ?)+ {0,3}(?:`{3,}|~{3,})")
+# Both are possessive: a space or a dash run has one place in them, so a line
+# that is neither a delimiter row nor a quote fence fails in one pass.
+_TABLE_DELIMITER_RE = re.compile(r" {0,3}\|?[ \t]*+:?-++:?[ \t]*+(?:\|[ \t]*+:?-++:?[ \t]*+)*+\|?[ \t]*+\r?$")
+_QUOTE_FENCE_RE = re.compile(r"(?: {0,3}> ?)++ {0,3}(?:`{3,}|~{3,})")
 # A thematic break or a setext heading's underline: either ends a paragraph.
 _BREAK_RE = re.compile(r" {0,3}(?:(?:[-*_][ \t]*){3,}|=+[ \t]*|-+[ \t]*)\r?$")
 # The start of a CommonMark HTML block: kinds 1 to 6 may interrupt a

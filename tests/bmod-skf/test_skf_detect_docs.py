@@ -1068,6 +1068,20 @@ class TestReadmeProseLinksKept:
         _readme_links(text)
         assert time.perf_counter() - started < 3.0
 
+    @pytest.mark.parametrize("text", [
+        "> " * 26 + "x",
+        "a|b\n-" + " " * 32_000 + "x|",
+        ("> " * 12 + "x\n") * (1_000_000 // 25),
+        ("a|b\n-" + "\t" * 200 + "x|\n") * (1_000_000 // 209),
+    ], ids=["deep-quote-line", "row-of-spaces-under-a-pipe-line", "1mb-of-quote-lines", "1mb-of-tab-rows-under-pipe-lines"])
+    def test_a_readme_of_block_syntax_is_read_in_one_pass(self, text):
+        """A quote line that opens no fence, and a row under a pipe line that is no table's delimiter row:
+        the block patterns backtracked on them, 13 s for the first 53 bytes and for the 32 KB second,
+        where main took a millisecond."""
+        started = time.perf_counter()
+        _readme_links(text)
+        assert time.perf_counter() - started < 3.0
+
 
 # --------------------------------------------------------------------------
 # Gap: CLI exit code 0 (results found) and exit code 1 (none found)
