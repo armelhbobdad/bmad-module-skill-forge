@@ -806,3 +806,23 @@ def test_troubleshooting_nested_index_entry():
     for token in ("holding `*`", "never edits your own `.gitignore`", "git rm -r --cached"):
         assert token in entry, token
     assert _helper_constant("SELF_IGNORE").endswith(b"\n*\n")
+
+
+def test_create_skill_and_brief_skill_gate_ccc_on_the_tier_too():
+    """Create Skill step 7 §6b runs `ccc init` and `ccc index` in the source, and Brief Skill §4.4 searches it.
+    Both tested only `tools.ccc`, which forge-tier.yaml keeps true under a tier_override of Forge, beneath headings
+    that limit ccc to Forge+ and Deep: read literally, a Forge run wrote `.cocoindex_code/` into the user's source.
+    Both conditions now name the tier, as step 2b's gate does, and skip silently below Forge+."""
+    section = _generate_6b()
+    assert ("**IF the tier (tier_override applied) is Forge+ or Deep and `tools.ccc` is true in forge-tier.yaml:**"
+            in section)
+    assert ("**Otherwise** (Quick or Forge, whatever `tools.ccc` says, or `tools.ccc` false): skip this section "
+            "silently, as step 2b does.") in section
+    assert "**IF `tools.ccc` is false:**" not in section
+    assert "If tier is Forge+ or Deep AND ccc is available" in _read(CCC_DISCOVER)
+    brief = _slice(_read(SRC / "skf-brief-skill" / "references" / "analyze-target.md"), "#### 4.4 ", "**CCC Semantic")
+    assert ("If the `tier` step 0 §1 bound (tier_override applied) is Forge+ or Deep and `tools.ccc` is true in the "
+            "`tools` step 0 §1 bound, supplement the module listing with a semantic discovery pass (otherwise, at Quick or "
+            "Forge whatever `tools.ccc` says, skip this subsection silently):") in brief
+    preflight = _read(SRC / "skf-brief-skill" / "references" / "preflight.md")
+    assert "`tier` is the tier this run works at." in preflight

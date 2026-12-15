@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-brief-skill
+summary: |
+  Brief Skill's semantic search of the source with ccc now runs only at Forge+ or Deep tier, `tier_override` applied, as its heading said. Its condition tested only `tools.ccc`, which forge-tier.yaml keeps true when `tier_override` pins Forge. At Quick or Forge it now skips silently.

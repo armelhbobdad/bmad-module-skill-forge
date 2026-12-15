@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  Create Skill's step that indexes the source with ccc and registers that index now runs only at Forge+ or Deep tier, `tier_override` applied, as its heading and the earlier ccc discovery step already said. Its condition tested only `tools.ccc`, which forge-tier.yaml keeps true when `tier_override` pins Forge, so a Forge run read literally would run `ccc init` and `ccc index` in your source folder. At Quick or Forge it now skips silently and writes no `.cocoindex_code/` there.
