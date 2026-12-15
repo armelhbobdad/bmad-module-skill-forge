@@ -707,6 +707,40 @@ class TestDocUrlsString:
                             "doc_urls": "https://foo.dev|Guide"})
         assert out["normalized"]["doc_urls"] == [{"url": "https://foo.dev", "label": "Guide"}]
 
+    # Round 1 T2 of #1357: Skill Forge 13.0's argument table documented a doc_urls string as `url,label`, and its
+    # validator let `https://a.dev/docs,Docs` through. A string in that form still works: a piece that is no URL,
+    # right after an entry with no label, is that entry's label, with a warning naming the `url|label` form.
+    def test_a_13_0_url_comma_label_string_keeps_its_label_with_a_warning(self):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": "https://a.dev/docs,Docs"})
+        assert out["valid"] is True, out["errors"]
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a.dev/docs", "label": "Docs"}]
+        [warning] = out["warnings"]
+        assert warning == {"field": "doc_urls", "message": (
+            "doc_urls entry 'Docs' read as the label of https://a.dev/docs, the `url,label` form of Skill Forge "
+            "13.0: write https://a.dev/docs|Docs, since a comma now separates entries (if 'Docs' is a URL, give it "
+            "its https://)")}
+
+    def test_13_0_pairs_and_plain_urls_mix(self):
+        out = mod.validate({**DOCS_ONLY,
+                            "doc_urls": "https://a.dev/docs,Docs,https://a.dev/api,API reference,https://a.dev/faq"})
+        assert out["valid"] is True, out["errors"]
+        assert out["normalized"]["doc_urls"] == [{"url": "https://a.dev/docs", "label": "Docs"},
+                                                 {"url": "https://a.dev/api", "label": "API reference"},
+                                                 {"url": "https://a.dev/faq"}]
+        assert [w["message"].split(" read as")[0] for w in out["warnings"]] == [
+            "doc_urls entry 'Docs'", "doc_urls entry 'API reference'"]
+
+    @pytest.mark.parametrize("value, piece", [
+        ("Docs,https://a.dev/docs", "Docs"),  # no entry before it
+        ("https://a.dev/docs,Docs,More", "More"),  # the entry before it has a label already
+        ("https://a.dev/docs|Docs,More", "More"),  # likewise, from the `url|label` form
+        ("https://a.dev/docs,docs.example.com|Guide", "docs.example.com|Guide"),  # the `url|label` form, no URL
+    ])
+    def test_any_other_piece_that_is_no_url_still_halts(self, value, piece):
+        out = mod.validate({**DOCS_ONLY, "doc_urls": value})
+        assert out["valid"] is False and out["halt_reason"] == "input-invalid"
+        assert [e["message"].split(" is not")[0] for e in out["errors"]] == [f"doc_urls entry {piece!r}"]
+
     def test_only_doc_urls_reports_the_split(self):
         out = mod.validate_fields({"doc_urls": "https://a|A"}, ["doc_urls"])
         assert out == {"valid": True, "errors": [], "warnings": [], "normalized": {"doc_urls": [

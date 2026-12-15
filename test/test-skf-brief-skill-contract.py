@@ -1903,7 +1903,13 @@ def test_a_doc_urls_string_is_split_as_the_argument_table_says():
     spec.loader.exec_module(validator)
     [string] = re.findall(r"such as `([^`]+)`\. The validator", note)
     assert validator.split_doc_urls(string) == ([{"url": "https://a.dev/docs"},
-                                                 {"url": "https://a.dev/api", "label": "API reference"}], [])
+                                                 {"url": "https://a.dev/api", "label": "API reference"}], [], [])
+    # Round 1 T2 of #1357: the `url,label` form 13.0 documented still reads, with a warning.
+    [old_form] = re.findall(r"as in `([^`]+)`, the `url,label` form Skill Forge 13\.0 documented", note)
+    label_out = validator.validate({"target_repo": "https://a.dev", "skill_name": "a", "source_type": "docs-only",
+                                    "doc_urls": old_form})
+    assert label_out["normalized"]["doc_urls"] == [{"url": "https://a.dev/docs", "label": "Docs"}]
+    assert "https://a.dev/docs|Docs" in label_out["warnings"][0]["message"]
     [listed] = re.findall(r"needs the list form, such as `([^`]+)`", note)
     docs_only = {"target_repo": "https://a.dev", "skill_name": "a", "source_type": "docs-only"}
     assert validator.validate({**docs_only, "doc_urls": json.loads(listed)})["valid"] is True

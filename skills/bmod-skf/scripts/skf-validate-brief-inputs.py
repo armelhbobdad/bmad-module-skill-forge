@@ -67,9 +67,12 @@ Input (JSON object on stdin or via --json):
               split on commas into entries, each a URL with an optional
               label after `|` (`https://a.dev/docs,https://a.dev/api|API`),
               and `normalized` holds it as a list of {url, label} objects
-              (no `label` key without one). An entry that is no http(s) URL
-              is an error, which a label or URL holding a comma causes: it
-              needs the list form. The first `|` of an entry starts its
+              (no `label` key without one). A piece that is no URL and
+              holds no `|`, right after an entry with no label, is that
+              entry's label, with a warning: Skill Forge 13.0 documented
+              `url,label` (`https://a.dev/docs,Docs`). Any other entry that
+              is no http(s) URL is an error, which a label or URL holding a
+              comma causes: it needs the list form. The first `|` of an entry starts its
               label, so a URL holding one writes it as %7C (or uses the
               list form).
     include:  required when scope_type == "reference-app": no headless
@@ -177,23 +180,31 @@ def _version_error(value: str) -> str:
     return f"target_version {value!r} does not look like semver: {FULL_FORM}"
 
 
-def split_doc_urls(value: str) -> tuple[list[dict[str, str]], list[str]]:
-    """(the {url, label} entries, the entries that are no http(s) URL) of a
-    doc_urls string: split on commas, each entry a URL with an optional label
-    after `|`, blank entries skipped."""
+def split_doc_urls(value: str) -> tuple[list[dict[str, str]], list[str], list[dict[str, str]]]:
+    """(the {url, label} entries, the entries that are no http(s) URL, the
+    {url, label} entries whose label came after a comma) of a doc_urls string:
+    split on commas, each entry a URL with an optional label after `|`, blank
+    entries skipped. A piece that is no URL and holds no `|`, right after an
+    entry with no label, is that entry's label: the `url,label` form Skill
+    Forge 13.0's argument table gave, which its validator let through."""
     entries: list[dict[str, str]] = []
     bad: list[str] = []
+    comma_labels: list[dict[str, str]] = []
     for piece in value.split(","):
         piece = piece.strip()
         if not piece:
             continue
-        url, _sep, label = piece.partition(DOC_URL_LABEL_SEP)
+        url, sep, label = piece.partition(DOC_URL_LABEL_SEP)
         url, label = url.strip(), label.strip()
         if not URL_RE.match(url) or len(url.split()) != 1:
-            bad.append(piece)
+            if not sep and entries and "label" not in entries[-1]:
+                entries[-1]["label"] = piece
+                comma_labels.append(entries[-1])
+            else:
+                bad.append(piece)
             continue
         entries.append({"url": url, "label": label} if label else {"url": url})
-    return entries, bad
+    return entries, bad, comma_labels
 
 
 def _globs(value: Any) -> list[str]:
@@ -354,7 +365,17 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     doc_urls = inp.get("doc_urls")
     doc_url_entries = None
     if isinstance(doc_urls, str):
-        doc_url_entries, bad = split_doc_urls(doc_urls)
+        doc_url_entries, bad, comma_labels = split_doc_urls(doc_urls)
+        for entry in comma_labels:
+            url, label = entry["url"], entry["label"]
+            warnings.append(
+                _err(
+                    "doc_urls",
+                    f"doc_urls entry {label!r} read as the label of {url}, the `url,label` form of Skill Forge "
+                    f"13.0: write {url}{DOC_URL_LABEL_SEP}{label}, since a comma now separates entries (if "
+                    f"{label!r} is a URL, give it its https://)",
+                )
+            )
         for piece in bad:
             errors.append(
                 _err(
