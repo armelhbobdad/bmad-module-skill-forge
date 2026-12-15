@@ -61,7 +61,7 @@ changed, need no other file.
 Hash-prefix normalization (writer-vs-reader compatibility): stored hashes
 in `file_entries[].content_hash` carry a `sha256:` prefix by SKF convention
 (see `shared/references/extraction-patterns-tracing.md` §Provenance).
-The reader-side normalization here is unconditionally safe — strip any
+The reader-side normalization here is unconditionally safe: strip any
 lowercase-alphanumeric prefix terminated by `:` before comparing, and
 re-emit the stored value as-given in the diff record so reviewers can see
 the original form. A bare-hex hash from a future writer would pass through
@@ -213,7 +213,7 @@ def normalize_hash(value: str | None) -> str | None:
 
 
 # --------------------------------------------------------------------------
-# Provenance load — same shape-tolerance as skf-hash-content.load_file_entries
+# Provenance load: same shape-tolerance as skf-hash-content.load_file_entries
 # --------------------------------------------------------------------------
 
 

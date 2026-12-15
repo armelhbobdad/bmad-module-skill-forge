@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Render Metadata Stats — derive metadata.json's computed stats block and
+"""SKF Render Metadata Stats: derive metadata.json's computed stats block and
 confidence_distribution deterministically from the staged provenance-map.
 
 Two places in `skf-create-skill` do the same pure arithmetic over the staged
@@ -21,13 +21,13 @@ staging JSON, by hand, every run:
      computed values").
 
 Both are pure projections over the provenance-map plus a small judgment
-payload — the values the prompt genuinely decides (which count feeds
+payload: the values the prompt genuinely decides (which count feeds
 `exports_public_api`, the gated `effective_denominator`). This script owns the
 arithmetic so the prompt stops doing it by hand; the judgment stays in the
 prompt and is passed in.
 
-Because the distribution is a `Counter` over `entries[]` — one entry counted
-once by its tier — the script **cannot** reproduce the 147≠59 miscount: the
+Because the distribution is a `Counter` over `entries[]` (one entry counted
+once by its tier), the script **cannot** reproduce the 147≠59 miscount: the
 four bins always sum to the number of entries with a recognized
 `signature_source`, never to an enrichment total.
 
@@ -35,8 +35,8 @@ Shape carve-outs (mirroring `skf-test-skill` coverage-check §4b): the
 distribution ALWAYS bins `entries[]`, so it always sums to `len(entries)`. What
 `exports_documented` equals is what differs by shape:
 
-  - **library** — `exports_documented = len(entries)`; the four bins sum to it.
-  - **reference-app** — `entries[]` are per-citation, so the distribution sums
+  - **library**: `exports_documented = len(entries)`; the four bins sum to it.
+  - **reference-app**: `entries[]` are per-citation, so the distribution sums
     to the *citation count* (= `len(entries)`), NOT to `exports_documented`
     (which is the pattern-surface proxy `pattern_surfaces_documented`: with
     `--skill-md`, the Pattern Surface table's data rows, read; see below).
@@ -63,13 +63,13 @@ distribution ALWAYS bins `entries[]`, so it always sums to `len(entries)`. What
 Modes
 -----
 
-Default (compute) — read the provenance-map path + a judgment payload on stdin;
+Default (compute): read the provenance-map path + a judgment payload on stdin;
 emit the derived `stats` + `confidence_distribution` + a `coherence` report.
 `compile.md §4` writes the returned values verbatim.
 
-`--check <metadata.json>` — read the provenance-map path + the on-disk
-metadata.json; re-derive the computed values (taking the judgment values —
-`exports_public_api`, `exports_internal`, `effective_denominator` — from the
+`--check <metadata.json>`: read the provenance-map path + the on-disk
+metadata.json; re-derive the computed values (taking the judgment values
+(`exports_public_api`, `exports_internal`, `effective_denominator`) from the
 on-disk metadata itself) and compare against what is on disk. `coherence.ok`
 is false with a `violations[]` list when the on-disk file drifted; the emitted
 `stats`/`confidence_distribution` are the corrected values `validate.md §7`
@@ -100,14 +100,14 @@ otherwise the exit code is the one the check gives. `--fix` and
 Judgment payload (stdin JSON, compute mode)::
 
     {
-      "exports_public_api":  40,          # int  — public-entry-point export count (judgment)
+      "exports_public_api":  40,          # int: public-entry-point export count (judgment)
       "exports_internal":    19,          # int: internal export count, Python/Rust/Dart `_` names left out (judgment)
-      "effective_denominator": 12,        # int|null — optional, curated-subset scopes only
+      "effective_denominator": 12,        # int|null: optional, curated-subset scopes only
       "pattern_surfaces_documented": 8,   # int: reference-app only (exports_documented proxy);
                                           #      leave it out with --skill-md, which counts it
-      "exports_documented":  0,           # int  — stack only (own-barrel count, usually 0)
-      "scripts": [ ... ],                 # list — scripts[] array (or "scripts_count": int)
-      "assets":  [ ... ]                  # list — assets[]  array (or "assets_count":  int)
+      "exports_documented":  0,           # int: stack only (own-barrel count, usually 0)
+      "scripts": [ ... ],                 # list: scripts[] array (or "scripts_count": int)
+      "assets":  [ ... ]                  # list: assets[]  array (or "assets_count":  int)
     }
 
 With `--shape docs-only` the helper reads neither `exports_public_api` nor

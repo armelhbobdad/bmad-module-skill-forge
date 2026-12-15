@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Check Workspace Drift — pre-flight guard for gap-driven update-skill runs.
+"""SKF Check Workspace Drift: pre-flight guard for gap-driven update-skill runs.
 
 `skf-update-skill/references/gap-driven.md §3` defines a four-state guard:
 the workspace at `source_root` must point at the commit the skill was pinned
@@ -11,7 +11,7 @@ bytes that differ from the pinned tree and silently produce wrong results
 (symbols appear "verified" because the recorded line now points at different
 code).
 
-The guard's logic is deterministic — three git commands and a comparison —
+The guard's logic is deterministic (three git commands and a comparison)
 but the prose form asked the LLM to chain them per run, with subtle short-
 SHA prefix matching and skip-paths for non-git workspaces. This script bakes
 the dispatch in. test-skill runs the same guard (`--workflow test-skill`,
@@ -38,7 +38,7 @@ Inputs:
   source_root       Filesystem path to the workspace under test.
   --pinned-commit   The pinned commit SHA (full or short). Pass an empty
                     string OR the literal "local" to declare that this
-                    skill has no pinned commit — the guard skips with
+                    skill has no pinned commit; the guard skips with
                     skip_reason="no-pinned-commit".
   --source-ref      Optional. The ref name (tag, branch) the workspace
                     was pinned to. Included in the halt message for
@@ -85,9 +85,9 @@ Output (JSON on stdout):
   clone of a remote skill).
 
 Exit codes:
-  0  — caller may continue (status is ok, skipped, or overridden)
-  1  — script error (bad args, source_root missing, git unavailable)
-  2  — drift detected and --allow-drift was NOT passed; caller MUST halt
+  0:   caller may continue (status is ok, skipped, or overridden)
+  1:   script error (bad args, source_root missing, git unavailable)
+  2:   drift detected and --allow-drift was NOT passed; caller MUST halt
        with status="halted-for-workspace-drift". The halt_message field
        is pre-formatted with all substitutions applied.
 
@@ -313,7 +313,7 @@ HALT_MESSAGE_TEMPLATE = """Workspace HEAD does not match the commit this skill w
   pinned ref (metadata.source_ref): {source_ref}
   workspace HEAD ({source_root}):  {head_sha}
 
-Gap-driven spot-checks read source at pinned line numbers — verifying
+Gap-driven spot-checks read source at pinned line numbers: verifying
 against a drifted tree silently produces wrong results (symbols appear at
 unintended locations). Re-sync the workspace before re-running:
 
@@ -468,7 +468,7 @@ def check(
     head = head_sha(source_root)
     if head is None:
         # git tree exists but HEAD can't be resolved (orphan / empty repo).
-        # Treat as not-a-git-tree for guard purposes — we can't verify pinning.
+        # Treat as not-a-git-tree for guard purposes; we can't verify pinning.
         return {
             "status": "skipped",
             "skip_reason": SKIP_NOT_GIT,

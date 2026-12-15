@@ -1551,7 +1551,7 @@ def main(argv: list[str] | None = None) -> int:
     except UserError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    except Exception as exc:  # noqa: BLE001 — last-resort guard → exit 2
+    except Exception as exc:  # noqa: BLE001 (last-resort guard → exit 2)
         print(f"internal error: {exc}", file=sys.stderr)
         return 2
 

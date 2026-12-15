@@ -722,7 +722,7 @@ def _resolver_warning(payload: dict) -> list[str]:
 def _assemble_warnings(payload: dict) -> list[str]:
     """Fold every documented warning source into the envelope's warnings array.
 
-    Matches the field-rules block in step 4 §4 — pipelines should only need
+    Matches the field-rules block in step 4 §4; pipelines should only need
     to consult `warnings` to surface non-fatal issues.
     """
     warnings: list[str] = _resolver_warning(payload)
@@ -2555,7 +2555,7 @@ def assemble_blocked_envelope(phase: str, reason: str, path: str | None = None) 
             "tools": {"ast_grep": False, "gh_cli": False, "qmd": False, "ccc": False},
             "tools_added": [],
             "tools_removed": [],
-            "config_path": path or "<unknown — halt before config_path resolved>",
+            "config_path": path or "<unknown: halt before config_path resolved>",
             "ccc_index": {"status": "none", "indexed_path": None, "file_count": None},
             "files_written": [],
             "tier_override_active": False,
@@ -2817,7 +2817,7 @@ def _force_utf8(*streams) -> None:
 
     A default Windows console decodes stdio as cp1252, which cannot carry
     non-ASCII JSON (ensure_ascii=False output, raw UTF-8 input). Preserves
-    each stream's existing error handler — reconfigure(encoding=...) alone
+    each stream's existing error handler: reconfigure(encoding=...) alone
     would reset it to 'strict', downgrading e.g. an already-UTF-8 stderr on
     Linux. For stdin this must run before the first read. Skips in-process
     test doubles without reconfigure().

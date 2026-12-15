@@ -2,17 +2,17 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6.0.4"]
 # ///
-"""SKF Validate Output — Validate skill package artifacts.
+"""SKF Validate Output: Validate skill package artifacts.
 
 Validates SKILL.md frontmatter, context-snippet.md format, and metadata.json
 schema against agentskills.io specification. Outputs JSON validation results.
 
 Two package shapes are supported via --skill-type (default: individual):
-  individual — the single-skill schema: SKILL.md body sections
+  individual:  the single-skill schema: SKILL.md body sections
                (Overview/Description/Key Exports/Usage) and metadata.json
                fields (source_repo, stats.*). This is the legacy default and
                is unchanged for existing callers (quick-skill, create-skill).
-  stack      — the capstone stack schema: skips the individual body/metadata
+  stack:       the capstone stack schema: skips the individual body/metadata
                checks and instead validates the stack count-equalities
                (library_count vs per-library reference files; integration_count
                vs integration pair files; confidence_distribution sum vs
@@ -421,7 +421,7 @@ def validate_metadata_export_gate(data):
     presence for the full agentskills.io set is high-severity; enum-membership
     mismatches are high-severity, with the confidence_tier scale chosen by
     skill_type. An empty `exports` array is a low warning (matching
-    load-skill.md §2's "warn if empty — graceful handling"), not a hard halt.
+    load-skill.md §2's "warn if empty, graceful handling"), not a hard halt.
     So is a forge tier in a stack's confidence_tier (the value older stacks
     hold); both of these low notes go in required_issues.
     A missing or empty recommended field for the skill_type is a low warning;
@@ -434,7 +434,7 @@ def validate_metadata_export_gate(data):
     if not isinstance(skill_type, str):
         skill_type = None
 
-    # String required fields — high-severity presence checks.
+    # String required fields: high-severity presence checks.
     for field in ("name", "version", "skill_type", "source_authority",
                   "generation_date", "confidence_tier"):
         val = data.get(field)
@@ -445,7 +445,7 @@ def validate_metadata_export_gate(data):
                 "message": f"{field} missing or not a non-empty string",
             })
 
-    # exports — must be present as an array (high if absent/not-a-list).
+    # exports: must be present as an array (high if absent/not-a-list).
     exports = data.get("exports")
     if not isinstance(exports, list):
         required_issues.append({
@@ -460,7 +460,7 @@ def validate_metadata_export_gate(data):
             "message": "exports array is empty",
         })
 
-    # Enum membership — only when the value is present as a non-empty string
+    # Enum membership: only when the value is present as a non-empty string
     # (otherwise the required-field check above already fired for it).
     for field, allowed in _EXPORT_GATE_ENUMS.items():
         val = data.get(field)
@@ -646,9 +646,9 @@ def _extract_section_7b_refs(skill_md_text):
 def crossref_section_7b(skill_md_text, pkg_dir):
     """Cross-reference SKILL.md Section 7b against on-disk scripts/ and assets/.
 
-    Returns (missing, orphans) — both sorted lists of posix relative paths
+    Returns (missing, orphans): both sorted lists of posix relative paths
     (e.g. "scripts/run.py"). `missing` = paths named under Section 7b that do
-    not exist on disk (a broken manifest — the caller treats these as high).
+    not exist on disk (a broken manifest: the caller treats these as high).
     `orphans` = scripts/assets files present on disk but not named under
     Section 7b (a low warning). Deterministic: same inputs → same sorted lists.
     """
@@ -1347,7 +1347,7 @@ def validate_skill_package(skill_dir, generated_by=None, skip_frontmatter=False,
                            forge_tier=None, forge_version=None, active_link=None, expected_version=None):
     """Validate a complete skill package directory.
 
-    When `skip_frontmatter` is True, the SKILL.md frontmatter pass is omitted —
+    When `skip_frontmatter` is True, the SKILL.md frontmatter pass is omitted:
     intended for callers that already validated frontmatter via SKF Skill Check or
     skf-validate-frontmatter.py and only want body / snippet / metadata checks.
 
@@ -1405,7 +1405,7 @@ def validate_skill_package(skill_dir, generated_by=None, skip_frontmatter=False,
             fm_section = fm_issues
         if skill_type == "stack":
             # Individual-skill body sections (Overview/Description/Key Exports/
-            # Usage) do not apply to a stack capstone — checked in validate.md §4.
+            # Usage) do not apply to a stack capstone (checked in validate.md §4).
             body_section = {"skipped": "stack-type: individual body-structure check not applicable"}
             body_issues = []
         else:

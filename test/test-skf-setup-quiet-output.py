@@ -356,7 +356,7 @@ def test_activation_halts_run_the_envelope_helper_through_uv():
     roots |= {n.module.split(".")[0] for n in ast.walk(tree)
               if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module}
     assert roots <= set(sys.stdlib_module_names) | {"__future__"}, roots - set(sys.stdlib_module_names)
-    sentinel = "<unknown \u2014 halt before config_path resolved>"
+    sentinel = "<unknown: halt before config_path resolved>"
     # No uv, no environment variables, no site-packages.
     bare = _emit_blocked(UV_MISSING, "-I", "-S")
     assert bare.returncode == 0, bare.stderr.decode("utf-8", "replace")

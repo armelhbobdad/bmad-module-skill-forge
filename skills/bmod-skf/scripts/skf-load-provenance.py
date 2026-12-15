@@ -2,12 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Load Provenance — normalize provenance-map.json into deterministic projections.
+"""SKF Load Provenance: normalize provenance-map.json into deterministic projections.
 
 `skf-audit-skill` reads one provenance map in several steps, and each needs
 a projection of it with one correct answer:
 
-  1. **init.md §4 Load Provenance Map + Stack Skill Detection** — extracts
+  1. **init.md §4 Load Provenance Map + Stack Skill Detection**: extracts
      `source_root`, `baseline_commit` (`source_commit`), `baseline_ref`
      (`source_ref`), detects stack-skill flags (`provenance_version` and
      top-level `libraries` for legacy v1 stacks), and takes the baseline
@@ -27,7 +27,7 @@ from here; the field stays for a caller that passes it to the diff as
 records as the runner's base kind for the same declaration (its
 export-type comparison).
 
-The transforms here are pure projections — no I/O against the source tree,
+The transforms here are pure projections: no I/O against the source tree,
 no comparisons. `normalize` reads one JSON, emits one JSON; `baseline` reads
 the skill's metadata.json, its brief and its map.
 
@@ -66,7 +66,7 @@ Subcommand:
           (or "1.0", or absent treated as v1) AND `skill_type == "stack"`.
         Note: detecting `is_stack_skill` for a v1 map by the presence of
         `libraries` alone (the documented behavior in init.md) is also
-        honored — see condition handling in `detect_stack_flags`.
+        honored; see condition handling in `detect_stack_flags`.
         - `compose_mode_stack` is true for a stack whose map holds a
           `constituents` list: the compose-mode variant create-stack-skill
           writes, whose entries come from constituent skills rather than a
@@ -82,7 +82,7 @@ Subcommand:
       Re-export map: read `reexport_map` field directly from the provenance
       map if it exists (writer-side captures __init__.py walk results there).
       Otherwise, walk `entries[]` for any `reexported_as` field on individual
-      entries — older provenance writers may have used that shape. Empty
+      entries: older provenance writers may have used that shape. Empty
       object when neither is present.
 
       Baseline facts for init.md §7 (the audit baseline summary):
@@ -296,7 +296,7 @@ def detect_stack_flags(data: dict) -> tuple[bool, bool]:
         legacy = False
         return is_stack, legacy
 
-    # v1 / unversioned — legacy detection by `libraries` key OR skill_type
+    # v1 / unversioned: legacy detection by `libraries` key OR skill_type
     if has_libraries or skill_type == "stack":
         return True, True
     return False, False
@@ -307,10 +307,10 @@ def extract_reexport_map(data: dict) -> dict[str, str]:
 
     Two writer schemas are supported:
 
-      1. **Top-level `reexport_map`** — modern writers persist the
+      1. **Top-level `reexport_map`**: modern writers persist the
          __init__.py walk results here directly, as `{"<internal>": "<public>"}`.
 
-      2. **Per-entry `reexported_as`** — legacy writers (or hand-edited maps)
+      2. **Per-entry `reexported_as`**: legacy writers (or hand-edited maps)
          may carry the re-export on each `entries[]` item as
          `{"export_name": "_Impl", "reexported_as": "Public"}`. We collect
          all such pairs into the same map shape.

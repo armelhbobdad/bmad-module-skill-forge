@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Merge CCC Exclusions — prepare .cocoindex_code/settings.yml and keep
+"""SKF Merge CCC Exclusions: prepare .cocoindex_code/settings.yml and keep
 the SKF exclusion patterns in it current.
 
 One invocation from setup step 1b (`skills/skf-init-forge/references/ccc-index.md`)
@@ -22,7 +22,7 @@ lives in step prose:
      and with --build-index act on it: run `ccc index` itself, read the
      file count from `ccc status` and stamp the time (Index build, below).
 
-CLI — invoke via `uv run` so the PEP 723 PyYAML dependency declared
+CLI: invoke via `uv run` so the PEP 723 PyYAML dependency declared
 above is auto-resolved on first call and cached. `docs/getting-started.md`
 documents uv as the runtime prerequisite for exactly this. Bare
 `python3` will fail with `ModuleNotFoundError: No module named 'yaml'`
@@ -157,7 +157,7 @@ Settings states (target = {project-root}/.cocoindex_code/settings.yml):
             file has no exclude_patterns list, SKF adds nothing to it.
   rebuild   the file is empty, has no `exclude_patterns` key, or has
             neither an `include_patterns` key nor `**/.cocoindex_code` in
-            its exclusions — every file ccc writes has both, so such a file
+            its exclusions: every file ccc writes has both, so such a file
             suppresses the ccc defaults (hidden folders, node_modules, the
             ccc database). The original is moved aside to
             `settings.yml.skf-repair`, `ccc init -f` writes a fresh file,
@@ -564,7 +564,7 @@ messages on stderr name absolute paths.
 
 Writes to settings.yml use temp + fsync + rename (mirrors
 skf-atomic-write.py), emit ASCII-only YAML (non-ASCII escaped, as ccc
-writes it — ccc reads the file with the platform default encoding), and
+writes it; ccc reads the file with the platform default encoding), and
 drop YAML comments; ccc ignores them and keeps unknown top-level keys,
 which are preserved. Concurrent writers must
 coordinate via external `flock` (the typical pattern for shared-file
@@ -796,7 +796,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
     """shutil.which with a CWD-shim guard. Returns the resolved path or None.
 
     shutil.which on Windows searches the current directory ahead of PATH,
-    and CWD here is the repo under analysis — a bare-name lookup resolving
+    and CWD here is the repo under analysis; a bare-name lookup resolving
     into CWD would execute a repo-planted shim (e.g. ccc.cmd). Such a
     resolution is treated as not-found. Explicit paths supplied by callers
     (containing a separator) are honored as-is. Keep identical to the
@@ -856,7 +856,7 @@ def _git(root: Path, *args: str, literal: bool = False) -> tuple[int, bytes, str
 
     Returns None when git cannot be resolved or fails to start, and
     (-1, b"", "") on timeout. `literal=True` adds `--literal-pathspecs` so a
-    folder value such as `:odd` is never read as pathspec magic — only for
+    folder value such as `:odd` is never read as pathspec magic, only for
     `ls-files`: `check-ignore` rejects that flag. git runs with LC_ALL=C so
     its "not a git repository" message can be recognised in any locale.
     """
@@ -1059,8 +1059,8 @@ def list_folder_paths(root: Path, folder: str) -> tuple[list[tuple[str, ...]] | 
     is dropped, since ccc cannot see it. A missing folder gives ([], None).
     None paths mean the check is skipped; problem (see _ls_files) says
     whether that deserves a warning. When git reports the folder itself as
-    one entry — a submodule or a nested repository, which ccc indexes like
-    any other folder — its own files are listed from inside it. A nested
+    one entry (a submodule or a nested repository, which ccc indexes like
+    any other folder), its own files are listed from inside it. A nested
     repository deeper down comes back as a single directory entry, which
     the classifier treats as a group.
     """
@@ -3170,7 +3170,7 @@ def main() -> None:
             payload["warnings"] += [_payload_safe(w) for w in warnings]
     except HelperError as e:
         fail(e.code, str(e))
-    except Exception as e:  # noqa: BLE001 — every failure must stay stderr JSON
+    except Exception as e:  # noqa: BLE001 (every failure must stay stderr JSON)
         fail(2, f"unexpected error: {type(e).__name__}: {e}")
     done(payload)
 

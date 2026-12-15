@@ -2,12 +2,12 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""SKF Verify No Trace — post-rename commit gate.
+"""SKF Verify No Trace: post-rename commit gate.
 
 Confirms that no structural reference to the old skill name survives inside the
 freshly-materialized new location before the rename is committed (before the old
 directories are deleted). Every check is a fixed-file-set, case-sensitive scan
-plus a region partition — fully deterministic, so the prompt keeps only the
+plus a region partition: fully deterministic, so the prompt keeps only the
 roll-back-or-commit decision.
 
 The scan matches the old name only as a complete skill-name token: an occurrence
@@ -176,7 +176,7 @@ def _split_frontmatter_body(content: str):
     """Return (frontmatter_lines, body_lines) as lists of (lineno, text).
 
     Uses the closing-`---`-on-its-own-line rule (matching skf-validate-output.py).
-    When there is no valid frontmatter block, the whole file is treated as body —
+    When there is no valid frontmatter block, the whole file is treated as body:
     a SKILL.md without frontmatter has no "structural" region to protect, so any
     old-name match there is advisory, and the separate metadata/snippet/provenance
     scans still gate the commit.

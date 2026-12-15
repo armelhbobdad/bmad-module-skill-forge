@@ -2,12 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Derive Assembly Shape — decide whether a brief is a whole-language reference.
+"""SKF Derive Assembly Shape: decide whether a brief is a whole-language reference.
 
 create-skill's SKILL.md assembly is mostly LLM-driven prose, but the BRANCH
-SELECTION — does this skill get the whole-language "Language Guide" treatment
+SELECTION (does this skill get the whole-language "Language Guide" treatment
 (prose foregrounded, compiler internals demoted) or the standard
-library-export layout? — must be deterministic. This helper computes that one
+library-export layout?) must be deterministic. This helper computes that one
 decision from the brief so the assembler (and the doc-fetch step) branch on a
 machine value instead of grepping free-text `scope.notes`.
 
@@ -19,13 +19,13 @@ skf-language-corpora.py, which is invoked ONLY for a whole-language reference
 step-auto-scope.md §6 loads for that signal. So the gate
 fires exactly when there is registry-guaranteed prose to foreground, and never
 for an ordinary library, a parser library (pest), a component-library, a
-reference-app, or a docs-only brief — none of which carry a language-registry
+reference-app, or a docs-only brief, none of which carry a language-registry
 entry. A registry-miss (N==0) whole-language reference carries no such entry
 and is intentionally NOT gated: there is no canonical prose to foreground, so
 it keeps the standard layout (and its scope.notes DEGRADED caveat stands).
 
-Gating on the structured `source` field — not the operator-editable
-`scope.notes` substring — means a hand-edited or interactive brief cannot
+Gating on the structured `source` field, not the operator-editable
+`scope.notes` substring, means a hand-edited or interactive brief cannot
 silently disable (or misfire) the override.
 
 CLI:

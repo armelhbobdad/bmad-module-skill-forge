@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Scan Skill.md Structure — deterministic structural checks for SKILL.md.
+"""SKF Scan Skill.md Structure: deterministic structural checks for SKILL.md.
 
 Replaces the synonym-grep loops, bash fence recipes, and inline Python
 table-parser in `references/coherence-naive.md` §§2.1 / 2.2 / 2.3 / 2.6 with
@@ -201,7 +201,7 @@ Bare opening fence:
   A stateful open/close scan toggles `in_code` on each fence line. A bare
   opening fence is one where `in_code` transitions 0→1 and the line, with
   the leading ``` stripped, has no language tag (empty or whitespace-only
-  remainder). Closing fences are never flagged — they are bare by markdown
+  remainder). Closing fences are never flagged: they are bare by markdown
   convention. This mirrors the Python recipe in coherence-naive.md §2.3.
 
 Table drift:
@@ -543,7 +543,7 @@ def scan_fences(text: str) -> tuple[int, bool, list[dict]]:
                 bare.append({"line": lineno, "text": raw})
             in_code = True
         else:
-            # closing fence — never flagged
+            # closing fence: never flagged
             in_code = False
     return fence_count, (fence_count % 2 == 1), bare
 

@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF QMD Classify Collections — Set arithmetic over QMD collection names.
+"""SKF QMD Classify Collections: Set arithmetic over QMD collection names.
 
 Replaces the prose-driven classification logic in `skills/skf-init-forge/references/
 auto-index.md` §2 with one Python invocation. Compares the live
@@ -161,7 +161,7 @@ remove-orphans exits 0 whatever it removed.
 is never useful: if it were forge-relevant it would have a forge suffix
 and a Path inside the project).
 
-CLI — invoke via `uv run` so the PEP 723 PyYAML dependency declared
+CLI: invoke via `uv run` so the PEP 723 PyYAML dependency declared
 above is auto-resolved on first call and cached. `docs/getting-started.md`
 documents uv as the runtime prerequisite for exactly this. Bare
 `python3` will fail with `ModuleNotFoundError: No module named 'yaml'`
@@ -419,13 +419,13 @@ def parse_collection_list_output(raw: str) -> list[str]:
     `<name> (qmd://<name>/)`, and indented metadata lines (`  Pattern:`,
     `  Files:`). Older builds print one bare name per line. Both layouts are
     handled: skip blank lines, the header, and indented metadata, then take
-    the first whitespace-delimited token of each remaining line — that strips
+    the first whitespace-delimited token of each remaining line; that strips
     the trailing ` (qmd://name/)` URI and is a no-op for the bare-name form.
     Without this, suffixed entries fail the `is_forge_owned` suffix check and
     every forge collection is mis-classified as foreign.
 
     The empty-state message ("No collections found. …") is recognized before
-    per-line tokenizing — it would otherwise parse as a collection named "No".
+    per-line tokenizing: it would otherwise parse as a collection named "No".
     """
     if raw.lstrip().startswith(_QMD_EMPTY_STATE_PREFIX):
         return []
@@ -472,7 +472,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
     """shutil.which with a CWD-shim guard. Returns the resolved path or None.
 
     shutil.which on Windows searches the current directory ahead of PATH,
-    and CWD here is the repo under analysis — a bare-name lookup resolving
+    and CWD here is the repo under analysis; a bare-name lookup resolving
     into CWD would execute a repo-planted shim (e.g. qmd.cmd). Such a
     resolution is treated as not-found. Explicit paths supplied by callers
     (containing a separator) are honored as-is. Keep identical to the

@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Find Cycles — enumerate the simple directed cycles in a pair graph.
+"""SKF Find Cycles: enumerate the simple directed cycles in a pair graph.
 
 `skf-verify-stack`'s `integrations.md` (Cross-Reference Each Integration
 Pair, Cycle detection) reads a directed pair graph: an edge `A -> B` exists
@@ -47,7 +47,7 @@ Subcommand:
 
       Each cycle is a closed node path: the first node is repeated at the end
       (`A → B → C → A` renders as ["A", "B", "C", "A"]). Every simple directed
-      cycle is enumerated exactly once — de-duplicated across its rotations by
+      cycle is enumerated exactly once, de-duplicated across its rotations by
       canonicalising to the lexicographically-minimal rotation. `cycles[]` is
       sorted by length ASC then lexicographically for stable, reproducible
       ordering. A self-loop edge (["A", "A"]) is a 1-node cycle ["A", "A"].
@@ -59,8 +59,8 @@ CLI examples:
   echo '{"edges": [["A","B"],["B","A"]]}' | uv run skf-find-cycles.py find --edges -
 
 Exit codes:
-  0  — operation succeeded (including: no cycles / empty edge set → empty list)
-  2  — malformed input (bad JSON, wrong shape, non-string node) or internal
+  0:   operation succeeded (including: no cycles / empty edge set → empty list)
+  2:   malformed input (bad JSON, wrong shape, non-string node) or internal
        error
 """
 
@@ -86,7 +86,7 @@ def parse_edges(payload: object) -> list[tuple[str, str]]:
 
     Accepts `{"edges": [[from, to], ...]}`; each edge must be a two-element
     array of non-empty strings. Raises InputError on any structural defect.
-    Returns a list of (from, to) tuples (order preserved; duplicates kept —
+    Returns a list of (from, to) tuples (order preserved; duplicates kept:
     they collapse during adjacency construction).
     """
     if not isinstance(payload, dict):
@@ -305,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     except InputError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    except Exception as exc:  # noqa: BLE001 — last-resort guard → exit 2
+    except Exception as exc:  # noqa: BLE001 (last-resort guard → exit 2)
         print(f"internal error: {exc}", file=sys.stderr)
         return 2
 

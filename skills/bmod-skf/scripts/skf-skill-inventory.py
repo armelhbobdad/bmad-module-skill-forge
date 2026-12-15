@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF Skill Inventory — Scan skills directory and produce structured inventory.
+"""SKF Skill Inventory: Scan skills directory and produce structured inventory.
 
 Scans the skills output folder, reads manifests and metadata, resolves active
 versions via symlinks, and outputs a JSON inventory. Read by drop-skill and

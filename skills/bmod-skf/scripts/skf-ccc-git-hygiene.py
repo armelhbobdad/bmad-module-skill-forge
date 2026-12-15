@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""SKF CCC Git Hygiene — keep ccc's index folders and SKF's workspace lock
+"""SKF CCC Git Hygiene: keep ccc's index folders and SKF's workspace lock
 out of git outside the project root.
 
 ccc adds `/.cocoindex_code/` to `.gitignore` only when it creates a project
@@ -171,7 +171,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
     """shutil.which with a CWD-shim guard. Returns the resolved path or None.
 
     shutil.which on Windows searches the current directory ahead of PATH,
-    and CWD here may be a repository SKF does not control — a bare-name
+    and CWD here may be a repository SKF does not control; a bare-name
     lookup resolving into CWD would execute a planted shim (e.g. git.exe).
     Such a resolution is treated as not-found. Explicit paths supplied by
     callers (containing a separator) are honored as-is. Keep the code
@@ -521,7 +521,7 @@ def main(argv: list[str] | None = None) -> int:
             result = workspace(args.repo)
         else:
             result = nested(args.dir, args.project_root)
-    except Exception as e:  # noqa: BLE001 — any failure means "did not run"
+    except Exception as e:  # noqa: BLE001 (any failure means "did not run")
         print(json.dumps({"status": "error", "message": f"{type(e).__name__}: {e}"}), file=sys.stderr)
         return 1
     print(json.dumps(result))

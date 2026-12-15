@@ -577,8 +577,8 @@ def parse_managed_rows(body):
 
     Returns a list of {skill_name, version, snippet_text} dicts, one per
     `[skill-name v...]` header found. `snippet_text` is the header line plus its
-    continuation lines, captured verbatim (byte-preserved) up to — but not
-    including — the next bare-`|` separator, the next row header, or end of body.
+    continuation lines, captured verbatim (byte-preserved) up to, but not
+    including, the next bare-`|` separator, the next row header, or end of body.
     Non-row lines (the `[SKF Skills]` header, the IMPORTANT preamble) are skipped.
     """
     lines = body.split("\n")

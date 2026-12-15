@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""SKF Count Tokens — Deterministic per-artifact token/word metrics for a skill package.
+"""SKF Count Tokens: Deterministic per-artifact token/word metrics for a skill package.
 
 Pre-pass that measures the exported artifacts of a single skill package and the
 shared managed section, so the export skill's token report (references/token-report.md)
@@ -10,16 +10,16 @@ and snippet token check (references/generate-snippet.md §4) render exact number
 JSON instead of re-reading every reference file to word-count it in-prompt.
 
 Metrics:
-  - words:  whitespace-split word count (`len(text.split())`) — the report's "Words" column
-  - tokens: char-over-four estimate (`len(text) // 4`) — the SKF-wide convention already
+  - words:  whitespace-split word count (`len(text.split())`), the report's "Words" column
+  - tokens: char-over-four estimate (`len(text) // 4`), the SKF-wide convention already
             used by skf-validate-output.py, so every SKF token number agrees
 
 Measured artifacts (all relative to the positional skill-package dir):
-  - context-snippet.md   — the compressed passive-context snippet (if present)
-  - SKILL.md             — the active skill document
-  - metadata.json        — machine-readable metadata
-  - references/*         — every file under references/ (recursively), summed as references_total
-  - managed section      — the complete <!-- SKF:BEGIN ... --> ... <!-- SKF:END --> block,
+  - context-snippet.md:    the compressed passive-context snippet (if present)
+  - SKILL.md:              the active skill document
+  - metadata.json:         machine-readable metadata
+  - references/*:          every file under references/ (recursively), summed as references_total
+  - managed section:       the complete <!-- SKF:BEGIN ... --> ... <!-- SKF:END --> block,
                            extracted from the first --target-file that contains one
                            (shared across the batch; measured once)
 
@@ -29,7 +29,7 @@ that holds a block, in the order passed and each once. A target file that cannot
 as UTF-8 text is skipped.
 
 package_total sums context-snippet.md + SKILL.md + metadata.json + references_total and
-DELIBERATELY EXCLUDES the managed-section row — the managed section is a shared all-skills
+DELIBERATELY EXCLUDES the managed-section row: the managed section is a shared all-skills
 cost reported separately, and including it would double-count this skill's own snippet
 (see references/token-report.md §2).
 
@@ -101,12 +101,12 @@ CORE_ARTIFACTS = [
 
 
 def estimate_tokens(text: str) -> int:
-    """Char-over-four token estimate — the SKF-wide convention (see skf-validate-output.py)."""
+    """Char-over-four token estimate: the SKF-wide convention (see skf-validate-output.py)."""
     return len(text) // 4
 
 
 def count_words(text: str) -> int:
-    """Whitespace-split word count — the token report's 'Words' column."""
+    """Whitespace-split word count: the token report's 'Words' column."""
     return len(text.split())
 
 
@@ -201,7 +201,7 @@ def count_package(
         else:
             files.append({"path": shown, "role": role, "exists": False, "words": 0, "tokens": 0})
 
-    # references/ — per-file rows + summed total.
+    # references/: per-file rows + summed total.
     ref_rows, references_total = measure_reference_files(skill_dir / "references")
     files.extend(ref_rows)
 
@@ -290,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         metavar="PATH",
         help="Context file (CLAUDE.md / AGENTS.md / .cursorrules) to extract the managed "
-        "section from; repeatable — the first file with a BEGIN..END block is measured.",
+        "section from; repeatable (the first file with a BEGIN..END block is measured).",
     )
     snippet_group = parser.add_mutually_exclusive_group()
     snippet_group.add_argument(

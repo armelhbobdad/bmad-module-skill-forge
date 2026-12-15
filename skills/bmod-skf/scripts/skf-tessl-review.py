@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""SKF Tessl Review — the optional Tessl Review for create-skill and test-skill.
+"""SKF Tessl Review: the optional Tessl Review for create-skill and test-skill.
 
 Tessl Review (`tessl review run`) scores a skill on Tessl's servers: validation
 checks plus two AI judges, one for the frontmatter description and one for
@@ -130,10 +130,10 @@ RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")  # used with fullma
 WORKSPACE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 SUMMARIES = {
-    "off": f"off — set {PREF_KEY} in preferences.yaml to enable",
-    "not-installed": "not run — tessl is not installed",
-    "signed-out": "not run — not signed in to Tessl (run tessl login, or set TESSL_TOKEN)",
-    "command-unavailable": "not run — the installed tessl has no working review run command (update tessl)",
+    "off": f"off: set {PREF_KEY} in preferences.yaml to enable",
+    "not-installed": "not run: tessl is not installed",
+    "signed-out": "not run: not signed in to Tessl (run tessl login, or set TESSL_TOKEN)",
+    "command-unavailable": "not run: the installed tessl has no working review run command (update tessl)",
 }
 
 
@@ -164,7 +164,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
     """shutil.which with a CWD-shim guard. Returns the resolved path or None.
 
     shutil.which on Windows searches the current directory ahead of PATH,
-    and CWD here is the user's project — a bare-name lookup resolving into
+    and CWD here is the user's project; a bare-name lookup resolving into
     CWD would execute a planted shim (e.g. tessl.cmd). Such a resolution is
     treated as not-found. Explicit paths supplied by callers (containing a
     separator) are honored as-is. Keep the code identical to the sibling
@@ -203,13 +203,13 @@ def _in_workspace(workspace: str | None) -> str:
 
 
 def _pending(run_id: str, workspace: str | None = None, **fields) -> dict:
-    summary = (f"no result yet — Tessl Review run {run_id} has not finished{_in_workspace(workspace)} "
+    summary = (f"no result yet: Tessl Review run {run_id} has not finished{_in_workspace(workspace)} "
                f"(tessl review view {run_id})")
     return _result("pending", summary, run_id=run_id, workspace=workspace, **fields)
 
 
 def _timed_out(run_id: str, workspace: str | None = None, **fields) -> dict:
-    summary = (f"no result — Tessl Review run {run_id} did not finish while SKF waited; it may still "
+    summary = (f"no result: Tessl Review run {run_id} did not finish while SKF waited; it may still "
                f"finish{_in_workspace(workspace)} (tessl review view {run_id})")
     return _result("timeout", summary, run_id=run_id, workspace=workspace, **fields)
 
@@ -335,17 +335,17 @@ def parse_review(data) -> dict:
     """Normalize a parsed, finished `tessl review run|view --json` object. Never raises."""
     if not isinstance(data, dict):
         why = "no JSON object"
-        return _result("parse-failure", f"failed — Tessl Review output could not be read ({why})", detail=why)
+        return _result("parse-failure", f"failed: Tessl Review output could not be read ({why})", detail=why)
     run_id = data.get("reviewRunId") if isinstance(data.get("reviewRunId"), str) else None
     run_status = data.get("status")
     if run_status is not None and run_status != "completed":
         detail = f"Tessl Review run {run_id or '(no id)'} ended with status {run_status!r}"
-        return _result("failed", f"failed — {detail}", detail=detail, run_id=run_id)
+        return _result("failed", f"failed: {detail}", detail=detail, run_id=run_id)
     review = data.get("review")
     score = review.get("reviewScore") if isinstance(review, dict) else None
     if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 100:
         why = "no review.reviewScore from 0 to 100"
-        return _result("parse-failure", f"failed — Tessl Review output could not be read ({why})",
+        return _result("parse-failure", f"failed: Tessl Review output could not be read ({why})",
                        detail=why, run_id=run_id)
     review_score = int(math.floor(score + 0.5))
     raw_validation = data.get("validation") if isinstance(data.get("validation"), dict) else {}
@@ -381,7 +381,7 @@ def parse_review(data) -> dict:
 
     verdict = {True: "passed", False: "failed", None: "n/a"}[validation["passed"]]
     summary = (
-        f"reviewed — score {review_score}% (description {pct(description_score)}, "
+        f"reviewed: score {review_score}% (description {pct(description_score)}, "
         f"content {pct(content_score)}, validation {verdict}: "
         f"{num(validation['errors'])} errors, {num(validation['warnings'])} warnings)"
     )
@@ -405,7 +405,7 @@ def interpret(data, workspace: str | None = None) -> dict:
         run_id = data.get("reviewRunId")
         if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
             why = "a review in progress without a reviewRunId"
-            return _result("parse-failure", f"failed — Tessl Review output could not be read ({why})",
+            return _result("parse-failure", f"failed: Tessl Review output could not be read ({why})",
                            detail=why, workspace=workspace)
         return _pending(run_id, workspace)
     result = parse_review(data)
@@ -443,15 +443,15 @@ def classify(stdout: str, stderr: str, exit_code: int | None, run_id: str | None
     if REMOVED_RE.search(text):
         return _result("command-unavailable", SUMMARIES["command-unavailable"], detail=message, **common)
     if UNKNOWN_RUN_RE.search(text):
-        summary = f"no result — Tessl has no review run {run_id} (tessl review list shows the runs)"
+        summary = f"no result: Tessl has no review run {run_id} (tessl review list shows the runs)"
         return _result("unknown-run", summary, detail=message, **common)
     if SIGNED_OUT_RE.search(text):
         return _result("signed-out", SUMMARIES["signed-out"], detail=message, **common)
     if exit_code == 0 and error is None:
         why = "tessl printed no JSON"
-        return _result("parse-failure", f"failed — Tessl Review output could not be read ({why})",
+        return _result("parse-failure", f"failed: Tessl Review output could not be read ({why})",
                        detail=message, **common)
-    summary = f"failed — {message}"
+    summary = f"failed: {message}"
     if "workspace" in message.lower():
         summary += f" (check {PREF_KEY} in preferences.yaml; tessl workspace list shows yours)"
     return _result("failed", summary, detail=message, **common)
@@ -569,7 +569,7 @@ def _probe_version(base: list[str], cwd: str, **common) -> tuple[str | None, dic
     rc, out, err, timed_out = _run([*base, "--version"], PROBE_TIMEOUT_SEC, cwd)
     if timed_out:
         detail = f"tessl --version did not answer within {PROBE_TIMEOUT_SEC} seconds"
-        return None, _result("failed", f"failed — {detail}", detail=detail, **common)
+        return None, _result("failed", f"failed: {detail}", detail=detail, **common)
     lines = _lines(out) if rc == 0 else []
     version = lines[-1] if lines else None  # the npm launcher may print a download notice first
     if not version:
@@ -584,12 +584,12 @@ def submit_review(skill_dir: Path, prefs_path: Path) -> dict:
     if state == "off":
         return _result("off", SUMMARIES["off"], detail=reason)
     if state == "invalid":
-        return _result("invalid-config", f"not run — {reason}", detail=reason)
+        return _result("invalid-config", f"not run: {reason}", detail=reason)
     try:
         os.stat(skill_dir / "SKILL.md")
     except OSError as exc:
         detail = f"cannot read {(skill_dir / 'SKILL.md').as_posix()}: {exc.strerror or exc}"
-        return _result("failed", f"failed — {detail}", detail=detail, workspace=workspace)
+        return _result("failed", f"failed: {detail}", detail=detail, workspace=workspace)
     base = resolve_tessl()
     if base is None:
         return _result("not-installed", SUMMARIES["not-installed"], detail="neither tessl nor npx is on PATH",
@@ -601,27 +601,27 @@ def submit_review(skill_dir: Path, prefs_path: Path) -> dict:
         rc, out, err, timed_out = _run([*base, "whoami"], PROBE_TIMEOUT_SEC, tmp)
         if timed_out:
             detail = f"tessl whoami did not answer within {PROBE_TIMEOUT_SEC} seconds"
-            return _result("failed", f"failed — {detail}", detail=detail, workspace=workspace,
+            return _result("failed", f"failed: {detail}", detail=detail, workspace=workspace,
                            tessl_version=version)
         if rc != 0:
             message = _first_line(err) or _first_line(out) or f"tessl whoami exited with code {rc}"
             if SIGNED_OUT_RE.search(f"{err}\n{out}"):
                 return _result("signed-out", SUMMARIES["signed-out"], detail=message, workspace=workspace,
                                tessl_version=version)
-            return _result("failed", f"failed — tessl whoami: {message}", detail=message, workspace=workspace,
+            return _result("failed", f"failed: tessl whoami: {message}", detail=message, workspace=workspace,
                            tessl_version=version)
         try:
             bundle = stage_bundle(skill_dir, Path(tmp))
         except OSError as exc:
             detail = f"cannot copy the skill's files: {exc}"
-            return _result("failed", f"failed — {detail}", detail=detail, workspace=workspace,
+            return _result("failed", f"failed: {detail}", detail=detail, workspace=workspace,
                            tessl_version=version)
         cmd = [*base, "review", "run", str(bundle), "--workspace", workspace, "--no-wait", "--json"]
         rc, out, err, timed_out = _run(cmd, SUBMIT_TIMEOUT_SEC, tmp)
     # Leaving the block removed the copy: Tessl has it once `review run --no-wait` answers.
     if timed_out:
         detail = f"tessl review run did not answer within {SUBMIT_TIMEOUT_SEC} seconds"
-        return _result("failed", f"failed — {detail}", detail=detail, workspace=workspace,
+        return _result("failed", f"failed: {detail}", detail=detail, workspace=workspace,
                        tessl_version=version)
     result = classify(out, err, rc, workspace=workspace)
     result.update(tessl_version=version, exit_code=rc)
@@ -647,7 +647,7 @@ def collect_review(run_id: str, workspace: str | None = None, max_seconds: float
     common = {"run_id": run_id, "workspace": workspace, "tessl_version": tessl_version}
     if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
         detail = f"{run_id!r} is not a Tessl review run id"
-        return _result("unknown-run", f"no result — Tessl has no review run {run_id!r}: it is not a run id",
+        return _result("unknown-run", f"no result: Tessl has no review run {run_id!r}: it is not a run id",
                        detail=detail, **common)
     base = resolve_tessl()
     if base is None:
@@ -722,7 +722,7 @@ def main(argv=None) -> int:
         try:
             text = Path(args.file).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            result = _result("parse-failure", f"failed — cannot read {args.file}: {exc}", detail=str(exc))
+            result = _result("parse-failure", f"failed: cannot read {args.file}: {exc}", detail=str(exc))
         else:
             result = interpret(_extract_json(text))
     print(json.dumps(result, ensure_ascii=False))

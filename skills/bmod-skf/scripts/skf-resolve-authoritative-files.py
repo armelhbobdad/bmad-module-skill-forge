@@ -8,17 +8,17 @@
 Protocol"` performs five deterministic phases before the LLM can prompt the
 user on each candidate:
 
-  1. **Heuristic scan** — walk the source tree, find files whose case-
+  1. **Heuristic scan**: walk the source tree, find files whose case-
      insensitive basename matches the auth-doc heuristic list (`llms.txt`,
      `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.).
-  2. **Scope diff** — for each match, decide whether it is already in
+  2. **Scope diff**: for each match, decide whether it is already in
      §2's filtered list (matched by `scope.include` AND not by
      `scope.exclude`) or excluded.
-  3. **Amendment reconciliation** — consult `brief.scope.amendments[]`
+  3. **Amendment reconciliation**: consult `brief.scope.amendments[]`
      for a prior decision on this path.
-  4. **Preview load** — for unresolved candidates, read the first 20
+  4. **Preview load**: for unresolved candidates, read the first 20
      lines and capture line_count + size_bytes for the prompt.
-  5. **Content hash** — SHA-256 of the file's bytes (needed for any
+  5. **Content hash**: SHA-256 of the file's bytes (needed for any
      candidate that will populate `promoted_docs[]`).
 
 The prose previously asked the LLM to chain all five per run, with the
@@ -63,7 +63,7 @@ Output JSON (stdout):
   }
 
 Paths are emitted relative to `source-root`, forward-slash form
-(cross-platform JSON convention — same as skf-detect-scripts-assets.py).
+(cross-platform JSON convention, same as skf-detect-scripts-assets.py).
 
 `already_tracked` semantics (update-skill's mirror of this protocol):
 with `--provenance-map`, a candidate the map already names, in
@@ -123,7 +123,7 @@ import yaml
 
 
 # --------------------------------------------------------------------------
-# Heuristic list — case-insensitive basename match
+# Heuristic list: case-insensitive basename match
 # --------------------------------------------------------------------------
 
 
@@ -140,7 +140,7 @@ AUTH_DOC_BASENAMES = {
 }
 
 
-# Path-segment names that mark generated/vendored output trees — same
+# Path-segment names that mark generated/vendored output trees: same
 # exclusion set as skf-detect-scripts-assets.py.
 EXCLUDED_DIR_NAMES = {
     "node_modules", "__pycache__", "dist", "build", ".webpack",
@@ -183,7 +183,7 @@ def iter_auth_doc_files(source_root: Path) -> Iterable[tuple[Path, str]]:
 
 
 # --------------------------------------------------------------------------
-# Scope filtering — supports `**` recursive globs
+# Scope filtering: supports `**` recursive globs
 # --------------------------------------------------------------------------
 
 
@@ -219,11 +219,11 @@ def _glob_to_regex(pattern: str) -> re.Pattern[str]:
             # before `**` if there's one, then emit `(?:.*/)?` for the
             # `**/` case or `.*` at end of pattern.
             if i + 1 < len(parts):
-                # `**` followed by more — must allow zero-or-more segments
+                # `**` followed by more: must allow zero-or-more segments
                 regex_parts.append("(?:.*/)?")
                 i += 1
                 continue
-            # `**` at end — match anything (including nothing)
+            # `**` at end: match anything (including nothing)
             regex_parts.append(".*")
             i += 1
             continue
@@ -337,7 +337,7 @@ def extract_scope(brief: dict) -> tuple[list[str], list[str], dict[str, list[str
         if isinstance(path, str) and action is not None:
             by_path.setdefault(path, []).append(action)
 
-    # filter to strings only — schema requires strings but defensively guard
+    # filter to strings only: schema requires strings but defensively guard
     includes = [p for p in includes if isinstance(p, str)]
     excludes = [p for p in excludes if isinstance(p, str)]
     return includes, excludes, by_path
@@ -488,7 +488,7 @@ def resolve(
         prior_action = _latest_action(amendments_by_path.get(rel, []))
 
         if in_scope and prior_action != _SKIPPED:
-            # Already in scope — remove from §2 filtered list and add to
+            # Already in scope: remove from §2 filtered list and add to
             # promoted_docs[]. Includes the "user manually added to
             # scope.include" case AND the "amendments has promoted" case
             # (which is the deterministic replay path).
@@ -503,7 +503,7 @@ def resolve(
 
         if prior_action == _PROMOTED:
             # Amendment says promoted but scope.include doesn't currently
-            # match — unusual (brief was edited?) — still populate
+            # match: unusual (brief was edited?). Still populate
             # promoted_docs[] per the deterministic replay rule.
             pre_decided.append({
                 "path": rel,

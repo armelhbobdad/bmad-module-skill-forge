@@ -44,17 +44,17 @@ CCC verification is two-step (matches step 1 §7):
 QMD verification is two-step (matches step 1 §5 post-PR-#248):
   Step A: `qmd --version` exits 0 (binary identity, falls back to --help).
   Step B: `qmd status` succeeds (daemon healthy).
-  qmd_status: "absent" | "daemon_stopped" | "healthy" — affects climb hint.
+  qmd_status: "absent" | "daemon_stopped" | "healthy" (affects climb hint).
 
 Exit codes:
   0  detection completed (status=ok in payload; require_tier may still be
-     unsatisfied — that is a payload field, not an exit signal here)
+     unsatisfied: that is a payload field, not an exit signal here)
   1  user error (bad args)
   2  internal error (timeout, subprocess crash that escaped the per-probe
      guard)
 
 CLI (canonical invocation is `uv run` so PEP 723 inline metadata is
-honored — see docs/getting-started.md for why uv is the documented
+honored; see docs/getting-started.md for why uv is the documented
 runtime prerequisite):
 
   uv run skf-detect-tools.py
@@ -115,7 +115,7 @@ DETECT_OUTPUT_SCHEMA (v1):
       "previous_ccc_last_indexed":              str|null,
       "previous_ccc_staleness_threshold_hours": int|null,
       "previous_ccc_file_count":                 int|null,
-      # Deterministic CCC-index freshness verdict — computed against
+      # Deterministic CCC-index freshness verdict, computed against
       # --project-root and datetime.now(UTC) captured at detect time, so the
       # ccc-index.md step forwards a boolean (as --index-fresh) to
       # skf-merge-ccc-exclusions.py instead of doing timestamp math.
@@ -182,7 +182,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
     """shutil.which with a CWD-shim guard. Returns the resolved path or None.
 
     shutil.which on Windows searches the current directory ahead of PATH,
-    and CWD here is the repo under analysis — a bare-name lookup resolving
+    and CWD here is the repo under analysis; a bare-name lookup resolving
     into CWD would execute a repo-planted shim (e.g. ast-grep.cmd). Such a
     resolution is treated as not-found. Explicit paths supplied by callers
     (containing a separator) are honored as-is. Keep identical to the
@@ -208,7 +208,7 @@ def _run(cmd: list[str], timeout: int = PROBE_TIMEOUT_SEC) -> tuple[int, str, st
     """Run a subprocess. Return (returncode, stdout, stderr). Never raises.
 
     Treats every failure mode (FileNotFoundError, TimeoutExpired, OSError,
-    CalledProcessError) as a failed probe — returns rc=127 and an empty
+    CalledProcessError) as a failed probe: returns rc=127 and an empty
     stdout/stderr. Tool detection should never crash the workflow.
 
     cmd[0] is resolved through shutil.which() before spawning (with the
@@ -220,7 +220,7 @@ def _run(cmd: list[str], timeout: int = PROBE_TIMEOUT_SEC) -> tuple[int, str, st
 
     The child is wrapped in the OS `timeout(1)` utility (when available) so a
     daemon-backed probe blocked in an uninterruptible syscall (e.g.
-    `qmd status` waiting on its daemon socket) is reaped at the OS level —
+    `qmd status` waiting on its daemon socket) is reaped at the OS level:
     `subprocess.run`'s own post-timeout `process.wait()` is unbounded and
     would otherwise never return, hanging the whole detector. Child
     stdout/stderr are redirected to temp files (no pipe to drain), and
@@ -250,7 +250,7 @@ def _run(cmd: list[str], timeout: int = PROBE_TIMEOUT_SEC) -> tuple[int, str, st
             )
             # Mocked unit tests patch `subprocess.run` to return a fake with
             # `.stdout`/`.stderr` strings set; real runs redirect to the temp
-            # files (so `result.stdout` is None — read the files instead).
+            # files (so `result.stdout` is None; read the files instead).
             stdout = result.stdout
             if stdout is None:
                 out_f.seek(0)
@@ -327,7 +327,7 @@ def probe_ccc() -> dict:
     rc_doctor, _, _ = _run(["ccc", "doctor"])
     # ccc exposes no version CLI: `ccc --version` prints a usage banner, and
     # `ccc doctor` / `ccc --help` lead with a settings header ("Global
-    # Settings") or usage line — never a version string. Capturing that first
+    # Settings") or usage line, never a version string. Capturing that first
     # line mislabels a header as a version, so report daemon health (below)
     # as ccc's identifier instead of a misparse.
     version = None
@@ -449,13 +449,13 @@ def suggest_valid_tier(bad_value: str) -> str | None:
     """For an invalid --tier-override or --require-tier value, return the closest valid tier name.
 
     Two-stage match:
-    1. Case-insensitive exact match — handles `deep` / `DEEP` / `forge+` /
+    1. Case-insensitive exact match: handles `deep` / `DEEP` / `forge+` /
        `FORGE+` (the most common typo class: right tier, wrong case).
-    2. difflib fuzzy match against `VALID_TIERS` with a 0.6 cutoff — handles
+    2. difflib fuzzy match against `VALID_TIERS` with a 0.6 cutoff: handles
        `frorge`, `quik`, `forge plus`, etc.
 
     Returns None if no candidate clears the cutoff. Used only for diagnostic
-    messages — the override itself is never silently auto-corrected.
+    messages; the override itself is never silently auto-corrected.
     """
     import difflib
 
@@ -514,7 +514,7 @@ def read_prior_state(prior_state_path) -> dict:
     """Read forge-tier.yaml from a previous run, return prior tier / tools / detection_date.
 
     Returns a flat dict (always present, keys always set) so callers don't
-    branch on missing-file vs empty-file vs malformed-file — the script owns
+    branch on missing-file vs empty-file vs malformed-file; the script owns
     that classification. On any read failure or absent file, returns the
     "first-run" shape (everything null/empty). The CCC freshness fields are
     surfaced separately so the caller doesn't reparse YAML in prose.
@@ -532,7 +532,7 @@ def read_prior_state(prior_state_path) -> dict:
     if not prior_state_path:
         return empty
     try:
-        import yaml  # local import — only needed when --prior-state-from is used
+        import yaml  # local import: only needed when --prior-state-from is used
         from pathlib import Path as _P
         p = _P(prior_state_path)
         if not p.exists():
@@ -756,7 +756,7 @@ def main() -> None:
     parser.add_argument(
         "--tier-override",
         default=None,
-        help="Force a specific tier (must be one of Quick, Forge, Forge+, Deep — case-sensitive)."
+        help="Force a specific tier (must be one of Quick, Forge, Forge+, Deep, case-sensitive)."
              " Invalid values are flagged in the output rather than rejected, so step 4 can"
              " surface the warning to the user.",
     )
@@ -783,7 +783,7 @@ def main() -> None:
         help="Optional path to a previous-run forge-tier.yaml. When provided,"
              " the script reads it and surfaces previous_tier, previous_tools,"
              " previous_detection_date, and previous_ccc_* fields under the 'prior'"
-             " key — removing YAML-parse responsibility from the step prompt."
+             " key, removing YAML-parse responsibility from the step prompt."
              " Missing file or unreadable YAML returns the first-run shape (all"
              " null/empty) without erroring.",
     )

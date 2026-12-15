@@ -805,7 +805,7 @@ def _create_skill_json(name: str, repo: str = "acme/lib"):
     entry step-doc-sources §3's record-sources call adds for every repository.
     """
     sections = (REPO / CREATE_SECTIONS).read_text(encoding="utf-8")
-    assert '"source_library": "{library-name — defaults to skill name for single skills}"' in sections
+    assert '"source_library": "{library-name (defaults to skill name for single skills)}"' in sections
     doc_step = DOC_SOURCES_STEP.read_text(encoding="utf-8")
     assert "uv run {detectDocsHelper} record-sources" in doc_step and '--source-repo "{source_repo}"' in doc_step
     source = {"source_repo": f"https://github.com/{repo}",

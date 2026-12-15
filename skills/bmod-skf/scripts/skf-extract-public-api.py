@@ -894,7 +894,7 @@ def parse_pyproject_toml(content: str) -> dict:
 
 
 def parse_setup_py(content: str) -> dict:
-    """Best-effort regex parse of setup.py — does NOT execute the file."""
+    """Best-effort regex parse of setup.py (does NOT execute the file)."""
 
     def find_kwarg(name: str) -> str | None:
         m = re.search(rf'\b{name}\s*=\s*["\']([^"\']+)["\']', content)
@@ -1564,7 +1564,7 @@ def scan_exports_java(content: str, source_file: str, warnings: list[str] | None
             continue
         seen.add(name)
         out.append({"name": name, "type": m.group(1), "source_file": source_file})
-    # Annotation-marked classes (Spring/Jakarta CDI) — find the annotation, then
+    # Annotation-marked classes (Spring/Jakarta CDI): find the annotation, then
     # the next class/interface/enum/record declaration after it.
     for m in _JAVA_ANNOTATION_RE.finditer(content):
         annotation = m.group(1)
@@ -1588,7 +1588,7 @@ _KOTLIN_DECL_RE = re.compile(
 
 def scan_exports_kotlin(content: str, source_file: str, warnings: list[str] | None = None,
                         unlisted: list[dict] | None = None) -> list[dict]:
-    """Kotlin defaults to public — omit internal/private declarations."""
+    """Kotlin defaults to public: omit internal/private declarations."""
     out: list[dict] = []
     seen: set[str] = set()
     for m in _KOTLIN_DECL_RE.finditer(content):
@@ -1616,7 +1616,7 @@ _SWIFT_DECL_KEYWORDS = {
 
 def scan_exports_swift(content: str, source_file: str, warnings: list[str] | None = None,
                        unlisted: list[dict] | None = None) -> list[dict]:
-    """Swift defaults to internal — emit only public/open declarations."""
+    """Swift defaults to internal: emit only public/open declarations."""
     out: list[dict] = []
     seen: set[str] = set()
     for m in _SWIFT_DECL_RE.finditer(content):
@@ -1765,7 +1765,7 @@ def extract(payload: dict) -> dict:
                 exports.extend(scan_exports_js(content, path, warnings, unlisted, defaults=False))
             else:
                 exports.extend(scanner(content, path, warnings, unlisted))
-        except Exception as e:  # noqa: BLE001 — best-effort: scanner errors are warnings, not fatal
+        except Exception as e:  # noqa: BLE001 (best-effort: scanner errors are warnings, not fatal)
             warnings.append(f"export scan failed for {path}: {e}")
 
     dependencies = parsed.get("dependencies", [])
