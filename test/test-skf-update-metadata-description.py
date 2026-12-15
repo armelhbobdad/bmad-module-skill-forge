@@ -154,7 +154,7 @@ class TestTheCli:
         lines = result.stderr.splitlines()
         assert len(lines) == 1 and lines[0].startswith(
             "error: cannot load skf-description-guard.py beside skf-build-change-manifest.py"), result.stderr
-        assert lines[0].endswith("re-install SKF")
+        assert lines[0].endswith("ask the bmad skill to run bmad setup skf from the project root")
         assert target.read_bytes() == before
 
     def test_the_skf_root_probe_still_fails_first(self, tmp_path):

@@ -48,7 +48,7 @@ Load {heuristicsFile} for stack skill candidate detection rules.
 
 ### 2. Map Export Surfaces Per Unit (Subagent Fan-Out)
 
-`{extractPublicApiHelper}` and `{checkUnitRecordsHelper}` are SKF's `skf-extract-public-api.py` and `skf-check-unit-records.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `map-and-detect:2`): "`{the missing script}` is missing. Re-install SKF."
+`{extractPublicApiHelper}` and `{checkUnitRecordsHelper}` are SKF's `skf-extract-public-api.py` and `skf-check-unit-records.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `map-and-detect:2`): "`{the missing script}` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 Load, read the entire file, then execute {unitExportsFile} for the qualifying units, leaving out the deferred units, each with `{unit_root}` its path under the scan root of its project path and its scope type, language and file count from {unitsFile}: its checked records are `per_unit_findings[]`, which sections 3 to 6 read.
 
@@ -62,7 +62,7 @@ Load, read the entire file, then execute {unitExportsFile} for the qualifying un
 
 Which unit imports which, how many files import each unit, which units are imported together and which import each other in a cycle each have one right answer per tree, so the helpers compute them and this section reads their output.
 
-`{scanManifestsHelper}`, `{countImportsHelper}`, `{findCyclesHelper}` and `{pairIntersectHelper}` are SKF's `skf-scan-manifests.py`, `skf-count-imports.py`, `skf-find-cycles.py` and `skf-pair-intersect.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `map-and-detect:3`): "`{the missing script}` is missing. Re-install SKF."
+`{scanManifestsHelper}`, `{countImportsHelper}`, `{findCyclesHelper}` and `{pairIntersectHelper}` are SKF's `skf-scan-manifests.py`, `skf-count-imports.py`, `skf-find-cycles.py` and `skf-pair-intersect.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `map-and-detect:3`): "`{the missing script}` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 Run this once per project path with a qualifying unit, the `{i}`-th entry of `project_paths[]` (`{project_path}`), with `{source_root}` its scan root. `units-from` writes the units JSON of that project path from {unitsFile}: each qualifying unit's name, path and own manifest's name and ecosystem, from which the import helper works out the names other code imports the unit by. Add `--module <unit name>=<import name>` to it (repeatable) only for a folder without a manifest that code imports by name: a Python package folder (`auth=acme`) or a Go package inside a module (`auth=example.com/svc/internal/auth`). `{run_dir}/manifests-{i}.json` is the manifest scan scan-project wrote; when it is missing, as in a session that resumed the report without its earlier run folder, run `uv run {scanManifestsHelper} scan "{source_root}" > "{run_dir}/manifests-{i}.json"` first.
 
@@ -104,7 +104,7 @@ Identify cross-unit integration patterns:
 
 Decide both here, in one pass over §3's graph and §4's integration map, so each group of units is judged once: a **composite** when its units only deliver value together, a **stack skill candidate** when each is useful on its own and they are also used together. A group is never both.
 
-`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `map-and-detect:5`): "`skf-skill-inventory.py` is missing. Re-install SKF."
+`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `map-and-detect:5`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 1. **Composite merge proposals.** Apply the Composite Boundary triggers in {heuristicsFile} (mutual hard dependency, shared integration surface, and the Cohesion Triggers: umbrella facade, shared runtime contract, internal building blocks) to the qualifying units. The evidence comes from the helpers: `cycles[]` for a mutual dependency, `edge_files[]` and §4's shared types for a shared integration surface, and the §3 summary's `umbrella_candidates[]` and each manifest's `internal_deps` and `private` for the cohesion triggers. For each group that meets a trigger, propose one composite:
    - **Constituents:** the unit names and paths merged

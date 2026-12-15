@@ -39,7 +39,7 @@ Use `skill_package_path` directly: it points to the package the helper resolved.
 
 **Exports resolution order, script-driven:** Do NOT walk per-skill `metadata.json` → `references/` → SKILL.md by hand. Invoke the helper once at step entry to compute the full inventory for every confirmed skill in one deterministic call:
 
-`{enumerateStackSkillsHelper}` is SKF's `skf-enumerate-stack-skills.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `compose-extract:enumerate`) with "**Cannot proceed.** `skf-enumerate-stack-skills.py` is missing, so no constituent's exports can be read. Re-install SKF, then re-run."
+`{enumerateStackSkillsHelper}` is SKF's `skf-enumerate-stack-skills.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `compose-extract:enumerate`) with "**Cannot proceed.** `skf-enumerate-stack-skills.py` is missing, so no constituent's exports can be read. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 ```bash
 uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} --bundle-entries "<names>" > "{stackInventoryFile}"

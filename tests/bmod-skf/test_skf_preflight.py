@@ -1396,17 +1396,82 @@ def _shipped_files():
 
 
 def test_no_shipped_file_says_reinstall_skf():
-    """SKF 12's remedy for a missing helper. In SKF 13 the helpers sit in the module root, _bmad/skf/scripts/, which
-    `bmad setup skf` installs, so every helper-missing halt names that command instead (HELPERS_REMEDY and each
-    step's own halt)."""
+    """SKF 12's remedy for a missing helper, "reinstall SKF" or "Install the SKF module" (the guard below covers
+    "re-install", which the troubleshooting guide still quotes for 13.0's messages). In SKF 13 the helpers sit in the
+    module root, _bmad/skf/scripts/, which `bmad setup skf` installs, so every helper-missing halt names that command
+    instead (HELPERS_REMEDY and each step's own halt)."""
     hits = [f"{p.relative_to(REPO).as_posix()}:{n}" for p in _shipped_files()
             for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
-            if re.search(r"(?i)\breinstall skf\b", line)]
+            if re.search(r"(?i)\b(?:reinstall skf|install the skf module)\b", line)]
     assert hits == []
     assert mod.HELPERS_REMEDY == "Ask the bmad skill to run bmad setup skf from the project root, then retry."
     files = list(_shipped_files())
     assert REPO / "skills" / "bmod-skf" / "scripts" / "skf-preflight.py" in files
     assert REPO / "skills" / "skf-init-forge" / "references" / "report.md" in files
+
+
+def test_no_skill_file_says_re_install():
+    """SKF 12's remedy as most halts spelled it, "re-install SKF" (#1315 item 15). A helper or other file of the module
+    root, _bmad/skf/scripts/, comes back with `bmad setup skf`; a skill's own file, or one a skill's script loads from
+    bmod-skf/scripts/ in the skills folder, comes back with the skills CLI first. The setup report's line about tools
+    no longer detected is the one "Re-install" left: it means the tools, not SKF."""
+    tools = "Re-install to restore those capabilities."
+    files = [p for p in _shipped_files() if p.is_relative_to(REPO / "skills")]
+    hits = [f"{p.relative_to(REPO).as_posix()}:{n}" for p in files
+            for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+            if re.search(r"(?i)\bre-install\b", line.replace(tools, ""))]
+    assert hits == []
+    assert REPO / "skills" / "bmod-skf" / "scripts" / "skf-build-change-manifest.py" in files
+
+
+# The skill scripts that load a file from bmod-skf/scripts/ in the skills folder, which the skills CLI installs.
+READD_SCRIPTS = ("skf-campaign/scripts/campaign-render-kickoff.py", "skf-drop-skill/scripts/drop-roster.py",
+                 "skf-test-skill/scripts/combine-external-scores.py", "skf-update-skill/scripts/skf-new-file-diff.py")
+
+
+@pytest.mark.parametrize("script", READD_SCRIPTS, ids=[Path(s).stem for s in READD_SCRIPTS])
+@pytest.mark.parametrize(("record", "tag"), [
+    ('[bmod]\nname = "bmod-skf"\nversion = "13.1.0"\n', "v13.1.0"),
+    ('[bmod]\nversion = "v13.1.0"\n', "v13.1.0"),
+    ('[bmod]\nversion = "13.0.0\' --skill x; rm -rf ~"\n', "v<version>"),
+    ('[bmod]\nversion = 13\n', "v<version>"),
+    ("[bmod\n", "v<version>"),
+    (None, "v<version>"),
+], ids=["version", "v-prefix", "not-a-version", "not-a-string", "unreadable", "no-record"])
+def test_a_skill_scripts_remedy_names_the_records_version(tmp_path, script, record, tag):
+    """#1315 item 15: a skill script that cannot load a file from bmod-skf/scripts/ in the skills folder names the
+    skills CLI at the [bmod] version of the record bmod-skf/bmod.toml there, as malformed_remedy does, or says where
+    to read it. Nothing but a version reaches the command, and the line holds no backtick, so a step that quotes it
+    in a double-quoted shell argument runs nothing."""
+    copy = tmp_path / script
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes((REPO / "skills" / script).read_bytes())
+    if record is not None:
+        (tmp_path / "bmod-skf").mkdir()
+        (tmp_path / "bmod-skf" / "bmod.toml").write_text(record, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(f"readd_{copy.stem.replace('-', '_')}", copy)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    remedy = module.readd_remedy()
+    command = f'npx skills add armelhbobdad/bmad-module-skill-forge#{tag} --skill "*"'
+    assert remedy.startswith("add Skill Forge again with the skills CLI at the installed version "
+                             f"({command}, -g for a global install"), remedy
+    where = "; <version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)"
+    assert (where in remedy) is (tag == "v<version>"), remedy
+    assert remedy.endswith("), then ask the bmad skill to run bmad setup skf from the project root"), remedy
+    assert "\n" not in remedy and "rm -rf" not in remedy and "`" not in remedy
+
+
+def test_every_skills_cli_remedy_says_where_its_version_is():
+    """#1315 item 15: a step file's remedy that adds Skill Forge again at `#v<version>` says where `<version>` is
+    read, as the skill scripts' remedy does when it cannot read the record."""
+    where = "; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder)"
+    files = [p for p in _shipped_files() if p.is_relative_to(REPO / "skills") and p.suffix == ".md"]
+    remedies = [(f"{p.relative_to(REPO).as_posix()}:{n}", line)
+                for p in files for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                if "#v<version> --skill" in line]
+    assert len(remedies) >= 6, remedies
+    assert [at for at, line in remedies if line.count("#v<version> --skill") != line.count(where)] == []
 
 
 class TestForgerMenu:

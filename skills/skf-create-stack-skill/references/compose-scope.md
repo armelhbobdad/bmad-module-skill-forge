@@ -34,7 +34,7 @@ Display the line it prints, then stop with the halt's exit code (`references/inv
 
 ### 1. Set the Recommended Scope
 
-No import is counted: every skill step 2 picked is in scope unless `scope_overrides` excludes it. `{countImportsHelper}` is SKF's `skf-count-imports.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `compose-scope:scope`) with "**Cannot proceed.** `skf-count-imports.py` is missing, so the compose scope cannot be set. Re-install SKF, then re-run."
+No import is counted: every skill step 2 picked is in scope unless `scope_overrides` excludes it. `{countImportsHelper}` is SKF's `skf-count-imports.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `compose-scope:scope`) with "**Cannot proceed.** `skf-count-imports.py` is missing, so the compose scope cannot be set. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 Pipe the names of `raw_dependencies` (the skills step 2 stored) on stdin as a JSON array. Pass the first bracketed flag only when `scope_overrides` is set, after writing it as JSON to `{run_dir}/scope-overrides.json` with a file write, and the second group only on a rerun (`{prior_libraries}` set; read it and `{prior_stack_version}` from `{runFile}` if lost), with the published libraries comma-separated:
 

@@ -12,7 +12,7 @@ This protocol detects such files, prompts the user, and records the decision in 
 
 ## Procedure
 
-1. **Resolve, scan, classify, and load previews in one call.** Use `{resolveAuthoritativeFilesHelper}` (SKF's `skf-resolve-authoritative-files.py` helper under the module root, from step 3's frontmatter); if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `extract`): "Cannot scan for authoritative files: skf-resolve-authoritative-files.py is missing. Re-install SKF, then re-run create-skill." The helper walks the tree, classifies each candidate and hashes it:
+1. **Resolve, scan, classify, and load previews in one call.** Use `{resolveAuthoritativeFilesHelper}` (SKF's `skf-resolve-authoritative-files.py` helper under the module root, from step 3's frontmatter); if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `extract`): "Cannot scan for authoritative files: skf-resolve-authoritative-files.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill." The helper walks the tree, classifies each candidate and hashes it:
 
    ```bash
    uv run {resolveAuthoritativeFilesHelper} resolve \

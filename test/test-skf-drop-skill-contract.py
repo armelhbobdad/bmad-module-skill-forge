@@ -274,7 +274,7 @@ def test_every_stage_runs_the_same_halt_command():
     for rel, rule in rules.items():
         # A Windows path or a quoted stderr line written as is breaks the JSON, and the HALT prints nothing.
         assert ("Write the payload as valid JSON: in the halt message and `path`, replace each backslash "
-                "with / and each double quote with a backtick.") in rule, rel
+                "with /, then escape each double quote as `\\\"`.") in rule, rel
     activation = _section(_read(SKILL), "## On Activation", None)
     assert "the Halt Envelope section of `references/invocation-contract.md`" in activation
     assert "emit-halt" not in activation and "halt.json" not in activation, "SKILL.md names the section, once"
@@ -289,11 +289,39 @@ def test_the_json_rule_keeps_a_windows_halt_printable():
            'C:\\Users\\dev\\_bmad-output: "Access is denied"", "halt_reason": "write-failed", "exit_code": 4}')
     proc = _run(command, {"emitEnvelopeHelper": str(EMITTER)}, stdin=raw.encode("utf-8"))
     assert proc.returncode != 0 and PREFIX.encode("utf-8") not in proc.stdout + proc.stderr, "no envelope"
-    fixed = raw.replace("\\", "/").replace('"Access is denied"', "`Access is denied`")
+    fixed = raw.replace("\\", "/").replace('"Access is denied"', '\\"Access is denied\\"')
     proc = _run(command, {"emitEnvelopeHelper": str(EMITTER)}, stdin=fixed.encode("utf-8"))
     assert proc.returncode == 0, proc.stderr
     envelope = _envelope(proc.stderr)
-    assert envelope["error"]["reason"].endswith("C:/Users/dev/_bmad-output: `Access is denied`")
+    assert envelope["error"]["reason"].endswith('C:/Users/dev/_bmad-output: "Access is denied"')
+
+
+def test_the_json_rule_keeps_the_roster_halts_skills_cli_command(tmp_path):
+    """#1315 item 15: the roster halt names the skills CLI command, and so does the roster error it quotes when a
+    file is missing from bmod-skf/scripts/ in the skills folder. The JSON rule escapes their double quotes, so the
+    envelope keeps `--skill "*"`: a backtick in their place would end the message's code span and, pasted into a
+    shell, run `*` as a command."""
+    roster = _section(_read(SELECT), "### 2. Read the Roster", "### 3. ")
+    [line] = [line for line in roster.splitlines() if "phase `select:roster`" in line]
+    template = line.partition('with the halt envelope: "')[2]
+    assert template.endswith('."')
+    spec = importlib.util.spec_from_file_location("drop_roster_remedy", ROSTER)
+    roster_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roster_module)
+    error = ("cannot load skf-manifest-ops.py from C:\\Users\\dev\\.claude\\skills\\bmod-skf\\scripts "
+             f"(No such file): {roster_module.readd_remedy()}")
+    message = template[:-1].replace("{the result's `error`, or the first stderr line}", error)
+    assert message.count('--skill "*"') == 2, message
+    reason = message.replace("\\", "/").replace('"', '\\"')
+    run_dir = _run_dir(tmp_path)
+    (run_dir / "halt.json").write_bytes(('{"phase": "select:roster", "reason": "' + reason + '", '
+                                         '"halt_reason": "write-failed", "exit_code": 4}').encode("utf-8"))
+    proc = _run(_one_command(_read(SELECT), "emit-halt --workflow skf-drop-skill --run-dir"),
+                {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
+    assert proc.returncode == 0, proc.stderr
+    envelope = _envelope(proc.stderr)
+    assert envelope["error"] == {"phase": "select:roster", "reason": message.replace("\\", "/")}
+    assert envelope["error"]["reason"].count('--skill "*"') == 2 and "`*`" not in envelope["error"]["reason"]
 
 
 def test_documented_halt_emits_a_schema_valid_envelope_on_stderr(tmp_path):

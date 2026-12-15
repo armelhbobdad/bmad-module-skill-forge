@@ -789,6 +789,9 @@ def validate_stack_counts(skill_dir, meta):
 
 # The helper beside this script that holds the stack tier rules.
 _STACK_RULES_HELPER = "skf-render-stack-metadata.py"
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 
 # The metadata.json keys the stack metadata contract writes, less ast_node_count
 # (written only when ast-grep ran) and the three validate_stack_counts checks
@@ -1205,7 +1208,7 @@ def validate_stack_structure(skill_dir, meta, generated_by=None, forge_tier=None
         rules = _stack_rules()
         if rules is None:
             add("metadata", "confidence_tier", f"the dominant tier was not recomputed: {_STACK_RULES_HELPER} is not "
-                "beside skf-validate-output.py (re-install SKF)", severity="low")
+                f"beside skf-validate-output.py ({SETUP_REMEDY})", severity="low")
         elif isinstance(meta.get("confidence_distribution"), dict):
             observed["tier_rule"] = _STACK_RULES_HELPER
             observed["dominant_tier"] = rules.dominant_tier(meta["confidence_distribution"])

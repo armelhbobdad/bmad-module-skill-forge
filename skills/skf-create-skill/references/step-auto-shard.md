@@ -27,7 +27,7 @@ Proactively reduce oversized SKILL.md bodies to under 400 lines by extracting Ti
 
 A script owns the counting, the section boundaries, the size sort, the file writes and the cross-reference blockquotes, on every run: do not count body lines or extract sections by hand.
 
-`{shardBodyHelper}` is SKF's `skf-shard-body.py` helper under the module root. If it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `auto-shard`): "Cannot shard the body: skf-shard-body.py is missing. Re-install SKF, then re-run create-skill."
+`{shardBodyHelper}` is SKF's `skf-shard-body.py` helper under the module root. If it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `auto-shard`): "Cannot shard the body: skf-shard-body.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."
 
 Run:
 

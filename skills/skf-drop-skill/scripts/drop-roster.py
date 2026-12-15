@@ -115,7 +115,9 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import sys
+import tomllib
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -128,6 +130,11 @@ MANIFEST_OPS = "skf-manifest-ops.py"
 INVENTORY = "skf-skill-inventory.py"
 REBUILD = "skf-rebuild-managed-sections.py"
 ACTIVE_SYMLINK = "skf-update-active-symlink.py"
+# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back at the version
+# of the record bmod-skf/bmod.toml there, then `bmad setup skf` installs the module root again.
+SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
+SKF_RECORD = SHARED_SCRIPTS.parent / "bmod.toml"
+VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
 MANIFEST_FILE = ".export-manifest.json"
 # The headless-purge guard's setting, under the `workflow` table the resolver prints.
 FORBID_KEY = "forbid_purge_in_headless"
@@ -138,6 +145,27 @@ EXPORT_FIX = "re-run `[EX] Export Skill`"
 HELPER_ERRORS = (AttributeError, TypeError, ValueError, OSError)
 
 
+def readd_remedy() -> str:
+    """The fix for a file missing from bmod-skf/scripts/ in the skills folder, on one line, as skf-preflight.py's
+    malformed_remedy gives it: the command names the record's [bmod] version when it reads as a version (so nothing
+    else reaches a command the user runs), else `<version>` and where to read it. No backtick, so a step that quotes
+    it in a double-quoted shell argument runs nothing."""
+    version = None
+    try:
+        table = tomllib.loads(SKF_RECORD.read_text(encoding="utf-8-sig")).get("bmod")
+        version = table.get("version") if isinstance(table, dict) else None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError, ValueError):
+        pass
+    if isinstance(version, str) and VERSION_RE.match(version.strip()):
+        tag, where = f"v{version.strip().removeprefix('v')}", ""
+    else:
+        tag = "v<version>"
+        where = "; <version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder"
+    return ("add Skill Forge again with the skills CLI at the installed version (npx skills add "
+            f'{SKF_SKILLS_SOURCE}#{tag} --skill "*", -g for a global install{where}), then ask the bmad skill to run '
+            "bmad setup skf from the project root")
+
+
 def _load(filename: str):
     """(module, None) for a shared script, or (None, the reason it cannot load)."""
     path = SHARED_SCRIPTS / filename
@@ -146,7 +174,7 @@ def _load(filename: str):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     except (ImportError, OSError, AttributeError, SyntaxError) as e:
-        return None, f"cannot load {filename} from {SHARED_SCRIPTS} ({e}): re-install SKF"
+        return None, f"cannot load {filename} from {SHARED_SCRIPTS} ({e}): {readd_remedy()}"
     return module, None
 
 

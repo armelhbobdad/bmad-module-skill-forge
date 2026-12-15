@@ -857,8 +857,11 @@ def test_activation_checks_the_templates_before_mode_routing() -> None:
     assert "taken from `{skill-root}`" in flat
     assert "are readable files (`test -f`, `test -r`)" in flat[check:halt]
     assert ("\"`<key>` names `<path>`, which is not a readable file. Point it at your copy in "
-            "`{project-root}/_bmad/custom/skf-campaign.toml` or `.user.toml`, or re-install SKF when it is a bundled "
-            "template.\"") in flat
+            "`{project-root}/_bmad/custom/skf-campaign.toml` or `.user.toml`, or, when it is a bundled template, "
+            "add Skill Forge again with the skills CLI at the installed version (`npx skills add "
+            "armelhbobdad/bmad-module-skill-forge#v<version> --skill \"*\"`, with -g for a global install; "
+            "`<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask "
+            "the bmad skill to run `bmad setup skf` from the project root.\"") in flat
     assert ("with the error envelope of `references/campaign-contracts.md` at phase `activation` and with every "
             "message displayed as its halt message: nothing is written") in flat
     # A seeded run is headless from step 4 on, so its activation halt still prints the envelope line.

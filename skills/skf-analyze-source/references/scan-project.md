@@ -39,7 +39,7 @@ Load {heuristicsFile} for reference on detection signals.
 
 ### 2. Scan Directory Structure
 
-`{scanManifestsHelper}` and `{detectWorkspacesHelper}` are SKF's `skf-scan-manifests.py` and `skf-detect-workspaces.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `scan-project:2`): "`{the missing script}` is missing. Re-install SKF."
+`{scanManifestsHelper}` and `{detectWorkspacesHelper}` are SKF's `skf-scan-manifests.py` and `skf-detect-workspaces.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `scan-project:2`): "`{the missing script}` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 **The scan root of each project path.** Every helper from here on reads a local folder, the path's **scan root**, which §6 records in `scan_roots` so the later steps read the same files. Load {scanRootFile} and make the scan root of each entry of `project_paths[]` as it says. If a command there fails, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `scan-project:2`, path `{path}`): "{path} could not be fetched: {the first stderr line}."
 

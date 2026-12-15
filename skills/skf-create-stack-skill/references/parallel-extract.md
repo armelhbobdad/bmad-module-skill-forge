@@ -139,7 +139,7 @@ Store each returned extraction as its library's `per_library_extractions[]` entr
 
 Steps 5 to 7 read the labels checked here, from the file this section writes and keeps for the rest of the run.
 
-Write every export record, each with `source_library` set to its library, as `{"entries": [...]}` to `{exportRecordsFile}`. `{renderStackMetadataHelper}` is SKF's `skf-render-stack-metadata.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `parallel-extract:library-tiers`) with "**Cannot proceed.** `skf-render-stack-metadata.py` is missing, so no export label can be checked and no library tier set. Re-install SKF, then re-run." Otherwise relabel the records:
+Write every export record, each with `source_library` set to its library, as `{"entries": [...]}` to `{exportRecordsFile}`. `{renderStackMetadataHelper}` is SKF's `skf-render-stack-metadata.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `parallel-extract:library-tiers`) with "**Cannot proceed.** `skf-render-stack-metadata.py` is missing, so no export label can be checked and no library tier set. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Otherwise relabel the records:
 
 ```bash
 uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}"

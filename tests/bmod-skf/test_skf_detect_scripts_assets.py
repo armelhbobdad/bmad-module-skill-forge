@@ -651,7 +651,8 @@ class TestScriptPEP723:
         assert result.returncode == 1 and result.stdout == ""
         lines = result.stderr.splitlines()
         assert len(lines) == 1 and lines[0].startswith("error: cannot load"), result.stderr
-        assert "re-install SKF" in lines[0] and "Traceback" not in result.stderr
+        assert lines[0].endswith("ask the bmad skill to run bmad setup skf from the project root")
+        assert "Traceback" not in result.stderr
 
 
 class TestCli:

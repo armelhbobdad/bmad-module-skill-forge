@@ -39,7 +39,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 
 ### 0. URL Type Detection
 
-`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Re-install SKF." The helper classifies `{project_path}`, the one entry of `project_paths[]` (init halts an `[auto]` run given several):
+`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The helper classifies `{project_path}`, the one entry of `project_paths[]` (init halts an `[auto]` run given several):
 
 ```bash
 uv run {skillInventoryHelper} derive-name --target "{project_path}" --probe-git
@@ -63,7 +63,7 @@ This section validates and resolves version pins. Initialize `{pinned_ref}`, `{p
 
 **For a repo URL (`{kind}` is `remote`) when `--pin` is provided:**
 
-`{validatePinsHelper}` is SKF's `skf-validate-pins.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0b`): "`skf-validate-pins.py` is missing. Re-install SKF."
+`{validatePinsHelper}` is SKF's `skf-validate-pins.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0b`): "`skf-validate-pins.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 ```bash
 uv run {validatePinsHelper} --repo-url "{clone_url}" --pin {pin_value}
@@ -113,7 +113,7 @@ Load `references/step-shape-detect.md`: it holds the two judgments §4 makes and
 
 ### 2. Manifest Scan
 
-Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (the same helper the interactive `scan-project.md` uses): do not hand-scan. `{scanManifestsHelper}` is SKF's `skf-scan-manifests.py` helper under the module root; if it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`): "`skf-scan-manifests.py` is missing. Re-install SKF." The scanner reads a **local directory**, so how you point it at the target depends on the `{kind}` §0 gave:
+Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (the same helper the interactive `scan-project.md` uses): do not hand-scan. `{scanManifestsHelper}` is SKF's `skf-scan-manifests.py` helper under the module root; if it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`): "`skf-scan-manifests.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The scanner reads a **local directory**, so how you point it at the target depends on the `{kind}` §0 gave:
 
 - **`kind` is `local`:** scan it directly. Its **scan root** is the path itself, with a leading `~` written as `$HOME`: the commands below quote every path, and a `~` inside double quotes does not expand.
 
@@ -149,7 +149,7 @@ The first lists a remote fetch (tree objects only: the blobless clone downloads 
 
 ### 3. Invoke Shape Detection
 
-`{shapeDetectHelper}` is SKF's `skf-shape-detect.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:3`): "`skf-shape-detect.py` is missing. Re-install SKF."
+`{shapeDetectHelper}` is SKF's `skf-shape-detect.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:3`): "`skf-shape-detect.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 Classify the repository from the §2 manifest scan and file list:
 
@@ -211,7 +211,7 @@ When a judgment changes `{shape}`, `{scope_type}` is the type that row gives the
 
 ### 5. Generate Include/Exclude Patterns
 
-**Detect the primary language once**, from the §2 file list, with the shared helper. `{detectWorkspacesHelper}` and `{detectLanguageHelper}` are SKF's `skf-detect-workspaces.py` and `skf-detect-language.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:5`): "`{the missing script}` is missing. Re-install SKF." First find the workspace layout, which reads the root manifests from the scan root (§2):
+**Detect the primary language once**, from the §2 file list, with the shared helper. `{detectWorkspacesHelper}` and `{detectLanguageHelper}` are SKF's `skf-detect-workspaces.py` and `skf-detect-language.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:5`): "`{the missing script}` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." First find the workspace layout, which reads the root manifests from the scan root (§2):
 
 ```bash
 uv run {detectWorkspacesHelper} --tree-file "{run_dir}/tree.txt" --manifest-dir "{scan_root}"
@@ -312,7 +312,7 @@ For single-scope:
 
 ### 8. Write Skill Briefs
 
-The brief writer renders, checks and writes every brief, and applies the version precedence (`target_version`, then `detected_version`, then `1.0.0`) and the rule that `target_version` equals `version`. This section supplies values and never writes YAML. `{writeSkillBriefHelper}`, `{validateBriefSchemaHelper}` and `{extractPublicApiHelper}` are SKF's `skf-write-skill-brief.py`, `skf-validate-brief-schema.py` and `skf-extract-public-api.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:8`): "`{the missing script}` is missing. Re-install SKF."
+The brief writer renders, checks and writes every brief, and applies the version precedence (`target_version`, then `detected_version`, then `1.0.0`) and the rule that `target_version` equals `version`. This section supplies values and never writes YAML. `{writeSkillBriefHelper}`, `{validateBriefSchemaHelper}` and `{extractPublicApiHelper}` are SKF's `skf-write-skill-brief.py`, `skf-validate-brief-schema.py` and `skf-extract-public-api.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:8`): "`{the missing script}` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 **For each confirmed unit** (1 for single-scope, N for decomposition), write its context as `{run_dir}/brief-{skill_name}.json`, a file and never an echo'd string (the language caveat holds an apostrophe):
 

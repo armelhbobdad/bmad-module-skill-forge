@@ -32,7 +32,7 @@ uv run {manifestOpsHelper} {skills_output_folder} read
 
 On `status: "error"` (the file does not parse), HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `load-skill §1`): "**Export manifest is corrupt** at `{skills_output_folder}/.export-manifest.json`: {error}. Fix or remove the file, then re-run."
 
-**With `--version`**, use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) now, before the skill-selection prompt below, as On Activation resolves the helpers every run needs before any prompt: step 3 §9b runs it, and only a `--version` run needs it. When it is missing, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `load-skill §1`): "`skf-atomic-write.py` is missing. Nothing was changed. Re-install SKF."
+**With `--version`**, use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) now, before the skill-selection prompt below, as On Activation resolves the helpers every run needs before any prompt: step 3 §9b runs it, and only a `--version` run needs it. When it is missing, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `load-skill §1`): "`skf-atomic-write.py` is missing. Nothing was changed. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 **Skill Path Discovery (version-aware — see `knowledge/version-paths.md`):**
 - If user provided one or more skill names or paths as arguments, use that list directly

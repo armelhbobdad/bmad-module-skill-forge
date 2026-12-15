@@ -57,7 +57,7 @@ Wait for user response (interactive only). When the user adjusts the patterns, r
 
 Bind `{scan_list}`, the filtered file list for the rest of this step: `{component_scan}/kept.txt` when files were excluded, else `{component_scan}/files.txt`.
 
-**If the command exits non-zero, or `{detectRegistryHelper}` is missing:** warn "Demo exclusion and registry detection are skipped: {its stderr, or 'skf-detect-registry.py is missing, so re-install SKF'}.", exclude nothing and bind `{scan_list}` to null. Phase 2 then takes a brief's `scope.registry_path` as the registry unscored, or goes on with no registry.
+**If the command exits non-zero, or `{detectRegistryHelper}` is missing:** warn "Demo exclusion and registry detection are skipped: {its stderr, or 'skf-detect-registry.py is missing, so ask the bmad skill to run `bmad setup skf` from the project root'}.", exclude nothing and bind `{scan_list}` to null. Phase 2 then takes a brief's `scope.registry_path` as the registry unscored, or goes on with no registry.
 
 ### Phase 2: Registry Detection
 
@@ -118,7 +118,7 @@ uv run {detectRegistryHelper} registry --source-root "{source_root}" --path "{re
 
 Its selected candidate lists `entries[]`, one per object literal of the registry's array, each with its `line`, its `keys` and the `id`, `name`, `component`, `category`, `tags` and `description` it has. Phase 4's Step 4 call maps each entry, keyed by its `id` (else `name`, else `component`), to one `component_catalog[]` entry: its `name`, `description`, `category` and `tags`, the variants that hold its components (`available_in`) and their files (`code_paths`), and its citation, `[SRC:{registry_file}:L{line}]`, with the entry's `line`.
 
-When the command exits non-zero, the helper is missing, or its selected candidate lists no `entries` (the file holds no array of object literals, such as an object map), warn "The registry was not parsed: {its stderr, or 'skf-detect-registry.py is missing, so re-install SKF', or '{registry_file} holds no array of entries'}." and go on with no registry: Step 4's call reads the registry through the same script and exits 2 on one with no `entries`.
+When the command exits non-zero, the helper is missing, or its selected candidate lists no `entries` (the file holds no array of object literals, such as an object map), warn "The registry was not parsed: {its stderr, or 'skf-detect-registry.py is missing, so ask the bmad skill to run `bmad setup skf` from the project root', or '{registry_file} holds no array of entries'}." and go on with no registry: Step 4's call reads the registry through the same script and exits 2 on one with no `entries`.
 
 **If no registry:** proceed to Phase 4. The catalog stays empty.
 
@@ -168,7 +168,7 @@ uv run {detectRegistryHelper} components [--extraction "{extraction_json}"] [--e
 
 It sorts the exports into `props_contracts`, `components`, `shared_types` and `shared_exports`, links each Props contract to its component in `links` (its `link_method` is `naming-convention`, `co-location`, `generic-param` or `none`), maps the registry to `component_catalog` and `catalog_by_category`, and counts: `uv run {detectRegistryHelper} --help` gives the rules. It writes `component_catalog` and `component_stats` to `{components_json}`, which step 3 §5's `set` reads. Show its `warnings`. With a registry, display: "**Parsed component catalog: {N} components across {M} categories.**" ({N} the `component_catalog` entries, {M} the `catalog_by_category` rows whose `category` is not null). When it lists `unmatched_entries` (the registry entries no component joined, by name or by file name), warn "No component was found for {each of them}: their `available_in`, `code_paths` and `props` stay empty." When an entry's `category` is null, name one from the folders of its `code_paths` (from its `name` and `description` when it has none), write each as `{"<id>": "<category>"}` to `{component_scan}/categories.json`, and run the command once more with `--categories`; when that run exits non-zero, fix `categories.json` as its stderr says and run it again.
 
-**If `{detectRegistryHelper}` is missing, or the command exits non-zero:** warn "Components were not sorted or counted: {its stderr, or 'skf-detect-registry.py is missing, so re-install SKF'}.", send the warning with step 3 §5's `add --field warnings`, and go on with no `{components_json}`: never sort, link or count by hand.
+**If `{detectRegistryHelper}` is missing, or the command exits non-zero:** warn "Components were not sorted or counted: {its stderr, or 'skf-detect-registry.py is missing, so ask the bmad skill to run `bmad setup skf` from the project root'}.", send the warning with step 3 §5's `add --field warnings`, and go on with no `{components_json}`: never sort, link or count by hand.
 
 ### Phase 5: Variant Consolidation
 

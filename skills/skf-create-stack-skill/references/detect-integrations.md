@@ -41,7 +41,7 @@ Every library's tier (`per_library_extractions[].confidence`) comes from `{bundl
 
 Of the N*(N-1)/2 pairs of `confirmed_dependencies`, only those whose per-library file lists overlap can integrate. This pass finds them for every N, and their shared files are §2's co-import evidence.
 
-**Compute the intersection deterministically via the shared script.** `{pairIntersectHelper}` is SKF's `skf-pair-intersect.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `detect-integrations:pair-intersect`) with "**Cannot proceed.** `skf-pair-intersect.py` is missing, so no library pair can be found. Re-install SKF, then re-run."
+**Compute the intersection deterministically via the shared script.** `{pairIntersectHelper}` is SKF's `skf-pair-intersect.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `detect-integrations:pair-intersect`) with "**Cannot proceed.** `skf-pair-intersect.py` is missing, so no library pair can be found. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 ```bash
 uv run {pairIntersectHelper} intersect --counts "{importCountsFile}" --only "<names>" > "{pairsFile}"
@@ -79,7 +79,7 @@ Load `{integrationPatternsPath}` for classification rules.
 
 For each qualifying pair, classify the integration type against those pattern types (**in compose mode**: the pairs `references/compose-pairs.md` wrote qualify, with no co-import file threshold; **in code mode**: a pair must have 2+ co-import files).
 
-**Pair tiers.** `{renderStackMetadataHelper}` is SKF's `skf-render-stack-metadata.py` helper under the module root. It holds the one rule for an integration's tier in both modes, so no step works a tier out by hand. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `detect-integrations:pair-tiers`) with "**Cannot proceed.** `skf-render-stack-metadata.py` is missing, so no integration tier can be set. Re-install SKF, then re-run."
+**Pair tiers.** `{renderStackMetadataHelper}` is SKF's `skf-render-stack-metadata.py` helper under the module root. It holds the one rule for an integration's tier in both modes, so no step works a tier out by hand. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `detect-integrations:pair-tiers`) with "**Cannot proceed.** `skf-render-stack-metadata.py` is missing, so no integration tier can be set. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 When at least one pair qualifies, run it once on all of them:
 

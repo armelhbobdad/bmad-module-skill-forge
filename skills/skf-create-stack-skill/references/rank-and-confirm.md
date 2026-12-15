@@ -35,7 +35,7 @@ Display the line it prints, then stop with the halt's exit code (`references/inv
 
 **If `compose_mode` is true:** `references/compose-scope.md` set `confirmed_dependencies` and showed the skills table. Skip to [Confirm the Scope](#3-confirm-the-scope).
 
-Count, for each dependency, the files under `{scan_root}` that import it, with the shared helper that holds the counting rules (its `--help` states them). `{countImportsHelper}` is SKF's `skf-count-imports.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `rank-and-confirm:count`) with "**Cannot proceed.** `skf-count-imports.py` is missing, so no import can be counted. Re-install SKF, then re-run."
+Count, for each dependency, the files under `{scan_root}` that import it, with the shared helper that holds the counting rules (its `--help` states them). `{countImportsHelper}` is SKF's `skf-count-imports.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `rank-and-confirm:count`) with "**Cannot proceed.** `skf-count-imports.py` is missing, so no import can be counted. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 ```bash
 uv run {countImportsHelper} count {scan_root} --deps - --relative-to {project_root} > "{importCountsFile}"

@@ -88,8 +88,9 @@ Subcommand:
       --brief (or with an empty one), the error the brief gave
       (`brief not found: <path>`, or a brief that is not valid YAML or no
       mapping), or `cannot load <helper> beside skf-compare-file-hashes.py:
-      ...; re-install SKF` when a helper of this folder the walk needs
-      cannot be loaded or is out of date. `stats.added` counts `added`.
+      ...; ask the bmad skill to run bmad setup skf from the project root`
+      when a helper of this folder the walk needs cannot be loaded or is
+      out of date. `stats.added` counts `added`.
 
 CLI examples:
   uv run skf-compare-file-hashes.py compare prov-map.json /path/to/src \\
@@ -135,6 +136,9 @@ _HASH_PREFIX_RE = re.compile(r"^[a-z0-9]+:")
 DETECTOR = "skf-detect-scripts-assets.py"    # the walk (--brief): see _detector
 CLASSIFIER = "skf-classify-changed-files.py"  # load_scope: the brief's scope (--brief)
 NO_BRIEF = "no skill brief"
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 
 _SIBLINGS: dict[str, object] = {}
 
@@ -145,7 +149,7 @@ class HelperError(Exception):
 
 
 def _helper_error(filename: str, exc: BaseException) -> HelperError:
-    return HelperError(f"cannot load {filename} beside {Path(__file__).name}: {exc}; re-install SKF")
+    return HelperError(f"cannot load {filename} beside {Path(__file__).name}: {exc}; {SETUP_REMEDY}")
 
 
 def _sibling(filename: str):

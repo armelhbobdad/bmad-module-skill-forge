@@ -420,9 +420,12 @@ def test_troubleshooting_names_ferris_install_halts_and_the_installer():
         assert token in sidecar, token
     assert "which `bmad setup skf` does not fix: see the next entry" in entry
     # Halt messages carried over from 12.0.1 say "Re-install SKF": on SKF 13 that is setup, after a re-add with
-    # the skills CLI when a skill's own files are missing, never the old installer.
+    # the skills CLI when a skill's own files are missing, never the old installer. From 13.1 the messages name
+    # that step themselves (#1315 item 15), and the entry still explains the older wording.
     reinstall = _slice(troubleshooting, '### A message says "Re-install SKF"', "\n### ")
     for token in (
+        "Since Skill Forge 13.1, a halt message names the step that brings back a missing file",
+        'A Skill Forge 13.0 message ends with "Re-install SKF" or "Re-install SKF, then re-run ..." instead',
         "`bmad setup skf`",
         "reinstalls the module scripts in `_bmad/skf/scripts/`",
         "add Skill Forge again with the skills CLI at the version you have installed",
@@ -1257,6 +1260,22 @@ def test_forge_auto_entry_names_every_verdict_that_stops_ts():
                   "finds a failed or pass-with-drift test report", "adds an `unconsumed-test-report` warning"):
         assert token in entry, token
     assert "does not read the test report" not in entry
+
+
+def test_update_skills_helper_failed_fix_follows_its_message():
+    """#1315 item 15: `helper-failed` is skf-source-tree.py missing, or stopped before it printed a result. Setup brings
+    back only the first, so the Fix gives each case its own step, as load-baseline.md's message does."""
+    blocked = _slice(_read(TROUBLESHOOTING), "### Update Skill stops with `blocked` before detecting changes", "\n### ")
+    assert "`helper-failed`: `skf-source-tree.py` is missing, or it was stopped before it printed a result." in blocked
+    fix = _slice(blocked, "**Fix:**", "\n")
+    assert ("For `helper-failed`, the message says which: when `skf-source-tree.py` is missing, ask your agent to run "
+            "`bmad setup skf`; when the shell stopped it, re-run with a longer timeout for your shell tool, since a "
+            "first fetch of a large repository is slow.") in fix
+    assert "for `helper-failed`" not in fix
+    message = _read(SRC / "skf-update-skill" / "references" / "load-baseline.md")
+    for case in ("'the shell stopped it before it printed a result' when your shell tool's timeout ended it",
+                 "'it is missing; ask the bmad skill to run `bmad setup skf` from the project root'"):
+        assert case in message, case
 
 
 def test_troubleshooting_names_the_run_lock_halts():

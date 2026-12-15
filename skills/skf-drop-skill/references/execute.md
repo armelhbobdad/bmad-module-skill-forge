@@ -41,7 +41,7 @@ Every HALT in this step names its exit code, `halt_reason` and phase. In headles
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-drop-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"
 ```
 
-and display the line it prints verbatim. Write the payload as valid JSON: in the halt message and `path`, replace each backslash with / and each double quote with a backtick. The emitter gives every field the site leaves out its default (`null`, `[]` or `false`) and checks `exit_code` against `halt_reason`. If it exits non-zero or prints no line, display the halt message alone. An interactive HALT displays its message, emits nothing and then deletes the run folder (`rm -rf "{run_dir}"`), which nothing reads after it.
+and display the line it prints verbatim. Write the payload as valid JSON: in the halt message and `path`, replace each backslash with /, then escape each double quote as `\"`. The emitter gives every field the site leaves out its default (`null`, `[]` or `false`) and checks `exit_code` against `halt_reason`. If it exits non-zero or prints no line, display the halt message alone. An interactive HALT displays its message, emits nothing and then deletes the run folder (`rm -rf "{run_dir}"`), which nothing reads after it.
 
 ## MANDATORY SEQUENCE
 
@@ -62,7 +62,7 @@ uv run {updateActiveSymlinkHelper} update --skill-group "{skills_output_folder}/
 uv run {manifestOpsHelper} {skills_output_folder} set {target_skill} {keep_version} --keep-last-exported
 ```
 
-When the helper is missing, or `update` exits non-zero or prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, phase `execute:keep-active`) in every mode, before `set` runs, with the resolved `skill`, `drop_mode` and `versions_affected` in the halt envelope: "**SKF cannot make `{keep_version}` the active version:** {its `halt_message`, its first stderr line, or "the active-link helper is missing; re-install SKF"}. Nothing was changed. Re-run the drop once the cause is fixed." A `set` that exits non-zero takes the manifest-write HALT below.
+When the helper is missing, or `update` exits non-zero or prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, phase `execute:keep-active`) in every mode, before `set` runs, with the resolved `skill`, `drop_mode` and `versions_affected` in the halt envelope: "**SKF cannot make `{keep_version}` the active version:** {its `halt_message`, its first stderr line, or "the active-link helper is missing; ask the bmad skill to run `bmad setup skf` from the project root"}. Nothing was changed. Re-run the drop once the cause is fixed." A `set` that exits non-zero takes the manifest-write HALT below.
 
 Then deprecate every version in scope in one call:
 
@@ -118,7 +118,7 @@ Report: "**Rebuilt managed sections in:** {list of updated files}. {if any faile
 
    SKF never deletes through a link. Bind `files_deleted` ← `files_deleted`, `delete_failures` ← `delete_failures` (each `{path, error}`), `{bytes_freed}` ← `bytes_freed` and `{purge_status}` ← `purge_status`. An empty `affected_directories` (a manifest entry whose folders are already gone) deletes nothing and returns `success`.
 
-   When the helper is missing, delete nothing by hand: take the `failed` outcome below, with "the inventory helper that checks each delete is missing; re-install SKF" as the error of every path. On a non-zero exit, or no JSON on stdout, take the `failed` outcome too, with the helper's `error` (its stderr when stdout holds no JSON) as the error of every path.
+   When the helper is missing, delete nothing by hand: take the `failed` outcome below, with "the inventory helper that checks each delete is missing; ask the bmad skill to run `bmad setup skf` from the project root" as the error of every path. On a non-zero exit, or no JSON on stdout, take the `failed` outcome too, with the helper's `error` (its stderr when stdout holds no JSON) as the error of every path.
 
 2. **Version-level purge: repair `active`** (a whole-skill purge skips this item). Run the call below once per `target_versions` entry, with `{version}` that entry. Each version folder is already gone, so a link problem never claims `delete-failed`. Use `{updateActiveSymlinkHelper}` (SKF's `skf-update-active-symlink.py` helper under the module root) and run:
 

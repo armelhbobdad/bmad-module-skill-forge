@@ -81,7 +81,7 @@ Step 5 §7 renders the sink into the evidence report's `## Auto-Decisions` table
 
 ### 3. Validate Brief Structure
 
-Use `{validateBriefSchemaHelper}` (SKF's `skf-validate-brief-schema.py` helper under the module root). If it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `load-brief`): "Cannot validate the brief: skf-validate-brief-schema.py is missing. Re-install SKF, then re-run create-skill."
+Use `{validateBriefSchemaHelper}` (SKF's `skf-validate-brief-schema.py` helper under the module root). If it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `load-brief`): "Cannot validate the brief: skf-validate-brief-schema.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."
 
 Run the schema validator:
 

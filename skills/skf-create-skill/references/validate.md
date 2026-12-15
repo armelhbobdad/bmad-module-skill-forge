@@ -39,7 +39,7 @@ To validate the compiled SKILL.md content against the agentskills.io specificati
 
 ## MANDATORY SEQUENCE
 
-**Helpers.** Resolve `{atomicWriteHelper}`, `{descriptionGuardHelper}`, `{skillCheckHelper}` and `{frontmatterValidator}` now, each from its frontmatter key. If one is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot validate the staged skill: {the missing script} is missing. Re-install SKF, then re-run create-skill."
+**Helpers.** Resolve `{atomicWriteHelper}`, `{descriptionGuardHelper}`, `{skillCheckHelper}` and `{frontmatterValidator}` now, each from its frontmatter key. If one is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot validate the staged skill: {the missing script} is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."
 
 ### 0. Description Guard Protocol
 
@@ -151,7 +151,7 @@ This step scans nothing: the staged skill holds `evidence-report.md` and `proven
 
 The frontmatter `description` holds no angle brackets, by the Frontmatter rules of `shared/references/compile-assembly-rules.md`, and this section checks the staged description for them after every tool in this step has run, whether or not SKF Skill Check printed a result.
 
-`{frontmatterValidator}` is `{frontmatterValidatorHelper}`, SKF's `skf-validate-frontmatter.py` helper under the module root. If it is missing, or the command below prints no JSON object, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot check the staged description: skf-validate-frontmatter.py is missing or did not run. Re-install SKF, then re-run create-skill." Run:
+`{frontmatterValidator}` is `{frontmatterValidatorHelper}`, SKF's `skf-validate-frontmatter.py` helper under the module root. If it is missing, or the command below prints no JSON object, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot check the staged description: skf-validate-frontmatter.py is missing or did not run. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill." Run:
 
 ```bash
 uv run {frontmatterValidator} "<staging-skill-dir>/SKILL.md" --forbid-angle-brackets
@@ -185,7 +185,7 @@ Rely on the JSON, not the exit code: bind `{tessl_status}` ← `status`, `{tessl
 
 ### 7. Validate metadata.json
 
-**Re-derive the computed fields with `{renderMetadataStatsHelper}` in check mode** rather than re-doing the arithmetic by hand. Use `{renderMetadataStatsHelper}` (SKF's `skf-render-metadata-stats.py` helper under the module root; if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot check metadata.json: skf-render-metadata-stats.py is missing. Re-install SKF, then re-run create-skill."), then run it against the staged provenance-map and metadata.json:
+**Re-derive the computed fields with `{renderMetadataStatsHelper}` in check mode** rather than re-doing the arithmetic by hand. Use `{renderMetadataStatsHelper}` (SKF's `skf-render-metadata-stats.py` helper under the module root; if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot check metadata.json: skf-render-metadata-stats.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."), then run it against the staged provenance-map and metadata.json:
 
 ```bash
 uv run {renderMetadataStatsHelper} <staging-skill-dir>/provenance-map.json \

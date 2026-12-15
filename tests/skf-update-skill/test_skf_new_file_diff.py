@@ -568,7 +568,11 @@ class TestPipe:
                               input=json.dumps(detect(scripts=["scripts/a.sh"])), capture_output=True, text=True)
         assert proc.returncode == 2 and proc.stdout == "" and "Traceback" not in proc.stderr
         error = json.loads(proc.stderr)["error"]
-        assert error.startswith("cannot load ") and error.endswith("re-install SKF"), error
+        assert error.startswith("cannot load ") and error.endswith(
+            "then ask the bmad skill to run bmad setup skf from the project root"), error
+        # no record beside bmod-skf/scripts/ here, so the remedy says where the version is read
+        assert ('npx skills add armelhbobdad/bmad-module-skill-forge#v<version> --skill "*", -g for a global install; '
+                "<version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)") in error, error
 
     def test_a_missing_or_broken_brief_exit_2(self, tmp_path: Path) -> None:
         prov = _map(tmp_path)

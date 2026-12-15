@@ -78,6 +78,7 @@ import importlib.util
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -90,8 +91,34 @@ _MANUAL_RE = re.compile(r"(?:^|/)(?:scripts|assets)/\[MANUAL\]/")
 # folder: it loads skf-resolve-authoritative-files.py beside it.
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 CLASSIFIER = "skf-classify-changed-files.py"
+# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back at the version
+# of the record bmod-skf/bmod.toml there, then `bmad setup skf` installs the module root again.
+SKF_SKILLS_SOURCE = "armelhbobdad/bmad-module-skill-forge"
+SKF_RECORD = SHARED_SCRIPTS.parent / "bmod.toml"
+VERSION_RE = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z.+-]*\Z")
 
 _SHARED: dict[str, object] = {}
+
+
+def readd_remedy() -> str:
+    """The fix for a file missing from bmod-skf/scripts/ in the skills folder, on one line, as skf-preflight.py's
+    malformed_remedy gives it: the command names the record's [bmod] version when it reads as a version (so nothing
+    else reaches a command the user runs), else `<version>` and where to read it. No backtick, so a step that quotes
+    it in a double-quoted shell argument runs nothing."""
+    version = None
+    try:
+        table = tomllib.loads(SKF_RECORD.read_text(encoding="utf-8-sig")).get("bmod")
+        version = table.get("version") if isinstance(table, dict) else None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError, ValueError):
+        pass
+    if isinstance(version, str) and VERSION_RE.match(version.strip()):
+        tag, where = f"v{version.strip().removeprefix('v')}", ""
+    else:
+        tag = "v<version>"
+        where = "; <version> is the version under [bmod] in bmod-skf/bmod.toml in your skills folder"
+    return ("add Skill Forge again with the skills CLI at the installed version (npx skills add "
+            f'{SKF_SKILLS_SOURCE}#{tag} --skill "*", -g for a global install{where}), then ask the bmad skill to run '
+            "bmad setup skf from the project root")
 
 
 def _fail(msg: str) -> "NoReturn":  # type: ignore[valid-type]
@@ -120,7 +147,7 @@ def _shared(filename: str):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
         except Exception as exc:  # whatever the script raises, the run reports it
-            _fail(f"cannot load {filename} from {SHARED_SCRIPTS}: {exc}; re-install SKF")
+            _fail(f"cannot load {filename} from {SHARED_SCRIPTS}: {exc}; {readd_remedy()}")
         _SHARED[filename] = module
     return module
 
@@ -181,7 +208,7 @@ def load_scope(brief_path: Path, cited: set[str]):
     except ValueError as exc:  # a brief it cannot find or read
         _fail(str(exc))
     except Exception as exc:  # an out-of-date classifier, or a resolver beside it that cannot load
-        _fail(f"cannot load the brief's scope test from {SHARED_SCRIPTS}: {exc}; re-install SKF")
+        _fail(f"cannot load the brief's scope test from {SHARED_SCRIPTS}: {exc}; {readd_remedy()}")
 
 
 def collect_inventory(detect: dict) -> list[tuple[str, str]]:

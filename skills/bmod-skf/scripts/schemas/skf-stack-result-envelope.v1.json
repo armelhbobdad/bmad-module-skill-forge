@@ -108,7 +108,7 @@
         "flat-layout",
         "user-cancelled"
       ],
-      "description": "Null on success. The failure class of a HARD HALT, so a pipeline branches on it without parsing the message. helper-missing: a shared helper the run needs resolved to no path (re-install SKF). config-missing: SKF is not set up (no [modules.skf] in BMAD's config); config-legacy: an SKF 12 install is there but SKF 13 is not set up."
+      "description": "Null on success. The failure class of a HARD HALT, so a pipeline branches on it without parsing the message. helper-missing: a shared helper the run needs resolved to no path (ask the bmad skill to run bmad setup skf from the project root). config-missing: SKF is not set up (no [modules.skf] in BMAD's config); config-legacy: an SKF 12 install is there but SKF 13 is not set up."
     },
     "error": {
       "type": "object",

@@ -170,6 +170,9 @@ ASSET_TYPE_CONFIG = "config"
 ASSET_TYPE_EXAMPLE = "example"
 
 CONFIDENCE = "T1-low"
+# The fix for a helper beside this script that is missing, broken or out of date: `bmad setup skf`
+# installs every file of the module root, _bmad/skf/scripts/, again.
+SETUP_REMEDY = "ask the bmad skill to run bmad setup skf from the project root"
 
 
 # --------------------------------------------------------------------------
@@ -684,7 +687,7 @@ def load_brief_scope(brief: str):
         raise
     except Exception as exc:  # whatever the scope test raises, the run reports it on one line
         raise ValueError(f"cannot load the brief's scope test beside {Path(__file__).name}: {exc}; "
-                         "re-install SKF") from exc
+                         f"{SETUP_REMEDY}") from exc
 
 
 def _cmd_detect(args: argparse.Namespace) -> int:

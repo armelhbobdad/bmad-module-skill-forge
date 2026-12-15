@@ -1344,7 +1344,8 @@ def test_the_tag_check_reads_the_github_probe_listing():
     for needle in ("any other exit", "Do not report it missing.", "the probe's `message`",
                    "exit code 3 (resolution-failure)", "probe-error",
                    "or with the helper missing: SKF's GitHub probe (`skf-github-probe.py`) is missing from "
-                   "{project-root}/_bmad/skf/scripts/, so re-install SKF."):
+                   "{project-root}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf` from the "
+                   "project root."):
         assert needle in unavailable, needle
 
 
@@ -1637,7 +1638,7 @@ def test_a_missing_shipped_helper_halts_instead_of_a_fallback(name, placeholder,
               if file == name and f'"cause": "{cause}"' in segment]
     assert site.startswith("HARD HALT with **exit code 3 (resolution-failure)**, in interactive mode too")
     assert f"(`{script}`) is missing from {{project-root}}/_bmad/skf/scripts/" in site
-    assert f"is missing from {{project-root}}/_bmad/skf/scripts/, so re-install SKF" in site
+    assert f"is missing from {{project-root}}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf`" in site
     before = text[:text.index(site)]
     resolve = before[before.rindex(f"`{placeholder}`"):]
     # The last mention before the halt binds the placeholder to the one module-root helper.

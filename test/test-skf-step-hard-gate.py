@@ -1857,8 +1857,12 @@ class TestReportTerminalSequence:
         assert flow.count(halt) == 1
         assert "`test_report_template_path` names `{templateFile}`, which is not a readable file" in flow
         assert "`test_report_template_path` names `{templateFile}`, which lacks:" in flow
-        assert ("Point it at your copy in `{project-root}/_bmad/custom/skf-test-skill.toml` or `.user.toml`, or "
-                "re-install SKF when it is the bundled `assets/test-report-template.md`.") in flow
+        assert ("Point it at your copy in `{project-root}/_bmad/custom/skf-test-skill.toml` or `.user.toml`, or, "
+                "when it is the bundled `assets/test-report-template.md`, "
+                "add Skill Forge again with the skills CLI at the installed version (`npx skills add "
+                "armelhbobdad/bmad-module-skill-forge#v<version> --skill \"*\"`, with -g for a global install; "
+                "`<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask "
+                "the bmad skill to run `bmad setup skf` from the project root.") in flow
         assert "releases the lock and stages `{run_dir}/halt.json` as the **Halt envelope** paragraph says" in flow
         assert flow.index(halt) < flow.index("Then create it under the in-progress name")
         # One list: both stage files bind it, and it holds the template's headings, each line ended.

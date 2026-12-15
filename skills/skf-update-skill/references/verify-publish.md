@@ -9,7 +9,8 @@ descriptionGuardHelper: '{project-root}/_bmad/skf/scripts/skf-description-guard.
 updateActiveSymlinkHelper: '{project-root}/_bmad/skf/scripts/skf-update-active-symlink.py'
 # `{verifyProvenanceCompletenessHelper}`: §6's `verify`, `fix` and `relabel`.
 # Advisory: if it is missing, §6 records `Provenance: SKIP (verifier missing;
-# re-install SKF)` with a warning.
+# ask the bmad skill to run bmad setup skf from the project root)` with a
+# warning.
 verifyProvenanceCompletenessHelper: '{project-root}/_bmad/skf/scripts/skf-verify-provenance-completeness.py'
 # `{extractionPatternsData}`: §6's node-kind relabel. If it is missing, §6
 # fixes no node kind.
@@ -71,7 +72,7 @@ uv run {runStateHelper} halt --run-dir "{run_dir}" \
 SKF_JSON
 ```
 
-Pass `--tree` when load-baseline.md §6b bound `{source_tree}`, always `--lock` and `--owner`, and `--emit` in `{headless_mode}`. Until §10 closes the window, the helper first undoes what this run wrote, keeping a version the `active` link already names (§8, its `kept`); then it removes the private source tree, releases the run lock and, with `--emit`, prints the halt's `SKF_UPDATE_RESULT_JSON:` line, with a warning (`rollback-incomplete`, `source-tree-not-removed`, `run-lock-not-released`) for each step it could not finish: do none of it yourself. Tell the user in one line what it restored, removed or kept, and name each path its `failed[]` lists for the user to restore or delete by hand. Write each payload value as a JSON string: escape `"` and `\`, and write every path with `/`. Display the line it prints verbatim. When it exits 1 and its message names the payload, fix the payload once and run it again, which redoes nothing already done; when it still fails or prints no line, display the halt message alone. An interactive HALT displays its message and emits nothing. A HALT that names no payload (a helper the frontmatter says to HALT without, which is missing) takes `status: "blocked"`, `phase: "write:<the helper's file name>"` and `reason: "<the helper's file name> is missing; re-install SKF"`.
+Pass `--tree` when load-baseline.md §6b bound `{source_tree}`, always `--lock` and `--owner`, and `--emit` in `{headless_mode}`. Until §10 closes the window, the helper first undoes what this run wrote, keeping a version the `active` link already names (§8, its `kept`); then it removes the private source tree, releases the run lock and, with `--emit`, prints the halt's `SKF_UPDATE_RESULT_JSON:` line, with a warning (`rollback-incomplete`, `source-tree-not-removed`, `run-lock-not-released`) for each step it could not finish: do none of it yourself. Tell the user in one line what it restored, removed or kept, and name each path its `failed[]` lists for the user to restore or delete by hand. Write each payload value as a JSON string: escape `"` and `\`, and write every path with `/`. Display the line it prints verbatim. When it exits 1 and its message names the payload, fix the payload once and run it again, which redoes nothing already done; when it still fails or prints no line, display the halt message alone. An interactive HALT displays its message and emits nothing. A HALT that names no payload (a helper the frontmatter says to HALT without, which is missing) takes `status: "blocked"`, `phase: "write:<the helper's file name>"` and `reason: "<the helper's file name> is missing; ask the bmad skill to run bmad setup skf from the project root"`.
 
 The halt leaves `{run_dir}` in place.
 
@@ -153,7 +154,7 @@ Map the re-run's `status` to the `Provenance:` line of the write.md §4 evidence
 
 **Under the drift override** (`{workspace_drift_status}` is `overridden`, gap-driven.md §3), the verifier read `{source_root}` at HEAD, not the pinned commit, and a file or line missing at HEAD may still be at the pinned commit: end the `Provenance:` line of the Validation Summary, and each WARN this section lists for a `stale[]` finding (`file-missing`, `line-out-of-bounds`, `line-invalid`, `line-not-definition`), an unverified export or a finding `fix` left as `line-moves-skipped`, with ` (drift override: HEAD {head_short_sha} is not pinned {pinned_short_sha})`.
 
-**Verifier missing:** if `{verifyProvenanceCompletenessHelper}` is missing, record `Provenance: SKIP (verifier missing; re-install SKF)` in the evidence report's Validation Summary, add `provenance: verifier missing; re-install SKF to check provenance completeness` to `warnings[]`, recorded as **Warnings go to the run log** says, and go on to §7. Compare no set and check no line by hand: an LLM set-diff can silently pass a dropped or orphaned entry.
+**Verifier missing:** if `{verifyProvenanceCompletenessHelper}` is missing, record `Provenance: SKIP (verifier missing; ask the bmad skill to run bmad setup skf from the project root)` in the evidence report's Validation Summary, add `provenance: verifier missing; ask the bmad skill to run bmad setup skf from the project root to check provenance completeness` to `warnings[]`, recorded as **Warnings go to the run log** says, and go on to §7. Compare no set and check no line by hand: an LLM set-diff can silently pass a dropped or orphaned entry.
 
 ### 7. Run Post-Write Validation
 

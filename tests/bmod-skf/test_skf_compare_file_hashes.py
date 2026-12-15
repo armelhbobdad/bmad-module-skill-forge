@@ -646,7 +646,7 @@ class TestNotChecked:
         reason = payload["added_not_checked"]
         assert payload["added"] == [] and payload["stats"]["added"] == 0
         assert reason.startswith(f"cannot load {missing} beside skf-compare-file-hashes.py: ") and "\n" not in reason
-        assert reason.endswith("re-install SKF") and reason.count("re-install SKF") == 1, reason
+        assert reason.endswith(mod.SETUP_REMEDY) and reason.count("bmad setup skf") == 1, reason
         assert payload["removed"] == ["scripts/gone.sh"] and [c["path"] for c in payload["changed"]] == ["scripts/b.sh"]
 
     @pytest.mark.parametrize("value", ["", "  "], ids=["empty", "blank"])
