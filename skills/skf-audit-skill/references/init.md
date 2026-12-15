@@ -20,7 +20,7 @@ Load the existing skill artifacts, provenance map, and forge tier configuration 
 
 ## Rules
 
-- Focus only on loading skill artifacts and establishing the baseline — do not perform any diff or analysis
+- Focus only on loading skill artifacts and establishing the baseline; do not perform any diff or analysis
 - Do not proceed if skill path is invalid or SKILL.md not found
 - Present the baseline summary clearly, and ask for confirmation only when §7 finds a reason to doubt the baseline
 - A skill is audited against the baseline it recorded: a provenance map for a skill built from source (§4), the documents' content hashes for a docs-only skill (§3). A skill that records neither stops at step 1 (`no-baseline`)
@@ -37,7 +37,7 @@ Display the line it prints, then stop with the halt's exit code. If the emitter 
 
 ### 1. Get Skill Path
 
-"**Audit Skill — Drift Detection**
+"**Audit Skill: Drift Detection**
 
 Which skill would you like to audit? Please provide the skill name or path."
 
@@ -128,12 +128,12 @@ uv run {forgeTierRwHelper} effective --target "{sidecar_path}/forge-tier.yaml" -
 Load the following from the skill directory:
 
 **Required:**
-- `SKILL.md` — The skill document to audit
-- `metadata.json` — Skill metadata (version, created date, export count)
+- `SKILL.md`: The skill document to audit
+- `metadata.json`: Skill metadata (version, created date, export count)
 
 **Extract from metadata.json:**
 - `name`, `version` and `generation_date`
-- `source_root` — Resolved source code path used during extraction
+- `source_root`: Resolved source code path used during extraction
 - `source_repo`: the repository the skill was built from, which the [C] of `upstream-checkout.md` reads a newer ref of (`{source_repo}`, an empty string when the field is null or missing)
 
 **Baseline facts.** `{loadProvenanceHelper}` is SKF's `skf-load-provenance.py` helper under the module root (On Activation checked that one exists). From `{project-root}`, run it once, with a null `{provenanceMap}` passed as an empty string (on §1's `SKILL_NOT_FOUND` full-path branch, `{resolved_skill_package}` is the path as given):
@@ -161,10 +161,10 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
   uv run {loadProvenanceHelper} normalize {provenanceMap} --age-from-last-update
   ```
 
-  Parse the emitted JSON and stash these fields in workflow context (downstream steps read them directly — no re-walk):
-  - `{bounded_scan_files}` — sorted POSIX list, union of `entries[].source_file` and `file_entries[].source_file`. Step 2 `re-index.md` consumes this as the bounded scan list.
+  Parse the emitted JSON and stash these fields in workflow context (downstream steps read them directly, no re-walk):
+  - `{bounded_scan_files}`: sorted POSIX list, union of `entries[].source_file` and `file_entries[].source_file`. Step 2 `re-index.md` consumes this as the bounded scan list.
   - `{is_stack_skill}`, `{legacy_stack_provenance}` and `{compose_mode_stack}`: stack-skill flags (see Stack Skill Detection below for downstream branching). §6 records them in the drift report's frontmatter, and the later steps read them there.
-  - `{source_root}`, `{baseline_commit}`, `{baseline_ref}` — used by §5 Resolve Source Path and §5b Detect Upstream Drift.
+  - `{source_root}`, `{baseline_commit}`, `{baseline_ref}`: used by §5 Resolve Source Path and §5b Detect Upstream Drift.
   - `{export_count}` ← `export_count`, `{provenance_generated_at}` ← `generated_at` and `{provenance_age_days}` ← `age_days`: the baseline facts §7 shows and §6 records. `age_days` counts from the map's `last_update`, which each Update Skill run writes, else from its `generated_at`, which Create Skill writes, else from the file's modification time: the age §3's `baseline_old` reads and Update Skill's baseline shows.
 
   If the script exits non-zero, HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `init:provenance`, `"path": "{provenanceMap}"`, showing its stderr: the map is structurally invalid and downstream steps cannot proceed.

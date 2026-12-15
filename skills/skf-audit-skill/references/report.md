@@ -16,10 +16,10 @@ Finalize the drift report by completing the Audit Summary with calculated metric
 
 ## Rules
 
-- Focus on completing the report — summary, remediation, provenance
+- Focus on completing the report: summary, remediation, provenance
 - Do not discover new drift items or reclassify severity
 - Remediation suggestions must be practical: what to change, where, and why
-- Chains to the local health-check step via `{nextStepFile}` after completion — the user-facing summary is NOT the terminal step
+- Chains to the local health-check step via `{nextStepFile}` after completion: the user-facing summary is NOT the terminal step
 - The post-audit hook runs `{resolveCustomizationHelper}`, read from the frontmatter when it is not bound.
 - `{compose_mode_stack}` is the `compose_mode_stack` value step 1 §6 wrote into {outputFile}'s frontmatter: read it there, not from memory, so a compacted session still skips the snapshot a compose-mode stack does not have
 - `{docs_only_skill}` is the `docs_only_skill` value step 1 §6 wrote into {outputFile}'s frontmatter: read it there, not from memory, so a compacted session still skips the snapshot and words the doc drift line for a docs-only skill
@@ -153,7 +153,7 @@ If finalizing the report fails (read-only mount, disk full, permissions denied) 
 
 Present a concise completion summary to the user conveying: the skill name, the **overall drift score** (CLEAN / MINOR / SIGNIFICANT / CRITICAL), the severity-count table (CRITICAL / HIGH / MEDIUM / LOW / Total), and the saved report path (`{outputFile}`). Close with the recommendation §2's Workflow Recommendation chose: each block it wrote, read from `{outputFile}`.
 
-This summary reads as final but is **not** the terminal step — proceed to §6.
+This summary reads as final but is **not** the terminal step: proceed to §6.
 
 ### Result Contract
 
