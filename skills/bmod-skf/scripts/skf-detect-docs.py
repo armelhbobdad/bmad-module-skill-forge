@@ -302,20 +302,37 @@ that cannot be read or decoded as UTF-8.
 Subcommand: filter-urls
 ---------------------------------------------------------------------------
 
-The subpages step 3c may fetch for a root page: the URLs a site map, a
-sitemap.xml or a crawl found, cut to the root page's own site.
+The subpages step 3c may fetch for a root page: the URLs an llms.txt, a
+site map, a sitemap.xml or a crawl found, cut to the root page's own site.
 
   uv run skills/bmod-skf/scripts/skf-detect-docs.py filter-urls \\
-      --root <url> <source>
+      --root <url> [--robots <file>] [--user-agent <agent>] \\
+      [--from <url>] <source>
 
 Input `<source>` (a file, or `-` for stdin), read as UTF-8 and gunzipped
 first when it is gzip compressed (a `.xml.gz` sitemap):
   - a sitemap.xml (its `<loc>` values), or
   - a JSON array of URL strings or `{url, title?}` objects, or an object
     with such an array under `links` or `urls` (a map tool's result), or
+  - a Markdown text, such as an llms.txt or a page: its links, the link
+    text as each one's title, and none inside a code span or a fenced
+    code block, where a link is example text, or
   - one URL per line.
 A URL given as a path from the site root (`/docs/api`) is read against
 the root URL.
+
+--robots names the root site's robots.txt as fetched (a missing, empty or
+unreadable file reads as none): a URL on that site its rules disallow is
+dropped, as docs-ladder reads them, for the --user-agent given, else `*`.
+
+--from names the URL the input was fetched from. An llms-full.txt or
+llms.txt is used only when it is neither empty nor an HTML page (a site
+that answers every path with its app) and, when it sits outside the
+root's docs folder (the host root's, for docs under /docs/), names at
+least one URL on the root's host with every such URL under that folder:
+a host-root file can be another corpus, such as a blog's. An unused file
+gives no URL, an llms-full.txt never does (the file is itself the page),
+and an llms.txt that keeps no URL is not used.
 
 A URL is kept when it is http or https, on the root URL's registrable
 domain (any subdomain of it), not the root page itself, not a repeat once
@@ -338,7 +355,11 @@ Output (JSON object on stdout):
               "terms": ["api", "reference", ...]}],   # input order
     "sitemaps": ["<url>", ...],   # same-site .xml / .xml.gz URLs
     "stats": {"input", "kept", "other_domain", "excluded_path",
-              "not_http", "duplicate", "root", "sitemap"}
+              "not_http", "duplicate", "root", "sitemap"},
+    "disallowed": ["<url>", ...],  # with a robots.txt read; stats then
+                                   # count them as "disallowed" too
+    "from": {"url", "kind": "llms-full" | "llms" | "other",
+             "used": true | false, "reason": "..." | null}   # with --from
   }
 
 `terms` lists the API words (API_TERMS) the URL path or title holds, to
@@ -349,6 +370,51 @@ and filter in turn.
 Exit 0 once JSON is printed; exit 2 on malformed args, an input that
 cannot be read or decoded as UTF-8, malformed JSON or a root URL that is
 not http or https.
+
+---------------------------------------------------------------------------
+Subcommand: docs-ladder
+---------------------------------------------------------------------------
+
+The files step 3c tries for a documentation root before it reads a
+sitemap, cheapest first, and the sitemaps it reads then, each one the
+site's robots.txt allows.
+
+  uv run skills/bmod-skf/scripts/skf-detect-docs.py docs-ladder \\
+      --root <url> [--user-agent <agent>] [<robots>]
+
+<robots> is the site's robots.txt (`<scheme>://<host>/robots.txt`) as
+fetched, a file or `-` for stdin. A missing, empty or unreadable one reads
+as none, and lists the files with nothing left out. Its rules are those
+of the groups that name a product token of --user-agent (`Claude-User`,
+or each `name/version` of a full string such as `Mozilla/5.0
+(compatible; ClaudeBot/1.0)`), else of the `*` groups, as RFC 9309 reads
+them: the rule with the longest path that matches a URL's path and query
+decides, an Allow winning a tie, `*` matching any run of characters and a
+final `$` the end; a URL no rule matches is allowed. Only the first 500
+KiB are read.
+
+The docs folder is the root's path when it ends with `/`, the folder
+above a last segment with a file extension (`/docs/index.html`), else the
+path read as a folder (`/docs`, `/intro`).
+
+Output (JSON object on stdout):
+  {
+    "root": "<url>",
+    "docs_folder": "/docs/",
+    "robots": {"url", "read": true | false, "user_agent": "*" | "<token>",
+               "rules": [{"allow": true | false, "path": "/..."}]},
+    "llms": ["<url>", ...],      # in the order to try them
+    "sitemaps": ["<url>", ...],  # to read, each through filter-urls
+    "disallowed": ["<url>", ...] # left out of llms and sitemaps
+  }
+
+`llms` lists `llms-full.txt`, then `llms.txt`, in the docs folder, then
+at the host root when the docs folder is not the root (filter-urls
+--from checks a host-root file before it is used). `sitemaps` lists the
+docs folder's `sitemap.xml` (the one step 3c read before this ladder),
+then each Sitemap robots.txt names on the root's registrable domain.
+Exit 0 once JSON is printed; exit 2 on malformed args or a root URL that
+is not http or https.
 """
 
 from __future__ import annotations
@@ -1934,9 +2000,12 @@ def _api_terms(path: str, title: str) -> List[str]:
 
 
 def _candidate_urls(text: str, source_label: str) -> List[Tuple[str, Optional[str]]]:
-    """(url, title) pairs from a sitemap, a JSON list or map result, or one URL per line.
+    """(url, title) pairs from a sitemap, a JSON list or map result, a
+    Markdown text's links (an llms.txt or a page; none inside its code), or
+    one URL per line.
 
-    Raises ValueError on malformed JSON or a JSON shape with no URL list.
+    Raises ValueError on malformed JSON that holds no Markdown link, or a
+    JSON shape with no URL list.
     """
     stripped = text.lstrip()
     if stripped.startswith("<"):
@@ -1945,6 +2014,9 @@ def _candidate_urls(text: str, source_label: str) -> List[Tuple[str, Optional[st
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
+            links = _markdown_links(text)
+            if links:
+                return links
             raise ValueError(f"malformed JSON in {source_label}: {exc}") from exc
         if isinstance(data, dict):
             items = next((data[k] for k in ("links", "urls") if isinstance(data.get(k), list)), None)
@@ -1961,6 +2033,9 @@ def _candidate_urls(text: str, source_label: str) -> List[Tuple[str, Optional[st
                 title = item.get("title")
                 out.append((item["url"], title if isinstance(title, str) else None))
         return out
+    links = _markdown_links(text)
+    if links:
+        return links
     return [(line.strip(), None) for line in text.splitlines() if line.strip()]
 
 
@@ -1969,8 +2044,10 @@ def _url_key(parts: urllib.parse.SplitResult) -> str:
     return parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower(), fragment="").geturl()
 
 
-def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]]) -> Dict[str, Any]:
-    """Cut subpage candidates to the root page's site and drop non-API pages."""
+def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]],
+                robots: Optional["_Robots"] = None) -> Dict[str, Any]:
+    """Cut subpage candidates to the root page's site, drop non-API pages and,
+    when a robots.txt was read, each URL on its site it disallows."""
     root_parts = urllib.parse.urlsplit(root.strip())
     if root_parts.scheme.lower() not in ("http", "https") or not root_parts.hostname:
         raise ValueError(f"root is not an http or https URL: {root!r}")
@@ -1980,6 +2057,10 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]]) -> Dict[
              "not_http": 0, "duplicate": 0, "root": 0, "sitemap": 0}
     kept: List[Dict[str, Any]] = []
     sitemaps: List[str] = []
+    disallowed: List[str] = []
+    read_robots = robots is not None and robots.read
+    if read_robots:
+        stats["disallowed"] = 0
     seen: set = set()
     for url, title in candidates:
         url = url.strip()
@@ -2005,6 +2086,10 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]]) -> Dict[
         if registrable_domain(host) != domain:
             stats["other_domain"] += 1
             continue
+        if read_robots and not robots.allows(key):
+            stats["disallowed"] += 1
+            disallowed.append(key)
+            continue
         if parts.path.lower().endswith((".xml", ".xml.gz")):
             # A sitemap index lists sitemaps, not pages.
             sitemaps.append(key)
@@ -2015,7 +2100,10 @@ def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]]) -> Dict[
             continue
         kept.append({"url": key, "title": title, "terms": _api_terms(parts.path, title or "")})
     stats["kept"] = len(kept)
-    return {"root": root, "registrable_domain": domain, "kept": kept, "sitemaps": sitemaps, "stats": stats}
+    result = {"root": root, "registrable_domain": domain, "kept": kept, "sitemaps": sitemaps, "stats": stats}
+    if read_robots:
+        result["disallowed"] = disallowed
+    return result
 
 
 def _cmd_filter_urls(argv: List[str]) -> int:
@@ -2029,11 +2117,20 @@ def _cmd_filter_urls(argv: List[str]) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--root", required=True, help="the root page's URL")
+    parser.add_argument("--robots", default=None,
+                        help="the root site's robots.txt as fetched (a file): a URL on that site it disallows is "
+                             "dropped; a missing, empty or unreadable one reads as none")
+    parser.add_argument("--user-agent", default=None,
+                        help="the user agent the fetch tool sends: robots.txt's rules for it apply, else those for *")
+    parser.add_argument("--from", dest="from_url", default=None,
+                        help="the URL the input was fetched from: an llms-full.txt or llms.txt there is checked "
+                             "before it is used")
     parser.add_argument(
         "source",
         help=(
             "a sitemap.xml, a JSON array of URLs or {url, title} objects (or an "
-            "object with a links or urls array), or one URL per line; - for stdin"
+            "object with a links or urls array), a Markdown text such as an "
+            "llms.txt, or one URL per line; - for stdin"
         ),
     )
     args = parser.parse_args(argv)
@@ -2045,7 +2142,352 @@ def _cmd_filter_urls(argv: List[str]) -> int:
         return 2
     label = "<stdin>" if args.source == "-" else args.source
     try:
-        result = filter_urls(args.root, _candidate_urls(text, label))
+        source = llms_source(args.root, args.from_url, text) if args.from_url else None
+        unread = source is not None and (not source["used"] or source["kind"] == "llms-full")
+        robots = _Robots(args.root, _robots_text(args.robots), args.user_agent)
+        result = filter_urls(args.root, [] if unread else _candidate_urls(text, label), robots)
+    except ValueError as exc:
+        json.dump({"error": str(exc), "code": "INVALID_INPUT"}, sys.stderr)
+        sys.stderr.write("\n")
+        return 2
+    if source is not None:
+        if source["kind"] == "llms" and source["used"] and not result["kept"]:
+            source.update(used=False, reason="keeps no page")
+        result["from"] = source
+    json.dump(result, sys.stdout, separators=(",", ":"))
+    sys.stdout.write("\n")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: docs-ladder, the cheap discovery files tried before a sitemap
+# ---------------------------------------------------------------------------
+
+# The llms files tried for a documentation root, full text first.
+LLMS_FILES = ("llms-full.txt", "llms.txt")
+
+# robots.txt is read up to this size, the least RFC 9309 asks a crawler to read.
+ROBOTS_MAX_BYTES = 500 * 1024
+# The wildcard rule pieces one robots.txt may cost to read, all URLs of a
+# call together: about ten seconds of finds. A sitemap of 5,000 URLs under
+# 100 rules that start with `/*` costs 1,000,000 (measured).
+ROBOTS_MATCH_BUDGET = 20_000_000
+
+_ROBOTS_LINE_RE = re.compile(r"^\s*([A-Za-z-]+)\s*:(.*)$")
+# A Markdown link that is not an image: its text (on one line) and its
+# target, less any <> and title. Both are bounded, so a file of unclosed
+# brackets costs at most a bounded scan from each one.
+_MD_TARGET_RE = re.compile(
+    r"(?<!!)\[([^\]\n]{0,500})\]\(\s*<?([^\s()<>]{1,2048})>?(?:\s+(?:\"[^\"\n]{0,1000}\"|'[^'\n]{0,1000}'))?\s*\)")
+_NAMED_URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
+
+
+def docs_folder(root: str) -> str:
+    """The folder a documentation root's pages sit under: the root's path
+    when it ends with `/`, the folder above a last segment that has a file
+    extension (`/docs/index.html`), else the path read as a folder (`/docs`,
+    `/intro`)."""
+    path = urllib.parse.urlsplit(root.strip()).path or "/"
+    if path.endswith("/"):
+        return path
+    head, _, last = path.rpartition("/")
+    return head + "/" if "." in last else path + "/"
+
+
+def _origin(parts: urllib.parse.SplitResult) -> str:
+    """A URL's origin as robots.txt is scoped to it: scheme and host (with
+    its port), in lower case."""
+    return f"{parts.scheme.lower()}://{parts.netloc.lower()}"
+
+
+def parse_robots(text: str) -> Dict[str, Any]:
+    """robots.txt as RFC 9309 reads it: its groups (the user agents that open
+    each, in lower case, and its allow and disallow rules) and the Sitemap
+    URLs it names. A rule before any User-agent line, and an empty rule, is
+    ignored; lines of any other key neither open nor close a group."""
+    groups: List[Dict[str, Any]] = []
+    sitemaps: List[str] = []
+    current: Optional[Dict[str, Any]] = None
+    opening = False
+    for raw in text.splitlines():
+        m = _ROBOTS_LINE_RE.match(raw.split("#", 1)[0])
+        if not m:
+            continue
+        key, value = m.group(1).lower(), m.group(2).strip()
+        if key == "user-agent":
+            if not opening:
+                current = {"agents": [], "rules": []}
+                groups.append(current)
+                opening = True
+            current["agents"].append(_product_token(value))
+        elif key in ("allow", "disallow"):
+            opening = False
+            if current is not None and value:
+                current["rules"].append({"allow": key == "allow", "path": value})
+        elif key == "sitemap" and value:
+            sitemaps.append(value)
+    return {"groups": groups, "sitemaps": sitemaps}
+
+
+def _product_token(user_agent: Optional[str]) -> str:
+    """The product token of a user agent (`Claude-User/1.0` gives
+    `claude-user`), in lower case; `*` for none."""
+    words = (user_agent or "").strip().split()
+    return words[0].split("/", 1)[0].lower() if words and words[0].split("/", 1)[0] else "*"
+
+
+def _agent_tokens(user_agent: Optional[str]) -> List[str]:
+    """The product tokens a user agent names, in lower case: `Claude-User`
+    alone, or each `name/version` of a full string (`Mozilla/5.0
+    (compatible; ClaudeBot/1.0)` names `mozilla` and `claudebot`)."""
+    text = (user_agent or "").strip()
+    if not text:
+        return []
+    tokens = [t.lower() for t in re.findall(r"([A-Za-z][\w.-]*)/", text)]
+    first = _product_token(text)
+    return tokens if first in tokens or first == "*" else [first] + tokens
+
+
+def robots_rules(robots: Dict[str, Any], user_agent: Optional[str]) -> Tuple[str, List[Dict[str, Any]]]:
+    """(the user agent whose rules apply, the rules): those of every group
+    that names the first of `user_agent`'s product tokens any group names,
+    else of every `*` group, else none."""
+    for token in _agent_tokens(user_agent):
+        named = [g for g in robots["groups"] if token in g["agents"]]
+        if named:
+            return token, [r for g in named for r in g["rules"]]
+    return "*", [r for g in robots["groups"] if "*" in g["agents"] for r in g["rules"]]
+
+
+def _robots_match(pattern: str, target: str) -> bool:
+    """True when a robots.txt path pattern matches the start of `target`
+    (all of it when the pattern ends with `$`); `*` stands for any run of
+    characters. Each literal piece is found with one str.find, leftmost
+    first, which finds a match whenever one exists; no regular expression
+    is built, so no pattern can make the match backtrack."""
+    anchored = pattern.endswith("$")
+    pieces = (pattern[:-1] if anchored else pattern).split("*")
+    if not target.startswith(pieces[0]):
+        return False
+    at = len(pieces[0])
+    if len(pieces) == 1:
+        return not anchored or at == len(target)
+    for piece in pieces[1:-1]:
+        found = target.find(piece, at)
+        if found < 0:
+            return False
+        at = found + len(piece)
+    last = pieces[-1]
+    if anchored:
+        return target.endswith(last) and len(target) - len(last) >= at
+    return target.find(last, at) >= 0
+
+
+class _RobotsRules:
+    """One user agent's robots.txt rules, read for many URLs. The plain
+    rules sit in dicts looked up by the target's own prefixes; the wildcard
+    rules are tried only when the piece before their first `*` starts the
+    target, longest first, and stop at the first match. Their pieces cost
+    at most ROBOTS_MATCH_BUDGET finds in all: past that, every URL reads as
+    disallowed, so a robots.txt too costly to read never lets a URL through
+    unchecked."""
+
+    def __init__(self, rules: List[Dict[str, Any]]):
+        self.plain: Dict[str, bool] = {}
+        self.exact: Dict[str, bool] = {}
+        wild: Dict[Tuple[str, bool], None] = {}
+        for rule in rules:
+            path, allow = rule["path"], rule["allow"]
+            if "*" in path:
+                wild[(path, allow)] = None
+            elif path.endswith("$"):
+                self.exact[path[:-1]] = self.exact.get(path[:-1], False) or allow
+            else:
+                self.plain[path] = self.plain.get(path, False) or allow
+        self.lengths = sorted({len(p) for p in self.plain}, reverse=True)
+        self.wild: Dict[str, List[Tuple[int, bool, str]]] = {}
+        for path, allow in wild:
+            self.wild.setdefault(path.split("*", 1)[0], []).append((len(path), allow, path))
+        for bucket in self.wild.values():
+            bucket.sort(reverse=True)  # the longest first, an allow before a disallow of its length
+        self.wild_lengths = sorted({len(k) for k in self.wild}, reverse=True)
+        self.budget = ROBOTS_MATCH_BUDGET
+
+    def allows(self, target: str) -> bool:
+        if target == "/robots.txt":
+            return True
+        best: Optional[Tuple[int, bool]] = None
+        for size in self.lengths:
+            if size <= len(target) and target[:size] in self.plain:
+                best = (size, self.plain[target[:size]])
+                break
+        if target in self.exact:
+            key = (len(target) + 1, self.exact[target])
+            best = key if best is None or key > best else best
+        for size in self.wild_lengths:
+            if size > len(target) or target[:size] not in self.wild:
+                continue
+            for length, allow, pattern in self.wild[target[:size]]:
+                if best is not None and (length, allow) <= best:
+                    break
+                self.budget -= pattern.count("*") + 1
+                if self.budget < 0:
+                    return False
+                if _robots_match(pattern, target):
+                    best = (length, allow)
+                    break
+        return best is None or best[1]
+
+
+def _robots_target(url: str) -> str:
+    """The part of a URL robots.txt rules match: its path and query."""
+    parts = urllib.parse.urlsplit(url)
+    return (parts.path or "/") + ("?" + parts.query if parts.query else "")
+
+
+def robots_allows(rules: List[Dict[str, Any]], url: str) -> bool:
+    """True when the rules let `url` be fetched: the rule with the longest
+    path that matches the URL's path and query decides, an allow winning a
+    tie; no matching rule allows it, and /robots.txt is always allowed."""
+    return _RobotsRules(rules).allows(_robots_target(url))
+
+
+class _Robots:
+    """The robots.txt rules of one site for one user agent: `allows(url)` is
+    False for a URL on that site the rules disallow, and True for any other."""
+
+    def __init__(self, root: str, text: Optional[str], user_agent: Optional[str]):
+        parts = urllib.parse.urlsplit(root.strip())
+        self.origin = _origin(parts)
+        self.read = bool(text and text.strip())
+        parsed = parse_robots(text) if self.read else {"groups": [], "sitemaps": []}
+        self.user_agent, self.rules = robots_rules(parsed, user_agent)
+        self.sitemaps = parsed["sitemaps"]
+        self._matcher = _RobotsRules(self.rules)
+
+    def allows(self, url: str) -> bool:
+        try:
+            parts = urllib.parse.urlsplit(url)
+            if _origin(parts) != self.origin:
+                return True
+        except ValueError:
+            return True
+        return self._matcher.allows(_robots_target(url))
+
+
+def docs_ladder(root: str, robots_text: Optional[str], user_agent: Optional[str] = None) -> Dict[str, Any]:
+    """The files step 3c tries for a documentation root before its sitemap,
+    and the sitemaps it reads then, each robots.txt allows."""
+    parts = urllib.parse.urlsplit(root.strip())
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        raise ValueError(f"root is not an http or https URL: {root!r}")
+    robots = _Robots(root, robots_text, user_agent)
+    origin, folder = robots.origin, docs_folder(root)
+    llms = [origin + folder + name for name in LLMS_FILES]
+    if folder != "/":
+        llms += [origin + "/" + name for name in LLMS_FILES]
+    domain = registrable_domain(parts.hostname)
+    sitemaps = [origin + folder + "sitemap.xml"]
+    for url in robots.sitemaps:
+        try:
+            named = urllib.parse.urlsplit(url)
+            host = named.hostname
+        except ValueError:
+            continue
+        if named.scheme.lower() in ("http", "https") and host and registrable_domain(host) == domain \
+                and url not in sitemaps:
+            sitemaps.append(url)
+    disallowed = [u for u in llms + sitemaps if not robots.allows(u)]
+    return {
+        "root": root,
+        "docs_folder": folder,
+        "robots": {"url": origin + "/robots.txt", "read": robots.read, "user_agent": robots.user_agent,
+                   "rules": robots.rules},
+        "llms": [u for u in llms if robots.allows(u)],
+        "sitemaps": [u for u in sitemaps if robots.allows(u)],
+        "disallowed": disallowed,
+    }
+
+
+def _markdown_links(text: str) -> List[Tuple[str, Optional[str]]]:
+    """(target, link text or None) of each Markdown link outside the text's
+    code spans and fenced blocks, images left out."""
+    return [(m.group(2), m.group(1).strip() or None) for m in _MD_TARGET_RE.finditer(_outside_code(text))]
+
+
+def _named_urls(text: str) -> List[str]:
+    """The http and https URLs a Markdown text names outside its code: link
+    targets and bare URLs alike."""
+    return [m.group(0).rstrip(".,;:!?") for m in _NAMED_URL_RE.finditer(_outside_code(text))]
+
+
+def _under(path: str, folder: str) -> bool:
+    """True when a URL path is the docs folder or a path under it."""
+    return path.startswith(folder) or path == folder.rstrip("/")
+
+
+_HTML_START_RE = re.compile(r"<(?:!doctype\s+html|html|head|body)\b", re.IGNORECASE)
+
+
+def llms_source(root: str, source_url: str, text: str) -> Dict[str, Any]:
+    """What filter-urls says of an input it read from `source_url`: its kind
+    and whether step 3c uses it. Any file but an llms file is used. An llms
+    file is not used when it is empty or an HTML page (a site that answers
+    every path with its app), nor, when it sits outside the root's docs
+    folder (the host root's, for docs under /docs/), unless it names at least
+    one URL on the root's host and every such URL falls under that folder."""
+    parts = urllib.parse.urlsplit(source_url.strip())
+    name = parts.path.rsplit("/", 1)[-1].lower()
+    kind = {"llms-full.txt": "llms-full", "llms.txt": "llms"}.get(name, "other")
+    info: Dict[str, Any] = {"url": source_url, "kind": kind, "used": True, "reason": None}
+    if kind == "other":
+        return info
+    if not text.strip() or _HTML_START_RE.search(text[:2048]):
+        info.update(used=False, reason="empty, or an HTML page rather than an llms file")
+        return info
+    root_parts = urllib.parse.urlsplit(root.strip())
+    folder, host = docs_folder(root), (root_parts.hostname or "").lower()
+    if (parts.hostname or "").lower() == host and _under(parts.path, folder):
+        return info
+    on_host = [u for u in _named_urls(text) if (urllib.parse.urlsplit(u).hostname or "").lower() == host]
+    outside = [u for u in on_host if not _under(urllib.parse.urlsplit(u).path, folder)]
+    if not on_host:
+        info.update(used=False, reason=f"outside {folder} and names no page on {host}")
+    elif outside:
+        info.update(used=False, reason=f"outside {folder} and names {len(outside)} page(s) outside it, "
+                                       f"such as {outside[0]}")
+    return info
+
+
+def _robots_text(path: Optional[str]) -> Optional[str]:
+    """The robots.txt a --robots path names, up to ROBOTS_MAX_BYTES; None when
+    no path is given or the file is missing or cannot be read, which reads
+    as no robots.txt at all."""
+    if path is None or (path != "-" and not Path(path).is_file()):
+        return None
+    text, _ = _read_source(path)
+    return text[:ROBOTS_MAX_BYTES] if text is not None else None
+
+
+def _cmd_docs_ladder(argv: List[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="skf-detect-docs.py docs-ladder",
+        description=(
+            "List the llms files and sitemaps create-skill step 3c tries for a "
+            "documentation root, each one the site's robots.txt allows."
+        ),
+        epilog=_doc_section("docs-ladder"),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--root", required=True, help="the root page's URL")
+    parser.add_argument("--user-agent", default=None,
+                        help="the user agent the fetch tool sends: robots.txt's rules for it apply, else those for *")
+    parser.add_argument("robots", nargs="?", default=None,
+                        help="the site's robots.txt as fetched (a file, or - for stdin); a missing, empty or "
+                             "unreadable one reads as none")
+    args = parser.parse_args(argv)
+    try:
+        result = docs_ladder(args.root, _robots_text(args.robots), args.user_agent)
     except ValueError as exc:
         json.dump({"error": str(exc), "code": "INVALID_INPUT"}, sys.stderr)
         sys.stderr.write("\n")
@@ -2097,6 +2539,8 @@ def main() -> int:
         return _cmd_page_metrics(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "filter-urls":
         return _cmd_filter_urls(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "docs-ladder":
+        return _cmd_docs_ladder(sys.argv[2:])
 
     parser = argparse.ArgumentParser(
         description="Detect documentation URLs for a GitHub repository.",

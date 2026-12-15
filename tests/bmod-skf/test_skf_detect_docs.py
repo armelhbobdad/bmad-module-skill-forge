@@ -2435,6 +2435,256 @@ class TestFilterUrlsCli:
 
 
 # --------------------------------------------------------------------------
+# docs-ladder: robots.txt, then llms files, then sitemaps (A5)
+# --------------------------------------------------------------------------
+
+ROBOTS = """# a comment line
+User-agent: *
+Disallow: /docs/internal/
+Allow: /docs/internal/public-api
+Disallow: /*.pdf$
+Disallow:
+
+User-agent: Claude-User
+User-agent: other-bot
+Disallow: /docs/
+
+Sitemap: https://example.com/sitemap-docs.xml
+Sitemap: https://cdn.elsewhere.net/sitemap.xml
+Crawl-delay: 5
+"""
+
+
+def _robots_rules(text: str, agent: Optional[str] = None) -> List[Dict[str, Any]]:
+    return mod.robots_rules(mod.parse_robots(text), agent)[1]
+
+
+class TestRobots:
+    def test_groups_and_sitemaps(self):
+        robots = mod.parse_robots(ROBOTS)
+        assert [g["agents"] for g in robots["groups"]] == [["*"], ["claude-user", "other-bot"]]
+        assert robots["groups"][0]["rules"] == [
+            {"allow": False, "path": "/docs/internal/"}, {"allow": True, "path": "/docs/internal/public-api"},
+            {"allow": False, "path": "/*.pdf$"}]
+        assert robots["sitemaps"] == ["https://example.com/sitemap-docs.xml", "https://cdn.elsewhere.net/sitemap.xml"]
+
+    @pytest.mark.parametrize("agent, used", [
+        (None, "*"), ("Claude-User", "claude-user"), ("claude-user/1.0", "claude-user"), ("SomeBot", "*"),
+        ("Mozilla/5.0 (compatible; Claude-User/1.0; +https://example.com/bot)", "claude-user"),
+    ])
+    def test_the_named_group_else_star(self, agent, used):
+        assert mod.robots_rules(mod.parse_robots(ROBOTS), agent)[0] == used
+
+    @pytest.mark.parametrize("path, allowed", [
+        ("/docs/api", True),
+        ("/docs/internal/notes", False),
+        ("/docs/internal/public-api/v2", True),   # the longer Allow wins
+        ("/files/guide.pdf", False),
+        ("/files/guide.pdf?x=1", True),           # `$` ends the path and query
+        ("/robots.txt", True),
+    ])
+    def test_the_longest_match_decides(self, path, allowed):
+        assert mod.robots_allows(_robots_rules(ROBOTS), "https://example.com" + path) is allowed
+
+    def test_an_allow_wins_a_tie_and_a_rule_before_any_agent_is_ignored(self):
+        rules = _robots_rules("Disallow: /\nUser-agent: *\nDisallow: /a\nAllow: /a\n")
+        assert rules == [{"allow": False, "path": "/a"}, {"allow": True, "path": "/a"}]
+        assert mod.robots_allows(rules, "https://h/a/b") is True
+
+    @pytest.mark.parametrize("pattern, path, matches", [
+        ("/a*c", "/abbbc/x", True), ("/a*c$", "/abbbc", True), ("/a*c$", "/abbbcd", False),
+        ("*", "/", True), ("/a**b", "/ab", True), ("/x", "/a", False),
+        ("/" + "*a" * 40 + "b", "/" + "a" * 4000, False),
+    ], ids=["star", "anchored", "anchored-miss", "any", "double-star", "miss", "many-stars"])
+    def test_a_path_pattern(self, pattern, path, matches):
+        assert mod._robots_match(pattern, path) is matches
+
+    def test_an_exact_rule_and_a_repeated_rule(self):
+        rules = _robots_rules("User-agent: *\nDisallow: /docs/old$\nDisallow: /docs/old$\nAllow: /docs/o\n")
+        assert [mod.robots_allows(rules, "https://h" + p) for p in ("/docs/old", "/docs/old/x", "/docs/o")] == [
+            False, True, True]
+
+    def test_a_robots_txt_too_costly_to_read_lets_nothing_through(self, monkeypatch):
+        """Past ROBOTS_MATCH_BUDGET wildcard pieces in one call, every URL reads as disallowed, so a hostile
+        robots.txt can make the check stop but never lets a URL through unchecked."""
+        monkeypatch.setattr(mod, "ROBOTS_MATCH_BUDGET", 8)  # each URL costs 2 + 2 pieces here
+        text = "User-agent: *\nDisallow: /*.pdf$\nDisallow: /*?print=\nAllow: /docs/\n"
+        robots = mod._Robots("https://example.com/docs/", text, None)
+        assert [robots.allows(f"https://example.com/docs/{n}") for n in ("a", "b", "c", "d")] == [
+            True, True, False, False]
+        assert robots.allows("https://other.example.com/docs/e") is True  # another site's URL is not its to judge
+
+
+class TestDocsFolder:
+    @pytest.mark.parametrize("root, folder", [
+        ("https://example.com/docs/", "/docs/"),
+        ("https://example.com/docs", "/docs/"),
+        ("https://docs.example.com/intro", "/intro/"),
+        ("https://example.com/docs/index.html", "/docs/"),
+        ("https://example.com", "/"),
+        ("https://example.com/?q=1", "/"),
+    ])
+    def test_the_folder_a_root_names(self, root, folder):
+        assert mod.docs_folder(root) == folder
+
+
+class TestDocsLadder:
+    def test_docs_folder_first_then_host_root(self):
+        out = mod.docs_ladder("https://Example.com/docs/", None)
+        assert out["llms"] == ["https://example.com/docs/llms-full.txt", "https://example.com/docs/llms.txt",
+                               "https://example.com/llms-full.txt", "https://example.com/llms.txt"]
+        assert (out["docs_folder"], out["sitemaps"], out["disallowed"]) == (
+            "/docs/", ["https://example.com/docs/sitemap.xml"], [])
+        assert out["robots"] == {"url": "https://example.com/robots.txt", "read": False, "user_agent": "*",
+                                 "rules": []}
+
+    def test_a_root_at_the_host_root_tries_it_once(self):
+        assert mod.docs_ladder("https://docs.example.com/", None)["llms"] == [
+            "https://docs.example.com/llms-full.txt", "https://docs.example.com/llms.txt"]
+
+    def test_robots_adds_its_sitemaps_and_leaves_out_what_it_disallows(self):
+        robots = ROBOTS + "\nUser-agent: *\nDisallow: /llms-full.txt\n"
+        out = mod.docs_ladder("https://example.com/docs/", robots)
+        assert out["llms"] == ["https://example.com/docs/llms-full.txt", "https://example.com/docs/llms.txt",
+                               "https://example.com/llms.txt"]
+        assert out["disallowed"] == ["https://example.com/llms-full.txt"]
+        # the other registrable domain's sitemap is left out
+        assert out["sitemaps"] == ["https://example.com/docs/sitemap.xml", "https://example.com/sitemap-docs.xml"]
+        assert out["robots"]["read"] is True and out["robots"]["user_agent"] == "*"
+
+    def test_the_fetch_tools_own_group(self):
+        out = mod.docs_ladder("https://example.com/docs/", ROBOTS, "Claude-User")
+        assert out["robots"]["user_agent"] == "claude-user"
+        assert out["llms"] == ["https://example.com/llms-full.txt", "https://example.com/llms.txt"]
+        assert "https://example.com/docs/sitemap.xml" in out["disallowed"]
+
+    def test_the_cli(self, tmp_path):
+        robots = tmp_path / "robots.txt"
+        robots.write_text("User-agent: *\nDisallow: /docs/llms.txt\n", encoding="utf-8")
+        for given, read in ((str(robots), True), (str(tmp_path / "missing.txt"), False)):
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "docs-ladder", "--root", "https://example.com/docs/", given],
+                capture_output=True, text=True, encoding="utf-8", timeout=30)
+            assert result.returncode == 0, result.stderr
+            out = json.loads(result.stdout)
+            assert out["robots"]["read"] is read
+            assert ("https://example.com/docs/llms.txt" in out["llms"]) is not read
+        bad = subprocess.run([sys.executable, str(SCRIPT_PATH), "docs-ladder", "--root", "ftp://example.com/"],
+                             capture_output=True, text=True, encoding="utf-8", timeout=30)
+        assert bad.returncode == 2 and json.loads(bad.stderr.strip())["code"] == "INVALID_INPUT"
+
+
+# Skill Seekers 3.11.0 read code literals in an llms.txt as links (its D3:
+# ContextKey[asyncpg.Pool]("pg_db") became a request for /docs/"pg_db"), and
+# took the host-root llms-full.txt, a blog corpus, for the docs (its D4).
+LLMS_DOCS = """# Demo docs
+
+> Demo, the data framework.
+
+## Docs
+
+- [Quickstart](https://example.com/docs/quickstart): first steps
+- [API reference](https://example.com/docs/api/reference)
+- [Blog](https://example.com/blog/launch)
+
+## Examples
+
+Use `ContextKey[asyncpg.Pool]("pg_db")` to share a pool, then call ContextKey[asyncpg.Pool]("pg_db") again.
+
+```python
+see = Link[Page](https://example.com/docs/api/fenced)
+```
+
+Link to `[a page](https://example.com/docs/api/span)` from your own docs.
+"""
+LLMS_BLOG = """# Demo Blog
+
+## Posts
+
+- [Launch](https://example.com/blog/launch): we launched
+- [Docs tour](https://example.com/docs/tour)
+"""
+
+
+def _filter(tmp_path, text: str, *flags: str) -> dict:
+    source = tmp_path / "input.txt"
+    source.write_text(text, encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "filter-urls", "--root", "https://example.com/docs/", *flags, str(source)],
+        capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+class TestFilterUrlsLadder:
+    def test_an_llms_txt_gives_its_links_and_none_in_code(self, tmp_path):
+        out = _filter(tmp_path, LLMS_DOCS, "--from", "https://example.com/docs/llms.txt")
+        assert [(k["url"], k["title"]) for k in out["kept"]] == [
+            ("https://example.com/docs/quickstart", "Quickstart"),
+            ("https://example.com/docs/api/reference", "API reference")]
+        assert out["stats"]["excluded_path"] == 1  # the blog post
+        assert out["from"] == {"url": "https://example.com/docs/llms.txt", "kind": "llms", "used": True,
+                               "reason": None}
+
+    def test_a_host_root_file_must_name_only_docs_pages(self, tmp_path):
+        out = _filter(tmp_path, LLMS_BLOG, "--from", "https://example.com/llms-full.txt")
+        assert out["kept"] == [] and out["from"]["used"] is False
+        assert out["from"]["reason"] == ("outside /docs/ and names 1 page(s) outside it, such as "
+                                         "https://example.com/blog/launch")
+        docs_only = LLMS_BLOG.replace("blog/launch", "docs/launch")
+        used = _filter(tmp_path, docs_only, "--from", "https://example.com/llms.txt")
+        assert used["from"]["used"] is True
+        assert [k["url"] for k in used["kept"]] == ["https://example.com/docs/launch", "https://example.com/docs/tour"]
+
+    @pytest.mark.parametrize("text, reason", [
+        ("# Notes\n\nSee https://other.example.org/docs/x\n", "outside /docs/ and names no page on example.com"),
+        ("<!DOCTYPE html>\n<html><body>app</body></html>\n", "empty, or an HTML page rather than an llms file"),
+        ("\n  \n", "empty, or an HTML page rather than an llms file"),
+    ], ids=["no-page-on-host", "html", "empty"])
+    def test_an_llms_file_that_is_not_used(self, tmp_path, text, reason):
+        out = _filter(tmp_path, text, "--from", "https://example.com/llms.txt")
+        assert (out["kept"], out["from"]["used"], out["from"]["reason"]) == ([], False, reason)
+
+    def test_an_llms_full_txt_in_the_docs_folder_is_the_page(self, tmp_path):
+        out = _filter(tmp_path, LLMS_BLOG, "--from", "https://example.com/docs/llms-full.txt")
+        assert (out["kept"], out["from"]["kind"], out["from"]["used"]) == ([], "llms-full", True)
+
+    def test_robots_drops_what_it_disallows(self, tmp_path):
+        robots = tmp_path / "robots.txt"
+        robots.write_text("User-agent: *\nDisallow: /docs/api/\n", encoding="utf-8")
+        text = ("https://example.com/docs/api/reference\nhttps://example.com/docs/guide\n"
+                "https://api.example.com/docs/api/methods\nhttps://example.com/docs/api/more.xml\n")
+        out = _filter(tmp_path, text, "--robots", str(robots))
+        # robots.txt speaks for its own host: api.example.com keeps its page
+        assert [k["url"] for k in out["kept"]] == ["https://example.com/docs/guide",
+                                                   "https://api.example.com/docs/api/methods"]
+        assert out["disallowed"] == ["https://example.com/docs/api/reference", "https://example.com/docs/api/more.xml"]
+        assert (out["stats"]["disallowed"], out["sitemaps"]) == (2, [])
+
+    def test_an_llms_txt_that_keeps_no_page_is_not_used(self, tmp_path):
+        robots = tmp_path / "robots.txt"
+        robots.write_text("User-agent: *\nDisallow: /docs/\n", encoding="utf-8")
+        out = _filter(tmp_path, LLMS_DOCS, "--robots", str(robots), "--from", "https://example.com/docs/llms.txt")
+        assert (out["kept"], out["from"]["used"], out["from"]["reason"]) == ([], False, "keeps no page")
+
+    def test_a_site_with_none_of_the_files_is_read_as_before(self, tmp_path):
+        """No robots.txt and no llms file: the ladder leaves only the sitemap step 3c read before it, and
+        filter-urls prints, byte for byte, what it printed before the ladder."""
+        ladder = mod.docs_ladder("https://docs.example.com/intro", None)
+        assert ladder["sitemaps"] == ["https://docs.example.com/intro/sitemap.xml"]  # `{url}/sitemap.xml`
+        (tmp_path / "sitemap.xml").write_text(SITEMAP, encoding="utf-8")
+        runs = [subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), "filter-urls", "--root", "https://docs.example.com/intro", *flags,
+             str(tmp_path / "sitemap.xml")],
+            capture_output=True, text=True, encoding="utf-8", timeout=30)
+            for flags in ([], ["--robots", str(tmp_path / "robots-missing.txt")])]
+        assert [r.returncode for r in runs] == [0, 0]
+        assert runs[0].stdout == runs[1].stdout
+        assert json.loads(runs[0].stdout) == mod.filter_urls(
+            "https://docs.example.com/intro", mod._candidate_urls(SITEMAP, "<test>"))
+
+
+# --------------------------------------------------------------------------
 # fetch-docs.md reads the JSON instead of counting (#605 determinism-10)
 # --------------------------------------------------------------------------
 
@@ -2456,7 +2706,7 @@ class TestFetchDocsProse:
 
     def test_discovered_urls_go_through_filter_urls(self):
         section = _fetch_docs_section_3()
-        assert 'uv run {detectDocsHelper} filter-urls --root "{url}" -' in section
+        assert 'uv run {detectDocsHelper} filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" -' in section
         assert "Never fetch a URL the helper did not keep." in section
         assert "eTLD+1" not in section and "strip the URL down" not in section
 
@@ -2475,6 +2725,9 @@ class TestFetchDocsProse:
             assert f"`{word}`" not in section, word
         assert "`uv run {detectDocsHelper} page-metrics --help`" in section
         assert "`uv run {detectDocsHelper} filter-urls --help`" in section
+        assert "`uv run {detectDocsHelper} docs-ladder --help`" in section
+        for word in ("Disallow", "500 KiB", "longest"):
+            assert word not in section, word
 
     def test_a_helper_that_exits_non_zero_is_survived(self):
         section = " ".join(_fetch_docs_section_3().split())
@@ -2485,15 +2738,42 @@ class TestFetchDocsProse:
         """A failed fetch leaves no stub in the corpus §5b indexes and §5c keeps (#1148: item 3 states the limits
         and the save rule, and names no fetch pipeline)."""
         section = _fetch_docs_section_3()
-        three = section[section.index("3. **Fetch the top subpages:**"):section.index("4. **Rate limiting:**")]
+        three = section[section.index("4. **Fetch the top subpages:**"):section.index("5. **Rate limiting:**")]
         assert "sha256sum" not in section and "xargs" not in section
         for token in ("fetch up to 10 of the most relevant, at most 4 at a time",
                       "Save each one whose fetch succeeded as `{docs_staging}/subpage-{n}-{k}.md`",
                       "a failed fetch leaves no file", "Cite each one `[EXT:{subpage-url}]`."):
             assert token in three, token
-        four = section[section.index("4. **Rate limiting:**"):]
+        four = section[section.index("5. **Rate limiting:**"):]
         assert ("on an HTTP 429, start no further subpage fetch for this root URL, keep what was saved, and log "
                 '"Subpage discovery stopped due to rate limiting."') in four
+
+    def test_the_ladder_comes_before_the_sitemap(self):
+        """A5: robots.txt once per site, then the llms files, then the sitemap step as before, with every
+        discovered URL through filter-urls and the same caps."""
+        section = _fetch_docs_section_3()
+        one = section.index("1. **Read robots.txt and list the files to try:**")
+        two = section.index("2. **Try the llms files:**")
+        three = section.index("3. **Attempt sitemap/map discovery** when no llms file was used.")
+        assert one < two < three < section.index("4. **Fetch the top subpages:**")
+        flat = " ".join(section.split())
+        for token in (
+            'curl -fsSL --max-time 30 "{origin}/robots.txt" -o "{run_dir}/robots-{host}.txt"',
+            'uv run {detectDocsHelper} docs-ladder --root "{url}" "{run_dir}/robots-{host}.txt" > '
+            '"{run_dir}/docs-ladder-{n}.json"',
+            'curl -fsSL --max-time 30 "{llms-url}" -o "{run_dir}/llms-{n}-{i}.txt" && uv run {detectDocsHelper} '
+            'filter-urls --root "{url}" --robots "{run_dir}/robots-{host}.txt" --from "{llms-url}" '
+            '"{run_dir}/llms-{n}-{i}.txt"',
+            "fetch `{origin}/robots.txt` once per host",
+            "add `--user-agent \"{agent}\"` to this call and to every `filter-urls` call below",
+            "When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.",
+            "copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other "
+            "subpage for this root",
+            "Manual: fetch each sitemap of the ladder's `sitemaps[]`",
+            "It drops each URL on `{origin}` that robots.txt disallows, and reads no link inside a code span or a fenced block.",
+        ):
+            assert token in flat, token
+        assert "{url}/sitemap.xml`" not in flat.replace("read `{url}/sitemap.xml` in item 3", "")
 
     def test_a_docs_only_corpus_is_kept(self):
         text = FETCH_DOCS.read_text(encoding="utf-8")
