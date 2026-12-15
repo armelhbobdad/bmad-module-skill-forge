@@ -36,9 +36,11 @@ Output (JSON on stdout):
 
 A result's `version` is validate_pin's, read from an `X.Y.Z` or `vX.Y.Z`
 tag; for a tag named after the repository (`ai@4.0.0`, `crate-v0.5.1`) it
-is the version after that name, when among the repository's tags both
-match_tag and skf-source-tree.py's match_tags with the skill's name find
-that same tag for it; else null.
+is the version after that name, when among the repository's tags match_tag
+and the first tag of skf-source-tree.py's match_tags with the skill's name
+are the same tag for it; else null. For a Tier A skill with an empty pin,
+`resolved_ref` is then that tag (`v4.0.0` when the release `both@4.0.0` is
+also tagged `v4.0.0`).
 
 Exit codes:
   0  all valid/resolved
@@ -54,7 +56,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
@@ -84,19 +86,19 @@ def _load_source_tree_module():
     return mod
 
 
-def _tag_version(pins, tree, repo_url: str, tag: str, skill: str) -> Optional[str]:
-    """The version a release tag names after the repository's name, else None.
+def _tag_version(pins, tree, repo_url: str, tag: str, skill: str) -> Optional[Tuple[str, str]]:
+    """The version a release tag names after the repository's name, with the tag it resolves to; else None.
 
     validate_pin reads a version from an `X.Y.Z` or `vX.Y.Z` tag only. A
     changesets or crate tag names it after the repository's name
     (`ai@4.0.0`, `crate-v0.5.1`): the tail is that version when, among the
-    repository's tags, both resolvers find this tag again for it: match_tag,
-    as the pin stage, brief-skill and provenance resolve the version, and
-    skf-source-tree.py's match_tags with the skill's name, as create-skill
-    resolves it (`--name {brief.name}`, the campaign skill's name). So
-    `ai@4.0.0` names none for a skill named `vercel-ai`, nor `both@4.0.0`
-    in a repository that also tags `v4.0.0`. Any other tag (`V2.0.3`)
-    names none.
+    repository's tags, both resolvers find the same tag for it: match_tag,
+    as the pin stage and brief-skill resolve the version, and the first tag
+    of skf-source-tree.py's match_tags with the skill's name, as a headless
+    create-skill resolves it (`--name {brief.name}`, the campaign skill's
+    name). That tag can be another form of the release (`v4.0.0` beside
+    `both@4.0.0`, `crx@1.0.0` beside `crx-v1.0.0`). So `ai@4.0.0` names
+    none for a skill named `vercel-ai`, and any other tag (`V2.0.3`) none.
     """
     m = pins._GITHUB_URL_RE.match(repo_url.strip())
     if not m:
@@ -108,8 +110,9 @@ def _tag_version(pins, tree, repo_url: str, tag: str, skill: str) -> Optional[st
         tail = tag[len(prefix):] if tag.startswith(prefix) else None
         if tail and pins.extract_version(tail) == tail:
             tags = pins.list_tags(owner, repo, repo_url) if tags is None else tags
-            if pins.match_tag(tail, tags, owner, repo) == tag and tree.match_tags(tags, tail, name=skill) == [tag]:
-                return tail
+            found = pins.match_tag(tail, tags, owner, repo)
+            if found and tree.match_tags(tags, tail, name=skill)[:1] == [found]:
+                return tail, found
     return None
 
 
@@ -217,7 +220,12 @@ def run(state_file: str, brief_file: str) -> int:
         result = validate_pin(repo_url, pin=pin)
         result["name"] = skill_name
         if result.get("ref_type") == "tag" and result.get("version") is None and result.get("resolved_ref"):
-            result["version"] = _tag_version(pins, tree, repo_url, result["resolved_ref"], skill_name)
+            found = _tag_version(pins, tree, repo_url, result["resolved_ref"], skill_name)
+            result["version"] = found[0] if found else None
+            # An empty Tier A pin takes this version, so provenance reads the tag brief-skill and create-skill
+            # resolve it to, and a second pin stage, which resolves the pin with match_tag, changes nothing.
+            if found and pin is None and skill.get("tier") == "A":
+                result["resolved_ref"] = found[1]
 
         if result["status"] == "invalid":
             invalid_count += 1

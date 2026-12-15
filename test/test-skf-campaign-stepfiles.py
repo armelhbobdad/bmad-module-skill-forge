@@ -1316,20 +1316,24 @@ def test_step_03_logs_the_release_tag_an_empty_tier_a_pin_did_not_use() -> None:
     and brief-skill then reads the default branch. apply-pins names that tag, and step-03 logs it once and shows it,
     so the operator learns the release was not used. R1-REG-1 of #1346 round 1: so does a version that does not
     lead create-skill, which reads it with the skill's name, back to the tag (`ai@4.0.0` for `vercel-ai`), and
-    the line no longer says such a tag names no version."""
+    the line no longer says such a tag names no version. Round 1 of #1352: the version is kept when brief-skill
+    and create-skill resolve it to the same tag, which need not be the release tag (`v4.0.0` beside
+    `both@4.0.0`), and that tag goes to resolved_ref."""
     write = _section(_step("step-03-pins.md"), 5)
     assert ("For each entry of its output's `unversioned` (a Tier A skill with an empty pin whose latest release tag "
-            "names no version that leads brief-skill and create-skill both back to it, such as `V2.0.3`, or "
+            "names no version that brief-skill and create-skill resolve to the same tag, such as `V2.0.3`, or "
             "`ai@4.0.0` for a skill not named `ai`), log it once with") in write
     log = _parse(_state_call(write, "uv run {stateScript} log"), **{"<name>": "vercel-ai", "<tag>": "ai@4.0.0"})
     assert (log.op, log.type, log.once, log.log_file) == ("log", "event", True, "{decisionLogFile}")
-    assert log.text == ("pin: vercel-ai stays empty: release tag ai@4.0.0 names no X.Y.Z version that leads "
-                        "brief-skill and create-skill both back to it, so brief-skill reads the default branch")
+    assert log.text == ("pin: vercel-ai stays empty: release tag ai@4.0.0 names no X.Y.Z version that "
+                        "brief-skill and create-skill resolve to the same tag, so brief-skill reads the default branch")
     assert "and show the same line in the summary below." in write
     row = next(line for line in _step("campaign-contracts.md").splitlines() if line.startswith("| `apply-pins` |"))
     assert "its output's `unversioned` lists each Tier A skill whose pin stays empty, with the release tag it did not use |" in row
-    assert ("or after the repository's name, as in `ai@4.0.0`, when that version leads brief-skill and create-skill, "
-            "which reads it with the skill's name, back to the same tag)") in row
+    assert ("or after the repository's name, as in `ai@4.0.0`, when brief-skill and create-skill, which reads it "
+            "with the skill's name, resolve that version to the same tag), and its tag goes to `resolved_ref` (for a "
+            "version read after the repository's name, the tag both resolve it to, such as `v4.0.0` when the release "
+            "`both@4.0.0` is also tagged `v4.0.0`);") in row
 
 
 def test_the_invalid_pin_way_out_names_the_interactive_resume_first() -> None:

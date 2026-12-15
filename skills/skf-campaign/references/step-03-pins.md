@@ -57,7 +57,7 @@ uv run {stateScript} apply-pins --state-file {stateFile} --results-file {pinResu
 
 It refuses results that hold an invalid pin: on exit 5 (nothing written), HALT (exit code 5, `invalid-pin`); on exit 3, HALT (exit code 3, `invalid-state`).
 
-For each entry of its output's `unversioned` (a Tier A skill with an empty pin whose latest release tag names no version that leads brief-skill and create-skill both back to it, such as `V2.0.3`, or `ai@4.0.0` for a skill not named `ai`), log it once with `uv run {stateScript} log --log-file {decisionLogFile} --type event --once --text 'pin: <name> stays empty: release tag <tag> names no X.Y.Z version that leads brief-skill and create-skill both back to it, so brief-skill reads the default branch'` (the tag quoted as the Decision Log in `references/campaign-contracts.md` says), and show the same line in the summary below.
+For each entry of its output's `unversioned` (a Tier A skill with an empty pin whose latest release tag names no version that brief-skill and create-skill resolve to the same tag, such as `V2.0.3`, or `ai@4.0.0` for a skill not named `ai`), log it once with `uv run {stateScript} log --log-file {decisionLogFile} --type event --once --text 'pin: <name> stays empty: release tag <tag> names no X.Y.Z version that brief-skill and create-skill resolve to the same tag, so brief-skill reads the default branch'` (the tag quoted as the Decision Log in `references/campaign-contracts.md` says), and show the same line in the summary below.
 
 ## OUTPUT
 
