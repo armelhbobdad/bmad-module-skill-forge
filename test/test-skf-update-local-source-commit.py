@@ -336,7 +336,9 @@ LOCAL_NO_CHANGE = (
     "`git switch -` (or `git checkout <your branch>`) in that repository.\" With that sentence, leave "
     "out the recommendation \"No action required. Run audit-skill periodically to monitor for drift.\": the sentence "
     "says what to do. When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so "
-    "test-skill does not stop), add nothing and keep that recommendation.")
+    "test-skill does not stop), keep that recommendation, and when `{local_head_commit}` does not start with "
+    "`{source_commit}` (the `Source commit:` line shows an arrow to it), add before it, with no advice about a halt: "
+    "\"The skill stays pinned at `{source_commit}`: the folder's files are the same at `{local_head_commit}`.\"")
 
 
 def test_the_report_names_the_local_commit():
@@ -437,7 +439,8 @@ def test_committing_the_skill_keeps_no_action_required(tmp_path):
     """#1344 round 1 review RR1 (repros recheck-r1/repoA and adv-r1r2/proj): create the skill from a folder of the
     project, commit the skill, run Update Skill. §6b's call reads a new HEAD, but the folder's committed files are
     the pin's (`ok`, `tree-unchanged`), so Test Skill does not stop: the no-change report gives no advice about a
-    halt that never comes and keeps "No action required". Only `overridden` fires the local sentence."""
+    halt that never comes and keeps "No action required". Only `overridden` fires the local sentence. #1351 review
+    RR1-arrow: the `Source commit:` line shows `<pin> → <head>`, so the report says the pin stayed."""
     repo, pin = _project(tmp_path)
     folder = repo / "libs" / "tinylib"
     head = _commit(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
@@ -451,8 +454,15 @@ def test_committing_the_skill_keeps_no_action_required(tmp_path):
     one = _slice(_read(REPORT), "### 1. Handle No-Change Shortcut", "### 1a.")
     local = _slice(one, "When `{local_drift_status}` is `overridden`", "\n")
     assert out["status"] != "overridden"
-    assert "When `{local_drift_status}` is `ok` (the folder's committed files are the pinned commit's, so test-skill " \
-        "does not stop), add nothing and keep that recommendation." in local
+    ok = _slice(local, "When `{local_drift_status}` is `ok`", " When `{target_ref_override}`")
+    assert "keep that recommendation" in ok and "workspace-drift" not in ok and "check out" not in ok
+    assert ("when `{local_head_commit}` does not start with `{source_commit}` (the `Source commit:` line shows an "
+            "arrow to it), add before it, with no advice about a halt: \"The skill stays pinned at `{source_commit}`: "
+            "the folder's files are the same at `{local_head_commit}`.\"") in ok
+    # the same condition as the arrow of load-baseline.md §7's `Source commit:` line
+    assert ("a local folder, `{local_head_commit}` bound and not starting with `{source_commit}`: "
+            "`{source_commit} → {local_head_commit} (local folder read as it stands)`") in _read(LOAD_BASELINE)
+    assert not head.startswith(pin)
     # and Test Skill, run as its init.md runs the check, does not stop
     code, out = _run(DRIFT, [str(folder), "--pinned-commit", pin, "--source-ref", "local", "--workflow", "test-skill"])
     assert (code, out["status"]) == (0, "ok")
