@@ -2833,8 +2833,10 @@ def test_the_active_pointer_gate_keeps_another_generators_build():
     assert order == sorted(order), "--no-active-pointer, then the gate, then the helper"
     for needle in ("bind `{prior_generator}` ← `generated_by` and `{prior_tier}` ← `confidence_tier` of "
                    "`{skill_group}/{prior_active_version}/{repo_name}/metadata.json` (each null when absent)",
+                   # a folder an older run named with its v must not show as vv2.0.3
+                   "`{prior_active_shown}` ← `{prior_active_version}` with a `v` before it unless it starts with one",
                    "When `{prior_generator}` is not `quick-skill`",
-                   "**`{skill_group}/active` points at the `{prior_generator}` build of v{prior_active_version} "
+                   "**`{skill_group}/active` points at the `{prior_generator}` build of {prior_active_shown} "
                    "({prior_tier}).**",
                    'say "an SKF build" in place of "the `{prior_generator}` build" when `{prior_generator}` is null',
                    # The package is written by now, so the universal cancel's "No files were written" would be false.
@@ -2844,7 +2846,7 @@ def test_the_active_pointer_gate_keeps_another_generators_build():
     options = _options(flip)
     assert list(options) == ["IF F", "IF K", "GATE [default: K]"]
     assert "go on to the flip below" in options["IF F"]
-    for needle in ('log "Active pointer: kept on v{prior_active_version}."', "set `{active_pointer}` to "
+    for needle in ('log "Active pointer: kept on {prior_active_shown}."', "set `{active_pointer}` to "
                    "`kept-prior-active`", "with the active-pointer line omitted from the completion summary and the "
                    "outputs payload"):
         assert needle in options["IF K"], needle
@@ -2871,8 +2873,9 @@ def test_the_active_pointer_gate_keeps_another_generators_build():
     assert "- `{skill_group}/active` -> `{version}` (omit this line when §1 flipped no pointer)" in summary
     # test-skill and export-skill read the version `active` names, so the summary says which one that is.
     assert ("{If §1 set `{active_pointer}` to `kept-prior-active`, add:} **Active:** still points at "
-            "v{prior_active_version}, the version test-skill and export-skill read; re-run Quick Skill and answer F "
+            "{prior_active_shown}, the version test-skill and export-skill read; re-run Quick Skill and answer F "
             "to move it to v{version}.") in summary
+    assert "v{prior_active_version}" not in _read(FINALIZE)
     [row6] = [line for line in _read(SKILL).splitlines() if line.startswith("| 6 | Finalize |")]
     assert row6 == "| 6 | Finalize | references/finalize.md | Conditional (`active` on another workflow's build) |"
     [row] = [line for line in _read(INVOCATION_CONTRACT).splitlines() if line.startswith("| **Gates** |")]
