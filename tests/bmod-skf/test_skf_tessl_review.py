@@ -1095,7 +1095,9 @@ class TestWorkflowWiring:
         assert "`{external_tools_used}` ← `toolsUsed`" in section
         append = _section(_read(EXTERNAL), "### 5. Write the External Validation Section", "### 6. Report Results")
         assert "### Tessl Review\n- **Result:** {tessl_summary}\n" in append
-        assert "- **Tools used:** {external_tools_used}" in append
+        # W3X-2: the report names each validator one way, as its headings and External Validators line do
+        assert ("- **Tools used:** {each of {external_tools_used} by the name this report gives it, `skill-check` as "
+                "SKF Skill Check and `tessl` as Tessl Review, joined with \" and \", or \"none\"}") in append
         # The combined score reaches the scoring script as the file §4 writes, never copied by hand.
         assert '--output "{run_dir}/external.json"' in section
         score = _read(TS / "references" / "score.md")

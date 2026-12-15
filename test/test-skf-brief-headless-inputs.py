@@ -210,6 +210,9 @@ def test_the_input_gate_merges_and_validates_before_it_derives():
     derive = _section(text, "### 5. Derive the Brief Fields")
     assert derive.startswith("### 5. Derive the Brief Fields\n\nFrom `normalized`")
     assert "`{descriptionVoiceExamplesPath}`" in derive and "literal `Use when` clause" in derive
+    # the fallback with no seed keeps that rule too: "Use the ... skill to work with ..." had no `Use when`
+    [fallback] = re.findall(r'3\. None \([^)]*\): write `"([^`]*)"`', derive)
+    assert "Use when" in fallback and fallback.count(". ") == 1, fallback
     # GitHub owners match case-insensitively while the API keeps the case.
     assert "both lower-cased" in _section(text, "### 4. Source Authority")
 

@@ -314,7 +314,8 @@ def test_security_result_is_the_scan_outcome(name, where):
     for value in ("passed", "SKIP", None):
         assert mod._validate_against_schema(value, prop), value
     assert ("'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read "
-            "every file of the package and found nothing.") in prop["description"]
+            "every file of the package, less the image, font, audio and video files they count without reading, "
+            "and found nothing.") in prop["description"]
     assert "(a file they could not read is one)" in prop["description"]
     assert "ran out of time before any finding" in prop["description"]
     for gone in ("skill-check", "Snyk", "SNYK_TOKEN", "uvx", "rejected token"):

@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-brief-skill
+summary: |
+  A headless Brief Skill run with no `intent` and no repository description to start from (a local path, an empty GitHub description, a failed call) wrote the description `Use the <name> skill to work with code or content from <target>.`, which has no `Use when` clause, so SKF Skill Check's `description.use_when_phrase` rule marked the skill down. It now writes `The <name> skill, from <target>. Use when working with code or content from <target>.` The `description synthesized without intent or repo description` warning still asks for better text.
+prs: [1358]

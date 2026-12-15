@@ -105,7 +105,7 @@ When the validator is missing, check these rows by hand instead, and when its JS
 
 ### 9. Security Scan
 
-Run the scan whether or not SKF Skill Check printed a result. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the committed package, with the longest timeout your shell tool takes (it ends within two minutes):
+Run the scan whether or not SKF Skill Check printed a result. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the committed package, with the longest timeout your shell tool takes (it stops scanning at 110 seconds, and one very long line can hold it past that):
 
 ```bash
 uv run {securityScanHelper} run --package "<skill-dir>"

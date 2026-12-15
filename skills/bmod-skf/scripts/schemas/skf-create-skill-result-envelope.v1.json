@@ -198,7 +198,7 @@
         "security_result": {
           "type": "string",
           "enum": ["pass", "warn", "skipped"],
-          "description": "The outcome of step 7's security scan of the promoted package, the first word of the evidence report's Security row under Validation Results, and the value follows that row. 'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read every file of the package and found nothing. 'warn': they reported findings, each high or review (a file they could not read is one). 'skipped': the scan did not run or did not finish (no uv, a helper that failed, or a run that ran out of time before any finding). Absent at a HARD HALT, and when that row is missing or starts with another word."
+          "description": "The outcome of step 7's security scan of the promoted package, the first word of the evidence report's Security row under Validation Results, and the value follows that row. 'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read every file of the package, less the image, font, audio and video files they count without reading, and found nothing. 'warn': they reported findings, each high or review (a file they could not read is one). 'skipped': the scan did not run or did not finish (no uv, a helper that failed, or a run that ran out of time before any finding). Absent at a HARD HALT, and when that row is missing or starts with another word."
         },
         "warning": {
           "type": "string",

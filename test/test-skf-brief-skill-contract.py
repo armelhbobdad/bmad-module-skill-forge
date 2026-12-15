@@ -1208,8 +1208,9 @@ def test_no_brief_file_keeps_a_rule_another_file_or_helper_owns():
     # The bindings the cut list alone stated: §2 shows these before step 5 runs.
     assert ("On a derive run, `forge_tier` is the `tier` step 0 §1 bound, `created` is today's date and `created_by` "
             "is `{author_name}`; an unset `scripts_intent` or `assets_intent` is `detect`.") in assemble
-    assert ("Version:    {version; a derive run's is the detected version when it is full X.Y.Z, else 1.0.0 "
-            "(default)}\n") in confirm
+    # shown as the writer writes it, as Target Version is: a ratified brief's v1.4.0 is written 1.4.0
+    assert ("Version:    {version, less one leading v before a digit, as the brief is written: v1.4.0 shows 1.4.0; a "
+            "derive run's is the detected version when it is full X.Y.Z, else 1.0.0 (default)}\n") in confirm
     # Step 5 passes the payload and branches on the result; the writer's internals are its own.
     write = _section(_read(WRITE_BRIEF), "### 3. Write the Brief")
     assert "Pass every key, `null` when unset: the writer decides what reaches the YAML." in write
@@ -1903,10 +1904,31 @@ def test_a_doc_urls_string_is_split_as_the_argument_table_says():
     spec.loader.exec_module(validator)
     [string] = re.findall(r"such as `([^`]+)`\. The validator", note)
     assert validator.split_doc_urls(string) == ([{"url": "https://a.dev/docs"},
-                                                 {"url": "https://a.dev/api", "label": "API reference"}], [])
-    [listed] = re.findall(r"needs the list form, such as `([^`]+)`", note)
+                                                 {"url": "https://a.dev/api", "label": "API reference"}], [], [])
+    # Round 1 T2 of #1357: the `url,label` form 13.0 documented still reads, with a warning.
+    [old_form] = re.findall(r"as in `([^`]+)`, the `url,label` form Skill Forge 13\.0 documented", note)
+    label_out = validator.validate({"target_repo": "https://a.dev", "skill_name": "a", "source_type": "docs-only",
+                                    "doc_urls": old_form})
+    assert label_out["normalized"]["doc_urls"] == [{"url": "https://a.dev/docs", "label": "Docs"}]
+    assert "https://a.dev/docs|Docs" in label_out["warnings"][0]["message"]
     docs_only = {"target_repo": "https://a.dev", "skill_name": "a", "source_type": "docs-only"}
-    assert validator.validate({**docs_only, "doc_urls": json.loads(listed)})["valid"] is True
+    # review of #1358 (R3): a 13.0 label holding a comma joins whole, as the note's example says
+    [(joined, joined_label)] = re.findall(r"\(`([^`]+)` gives the label `([^`]+)`\)", note)
+    assert validator.validate({**docs_only, "doc_urls": joined})["normalized"]["doc_urls"] == [
+        {"url": "https://a.dev/docs", "label": joined_label}]
+    # review of #1358 (R2): each list form the note gives passes, the URL holding a comma whole
+    listed = re.findall(r"such as `(\[[^`]+\])`", note)
+    assert len(listed) == 2, listed
+    for value in listed:
+        assert validator.validate({**docs_only, "doc_urls": json.loads(value)})["valid"] is True, value
+    comma_url = json.loads(listed[0])[0]
+    assert comma_url in validator.validate({**docs_only, "doc_urls": comma_url})["warnings"][0]["message"]
+    assert "on the ratify route (`from_brief`), which reads `doc_urls` from the brief, it is a warning" in note
+    # review of #1358 (D5): the contract's exit 2 row names the doc_urls cause headless-args.md names
+    [row] = [line for line in _read(CONTRACT).splitlines() if line.startswith("| 2    | input-missing / input-invalid |")]
+    assert ("a `doc_urls` entry that is not an http(s) URL (derive route only: the ratify route reads `doc_urls` "
+            "from the brief and only warns)") in row
+    assert "a `doc_urls` entry that is not an http(s) URL" in _read(HEADLESS_ARGS)
     out = validator.validate({**docs_only, "doc_urls": "https://a.dev/docs|Docs, v2"})
     assert out["halt_reason"] == "input-invalid" and "`input-invalid` (exit 2)" in note
     step = _section(_read(HEADLESS_ARGS), "### 2. Validate the Arguments")

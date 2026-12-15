@@ -67,11 +67,19 @@ Input (JSON object on stdin or via --json):
               split on commas into entries, each a URL with an optional
               label after `|` (`https://a.dev/docs,https://a.dev/api|API`),
               and `normalized` holds it as a list of {url, label} objects
-              (no `label` key without one). An entry that is no http(s) URL
-              is an error, which a label or URL holding a comma causes: it
-              needs the list form. The first `|` of an entry starts its
-              label, so a URL holding one writes it as %7C (or uses the
-              list form).
+              (no `label` key without one). A piece that holds no `|` and
+              does not start with a URL scheme, right after an entry with
+              no label, is that entry's label, with a warning: Skill Forge
+              13.0 documented `url,label` (`https://a.dev/docs,Docs`). Such
+              pieces right after it join that label as written
+              (`https://a.dev/docs,Docs, v2` gives `Docs, v2`). A URL
+              holding a comma, given in the string form, is read the same
+              way, as a URL and a label, with that warning, so it needs the
+              list form. Any other entry that is no http(s) URL is an error
+              on the derive route and a warning on the ratify route, which
+              reads doc_urls from the brief. The first `|` of an entry
+              starts its label, so a URL holding one writes it as %7C (or
+              uses the list form).
     include:  required when scope_type == "reference-app": no headless
               boundary default covers a reference app's pattern surface, so
               the run stops here instead of after step 2 reads the target
@@ -160,6 +168,8 @@ SEMVER_RE = re.compile(
 PARTIAL_PIN_RE = re.compile(r"^v?\d+(\.\d+)?$")
 FULL_FORM = "write the full X.Y.Z (for example 1.2.3, v1.2.3, 1.2.3-rc.1 or 1.2.3+build.5)"
 URL_RE = re.compile(r"^https?://", re.IGNORECASE)
+# A piece that starts with a URL scheme, well formed or not (`ftp://x`, `https:/b.dev`): never read as a label.
+URL_LIKE_RE = re.compile(r"^[a-z][a-z0-9+.-]*:/", re.IGNORECASE)
 # A doc_urls string: entries split on commas, a label after this separator (a URL holds no `|` unescaped).
 DOC_URL_LABEL_SEP = "|"
 DOC_URLS_LIST_FORM = '[{"url": "https://a.dev/docs", "label": "Docs, v2"}]'
@@ -177,23 +187,44 @@ def _version_error(value: str) -> str:
     return f"target_version {value!r} does not look like semver: {FULL_FORM}"
 
 
-def split_doc_urls(value: str) -> tuple[list[dict[str, str]], list[str]]:
-    """(the {url, label} entries, the entries that are no http(s) URL) of a
-    doc_urls string: split on commas, each entry a URL with an optional label
-    after `|`, blank entries skipped."""
+def split_doc_urls(value: str) -> tuple[list[dict[str, str]], list[str], list[dict[str, str]]]:
+    """(the {url, label} entries, the entries that are no http(s) URL, the
+    {url, label} entries whose label came after a comma) of a doc_urls string:
+    split on commas, each entry a URL with an optional label after `|`, blank
+    entries skipped. A piece that holds no `|` and does not start with a URL
+    scheme, right after an entry with no label, is that entry's label: the
+    `url,label` form Skill Forge 13.0's argument table gave, which its
+    validator let through. Such pieces that follow it join that label, as
+    written (`Docs, v2`), so a 13.0 label holding a comma stays whole; so
+    does the rest of a URL that holds a comma, which 13.0 read the same way."""
     entries: list[dict[str, str]] = []
     bad: list[str] = []
-    for piece in value.split(","):
-        piece = piece.strip()
+    comma_labels: list[dict[str, str]] = []
+    raw_label: list[str] = []  # the open comma label's pieces as written, blank ones included
+    for raw in value.split(","):
+        piece = raw.strip()
+        open_label = bool(comma_labels) and bool(entries) and entries[-1] is comma_labels[-1]
         if not piece:
+            if open_label:
+                raw_label.append(raw)
             continue
-        url, _sep, label = piece.partition(DOC_URL_LABEL_SEP)
+        url, sep, label = piece.partition(DOC_URL_LABEL_SEP)
         url, label = url.strip(), label.strip()
         if not URL_RE.match(url) or len(url.split()) != 1:
-            bad.append(piece)
+            if sep or URL_LIKE_RE.match(piece):
+                bad.append(piece)
+            elif open_label:
+                raw_label.append(raw)
+                entries[-1]["label"] = ",".join(raw_label).strip()
+            elif entries and "label" not in entries[-1]:
+                raw_label = [raw]
+                entries[-1]["label"] = piece
+                comma_labels.append(entries[-1])
+            else:
+                bad.append(piece)
             continue
         entries.append({"url": url, "label": label} if label else {"url": url})
-    return entries, bad
+    return entries, bad, comma_labels
 
 
 def _globs(value: Any) -> list[str]:
@@ -354,16 +385,32 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     doc_urls = inp.get("doc_urls")
     doc_url_entries = None
     if isinstance(doc_urls, str):
-        doc_url_entries, bad = split_doc_urls(doc_urls)
-        for piece in bad:
-            errors.append(
+        doc_url_entries, bad, comma_labels = split_doc_urls(doc_urls)
+        for entry in comma_labels:
+            url, label = entry["url"], entry["label"]
+            fix = (f"write {url}{DOC_URL_LABEL_SEP}{label}" if "," not in label else
+                   f"write the JSON list form, {json.dumps([{'url': url, 'label': label}], ensure_ascii=False)}")
+            whole = json.dumps([f"{url},{label}"], ensure_ascii=False)
+            warnings.append(
                 _err(
                     "doc_urls",
-                    f"doc_urls entry {piece!r} is not an http(s) URL: separate the entries with commas and put "
-                    f"a label after {DOC_URL_LABEL_SEP!r} (https://a.dev/api|API reference); a URL or label that "
-                    f"holds a comma needs the list form, {DOC_URLS_LIST_FORM}",
+                    f"doc_urls entry {label!r} read as the label of {url}, the `url,label` form of Skill Forge "
+                    f"13.0: {fix}, since a comma now separates entries. If {label!r} is part of the URL (a comma "
+                    f"in its path or query), pass doc_urls as a JSON list instead, {whole}; if it is a URL of its "
+                    f"own, give it its https://",
                 )
             )
+        for piece in bad:
+            message = (
+                f"doc_urls entry {piece!r} is not an http(s) URL: separate the entries with commas and put "
+                f"a label after {DOC_URL_LABEL_SEP!r} (https://a.dev/api|API reference); a URL or label that "
+                f"holds a comma needs the list form, {DOC_URLS_LIST_FORM}"
+            )
+            if ratify_route:  # the route reads doc_urls from the brief (gather-intent-ratify.md), never this argument
+                warnings.append(_err("doc_urls", f"{message}: the ratify route reads doc_urls from the brief, "
+                                                 "so this argument is not used"))
+            else:
+                errors.append(_err("doc_urls", message))
         doc_urls = doc_url_entries or bad
     if not ratify_route and source_type == "docs-only" and not doc_urls:
         errors.append(

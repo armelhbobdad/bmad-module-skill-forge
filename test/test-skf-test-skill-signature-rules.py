@@ -249,7 +249,7 @@ def test_a_deep_tier_judge_compares_the_skill_s_imports_and_members_with_the_sou
     errors coverage-check.md §2's Deep Tier paragraph asks for, which no one could see before. The rules say what
     each claims, that a check with no `documented` adds no mismatch while its result still gives the list score
     requires, the shape of each `doc_errors` item, and what score-signatures.py drops, never refusing the result for
-    it. §2's judge example is the Forge tier's, unchanged, and the Deep Tier paragraph adds `doc_errors` to it."""
+    it. §2's judge example is the Forge tier's, with `unrecorded`, and the Deep Tier paragraph adds `doc_errors` to it."""
     text = _read(RULES)
     opening = _flow(_slice(text, "# Signature Comparison Rules", "## Reading a form"))
     paragraph = _paragraph(text, "A check that carries `imports` or `members`")
@@ -278,7 +278,9 @@ def test_a_deep_tier_judge_compares_the_skill_s_imports_and_members_with_the_sou
             "observation at its `at`.") in paragraph
     [judge] = json.loads(re.search(r'```json\n(\[\{"file": "src/utils\.ts".*?)\n```', _read(COVERAGE),
                                    re.S).group(1))
-    assert sorted(judge) == ["file", "signature_mismatches", "undecided"]
+    # #1334 follow-up: `unrecorded` belongs to every tier's result, so a judge copying the example keeps it
+    assert sorted(judge) == ["file", "signature_mismatches", "undecided", "unrecorded"]
+    assert "in the result's `unrecorded` as `{\"name\", \"file\", \"line\"}`" in _read(COVERAGE)
     deep = _flow(_slice(_read(COVERAGE), "**Deep Tier", "**States 2 to 4"))
     assert "by `{signatureRulesFile}` and adds each that differs to the JSON above as `doc_errors`" in deep
 

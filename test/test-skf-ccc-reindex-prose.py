@@ -826,3 +826,15 @@ def test_create_skill_and_brief_skill_gate_ccc_on_the_tier_too():
             "Forge whatever `tools.ccc` says, skip this subsection silently):") in brief
     preflight = _read(SRC / "skf-brief-skill" / "references" / "preflight.md")
     assert "`tier` is the tier this run works at." in preflight
+
+
+def test_a_skipped_status_is_read_with_both_of_its_causes():
+    """Review of #1358 (D6): since #1352 setup records `skipped` at Quick or Forge too, when it keeps an existing
+    settings.yml's exclusions current, so no reader gives the `--ccc-skip-index` lane as its only cause."""
+    causes = ("its `--ccc-skip-index` lane at Forge+ or Deep", "a Quick or Forge run that found the file")
+    for path in (CCC_BRIDGE, DETECT_INTEGRATIONS):
+        text = " ".join(_read(path).split())
+        assert "setup kept `settings.yml`'s SKF exclusions current" in text, path.name
+        for cause in causes:
+            assert cause in text, (path.name, cause)
+        assert "`--ccc-skip-index` lane still wrote" not in text, path.name

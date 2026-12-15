@@ -136,7 +136,7 @@ Write this section in place of the template's `## External Validation` heading a
 
 ### Combined External Score
 - **External Validation Score:** {external_score}%
-- **Tools used:** {external_tools_used}
+- **Tools used:** {each of {external_tools_used} by the name this report gives it, `skill-check` as SKF Skill Check and `tessl` as Tessl Review, joined with " and ", or "none"}
 ```
 
 In the SKF Skill Check block, write `N/A` for a null `{skill_check_score}`, `{skill_check_errors}` or `{skill_check_warnings}`: SKF Skill Check gave no JSON, or no score for this skill.

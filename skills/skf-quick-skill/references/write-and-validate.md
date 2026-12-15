@@ -160,7 +160,7 @@ The validator writes its JSON, with `status` (`pass`/`fail`), `issues[]` (each w
 
 ### 4. Scan for Security Issues
 
-Run the scan whether or not SKF Skill Check printed a result. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the written package, with the longest timeout your shell tool takes (it ends within two minutes):
+Run the scan whether or not SKF Skill Check printed a result. Use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root) and run it on the written package, with the longest timeout your shell tool takes (it stops scanning at 110 seconds, and one very long line can hold it past that):
 
 ```bash
 uv run {securityScanHelper} run --package "{skill_package}" > "{run_dir}/security.json"
