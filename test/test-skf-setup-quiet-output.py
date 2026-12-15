@@ -1409,8 +1409,10 @@ def test_the_rerun_notice_names_the_index_cost_only_when_an_index_is_due():
     first = next(line for line in rerun.splitlines() if line.startswith('"**Forge already set up here:**'))
     assert first.endswith("The tools were just re-probed, and setup now refreshes this project's config.\""), first
     assert "index" not in first
-    assert ("When `{ccc}` is true and `{require_tier_satisfied}` is not `false`, follow it with the one sentence "
-            "below that fits this run.") in rerun
+    # Quick and Forge build no ccc index (step 1b passes --tier), so none of these sentences fits them.
+    assert ("When `{ccc}` is true, `{calculated_tier}` is Forge+ or Deep and `{require_tier_satisfied}` is not "
+            "`false`, follow it with the one sentence below that fits this run. A run without ccc, or at Quick or "
+            "Forge tier, builds no ccc index, so it gets none,") in rerun
     cases = {line.split(":", 1)[0]: line.split(":", 1)[1] for line in rerun.splitlines() if line.startswith("- ")}
     assert list(cases) == [
         "- `{ccc_skip_index}` is true",
@@ -1437,10 +1439,14 @@ def test_the_first_run_preamble_names_where_the_index_is_embedded_and_its_opt_ou
     first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
     line = next(l for l in first_run.splitlines() if l.startswith("**About the ccc index:**"))
     # #1315: it names where ccc's embedder is set, and the order that keeps folders out of a first index.
-    assert line == ("**About the ccc index:** ccc builds it with the embedding provider its own `global_settings.yml` "
+    assert line == ("**About the ccc index:** at Forge+ or Deep tier (Quick and Forge build none), ccc builds it "
+                    "with the embedding provider its own `global_settings.yml` "
                     "names, which may be a remote API that receives the project's files SKF does not exclude, and a "
-                    "first index of a large project can take many minutes. To set up without building it, run it "
-                    "with `--ccc-skip-index`; to leave folders out of the first index, run it with "
+                    "first index of a large project can take many minutes. To set up at those tiers without building "
+                    "it, run it "
+                    "with `--ccc-skip-index`, though `ccc init` still creates `.cocoindex_code/`, which a ccc plugin "
+                    "or hook in your agent that runs `ccc index` whenever that folder exists takes as the go-ahead to "
+                    "build it; to leave folders out of the first index, run it with "
                     "`--ccc-skip-index`, which reports the size of a first index of 1000 files or more, add them to "
                     "`exclude_patterns` in `.cocoindex_code/settings.yml`, then run it again.")
     assert first_run.index("then create or refresh the project ccc index") < first_run.index(line)
@@ -1452,8 +1458,8 @@ def test_the_first_run_preamble_says_a_run_with_ccc_skip_index_builds_no_index()
     notice = _section(_read(REFS / "detect-and-tier.md"), "### 3.")
     first_run = notice.split("**First-run preamble:**", 1)[1].split("**Re-run notice:**", 1)[0]
     bullet = next(l for l in first_run.splitlines() if l.startswith("- When ccc is available:"))
-    assert bullet.endswith("then create or refresh the project ccc index, which a run with `--ccc-skip-index` "
-                           "skips"), bullet
+    assert ("then create or refresh the project ccc index, which a run with `--ccc-skip-index` skips; at Quick or "
+            "Forge tier, which use no ccc index, run no `ccc init` and build no index") in bullet, bullet
 
 
 # Every file a setup step writes into the run folder, by redirect (a helper's

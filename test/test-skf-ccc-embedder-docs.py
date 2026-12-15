@@ -20,6 +20,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ARCHITECTURE = REPO_ROOT / "docs" / "architecture.md"
 GETTING_STARTED = REPO_ROOT / "docs" / "getting-started.md"
 WORKFLOWS = REPO_ROOT / "docs" / "workflows.md"
+UPGRADING = REPO_ROOT / "docs" / "upgrading-to-13.md"
+CONTRACT = REPO_ROOT / "skills" / "skf-init-forge" / "references" / "invocation-contract.md"
 
 
 def _bullet(path: Path, start: str) -> str:
@@ -75,3 +77,43 @@ def test_workflows_says_how_a_headless_run_gets_the_count_first():
     for needle in ("`..., the build failed this run`", "`..., not built yet`", "`at least <n>`",
                    "run it once with `--ccc-skip-index` to get that count before anything is built"):
         assert needle in text, needle
+
+
+def test_workflows_says_ccc_skip_index_still_creates_the_ccc_folder():
+    """--ccc-skip-index skips the build, not `ccc init`: a ccc plugin or hook that indexes whenever .cocoindex_code/
+    exists built the index right after a skip run. The flag's bullet says so and names the warning."""
+    text = WORKFLOWS.read_text(encoding="utf-8")
+    bullet = next(line for line in text.splitlines() if line.startswith("- `--ccc-skip-index`:"))
+    for needle in ("which runs `ccc init` when `.cocoindex_code/settings.yml` is missing",
+                   "a ccc plugin or hook in your agent that runs `ccc index` whenever that folder exists",
+                   "the envelope's `warnings` then hold `ccc_project_initialized`",
+                   "deleting `.cocoindex_code/`, with the settings.yml in it, keeps the project unindexed"):
+        assert needle in bullet, needle
+    assert ("to get that count before anything is built (unless a ccc plugin or hook builds it first, as "
+            "`--ccc-skip-index` above says).") in text
+
+
+def test_the_docs_say_setup_builds_no_ccc_index_at_quick_or_forge():
+    """Round 1 of #1352: at Quick or Forge setup runs no `ccc init` and builds no index, so --ccc-skip-index gives
+    `ccc_index.status` "none" there (or "skipped" when an existing settings.yml is kept current), and settings.yml
+    exists only after a Forge+ or Deep run. The flag's docs, the upgrade guide and Getting Started said setup indexed
+    whenever ccc was installed."""
+    flag = _bullet(WORKFLOWS, "- `--ccc-skip-index`:")
+    assert flag.startswith("- `--ccc-skip-index`: skip building the CCC index (at Forge+ or Deep tier the envelope's "
+                           "`ccc_index.status` becomes `\"skipped\"`; at Quick or Forge, which build no index anyway, "
+                           "it is `\"none\"`, or `\"skipped\"` when an existing `.cocoindex_code/settings.yml` has its "
+                           "exclusions kept current). At Forge+ or Deep, SKF still prepares the ccc settings")
+    row = _bullet(CONTRACT, "| **Flags** |")
+    assert ("`--ccc-skip-index` (skip building the CCC index: at Forge+ or Deep tier settings.yml is still prepared "
+            "and its SKF exclusions kept current, and the envelope's `ccc_index.status` becomes `\"skipped\"`; at "
+            "Quick or Forge, which build no index anyway, it is `\"none\"`, or `\"skipped\"` when an existing "
+            "settings.yml has its SKF exclusions kept current;") in row
+    step = _bullet(UPGRADING, "5. **Run Setup Forge again:**")
+    assert ("With ccc installed, at Forge+ or Deep tier, it also runs `ccc init`, which adds lines to `.gitignore`, "
+            "and builds the project's semantic index with ccc's configured embedding provider, which may be a remote "
+            "API that receives your project's files; at Quick or Forge it builds none. `/skf-init-forge "
+            "--ccc-skip-index` skips the index, though `ccc init` still creates `.cocoindex_code/`, and a ccc plugin "
+            "or hook in your agent that runs `ccc index` whenever that folder exists can build it anyway (the run "
+            "then warns `ccc_project_initialized`).") in step
+    exclude = _bullet(GETTING_STARTED, "- **To exclude a folder yourself,**")
+    assert "That file exists once setup has run with ccc installed at Forge+ or Deep tier, so" in exclude

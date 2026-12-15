@@ -72,10 +72,10 @@ Now that section 2 has bound `{previous_tier}` and `{previous_detection_date}`, 
 
 - Write `{sidecar_path}/forge-tier.yaml` (capability tier + tool state)
 - Create `{forge_data_folder}/` if missing
-- When ccc is available: prepare `{project-root}/.cocoindex_code/settings.yml` (run `ccc init` if it is missing, which in a git checkout also adds `/.cocoindex_code/` to `.gitignore`; merge the SKF exclusion patterns and remove ones a previous folder config left behind), then create or refresh the project ccc index, which a run with `--ccc-skip-index` skips
+- When ccc is available: at Forge+ or Deep tier, prepare `{project-root}/.cocoindex_code/settings.yml` (run `ccc init` if it is missing, which in a git checkout also adds `/.cocoindex_code/` to `.gitignore`; merge the SKF exclusion patterns and remove ones a previous folder config left behind), then create or refresh the project ccc index, which a run with `--ccc-skip-index` skips; at Quick or Forge tier, which use no ccc index, run no `ccc init` and build no index, and only keep the SKF exclusions of an existing settings.yml current
 - At Deep tier: check this project's QMD collections against its registry, and run `qmd embed -c <name>` for each one Brief Skill or Create Skill left pending that QMD lists files for (loading the embedding model: up to 5 minutes each, 8 minutes in all)
 
-**About the ccc index:** ccc builds it with the embedding provider its own `global_settings.yml` names, which may be a remote API that receives the project's files SKF does not exclude, and a first index of a large project can take many minutes. To set up without building it, run it with `--ccc-skip-index`; to leave folders out of the first index, run it with `--ccc-skip-index`, which reports the size of a first index of 1000 files or more, add them to `exclude_patterns` in `.cocoindex_code/settings.yml`, then run it again.
+**About the ccc index:** at Forge+ or Deep tier (Quick and Forge build none), ccc builds it with the embedding provider its own `global_settings.yml` names, which may be a remote API that receives the project's files SKF does not exclude, and a first index of a large project can take many minutes. To set up at those tiers without building it, run it with `--ccc-skip-index`, though `ccc init` still creates `.cocoindex_code/`, which a ccc plugin or hook in your agent that runs `ccc index` whenever that folder exists takes as the go-ahead to build it; to leave folders out of the first index, run it with `--ccc-skip-index`, which reports the size of a first index of 1000 files or more, add them to `exclude_patterns` in `.cocoindex_code/settings.yml`, then run it again.
 
 **About tiers:** SKF picks one of four tiers (Quick / Forge / Forge+ / Deep) based on which tools are installed, each at its minimum version or newer. **All four are fully usable**: higher tiers add power, they don't fix gaps. If you're new and only have a base Python install, Quick tier is the right starting point and the report at the end will show you exactly which tools to install or upgrade if you want to climb later."
 
@@ -83,7 +83,7 @@ Now that section 2 has bound `{previous_tier}` and `{previous_detection_date}`, 
 
 "**Forge already set up here:** {previous_tier} tier, detected {previous_detection_date}. The tools were just re-probed, and setup now refreshes this project's config."
 
-When `{ccc}` is true and `{require_tier_satisfied}` is not `false`, follow it with the one sentence below that fits this run. A run without ccc touches no ccc index, so it gets none, and the closing sentence for a missed `--require-tier` speaks for the index:
+When `{ccc}` is true, `{calculated_tier}` is Forge+ or Deep and `{require_tier_satisfied}` is not `false`, follow it with the one sentence below that fits this run. A run without ccc, or at Quick or Forge tier, builds no ccc index, so it gets none, and the closing sentence for a missed `--require-tier` speaks for the index:
 
 - `{ccc_skip_index}` is true: "With `--ccc-skip-index`, setup keeps SKF's exclusions in the ccc settings current and leaves the ccc index as it is."
 - `{ccc_skip_index}` is false and `{ccc_index_fresh}` is true: "The ccc index is current, so setup keeps it and rebuilds it only if this run changes SKF's exclusions in the ccc settings."

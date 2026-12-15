@@ -27,11 +27,13 @@ When ccc is available, run `{mergeCccExclusionsHelper}` once (an interactive run
 
 ### 1. Check Eligibility
 
-If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise continue to section 2, with or without `--ccc-skip-index`: the skip lane still prepares settings.yml, and only the index build is skipped.
+If `{ccc}` (from step 1) is false, go to section 4 with no output. Otherwise continue to section 2, at any tier and with or without `--ccc-skip-index`: at Forge+ or Deep tier the skip lane still prepares settings.yml, running `ccc init` when it is missing, which creates `.cocoindex_code/`. Only the index build is skipped: a ccc plugin or hook in the user's agent that runs `ccc index` whenever that folder exists can still build it, and the script's `ccc_project_initialized` warning says so. At Quick or Forge it runs no `ccc init` (section 2).
 
 ### 2. Prepare the Settings and the Index
 
-Unless `{quiet_mode}` is true, display: "**Preparing the ccc settings, then the semantic index if it needs building: a first index can take several minutes on large codebases (1000+ files).**" Add "**Run `ccc status` in another terminal to monitor progress.**" only when the call below goes without `--hold-first-index`: `ccc status` itself starts an index build, so a run that holds a first index shows that line in section 3, once the user chose to build it.
+Unless `{quiet_mode}` is true or `{calculated_tier}` is Quick or Forge (where the script builds no index), display: "**Preparing the ccc settings, then the semantic index if it needs building: a first index can take several minutes on large codebases (1000+ files).**" Add "**Run `ccc status` in another terminal to monitor progress.**" only when the call below goes without `--hold-first-index`: `ccc status` itself starts an index build, so a run that holds a first index shows that line in section 3, once the user chose to build it.
+
+Pass `{calculated_tier}` (from step 1) as `--tier`, as step 1 bound it: at Quick or Forge, which use no ccc index, the script runs no `ccc init` and builds no index, whatever the other flags say, and only keeps the SKF exclusions of an existing settings.yml current.
 
 Pass `{ccc_index_fresh}` (from step 1) and `{ccc_skip_index}` as `true` or `false`, and add `--defer-index` only when `{require_tier_satisfied}` (from step 1) is `false`: a run that ends `tier_failure` then builds no index that is due, while a fresh index record still carries forward. Add `--hold-first-index` only when `{headless_mode}` and `{quiet_mode}` are both `false`: a first index then waits for section 3, which shows its size before anything is embedded. Run the call in the foreground with the shell's longest timeout (in an interactive run, an index that can outlast that timeout may run in the background instead, the step waiting for it to exit before it goes on; a headless run keeps it in the foreground); a call the shell stops at that timeout goes on as the paragraph after the command says:
 
@@ -42,6 +44,7 @@ uv run {mergeCccExclusionsHelper} \
     --prior-state-from "{sidecar_path}/forge-tier.yaml" \
     --index-fresh "{ccc_index_fresh}" \
     --skip-index "{ccc_skip_index}" \
+    --tier "{calculated_tier}" \
     [--defer-index] \
     [--hold-first-index] \
     --build-index \
@@ -60,7 +63,7 @@ When the call printed a JSON object whose `index_held` is `true` (only a run wit
 
 **[B]uild** it now (default)
 **[S]kip** it for now: setup finishes without it, and the next `/skf-init-forge` run asks again, but the first ccc search, from any SKF workflow or your own `ccc` use, builds it without asking, and so can a ccc plugin or hook in your agent that runs `ccc index`
-**[X]** Stop setup here, to add folders to `exclude_patterns` in `.cocoindex_code/settings.yml` first"
+**[X]** Stop setup here, to add folders to `exclude_patterns` in `.cocoindex_code/settings.yml` first, though a ccc plugin or hook in your agent that runs `ccc index` can build it before you do"
 
 Wait for the user's choice.
 

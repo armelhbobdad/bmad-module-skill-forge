@@ -833,6 +833,17 @@ def test_write_tools_keeps_the_record_when_ccc_was_not_prepared(tmp_path, conten
     assert written["exclude_patterns"] == recorded
 
 
+def test_write_tools_records_no_index_at_a_tier_without_ccc(tmp_path):
+    """At Quick or Forge the merge helper runs no ccc init (--tier) and reports the index `none`: ccc is
+    installed, but that is no failed preparation, as a missing result file would be."""
+    target = tmp_path / "forge-tier.yaml"
+    index = {"status": "none", "indexed_path": None, "last_indexed": None, "file_count": None, "failed_reason": None}
+    done = _write_staged(target, _detect_fixture(tmp_path, tier="Forge"), _ccc_result(tmp_path, index))
+    assert done.returncode == 0, done.stderr
+    written = _read_yaml_file(target)
+    assert (written["tier"], written["tools"]["ccc"], written["ccc_index"]["status"]) == ("Forge", True, "none")
+
+
 @pytest.mark.parametrize("detect,ccc,needle", [
     ("missing", None, "holds no skf-detect-tools.py output"),
     ('{"status": "ok"}', None, "has no `tools` and `tier.calculated`"),

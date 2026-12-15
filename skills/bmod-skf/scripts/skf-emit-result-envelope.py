@@ -395,6 +395,8 @@ Context payload shape (consumed by `emit` for skf-init-forge):
   marks clean-stale removed, its `qmd_pending_cleared`: QMD lists files
   for them and their embed finished, so they get no warning),
   "ccc_index_deferred" (bool: --defer-index skipped a due index build),
+  "ccc_index_tier_unused" (bool: at Quick or Forge, which use no ccc
+  index, setup ran no ccc init and built no index),
   "ccc_index_held" (bool: an interactive run held the first index at its
   question and the user left it for later ([S]), so it stays skipped;
   --build-from clears it),
@@ -1034,6 +1036,8 @@ def fold_staged(payload: dict, staged: dict) -> dict:
                           ccc_exclusion_warnings (each entry verbatim),
                           ccc_index, ccc_indexing_failed_reason and
                           ccc_index_deferred (index_action "defer"),
+                          ccc_index_tier_unused (index_action "none"
+                          or "tier": --tier Quick or Forge),
                           ccc_index_held (its `index_held`); a file
                           that holds the helper's error, or no JSON
                           object, reads as nothing written and the index
@@ -1111,6 +1115,7 @@ def fold_staged(payload: dict, staged: dict) -> dict:
             "gitignore_updated": ok and result.get("gitignore_updated") is True,
             "ccc_exclusion_warnings": _strings(result.get("warnings")) if ok else [],
             "ccc_index_deferred": ok and result.get("index_action") == "defer",
+            "ccc_index_tier_unused": ok and result.get("index_action") in ("none", "tier"),
             "ccc_index_held": ok and result.get("index_held") is True,
             "ccc_embedder": _dict(result.get("embedder")) or None if ok else None,
             "ccc_index_estimate": result.get("index_estimate") if ok else None,
@@ -1411,6 +1416,8 @@ def render_report(payload: dict, copy: dict) -> list[str]:
     # A run that missed --require-tier skipped a due index build: not --ccc-skip-index.
     deferred = payload.get("ccc_index_deferred") is True
     held = payload.get("ccc_index_held") is True
+    # Quick and Forge use no ccc index: setup ran no ccc init and built none.
+    tier_unused = payload.get("ccc_index_tier_unused") is True
     # A tool below its minimum is installed: its Tool upgrades line replaces
     # an install hint, and it is never called "no longer detected".
     below = _objects(payload.get("tools_below_minimum"))
@@ -1492,18 +1499,22 @@ def render_report(payload: dict, copy: dict) -> list[str]:
         ccc = ["  CCC Index:"]
         # A failed `ccc index` can report on several lines; its line stays one line.
         reason = " ".join(str(payload.get("ccc_indexing_failed_reason") or "").split())
-        ccc += [f"  {line}" for status, line in (
-            ("fresh", "up to date, semantic discovery ready"),
-            ("created", "indexed this run, semantic discovery ready"),
-            ("skipped", "skipped (--require-tier not met). The next `/skf-init-forge` run that meets the "
-                        "required tier builds or refreshes the index" if deferred else
-                        "skipped at your choice before the first index. The next `/skf-init-forge` run asks "
-                        f"again; {FIRST_SEARCH}, builds it without asking" if held else
-                        "skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to "
-                        "build or refresh the index when you're ready"),
-            ("failed", "indexing failed, semantic discovery unavailable this session"
-                       + (f" ({reason})" if reason else "")),
-        ) if index == status]
+        if tier_unused:
+            ccc.append(f"  not used at {tier} tier, so setup ran no `ccc init` and built no index; "
+                       "Forge+ and Deep tiers use it")
+        else:
+            ccc += [f"  {line}" for status, line in (
+                ("fresh", "up to date, semantic discovery ready"),
+                ("created", "indexed this run, semantic discovery ready"),
+                ("skipped", "skipped (--require-tier not met). The next `/skf-init-forge` run that meets the "
+                            "required tier builds or refreshes the index" if deferred else
+                            "skipped at your choice before the first index. The next `/skf-init-forge` run asks "
+                            f"again; {FIRST_SEARCH}, builds it without asking" if held else
+                            "skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to "
+                            "build or refresh the index when you're ready"),
+                ("failed", "indexing failed, semantic discovery unavailable this session"
+                           + (f" ({reason})" if reason else "")),
+            ) if index == status]
         embedder = _remote_embedder(payload)
         if embedder is not None:
             ccc.append(f"  Embedder: {_embedder_text(embedder)}. ccc sends the chunks of every file it indexes to this "
@@ -1582,7 +1593,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
         same = [f"  {copy['same'].replace('{current}', tier)}"]
         if settings_written is False and index == "fresh":
             same.append("  Your ccc settings were left untouched, and the ccc index was already current.")
-        if settings_written is False and index == "skipped" and not deferred and not held:
+        if settings_written is False and index == "skipped" and not deferred and not held and not tier_unused:
             same.append("  Your ccc settings were left untouched; the ccc index was not checked "
                         "(--ccc-skip-index).")
         blocks.append(same)

@@ -415,27 +415,103 @@ class TestTagNamedAfterTheRepository:
         "beta": ("https://github.com/acme/beta", "beta@next", None),
     }
 
-    def test_the_version_after_the_repository_name_is_read(self, tmp_path):
+    @staticmethod
+    def _results(tmp_path, targets, tags, tiers=None):
+        """Each skill's (resolved_ref, version) from a pin stage whose empty pins resolve to `targets` (skill name to
+        its repository's URL and latest release tag), with `tags` (URL to the repository's tag list) for list_tags.
+        `tiers` maps a skill to a tier other than A."""
         state_file, brief_file = tmp_path / "state.yaml", tmp_path / "brief.yaml"
-        _write_yaml(state_file, _make_state([_make_skill(name) for name in self.LATEST]))
-        _write_yaml(brief_file, _make_brief([_make_target(name, url) for name, (url, _, _) in self.LATEST.items()]))
+        _write_yaml(state_file, _make_state([_make_skill(name, tier=(tiers or {}).get(name, "A")) for name in targets]))
+        _write_yaml(brief_file, _make_brief([_make_target(name, url) for name, (url, _) in targets.items()]))
         pins = mod._load_pins_module()
-        tags = {url: tag for url, tag, _ in self.LATEST.values()}
+        pins.list_tags = lambda owner, repo, repo_url: list(tags[repo_url])
+        latest = dict(targets.values())
 
         def mock_validate(repo_url, pin=None, **kwargs):  # what validate_pin returns for an empty pin
-            tag = tags[repo_url]
+            tag = latest[repo_url]
             return {"status": "resolved", "pin": None, "resolved_ref": tag, "ref_type": "tag",
                     "version": pins.extract_version(tag), "suggestions": []}
 
         captured = io.StringIO()
-        with patch.object(mod, "_load_validate_pin", return_value=mock_validate):
-            with patch("sys.stdout", captured):
-                assert mod.run(str(state_file), str(brief_file)) == 0
-        results = {r["name"]: (r["resolved_ref"], r["version"]) for r in json.loads(captured.getvalue())["results"]}
+        with patch.object(mod, "_load_pins_module", return_value=pins), \
+                patch.object(mod, "_load_validate_pin", return_value=mock_validate), patch("sys.stdout", captured):
+            assert mod.run(str(state_file), str(brief_file)) == 0
+        return {r["name"]: (r["resolved_ref"], r["version"]) for r in json.loads(captured.getvalue())["results"]}
+
+    def test_the_version_after_the_repository_name_is_read(self, tmp_path):
+        targets = {name: (url, tag) for name, (url, tag, _) in self.LATEST.items()}
+        results = self._results(tmp_path, targets, {url: [tag] for url, tag in targets.values()})
         assert results == {name: (tag, version) for name, (_, tag, version) in self.LATEST.items()}
 
+    # A changesets or crate repository's latest release, read for a skill named after the repository or not.
+    TAGS = {
+        "https://github.com/vercel/ai": ["ai@4.0.0", "@ai-sdk/react@1.0.0", "ai@3.9.0"],
+        "https://github.com/acme/core": ["core@2.0.0", "core-react@1.3.0"],
+        "https://github.com/acme/my_lib": ["my_lib@1.0.0"],
+        "https://github.com/acme/rcrate": ["rcrate-v0.5.1"],
+        "https://github.com/acme/both": ["both@4.0.0", "v4.0.0"],
+        "https://github.com/acme/ui": ["ui@1.0.0", "@acme/ui@1.0.0"],
+        "https://github.com/acme/crx": ["crx-v1.0.0", "crx@1.0.0"],
+    }
+    # Skill name to (repository, latest release tag, resolved_ref and version the pin stage gives).
+    SKILLS = {
+        "ai": ("https://github.com/vercel/ai", "ai@4.0.0", ("ai@4.0.0", "4.0.0")),
+        "vercel-ai": ("https://github.com/vercel/ai", "ai@4.0.0", ("ai@4.0.0", None)),
+        "core-react": ("https://github.com/acme/core", "core@2.0.0", ("core@2.0.0", None)),
+        "my-lib": ("https://github.com/acme/my_lib", "my_lib@1.0.0", ("my_lib@1.0.0", None)),
+        "rcrate": ("https://github.com/acme/rcrate", "rcrate-v0.5.1", ("rcrate-v0.5.1", "0.5.1")),
+        "rcrate-x": ("https://github.com/acme/rcrate", "rcrate-v0.5.1", ("rcrate-v0.5.1", None)),
+        "both": ("https://github.com/acme/both", "both@4.0.0", ("v4.0.0", "4.0.0")),
+        "ui": ("https://github.com/acme/ui", "ui@1.0.0", ("ui@1.0.0", "1.0.0")),
+        "crx": ("https://github.com/acme/crx", "crx-v1.0.0", ("crx@1.0.0", "1.0.0")),
+    }
+
+    def test_the_version_leads_brief_skill_and_create_skill_to_the_same_tag(self, tmp_path):
+        """R1-REG-1 of #1346 round 1: Create Skill resolves the pin with skf-source-tree.py's match_tags and
+        `--name {brief.name}`, the campaign skill's name, which can differ from the repository's. `vercel-ai`
+        (vercel/ai, `ai@4.0.0`) read 4.0.0, which Brief Skill and Provenance resolved to `ai@4.0.0`, while Create
+        Skill found no tag for it and built the default branch labelled 4.0.0. Its pin now stays empty and
+        apply-pins lists it in `unversioned`.
+
+        Round 1 of #1352: requiring match_tags to find the release tag alone emptied pins every reader agreed on,
+        a release tagged in two forms (`ui@1.0.0` and `@acme/ui@1.0.0`, `crx-v1.0.0` and `crx@1.0.0`, `both@4.0.0`
+        and `v4.0.0`). The version is kept when match_tag, which Brief Skill reads, and the first tag of match_tags,
+        which a headless Create Skill takes, are the same tag, and that tag becomes resolved_ref, which Provenance
+        reads, so a second pin stage, which resolves the pin with match_tag, changes nothing (R1-REG-2)."""
+        targets = {name: (url, tag) for name, (url, tag, _) in self.SKILLS.items()}
+        results = self._results(tmp_path, targets, self.TAGS)
+        assert results == {name: expected for name, (_, _, expected) in self.SKILLS.items()}
+
+    def test_every_reader_reads_one_ref_whether_the_pin_is_kept_or_empty(self, tmp_path):
+        """Round 1 of #1352: model the three readers of a Tier A skill. With a pin, Brief Skill resolves it with
+        match_tag, Create Skill takes the first tag of match_tags with the skill's name, and Provenance reads
+        resolved_ref. With an empty pin, Brief Skill and Provenance read the default branch, and Brief Skill writes
+        the version it detects there (the release's own, between two releases of a changesets repository), which
+        Create Skill resolves with `--implicit`: any `X.Y.Z` or `vX.Y.Z` tag of it would send Create Skill to a
+        release while the other two read the default branch (`both`, where `v4.0.0` is also tagged)."""
+        targets = {name: (url, tag) for name, (url, tag, _) in self.SKILLS.items()}
+        results = self._results(tmp_path, targets, self.TAGS)
+        pins, tree = mod._load_pins_module(), mod._load_source_tree_module()
+        for name, (url, tag, _) in self.SKILLS.items():
+            ref, version = results[name]
+            owner, repo = url.split("/")[-2:]
+            tags = self.TAGS[url]
+            if version is None:
+                tail = tag.split("@")[-1].split("-v")[-1]
+                assert tree.match_tags(tags, tail, implicit=True) == [], name
+            else:
+                assert pins.match_tag(version, tags, owner, repo) == ref, name
+                assert tree.match_tags(tags, version, name=name)[0] == ref, name
+
+    def test_only_an_empty_tier_a_pin_takes_the_tag_both_resolve_to(self, tmp_path):
+        """A Tier B pin becomes the tag it resolved to, as before: the latest release's own tag."""
+        targets = {"both": ("https://github.com/acme/both", "both@4.0.0")}
+        results = self._results(tmp_path, targets, self.TAGS, tiers={"both": "B"})
+        assert results == {"both": ("both@4.0.0", "4.0.0")}
+
     def test_a_tag_with_no_full_version_names_none(self):
-        pins = mod._load_pins_module()
-        assert mod._tag_version(pins, "https://github.com/vercel/ai", "ai@4.0.0") == "4.0.0"
-        assert mod._tag_version(pins, "https://github.com/vercel/ai", "ai@4.0") is None
-        assert mod._tag_version(pins, "not a url", "ai@4.0.0") is None
+        pins, tree = mod._load_pins_module(), mod._load_source_tree_module()
+        pins.list_tags = lambda owner, repo, repo_url: ["ai@4.0.0", "ai@4.0"]
+        assert mod._tag_version(pins, tree, "https://github.com/vercel/ai", "ai@4.0.0", "ai") == ("4.0.0", "ai@4.0.0")
+        assert mod._tag_version(pins, tree, "https://github.com/vercel/ai", "ai@4.0", "ai") is None
+        assert mod._tag_version(pins, tree, "not a url", "ai@4.0.0", "ai") is None

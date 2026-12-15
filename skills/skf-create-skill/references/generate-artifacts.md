@@ -194,7 +194,7 @@ SKF_REGISTRY_ENTRY
 
 ### 6b. CCC Index Registry Registration (Forge+ and Deep with ccc)
 
-**IF `tools.ccc` is true in forge-tier.yaml (Forge+ or Deep with ccc available):**
+**IF the tier (tier_override applied) is Forge+ or Deep and `tools.ccc` is true in forge-tier.yaml:**
 
 Ensure the source of this skill is indexed by ccc and registered in the `ccc_index_registry` array.
 
@@ -242,7 +242,7 @@ Deduplicates by `source_repo` + `skill_name`, not by the local `path`.
 
 **Error handling:** If ccc indexing or registry update fails, log and continue: do not fail the workflow.
 
-**IF `tools.ccc` is false:** Skip this section silently.
+**Otherwise** (Quick or Forge, whatever `tools.ccc` says, or `tools.ccc` false): skip this section silently, as step 2b does. A Quick or Forge run writes no `.cocoindex_code/` into the source.
 
 ### 7. Auto-Proceed
 

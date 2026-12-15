@@ -4483,3 +4483,226 @@ def test_build_from_refuses_what_it_cannot_build(tmp_project, tmp_path, monkeypa
         assert exit_info.value.code == code, argv
         assert needle in json.loads(capsys.readouterr().err)["message"], argv
     assert json.loads(result_to.read_text(encoding="utf-8"))["index_held"] is True, "a refusal writes nothing"
+
+
+# ─── --tier: Quick and Forge use no ccc index ───────────────────────────────
+
+
+def _tier_args(project: Path, result_to: Path, tier: str, *extra: str) -> list[str]:
+    """Setup's call (ccc-index.md section 2) with --tier, and no --no-ccc-init: only --tier keeps ccc init away."""
+    return ["--project-root", str(project), "--skills-output-folder", "skills", "--forge-data-folder", "forge-data",
+            "--index-fresh", "false", "--skip-index", "false", "--tier", tier, "--build-index",
+            "--result-to", str(result_to), *extra]
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge"])
+def test_a_tier_without_ccc_runs_no_ccc_init_and_builds_no_index(tier, tmp_project, tmp_path, monkeypatch, capsys,
+                                                                  fake_init):
+    """Setup at Quick or Forge (a tier_override, or ccc without a usable ast-grep) ran `ccc init`, which creates
+    .cocoindex_code/, and then built the whole project's index, which no workflow at that tier reads. With --tier
+    it runs neither, and a missing settings.yml is no failure: the index status is `none`."""
+    _git(tmp_project, "init", "-q")
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    result_to = tmp_path / "run" / "ccc-exclusions.json"
+    result = _cli(monkeypatch, capsys, *_tier_args(tmp_project, result_to, tier, "--hold-first-index"))
+    assert fake_init.calls == []
+    assert not (tmp_project / ".cocoindex_code").exists() and not (tmp_project / ".gitignore").exists()
+    assert (result["status"], result["ccc_init"], result["settings_ready"], result["not_ready_reason"]) == (
+        "ok", "not_needed", False, None)
+    assert (result["index_action"], result["index_held"], result["index_estimate"]) == ("none", False, None)
+    assert result["index"] == {"status": "none", "indexed_path": None, "last_indexed": None, "file_count": None,
+                               "failed_reason": None}
+    assert result["warnings"] == [] and json.loads(result_to.read_text(encoding="utf-8")) == result
+
+
+def test_at_forge_an_existing_settings_file_keeps_its_exclusions_current(tmp_project, tmp_path, monkeypatch, capsys,
+                                                                          fake_init):
+    """settings.yml is the user's (an earlier Forge+ run, or their own ccc use): SKF's exclusions stay current, so
+    generated skills stay out of their index, and the index is left alone. A fresh index keeps its record, and no
+    note names --ccc-skip-index, a flag the run was not given."""
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    _seed_ccc_settings(tmp_project)
+    result_to = tmp_path / "ccc-exclusions.json"
+    due = _cli(monkeypatch, capsys, *_tier_args(tmp_project, result_to, "Forge"))
+    assert fake_init.calls == []
+    assert due["written"] is True and set(ANCHORED_SKF) & set(_read_settings(tmp_project)["exclude_patterns"])
+    assert (due["index_action"], due["index"]["status"], due["index_estimate"]) == ("tier", "skipped", None)
+    assert not _warnings_with(due, "--ccc-skip-index")
+    record = {"status": "created", "indexed_path": str(tmp_project), "last_indexed": "2026-10-01T10:00:00+00:00",
+              "file_count": 42, "exclude_patterns": due["effective_patterns"]}
+    prior = _write_yaml(tmp_path / "forge-tier.yaml", {"ccc_index": record})
+    args = _tier_args(tmp_project, result_to, "Forge", "--prior-state-from", str(prior))
+    fresh = _cli(monkeypatch, capsys, *[("true" if a == "false" and args[i - 1] == "--index-fresh" else a)
+                                        for i, a in enumerate(args)])
+    assert (fresh["written"], fresh["index_action"]) == (False, "keep")
+    assert (fresh["index"]["status"], fresh["index"]["file_count"]) == ("fresh", 42)
+
+
+def test_at_forge_a_settings_file_without_the_ccc_defaults_is_not_rebuilt(tmp_project, monkeypatch, fake_init):
+    """A rebuild runs `ccc init -f`: Forge leaves the file alone, and the note names the tier, not --no-ccc-init."""
+    _seed_bare_settings(tmp_project, ["**/custom"])
+    before = _settings_path(tmp_project).read_bytes()
+    result = mod.run_merge(tmp_project, "skills", "forge-data", tier="Forge")
+    assert fake_init.calls == [] and _settings_path(tmp_project).read_bytes() == before
+    assert result["index_action"] == "tier"
+    assert _warnings_with(result, "rebuild skipped") == [
+        "settings.yml lacks the ccc default exclusions; rebuild skipped because setup runs no ccc init at Forge tier"]
+
+
+@pytest.mark.parametrize("tier", [None, "Forge+", "Deep"])
+def test_a_tier_that_uses_ccc_decides_as_before(tier, tmp_project, monkeypatch, fake_init):
+    """Without --tier, and at Forge+ or Deep, nothing changes: ccc init creates the file and the index is due."""
+    monkeypatch.setattr(mod, "estimate_index_files", lambda root, data: (3, False))
+    result = mod.run_merge(tmp_project, "skills", "forge-data", tier=tier)
+    assert fake_init.calls == [tmp_project]
+    assert (result["ccc_init"], result["index_action"], result["index_estimate"]) == ("created", "index", 3)
+    skipped = mod.run_merge(tmp_project, "skills", "forge-data", skip_index=True, tier=tier)
+    assert skipped["index_action"] == "skip"
+
+
+def test_tier_is_a_setup_flag(tmp_project, tmp_path, monkeypatch, capsys):
+    for argv, needle in (
+        (["--clone-root", str(tmp_project), "--tier", "Forge"], "--clone-root takes no setup flag (--tier)"),
+        (["--check-index", str(tmp_project), "--language", "Python", "--tier", "Forge"],
+         "--check-index takes no setup flag (--tier)"),
+        (["--project-root", str(tmp_project), "--build-from", str(tmp_path / "r.json"), "--tier", "Forge"],
+         "--build-from takes only --project-root (--tier)"),
+        (["--project-root", str(tmp_project), "--tier", "Forge Plus"], "invalid choice"),
+        (["--project-root", str(tmp_project), "--tier", "{calculated_tier}"], "invalid choice"),
+    ):
+        monkeypatch.setattr(sys, "argv", ["merge", *argv])
+        with pytest.raises(SystemExit) as exit_info:
+            mod.main()
+        assert exit_info.value.code == 2, argv
+        assert needle in json.loads(capsys.readouterr().err)["message"], argv
+
+
+@pytest.mark.parametrize("given,tier", [("quick", "Quick"), (" Forge ", "Forge"), ("FORGE", "Forge"),
+                                        ("forge+", "Forge+"), ("deep\n", "Deep")])
+def test_a_tier_in_another_case_or_with_spaces_is_that_tier(given, tier, monkeypatch, capsys):
+    """Round 1 of #1352: --tier took only the exact names, so `forge+` or `Forge ` from a mis-rendered
+    `{calculated_tier}` exited 2 with no result file, and the run recorded a failed index whose reason was lost.
+    The value is stripped and matched case-insensitively first; any other value is still a usage error."""
+    seen = {}
+    monkeypatch.setattr(mod, "run_merge", lambda *args, **kwargs: seen.update(kwargs) or {"status": "ok"})
+    monkeypatch.setattr(sys, "argv", ["merge", "--project-root", ".", "--tier", given])
+    mod.main()
+    assert seen["tier"] == tier and json.loads(capsys.readouterr().out) == {"status": "ok"}
+
+
+def test_the_step_tells_the_user_of_ccc_init_and_an_index_only_at_forge_plus_or_deep():
+    """Round 1 of #1352: at Quick or Forge the script runs no `ccc init` and builds no index, but section 1 said the
+    skip lane runs `ccc init`, section 2 displayed the index line and its `ccc status` advice at every tier, and the
+    first-run preamble said `--ccc-skip-index` still creates .cocoindex_code/ and reports a first index's size."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    first = text.split("### 1. Check Eligibility", 1)[1].split("###", 1)[0]
+    assert "`--ccc-skip-index`: at Forge+ or Deep tier the skip lane still prepares settings.yml" in first
+    assert "At Quick or Forge it runs no `ccc init` (section 2)." in first
+    prepare = text[text.index("### 2. Prepare"):text.index("### 3. Ask Before a First Index")]
+    assert prepare.split("\n\n")[1].startswith(
+        "Unless `{quiet_mode}` is true or `{calculated_tier}` is Quick or Forge (where the script builds no index), "
+        "display:")
+    detect = (CCC_INDEX_STEP.parent / "detect-and-tier.md").read_text(encoding="utf-8")
+    about = next(line for line in detect.splitlines() if line.startswith("**About the ccc index:**"))
+    assert about.startswith("**About the ccc index:** at Forge+ or Deep tier (Quick and Forge build none), ccc builds "
+                            "it with the embedding provider")
+    assert "To set up at those tiers without building it, run it with `--ccc-skip-index`" in about
+
+
+def test_setup_passes_the_tier_it_acts_on():
+    """ccc-index.md section 2 passes `{calculated_tier}`, the tier step 1 binds with tier_override applied, so the
+    script decides; section 1 still sends every ccc run there (a prose-only skip would record a failed index)."""
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    [call] = [block for block in _bash_blocks(text) if "--from-config" in block]
+    assert '--tier "{calculated_tier}"' in call
+    assert ("Pass `{calculated_tier}` (from step 1) as `--tier`, as step 1 bound it: at Quick or Forge, which use "
+            "no ccc index, the script runs no `ccc init` and builds no index") in text
+    first = text.split("### 1. Check Eligibility", 1)[1].split("###", 1)[0]
+    assert "Otherwise continue to section 2, at any tier and with or without `--ccc-skip-index`" in first
+    detect = (CCC_INDEX_STEP.parent / "detect-and-tier.md").read_text(encoding="utf-8")
+    bullet = next(line for line in detect.splitlines() if line.startswith("- When ccc is available:"))
+    assert bullet.startswith("- When ccc is available: at Forge+ or Deep tier, prepare")
+    assert "at Quick or Forge tier, which use no ccc index, run no `ccc init` and build no index" in bullet
+
+
+# ─── ccc init that leaves no index: a ccc hook can still build one ──────────
+
+
+INIT_NOTE = "ccc_project_initialized: "
+
+
+@pytest.mark.parametrize("skip,defer,action", [(True, False, "skip"), (False, True, "defer")],
+                         ids=["ccc-skip-index", "require-tier-miss"])
+def test_a_first_run_that_builds_no_index_says_ccc_init_made_the_folder(skip, defer, action, tmp_project, fake_init):
+    """--ccc-skip-index (or a --require-tier miss) skips the index build, but ccc init still creates
+    .cocoindex_code/, which a ccc plugin or hook that runs `ccc index` whenever that folder exists (the
+    cocoindex-code agent plugin does, at session start and after each edit) takes as the go-ahead: it indexed the
+    project with the configured embedder right after a skip run. The run now says so."""
+    result = mod.run_merge(tmp_project, "skills", "forge-data", skip_index=skip, defer_index=defer)
+    assert fake_init.calls == [tmp_project] and (tmp_project / ".cocoindex_code").is_dir()
+    assert (result["ccc_init"], result["index_action"]) == ("created", action)
+    [note] = _warnings_with(result, INIT_NOTE)
+    assert note == (
+        "ccc_project_initialized: ccc init created .cocoindex_code/ and setup built no index; a ccc plugin or hook "
+        "that runs ccc index whenever that folder exists (the SessionStart and PostToolUse hooks of the "
+        "cocoindex-code agent plugin do) will index this project with the embedder the ccc global_settings.yml "
+        "names; to keep the project unindexed, delete .cocoindex_code/ now, which also removes its settings.yml and "
+        "the exclude_patterns in it (the next /skf-init-forge run creates both again)")
+    assert note.startswith(INIT_NOTE) and mod._payload_safe(note) == note
+
+
+@pytest.mark.parametrize("held", [[], ["target_sqlite.db"]], ids=["empty-folder", "index-database"])
+@pytest.mark.parametrize("skip,defer", [(True, False), (False, True)], ids=["ccc-skip-index", "require-tier-miss"])
+def test_no_init_note_when_the_ccc_folder_was_there_before_ccc_init(held, skip, defer, tmp_project, fake_init):
+    """Round 1 of #1352: ccc init runs when settings.yml is missing, which does not mean .cocoindex_code/ was. A
+    folder that already held an index database got "ccc init created .cocoindex_code/ ... delete .cocoindex_code/
+    now", and following it deleted the user's index. The note now needs the folder to be new."""
+    folder = tmp_project / ".cocoindex_code"
+    folder.mkdir()
+    for name in held:
+        (folder / name).write_bytes(b"db")
+    result = mod.run_merge(tmp_project, "skills", "forge-data", skip_index=skip, defer_index=defer)
+    assert (result["ccc_init"], result["index_action"]) == ("created", "skip" if skip else "defer")
+    assert not _warnings_with(result, INIT_NOTE)
+    assert [path.name for path in folder.iterdir() if path.name in held] == held
+
+
+@pytest.mark.parametrize("case", ["settings-existed", "index-built", "forge-tier"])
+def test_no_init_note_when_the_run_made_no_folder_or_built_the_index(case, tmp_project, monkeypatch, fake_init):
+    if case == "settings-existed":
+        _seed_ccc_settings(tmp_project)
+    result = mod.run_merge(tmp_project, "skills", "forge-data", skip_index=case != "index-built",
+                           tier="Forge" if case == "forge-tier" else None)
+    assert result["index_action"] == {"settings-existed": "skip", "index-built": "index", "forge-tier": "none"}[case]
+    assert not _warnings_with(result, INIT_NOTE)
+
+
+def test_a_held_first_index_carries_no_init_note_before_or_after_its_build(tmp_project, tmp_path, monkeypatch,
+                                                                           capsys, fake_init):
+    """An interactive first index waits for its question, then [B] builds it (every one under 1000 files, without
+    asking): a note raised at the hold would survive that build and say no index was built."""
+    _tree(tmp_project, ["a.py"])
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    result_to = tmp_path / "ccc-exclusions.json"
+    args = [a for a in _setup_args(tmp_project, result_to, "--hold-first-index") if a != "--no-ccc-init"]
+    held = _cli(monkeypatch, capsys, *args)
+    assert (held["ccc_init"], held["index_held"]) == ("created", True)
+    assert not _warnings_with(held, INIT_NOTE)
+    monkeypatch.setattr(mod, "_run_ccc", _FakeCcc([_status(1)]))
+    built = _cli(monkeypatch, capsys, "--project-root", str(tmp_project), "--build-from", str(result_to))
+    assert built["index"]["status"] == "created" and not _warnings_with(built, INIT_NOTE)
+
+
+def test_the_step_says_the_skip_lane_still_runs_ccc_init():
+    text = CCC_INDEX_STEP.read_text(encoding="utf-8")
+    first = text.split("### 1. Check Eligibility", 1)[1].split("###", 1)[0]
+    assert ("the skip lane still prepares settings.yml, running `ccc init` when it is missing, which creates "
+            "`.cocoindex_code/`. Only the index build is skipped: a ccc plugin or hook in the user's agent that runs "
+            "`ccc index` whenever that folder exists can still build it, and the script's `ccc_project_initialized` "
+            "warning says so.") in first
+    # [S] already named the hook; [X], which stops to edit exclude_patterns first, now does too.
+    assert ("**[X]** Stop setup here, to add folders to `exclude_patterns` in `.cocoindex_code/settings.yml` first, "
+            "though a ccc plugin or hook in your agent that runs `ccc index` can build it before you do") in text
+    note = emit.fold_staged({}, {emit.STAGED_CCC: {"status": "ok", "written": True, "index_action": "skip",
+                                                   "warnings": [mod.INIT_WITHOUT_INDEX]}})
+    assert note["ccc_exclusion_warnings"] == [mod.INIT_WITHOUT_INDEX]

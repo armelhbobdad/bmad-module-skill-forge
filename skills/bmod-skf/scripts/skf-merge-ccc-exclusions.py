@@ -65,6 +65,12 @@ Flags:
   --defer-index           a due index build waits for a later run: setup
                           passes it when the run missed its --require-tier,
                           which ends tier_failure (Index decision, below)
+  --tier                  Quick, Forge, Forge+ or Deep (in any case, spaces
+                          around it dropped): the tier setup acts
+                          on. At Quick or Forge, which use no ccc index, the
+                          script runs no ccc init and builds no index (Index
+                          decision, below); Forge+, Deep and no --tier leave
+                          every decision as it is
   --no-ccc-init           never run ccc init (tests and diagnostics)
   --build-index           setup mode only: act on index_action and add the
                           `index` result (Index build, below)
@@ -345,6 +351,24 @@ the prior index is not fresh, or "defer" in its place under --defer-index;
 otherwise "keep". --defer-index changes only a due build: a fresh index
 is still kept, its record carried forward, which --skip-index would null.
 
+A run whose ccc init created .cocoindex_code/ (the folder was not there
+before the run) and whose action is "skip" or "defer" adds the
+`ccc_project_initialized` warning (INIT_WITHOUT_INDEX): a ccc plugin or
+hook that runs `ccc index` whenever that folder exists builds the index
+anyway. A folder that was already there, perhaps with an index database
+in it, gets none: its advice to delete the folder would delete that index. A first index that
+--hold-first-index holds gets no such warning: its action is "index".
+
+With --tier Quick or --tier Forge the script runs no `ccc init`, so it
+creates no settings.yml and rebuilds none (a file that needs a rebuild is
+left alone, with a warning), and the decision is "none" when no
+settings.yml exists (settings_ready false, with no not_ready_reason: no
+failure), otherwise "keep" when the prior index is fresh and settings.yml
+did not change, and "tier" in any other case: the SKF exclusions of the
+file are still reconciled, so generated skills stay out of the user's own
+index, but no index is built. --skip-index and --defer-index change
+neither.
+
 After a reconcile, `/.cocoindex_code/` coverage is checked with
 `git check-ignore -q --no-index -- .cocoindex_code/target_sqlite.db`; an
 uncovered path adds a warning. `gitignore_updated` compares the
@@ -359,6 +383,8 @@ or types a timestamp:
   skip   status "skipped"
   defer  status "skipped", as for skip: the `ccc index` run that "index"
          would make waits for a later run, so the next setup run builds it
+  tier   status "skipped", as for skip: the tier uses no ccc index
+  none   status "none": no settings.yml, and the tier uses no ccc index
   fail   status "failed", with not_ready_reason as failed_reason
   index  `ccc index` runs in the project root (up to CCC_INDEX_TIMEOUT_SEC).
          Then `ccc status` gives the file count. While it prints an
@@ -418,7 +444,7 @@ Output (single JSON document on stdout, ASCII only):
                                          SKF edit)
     "gitignore_updated":         bool,
     "index_action":              "index" | "keep" | "skip" | "defer"
-                                 | "fail",
+                                 | "fail" | "tier" | "none",
     "index_estimate":            int | null,  about how many files a
                                          first index reads: set when no
                                          index exists yet (no
@@ -460,7 +486,7 @@ Output (single JSON document on stdout, ASCII only):
                                          has no embedding block
     "index":                     only with --build-index:
                                  {"status": "fresh" | "created" | "skipped"
-                                            | "failed",
+                                            | "failed" | "none",
                                   "indexed_path": str | null,
                                   "last_indexed": str | null,  ISO-8601 UTC
                                   "file_count": int | null,
@@ -618,7 +644,10 @@ CCC_IN_PROGRESS = "Indexing in progress:"
 CCC_FILES_RE = re.compile(r"^\s*Files:\s*(\d+)\s*$", re.MULTILINE)
 GIT_TIMEOUT_SEC = 10
 SAMPLE_SIZE = 3
-INDEX_ACTIONS = ("index", "keep", "skip", "defer", "fail")
+INDEX_ACTIONS = ("index", "keep", "skip", "defer", "fail", "tier", "none")
+TIERS = ("Quick", "Forge", "Forge+", "Deep")
+# The tiers no SKF workflow reads a ccc index at: setup prepares none there.
+NO_CCC_TIERS = ("Quick", "Forge")
 # Keep identical to GIT_LOCATION_VARS in skf-check-workspace-drift.py.
 GIT_LOCATION_VARS = (
     "GIT_DIR",
@@ -677,6 +706,15 @@ DEFAULT_EMBEDDER = "litellm"
 # The index actions after which a first index's size is reported: the one that
 # builds it, and the two that leave it for a later run.
 FIRST_INDEX_ACTIONS = ("index", "skip", "defer")
+# A run whose ccc init created .cocoindex_code/ and that leaves the index for
+# later: a ccc plugin or hook that indexes whenever that folder exists builds
+# it anyway. No apostrophe: payload-safe as it stands.
+INIT_WITHOUT_INDEX = (
+    "ccc_project_initialized: ccc init created .cocoindex_code/ and setup built no index; a ccc plugin or hook "
+    "that runs ccc index whenever that folder exists (the SessionStart and PostToolUse hooks of the "
+    "cocoindex-code agent plugin do) will index this project with the embedder the ccc global_settings.yml "
+    "names; to keep the project unindexed, delete .cocoindex_code/ now, which also removes its settings.yml and "
+    "the exclude_patterns in it (the next /skf-init-forge run creates both again)")
 # How long the walk that counts a first index may take, in seconds, and the
 # count it stops at: either way its count is a lower bound.
 ESTIMATE_WALK_SEC = 10
@@ -1434,13 +1472,20 @@ def plan_exclusions(existing: list[str], produced: list[str], owned_prior, prune
 
 
 def decide_index_action(ready: bool, skip_index: bool, written: bool, index_fresh: bool,
-                        usable: bool = True, defer: bool = False) -> str:
+                        usable: bool = True, defer: bool = False, no_ccc_tier: bool = False) -> str:
     """Return one of INDEX_ACTIONS for the step to act on.
 
     `usable` is False when settings.yml exists but still lacks the ccc
     defaults (a failed rebuild): a fresh index is kept, but no new index is
     built from that file. `defer` turns a due build ("index") into "defer".
+    `no_ccc_tier` (--tier Quick or Forge) builds nothing: "none" with no
+    settings.yml, "keep" for a fresh index the run left as it was, else
+    "tier".
     """
+    if no_ccc_tier:
+        if not ready:
+            return "none"
+        return "keep" if usable and index_fresh and not written else "tier"
     if not ready:
         return "fail"
     if skip_index:
@@ -1471,17 +1516,17 @@ def _output_hint(output: str) -> str:
 
 
 def _prepare_settings(root: Path, target: Path, backup: Path, allow_ccc_init: bool,
-                      state: dict, warnings: list[str]) -> dict | None:
+                      state: dict, warnings: list[str], no_init: str = "--no-ccc-init was given") -> dict | None:
     """Bring settings.yml to a reconcilable state.
 
     Returns the parsed data to reconcile, or None when this run must not
     touch the SKF patterns (not ready, rebuild skipped or failed, or ccc
-    wrote no exclude_patterns list).
+    wrote no exclude_patterns list). `no_init` says why ccc init may not
+    run, when allow_ccc_init is False.
     """
     if not state["existed"]:
         if not allow_ccc_init:
-            state.update(ready=False,
-                         reason="settings.yml is missing and --no-ccc-init was given")
+            state.update(ready=False, reason=f"settings.yml is missing and {no_init}")
             return None
         _ok, output = run_ccc_init(root)
         if not target.is_file():
@@ -1502,7 +1547,7 @@ def _prepare_settings(root: Path, target: Path, backup: Path, allow_ccc_init: bo
         return data
     if not allow_ccc_init:
         warnings.append("settings.yml lacks the ccc default exclusions; rebuild skipped "
-                        "because --no-ccc-init was given")
+                        f"because {no_init}")
         return None
 
     original = data
@@ -2051,18 +2096,21 @@ def _reconcile(root: Path, target: Path, backup: Path, data: dict,
 
 def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state_from=None,
               index_fresh: bool = False, skip_index: bool = False,
-              allow_ccc_init: bool = True, defer_index: bool = False) -> dict:
+              allow_ccc_init: bool = True, defer_index: bool = False, tier: str | None = None) -> dict:
     """Prepare settings.yml, reconcile the SKF patterns, decide the index action.
 
     Returns the v2 payload documented in the module docstring. Raises
-    HelperError for the exit-1 and exit-2 cases.
+    HelperError for the exit-1 and exit-2 cases. `tier` Quick or Forge runs
+    no ccc init and builds no index (Index decision in the module docstring).
     """
+    no_ccc_tier = tier in NO_CCC_TIERS
     root = Path(project_root)
     target = root / SETTINGS_DIR / SETTINGS_NAME
     backup = target.with_name(BACKUP_NAME)
     gitignore = root / ".gitignore"
     warnings: list[str] = []
     gitignore_before = _read_bytes_or_none(gitignore)
+    folder_existed = (root / SETTINGS_DIR).exists()
 
     # Crash recovery: a leftover backup is the pre-repair original.
     if backup.is_file():
@@ -2101,7 +2149,11 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
         "legacy": False,
     }
 
-    data = _prepare_settings(root, target, backup, allow_ccc_init, state, warnings)
+    if no_ccc_tier:
+        data = _prepare_settings(root, target, backup, False, state, warnings,
+                                 no_init=f"setup runs no ccc init at {tier} tier")
+    else:
+        data = _prepare_settings(root, target, backup, allow_ccc_init, state, warnings)
     if data is not None:
         _reconcile(root, target, backup, data, values, record, prior_exists, prune_allowed,
                    state, warnings)
@@ -2121,14 +2173,17 @@ def run_merge(project_root, skills_output_folder, forge_data_folder, prior_state
             )
 
     action = decide_index_action(state["ready"], skip_index, state["written"], index_fresh,
-                                 usable=state["index_block"] is None, defer=defer_index)
-    reason = state["reason"] or (state["index_block"] if action == "fail" else None)
+                                 usable=state["index_block"] is None, defer=defer_index,
+                                 no_ccc_tier=no_ccc_tier)
+    reason = (state["reason"] or state["index_block"]) if action == "fail" else None
     if action == "skip" and state["written"]:
         warnings.append(
             f"--ccc-skip-index: settings.yml exclusions changed (+{len(state['added'])}, "
             f"-{len(state['removed'])}) but the index was not rebuilt; run ccc index in "
             "the project root or re-run /skf-init-forge without --ccc-skip-index"
         )
+    if state["ccc_init"] == "created" and not folder_existed and action in ("skip", "defer"):
+        warnings.append(INIT_WITHOUT_INDEX)
     estimate, partial = None, False
     # A run that skips or defers a first index reports its size too, while
     # exclude_patterns can still keep folders out of it.
@@ -2573,8 +2628,10 @@ def build_index(root: Path, indexed_path: str, action: str, not_ready_reason,
     a pass is still running after the reruns.
     """
     unset = {"indexed_path": None, "last_indexed": None, "file_count": None, "failed_reason": None}
-    if action in ("skip", "defer"):
+    if action in ("skip", "defer", "tier"):
         return {"status": "skipped", **unset}
+    if action == "none":
+        return {"status": "none", **unset}
     if action == "fail":
         return {"status": "failed", **unset,
                 "failed_reason": not_ready_reason or "no usable .cocoindex_code/settings.yml"}
@@ -2851,6 +2908,14 @@ def _ext_arg(value: str) -> str:
     return ext
 
 
+def _tier_arg(value: str) -> str:
+    """argparse type for --tier: a tier name in any case, spaces around it dropped (`forge+` is Forge+).
+
+    Any other value goes on unchanged, for `choices` to refuse as before.
+    """
+    return {tier.lower(): tier for tier in TIERS}.get(str(value).strip().lower(), value)
+
+
 def _bool_arg(value: str) -> bool:
     """argparse type for true|false (case-insensitive); anything else is a usage error."""
     normalized = str(value).strip().lower()
@@ -2942,6 +3007,12 @@ def main() -> None:
              "--require-tier miss.",
     )
     parser.add_argument(
+        "--tier", type=_tier_arg, choices=TIERS, default=None,
+        help="Setup mode: the tier the setup run acts on. Quick and Forge use no ccc index, so the script "
+             "runs no ccc init and builds no index (index_action none or tier); Forge+ and Deep change "
+             "nothing.",
+    )
+    parser.add_argument(
         "--no-ccc-init", action="store_true",
         help="Never run ccc init (tests and diagnostics). A missing settings.yml is "
              "reported as not ready; a rebuild is skipped with a warning.",
@@ -2995,6 +3066,7 @@ def main() -> None:
         ("--defer-index", args.defer_index or None),
         ("--hold-first-index", args.hold_first_index or None),
         ("--build-from", args.build_from),
+        ("--tier", args.tier),
     ) if value is not None]
     if args.language is not None and args.check_index is None:
         _die(2, "usage error: --language needs --check-index")
@@ -3077,6 +3149,7 @@ def main() -> None:
             skip_index=bool(args.skip_index),
             allow_ccc_init=not args.no_ccc_init,
             defer_index=args.defer_index,
+            tier=args.tier,
         )
         if args.build_index and args.hold_first_index and payload["index_action"] == "index" \
                 and payload["index_estimate"] is not None:

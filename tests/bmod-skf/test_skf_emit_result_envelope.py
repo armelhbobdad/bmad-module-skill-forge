@@ -2133,6 +2133,8 @@ OLD_GH = {"tools": _probes(gh={"available": False, "version": "gh version 2.10.0
 OLD_QMD = {"qmd_status": "daemon_stopped",
            "tools_below_minimum": [_below("qmd", "qmd", "1.0.0", "2.0", "bun install -g @tobilu/qmd@latest", "Deep")]}
 TIER_MISS = {"require_tier": "Forge+", "require_tier_satisfied": False, "require_tier_failure_missing": ["ccc"]}
+# A same-tier Forge re-run with ccc installed: a tier_override, or ccc without a usable ast-grep at Quick.
+FORGE_WITH_CCC = {"tier": "Forge", "previous_tier": "Forge"}
 
 # One case per `{if ...}` of the FORGE STATUS template (BANNER_TEMPLATE), in
 # the template's order: the condition as the template writes it, the payload
@@ -2216,8 +2218,12 @@ BANNER_CASES = [
      "  up to date, semantic discovery ready"),
     ('ccc_index_result is "created"', _ccc(index="created", count=5), _ccc(),
      "  indexed this run, semantic discovery ready"),
-    ('ccc_index_result is "skipped" and ccc_index_deferred is false and ccc_index_held is false',
-     _ccc(index="skipped"), _ccc(index="skipped", ccc_index_held=True),
+    ("ccc_index_tier_unused is true", _ccc(**FORGE_WITH_CCC, index="none", ccc_index_tier_unused=True),
+     _ccc(index="skipped"),
+     "  not used at Forge tier, so setup ran no `ccc init` and built no index; Forge+ and Deep tiers use it"),
+    ('ccc_index_result is "skipped" and ccc_index_deferred is false and ccc_index_held is false '
+     'and ccc_index_tier_unused is false',
+     _ccc(index="skipped"), _ccc(**FORGE_WITH_CCC, index="skipped", ccc_index_tier_unused=True),
      "  skipped (--ccc-skip-index). Run `/skf-init-forge` without --ccc-skip-index to build or refresh the "
      "index when you're ready"),
     ('ccc_index_result is "skipped" and ccc_index_deferred is true', _ccc(index="skipped", ccc_index_deferred=True),
@@ -2291,8 +2297,8 @@ BANNER_CASES = [
      _ccc(), _ccc(settings_yml_written=True),
      "  Your ccc settings were left untouched, and the ccc index was already current."),
     ('settings_yml_written is false and ccc_index_result is "skipped" and ccc_index_deferred is false '
-     'and ccc_index_held is false',
-     _ccc(index="skipped"), _ccc(index="skipped", ccc_index_held=True),
+     'and ccc_index_held is false and ccc_index_tier_unused is false',
+     _ccc(index="skipped"), _ccc(**FORGE_WITH_CCC, index="skipped", ccc_index_tier_unused=True),
      "  Your ccc settings were left untouched; the ccc index was not checked (--ccc-skip-index)."),
     ("{tier_changed} is false and ({tools_added} or {tools_removed} is non-empty) and {previous_tier} "
      "is non-null", GAINED_GH, {}, "  Tier unchanged: Forge."),
@@ -2409,9 +2415,9 @@ def _shown(line: str, condition: str) -> str:
 
 
 def test_every_template_condition_has_its_case_in_template_order():
-    """The template is what render-report prints: 58 conditions, a case for each."""
+    """The template is what render-report prints: 59 conditions, a case for each."""
     entries = _template_entries()
-    assert len(entries) == 58
+    assert len(entries) == 59
     assert [condition for condition, _ in entries] == [case[0] for case in BANNER_CASES]
     assert "{headless_mode}" not in "\n".join(_template_lines())
 
@@ -3065,6 +3071,55 @@ def test_a_deferred_index_build_reads_as_skipped_and_says_why(tmp_path):
     env = _envelope_of(done.stdout)["skf_setup"]
     assert (env["status"], env["ccc_index"]["status"]) == ("tier_failure", "skipped")
     assert "ccc_index" not in env["files_written"]
+
+
+# ─── Quick and Forge use no ccc index ───────────────────────────────────────
+
+
+@pytest.mark.parametrize("action,status", [("none", "none"), ("tier", "skipped")])
+def test_a_tier_without_ccc_reads_as_unused_not_as_skip_index(tmp_path, action, status):
+    """The merge helper's --tier Quick or Forge: no settings.yml gives `none`, an existing one `tier` (its
+    exclusions kept current, no index built). The banner names the tier, not --ccc-skip-index, and the envelope
+    records no failed index and no file the run did not write."""
+    result = {**CCC_RESULT, "written": action == "tier", "index_action": action,
+              "index": {"status": status, "indexed_path": None, "last_indexed": None, "file_count": None,
+                        "failed_reason": None}}
+    folded = mod.fold_staged({}, {mod.STAGED_CCC: result})
+    assert (folded["ccc_index_tier_unused"], folded["ccc_index_deferred"]) == (True, False)
+    assert folded["ccc_index"]["status"] == status and folded["ccc_indexing_failed_reason"] is None
+    assert mod.fold_staged({}, {mod.STAGED_CCC: CCC_RESULT})["ccc_index_tier_unused"] is False
+    lines = mod.render_report(_banner_payload(**_ccc(**FORGE_WITH_CCC, index=status), ccc_index_tier_unused=True),
+                              COPY)
+    assert "  not used at Forge tier, so setup ran no `ccc init` and built no index; Forge+ and Deep tiers use it" in (
+        lines)
+    assert not any("--ccc-skip-index" in line or "semantic discovery" in line for line in lines), lines
+    detect = _detect_output()
+    detect["tools"]["ccc"] = {"available": True, "daemon": "healthy", "version": None}
+    run_dir = _stage(tmp_path / "skf-setup-RUN", detect=detect, ccc=result)
+    done = _cli_in(["emit", "--run-dir", str(run_dir)], json.dumps(REPORT_CONTEXT))
+    assert done.returncode == 0, done.stderr
+    env = _envelope_of(done.stdout)["skf_setup"]
+    assert env["ccc_index"]["status"] == status and "ccc_index" not in env["files_written"]
+    assert not any(w.startswith("ccc_indexing_failed") for w in env["warnings"])
+
+
+def test_the_ccc_init_note_reaches_the_envelope_and_the_banner(tmp_path):
+    """The merge helper's `ccc_project_initialized` note (ccc init made .cocoindex_code/ on a run that built no
+    index) is an exclusion note like the others: a --headless run gets it in `warnings`, an interactive one under
+    "CCC exclusion notes"."""
+    note = ("ccc_project_initialized: ccc init created .cocoindex_code/ and setup built no index; a ccc plugin or "
+            "hook that runs ccc index whenever that folder exists (...) will index this project")
+    skipped = {**CCC_RESULT, "index_action": "skip", "warnings": [note],
+               "index": {"status": "skipped", "indexed_path": None, "last_indexed": None, "file_count": None,
+                         "failed_reason": None}}
+    detect = _detect_output()
+    detect["tools"]["ccc"] = {"available": True, "daemon": "healthy", "version": None}
+    run_dir = _stage(tmp_path / "skf-setup-RUN", detect=detect, ccc=skipped)
+    done = _cli_in(["emit", "--run-dir", str(run_dir)], json.dumps(REPORT_CONTEXT))
+    assert done.returncode == 0, done.stderr
+    assert note in _envelope_of(done.stdout)["skf_setup"]["warnings"]
+    lines = mod.render_report(_banner_payload(**_ccc(index="skipped"), ccc_exclusion_warnings=[note]), COPY)
+    assert lines[lines.index("  CCC exclusion notes:") + 1] == f"  - {note}"
 
 
 # ─── emit-halt: the payload from options, the reason from stdin or stderr ────
