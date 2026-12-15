@@ -153,6 +153,28 @@ class TestRun:
         assert by_name["b"]["ref"] == "v1.0.0"         # pin used directly
         assert by_name["a"]["owner"] == "o"
 
+    def test_a_tier_a_pin_reads_the_tag_it_resolved_to(self, tmp_path, capsys):
+        """A Tier A pin stays the release (`2.0.3`); the commit is the one of the tag the pin stage resolved it
+        to, `v2.0.3` or `mitt@3.0.1`, which the repository holds where `2.0.3` may name nothing."""
+        calls = []
+
+        def runner(args):
+            calls.append(args[2])
+            return _ok_runner(args)
+
+        sf, bf = _write(
+            tmp_path,
+            skills=[{"name": "a", "status": "pending", "tier": "A", "pin": "2.0.3", "resolved_ref": "v2.0.3"},
+                    {"name": "b", "status": "pending", "tier": "A", "pin": "3.0.1", "resolved_ref": "mitt@3.0.1"},
+                    {"name": "c", "status": "pending", "tier": "B", "pin": "v1.0.0"}],
+            targets=[{"name": n, "repo_url": f"https://github.com/o/{n}"} for n in ("a", "b", "c")],
+        )
+        assert mod.run(str(sf), str(bf), runner=runner) == 0
+        out = json.loads(capsys.readouterr().out.strip())
+        assert [r["ref"] for r in out["results"]] == ["v2.0.3", "mitt@3.0.1", "v1.0.0"]
+        assert [c for c in calls if "/commits/" in c] == [
+            "repos/o/a/commits/v2.0.3", "repos/o/b/commits/mitt@3.0.1", "repos/o/c/commits/v1.0.0"]
+
     def test_one_inaccessible_exit_1(self, tmp_path, capsys):
         def runner(args):
             if args[2].startswith("repos/o/bad"):

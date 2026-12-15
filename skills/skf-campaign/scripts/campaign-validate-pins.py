@@ -34,6 +34,11 @@ Output (JSON on stdout):
     "resolved_count": 0
   }
 
+A result's `version` is validate_pin's, read from an `X.Y.Z` or `vX.Y.Z`
+tag; for a tag named after the repository (`ai@4.0.0`, `crate-v0.5.1`) it
+is the version after that name, when match_tag finds that same tag for it;
+else null.
+
 Exit codes:
   0  all valid/resolved
   1  one or more invalid pins
@@ -59,11 +64,36 @@ SHARED_SCRIPTS = Path(__file__).parent.parent.parent / "bmod-skf" / "scripts"
 VALIDATE_PINS_PATH = SHARED_SCRIPTS / "skf-validate-pins.py"
 
 
-def _load_validate_pin():
+def _load_pins_module():
     spec = importlib.util.spec_from_file_location("skf_validate_pins", VALIDATE_PINS_PATH)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.validate_pin
+    return mod
+
+
+def _load_validate_pin():
+    return _load_pins_module().validate_pin
+
+
+def _tag_version(pins, repo_url: str, tag: str) -> Optional[str]:
+    """The version a release tag names after the repository's name, else None.
+
+    validate_pin reads a version from an `X.Y.Z` or `vX.Y.Z` tag only. A
+    changesets or crate tag names it after the repository's name
+    (`ai@4.0.0`, `crate-v0.5.1`): the tail is that version when match_tag,
+    given it, finds this tag again, so the pin stage and brief-skill resolve
+    the version to this tag. Any other tag (`V2.0.3`) names none.
+    """
+    m = pins._GITHUB_URL_RE.match(repo_url.strip())
+    if not m:
+        return None
+    owner, repo = m.group(1), m.group(2)
+    name = pins._derive_name_from_url(owner, repo)
+    for prefix in (f"{name}@", f"{name}/v", f"{name}/", f"{name}-v"):
+        tail = tag[len(prefix):] if tag.startswith(prefix) else None
+        if tail and pins.extract_version(tail) == tail and pins.match_tag(tail, [tag], owner, repo) == tag:
+            return tail
+    return None
 
 
 def _emit_error(message: str, code: str) -> None:
@@ -148,6 +178,7 @@ def run(state_file: str, brief_file: str) -> int:
         return 2
 
     validate_pin = _load_validate_pin()
+    pins = _load_pins_module()
 
     results: List[Dict[str, Any]] = []
     invalid_count = 0
@@ -166,6 +197,8 @@ def run(state_file: str, brief_file: str) -> int:
         pin = skill.get("pin")
         result = validate_pin(repo_url, pin=pin)
         result["name"] = skill_name
+        if result.get("ref_type") == "tag" and result.get("version") is None and result.get("resolved_ref"):
+            result["version"] = _tag_version(pins, repo_url, result["resolved_ref"])
 
         if result["status"] == "invalid":
             invalid_count += 1

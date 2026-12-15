@@ -233,6 +233,10 @@
           "commit_sha": {
             "type": ["string", "null"]
           },
+          "resolved_ref": {
+            "type": ["string", "null"],
+            "description": "A Tier A skill's tag: the ref its X.Y.Z pin resolved to at the pin stage (v2.0.3 for the pin 2.0.3), which campaign-provenance.py reads the commit of; campaign-state.py apply-pins writes it and removes it from a skill with no pin, and set-skill --pin removes it. A Tier B pin holds its tag itself. Absent on a state written before it."
+          },
           "halt_reason": {
             "type": ["string", "null"],
             "description": "Why the skill failed or was skipped, which the campaign report prints after it: campaign-state.py set-skill --halt-reason with --status failed or skipped (null without one), or apply-batch for a Tier B skill. Any other status removes it; absent on a state written before it."

@@ -1311,6 +1311,22 @@ def test_an_interactive_run_corrects_an_invalid_pin() -> None:
                     "corrected pins")
 
 
+def test_step_03_logs_the_release_tag_an_empty_tier_a_pin_did_not_use() -> None:
+    """Round 1 K3 of #1346: a Tier A pin stays empty when its latest release tag names no X.Y.Z version (`V2.0.3`),
+    and brief-skill then reads the default branch. apply-pins names that tag, and step-03 logs it once and shows it,
+    so the operator learns the release was not used."""
+    write = _section(_step("step-03-pins.md"), 5)
+    assert ("For each entry of its output's `unversioned` (a Tier A skill with an empty pin whose latest release tag "
+            "names no version brief-skill can take, such as `V2.0.3`), log it once with") in write
+    log = _parse(_state_call(write, "uv run {stateScript} log"), **{"<name>": "upper", "<tag>": "V2.0.3"})
+    assert (log.op, log.type, log.once, log.log_file) == ("log", "event", True, "{decisionLogFile}")
+    assert log.text == "pin: upper stays empty: release tag V2.0.3 names no X.Y.Z version, so brief-skill reads the default branch"
+    assert "and show the same line in the summary below." in write
+    row = next(line for line in _step("campaign-contracts.md").splitlines() if line.startswith("| `apply-pins` |"))
+    assert "its output's `unversioned` lists each Tier A skill whose pin stays empty, with the release tag it did not use |" in row
+    assert "or after the repository's name, as in `ai@4.0.0`" in row
+
+
 def test_the_invalid_pin_way_out_names_the_interactive_resume_first() -> None:
     # A headless exit 5 leaves current_stage at 1, so a resume runs step-03 again, which an
     # interactive run answers there: the overwrite route comes second.

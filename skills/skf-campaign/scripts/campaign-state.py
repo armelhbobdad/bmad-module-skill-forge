@@ -64,7 +64,8 @@ Operations:
                     a reset or a rerun keeps no stale reason. --pin writes
                     the pin step-03 corrects (empty: null, the latest
                     release); a Tier A pin must be an X.Y.Z version, as
-                    campaign-parse-manifest.py checks it (exit 2 otherwise).
+                    campaign-parse-manifest.py checks it (exit 2 otherwise),
+                    and loses the resolved_ref of the pin it replaces.
                     With --brief-file it also writes that pin to the
                     skill's target in campaign-brief.yaml (its leading
                     comment block kept), after the state write, so the
@@ -82,7 +83,13 @@ Operations:
                     --unattended) is kept; refuses a plan the stages
                     cannot follow (exit 4).
   apply-pins        Write the resolved pins from campaign-validate-pins.py's
-                    output (step-03); refuses output with an invalid pin
+                    output (step-03): a Tier B pin becomes the tag it
+                    resolved to; a Tier A pin stays an X.Y.Z version (an
+                    empty one takes the resolved release's version, when its
+                    tag names one) and its tag goes to resolved_ref. Its
+                    output's `unversioned` lists each Tier A skill whose pin
+                    stays empty, with the release tag it did not use, for
+                    the step to log. Refuses output with an invalid pin
                     (exit 5).
   apply-provenance  Write each commit SHA from campaign-provenance.py's
                     output (step-04); refuses output with an inaccessible
@@ -757,6 +764,8 @@ def op_set_skill(args: argparse.Namespace) -> dict:
                 _checked_pin(skill, pin)
                 skill["pin"] = pin
                 changed.append(f"{name}.pin={pin if pin is not None else 'null'}")
+                if skill.pop("resolved_ref", None) is not None:
+                    changed.append(f"{name}.resolved_ref=removed")
             for field in ("quality_score", "skill_path", "brief_path"):
                 value = getattr(args, field)
                 if value is not None:
@@ -818,16 +827,49 @@ def op_apply_pins(args: argparse.Namespace) -> dict:
     if invalid:
         raise StateError(EXIT_PIN, "invalid-pin", f"Invalid pin(s): {', '.join(map(str, invalid))}: nothing was written.")
 
-    def change(state: dict, stamp: str, changed: list[str]) -> None:
+    def change(state: dict, stamp: str, changed: list[str]) -> dict:
         skills = _known(state, [r.get("name") for r in results])
+        unversioned = []
         for result in results:
             ref = result.get("resolved_ref")
             skill = skills[result["name"]]
-            if ref and ref != skill.get("pin"):
+            if skill["tier"] == "A":
+                if _apply_tier_a_pin(skill, result, changed):
+                    unversioned.append({"name": result["name"], "tag": ref})
+            elif ref and ref != skill.get("pin"):
                 skill["pin"] = ref
                 changed.append(f"{result['name']}.pin={ref}")
+        return {"unversioned": unversioned}
 
     return mutate(args.state_file, "apply-pins", change, args.stage)
+
+
+def _apply_tier_a_pin(skill: dict, result: dict, changed: list[str]) -> bool:
+    """Keep a Tier A pin an X.Y.Z version, the target_version brief-skill takes, and record its tag apart.
+
+    The pin stays the operator's; an empty one becomes the version of the
+    release the pin stage resolved (campaign-validate-pins.py reads it from
+    `v2.0.3`, `2.0.3` and a tag named after the repository, `ai@4.0.0`), or
+    stays empty when that tag names no X.Y.Z version (`V2.0.3`), so
+    brief-skill detects the version on the default branch: True then, so the
+    step logs the release tag that was not used. The tag the pin resolved to
+    (`v2.0.3`, `mitt@3.0.1`) goes to `resolved_ref`, the ref
+    campaign-provenance.py reads; a skill with no pin keeps none, so
+    provenance reads the default branch brief-skill reads.
+    """
+    name, pin = skill["name"], skill.get("pin")
+    version = result.get("version")
+    if pin is None and isinstance(version, str) and _module(MANIFEST_SCRIPT).VERSION_RE.match(version):
+        pin = skill["pin"] = version
+        changed.append(f"{name}.pin={pin}")
+    ref = result.get("resolved_ref") if pin is not None else None
+    if ref and ref != skill.get("resolved_ref"):
+        skill["resolved_ref"] = ref
+        changed.append(f"{name}.resolved_ref={ref}")
+    elif not ref and "resolved_ref" in skill:
+        del skill["resolved_ref"]
+        changed.append(f"{name}.resolved_ref=removed")
+    return pin is None and result.get("ref_type") == "tag" and bool(result.get("resolved_ref"))
 
 
 def op_apply_provenance(args: argparse.Namespace) -> dict:

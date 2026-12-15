@@ -662,7 +662,9 @@ class TestCLIWriteFlat:
         flat["detected_version"] = "v2.0.0-rc.1"
         code, response, stderr = self._write_flat(tmp_target, flat)
         assert code == 0, stderr
-        assert (response["version"], response["warnings"]) == ("v2.0.0-rc.1", [])
+        # no fallback to 1.0.0; the one warning is the dropped v (round 1 F3 of #1346)
+        assert (response["version"], response["warnings"]) == (
+            "2.0.0-rc.1", ["version v2.0.0-rc.1 written as 2.0.0-rc.1: the version folders hold the release, not its tag"])
 
     def test_flat_write_handles_docs_only_with_doc_urls(self, tmp_target):
         flat = _baseline_flat()
@@ -1761,3 +1763,154 @@ def test_brief_skill_writes_only_the_held_amendments_on_both_routes():
     calls = [line for line in section.splitlines() if line.startswith("uv run {writeSkillBriefHelper} write")]
     assert len(calls) == 3 and all("--held-amendments-only" in call for call in calls), calls
     assert "the new brief keeps each one whose change its scope still holds" in text
+
+
+# --------------------------------------------------------------------------
+# A tag pin's leading v: the brief records the release, `2.0.3`, never `v2.0.3`
+# --------------------------------------------------------------------------
+
+VALIDATE_PINS_PATH = SCRIPT_PATH.parent / "skf-validate-pins.py"
+SOURCE_TREE_PATH = SCRIPT_PATH.parent / "skf-source-tree.py"
+
+
+def _module(path: Path, name: str):
+    found = importlib.util.spec_from_file_location(name, path)
+    loaded = importlib.util.module_from_spec(found)
+    found.loader.exec_module(loaded)
+    return loaded
+
+
+def _cli_write(target: Path, payload: dict, *flags: str) -> tuple[subprocess.CompletedProcess, dict]:
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "write", "--target", str(target), *flags],
+                          input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    return proc, json.loads(proc.stdout)
+
+
+class TestTagPinVersion:
+    @pytest.mark.parametrize("pinned, plain", [("v2.0.3", "2.0.3"), ("V1.0.0", "1.0.0"),
+                                               ("v1.2.3-rc.1", "1.2.3-rc.1"), ("v1.2.3+build.5", "1.2.3+build.5")])
+    def test_the_v_of_a_target_version_is_dropped_from_both_fields(self, tmp_target, pinned, plain):
+        ctx = _baseline_ctx()
+        ctx["target_version"] = pinned
+        _, response = _cli_write(tmp_target, ctx)
+        brief = _loaded(tmp_target)
+        assert (response["version"], brief["version"], brief["target_version"]) == (plain, plain, plain)
+
+    @pytest.mark.parametrize("given", ["2.0.3", "1.2.3+build.5"])
+    def test_a_plain_target_version_is_written_as_given(self, tmp_target, given):
+        ctx = _baseline_ctx()
+        ctx["target_version"] = given
+        _, response = _cli_write(tmp_target, ctx)
+        assert (response["version"], _loaded(tmp_target)["target_version"]) == (given, given)
+
+    def test_the_flat_form_brief_skill_writes(self, tmp_target):
+        """The review's repro: target_version v2.0.3 from a pin such as `dequal@v2.0.3`, detected 2.0.3."""
+        flat = {**_baseline_flat(), "target_version": "v2.0.3", "detected_version": "2.0.3"}
+        _, response = _cli_write(tmp_target, flat, "--from-flat")
+        brief = _loaded(tmp_target)
+        assert (response["version"], brief["version"], brief["target_version"]) == ("2.0.3", "2.0.3", "2.0.3")
+        assert "vv" not in tmp_target.read_text(encoding="utf-8")
+
+    def test_a_detected_version_with_a_v(self, tmp_target):
+        ctx = _baseline_ctx()
+        ctx["detected_version"] = "v1.4.0"
+        _, response = _cli_write(tmp_target, ctx)
+        assert (response["version"], _loaded(tmp_target)["version"]) == ("1.4.0", "1.4.0")
+        assert "target_version" not in _loaded(tmp_target)
+
+    def test_a_brief_on_disk_that_holds_the_v_is_written_plain(self, tmp_path):
+        """A brief written before SKF 13.1, rewritten with --base-brief: both fields lose the v together."""
+        base = tmp_path / "upstream" / "skill-brief.yaml"
+        base.parent.mkdir()
+        brief = _loaded(self._plain_base(tmp_path))
+        brief.update(version="v1.2.3", target_version="v1.2.3")
+        base.write_text(yaml.safe_dump(brief, sort_keys=False), encoding="utf-8")
+        target = tmp_path / "out" / "skill-brief.yaml"
+        proc = _base_write(target, base)
+        assert proc.returncode == 0, proc.stderr
+        written = _loaded(target)
+        assert (json.loads(proc.stdout)["version"], written["version"], written["target_version"]) == (
+            "1.2.3", "1.2.3", "1.2.3")
+        assert written["target_ref"] == "v1.2.3"
+
+    def _plain_base(self, tmp_path: Path) -> Path:
+        plain = tmp_path / "plain" / "skill-brief.yaml"
+        _cli_write(plain, _full_brief_ctx())
+        return plain
+
+    def test_analyze_source_local_pin(self, tmp_target):
+        """Analyze Source auto mode, a local source with `--pin v1.2.3`: step-auto-scope.md §0b keeps the pin as
+        `{pinned_version}`, and its flat brief passes it as target_version (a version with an optional v)."""
+        flat = {**_baseline_flat(), "source_repo": "/home/dev/src/marked", "target_version": "v1.2.3",
+                "detected_version": "1.2.3", "target_ref": None}
+        _, response = _cli_write(tmp_target, flat, "--from-flat")
+        brief = _loaded(tmp_target)
+        assert (response["version"], brief["version"], brief["target_version"]) == ("1.2.3", "1.2.3", "1.2.3")
+
+    @pytest.mark.parametrize("tags, found", [(["v2.0.3", "v2.0.2"], "v2.0.3"), (["2.0.3"], "2.0.3"),
+                                             (["dequal@2.0.3"], "dequal@2.0.3")])
+    def test_the_plain_version_still_finds_the_tag(self, tags, found):
+        """The tag a pin named is found again from the plain version: skf-validate-pins (Brief Skill, campaign,
+        Analyze Source) and skf-source-tree's resolve (Create Skill) both try `v{version}`."""
+        pins = _module(VALIDATE_PINS_PATH, "skf_validate_pins_for_brief")
+        tree = _module(SOURCE_TREE_PATH, "skf_source_tree_for_brief")
+        assert pins.match_tag("2.0.3", tags, "lukeed", "dequal") == found
+        assert tree.match_tags(tags, "2.0.3", name="dequal") == [found]
+        if found != "dequal@2.0.3":
+            assert tree.match_tags(tags, "2.0.3", implicit=True) == [found]
+
+
+class TestDroppedVIsReported:
+    """Round 1 F3 of #1346: the writer changes an approved version (`v2.0.3` to `2.0.3`), so its result says so,
+    naming the brief fields the value lands in, and an error names the value as the caller gave it."""
+
+    DROPPED = "written as {now}: the version folders hold the release, not its tag"
+
+    @staticmethod
+    def _dropped(response: dict) -> list[str]:
+        return [w for w in response["warnings"] if " written as " in w]
+
+    def test_a_target_version_with_a_v(self, tmp_target):
+        ctx = {**_baseline_ctx(), "target_version": "v2.0.3"}
+        _, response = _cli_write(tmp_target, ctx)
+        assert self._dropped(response) == ["version and target_version v2.0.3 " + self.DROPPED.format(now="2.0.3")]
+
+    def test_a_target_version_beside_a_plain_resolved_version(self, tmp_target):
+        ctx = {**_baseline_ctx(), "version_resolved": "2.0.3", "target_version": "V2.0.3"}
+        _, response = _cli_write(tmp_target, ctx)
+        assert self._dropped(response) == ["target_version V2.0.3 " + self.DROPPED.format(now="2.0.3")]
+
+    def test_a_detected_version_with_a_v(self, tmp_target):
+        ctx = {**_baseline_ctx(), "detected_version": "v1.4.0"}
+        _, response = _cli_write(tmp_target, ctx)
+        assert self._dropped(response) == ["version v1.4.0 " + self.DROPPED.format(now="1.4.0")]
+
+    @pytest.mark.parametrize("field", ["target_version", "detected_version", "version_resolved"])
+    def test_a_plain_version_adds_no_warning(self, tmp_target, field):
+        _, response = _cli_write(tmp_target, {**_baseline_ctx(), field: "2.0.3"})
+        assert self._dropped(response) == []
+
+    def test_a_brief_on_disk_that_holds_the_v(self, tmp_path):
+        plain = tmp_path / "plain" / "skill-brief.yaml"
+        _cli_write(plain, _full_brief_ctx())
+        brief = _loaded(plain)
+        brief.update(version="v1.2.3", target_version="v1.2.3")
+        base = tmp_path / "upstream" / "skill-brief.yaml"
+        base.parent.mkdir()
+        base.write_text(yaml.safe_dump(brief, sort_keys=False), encoding="utf-8")
+        proc = _base_write(tmp_path / "out" / "skill-brief.yaml", base)
+        assert proc.returncode == 0, proc.stderr
+        assert self._dropped(json.loads(proc.stdout)) == [
+            "version and target_version v1.2.3 " + self.DROPPED.format(now="1.2.3")]
+
+    @pytest.mark.parametrize("field, message", [
+        ("target_version", "Got: 'V1'"),
+        ("version_resolved", "resolved version 'V1' is not full X.Y.Z semver"),
+    ])
+    def test_an_error_names_the_value_as_given(self, tmp_target, field, message):
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "write", "--target", str(tmp_target)],
+                              input=json.dumps({**_baseline_ctx(), field: "V1"}), capture_output=True, text=True,
+                              encoding="utf-8")
+        assert proc.returncode == 1
+        assert message in json.loads(proc.stderr)["message"]

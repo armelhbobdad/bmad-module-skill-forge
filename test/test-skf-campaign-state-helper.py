@@ -678,19 +678,79 @@ class TestApplyPlan:
 
 class TestApplyPinsAndProvenance:
     def test_resolved_and_retagged_pins_are_written(self, tmp_path, capsys):
-        skills = [_skill("core", pin="2.0.0"), _skill("web"), _skill("util", tier="B", pin="main")]
+        """A Tier B pin becomes the tag it resolved to (Quick Skill reads `<repo_url>@<tag>`); a Tier A pin stays
+        an X.Y.Z version, brief-skill's target_version, and its tag goes to resolved_ref for provenance."""
+        skills = [_skill("core", pin="2.0.0"), _skill("web"), _skill("util", tier="B", pin="main"),
+                  _skill("lib", tier="B")]
         path = _write(tmp_path, _state(skills=skills))
         results = tmp_path / "_pin-results.json"
         results.write_text(json.dumps({"results": [
-            {"name": "core", "status": "valid", "pin": "2.0.0", "resolved_ref": "v2.0.0"},
-            {"name": "web", "status": "resolved", "pin": None, "resolved_ref": "v3.1.0"},
-            {"name": "util", "status": "valid", "pin": "main", "resolved_ref": "main"},
+            {"name": "core", "status": "valid", "pin": "2.0.0", "resolved_ref": "v2.0.0", "version": "2.0.0"},
+            {"name": "web", "status": "resolved", "pin": None, "resolved_ref": "v3.1.0", "version": "3.1.0"},
+            {"name": "util", "status": "valid", "pin": "main", "resolved_ref": "main", "version": None},
+            {"name": "lib", "status": "resolved", "pin": None, "resolved_ref": "v5.0.0", "version": "5.0.0"},
         ]}), encoding="utf-8")
-        rc, _ = _run(capsys, "apply-pins", "--state-file", str(path), "--results-file", str(results), "--stage", "2")
+        rc, out = _run(capsys, "apply-pins", "--state-file", str(path), "--results-file", str(results), "--stage", "2")
         assert rc == 0
         state = _read(path)
-        assert [s["pin"] for s in state["skills"]] == ["v2.0.0", "v3.1.0", "main"]
+        assert [s["pin"] for s in state["skills"]] == ["2.0.0", "3.1.0", "main", "v5.0.0"]
+        assert [s.get("resolved_ref") for s in state["skills"]] == ["v2.0.0", "v3.1.0", None, None]
+        assert "resolved_ref" not in state["skills"][2] and "resolved_ref" not in state["skills"][3]
+        assert out["changed"] == ["core.resolved_ref=v2.0.0", "web.pin=3.1.0", "web.resolved_ref=v3.1.0",
+                                  "lib.pin=v5.0.0", "campaign.current_stage=2"]
         assert state["campaign"]["current_stage"] == 2
+        assert mod.validation_errors(state) == []
+
+    def test_a_tier_a_pin_never_becomes_a_tag_that_names_no_version(self, tmp_path, capsys):
+        """Review finding S6: a changesets repo tags `<name>@X.Y.Z`. The operator's pin stays and the tag goes to
+        resolved_ref. Round 1 K3 of #1346: with no pin, the version campaign-validate-pins.py reads from a tag named
+        after the repository (`ai@4.0.0`, `crate-v0.5.1`) fills it, as `v2.0.3` does; a tag it reads none from
+        (`V2.0.3`) leaves the pin empty, and the output names that tag for step-03 to log."""
+        skills = [_skill("mitt", pin="3.0.1"), _skill("ai"), _skill("crate"), _skill("upper")]
+        path = _write(tmp_path, _state(skills=skills))
+        results = tmp_path / "_pin-results.json"
+        results.write_text(json.dumps({"results": [
+            {"name": "mitt", "status": "valid", "pin": "3.0.1", "resolved_ref": "mitt@3.0.1", "ref_type": "tag",
+             "version": "3.0.1"},
+            {"name": "ai", "status": "resolved", "pin": None, "resolved_ref": "ai@4.0.0", "ref_type": "tag",
+             "version": "4.0.0"},
+            {"name": "crate", "status": "resolved", "pin": None, "resolved_ref": "crate-v0.5.1", "ref_type": "tag",
+             "version": "0.5.1"},
+            {"name": "upper", "status": "resolved", "pin": None, "resolved_ref": "V2.0.3", "ref_type": "tag",
+             "version": None},
+        ]}), encoding="utf-8")
+        rc, out = _run(capsys, "apply-pins", "--state-file", str(path), "--results-file", str(results), "--stage", "2")
+        assert rc == 0
+        state = _read(path)
+        assert [(s["pin"], s.get("resolved_ref")) for s in state["skills"]] == [
+            ("3.0.1", "mitt@3.0.1"), ("4.0.0", "ai@4.0.0"), ("0.5.1", "crate-v0.5.1"), (None, None)]
+        assert out["changed"] == ["mitt.resolved_ref=mitt@3.0.1", "ai.pin=4.0.0", "ai.resolved_ref=ai@4.0.0",
+                                  "crate.pin=0.5.1", "crate.resolved_ref=crate-v0.5.1", "campaign.current_stage=2"]
+        assert out["unversioned"] == [{"name": "upper", "tag": "V2.0.3"}]
+
+    def test_running_the_pin_stage_again_changes_nothing(self, tmp_path, capsys):
+        """A resume runs stage 2 again: the pin it wrote validates to the same tag, and a stale resolved_ref of a
+        Tier A skill left with no pin is removed."""
+        skills = [_skill("core", pin="2.0.0", resolved_ref="v2.0.0"), _skill("ai", resolved_ref="ai@4.0.0")]
+        path = _write(tmp_path, _state(skills=skills))
+        results = tmp_path / "_pin-results.json"
+        results.write_text(json.dumps({"results": [
+            {"name": "core", "status": "valid", "pin": "2.0.0", "resolved_ref": "v2.0.0", "version": "2.0.0"},
+            {"name": "ai", "status": "resolved", "pin": None, "resolved_ref": "ai@4.0.0", "version": None},
+        ]}), encoding="utf-8")
+        rc, out = _run(capsys, "apply-pins", "--state-file", str(path), "--results-file", str(results))
+        assert rc == 0
+        assert out["changed"] == ["ai.resolved_ref=removed"]
+        assert [(s["pin"], s.get("resolved_ref")) for s in _read(path)["skills"]] == [("2.0.0", "v2.0.0"),
+                                                                                    (None, None)]
+
+    def test_a_corrected_pin_drops_the_tag_the_old_one_resolved_to(self, tmp_path, capsys):
+        path = _write(tmp_path, _state(skills=[_skill("core", pin="2.0.0", resolved_ref="v2.0.0")]))
+        rc, out = _run(capsys, "set-skill", "--state-file", str(path), "--skill", "core", "--pin", "2.1.0")
+        assert rc == 0
+        assert out["changed"] == ["core.pin=2.1.0", "core.resolved_ref=removed"]
+        skill = _read(path)["skills"][0]
+        assert (skill["pin"], "resolved_ref" in skill) == ("2.1.0", False)
 
     def test_an_invalid_pin_writes_nothing(self, tmp_path, capsys):
         path = _write(tmp_path, _state())
