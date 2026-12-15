@@ -397,7 +397,8 @@ USER_ACTIONS = {
                      "tier's tools, then SF)"),
     "retest-at-pinned-commit": ("put the source back at the commit the skill pins or, for a skill built from a "
                                 "folder of your project, run US <skill>, which records the folder's commit when it "
-                                "writes (one that finds no change keeps the pin)"),
+                                "writes (one that finds no change keeps the pin); for such a folder, that checkout "
+                                "moves the whole repository and takes a skill committed after the pin off the disk"),
     "review-drift-report": "review the drift report",
     "create-missing-skills": "create skills for the architecture's technologies (for example forge-quick <package>)",
     "fix-brief-scope": "fix the brief's scope.include or target_version so it reaches the package's public exports",

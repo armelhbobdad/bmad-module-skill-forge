@@ -482,6 +482,9 @@ def test_the_repair_route_for_workspace_drift_names_the_update():
     assert ("put the source back at the commit the skill pins or, for a skill built from a folder of your project, "
             "run `US <skill>`, which records the folder's commit when it writes (one that finds no change keeps the "
             "pin)") in row
+    # #1351 review F2: the checkout of a folder of the project moves the whole repository, as the halt says
+    assert ("(one that finds no change keeps the pin); for such a folder, that checkout moves the whole repository "
+            "and takes a skill committed after the pin off the disk |") in row
 
 
 def test_the_docs_say_a_local_update_records_its_commit():
