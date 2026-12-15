@@ -58,7 +58,7 @@ Perform minimum-viable discovery testing. Its outcome is at most one gap (§4b.5
 
 **Recording a skip.** A discovery test that does not run is still counted. Each skip branch (the bypass above, §4b.0 and the §4b.2 guard) is one Info `discovery` gap, the Gap Severity table's "Discovery testing not performed" row, titled `Discovery testing not performed: {reason}`, with the SKILL.md frontmatter `description` as its Source and a Remediation that names what lets the test run: a run without `--no-discovery`, a second skill in the catalog (or `--discovery-catalog=all`), or an environment that can spawn a subagent without file or shell tools (on Claude Code, an agent type defined in `.claude/agents/` with `name`, `description` and `tools: WebFetch` in its frontmatter, say). The Discovery Quality subsection also gets the note `discovery: skipped, {reason}`. §4b.5 records the gap.
 
-**4b.0 Precondition — catalog size check:**
+**4b.0 Precondition (catalog size check):**
 
 Count the folders that hold a skill, not every folder: SKF's own `_batch/` holds none, and a versioned skill keeps its `SKILL.md` under `active/`. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 
@@ -239,7 +239,7 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 
 ---
 
-**Result:** **{PASS|PASS_WITH_DRIFT|FAIL|INCONCLUSIVE}** — **{score}%** (threshold: {threshold}%)
+**Result:** **{PASS|PASS_WITH_DRIFT|FAIL|INCONCLUSIVE}**, **{score}%** (threshold: {threshold}%)
 
 {If the hard gate blocked the run, in place of the line above:}
 **Result:** **FAIL**, not scored: the hard gate blocked the run on {blocking_gaps} Critical or High gap(s).
@@ -266,7 +266,7 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 **Recommended next step:**
 
 {IF PASS:}
-**export-skill** — This skill is ready for export. Run the export-skill workflow to package it for distribution.
+**export-skill**: This skill is ready for export. Run the export-skill workflow to package it for distribution.
 
 {IF PASS_WITH_DRIFT:}
 **update-skill**: The skill scored above threshold, but `--allow-workspace-drift` was in effect: the test ran against workspace HEAD, not `metadata.source_commit`. A conditional PASS is not trustworthy enough to export. Re-sync the source tree to the pinned commit (or re-extract against current HEAD) and re-run test-skill without the drift override before exporting. For a skill built from a folder of your project, prefer re-extracting: checking out the pinned commit moves the whole repository the folder is in.
@@ -281,7 +281,7 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 **update-skill `--from-test-report`**: The hard gate stopped this run before scoring on {blocking_gaps} Critical or High gap(s), listed first in the Gap Report. Run `@Ferris US {skill_name} --from-test-report` to repair them, then test again.
 
 {IF INCONCLUSIVE:}
-**manual-review** — The evidence base was too thin to grade automatically. See `inconclusiveReasons` in the Completeness Score section. Typical fixes: upgrade forge tier, enable external validators, or re-extract with a wider scope. Do not export.
+**manual-review**: The evidence base was too thin to grade automatically. See `inconclusiveReasons` in the Completeness Score section. Typical fixes: upgrade forge tier, enable external validators, or re-extract with a wider scope. Do not export.
 
 ---
 

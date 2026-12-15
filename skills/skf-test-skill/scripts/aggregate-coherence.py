@@ -14,7 +14,7 @@ references from the per-reference results, then computes the
 reference-validity ratio, the integration-completeness ratio, and their
 fixed 0.6 / 0.4 weighted mean. That way the 18%-weight `coherence` input to
 compute-score.py is computed once, deterministically, instead of by hand on
-every run (this skill grades other skills — a false PASS is catastrophic, so
+every run (this skill grades other skills; a false PASS is catastrophic, so
 every scoring input is scripted for run-to-run reproducibility).
 
 Per-reference input (the files coherence-contextual.md §5c passes):
@@ -69,7 +69,7 @@ Edge cases (absence is never penalized):
     null. (Do not divide by zero.)
   * total_references == 0 -> no references means no broken references, so
     reference_validity == 100.0 (vacuously coherent). Unreachable on the normal
-    contextual path — §3 always extracts at least one reference — but handled so
+    contextual path (§3 always extracts at least one reference), but handled so
     the arithmetic never divides by zero.
 
 Input schema (one JSON object):
@@ -124,7 +124,7 @@ Exit codes (same convention as compute-score.py / reconcile-coverage.py):
   2  input parsed but schema/semantics invalid
 
 Both 1 and 2 emit an {"error": ..., "code": "INVALID_INPUT"} envelope on stdout,
-so the envelope's presence — not the specific code — tells a caller the input was
+so the envelope's presence, not the specific code, tells a caller the input was
 refused rather than scored.
 
 Subcommand render (coherence-check.md §6 writes its output unchanged, #1186):
@@ -288,13 +288,13 @@ def aggregate_coherence(inp):
     patterns_documented = inp["patterns_documented"]
     patterns_complete = inp["patterns_complete"]
 
-    # Reference validity — vacuously 100 when there are no references at all.
+    # Reference validity: vacuously 100 when there are no references at all.
     if total_references == 0:
         reference_validity = 100.0
     else:
         reference_validity = round2((valid_references / total_references) * 100)
 
-    # Integration completeness — absent when no patterns are documented.
+    # Integration completeness: absent when no patterns are documented.
     patterns_scored = patterns_documented > 0
     if patterns_scored:
         integration_completeness = round2(

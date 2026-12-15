@@ -75,7 +75,7 @@ Verdict override (post-score caps and threshold fallback, steps 4 and 5):
   `effectiveResult` (the final verdict after caps/fallback), `capReason`
   (string or null), `thresholdFallback` (bool), and `originalThreshold` (the
   pre-fallback threshold, or null). When neither engages, those keys are omitted
-  and `result` is the final verdict. `result` itself is never mutated — it is
+  and `result` is the final verdict. `result` itself is never mutated; it is
   always the pre-cap/pre-fallback score-vs-threshold (or evidence-floor) verdict.
 
 Exit codes (same convention as reconcile-coverage.py):
@@ -84,7 +84,7 @@ Exit codes (same convention as reconcile-coverage.py):
   2  input parsed but schema/semantics invalid, or a score file refused
 
 Both 1 and 2 emit an {"error": ..., "code": "INVALID_INPUT"} envelope on stdout,
-so the presence of that envelope — not the specific code — is what tells a caller
+so the presence of that envelope, not the specific code, is what tells a caller
 the input was refused. A refused input is distinct from an unavailable script:
 the numbers handed in are wrong and must be fixed, NOT hand-computed into a total
 from the values this script declined to score. score.md §3c keys on that
@@ -145,7 +145,7 @@ STATE2_DEDUCTION = 10
 
 # --- Redistribution equivalence classes (moved here from scoring-rules.md) ---
 #
-# Determinism note for maintainers — NOT reader-model context. The redistributed
+# Determinism note for maintainers: NOT reader-model context. The redistributed
 # `weights` / `activeCategories` / `skippedCategories` output depends ONLY on
 # three things: the base table (contextual vs naive), whether Signature Accuracy
 # + Type Coverage are skipped (Quick tier OR docsOnly OR state2 OR stackSkill OR
@@ -154,7 +154,7 @@ STATE2_DEDUCTION = 10
 # stackSkill × referenceApp × analysisConfidence)
 # cell with an identical skip set + base table therefore reduces to the same
 # equivalence class below and emits identical final weights for identical input
-# scores — only the `skipReasons` string differs. The prompt (score.md) never
+# scores; only the `skipReasons` string differs. The prompt (score.md) never
 # names a class or fixture; it sets the flags and reads the script's output back.
 # The rightmost column pins each class to a representative fixture in
 # test/fixtures/compute-score-contract.json (see test-compute-score-contract.py);
@@ -162,9 +162,9 @@ STATE2_DEDUCTION = 10
 #
 # |  # | mode       | tier   | docsOnly | state2 | base       | sig/type skip          | ext skip | class | representative fixture           |
 # |----|------------|--------|----------|--------|------------|------------------------|----------|-------|----------------------------------|
-# |  1 | contextual | Deep   | F        | F      | contextual | —                      | if null  | A     | suite_a_all_active               |
-# |  2 | contextual | Forge+ | F        | F      | contextual | —                      | if null  | A     | suite_k_forge_plus               |
-# |  3 | contextual | Forge  | F        | F      | contextual | —                      | if null  | A     | suite_p_contextual_forge         |
+# |  1 | contextual | Deep   | F        | F      | contextual | none                   | if null  | A     | suite_a_all_active               |
+# |  2 | contextual | Forge+ | F        | F      | contextual | none                   | if null  | A     | suite_k_forge_plus               |
+# |  3 | contextual | Forge  | F        | F      | contextual | none                   | if null  | A     | suite_p_contextual_forge         |
 # |  4 | contextual | Quick  | F        | F      | contextual | Quick tier             | if null  | B     | suite_c_quick_tier               |
 # |  5 | contextual | Deep   | T        | F      | contextual | docs-only              | if null  | B     | suite_r_contextual_deep_docsonly |
 # |  6 | contextual | Forge+ | T        | F      | contextual | docs-only              | if null  | B     | (equiv.)                         |
@@ -175,9 +175,9 @@ STATE2_DEDUCTION = 10
 # | 11 | contextual | Forge  | F        | T      | contextual | State 2                | if null  | B     | (equiv.)                         |
 # | 12 | contextual | Quick  | F        | T      | contextual | Quick + State 2        | if null  | B     | (equiv.)                         |
 # | 13 | contextual | *      | T        | T      | contextual | docs-only + State 2    | if null  | B     | (equiv.)                         |
-# | 14 | naive      | Deep   | F        | F      | naive      | —                      | if null  | C     | suite_q_naive_deep               |
-# | 15 | naive      | Forge+ | F        | F      | naive      | —                      | if null  | C     | (equiv.)                         |
-# | 16 | naive      | Forge  | F        | F      | naive      | —                      | if null  | C     | suite_b_naive                    |
+# | 14 | naive      | Deep   | F        | F      | naive      | none                   | if null  | C     | suite_q_naive_deep               |
+# | 15 | naive      | Forge+ | F        | F      | naive      | none                   | if null  | C     | (equiv.)                         |
+# | 16 | naive      | Forge  | F        | F      | naive      | none                   | if null  | C     | suite_b_naive                    |
 # | 17 | naive      | Quick  | F        | F      | naive      | Quick tier             | if null  | D     | suite_e_triple_skip              |
 # | 18 | naive      | Deep   | T        | F      | naive      | docs-only              | if null  | D     | suite_s_naive_deep_docsonly      |
 # | 19 | naive      | Forge+ | T        | F      | naive      | docs-only              | if null  | D     | (equiv.)                         |
@@ -233,7 +233,7 @@ def validate_input(inp):
     if not inp.get("tier") or inp["tier"] not in valid_tiers:
         return f"Missing or invalid required field: tier (must be one of: {', '.join(valid_tiers)})"
 
-    # H3: reject string booleans — bare true/false only.
+    # H3: reject string booleans (bare true/false only).
     # `bool` is a subclass of `int` in Python; accept only actual bools or the
     # absence of the field. Strings like "true"/"false" and ints 0/1 are rejected
     # to catch the common YAML/JSON hand-editing mistake of quoting the value.
@@ -243,7 +243,7 @@ def validate_input(inp):
                 return (
                     f"Field `{field}` must be a bare boolean (true/false). "
                     f"Got {type(inp[field]).__name__}: {inp[field]!r}. "
-                    "String 'true'/'false' or 0/1 is not accepted — "
+                    "String 'true'/'false' or 0/1 is not accepted: "
                     "this typically indicates a YAML/JSON quoting mistake."
                 )
 
@@ -342,7 +342,7 @@ def compute_score(inp):
     for cat in skip_reasons:
         if scores.get(cat) is not None:
             warnings.append(
-                f"{cat} score provided ({scores[cat]}) but category is skipped — score ignored"
+                f"{cat} score provided ({scores[cat]}) but category is skipped, score ignored"
             )
 
     # Validate active categories have scores
@@ -412,7 +412,7 @@ def compute_score(inp):
     # Weight sum for verification
     weight_sum = round2(sum(final_weights[cat] for cat in CATEGORIES))
 
-    # 7. Determine result — MINIMUM-EVIDENCE FLOOR first, then PASS/FAIL.
+    # 7. Determine result: MINIMUM-EVIDENCE FLOOR first, then PASS/FAIL.
     # skf-test-skill grades other skills; a false PASS is catastrophic.
     # If the evidence base is too thin to cross-validate itself, force
     # INCONCLUSIVE (a gate, not a pass/fail).
@@ -431,8 +431,8 @@ def compute_score(inp):
         # but they collapse to just exportCoverage (shouldn't happen given the
         # first clause, kept for robustness), still force INCONCLUSIVE.
         floor_reasons.append(
-            "Quick tier: Export Coverage alone is insufficient evidence "
-            "— add a second active category by upgrading tier or enabling "
+            "Quick tier: Export Coverage alone is insufficient evidence; "
+            "add a second active category by upgrading tier or enabling "
             "external validators"
         )
     elif tier == "Quick":
@@ -449,7 +449,7 @@ def compute_score(inp):
         ) and non_export_active_scores:
             floor_reasons.append(
                 "Quick tier: Export Coverage is the sole scoring contributor "
-                "(other active categories scored 0) — insufficient evidence"
+                "(other active categories scored 0), insufficient evidence"
             )
 
     if floor_reasons:
@@ -479,11 +479,11 @@ def compute_score(inp):
                 f"tooling degraded (toolingStatus: {tooling_status}): capped below threshold "
                 "until the tooling is restored"
             )
-        # Cap 2 — docs-only mode with no external validators available.
+        # Cap 2: docs-only mode with no external validators available.
         if docs_only and scores.get("externalValidation") is None:
             cap_fired = True
             cap_reasons.append(
-                "docs-only without external validators — capped below threshold"
+                "docs-only without external validators: capped below threshold"
             )
         if cap_fired:
             cap_reason = "; ".join(cap_reasons)
@@ -529,7 +529,7 @@ def compute_score(inp):
         "weightSum": weight_sum,
     }
 
-    # Verdict-override fields — emitted as an atomic group only when a post-score
+    # Verdict-override fields: emitted as an atomic group only when a post-score
     # cap or the threshold fallback engaged (mirrors the conditional `warnings` /
     # `inconclusiveReasons` fields). When absent, `result` is the final verdict.
     if overrides_engaged:

@@ -84,8 +84,8 @@ Bind `{skill_name}` from the workflow argument: a skill name, or a path inside `
 
 **Recognized flags on the invocation:**
 - `--allow-workspace-drift`: bypass the section 5b pre-flight guard that halts when local workspace HEAD does not match `metadata.source_commit`. Store `allow_workspace_drift: true` in workflow context when present; §5b decides whether drift was overridden and records it in the report frontmatter (`workspaceDrift`), which the later steps read. No effect when `source_commit` is unpinned or the source is not a git working tree.
-- `--no-discovery` — skip the §4b Discovery Testing block in step 6 (report). Store `no_discovery: true` in workflow context when present.
-- `--no-health-check` — skip the §7 health-check dispatch in step 6 (report). Store `no_health_check: true` in workflow context when present.
+- `--no-discovery`: skip the §4b Discovery Testing block in step 6 (report). Store `no_discovery: true` in workflow context when present.
+- `--no-health-check`: skip the §7 health-check dispatch in step 6 (report). Store `no_health_check: true` in workflow context when present.
 - `--tier=<Quick|Forge|Forge+|Deep>`: test at this tier, bypassing the §4 forge-tier.yaml sidecar HALT. Store `tier_flag: '<value>'` in workflow context when present; §4 will set `detected_tier` directly from this value and read neither forge-tier.yaml nor `tier_override`, so the flag wins over `tier_override`. A value that is not one of the four (case-sensitive) HALTs here, before anything runs (`halt_reason: "input-invalid"`, phase `init:flags`): "Error: --tier=<value> is not one of Quick, Forge, Forge+, Deep".
 - `--threshold=<N>`: override the pass threshold for this run. §1b resolves it: CLI wins over per-pipeline defaults and the `workflow.default_threshold` scalar.
 - `--discovery-catalog=all`: widen the discovery catalog of step 6 §4b.0. Store `discovery_catalog_all: true` in workflow context when present.
@@ -106,7 +106,7 @@ Show each `near[]` entry's `name` and `active_version` (`no active version` when
 
 ### 1b. Resolve Per-Pipeline Quality Threshold
 
-If `{pipeline_alias}` is set in the workflow data context (forwarded by the forger when TS runs inside a pipeline — see `shared/references/pipeline-contracts.md` Pipeline State), look up the alias in the per-pipeline threshold defaults table:
+If `{pipeline_alias}` is set in the workflow data context (forwarded by the forger when TS runs inside a pipeline; see `shared/references/pipeline-contracts.md` Pipeline State), look up the alias in the per-pipeline threshold defaults table:
 
 | Pipeline Alias | Default Threshold |
 |----------------|-------------------|
@@ -149,8 +149,8 @@ If the helper is missing, SKF can neither choose the version nor check a flat sk
 Check that the skill package contains required files:
 
 **Required files:**
-- `{resolved_skill_package}/SKILL.md` — the skill documentation
-- `{resolved_skill_package}/metadata.json` — skill metadata
+- `{resolved_skill_package}/SKILL.md`: the skill documentation
+- `{resolved_skill_package}/metadata.json`: skill metadata
 
 **Not found** (the `missing` case): the name may be mistyped or partial, so list the skills there are to test, closest to it first, rather than sending the user to create a skill that already exists:
 
@@ -186,8 +186,8 @@ any run whose tooling status is not `ok`, at every threshold.
 
 Parse the JSON output. Treat each `status` value explicitly:
 
-- `status: "pass"` — continue silently.
-- `status: "warn"` — display the warning below, log each issue as a pre-check finding, and continue with testing. Frontmatter issues surface in the gap report alongside coverage/coherence findings.
+- `status: "pass"`: continue silently.
+- `status: "warn"`: display the warning below, log each issue as a pre-check finding, and continue with testing. Frontmatter issues surface in the gap report alongside coverage/coherence findings.
 - `status: "fail"`: **HALT** (`halt_reason: "frontmatter-invalid"`, phase `init:frontmatter`) with the message below. Frontmatter failure means the skill will be rejected by `npx skills add` and SKF Skill Check; shipping it would produce a false PASS downstream. The report does not exist yet (§6c creates it), so the envelope carries no `report_path`, like every HALT before §6c. A frontmatter-invalid target is the most common failure this gate exists to catch, so a headless orchestrator branches on its `halt_reason` (route to update-skill) rather than on an unlabelled failure.
 
 ```
@@ -220,13 +220,13 @@ This section reads no file: §4's call applied a valid `tier_override` already (
 ### 5. Load Skill Metadata
 
 Read `metadata.json` to extract:
-- `name` — display name
-- `skill_type` — single or stack (needed for mode detection)
+- `name`: display name
+- `skill_type`: single or stack (needed for mode detection)
 - `source_root`: the source tree the skill was extracted from; bind `{source_path}` ← `source_root` (null or absent for a docs-only skill and a stack skill)
-- `source_commit` — pinned commit the skill was extracted against (may be null for docs-only skills, `"local"` for non-git sources, or a per-repo map for stack skills)
-- `source_ref` — pinned ref (tag/branch/`HEAD`) used at extraction time
-- `generation_date` — when skill was generated
-- `confidence_tier` — tier used during creation
+- `source_commit`: pinned commit the skill was extracted against (may be null for docs-only skills, `"local"` for non-git sources, or a per-repo map for stack skills)
+- `source_ref`: pinned ref (tag/branch/`HEAD`) used at extraction time
+- `generation_date`: when skill was generated
+- `confidence_tier`: tier used during creation
 - `generated_by`: the SKF workflow that built the skill (coverage-check §2 reads it at Quick tier)
 
 ### 5b. Verify Workspace HEAD Matches Pinned Commit

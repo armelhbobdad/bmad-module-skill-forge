@@ -29,7 +29,7 @@ def test_cluster_a_intra_divergence_fires():
     # 55 vs 48 → 12.7% → rounds to 13% > 10 → Medium
     r = cmc.check({"clusterA": {"exports_public_api": 55, "exports_length": 48}})
     titles = [f["title"] for f in r["findings"]]
-    assert "metadata drift — barrel export counts diverge" in titles
+    assert "metadata drift: barrel export counts diverge" in titles
     a = next(f for f in r["findings"] if "barrel export counts" in f["title"])
     assert a["severity"] == "Medium"
     assert a["driftPct"] == 13
@@ -94,7 +94,7 @@ def test_cross_cluster_info_note():
         }
     )
     info = next(f for f in r["findings"] if f["severity"] == "Info")
-    assert info["title"] == "multi-denominator reporting — barrel vs documented surface"
+    assert info["title"] == "multi-denominator reporting: barrel vs documented surface"
     assert info["detail"] == "barrel=55, documented=114"
 
 
@@ -193,7 +193,7 @@ def test_cli_inputs_file_ignores_other_keys(tmp_path):
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stdout
     out = json.loads(proc.stdout)
-    assert [f["title"] for f in out["findings"]] == ["metadata drift \u2014 barrel export counts diverge"]
+    assert [f["title"] for f in out["findings"]] == ["metadata drift: barrel export counts diverge"]
 
 
 def test_cli_unreadable_inputs_exit_1(tmp_path):

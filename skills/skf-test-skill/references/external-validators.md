@@ -67,7 +67,7 @@ Tessl Review (`tessl review run`, which the helper below runs on a copy of `{ski
 
 **Warnings.** Each line this section logs as a warning is recorded in the run sink as it is logged: write `tessl-review: {the line}` to `{run_dir}/warning.txt` with a file write, then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
-Use `{tesslReviewHelper}` (SKF's `skf-tessl-review.py` helper under the module root). If it is missing, set `{tessl_summary}` to `not run {an em dash} skf-tessl-review.py is missing` and `{tessl_warnings}` to the one line `Tessl Review: {tessl_summary}`, log that line as a warning, set `{tessl_review_score}` to null and go to section 4. Otherwise submit the review:
+Use `{tesslReviewHelper}` (SKF's `skf-tessl-review.py` helper under the module root). If it is missing, set `{tessl_summary}` to `not run: skf-tessl-review.py is missing` and `{tessl_warnings}` to the one line `Tessl Review: {tessl_summary}`, log that line as a warning, set `{tessl_review_score}` to null and go to section 4. Otherwise submit the review:
 
 ```bash
 uv run {tesslReviewHelper} submit "{skillDir}" --preferences "{preferencesFile}" > "{run_dir}/tessl.json"
@@ -81,7 +81,7 @@ uv run {tesslReviewHelper} collect "{tessl_run_id}" --workspace "{tessl_workspac
 
 Each call writes its JSON to `{run_dir}/tessl.json`, in place of the one before it: read the bindings below from that file after the `submit` call and again after each `collect` call. A stopped call leaves the file empty, which section 4 reads as no Tessl Review score.
 
-Each call ends within two minutes (a `collect` checks the review for up to 90 seconds, then returns `pending` again or the result), so run each one with your shell tool's default time limit. If the shell tool stops a call before it prints its JSON, or it prints none, make that the last call: set `{tessl_status}` to `failed`, `{tessl_summary}` to `failed — stopped before skf-tessl-review.py reported a result` and `{tessl_warnings}` to the one line `Tessl Review: {tessl_summary}`, keep `{tessl_run_id}` and the other values the calls before it bound, log that line as a warning, set `{tessl_review_score}` to null and go to section 4. Otherwise rely on the JSON, not the exit code, and bind these from the `submit` JSON and again from each `collect` JSON, whose values replace the earlier ones:
+Each call ends within two minutes (a `collect` checks the review for up to 90 seconds, then returns `pending` again or the result), so run each one with your shell tool's default time limit. If the shell tool stops a call before it prints its JSON, or it prints none, make that the last call: set `{tessl_status}` to `failed`, `{tessl_summary}` to `failed: stopped before skf-tessl-review.py reported a result` and `{tessl_warnings}` to the one line `Tessl Review: {tessl_summary}`, keep `{tessl_run_id}` and the other values the calls before it bound, log that line as a warning, set `{tessl_review_score}` to null and go to section 4. Otherwise rely on the JSON, not the exit code, and bind these from the `submit` JSON and again from each `collect` JSON, whose values replace the earlier ones:
 
 - `{tessl_status}` ← `status`
 - `{tessl_summary}` ← `summary`

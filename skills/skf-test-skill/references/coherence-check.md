@@ -91,8 +91,8 @@ Rely on the JSON of each command:
 
 Report the coherence result to the user, then proceed to external validation:
 
-- **Naive mode:** the count of structural issues found (the coherence category is not scored — its weight redistributes to coverage).
-- **Contextual mode:** the reference-validity ratio, the integration-completeness ratio, the combined coherence percentage, and the issue count — full details are in the Coherence Analysis section.
+- **Naive mode:** the count of structural issues found (the coherence category is not scored; its weight redistributes to coverage).
+- **Contextual mode:** the reference-validity ratio, the integration-completeness ratio, the combined coherence percentage, and the issue count; full details are in the Coherence Analysis section.
 
 Append `'coherence-check'` to `stepsCompleted` in the `{outputFile}` frontmatter, then load and execute {nextStepFile}.
 

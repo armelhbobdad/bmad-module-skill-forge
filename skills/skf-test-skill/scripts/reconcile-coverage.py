@@ -7,14 +7,14 @@
 Set-reconciliation helper for the SKF test-skill workflow (coverage-check.md
 §2c). Distinct from compute-score.py (which owns weight tables, redistribution,
 and the INCONCLUSIVE floor): this script performs the coverage *numerator*
-arithmetic that §2c calls the "Deterministic Intersection" — turning two
+arithmetic that §2c calls the "Deterministic Intersection", turning two
 already-extracted name lists (the §1 documented inventory and the §2 source
 barrel) into a reproducible {documented, missing, stale, exportCoverage}
 result, so the numerator no longer swings between runs on split-body skills.
 
 It covers the four branches §2c enumerates:
 
-  * "barrel"  (enumerated path) — intersect documented_set against the source
+  * "barrel"  (enumerated path): intersect documented_set against the source
     barrel_set: Documented = |documented_set ∩ barrel_set|,
     Missing = barrel_set − documented_set, Export Coverage = |Documented| /
     |barrel_set| * 100, Stale = documented_set − (barrel_set ∪ `allSet`).
@@ -517,7 +517,7 @@ def _reconcile(inp, doc_text=None):
         barrel_set = build_barrel_set(inp)
         if not barrel_set:
             return make_error(
-                "barrel branch: barrel_set is empty (denominator 0) — "
+                "barrel branch: barrel_set is empty (denominator 0). "
                 "Export Coverage is undefined; upstream §2b zero-exports guard should HALT"
             )
         documented_names = documented_set & barrel_set
@@ -544,7 +544,7 @@ def _reconcile(inp, doc_text=None):
     denominator = inp["denominatorValue"]
     if denominator == 0:
         return make_error(
-            f"{source} branch: denominatorValue is 0 — Export Coverage is undefined; "
+            f"{source} branch: denominatorValue is 0. Export Coverage is undefined; "
             "upstream §2b guard should HALT before reconciliation"
         )
 

@@ -280,7 +280,7 @@ adds the spot-check and the inventory's `crossChecked` count, with
 names the floor file (UTF-8 JSON) and adds the floor check.
 
 Input: the subagent's RAW response text (JSON, optionally wrapped in a markdown
-code fence — a leading line of three backticks with an optional language tag and
+code fence; a leading line of three backticks with an optional language tag and
 a trailing line of three backticks are stripped before parsing).
 
 Output (stdout, one object; with --output, whose file holds the inventory,
@@ -355,7 +355,7 @@ from pathlib import Path
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
-# Fixed enum for exports[].kind — the constructs SKF documents across languages
+# Fixed enum for exports[].kind: the constructs SKF documents across languages
 # and skill types: JS/TS (function/class/type/constant/hook/interface/method),
 # Rust public-API items (struct/enum/trait/macro, alongside the shared
 # type/constant/function), stack-composition scaffolds (adapter) and the
@@ -1730,7 +1730,7 @@ def validate_inventory(raw, skill_package_path=None, floor=None):
         )
         cross = []
 
-    # Per-entry export validation — count rejections.
+    # Per-entry export validation: count rejections.
     rejected = 0
     for idx, entry in enumerate(exports):
         if not isinstance(entry, dict):

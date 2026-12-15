@@ -7,32 +7,32 @@
 Count-drift helper for the SKF test-skill workflow (coverage-check.md §4b).
 Distinct from reconcile-coverage.py (which owns the coverage *numerator*
 intersection) and compute-score.py (weights + INCONCLUSIVE floor): this script
-performs the §4b *count-drift* arithmetic — binning the collected export counts
+performs the §4b *count-drift* arithmetic (binning the collected export counts
 into the two canonical clusters and computing the intra-cluster / cross-cluster
-percentage divergences — so the "13% drift → emit / 4% → skip" decision no
+percentage divergences), so the "13% drift → emit / 4% → skip" decision no
 longer swings between runs on an in-prompt eyeball.
 
 It reproduces exactly the §4b operationalized checks:
 
-  * Cluster A — public-barrel surface (`__init__.py` / `index.ts` / `lib.rs`
+  * Cluster A: public-barrel surface (`__init__.py` / `index.ts` / `lib.rs`
     re-exports): `stats.exports_public_api`, `exports[].length`.
 
-  * Cluster B — documented surface (extracted + documented, incl. methods and
+  * Cluster B: documented surface (extracted + documented, incl. methods and
     submodule members): `stats.exports_documented`, the provenance-map
     **named-export count** (entries whose `export_name` contains `::` are
-    excluded — impl-block methods roll up under an already-counted type), and
+    excluded; impl-block methods roll up under an already-counted type), and
     the `confidence_distribution` sum (`t1 + t1_low + t2 + t3`).
 
   * Intra-cluster divergence (Medium): within a cluster with >=2 present counts,
     if the largest and smallest disagree by more than the drift threshold
-    (default 10%) of the larger, emit `metadata drift — {barrel|documented-surface}
+    (default 10%) of the larger, emit `metadata drift: {barrel|documented-surface}
     export counts diverge`.
 
   * Cross-cluster divergence (Info): if both clusters resolved to a
     representative count (the higher of each cluster's present counts) and they
-    differ by more than the threshold, emit `multi-denominator reporting —
+    differ by more than the threshold, emit `multi-denominator reporting:
     barrel vs documented surface` (expected for skills whose documented surface
-    intentionally exceeds the barrel — not drift, just made auditable).
+    intentionally exceeds the barrel, not drift, just made auditable).
 
 Stack skills (`skill_type == "stack"`) and reference apps
 (`scope_type == "reference-app"`) are skipped: their three counts measure
@@ -78,9 +78,9 @@ Output (stdout, one object):
   }
 
 Exit codes:
-  0  — cross-check emitted successfully (findings may be empty)
-  1  — no input / input could not be parsed as JSON
-  2  — input parsed but schema/semantics invalid (error object emitted as JSON)
+  0: cross-check emitted successfully (findings may be empty)
+  1: no input / input could not be parsed as JSON
+  2: input parsed but schema/semantics invalid (error object emitted as JSON)
 """
 
 from __future__ import annotations
@@ -188,7 +188,7 @@ def check(inp):
     if skill_type == "stack":
         return {
             "skipped": True,
-            "skipReason": "stack skill — the three counts measure intentionally "
+            "skipReason": "stack skill: the three counts measure intentionally "
             "different surfaces (empty own barrel, cited constituent contracts, "
             "per-constituent confidence bins); comparing them yields only false drift",
             "driftThresholdPct": threshold,
@@ -199,7 +199,7 @@ def check(inp):
     if scope_type == "reference-app":
         return {
             "skipped": True,
-            "skipReason": "reference app — counts measure pattern surfaces vs "
+            "skipReason": "reference app: counts measure pattern surfaces vs "
             "per-citation provenance, not a shared export barrel; comparing them "
             "yields only false drift",
             "driftThresholdPct": threshold,
@@ -247,7 +247,7 @@ def check(inp):
     findings = []
 
     a_finding = _intra_cluster_finding(
-        cluster_a, "barrel", "metadata drift — barrel export counts diverge", threshold
+        cluster_a, "barrel", "metadata drift: barrel export counts diverge", threshold
     )
     if a_finding:
         findings.append(a_finding)
@@ -255,7 +255,7 @@ def check(inp):
     b_finding = _intra_cluster_finding(
         cluster_b,
         "documented-surface",
-        "metadata drift — documented-surface export counts diverge",
+        "metadata drift: documented-surface export counts diverge",
         threshold,
     )
     if b_finding:
@@ -270,7 +270,7 @@ def check(inp):
             findings.append(
                 {
                     "severity": "Info",
-                    "title": "multi-denominator reporting — barrel vs documented surface",
+                    "title": "multi-denominator reporting: barrel vs documented surface",
                     "detail": f"barrel={repr_a}, documented={repr_b}",
                     "category": CATEGORY,
                     "driftPct": round(pct),

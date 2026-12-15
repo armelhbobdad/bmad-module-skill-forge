@@ -19,7 +19,7 @@ property of the source code and enrichment data, not the skill type.
 ## Scope of Section 4b (Authoring Rule This Gate Enforces)
 
 Section 4b (SKILL.md "Migration & Deprecation Warnings") is scoped to
-*forward-looking* breaking changes only — what T2-future annotations capture.
+*forward-looking* breaking changes only: what T2-future annotations capture.
 Current-state signature gotchas (e.g. "this function is sync not async") belong
 alongside the function in Full API Reference, **not here**.
 
@@ -30,10 +30,10 @@ for Deep tier when T2-future annotations exist").
 Two legitimate exceptions for the `T2-future = 0 AND Section 4b present` case
 are formalized in the rules below:
 
-- **(a) historical migration** content — past, shipped package renames or
+- **(a) historical migration** content: past, shipped package renames or
   consolidated import paths that remain load-bearing for correcting model
   training-data drift → Info severity, no justification required.
-- **(b) other non-migration content** — reviewer may downgrade to Low with
+- **(b) other non-migration content**: reviewer may downgrade to Low with
   inline justification.
 
 Do not relax the gate otherwise.
@@ -73,19 +73,19 @@ skill whose `evidence-report.md` predates the field lands in Case 4, and so
 does every stack skill: create-stack-skill's evidence report has no
 frontmatter.
 
-### Case 1 — T2-future > 0 AND Section 4b absent
+### Case 1: T2-future > 0 AND Section 4b absent
 
 Flag as **Medium** severity gap:
 
-> "Migration section missing — T2-future annotations exist but Section 4b is
+> "Migration section missing: T2-future annotations exist but Section 4b is
 > not present in SKILL.md Tier 1."
 
-### Case 2 — T2-future = 0 AND Section 4b present AND content is historical migration
+### Case 2: T2-future = 0 AND Section 4b present AND content is historical migration
 
 Flag as **Info** severity (not Medium). Historical migration content covers
 completed package renames (e.g. `@oldscope/*` → `@newscope/*`), consolidated
 import paths, and shipped API cutovers that still surface in training-data
-drift — load-bearing for correcting model knowledge even though no
+drift, load-bearing for correcting model knowledge even though no
 forward-looking change is pending.
 
 Recognizable patterns: old-name → new-name rewrites, citations to
@@ -94,14 +94,14 @@ Y" language.
 
 Recommend in the gap report that a future skill revision rename Section 4b to
 "Import Corrections" or "Ecosystem Notes" to free the Migration & Deprecation
-heading for its forward-looking contract. No inline justification required —
+heading for its forward-looking contract. No inline justification required:
 the historical-migration classification is itself the rationale.
 
-### Case 3 — T2-future = 0 AND Section 4b present AND content is non-migration
+### Case 3: T2-future = 0 AND Section 4b present AND content is non-migration
 
 Flag as **Medium** severity gap:
 
-> "Migration section unexpected — Section 4b contains non-migration content and
+> "Migration section unexpected: Section 4b contains non-migration content and
 > no T2-future annotations were produced."
 
 Reviewer may downgrade to Low with inline justification on a case-by-case
