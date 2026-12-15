@@ -531,7 +531,8 @@ def test_troubleshooting_names_a_checkout_that_works():
         assert token in trouble, token
     # an update records the folder's commit only when it writes (#1344 review K1), and the check reads commits
     for token in ("offers to run Update Skill, which records the commit the folder is on when it writes. An update "
-                  "that finds no change (the commit changed only files the skill does not track) keeps the pin, and "
+                  "that finds no change keeps the pin (as when the commit changed only files the skill does not "
+                  "track, or committed edits an earlier update already read while they were uncommitted), and "
                   "then only `--allow-workspace-drift` or the checkout gets past the stop. For such a folder the "
                   "checkout moves the whole repository the folder is in, so a skill committed to that repository "
                   "after the pin leaves the disk, and Test Skill cannot find it, until `git -C <source> checkout -` "
