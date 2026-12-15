@@ -20,7 +20,7 @@ To install the SKILL.md, context-snippet.md and metadata.json step 4 staged in `
 
 ## Rules
 
-- Install exactly the files step 4 staged: do not modify content during writing or after validation
+- Install exactly the files step 4 staged: do not modify content during writing or after validation. The one exception is §1's tag-pin rule, which renders `metadata.json` again through the renderer and changes only the version in the two header lines of `context-snippet.md`.
 - Community-tier validation (lighter than official requirements)
 - A HARD HALT stages the payload its site gives as `{run_dir}/halt.json` and runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-quick-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"`, unless its site names its own command, and a headless gate stages the decision its site gives as `{run_dir}/decision.json` and runs `uv run {emitEnvelopeHelper} record --workflow skf-quick-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`. A HARD HALT prints, after its envelope, this step's `halt` event when `{headless_mode}` is true. Under `--batch` it ends only this target: then return to `references/batch-mode.md` §3, even when the halt reads as the end of the run (`references/halt-contract.md`).
 - Bind each `{<stem>}` or `{<stem>Helper}` this step runs ← `helpers.<stem>` in the `helpers.json` SKILL.md On Activation step 1 wrote: in `{run_dir}`, or under `--batch` in the batch folder that holds it, the parent folder of `{run_dir}`. Take the `<stem>Helper` path above only when that file holds no `<stem>`. Each step below that resolves a helper from its frontmatter key binds it by this rule; its halt or fallback for a missing helper still applies, and fires only when neither the file nor the frontmatter key names a path that exists, as when the helper was removed after activation.
@@ -54,11 +54,7 @@ Each refusal is a HARD HALT with **exit code 9 (state-conflict)**: stage `{"phas
 uv run {quickMetadataRenderer} --input "{run_dir}/metadata-input.json" --extraction "{run_dir}/extract.json" --skf-root "{project-root}/_bmad/skf" --output "{run_dir}/metadata.json" --keep-version-prefix
 ```
 
-Rebind `{version}` ← the `version` of `{run_dir}/metadata.json` and `{skill_package}` ← `{skills_output_folder}/{repo_name}/{version}/{repo_name}/`, stage `{run_dir}/context-snippet.md` again as step 4 §4 did, with this `{version}` (not when `{overrides.skip_snippet}` is set), and record the warning:
-
-```bash
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "tag-pin-version-kept: {repo_name}/{plain_version} holds a {kept_generator} build, so the skill was written to {repo_name}/{version} as before"
-```
+Rebind `{version}` ← the `version` of `{run_dir}/metadata.json` and `{skill_package}` ← `{skills_output_folder}/{repo_name}/{version}/{repo_name}/`. Unless `{overrides.skip_snippet}` is set, edit `{run_dir}/context-snippet.md` in place and change only the version in its two header lines, the first line (`[{repo_name} v{plain_version}]|root: ...`) and the `|IMPORTANT:` line: write this `{version}` where each says `{plain_version}`, and leave every other line as step 4 staged it, a snippet the user revised at step 4 §6 included. Then write `tag-pin-version-kept: {repo_name}/{plain_version} holds a {kept_generator} build, so the skill was written to {repo_name}/{version} as before` to `{run_dir}/tag-pin-warning.txt` with a file write: §2 records it once every file is written, so a refusal or the overwrite question below that halts the run leaves no such warning.
 
 Then run the ownership check above again with this `{version}` and bind its outputs again: its refusals and the overwrite question below apply to that package as before.
 
@@ -92,7 +88,7 @@ A `{skill_package}` without `metadata.json` holds only what an interrupted run l
 
 Install the three files step 4 staged into the skill package in this order, `metadata.json` first, so a run interrupted mid-write leaves a package that carries the SKF marker, which the next run's ownership check accepts:
 
-1. `{skill_package}/metadata.json`: installed from the file step 4 §3 rendered, never typed again. Use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) and run:
+1. `{skill_package}/metadata.json`: installed from the file step 4 §3 rendered (or §1's tag-pin rule rendered again), never typed again. Use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) and run:
 
    ```bash
    uv run {atomicWriteHelper} write --target "{skill_package}/metadata.json" < "{run_dir}/metadata.json"
@@ -105,13 +101,19 @@ Install the three files step 4 staged into the skill package in this order, `met
    uv run {atomicWriteHelper} write --target "{skill_package}/SKILL.md" < "{run_dir}/SKILL.md"
    ```
 
-3. `{skill_package}/context-snippet.md`: installed from `{run_dir}/context-snippet.md`, which step 4 §4 staged, as `metadata.json` is. **Skip this write** if `{overrides.skip_snippet}` was set; the artifact is omitted from `outputs`.
+3. `{skill_package}/context-snippet.md`: installed from `{run_dir}/context-snippet.md`, which step 4 §4 staged (§1's tag-pin rule changes only the version in its two header lines), as `metadata.json` is. **Skip this write** if `{overrides.skip_snippet}` was set; the artifact is omitted from `outputs`.
 
    ```bash
    uv run {atomicWriteHelper} write --target "{skill_package}/context-snippet.md" < "{run_dir}/context-snippet.md"
    ```
 
 Confirm after each write: "Written: metadata.json" / "Written: SKILL.md" / "Written: context-snippet.md". When `--skip-snippet` is active, log "Skipped: context-snippet.md (--skip-snippet)" instead of the snippet write confirmation.
+
+**When `{run_dir}/tag-pin-warning.txt` exists** (§1's tag-pin rule wrote it), record it now that the skill is written to the version the target pinned:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/tag-pin-warning.txt")"
+```
 
 **If any write fails, HARD HALT (exit code 4, write-failure):** stage `{"phase": "write-and-validate", "halt_reason": "write-failure", "reason": "Write failed: could not write <path>.", "skill_package": "{skill_package}", "outputs": {<each file that did write before the failure, as "metadata", "skill_md" or "context_snippet" with its path>}, "details": {"failed_path": "<path>", "error": "<details>"}}` as `{run_dir}/halt.json` and run `uv run {emitEnvelopeHelper} emit-halt --workflow skf-quick-skill --run-dir "{run_dir}" --result-dir "{skill_package}" --target stderr < "{run_dir}/halt.json"`. When `metadata.json` itself failed to write, run it without `--result-dir "{skill_package}"`: the contract writes no result file on disk, because a package holding only result files would read as not SKF output to the next run's ownership check.
 
@@ -165,6 +167,12 @@ uv run {securityScanHelper} run --package "{skill_package}" > "{run_dir}/securit
 ```
 
 It runs SKF's built-in security checks, which need no account or token, so every run scans the package; rely on the JSON it prints, never on an exit code. Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{security_note}` ← its `note` in `{run_dir}/security.json`, whose `findings[]` §6 lists as advisory validation issues: security findings do not block output. For `skipped`, log "security scan skipped: {security_note}" in the validation results. When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and `{security_note}` ← `skf-security-scan.py missing`; when the file holds no JSON object, bind `skipped` and `skf-security-scan.py printed no result`. Log either one as a skipped scan.
+
+**Every skipped scan goes to the run log too**, these two included, so a headless caller reads why `security_result` is `skipped`: write `security-scan-skipped: {security_note}` to `{run_dir}/security-warning.txt` with a file write, never `echo` (the note can hold quotes or a path), then run:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/security-warning.txt")"
+```
 
 ### 5. Validate Body, Snippet, and Metadata via skf-validate-output.py
 
