@@ -75,7 +75,7 @@ Headless callers: the inputs, flags, gate map, outputs and the `SKF_UPDATE_RESUL
 
    Bind `{run_dir}` ← the path it prints and `{run_id}` ← its folder name less `skf-update-skill-`.
 
-   If a helper is missing or the folder cannot be created, HALT: display "**SKF cannot start this update:** {the missing helper (re-install SKF), or the command's first stderr line}. Nothing was changed." Headless, when the emitter exists, print the halt's line with no run folder, from `{project-root}`:
+   If a helper is missing or the folder cannot be created, HALT: display "**SKF cannot start this update:** {the missing helper (ask the bmad skill to run `bmad setup skf` from the project root), or the command's first stderr line}. Nothing was changed." Headless, when the emitter exists, print the halt's line with no run folder, from `{project-root}`:
 
    ```bash
    uv run {emitEnvelopeHelper} emit-halt --workflow skf-update-skill <<'SKF_JSON'

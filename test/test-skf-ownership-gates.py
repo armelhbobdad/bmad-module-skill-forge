@@ -802,9 +802,10 @@ def test_writer_sites_check_ownership_before_writing(rel):
                    'halt_reason: "not-skf-output"', 'halt_reason: "flat-layout"'):
         assert needle in text, needle
     # An older helper has no --write-check and answers a new skill with SKILL_NOT_FOUND:
-    # its error must never reach the user without the re-install hint.
+    # its error must never reach the user without the setup hint.
     assert "`SKILL_NOT_FOUND`" in text
-    assert "re-install SKF if the installed `skf-skill-inventory.py` is out of date" in text
+    assert ("ask the bmad skill to run `bmad setup skf` from the project root if the installed "
+            "`skf-skill-inventory.py` is out of date") in text
     gate = "**Pre-flight: ownership, phase 2.**" if rel == SS_GENERATE else "**Ownership check.**"
     for marker in WRITER_SITES[rel]:
         assert marker in text, marker

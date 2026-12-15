@@ -73,7 +73,7 @@ Bind `{count}` ← the `tokens` value of its `context-snippet.md` row (`len(text
 - Hard ceiling: 300 tokens (Deep tier may legitimately exceed 120 when gotchas carry load-bearing breaking-change notices)
 - If `{count}` is above 300, drop api names from the end of the §3b ranking, one at a time, writing the draft again and measuring it again after each, until `{count}` is 300 or below; only when the api line is gone and `{count}` is still above 300, shorten the key-types summary the same way. **Do NOT drop gotchas to fit**: gotchas exist precisely to deliver the "do not rely on training data" signal and are the last thing to cut
 
-When the helper exits non-zero, delete the `{export_stage_dir}` folder and HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `generate-snippet §4`): "SKF cannot measure the snippet: {the helper's error}. Re-install SKF and re-run the export."
+When the helper exits non-zero, delete the `{export_stage_dir}` folder and HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `generate-snippet §4`): "SKF cannot measure the snippet: {the helper's error}. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run the export."
 
 When the trim dropped an api name or shortened the key-types summary, emit warning (code `snippet_trimmed`): "**{skill-name}: snippet trimmed to 300 tokens:** {each api name dropped, and the key-types summary as it was before it was shortened}."
 

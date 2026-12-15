@@ -37,7 +37,7 @@ Display the line it prints, then stop with the halt's exit code (`references/inv
 
 Load `{stackSkillTemplatePath}` and prepare SKILL.md section structure. Every section below compiles from `{bundleFile}`: step 4's per-library extractions and step 5's integration graph (`integrations[]` and `cross_cutting`), never from memory. A library's key exports are its records in `{exportRecordsFile}` in code mode (each with its `source_library`), and its bundle entry's `exports` in compose mode.
 
-**The stack's counts.** Take them from the helper step 7 §6 also runs, never by hand. `{renderStackMetadataHelper}` is SKF's `skf-render-stack-metadata.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `compile-stack:stats`) with "**Cannot proceed.** `skf-render-stack-metadata.py` is missing, so the stack cannot be counted. Re-install SKF, then re-run." Otherwise run:
+**The stack's counts.** Take them from the helper step 7 §6 also runs, never by hand. `{renderStackMetadataHelper}` is SKF's `skf-render-stack-metadata.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `compile-stack:stats`) with "**Cannot proceed.** `skf-render-stack-metadata.py` is missing, so the stack cannot be counted. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Otherwise run:
 
 ```bash
 uv run {renderStackMetadataHelper} metadata --bundle "{bundleFile}"

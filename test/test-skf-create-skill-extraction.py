@@ -402,8 +402,8 @@ def test_section_4_counts_co_imports_through_the_helpers() -> None:
                    "When `{scanManifestsHelper}` or `{countImportsHelper}` is missing, or the call exits "
                    "non-zero (a `{source_root}` that is no local folder included), run `rm -f \"{co_imports_json}\"`, "
                    "warn \"Co-imports were not counted: {the first stderr line, or '`{the missing script}` is "
-                   "missing; re-install SKF'}.\" and send the warning with §5's `add --field warnings`: never count "
-                   "imports by hand."):
+                   "missing; ask the bmad skill to run `bmad setup skf` from the project root'}.\" and send the "
+                   "warning with §5's `add --field warnings`: never count imports by hand."):
         assert phrase in paragraph, phrase
     [pairs] = re.findall(r"`(uv run \{pairIntersectHelper\} [^`]+)`", paragraph)
     pair_intersect = _module("skf_create_extraction_pair_intersect", SCRIPTS / "skf-pair-intersect.py")

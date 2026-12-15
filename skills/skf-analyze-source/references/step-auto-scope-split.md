@@ -18,7 +18,7 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-analyze-source --run-dir "{
 
 and display the line it prints verbatim. Write the payload as valid JSON: in the halt message and `path`, replace each backslash with / and each double quote with a backtick. If the emitter exits non-zero or prints no line, display the halt message alone. An interactive HALT displays its message and emits nothing.
 
-`{skillInventoryHelper}`, `{detectLanguageHelper}` and `{shapeDetectHelper}` are SKF's `skf-skill-inventory.py`, `skf-detect-language.py` and `skf-shape-detect.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope-split:0`): "`{the missing script}` is missing. Re-install SKF."
+`{skillInventoryHelper}`, `{detectLanguageHelper}` and `{shapeDetectHelper}` are SKF's `skf-skill-inventory.py`, `skf-detect-language.py` and `skf-shape-detect.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope-split:0`): "`{the missing script}` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 ### 4a. Decompose by Workspace Package
 

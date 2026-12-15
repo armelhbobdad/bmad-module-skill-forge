@@ -23,7 +23,7 @@ Record detected documentation pages and README — or, for a docs-only skill, th
 
 ### 1. Check for Upstream Doc Detection Results
 
-`{detectDocsHelper}` is SKF's `skf-detect-docs.py` helper under the module root: §2, §2a and §3 run it. If it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `doc-sources`): "Cannot record the doc sources: skf-detect-docs.py is missing. Re-install SKF, then re-run create-skill."
+`{detectDocsHelper}` is SKF's `skf-detect-docs.py` helper under the module root: §2, §2a and §3 run it. If it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `doc-sources`): "Cannot record the doc sources: skf-detect-docs.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."
 
 Check if `doc_detection_results` is already populated in the workflow context (set by BS auto-brief in the forge-auto pipeline).
 

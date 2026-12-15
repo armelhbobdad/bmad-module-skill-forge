@@ -90,6 +90,11 @@ _MANUAL_RE = re.compile(r"(?:^|/)(?:scripts|assets)/\[MANUAL\]/")
 # folder: it loads skf-resolve-authoritative-files.py beside it.
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 CLASSIFIER = "skf-classify-changed-files.py"
+# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back, then
+# `bmad setup skf` installs the module root again.
+READD_REMEDY = ('add Skill Forge again with the skills CLI at the installed version (npx skills add '
+                'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*", -g for a global install), '
+                'then ask the bmad skill to run bmad setup skf from the project root')
 
 _SHARED: dict[str, object] = {}
 
@@ -120,7 +125,7 @@ def _shared(filename: str):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
         except Exception as exc:  # whatever the script raises, the run reports it
-            _fail(f"cannot load {filename} from {SHARED_SCRIPTS}: {exc}; re-install SKF")
+            _fail(f"cannot load {filename} from {SHARED_SCRIPTS}: {exc}; {READD_REMEDY}")
         _SHARED[filename] = module
     return module
 
@@ -181,7 +186,7 @@ def load_scope(brief_path: Path, cited: set[str]):
     except ValueError as exc:  # a brief it cannot find or read
         _fail(str(exc))
     except Exception as exc:  # an out-of-date classifier, or a resolver beside it that cannot load
-        _fail(f"cannot load the brief's scope test from {SHARED_SCRIPTS}: {exc}; re-install SKF")
+        _fail(f"cannot load the brief's scope test from {SHARED_SCRIPTS}: {exc}; {READD_REMEDY}")
 
 
 def collect_inventory(detect: dict) -> list[tuple[str, str]]:

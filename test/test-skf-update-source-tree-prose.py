@@ -1422,7 +1422,8 @@ def test_spot_check_reads_definition_lines_from_the_verifier(tmp_path, capsys):
     for token in ("the definition-line rules cover no language of", "`declaring_line`",
                   "the line that declares the export itself, never a decorator or comment above it"):
         assert token in plan, token
-    assert ("`provenance: spot-checks not run: skf-verify-provenance-completeness.py is missing; re-install SKF`"
+    assert ("`provenance: spot-checks not run: skf-verify-provenance-completeness.py is missing; ask the bmad skill "
+            "to run bmad setup skf from the project root`"
             in _slice(four, "   - **`written`:** keep its `counts`", "\n"))
     # the plan prints the same warnings the record call prints again: they are added once (step 5b round 2)
     assert "Add none of its `warnings[]`: bullet 2's call prints them again." in _slice(four, "   - **`planned`:**", "\n")
@@ -1517,15 +1518,17 @@ def test_6_fixes_through_the_verifier_and_skips_the_set_diff_for_a_reference_app
     # with no verifier, §6 records a SKIP and a warning and goes on, comparing nothing by hand (#1191 leanness-9)
     assert "**Graceful degradation:**" not in six_a and "fall back to the manual set comparison" not in six_a
     skip = _slice(six_a, "**Verifier missing:**", "\n")
-    for token in ("record `Provenance: SKIP (verifier missing; re-install SKF)` in the evidence report's Validation "
-                  "Summary",
-                  "add `provenance: verifier missing; re-install SKF to check provenance completeness` to `warnings[]`, "
+    for token in ("record `Provenance: SKIP (verifier missing; ask the bmad skill to run bmad setup skf from the "
+                  "project root)` in the evidence report's Validation Summary",
+                  "add `provenance: verifier missing; ask the bmad skill to run bmad setup skf from the project "
+                  "root to check provenance completeness` to `warnings[]`, "
                   "recorded as **Warnings go to the run log** says, and go on to §7",
                   "Compare no set and check no line by hand"):
         assert token in skip, token
     comment = " ".join(line.lstrip("# ") for line in _comment_before(
         _frontmatter(_read(VERIFY)), "verifyProvenanceCompletenessHelper").splitlines())
-    assert "SKIP (verifier missing; re-install SKF)" in comment and "by-hand set comparison" not in comment
+    assert "SKIP (verifier missing; ask the bmad skill to run bmad setup skf from the project root)" in comment
+    assert "by-hand set comparison" not in comment
     assert "- Provenance: {PASS/WARN/SKIP}" in _read(WRITE)
     assert "| Provenance | {PASS/WARN/SKIP} | {count} |" in _read(REPORT)
 
@@ -3180,7 +3183,8 @@ def test_a_gap_citing_another_file_than_the_map_is_never_reextracted():
                   "it (not when the cited file is gone); when an export moved, fix that map entry by hand, then "
                   "re-run update-skill.", "When its check read nothing at the cited file (no source tree, the "
                   "verifier missing, a failed check), the warning says instead to give update-skill the source tree, "
-                  "re-install SKF, or fix what the check failed on, then re-run update-skill."):
+                  "ask the bmad skill to run `bmad setup skf` from the project root, or fix what the check failed "
+                  "on, then re-run update-skill."):
         assert token in held, token
     assert "a citation of another file than the map's entries of its name, no single definition line" in \
         _slice(text, '"**Gap-driven re-extraction.**', "\n")
@@ -7100,7 +7104,9 @@ def test_init_resolves_the_version_with_the_inventory_helper(tmp_path):
         assert token in missing, token
     other = _slice(paths, "\n6. Any other result", "\n\n")
     for token in ('phase: "init:resolve"', 'reason: "resolve-failed: {its error, or its first stderr line}"',
-                  "take item 4's **Otherwise** branch", "skf-skill-inventory.py is missing; re-install SKF"):
+                  "take item 4's **Otherwise** branch",
+                  "skf-skill-inventory.py is missing; ask the bmad skill to run `bmad setup skf` from the project "
+                  "root"):
         assert token in other, token
     bound = _slice(paths, "**Bind** from the `resolve` object:", "\n")
     for token in ("`{active_version}` and `{baseline_version}` ← `chosen_version`",
@@ -7469,7 +7475,8 @@ def test_a_headless_repair_with_no_test_report_halts(tmp_path):
     for token in ('`<cause>` is, for `not-found`, "no finished test report of {skill_name} {active_version}" (with '
                   '", {n} unfinished passed over" when `skipped[]` is not empty',
                   'for `found` with `report_exists` false, "the report a result file names, {path}, is gone"',
-                  'with the helper missing, "skf-find-test-report.py is missing; re-install SKF"',
+                  'with the helper missing, "skf-find-test-report.py is missing; ask the bmad skill to run '
+                  '`bmad setup skf` from the project root"',
                   'else the command\'s first stderr line, or "no JSON"'):
         assert token in otherwise, token
     headless = _slice(otherwise, "  - **Headless** (`{headless_mode}` true):", "\n")

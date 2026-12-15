@@ -45,7 +45,7 @@ Display the line it prints and stop with the halt's exit code (`references/invoc
 
 `{skill_group}` is `{skills_output_folder}/{stack_name}/`, `{skill_package}` is `{skills_output_folder}/{stack_name}/{version}/{stack_name}/` and `{forge_version}` is `{forge_data_folder}/{stack_name}/{version}/`, with the `{version}` the stack version below resolves.
 
-**The atomic writer.** `{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `generate-output:atomic-writer`) with "**Cannot proceed.** `skf-atomic-write.py` is missing, so the stack cannot be written safely. Re-install SKF, then re-run." Nothing is written before this check: §2 to §6 stage the package, which §9 commits whole before §10 flips the `active` link, and §7 and §8b write each workspace file atomically.
+**The atomic writer.** `{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `generate-output:atomic-writer`) with "**Cannot proceed.** `skf-atomic-write.py` is missing, so the stack cannot be written safely. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Nothing is written before this check: §2 to §6 stage the package, which §9 commits whole before §10 flips the `active` link, and §7 and §8b write each workspace file atomically.
 
 **Prior stack.** Step 1 §0 checked `{skill_group}` and bound `{prior_active_version}`, `{prior_stack_version}` and `{prior_libraries}` (read them from `{runFile}` if lost): a set `{prior_stack_version}` makes this run a **re-composition**, a `null` one a new stack. `{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root.
 
@@ -76,8 +76,8 @@ uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --writ
 
 - `{write_verdict}` is `"flat-layout"`: "It still uses the flat layout: a version written beside its root `SKILL.md` would leave a skill SKF can no longer migrate or rename. Run `@Ferris TS {stack_name}` (or US, AS or EX) once to move it into the versioned layout, then re-run."
 - `{write_verdict}` is `"not-skf-output"`: "It is not SKF output: `{write_folder}` {write_detail}, so SKF writes no version there. {remedy}"
-- The status is not `ok`, or the output has no `write_check` (an older helper with no `--write-check` reports a new skill as `SKILL_NOT_FOUND`): "SKF could not check who generated it ({the helper's `error`, if any}; re-install SKF if the installed `skf-skill-inventory.py` is out of date). {remedy}"
-- The helper is missing: "SKF cannot check who generated it: `skf-skill-inventory.py` is missing; re-install SKF. {remedy}"
+- The status is not `ok`, or the output has no `write_check` (an older helper with no `--write-check` reports a new skill as `SKILL_NOT_FOUND`): "SKF could not check who generated it ({the helper's `error`, if any}; ask the bmad skill to run `bmad setup skf` from the project root if the installed `skf-skill-inventory.py` is out of date). {remedy}"
+- The helper is missing: "SKF cannot check who generated it: `skf-skill-inventory.py` is missing; ask the bmad skill to run `bmad setup skf` from the project root. {remedy}"
 
 `{remedy}` is "A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{stack_name}` yourself and pass another `stack_name` for this stack. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-init-forge`. A version folder without `metadata.json` may be an interrupted run's: delete it yourself."
 

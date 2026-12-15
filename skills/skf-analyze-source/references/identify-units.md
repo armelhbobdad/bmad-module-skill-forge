@@ -43,7 +43,7 @@ Load {heuristicsFile} for classification rules.
 
 ### 2. Apply Detection Heuristics
 
-`{disqualifyCandidatesHelper}`, `{skillInventoryHelper}` and `{detectRegistryHelper}` are SKF's `skf-disqualify-candidates.py`, `skf-skill-inventory.py` and `skf-detect-registry.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `identify-units:2`): "`{the missing script}` is missing. Re-install SKF."
+`{disqualifyCandidatesHelper}`, `{skillInventoryHelper}` and `{detectRegistryHelper}` are SKF's `skf-disqualify-candidates.py`, `skf-skill-inventory.py` and `skf-detect-registry.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `identify-units:2`): "`{the missing script}` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 For each detected boundary from the scan, apply the classification rules from {heuristicsFile} (loaded in §1):
 

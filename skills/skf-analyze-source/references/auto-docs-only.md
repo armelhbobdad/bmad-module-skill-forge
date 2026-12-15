@@ -32,7 +32,7 @@ curl -sI --max-time 5 {url}
 
 ### 2. Derive skill name from URL domain
 
-`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `auto-docs-only:2`): "`skf-skill-inventory.py` is missing. Re-install SKF."
+`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `auto-docs-only:2`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 Name the skill with the helper that names every brief. It names a documentation URL after its host (`https://docs.example.com/guide/intro` gives `docs-example-com`), the name §0c's coexistence check compared:
 
@@ -71,7 +71,7 @@ confirmed_units:
 
 ### 4. Write skill brief via canonical writer
 
-`{writeSkillBriefHelper}` is SKF's `skf-write-skill-brief.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `auto-docs-only:4`): "`skf-write-skill-brief.py` is missing. Re-install SKF."
+`{writeSkillBriefHelper}` is SKF's `skf-write-skill-brief.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `auto-docs-only:4`): "`skf-write-skill-brief.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 Write the flat context below as `{run_dir}/brief-{skill_name}.json`, a file and never an echo'd string:
 

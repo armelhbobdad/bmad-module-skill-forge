@@ -79,7 +79,7 @@ Headless callers: `references/invocation-contract.md` holds the inputs, flags, g
    - `{validateOutputHelper}` ← {project-root}/_bmad/skf/scripts/skf-validate-output.py (steps 1 and 2).
    - `{countTokensHelper}` ← {project-root}/_bmad/skf/scripts/skf-count-tokens.py (steps 2 and 4).
 
-   No step has a fallback, so check them all here, before any prompt or write. If one is missing, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`) at phase `on-activation §4`: "`{the missing helper's file name}` is missing. Nothing was changed. Re-install SKF."
+   No step has a fallback, so check them all here, before any prompt or write. If one is missing, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`) at phase `on-activation §4`: "`{the missing helper's file name}` is missing. Nothing was changed. Ask the bmad skill to run `bmad setup skf` from the project root."
 
    When `{headless_mode}` is true, create the run folder (`references/result-envelope.md`, Run Folder).
 

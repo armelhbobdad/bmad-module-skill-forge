@@ -153,7 +153,8 @@ def test_merge_stages_copies_publishes_and_rebinds_in_order():
         assert token in staged, token
     for token in ("When `counts.exports_moved` of `{run_dir}/change-manifest.json` is above 0",
                   '--skill-dir "{version_staging}/{skill_name}"', '`phase: "merge:move-citations"`',
-                  "skf-verify-provenance-completeness.py is missing; re-install SKF"):
+                  "skf-verify-provenance-completeness.py is missing; ask the bmad skill to run bmad setup skf from "
+                  "the project root"):
         assert token in staged, token
     assert "Bind `{version_staging}` ← `staging`" in _step(six_b, 2)
     copy = _step(six_b, 3)

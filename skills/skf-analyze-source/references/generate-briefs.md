@@ -49,7 +49,7 @@ The run still ends through the same sequence as one that wrote briefs: skip §2 
 
 ### 2. Build Each Brief's Context
 
-`{writeSkillBriefHelper}`, `{validateBriefSchemaHelper}` and `{extractPublicApiHelper}` are SKF's `skf-write-skill-brief.py`, `skf-validate-brief-schema.py` and `skf-extract-public-api.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `generate-briefs:2`): "`{the missing script}` is missing. Re-install SKF."
+`{writeSkillBriefHelper}`, `{validateBriefSchemaHelper}` and `{extractPublicApiHelper}` are SKF's `skf-write-skill-brief.py`, `skf-validate-brief-schema.py` and `skf-extract-public-api.py` helpers under the module root. If one is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `generate-briefs:2`): "`{the missing script}` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
 
 **A scan root that is gone.** A session that resumed this report without its earlier run folder works in a new one, without the copies that folder held. For each project path a confirmed unit was found under whose recorded scan root no longer exists, make it again by {scanRootFile} into this run's `{run_dir}/source-{i}` and update `scan_roots` in {outputFile}'s frontmatter: §3b checks each brief's `source_repo` against it, and the version row below scans it when its `{run_dir}/manifests-{i}.json` is missing. If a command there fails, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `generate-briefs:2`, path `{path}`): "{path} could not be fetched: {the first stderr line}."
 

@@ -1093,7 +1093,8 @@ class TestComponentExtractionProse:
         assert "Phase 4's Step 4 call maps each entry, keyed by its `id` (else `name`, else `component`)" in flat
         assert ("When the command exits non-zero, the helper is missing, or its selected candidate lists no `entries` "
                 "(the file holds no array of object literals, such as an object map), warn \"The registry was not "
-                "parsed: {its stderr, or 'skf-detect-registry.py is missing, so re-install SKF', or '{registry_file} "
+                "parsed: {its stderr, or 'skf-detect-registry.py is missing, so ask the bmad skill to run `bmad "
+                "setup skf` from the project root', or '{registry_file} "
                 "holds no array of entries'}.\" and go on with no registry: Step 4's call reads the registry through "
                 "the same script and exits 2 on one with no `entries`.") in flat
         assert "by eye" not in phase_3 and "from the directory structure" not in _text()
@@ -1142,7 +1143,8 @@ class TestComponentExtractionProse:
                        "When an entry's `category` is null, name one from the folders of its `code_paths`",
                        "run the command once more with `--categories`",
                        "warn \"Components were not sorted or counted: {its stderr, or 'skf-detect-registry.py is "
-                       "missing, so re-install SKF'}.\", send the warning with step 3 §5's `add --field warnings`, and "
+                       "missing, so ask the bmad skill to run `bmad setup skf` from the project root'}.\", send the "
+                       "warning with step 3 §5's `add --field warnings`, and "
                        "go on with no `{components_json}`: never sort, link or count by hand."):
             assert phrase in flat, phrase
         # the sort and link rules live in the helper's docstring, not in the prose

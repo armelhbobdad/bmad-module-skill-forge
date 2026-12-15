@@ -1409,6 +1409,20 @@ def test_no_shipped_file_says_reinstall_skf():
     assert REPO / "skills" / "skf-init-forge" / "references" / "report.md" in files
 
 
+def test_no_skill_file_says_re_install():
+    """SKF 12's remedy as most halts spelled it, "re-install SKF" (#1315 item 15). A helper or other file of the module
+    root, _bmad/skf/scripts/, comes back with `bmad setup skf`; a skill's own file, or one a skill's script loads from
+    bmod-skf/scripts/ in the skills folder, comes back with the skills CLI first. The setup report's line about tools
+    no longer detected is the one "Re-install" left: it means the tools, not SKF."""
+    tools = "Re-install to restore those capabilities."
+    files = [p for p in _shipped_files() if p.is_relative_to(REPO / "skills")]
+    hits = [f"{p.relative_to(REPO).as_posix()}:{n}" for p in files
+            for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+            if re.search(r"(?i)\bre-install\b", line.replace(tools, ""))]
+    assert hits == []
+    assert REPO / "skills" / "bmod-skf" / "scripts" / "skf-build-change-manifest.py" in files
+
+
 class TestForgerMenu:
     """Suite 12: Ferris's menu, WS and modes (#608)."""
 

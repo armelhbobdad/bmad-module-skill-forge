@@ -32,7 +32,7 @@ Display the line it prints, then stop with the halt's exit code. If the emitter 
 
 Each constituent's `metadata_hash` is the sha256 of its raw `metadata.json` bytes when the stack was composed, which the model cannot compute itself: run the helper.
 
-`{compareConstituentHashesHelper}` is SKF's `skf-hash-content.py` helper under the module root. If it is missing, HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `constituent-freshness:compare`: "`skf-hash-content.py` is not installed. Re-install SKF." A relative constituent `skill_path` (e.g. skills/{skill-dir}/) is project-root-relative, so the helper resolves it against `{project-root}`. Create the stage data folder first (`mkdir -p "{auditDataFolder}"`), then save the comparison in it:
+`{compareConstituentHashesHelper}` is SKF's `skf-hash-content.py` helper under the module root. If it is missing, HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `constituent-freshness:compare`: "`skf-hash-content.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root." A relative constituent `skill_path` (e.g. skills/{skill-dir}/) is project-root-relative, so the helper resolves it against `{project-root}`. Create the stage data folder first (`mkdir -p "{auditDataFolder}"`), then save the comparison in it:
 
 ```bash
 uv run {compareConstituentHashesHelper} compare-constituent-hashes "{provenanceMap}" --skills-root "{project-root}" > "{auditDataFolder}/constituent-freshness.json"

@@ -128,6 +128,11 @@ MANIFEST_OPS = "skf-manifest-ops.py"
 INVENTORY = "skf-skill-inventory.py"
 REBUILD = "skf-rebuild-managed-sections.py"
 ACTIVE_SYMLINK = "skf-update-active-symlink.py"
+# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back, then
+# `bmad setup skf` installs the module root again.
+READD_REMEDY = ('add Skill Forge again with the skills CLI at the installed version (npx skills add '
+                'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*", -g for a global install), '
+                'then ask the bmad skill to run bmad setup skf from the project root')
 MANIFEST_FILE = ".export-manifest.json"
 # The headless-purge guard's setting, under the `workflow` table the resolver prints.
 FORBID_KEY = "forbid_purge_in_headless"
@@ -146,7 +151,7 @@ def _load(filename: str):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     except (ImportError, OSError, AttributeError, SyntaxError) as e:
-        return None, f"cannot load {filename} from {SHARED_SCRIPTS} ({e}): re-install SKF"
+        return None, f"cannot load {filename} from {SHARED_SCRIPTS} ({e}): {READD_REMEDY}"
     return module, None
 
 

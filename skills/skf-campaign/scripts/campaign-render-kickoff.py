@@ -101,6 +101,11 @@ RESOLVER_KEY = "workflow.persistent_facts"
 RESOLVE_CUSTOMIZATION_SCRIPT = (
     Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts" / "skf-resolve-customization.py"
 )
+# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back, then
+# `bmad setup skf` installs the module root again.
+READD_REMEDY = ('add Skill Forge again with the skills CLI at the installed version (npx skills add '
+                'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*", -g for a global install), '
+                'then ask the bmad skill to run bmad setup skf from the project root')
 # The entries that need the helper; a list of sentences alone, Campaign's empty default included, does not.
 FILE_PREFIX = "file:"
 DROP_PREFIX = "!"
@@ -211,7 +216,7 @@ def _resolve_customization() -> Any:
     if not RESOLVE_CUSTOMIZATION_SCRIPT.is_file():
         raise HelperMissing(
             f"SKF's customization helper is not at {RESOLVE_CUSTOMIZATION_SCRIPT.as_posix()}: a `file:` or `!` "
-            "persistent_facts entry needs it, re-install SKF"
+            f"persistent_facts entry needs it, {READD_REMEDY}"
         )
     spec = importlib.util.spec_from_file_location("skf_resolve_customization", RESOLVE_CUSTOMIZATION_SCRIPT)
     module = importlib.util.module_from_spec(spec)

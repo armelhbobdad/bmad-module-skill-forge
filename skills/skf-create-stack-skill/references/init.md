@@ -23,7 +23,7 @@ Load forge tier configuration, validate prerequisites, check the stack's folder 
 
 ## MANDATORY SEQUENCE
 
-**Pre-flight: the emitter and the run folder.** Both come first, so every later HALT can emit its envelope. `{emitEnvelopeHelper}` is SKF's `skf-emit-result-envelope.py` helper under the module root. It builds every `SKF_STACK_RESULT_JSON` line and the result files, and records each warning and auto-decision, so it stays bound for the whole run. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:emitter`) and display only: "**Cannot proceed.** `skf-emit-result-envelope.py` is missing, so no result envelope can be built. Re-install SKF, then re-run." Then create the run folder:
+**Pre-flight: the emitter and the run folder.** Both come first, so every later HALT can emit its envelope. `{emitEnvelopeHelper}` is SKF's `skf-emit-result-envelope.py` helper under the module root. It builds every `SKF_STACK_RESULT_JSON` line and the result files, and records each warning and auto-decision, so it stays bound for the whole run. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:emitter`) and display only: "**Cannot proceed.** `skf-emit-result-envelope.py` is missing, so no result envelope can be built. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Then create the run folder:
 
 ```bash
 mkdir -p "{project-root}/_bmad-output/.skf-run" && mktemp -d "{project-root}/_bmad-output/.skf-run/skf-create-stack-skill-XXXXXXXX"
@@ -59,7 +59,7 @@ SKILL.md On Activation step 1 read the config through `skf-preflight.py --config
 
 That is a HALT (exit 2, `halt_reason: "config-missing"`, phase `init:config`), or `halt_reason: "config-legacy"` when `{config_halt}` is `CONFIG_LEGACY` (SKF 12's config is the only one in the project), emitted per the halt envelope above with no `skill_name`: `project_name` is unresolved here. The payload's `reason` is the message's first sentence alone, since preflight's error can name an absolute path.
 
-**Stack name.** Every later envelope and path names the stack, so bind `{stack_name}` now: the `stack_name` input, with `-stack` appended when it does not already end in it (`acme-web` gives `acme-web-stack`), else `{project_name}-stack`. When the input was given, check the bound name with the name rule step 7's pre-commit check applies to the stack's folder. `{frontmatterValidator}` is `{frontmatterValidatorHelper}`, SKF's `skf-validate-frontmatter.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:stack-name`, no `skill_name`) with "**Cannot proceed.** `skf-validate-frontmatter.py` is missing, so SKF cannot check `stack_name`. Re-install SKF, then re-run." Otherwise run:
+**Stack name.** Every later envelope and path names the stack, so bind `{stack_name}` now: the `stack_name` input, with `-stack` appended when it does not already end in it (`acme-web` gives `acme-web-stack`), else `{project_name}-stack`. When the input was given, check the bound name with the name rule step 7's pre-commit check applies to the stack's folder. `{frontmatterValidator}` is `{frontmatterValidatorHelper}`, SKF's `skf-validate-frontmatter.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:stack-name`, no `skill_name`) with "**Cannot proceed.** `skf-validate-frontmatter.py` is missing, so SKF cannot check `stack_name`. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Otherwise run:
 
 ```bash
 uv run {frontmatterValidator} --check-name {stack_name}
@@ -79,8 +79,8 @@ Bind `{write_verdict}` ← `write_check.verdict`, `{write_folder}` ← `write_ch
 
 - `{write_verdict}` is `"flat-layout"`: "It still uses the flat layout: a version written beside its root `SKILL.md` would leave a skill SKF can no longer migrate or rename. Run `@Ferris TS {stack_name}` (or US, AS or EX) once to move it into the versioned layout, then re-run."
 - `{write_verdict}` is `"not-skf-output"`: "It is not SKF output: `{write_folder}` {write_detail}, so SKF writes no version there. {remedy}"
-- The status is not `ok`, or the output has no `write_check` (an older helper with no `--write-check` reports a new skill as `SKILL_NOT_FOUND`): "SKF could not check who generated it ({the helper's `error`, if any}; re-install SKF if the installed `skf-skill-inventory.py` is out of date). {remedy}"
-- The helper is missing: "SKF cannot check who generated it: `skf-skill-inventory.py` is missing; re-install SKF. {remedy}"
+- The status is not `ok`, or the output has no `write_check` (an older helper with no `--write-check` reports a new skill as `SKILL_NOT_FOUND`): "SKF could not check who generated it ({the helper's `error`, if any}; ask the bmad skill to run `bmad setup skf` from the project root if the installed `skf-skill-inventory.py` is out of date). {remedy}"
+- The helper is missing: "SKF cannot check who generated it: `skf-skill-inventory.py` is missing; ask the bmad skill to run `bmad setup skf` from the project root. {remedy}"
 
 `{remedy}` is "A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{stack_name}` yourself and pass another `stack_name` for this stack. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-init-forge`. A version folder without `metadata.json` may be an interrupted run's: delete it yourself."
 
@@ -152,7 +152,7 @@ A `mode` other than `code` or `compose`, a `scope_overrides` value other than `i
 1. `mode` is `compose`: `compose_mode: true`.
 2. `mode` is `code`: `compose_mode: false`. An `architecture_doc_path` given with it is not read: append `{step: "step-01", severity: "warn", code: "architecture-doc-ignored", message: "mode code reads no architecture document"}` to `workflow_warnings[]`.
 3. `architecture_doc_path` was given: `compose_mode: true`.
-4. Otherwise two helpers decide. `{scanManifestsHelper}` and `{enumerateStackSkillsHelper}` are SKF's `skf-scan-manifests.py` and `skf-enumerate-stack-skills.py` helpers under the module root. When one is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:mode`) with "**Cannot proceed.** `{script}` is missing, so SKF cannot choose the mode. Re-install SKF, then re-run." Scan `{scan_root}` and keep the JSON as `{manifest_scan}`, which step 2 reuses:
+4. Otherwise two helpers decide. `{scanManifestsHelper}` and `{enumerateStackSkillsHelper}` are SKF's `skf-scan-manifests.py` and `skf-enumerate-stack-skills.py` helpers under the module root. When one is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:mode`) with "**Cannot proceed.** `{script}` is missing, so SKF cannot choose the mode. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Scan `{scan_root}` and keep the JSON as `{manifest_scan}`, which step 2 reuses:
 
    ```bash
    uv run {scanManifestsHelper} scan {scan_root} --include-dev
@@ -189,7 +189,7 @@ Report that the Stack Skill Forge is initialized, naming: the project (`{project
 
 ### 5. Save the Run's Bindings
 
-Save the bindings above in `{runFile}`, so a step that lost one to compaction reads it back. `{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:run-state`) with "**Cannot proceed.** `skf-atomic-write.py` is missing, so the run's bindings cannot be saved. Re-install SKF, then re-run." Otherwise stage `{run_dir}/run-bindings.json` with a file write: one JSON object keyed by each binding's own name, an input not given being `null`:
+Save the bindings above in `{runFile}`, so a step that lost one to compaction reads it back. `{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:run-state`) with "**Cannot proceed.** `skf-atomic-write.py` is missing, so the run's bindings cannot be saved. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Otherwise stage `{run_dir}/run-bindings.json` with a file write: one JSON object keyed by each binding's own name, an input not given being `null`:
 
 ```json
 {"stack_name": "<stack name>", "headless_mode": false, "project_root": "<path>", "scan_root": "<path>",

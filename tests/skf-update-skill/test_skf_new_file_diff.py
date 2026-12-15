@@ -568,7 +568,8 @@ class TestPipe:
                               input=json.dumps(detect(scripts=["scripts/a.sh"])), capture_output=True, text=True)
         assert proc.returncode == 2 and proc.stdout == "" and "Traceback" not in proc.stderr
         error = json.loads(proc.stderr)["error"]
-        assert error.startswith("cannot load ") and error.endswith("re-install SKF"), error
+        assert error.startswith("cannot load ") and error.endswith(mod.READD_REMEDY), error
+        assert "npx skills add armelhbobdad/bmad-module-skill-forge#v<version>" in error, error
 
     def test_a_missing_or_broken_brief_exit_2(self, tmp_path: Path) -> None:
         prov = _map(tmp_path)

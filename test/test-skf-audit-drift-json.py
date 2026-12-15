@@ -680,8 +680,8 @@ def test_script_asset_drift_keeps_to_the_brief(tmp_path):
             "file, on disk, in the brief's scope, NOT in file_entries") in section
     assert '"added_not_checked": null,' in section
     assert ("**When `added_not_checked` is not null** (`no skill brief` without `--brief`, the error of a brief the "
-            "helper could not read, or `cannot load ... re-install SKF` when a helper beside it could not be "
-            "loaded), no new file was looked for") in flow
+            "helper could not read, or `cannot load ... ask the bmad skill to run bmad setup skf from the project "
+            "root` when a helper beside it could not be loaded), no new file was looked for") in flow
     assert ("write `new_files_not_checked: {added_not_checked}` to `{run_dir}/warning.txt` with a file write "
             "(the reason can hold quotes), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record "
             '--run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`') in flow
@@ -2031,8 +2031,11 @@ def test_step_4_halts_on_a_template_that_names_no_readable_file():
     message = step_4[halt:mkdir]
     assert 'with `"path"` that path' in message
     assert "`drift_report_template_path` names `{driftReportTemplatePath}`, which is not a readable file." in message
-    assert ("Point it at your copy in `{project-root}/_bmad/custom/skf-audit-skill.toml` or `.user.toml`, or "
-            "re-install SKF when it is the bundled `assets/drift-report-template.md`.") in message
+    assert ("Point it at your copy in `{project-root}/_bmad/custom/skf-audit-skill.toml` or `.user.toml`, or, "
+            "when it is the bundled `assets/drift-report-template.md`, "
+            "add Skill Forge again with the skills CLI at the installed version (`npx skills add "
+            "armelhbobdad/bmad-module-skill-forge#v<version> --skill \"*\"`, with -g for a global install), then ask "
+            "the bmad skill to run `bmad setup skf` from the project root.") in message
     assert 'passes its payload to the emitter directly, with `"path"` added when the halt names one' in step_4
 
 
@@ -2159,7 +2162,7 @@ def test_section_3_halts_helper_missing_on_a_helper_without_baseline(tmp_path):
     assert result.returncode == 2 and result.stdout == "" and result.stderr.startswith("usage:")
     assert ('Any other non-zero exit HALTs with **exit 3**, `halt_reason: "helper-missing"`, phase `init:baseline`, '
             "showing its first stderr line: an older `skf-load-provenance.py`, with no `baseline` command, exits 2 "
-            "that way, so re-install SKF.") in _flow(section)
+            "that way, so ask the bmad skill to run `bmad setup skf` from the project root.") in _flow(section)
 
 
 def test_section_2_takes_the_tier_from_the_helper_and_records_an_ignored_override():
@@ -2273,4 +2276,5 @@ def test_section_2_tells_an_unreadable_file_from_an_older_helper(tmp_path):
     assert ("**If it cannot be read** (exit 2 with the helper's JSON error on stderr: it does not parse, is cut "
             "short, or names no valid tier)") in flow
     assert ("An exit 2 with no JSON on stderr counts here: an older `skf-forge-tier-rw.py`, with no `effective` "
-            "command or no `--tier-override`, exits 2 that way, so re-install SKF.") in flow
+            "command or no `--tier-override`, exits 2 that way, so ask the bmad skill to run `bmad setup skf` "
+            "from the project root.") in flow

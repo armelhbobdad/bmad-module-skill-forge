@@ -789,7 +789,8 @@ def test_compile_2a_runs_the_guard_sanitize() -> None:
     assert frontmatter["descriptionGuardHelper"] == GUARD_HELPER
     assert ("`{descriptionGuardHelper}` is SKF's `skf-description-guard.py` helper under the module root. If it is "
             "missing, **HARD HALT** (exit code 3, `helper-missing`, phase `compile`): \"Cannot sanitize the skill "
-            "description: skf-description-guard.py is missing. Re-install SKF, then re-run create-skill.\"") in section
+            "description: skf-description-guard.py is missing. Ask the bmad skill to run `bmad setup skf` from the "
+            "project root, then re-run create-skill.\"") in section
     exit2 = _slice(section, "- **Exit 2** (the rewrite failed):", "\n")
     assert "**HARD HALT** (exit code 4, `write-failed`, phase `compile`)" in exit2
     assert 'with `"path"` the staged `SKILL.md`' in exit2

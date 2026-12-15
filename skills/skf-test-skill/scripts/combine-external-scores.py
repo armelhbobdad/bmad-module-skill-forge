@@ -116,6 +116,11 @@ TESSL = "tessl"
 # skf-summarize-validation.py, whose quality_score() Quick Skill's validation summary also uses.
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 READER = "skf-summarize-validation.py"
+# The fix for a file missing from bmod-skf/scripts/ in the skills folder: the skills CLI adds it back, then
+# `bmad setup skf` installs the module root again.
+READD_REMEDY = ('add Skill Forge again with the skills CLI at the installed version (npx skills add '
+                'armelhbobdad/bmad-module-skill-forge#v<version> --skill "*", -g for a global install), '
+                'then ask the bmad skill to run bmad setup skf from the project root')
 # The description rules SKF Skill Check ports from skill-check 1.2.0 (dist/rules/core/description.js, frontmatter.js).
 DESCRIPTION_RULE_PREFIX = "description."
 DESCRIPTION_RULES = frozenset({"frontmatter.description_required"})
@@ -340,7 +345,7 @@ def _file_mode(args):
                                  "checked"))
     reader = _load_reader()
     if reader is None:
-        return refuse({"error": f"{READER} is missing from {SHARED_SCRIPTS}: re-install SKF",
+        return refuse({"error": f"{READER} is missing from {SHARED_SCRIPTS}: {READD_REMEDY}",
                        "code": "HELPER_MISSING"}, code=1)
     result = from_files(reader, args.skill_check, args.tessl, args.skill_dir)
     if result.get("code") == "INVALID_INPUT":

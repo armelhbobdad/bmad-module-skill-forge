@@ -731,7 +731,9 @@ class TestRun:
             assert proc.returncode == 2
             err = json.loads(proc.stderr)
             assert err["code"] == "HELPER_MISSING", err
-            assert "skf-resolve-customization.py" in err["error"] and "re-install SKF" in err["error"]
+            assert "skf-resolve-customization.py" in err["error"]
+            assert "add Skill Forge again with the skills CLI" in err["error"]
+            assert err["error"].endswith("then ask the bmad skill to run bmad setup skf from the project root")
 
 
 def _step05_pipeline() -> list[str]:

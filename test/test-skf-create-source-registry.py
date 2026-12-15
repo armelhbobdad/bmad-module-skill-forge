@@ -518,7 +518,8 @@ def test_a_missing_registry_helper_never_halts(path):
                                    "error, continue.",
               "fetch-docs.md": "# If `{forgeTierRwHelper}` is missing, §5b skips the registry change with a warning.",
               "generate-artifacts.md": 'If the helper is missing, warn "forge-tier.yaml registry not updated: '
-                                       'skf-forge-tier-rw.py is missing; re-install SKF"'}
+                                       'skf-forge-tier-rw.py is missing; ask the bmad skill to run '
+                                       '`bmad setup skf` from the project root"'}
     assert stated[path.name] in text, path.name
     for line in text[end:].splitlines():
         assert not ("{forgeTierRwHelper}" in line and "HALT" in line), line[:100]
