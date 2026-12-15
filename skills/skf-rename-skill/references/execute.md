@@ -27,8 +27,8 @@ Carry out step 1's rename of `{old_name}` to `{new_name}` as a transaction: the 
 
 ## Rules
 
-- Execute sections strictly in order — each section depends on the previous one
-- Do not re-prompt the user — decisions were made in step 1
+- Execute sections strictly in order: each section depends on the previous one
+- Do not re-prompt the user: decisions were made in step 1
 - Report each section's outcome as it completes
 
 **Halt procedure.** Every HALT below names, in parentheses, its exit code, its `halt_reason` and the phase its `emit-halt` reports. After its rollback, when it has one, it runs these, in order, before it stops:
@@ -175,7 +175,7 @@ The §1 copy carries `{old_skill_group}/active` into `{new_skill_group}` as it f
 
 Report: "**`active` link:** `{new_skill_group}/active` → `{target_version}` ({active_link_kind})." When step 1 skipped this section: "**`active` link:** none in `{old_skill_group}`, nothing to carry over."
 
-### 5. Verify — No Trace of `{old_name}` Inside the New Location
+### 5. Verify: No Trace of `{old_name}` Inside the New Location
 
 This is the commit-point check: if any structural reference to `{old_name}` remains, the rename is not safe to commit. Invoke `{verifyNoTraceHelper}` once:
 
@@ -191,7 +191,7 @@ It scans each renamed version's SKILL.md, metadata.json, context-snippet.md and 
 Read the JSON and decide. An exit code of 2 with no JSON on stdout (the helper refuses an empty `--versions` list) counts as `clean` false: take the rollback below.
 
 - **If `clean` is `true` (empty `hard_matches` AND empty `dir_violations`):** the rename is safe to commit. Set `verification_warnings` = the returned `body_warnings` (informational SKILL.md body mentions of `{old_name}` that are retained). Proceed.
-- **If `clean` is `false`:** this is a hard failure —
+- **If `clean` is `false`:** this is a hard failure.
   - Take the rollback (Transactional boundary).
   - Halt with: "**Verification failed.** `{old_name}` still appears in: {the files from `hard_matches` plus any `dir_violations`}. Rolled back the new directories. Old skill is intact. Where a match is a note an earlier run wrote, or a `context-snippet.md` line such as `|gotchas:`, edit it in the old skill's file, then re-run the rename. Where it names the library or repository the skill is named after (a `description`, an export, a source path), or `{old_name}` is a word of the snippet template itself, such as `api`, `root` or `data`, the skill cannot be renamed: create it again as `{new_name}` with `[BS] Brief Skill` and `[CS] Create Skill`. The troubleshooting guide's `verify-failed` entry has the details." HALT (exit code 5, `halt_reason: "verify-failed"`, `emit-halt` phase `execute:verify`).
 
@@ -296,10 +296,10 @@ A target's file is `{context_path}`, its `{context_file}` in `{project-root}`, i
 
 **7c. After the loop**, record:
 
-- `context_files_updated` — list of files successfully rewritten
-- `context_files_failed` — list of any that failed
+- `context_files_updated`: list of files successfully rewritten
+- `context_files_failed`: list of any that failed
 
-Report: `**Rebuilt managed sections in:** {list of updated files}. {if any failed: 'Failed: {list} — re-run [EX] Export Skill to retry.'}` Then proceed to §8.
+Report: `**Rebuilt managed sections in:** {list of updated files}. {if any failed: 'Failed: {list}. Re-run [EX] Export Skill to retry.'}` Then proceed to §8.
 
 ### 8. Delete Old Directories (Point of No Return)
 
@@ -315,9 +315,9 @@ Only when `{forge_move}` is true, add `"{old_forge_group}"` after `"{old_skill_g
 
 **On deletion error:**
 
-- Do NOT attempt any rollback — the new name is already committed and the old name's remnants can be removed manually
+- Do NOT attempt any rollback: the new name is already committed and the old name's remnants can be removed manually
 
-Report: "**Deleted old directories:** `{old_skill_group}`{if forge_move: ' and `{old_forge_group}`'}. {if deletion_errors is non-empty: 'Errors: {list} — remove manually with `rm -rf {path}`.'}"
+Report: "**Deleted old directories:** `{old_skill_group}`{if forge_move: ' and `{old_forge_group}`'}. {if deletion_errors is non-empty: 'Errors: {list}. Remove manually with `rm -rf {path}`.'}"
 
 **Installed copies.** A copy `npx skills add` installed in an IDE skill folder keeps the old name, while §7 pointed the rows at `{new_name}`. When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_root` of the `target_context_files` entries:
 

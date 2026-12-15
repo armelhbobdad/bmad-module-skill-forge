@@ -2,24 +2,24 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""SKF Validate Rename Name — deterministic new-name gate for skf-rename-skill.
+"""SKF Validate Rename Name: deterministic new-name gate for skf-rename-skill.
 
 select.md §5 accepts a proposed new skill name and must decide four things, each
 with one correct answer for a given (name, filesystem, manifest) state:
 
-  format     — matches the module's canonical kebab-case rule
+  format:      matches the module's canonical kebab-case rule
                ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ (same regex as
                skf-validate-output.py / skf-validate-brief-inputs.py)
-  length     — 1..64 characters (agentskills.io spec)
-  identity   — differs from the current name (nothing to rename otherwise)
-  collision  — does NOT already exist (a folder, a file or a link, even a
+  length:      1..64 characters (agentskills.io spec)
+  identity:    differs from the current name (nothing to rename otherwise)
+  collision:   does NOT already exist (a folder, a file or a link, even a
                broken one) as a manifest `exports` key, a top-level entry
                under the skills output folder or the forge data folder, and
                is not `improvement-queue`, SKF's own forge folder (location
                kind `reserved`)
 
 Doing this in the prompt is a set-membership computation across three sources
-plus a regex match — deterministic, so it lives here and the prompt keeps only
+plus a regex match: deterministic, so it lives here and the prompt keeps only
 the interactive re-ask / halt decision. Checks run in the select.md §5 order and
 `first_failure` names the first failing one so the caller maps it to the right
 halt (`input-invalid`/exit 2 for format/length/identity, `name-collision`/exit 5
@@ -30,7 +30,7 @@ copy creates the new skill folder first, and a new forge folder only from an
 old one. So the new name collides only on disk (not in the manifest, not on a
 reserved name), at least under the skills output folder, while the old skill
 folder still exists, and under the forge data folder only when the old skill
-has a forge folder too — the signature of a rename interrupted between copy
+has a forge folder too: the signature of a rename interrupted between copy
 and delete-old, which the caller surfaces as a named cleanup path instead of a
 dead-end collision. The new skill folder must also hold nothing a copy of the
 old one could not: every entry in it exists in the old folder, of the same

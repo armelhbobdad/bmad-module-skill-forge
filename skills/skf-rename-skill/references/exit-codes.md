@@ -1,4 +1,4 @@
-# Exit Codes — skf-rename-skill
+# Exit Codes: skf-rename-skill
 
 Every HARD HALT in the rename workflow exits with a stable code so headless automators can branch on the failure class without grepping message text. In headless mode each HALT also prints its `SKF_RENAME_SKILL_RESULT_JSON` line through the shared emitter, which derives `exit_code` from `halt_reason` through the schema's `skf-envelope.exit_codes`; this table says where each code is raised:
 

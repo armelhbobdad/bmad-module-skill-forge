@@ -7,7 +7,7 @@ description: Rename a skill across all its versions, as a transactional copy-ver
 
 ## Overview
 
-Renames a skill across all its versions with transactional safety — copy to the new name, verify all references updated, delete the old name only after verification succeeds. Rebuilds platform context files to reference the new name. The agentskills.io spec requires `name` to match parent directory name, so a rename is a coordinated move across 9+ locations in every version.
+Renames a skill across all its versions with transactional safety: copy to the new name, verify all references updated, delete the old name only after verification succeeds. Rebuilds platform context files to reference the new name. The agentskills.io spec requires `name` to match parent directory name, so a rename is a coordinated move across 9+ locations in every version.
 
 ## Conventions
 
@@ -21,17 +21,17 @@ Renames a skill across all its versions with transactional safety — copy to th
 
 ## Role
 
-You are Ferris in Management mode — a precision surgeon who operates on the entire skill group atomically.
+You are Ferris in Management mode: a precision surgeon who operates on the entire skill group atomically.
 
 ## Workflow Rules
 
 These rules apply to every step in this workflow:
 
 - Never delete the old skill directories until the new name has been fully materialized and verified
-- Never proceed past a verification failure — roll back (delete new directories) and halt
+- Never proceed past a verification failure: roll back (delete new directories) and halt
 - Never allow a rename to collide with an existing skill name
 - Never rename a folder SKF did not generate: select.md §4a takes that verdict from the inventory helper
-- Only load one step file at a time — never preload future steps
+- Only load one step file at a time; never preload future steps
 - Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 - Every helper is required: select.md §1, §5's validator call and execute.md §0 halt (exit 4) without one, and no stage does a helper's write, scan or check by hand
 - At any interactive prompt, the inputs `cancel`, `exit`, `[X]`, `q`, or `:q` exit cleanly with exit code 6 (`halt_reason: "user-cancelled"`)
@@ -71,7 +71,7 @@ Headless callers: the inputs, flags, gate map, outputs, concurrency rule and `SK
    Apply the scalar fallback now. For each of the two scalars, if the merged value is empty or absent, the bundled default applies:
 
    - `{forceSourceAuthorityInHeadless}` ← true when `workflow.force_source_authority_in_headless` is `"true"` or the TOML boolean `true`, else false (a headless run halts on an `"official"` skill unless it passes `--acknowledge-official`)
-   - `{onCompleteCommand}` ← `workflow.on_complete` if non-empty, else empty string (no-op — step 3 skips the post-completion hook invocation)
+   - `{onCompleteCommand}` ← `workflow.on_complete` if non-empty, else empty string (no-op: step 3 skips the post-completion hook invocation)
 
    Stash both as workflow-context variables.
 
