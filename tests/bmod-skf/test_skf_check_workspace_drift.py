@@ -595,6 +595,69 @@ class TestFolderBelowTheTopLevel:
 
 
 # --------------------------------------------------------------------------
+# A folder name git prints in bytes the locale cannot decode (#1353 round 1)
+# --------------------------------------------------------------------------
+
+
+# A pin that is not 7 to 40 hex digits (a SHA-256 repository's commit) skips the folder tree compare, so with no ref
+# only the local-folder check reads the folder's path; a 40-hex pin reads it in the tree compare first.
+SHA256_PIN = "ab" * 32
+
+
+def _folder_named(tmp_path: Path, name: str) -> tuple[Path, str]:
+    """A project whose folder libs/<name> is pinned, then changed by a commit: a drifted folder."""
+    repo = tmp_path / "proj"
+    _project_repo(repo)
+    pin = _commit_file(repo, f"libs/{name}/a.py", "x = 1\n")
+    _commit_file(repo, f"libs/{name}/a.py", "x = 2\n")
+    return repo / "libs" / name, pin
+
+
+def _verdict(proc: subprocess.CompletedProcess) -> tuple[int, str | None]:
+    return proc.returncode, (json.loads(proc.stdout)["status"] if proc.stdout.strip() else None)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="a folder name that is not UTF-8 needs a Linux file system")
+@pytest.mark.parametrize("pin_kind", ["sha1", "sha256"])
+@pytest.mark.parametrize("source_ref", [None, "local"])
+@pytest.mark.parametrize("allow_drift", [False, True])
+def test_a_folder_name_that_is_not_utf_8_still_gets_a_verdict(tmp_path, pin_kind, source_ref, allow_drift):
+    """R1353-DECODE-PRE and -NEW (review-1353/helper/latin1_check.py): git prints `--show-prefix` in the folder's
+    bytes, and a byte such as 0xe9 that the locale cannot decode raised UnicodeDecodeError: exit 1 with no JSON,
+    where 13.0.1 printed `mismatch` (exit 2) or `overridden` (exit 0). git's output is now read as UTF-8 with
+    undecodable bytes replaced, so the verdict stands."""
+    folder, pin = _folder_named(tmp_path, os.fsdecode(b"caf\xe9"))
+    args = [str(folder), "--pinned-commit", pin if pin_kind == "sha1" else SHA256_PIN, "--workflow", "test-skill"]
+    args += ["--source-ref", source_ref] if source_ref else []
+    args += ["--allow-drift"] if allow_drift else []
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), *args], capture_output=True, check=False)
+    assert _verdict(proc) == ((0, "overridden") if allow_drift else (2, "mismatch")), proc.stderr
+    assert "records the folder's current commit" in " ".join(json.loads(proc.stdout)["halt_message"].split())
+
+
+@pytest.mark.parametrize("pin_kind", ["sha1", "sha256"])
+def test_a_utf_8_folder_name_reads_under_a_locale_that_cannot_decode_it(tmp_path, pin_kind):
+    """R1353-DECODE-PRE: on Windows, Python 3.11 to 3.14 decode a subprocess's text in the ANSI code page, so
+    `Łódź` (UTF-8 from git) failed under cp1252. An ASCII locale with UTF-8 mode off does the same on Linux: the
+    check still gives its verdict, and the log line keeps the folder's path."""
+    folder, pin = _folder_named(tmp_path, "Łódź")
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
+    pinned = pin if pin_kind == "sha1" else SHA256_PIN
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), str(folder), "--pinned-commit", pinned,
+                           "--workflow", "test-skill"], capture_output=True, check=False, env=env)
+    assert _verdict(proc) == (2, "mismatch"), proc.stderr
+    # an unchanged folder reads its prefix for the log line, UTF-8 intact
+    _commit_file(tmp_path / "proj", "README.md", "elsewhere\n")
+    head = _git(tmp_path / "proj", "rev-parse", "HEAD")
+    unchanged = _git(tmp_path / "proj", "rev-parse", "HEAD~1")
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), str(folder), "--pinned-commit", unchanged,
+                           "--workflow", "test-skill"], capture_output=True, check=False, env=env)
+    assert _verdict(proc) == (0, "ok"), proc.stderr
+    assert json.loads(proc.stdout)["log_message"] == (
+        f"workspace_drift_check: ok ({head[:7]}; nothing under libs/Łódź/ changed since {unchanged[:7]})")
+
+
+# --------------------------------------------------------------------------
 # CLI integration
 # --------------------------------------------------------------------------
 

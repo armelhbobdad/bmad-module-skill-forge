@@ -208,13 +208,19 @@ def _git(args: list[str], *, cwd: Path) -> tuple[int, str, str]:
     """Run a git command; return (rc, stdout, stderr). Stdout/stderr stripped.
 
     The git location variables are dropped from the child's environment
-    (see the module docstring).
+    (see the module docstring). git prints a path in its own bytes, UTF-8
+    on every platform git writes for: read as UTF-8 with any byte that does
+    not decode replaced, never in the locale's encoding, so a folder name
+    (one in Latin-1 bytes on Linux, or `Łódź` under Windows' cp1252) never
+    turns a verdict into a UnicodeDecodeError. Only `--show-prefix` prints
+    a path, and its text feeds a truth test and a log line.
     """
     env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS}
     proc = subprocess.run(
         ["git", "-C", str(cwd), *args],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
         env=env,
     )
