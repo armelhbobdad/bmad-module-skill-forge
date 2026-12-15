@@ -321,7 +321,7 @@ class TestCheckoutTarget:
         message = result["halt_message"]
         assert result["status"] == "mismatch"
         assert f'checkout {sha1}\n' in message
-        assert message.count('" checkout ') == 1
+        assert message.count(f'" checkout {sha1}') == 1
         hint = "records the folder's current commit" in " ".join(message.split())
         assert hint is ((source_ref or "").strip().lower() == "local")
         # the pinned ref line still shows what metadata.json records
@@ -333,20 +333,28 @@ class TestCheckoutTarget:
             (
                 "test-skill",
                 "That checkout moves the whole repository the folder is in: a skill\n"
-                "committed to it after the pin leaves the disk until you check out your\n"
-                "branch again. Or run update-skill, then re-run test-skill. An update\n"
-                "that writes records the folder's current commit; one that finds no\n"
-                "change keeps this pin, and then only `--allow-workspace-drift` below or\n"
-                "the checkout above gets past this halt.",
+                "committed to it after the pin leaves the disk, and test-skill cannot\n"
+                "find it, until you return the repository to where it was:\n"
+                "\n"
+                '  git -C "{source_root}" checkout -\n'
+                "\n"
+                "Or run update-skill, then re-run test-skill. An update that writes\n"
+                "records the folder's current commit; one that finds no change keeps\n"
+                "this pin, and then only `--allow-workspace-drift` below or checking out\n"
+                "the pin gets past this halt.",
             ),
             (
                 "update-skill",
                 "That checkout moves the whole repository the folder is in: a skill\n"
-                "committed to it after the pin leaves the disk until you check out your\n"
-                "branch again. Or run update-skill without `--from-test-report`, then\n"
-                "re-run test-skill. An update that writes records the folder's current\n"
-                "commit; one that finds no change keeps this pin, and then only\n"
-                "`--allow-workspace-drift` below or the checkout above gets past this halt.",
+                "committed to it after the pin leaves the disk, and update-skill cannot\n"
+                "find it, until you return the repository to where it was:\n"
+                "\n"
+                '  git -C "{source_root}" checkout -\n'
+                "\n"
+                "Or run update-skill without `--from-test-report`, then re-run test-skill.\n"
+                "An update that writes records the folder's current commit; one that\n"
+                "finds no change keeps this pin, and then only `--allow-workspace-drift`\n"
+                "below or checking out the pin gets past this halt.",
             ),
         ],
     )
@@ -357,9 +365,14 @@ class TestCheckoutTarget:
         finds no change keeps the pin, so the hint names the ways past the halt
         that still work then (#1344 review K1), the flag first. The checkout of
         a folder in the user's own project moves that whole repository, so the
-        hint says what it does to a skill committed there (#1344 round 1 RC2)."""
+        hint says what it does to a skill committed there (#1344 round 1 RC2),
+        that the workflow cannot find it then, and how to get back (#1351
+        review F3), as `git -C "<folder>" checkout -`, which returns to a branch
+        or a commit, in the folder's own repository (#1353 review
+        R1353-SWITCH-DETACHED)."""
         sha1 = _init_repo(tmp_path / "repo")
         _add_commit(tmp_path / "repo")
+        hint = hint.replace("{source_root}", str(tmp_path / "repo"))
         message = mod.check(
             tmp_path / "repo",
             pinned_commit=sha1,
@@ -373,6 +386,106 @@ class TestCheckoutTarget:
         after = message.split(hint, 1)[1]
         assert "`--allow-workspace-drift`" in after and f"re-run {workflow} with" in after
         assert "\u2014" not in mod.RECORD_HINTS[workflow]
+        # the hint stays within the template's width, but for the command line, which holds the path as the
+        # checkout line does
+        assert max(len(line) for line in mod.RECORD_HINTS[workflow].splitlines() if "git -C" not in line) <= 74
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    @pytest.mark.parametrize("source_ref", [None, "", "null", "None", " none "])
+    def test_a_folder_of_the_project_with_no_ref_gets_the_local_hint(
+        self, tmp_path: Path, source_ref, workflow
+    ) -> None:
+        """#1351 review RC2-unset-ref / F1: a skill made from a folder of the
+        user's project before SKF recorded source_ref (v0.9.0) records none.
+        Update Skill treats it as local (skip_reason `not-remote`) and records
+        the folder's commit, so its halt carries the same hint as `local`: the
+        whole-repository sentence, the way back and the update."""
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        _commit_file(repo, "skills/tinylib/0.1.0/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
+        _commit_file(repo, "libs/tinylib/b.py", "x = 1\n")
+        folder = repo / "libs" / "tinylib"
+        message = mod.check(
+            folder, pinned_commit=pin, source_ref=source_ref, allow_drift=False, workflow=workflow
+        )["halt_message"]
+        local = mod.check(
+            folder, pinned_commit=pin, source_ref="local", allow_drift=False, workflow=workflow
+        )["halt_message"]
+        assert f'checkout {pin}\n{mod.RECORD_HINTS[workflow].format(source_root=folder)}\nOr' in message
+        assert message.replace(
+            f"pinned ref (metadata.source_ref): {source_ref or 'unset'}\n",
+            "pinned ref (metadata.source_ref): local\n",
+        ) == local
+
+    @pytest.mark.parametrize("start", ["branch", "detached", "nested", "pinned twice"])
+    def test_the_way_back_returns_the_repository_to_where_it_was(self, tmp_path: Path, start) -> None:
+        """#1353 review R1353-SWITCH-DETACHED: `git switch -` failed (exit 128)
+        when HEAD was already detached before the pin's checkout, and run from
+        the project root it moved the outer repository when the folder sits in
+        a nested one. The message's two command lines, run as printed, check
+        out the pin and then return the folder's own repository to the branch
+        or commit it was on, the skill committed after the pin back on disk."""
+        project = tmp_path / "proj"
+        _project_repo(project)
+        repo = project / "vendor" / "lib" if start == "nested" else project
+        if start == "nested":
+            _init_repo(repo)
+            _commit_file(repo, "libs/tinylib/text.py", "x = 1\n")
+        pin = _commit_file(repo, "libs/tinylib/b.py", "x = 1\n")
+        _commit_file(repo, "skills/tinylib/SKILL.md", "---\nname: tinylib\n---\n")
+        _commit_file(repo, "libs/tinylib/b.py", "x = 2\n")
+        if start == "detached":
+            _git(repo, "checkout", "-q", "--detach", "HEAD")
+        before = (_git(repo, "rev-parse", "HEAD"), _git(repo, "branch", "--show-current"))
+        outer = _git(project, "branch", "--show-current")
+        folder = repo / "libs" / "tinylib"
+        message = mod.check(
+            folder, pinned_commit=pin, source_ref="local", allow_drift=False, workflow="test-skill"
+        )["halt_message"]
+        checkout, back = [line.strip() for line in message.splitlines() if line.startswith("  git -C ")]
+        assert (checkout, back) == (f'git -C "{folder}" checkout {pin}', f'git -C "{folder}" checkout -')
+        env = {k: v for k, v in os.environ.items() if k not in mod.GIT_LOCATION_VARS}
+        runs = [checkout, checkout] if start == "pinned twice" else [checkout]
+        for line in runs:
+            subprocess.run(line, shell=True, cwd=project, check=True, capture_output=True, env=env)
+        assert not (repo / "skills" / "tinylib" / "SKILL.md").exists()
+        subprocess.run(back, shell=True, cwd=project, check=True, capture_output=True, env=env)
+        assert (_git(repo, "rev-parse", "HEAD"), _git(repo, "branch", "--show-current")) == before
+        assert (repo / "skills" / "tinylib" / "SKILL.md").is_file()
+        assert _git(project, "branch", "--show-current") == outer
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    @pytest.mark.parametrize("source_ref", ["HEAD", "main", "v1.0.0"])
+    def test_a_folder_of_the_project_with_a_ref_keeps_its_message(
+        self, tmp_path: Path, source_ref, workflow
+    ) -> None:
+        """Only `local` or no ref marks a local folder: a ref a remote skill
+        records keeps the message it had, below the top level too."""
+        repo = tmp_path / "proj"
+        pin = _project_repo(repo)
+        _commit_file(repo, "libs/tinylib/b.py", "x = 1\n")
+        message = mod.check(
+            repo / "libs" / "tinylib",
+            pinned_commit=pin,
+            source_ref=source_ref,
+            allow_drift=False,
+            workflow=workflow,
+        )["halt_message"]
+        assert "whole repository" not in message
+        assert "records the folder's current commit" not in " ".join(message.split())
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    def test_a_top_level_folder_with_no_ref_keeps_its_message(self, tmp_path: Path, workflow) -> None:
+        """A folder at its repository's top level with no ref may be SKF's
+        workspace clone of a remote skill made before SKF recorded source_ref:
+        its update re-reads the remote, so it gets no local hint."""
+        sha1 = _init_repo(tmp_path / "repo")
+        _add_commit(tmp_path / "repo")
+        message = mod.check(
+            tmp_path / "repo", pinned_commit=sha1, source_ref=None, allow_drift=False, workflow=workflow
+        )["halt_message"]
+        assert f"checkout {sha1}\n\nOr" in message
+        assert "whole repository" not in message
 
     @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
     def test_a_real_ref_keeps_todays_message(self, tmp_path: Path, workflow) -> None:
@@ -525,6 +638,69 @@ class TestFolderBelowTheTopLevel:
             repo / "libs" / "newlib", pinned_commit=pin, source_ref=None, allow_drift=False
         )
         assert result["status"] == "mismatch"
+
+
+# --------------------------------------------------------------------------
+# A folder name git prints in bytes the locale cannot decode (#1353 round 1)
+# --------------------------------------------------------------------------
+
+
+# A pin that is not 7 to 40 hex digits (a SHA-256 repository's commit) skips the folder tree compare, so with no ref
+# only the local-folder check reads the folder's path; a 40-hex pin reads it in the tree compare first.
+SHA256_PIN = "ab" * 32
+
+
+def _folder_named(tmp_path: Path, name: str) -> tuple[Path, str]:
+    """A project whose folder libs/<name> is pinned, then changed by a commit: a drifted folder."""
+    repo = tmp_path / "proj"
+    _project_repo(repo)
+    pin = _commit_file(repo, f"libs/{name}/a.py", "x = 1\n")
+    _commit_file(repo, f"libs/{name}/a.py", "x = 2\n")
+    return repo / "libs" / name, pin
+
+
+def _verdict(proc: subprocess.CompletedProcess) -> tuple[int, str | None]:
+    return proc.returncode, (json.loads(proc.stdout)["status"] if proc.stdout.strip() else None)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="a folder name that is not UTF-8 needs a Linux file system")
+@pytest.mark.parametrize("pin_kind", ["sha1", "sha256"])
+@pytest.mark.parametrize("source_ref", [None, "local"])
+@pytest.mark.parametrize("allow_drift", [False, True])
+def test_a_folder_name_that_is_not_utf_8_still_gets_a_verdict(tmp_path, pin_kind, source_ref, allow_drift):
+    """R1353-DECODE-PRE and -NEW (review-1353/helper/latin1_check.py): git prints `--show-prefix` in the folder's
+    bytes, and a byte such as 0xe9 that the locale cannot decode raised UnicodeDecodeError: exit 1 with no JSON,
+    where 13.0.1 printed `mismatch` (exit 2) or `overridden` (exit 0). git's output is now read as UTF-8 with
+    undecodable bytes replaced, so the verdict stands."""
+    folder, pin = _folder_named(tmp_path, os.fsdecode(b"caf\xe9"))
+    args = [str(folder), "--pinned-commit", pin if pin_kind == "sha1" else SHA256_PIN, "--workflow", "test-skill"]
+    args += ["--source-ref", source_ref] if source_ref else []
+    args += ["--allow-drift"] if allow_drift else []
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), *args], capture_output=True, check=False)
+    assert _verdict(proc) == ((0, "overridden") if allow_drift else (2, "mismatch")), proc.stderr
+    assert "records the folder's current commit" in " ".join(json.loads(proc.stdout)["halt_message"].split())
+
+
+@pytest.mark.parametrize("pin_kind", ["sha1", "sha256"])
+def test_a_utf_8_folder_name_reads_under_a_locale_that_cannot_decode_it(tmp_path, pin_kind):
+    """R1353-DECODE-PRE: on Windows, Python 3.11 to 3.14 decode a subprocess's text in the ANSI code page, so
+    `Łódź` (UTF-8 from git) failed under cp1252. An ASCII locale with UTF-8 mode off does the same on Linux: the
+    check still gives its verdict, and the log line keeps the folder's path."""
+    folder, pin = _folder_named(tmp_path, "Łódź")
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
+    pinned = pin if pin_kind == "sha1" else SHA256_PIN
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), str(folder), "--pinned-commit", pinned,
+                           "--workflow", "test-skill"], capture_output=True, check=False, env=env)
+    assert _verdict(proc) == (2, "mismatch"), proc.stderr
+    # an unchanged folder reads its prefix for the log line, UTF-8 intact
+    _commit_file(tmp_path / "proj", "README.md", "elsewhere\n")
+    head = _git(tmp_path / "proj", "rev-parse", "HEAD")
+    unchanged = _git(tmp_path / "proj", "rev-parse", "HEAD~1")
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), str(folder), "--pinned-commit", unchanged,
+                           "--workflow", "test-skill"], capture_output=True, check=False, env=env)
+    assert _verdict(proc) == (0, "ok"), proc.stderr
+    assert json.loads(proc.stdout)["log_message"] == (
+        f"workspace_drift_check: ok ({head[:7]}; nothing under libs/Łódź/ changed since {unchanged[:7]})")
 
 
 # --------------------------------------------------------------------------

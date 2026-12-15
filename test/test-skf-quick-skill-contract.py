@@ -3020,6 +3020,10 @@ def test_a_yes_over_another_generator_replaces_the_package_whole(tmp_path):
 # --------------------------------------------------------------------------
 
 TAG_PIN = "**A tag pin beside another workflow's build.**"
+# #1353 review R1353-PROSE-2: a snippet write `--skip-snippet` skipped is not a failed one
+TAG_PIN_RECORD = ("**Once no write above failed (a snippet write that `--skip-snippet` skipped counts as none) and "
+                  "`{run_dir}/tag-pin-warning.txt` exists**")
+WRITE_FAILURE_HALT = "**If any write fails, HARD HALT (exit code 4, write-failure):**"
 
 
 def _tag_pin() -> str:
@@ -3090,16 +3094,18 @@ def test_a_tag_pin_beside_another_workflows_build_keeps_its_v_folder():
                    "only the version in its two header lines), as `metadata.json` is"):
         assert needle in write, needle
     # #1341 review R1: the warning says the skill was written, so the rule only stages it in a file and §2 records
-    # it once every file is written: a refusal or a kept build that halts below leaves no such warning.
+    # it once no write there failed: a refusal or a kept build that halts below leaves no such warning.
     assert "--warning" not in rule and "{emitEnvelopeHelper}" not in rule
     assert _tag_pin_warning_text() == ("tag-pin-version-kept: {repo_name}/{plain_version} holds a {kept_generator} "
                                        "build, so the skill was written to {repo_name}/{version} as before")
-    assert ("§2 records it once every file is written, so a refusal or the overwrite question below that halts the "
+    assert ("§2 records it once no write there failed, so a refusal or the overwrite question below that halts the "
             "run leaves no such warning.") in flat
     assert _nested_bash_block(write_section, "tag-pin-warning.txt") == (
         'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/tag-pin-warning.txt")"\n')
-    record = _section(text, "**When `{run_dir}/tag-pin-warning.txt` exists**", "**If any write fails")
-    assert text.index("Confirm after each write:") < text.index(record)
+    # #1349 review R1349-PROSE-1: the record waits until no write failed and sits below the write-failure
+    # halt, so a run that reads §2 in order halts with exit 4 before it reaches the record.
+    record = _section(text, TAG_PIN_RECORD, "### 3. ")
+    assert text.index("Confirm after each write:") < text.index(WRITE_FAILURE_HALT) < text.index(record)
 
 
 CREATE_SKILL_BUILD = {"name": "dequal", "version": "2.0.3", "generated_by": "create-skill", "confidence_tier": "Forge",
@@ -3227,6 +3233,60 @@ def test_a_tag_pin_run_that_halts_says_nothing_was_written(tmp_path, at_v):
               if line.startswith("SKF_QUICK_SKILL_RESULT_JSON: ")]
     envelope = json.loads(line.split(": ", 1)[1])
     assert (envelope["exit_code"], envelope["halt_reason"]) == (code, halt["halt_reason"])
+    assert not [w for w in envelope["warnings"] if w.startswith("tag-pin-version-kept")], envelope["warnings"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
+def test_a_tag_pin_run_whose_write_fails_says_nothing_was_written(tmp_path):
+    """#1349 review R1349-PROSE-1 (repro verify-prose/exit4.py): the rule fired and staged its warning, then §2's
+    metadata.json write landed in v2.0.3/ and the SKILL.md write failed. §2 records the warning only once no write
+    failed, below the write-failure halt, so a run that follows §2 in order halts with exit 4 first.
+
+    The order asserts carry the fix: with the record above the halt, as it was, they fail (#1353 review
+    R1353-TAUTOLOGY). The run below them shows the case they guard, not the fix: §2's own write blocks stop at
+    SKILL.md, and the exit 4 envelope, which never reads tag-pin-warning.txt, carries no warning that says the skill
+    was written to dequal/v2.0.3."""
+    group, run_dir, run = _tag_pin_scene(tmp_path)
+    _tag_pin_fires(run, run_dir)
+    warning = (_tag_pin_warning_text().replace("{repo_name}", "dequal").replace("{plain_version}", "2.0.3")
+               .replace("{kept_generator}", "create-skill").replace("{version}", "v2.0.3"))
+    (run_dir / "tag-pin-warning.txt").write_text(warning, encoding="utf-8")
+    (run_dir / "SKILL.md").write_text("---\nname: dequal\ndescription: Deep equality.\n---\n", encoding="utf-8")
+    (run_dir / "context-snippet.md").write_text("[dequal v2.0.3]|root: skills/dequal/\n", encoding="utf-8")
+    write_section = _section(_read(WRITE_AND_VALIDATE), "### 2. Write Deliverables", "### 3. ")
+    halt_at = write_section.index(WRITE_FAILURE_HALT)
+    # Nothing above the halt records a warning; the record waits until no write failed.
+    assert "--warning" not in write_section[:halt_at]
+    assert write_section.index(TAG_PIN_RECORD) > halt_at
+    # The package's SKILL.md cannot be written: a folder sits where the file goes.
+    package = group / "v2.0.3" / "dequal"
+    package.mkdir(parents=True)
+    (package / "SKILL.md").mkdir()
+    writes = [b for b in _bash_blocks(write_section[:halt_at]) if "uv run {atomicWriteHelper} write" in b]
+    assert len(writes) == 3
+    bash = _tool("bash")
+    codes = []
+    for block in writes:
+        script = (block.replace("uv run {atomicWriteHelper}", f'"{sys.executable}" "{SCRIPTS / "skf-atomic-write.py"}"')
+                  .replace("{skill_package}", package.as_posix()).replace("{run_dir}", run_dir.as_posix()))
+        done = subprocess.run([bash, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+        codes.append(done.returncode)
+        if done.returncode != 0:
+            break
+    assert codes[0] == 0 and len(codes) == 2 and codes[1] != 0, codes
+    assert json.loads((package / "metadata.json").read_text(encoding="utf-8"))["version"] == "v2.0.3"
+    # §2 in order: a write failed, so the halt runs with the step's payload and the record below it never does.
+    halt = {"phase": "write-and-validate", "halt_reason": "write-failure",
+            "reason": f"Write failed: could not write {package / 'SKILL.md'}.", "skill_package": package.as_posix(),
+            "outputs": {"metadata": (package / "metadata.json").as_posix()},
+            "details": {"failed_path": (package / "SKILL.md").as_posix(), "error": "Is a directory"}}
+    proc = subprocess.run([sys.executable, str(EMITTER), "emit-halt", "--workflow", "skf-quick-skill", "--run-dir",
+                           str(run_dir), "--result-dir", str(package), "--target", "stderr"],
+                          input=json.dumps(halt).encode("utf-8"), capture_output=True, timeout=60)
+    [line] = [line for line in proc.stderr.decode("utf-8").splitlines()
+              if line.startswith("SKF_QUICK_SKILL_RESULT_JSON: ")]
+    envelope = json.loads(line.split(": ", 1)[1])
+    assert (envelope["exit_code"], envelope["halt_reason"]) == (4, "write-failure")
     assert not [w for w in envelope["warnings"] if w.startswith("tag-pin-version-kept")], envelope["warnings"]
 
 
