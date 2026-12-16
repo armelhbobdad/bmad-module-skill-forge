@@ -559,6 +559,15 @@ def test_a_new_claude_md_beside_agents_md_imports_it():
     gate = next(line for line in menu.splitlines() if line.startswith("- **GATE [default: C]**"))
     assert "[C] keeps the `@AGENTS.md` import of a target whose `{import_agents_md}` is true" in gate
     assert "(code `claude_md_imports_agents_md`)" in gate
+    # An AGENTS.md this export also writes carries an SKF section, which the import makes Claude Code read twice.
+    twice = ('"This export also writes the skill index into `AGENTS.md`, so Claude Code reads it twice: export to '
+             '`CLAUDE.md` alone to avoid that."')
+    assert f"When `AGENTS.md` is also a target, add: {twice}" in menu
+    assert f"followed, when `AGENTS.md` is also a target, by {twice}" in gate
+    fmt = (EXPORT.parent / "bmod-skf" / "scripts" / "shared" / "references" / "managed-section-format.md").read_text(
+        encoding="utf-8")
+    assert "runs `insert --import-agents-md`, which writes an `@AGENTS.md` line above the section" in fmt
+    assert "once written, it is the user's line like any other outside the markers" in fmt
     write = _section(update, "### 9. Write and Verify", "### 9b. ")
     assert '"{context_path}" insert --import-agents-md < "{content_file}"' in write
     assert "refuses (exit 1) a `CLAUDE.md` that exists by then" in write

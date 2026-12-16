@@ -168,7 +168,7 @@ List every skill in `skill_batch`, and give `{ides_written}` as §9b defines it,
 
 **If NOT dry-run:**
 
-When a target's `{import_agents_md}` is true, display first: "**`CLAUDE.md` is new, and the project has an `AGENTS.md`.** Claude Code reads `AGENTS.md` only while a project has no `CLAUDE.md`. [C] starts the new `CLAUDE.md` with an `@AGENTS.md` import line, so Claude Code reads both (recommended). [S] writes the SKF section alone, and Claude Code then stops reading `AGENTS.md`."
+When a target's `{import_agents_md}` is true, display first: "**`CLAUDE.md` is new, and the project has an `AGENTS.md`.** Claude Code reads `AGENTS.md` only while a project has no `CLAUDE.md`. [C] starts the new `CLAUDE.md` with an `@AGENTS.md` import line, so Claude Code reads both (recommended). [S] writes the SKF section alone, and Claude Code then stops reading `AGENTS.md`." When `AGENTS.md` is also a target, add: "This export also writes the skill index into `AGENTS.md`, so Claude Code reads it twice: export to `CLAUDE.md` alone to avoid that."
 
 Display one prompt that names every target, then each file in `orphans_to_clear`: "**Select:** [C] Continue: write changes to {each target as `{context_file}` ({case}), then each file in `orphans_to_clear` as `{context_file}` (clear), comma-separated} | {only when a target's `{import_agents_md}` is true: [S] Section only: write `CLAUDE.md` without the `@AGENTS.md` import | }[X] Cancel and exit (or type `cancel` / `exit` / `:q`)"
 
@@ -179,7 +179,7 @@ Display one prompt that names every target, then each file in `orphans_to_clear`
 - **[X]** / `cancel` / `exit` / `:q`: delete the `{export_stage_dir}` folder, display "Cancelled: no context files were written." and HALT (exit code 6, `halt_reason: "user-cancelled"`, phase `update-context §8`).
 - **Any other input**: help the user respond, then redisplay this gate.
 - **Dry-run**: auto-proceed without writing.
-- **GATE [default: C]**: headless, record the decision in the run sink with the command below, log "headless: auto-approve context file update", then auto-approve with [C]. If `record` exits non-zero, display its error line and go on: a failed `record` never stops the run. [C] keeps the `@AGENTS.md` import of a target whose `{import_agents_md}` is true: for it, warn (code `claude_md_imports_agents_md`) "`CLAUDE.md` is new and the project has an `AGENTS.md`, so the new `CLAUDE.md` starts with an `@AGENTS.md` import line: Claude Code reads `AGENTS.md` only while a project has no `CLAUDE.md`. Delete that line if Claude Code should read `CLAUDE.md` alone."
+- **GATE [default: C]**: headless, record the decision in the run sink with the command below, log "headless: auto-approve context file update", then auto-approve with [C]. If `record` exits non-zero, display its error line and go on: a failed `record` never stops the run. [C] keeps the `@AGENTS.md` import of a target whose `{import_agents_md}` is true: for it, warn (code `claude_md_imports_agents_md`) "`CLAUDE.md` is new and the project has an `AGENTS.md`, so the new `CLAUDE.md` starts with an `@AGENTS.md` import line: Claude Code reads `AGENTS.md` only while a project has no `CLAUDE.md`. Delete that line if Claude Code should read `CLAUDE.md` alone.", followed, when `AGENTS.md` is also a target, by "This export also writes the skill index into `AGENTS.md`, so Claude Code reads it twice: export to `CLAUDE.md` alone to avoid that."
 
 ```bash
 uv run {emitEnvelopeHelper} record --workflow skf-export-skill --run-dir "{run_dir}" --decision <<'SKF_JSON'
