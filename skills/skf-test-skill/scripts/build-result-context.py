@@ -115,8 +115,10 @@ stdout:
                        cap fired), Inconclusive Reasons (INCONCLUSIVE),
                        Checked (each category the score weighed, Export
                        Coverage with the surface it was counted against)
-                       and Not checked (what no stage checks: claims in
-                       prose, examples never run), then Threshold Source
+                       and Not checked (what no stage checks: what the
+                       prose says a call does, beyond naive mode's async
+                       or sync check, and examples, never run), then
+                       Threshold Source
                        (frontmatter), Weight
                        Distribution (`{mode} (full)`, or `(redistributed)`
                        when a category was skipped), Tier Adjustment,
@@ -186,7 +188,10 @@ EXTERNAL_VALIDATORS = {
 DRIFT_NOTE = "workspace drift overridden: the PASS is conditional; re-run against the pinned commit before export"
 # The Result block's Checked and Not checked lines: what the score measured, and what no stage of a run checks.
 EXPORT_SURFACE = "against the surface on the Coverage Analysis section's Denominator line"
-NOT_CHECKED = "claims the prose makes about behavior, and whether the examples run (no step runs them)"
+NOT_CHECKED = "what the prose says a call does, and whether the examples run (no step runs them)"
+# Naive mode's coherence check 2.5 compares a description's async or sync claim with the examples.
+NOT_CHECKED_NAIVE = ("what the prose says a call does, other than whether it is async or sync (compared with the "
+                     "examples), and whether the examples run (no step runs them)")
 _KEY_RE = re.compile(r"^([A-Za-z_][\w-]*):\s*(.*?)\s*$")
 
 
@@ -611,7 +616,7 @@ def completeness_section(scored: dict, fields: dict, front: dict[str, str], vali
         lines.append("**Inconclusive Reasons:**")
         lines += [f"- {reason}" for reason in reasons]
     lines += ["", f"**Checked:** {checked_line(categories, skipped, scored['weights'])}",
-              f"**Not checked:** {NOT_CHECKED}",
+              f"**Not checked:** {NOT_CHECKED_NAIVE if inputs.get('mode') == 'naive' else NOT_CHECKED}",
               "", f"**Threshold Source:** {front.get('thresholdSource', '')}"]
     mode = inputs.get("mode")
     lines += [f"**Weight Distribution:** {mode} ({'redistributed' if skipped else 'full'})",

@@ -915,8 +915,9 @@ def test_quick_skill_headless_block_names_the_success_envelope():
     # #902: the outcome of SKF's built-in security checks, which need no account or token, and what each value shows
     assert ("`security_result` (the outcome of SKF's built-in security checks, which need no account or token: `pass` "
             "when they read every file of the package, less the image, font, audio and video files they count "
-            "without reading, and found nothing, `warn` when they reported findings, each `high` or `review` (a file "
-            "they could not read is one), `skipped` when the scan did not run or did not finish)") in fourth
+            "without reading, and found nothing (a text file whose bytes do not decode counts as read, though only "
+            "in part, and the scan's note names it), `warn` when they reported findings, each `high` or `review` (a "
+            "file they could not read is one), `skipped` when the scan did not run or did not finish)") in fourth
     # each value means what the schema says it means
     described = schema["properties"]["summary"]["properties"]["security_result"]["description"]
     for meaning in ("read every file of the package, less the image, font, audio and video files they count "
@@ -2626,6 +2627,9 @@ def test_the_result_table_says_what_a_security_pass_shows(code, prefix, field):
     meaning = ("`pass` when SKF's built-in security checks read every file of the package, less the image, "
                "font, audio and video files they count without reading, and found nothing")
     assert row.count(meaning) == 1, code
+    # #1375: a pass can include a text file read only in part, which the scan's note names
+    assert row.count(meaning + " (a text file whose bytes do not decode counts as read, though only in part, and "
+                     "the scan's note names it)") == 1, code
     assert row.index(field) < row.index(meaning), code
 
 
@@ -3174,3 +3178,15 @@ def test_the_user_docs_name_no_release_candidate():
         text = _read(path)
         assert not re.search(r"\d+\.\d+\.\d+-rc\.\d", text), path.name
         assert "Release candidates." not in text, path.name
+
+
+def test_the_score_paragraph_says_what_a_pass_checks_and_what_it_does_not():
+    """#1375: External Validation is the SKF Skill Check score (with Tessl Review when you opt in), not structure
+    checks, and the one prose claim a step compares with the examples is naive mode's async or sync check."""
+    [paragraph] = [line for line in _read(VERIFYING).splitlines()
+                   if line.startswith("The Test Skill workflow (`@Ferris TS`) calculates the completeness score")]
+    assert "structure checks" not in paragraph
+    assert ("and External Validation, the SKF Skill Check quality score, averaged with the Tessl Review score when you "
+            "opt in to Tessl Review.") in paragraph
+    assert ("apart from naive mode's check that a description calling an export async or sync agrees with the "
+            "examples, no step checks what the prose says a call does, and no step runs an example.") in paragraph

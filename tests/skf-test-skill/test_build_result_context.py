@@ -774,7 +774,8 @@ GOLDEN_SECTION = """## Completeness Score
 
 **Checked:** Export Coverage against the surface on the Coverage Analysis section's Denominator line and External \
 Validation
-**Not checked:** claims the prose makes about behavior, and whether the examples run (no step runs them)
+**Not checked:** what the prose says a call does, other than whether it is async or sync (compared with the \
+examples), and whether the examples run (no step runs them)
 
 **Threshold Source:** pipeline default (forge-auto → 80%)
 **Weight Distribution:** naive (redistributed)
@@ -788,26 +789,31 @@ against the pinned commit before export
 """
 
 
-@pytest.mark.parametrize("case, mode, scores, checked", [
+@pytest.mark.parametrize("case, mode, scores, checked, not_checked", [
     ("contextual", "contextual", {"exportCoverage": 90, "signatureAccuracy": 100, "typeCoverage": 100,
                                   "coherence": 80, "externalValidation": 88},
      "Export Coverage against the surface on the Coverage Analysis section's Denominator line, Signature Accuracy, "
-     "Type Coverage, Coherence and External Validation"),
+     "Type Coverage, Coherence and External Validation",
+     "what the prose says a call does, and whether the examples run (no step runs them)"),
     ("naive", "naive", {"exportCoverage": 90, "signatureAccuracy": 100, "typeCoverage": 100, "coherence": None,
                         "externalValidation": 88},
      "Export Coverage against the surface on the Coverage Analysis section's Denominator line, Signature Accuracy, "
-     "Type Coverage and External Validation"),
+     "Type Coverage and External Validation",
+     # naive coherence check 2.5 compares a description's async or sync claim with the examples
+     "what the prose says a call does, other than whether it is async or sync (compared with the examples), and "
+     "whether the examples run (no step runs them)"),
 ], ids=["contextual", "naive"])
-def test_the_result_block_says_what_the_score_checked_and_what_it_did_not(tmp_path, case, mode, scores, checked):
+def test_the_result_block_says_what_the_score_checked_and_what_it_did_not(tmp_path, case, mode, scores, checked,
+                                                                           not_checked):
     """N09: a PASS names what it measured (each weighed category, Export Coverage with its surface) and what no stage
-    checks (claims in prose, examples never run). Wording only: the verdict, score and threshold do not move."""
+    checks (what the prose says a call does, beyond naive mode's async or sync check, and examples, never run).
+    Wording only: the verdict, score and threshold do not move."""
     report = _settle_report(tmp_path, testMode=f"'{mode}'")
     score = _scored(tmp_path, mode=mode, scores=scores)
     proc = _settle(report, score, _external(tmp_path))
     assert proc.returncode == 0, proc.stderr
     block = proc.stdout[proc.stdout.index("### Result\n"):]
-    assert f"**Result:** **PASS**\n\n**Checked:** {checked}\n**Not checked:** {mod.NOT_CHECKED}\n\n" in block
-    assert mod.NOT_CHECKED == "claims the prose makes about behavior, and whether the examples run (no step runs them)"
+    assert f"**Result:** **PASS**\n\n**Checked:** {checked}\n**Not checked:** {not_checked}\n\n" in block
     payload = _builds(tmp_path, report, score)
     assert (payload["verdict"], payload["exit_code"]) == ("PASS", 0)
     assert set(payload["result_contract"]["summary"]) == {"score", "threshold", "result", "testMode",
