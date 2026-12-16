@@ -1273,6 +1273,20 @@ class TestApplyGapDriven:
             "and return type the recipe runner does not read, so this MODIFIED_EXPORT keeps the map entry's params "
             "and return type, which may be stale; give the params and return type read by eye in --export-details "
             "and run the repair again to update them"]
+        # the warning names only the parts the entry holds, and an entry that holds neither (an interface, a type
+        # alias) gets none: nothing it keeps may be stale (1377 review)
+        for held, expected in (({"params": ["x"], "return_type": None}, ["params"]),
+                               ({"params": None, "return_type": "int"}, ["return type"]),
+                               ({"params": None, "return_type": None}, [])):
+            entry = _old_map()
+            entry["entries"][0].update(export_type="interface", **held)
+            _doc, summary = mod.apply_update(update_type="gap-driven", provenance=entry, skill_name="lib",
+                                             records=records, merge_records=merge, test_report_run_id="r", **BLOCK)
+            assert summary["warnings"] == [
+                f"provenance: stable in pkg/a.py: its record is an item of a local `export {{ ... }}` list, whose "
+                f"{what} the recipe runner does not read, so this MODIFIED_EXPORT keeps the map entry's {what}, which "
+                f"may be stale; give the {what} read by eye in --export-details and run the repair again to update "
+                "them" for what in expected], held
         # a NEW_EXPORT the map holds keeps them with no warning: nothing says they changed
         records["verification"][0]["gap_category"] = "NEW_EXPORT"
         records["verification"][0]["reachability"] = "public"

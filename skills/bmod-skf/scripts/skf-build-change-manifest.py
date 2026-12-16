@@ -461,8 +461,9 @@ Apply (update-skill write.md §3):
   gives as null is never removed: an entry the map holds keeps its own,
   and an entry this run adds takes --merge-records' (#1372). For a
   MODIFIED_EXPORT the map holds, whose own params or return_type may be
-  stale, a warning names the parts kept and --export-details, where a
-  by-eye read gives them. An entry the
+  stale, a warning names the parts it keeps (none when it holds neither,
+  as for an interface) and --export-details, where a by-eye read gives
+  them. An entry the
   map holds keeps its confidence and
   extraction_method; when its own extraction_method is ast-grep or
   ast_bridge, it takes the signature_source of its record's labels (T1
@@ -2242,7 +2243,10 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             # the signature the entry keeps is partly its own: so is its signature_source
             own = any(part not in parts and part not in gone and entry.get(part) is not None
                       for part in ("params", "return_type"))
-            unread = [part for part in ("params", "return_type") if part not in parts and part not in gone]
+            # the parts the entry keeps because the record did not read them: none when it holds neither (an
+            # interface or a type alias), so there is nothing that may be stale
+            unread = [part for part in ("params", "return_type")
+                      if part not in parts and part not in gone and entry.get(part) is not None]
             if unread and r.get("gap_category") == "MODIFIED_EXPORT":
                 what = " and ".join("return type" if part == "return_type" else part for part in unread)
                 warnings.append(f"provenance: {_name_of(entry)} in {_file_of(entry)}: its record is an item of a local "
