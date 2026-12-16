@@ -3,6 +3,13 @@
 Structural tests for the registry and script existence, plus functional
 tests for CLI wiring, fingerprint matching (substring and regex), merge
 logic, and exit codes.
+
+The shared seed registry ships with no entry: its earlier entries cited
+sources nothing else names and would have written unsourced text into a
+skill, such as a `[source: ...]` tag or a confidence tier. The entry checks
+run over the shipped seed and over a project-local fixture
+(test/fixtures/preapply/local-registry.yaml), so an entry added to the seed
+later is checked as well.
 """
 
 from __future__ import annotations
@@ -18,6 +25,10 @@ import yaml
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-preapply.py"
 REGISTRY_PATH = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "shared" / "_known-workarounds.yaml"
+LOCAL_FIXTURE = REPO_ROOT / "test" / "fixtures" / "preapply" / "local-registry.yaml"
+REGISTRIES = pytest.mark.parametrize(
+    "registry_path", [REGISTRY_PATH, LOCAL_FIXTURE], ids=["shipped-seed", "local-fixture"]
+)
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +80,7 @@ class TestRegistryVersion:
 
 
 # ---------------------------------------------------------------------------
-# Task 3.4 — Registry has workarounds array with >= 25 entries
+# The shipped seed registry holds a workarounds list with no entry
 # ---------------------------------------------------------------------------
 
 
@@ -81,8 +92,12 @@ class TestRegistryEntryCount:
     def test_workarounds_is_list(self, data: dict) -> None:
         assert isinstance(data.get("workarounds"), list)
 
-    def test_at_least_25_entries(self, data: dict) -> None:
-        assert len(data["workarounds"]) >= 25
+    def test_shipped_seed_holds_no_entry(self, data: dict) -> None:
+        # An entry comes back only with a source a reader can check and a
+        # test of its fix: change this test in the same pull request.
+        assert data["workarounds"] == [], (
+            "the shipped seed registry must hold no entry without a checkable source and a test"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -92,14 +107,14 @@ class TestRegistryEntryCount:
 REQUIRED_FIELDS = {"fingerprint", "fix", "source", "severity", "description"}
 
 
-class TestRegistryEntrySchema:
-    @pytest.fixture(scope="class")
-    def entries(self) -> list:
-        data = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))
-        return data["workarounds"]
+def _entries(registry_path: pathlib.Path) -> list:
+    return yaml.safe_load(registry_path.read_text(encoding="utf-8"))["workarounds"]
 
-    def test_all_entries_have_required_fields(self, entries: list) -> None:
-        for i, entry in enumerate(entries):
+
+class TestRegistryEntrySchema:
+    @REGISTRIES
+    def test_all_entries_have_required_fields(self, registry_path: pathlib.Path) -> None:
+        for i, entry in enumerate(_entries(registry_path)):
             missing = REQUIRED_FIELDS - set(entry.keys())
             assert not missing, (
                 f"Entry {i} missing fields: {missing}"
@@ -114,32 +129,24 @@ VALID_SEVERITIES = {"low", "medium", "high"}
 
 
 class TestRegistrySeverityValues:
-    @pytest.fixture(scope="class")
-    def entries(self) -> list:
-        data = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))
-        return data["workarounds"]
-
-    def test_valid_severity_values(self, entries: list) -> None:
-        for i, entry in enumerate(entries):
+    @REGISTRIES
+    def test_valid_severity_values(self, registry_path: pathlib.Path) -> None:
+        for i, entry in enumerate(_entries(registry_path)):
             assert entry["severity"] in VALID_SEVERITIES, (
                 f"Entry {i} has invalid severity: {entry['severity']}"
             )
 
 
 # ---------------------------------------------------------------------------
-# Task 3.7 — At least one entry has regex: true
+# The local fixture holds a substring entry and a regex entry
 # ---------------------------------------------------------------------------
 
 
 class TestRegistryRegexEntries:
-    @pytest.fixture(scope="class")
-    def entries(self) -> list:
-        data = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))
-        return data["workarounds"]
-
-    def test_at_least_one_regex_entry(self, entries: list) -> None:
-        regex_entries = [e for e in entries if e.get("regex") is True]
-        assert len(regex_entries) >= 1, "Registry must have at least one regex entry"
+    def test_fixture_has_substring_and_regex_entries(self) -> None:
+        entries = _entries(LOCAL_FIXTURE)
+        assert [e for e in entries if e.get("regex") is True], "fixture must have a regex entry"
+        assert [e for e in entries if not e.get("regex")], "fixture must have a substring entry"
 
 
 # ---------------------------------------------------------------------------
@@ -313,16 +320,16 @@ class TestSubstringMatching:
     def test_substring_fix_applied(self, tmp_path: pathlib.Path) -> None:
         target = tmp_path / "target"
         target.mkdir()
-        _write_md(target / "doc.md", "The version: 0.9-draft is old")
+        _write_md(target / "doc.md", "The OLD_SPELLING is old")
         registry = tmp_path / "reg.yaml"
         _write_registry(registry, {
             "version": 1,
             "workarounds": [{
-                "fingerprint": "version: 0.9-draft",
-                "fix": "version: 1",
+                "fingerprint": "OLD_SPELLING",
+                "fix": "NEW_SPELLING",
                 "source": "test",
                 "severity": "medium",
-                "description": "fix version",
+                "description": "fix spelling",
             }],
         })
 
@@ -330,10 +337,10 @@ class TestSubstringMatching:
         assert proc.returncode == 0
         data = json.loads(proc.stdout)
         assert len(data["applied"]) == 1
-        assert data["applied"][0]["fingerprint"] == "version: 0.9-draft"
+        assert data["applied"][0]["fingerprint"] == "OLD_SPELLING"
         updated = (target / "doc.md").read_text(encoding="utf-8")
-        assert "version: 1" in updated
-        assert "version: 0.9-draft" not in updated
+        assert "NEW_SPELLING" in updated
+        assert "OLD_SPELLING" not in updated
 
 
 # ---------------------------------------------------------------------------
@@ -345,16 +352,16 @@ class TestRegexMatching:
     def test_regex_fix_applied(self, tmp_path: pathlib.Path) -> None:
         target = tmp_path / "target"
         target.mkdir()
-        _write_md(target / "doc.md", "confidence: none\nconfidence: n/a\n")
+        _write_md(target / "doc.md", "state: none\nstate: n/a\n")
         registry = tmp_path / "reg.yaml"
         _write_registry(registry, {
             "version": 1,
             "workarounds": [{
-                "fingerprint": "\\bconfidence:\\s*(?:none|n/a|unset)\\b",
-                "fix": "confidence: T1-inferred",
+                "fingerprint": "\\bstate:\\s*(?:none|n/a|unset)\\b",
+                "fix": "state: set",
                 "source": "test",
                 "severity": "medium",
-                "description": "normalize confidence",
+                "description": "normalize state",
                 "regex": True,
             }],
         })
@@ -364,9 +371,7 @@ class TestRegexMatching:
         data = json.loads(proc.stdout)
         assert len(data["applied"]) == 1
         updated = (target / "doc.md").read_text(encoding="utf-8")
-        assert "confidence: T1-inferred" in updated
-        assert "confidence: none" not in updated
-        assert "confidence: n/a" not in updated
+        assert updated == "state: set\nstate: set\n"
 
 
 # ---------------------------------------------------------------------------
@@ -848,3 +853,69 @@ class TestMultiFileMatching:
             content = (target / f).read_text(encoding="utf-8")
             assert "FIXED_BUG" in content
             assert "COMMON_BUG" not in content
+
+
+# ---------------------------------------------------------------------------
+# The shipped seed changes nothing; a project-local registry still applies
+# ---------------------------------------------------------------------------
+
+# Text the earlier seed entries rewrote: an unknown source became a named one,
+# a missing confidence became a tier SKF does not define, a REST endpoint became
+# a command that does not exist, and a version stamp or minimum was dropped or
+# raised. None of these fixes had a source.
+FORMER_SEED_TEXT = (
+    "# Skill\n\n"
+    "Retries once. [source: unknown]\n"
+    "confidence: unverified\n"
+    "confidence: none\n"
+    "tier: gold\n"
+    "Adds streaming (v1.0.0+).\n"
+    'requires-python = ">=3.8"\n\n'
+    "```api\nGET /api/v1/skills/compile\n```\n"
+)
+
+
+class TestShippedSeedChangesNothing:
+    def test_default_registry_leaves_every_file_as_it_was(self, tmp_path: pathlib.Path) -> None:
+        target = tmp_path / "target"
+        (target / "references").mkdir(parents=True)
+        _write_md(target / "SKILL.md", FORMER_SEED_TEXT)
+        _write_md(target / "references" / "api.md", FORMER_SEED_TEXT)
+
+        proc = _run_cli("--target-dir", str(target), "--log-dir", str(tmp_path / "logs"))
+        assert proc.returncode == 0, proc.stderr
+        data = json.loads(proc.stdout)
+        assert data == {"applied": [], "skipped_count": 0, "registry_version": 1}
+        for md in (target / "SKILL.md", target / "references" / "api.md"):
+            assert md.read_text(encoding="utf-8") == FORMER_SEED_TEXT
+        log = json.loads((tmp_path / "logs" / "preapply-log.json").read_text(encoding="utf-8"))
+        assert log["applied"] == []
+
+
+class TestLocalRegistryOverEmptySeed:
+    def test_local_registry_entries_apply(self, tmp_path: pathlib.Path) -> None:
+        target = tmp_path / "target"
+        target.mkdir()
+        _write_md(target / "doc.md", "LEGACY_TOKEN here\nstatus: unset\n")
+
+        proc = _run_cli("--target-dir", str(target), "--local-registry", str(LOCAL_FIXTURE))
+        assert proc.returncode == 0, proc.stderr
+        data = json.loads(proc.stdout)
+        assert [(e["fingerprint"], e["file"]) for e in data["applied"]] == [
+            ("LEGACY_TOKEN", "doc.md"),
+            ("\\bstatus:\\s*(?:none|unset)\\b", "doc.md"),
+        ]
+        assert data["skipped_count"] == 0
+        assert (target / "doc.md").read_text(encoding="utf-8") == (
+            "CURRENT_TOKEN here\nstatus: fixture-set\n"
+        )
+
+    def test_missing_local_registry_exits_2(self, tmp_path: pathlib.Path) -> None:
+        target = tmp_path / "target"
+        target.mkdir()
+        proc = _run_cli(
+            "--target-dir", str(target),
+            "--local-registry", str(tmp_path / "no-such-registry.yaml"),
+        )
+        assert proc.returncode == 2
+        assert json.loads(proc.stderr.strip())["code"] == "REGISTRY_NOT_FOUND"

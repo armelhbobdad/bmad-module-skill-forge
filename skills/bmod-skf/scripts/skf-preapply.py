@@ -8,6 +8,10 @@ Loads a shared seed registry of known workarounds and optionally a project-local
 registry, then scans target directory files for fingerprint matches and applies
 the corresponding fixes.
 
+The shared seed registry ships with no entry: an entry rewrites every Markdown
+file under --target-dir, so one is added only with a source a reader can check
+and a test of its fix. A project passes its own entries with --local-registry.
+
 CLI:
   uv run skills/bmod-skf/scripts/skf-preapply.py \
       --target-dir <path> [--registry <path>] [--local-registry <path>] [--log-dir <path>]
