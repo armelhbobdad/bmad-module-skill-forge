@@ -41,7 +41,7 @@ uv run {reportScript} \
     --decision-log {decisionLogFile}
 ```
 
-Its JSON result on stdout carries `skills_completed`, `skills_failed` and `duration`, which §6 displays; §5 builds the envelope from `{resultContextFile}`, the payload the script also writes, on success and on failure alike.
+Its JSON result on stdout carries `skills_completed`, `skills_failed`, `duration` and `failed_run`, which §6 displays; §5 builds the envelope from `{resultContextFile}`, the payload the script also writes, on success and on failure alike. `failed_run` is true when the state records `--fail-on-skill-failure` (`campaign.fail_on_skill_failure`) and a skill failed: the script then writes the payload as the campaign's failed finish (`status` `error`, `halt_reason` `skills-failed`, exit code 14), the report written and every other field as on success. Without the flag a failed skill never fails the campaign.
 
 **On success** (exit code 0): log the report path and the summary stats from the result JSON (type `event`).
 
@@ -73,6 +73,6 @@ When not in headless mode, skip this section.
 
 ### §6: Chain to Health Check
 
-When `{headless_mode}` is false, display, from the §2 result: "**Campaign summary:** {skills_completed} completed, {skills_failed} failed in {duration}. Report at `{reportFile}`." When §2 degraded, display "**The campaign report could not be generated** (see the decision log); state is intact." instead. In headless mode display nothing: the envelope is the run's last line.
+When `{headless_mode}` is false, display, from the §2 result: "**Campaign summary:** {skills_completed} completed, {skills_failed} failed in {duration}. Report at `{reportFile}`." When its `failed_run` is true, add: "**The campaign ends as failed** (exit code 14, `skills-failed`): it ran with `--fail-on-skill-failure` and {skills_failed} skill(s) failed." When §2 degraded, display "**The campaign report could not be generated** (see the decision log); state is intact." instead. In headless mode display nothing: the envelope is the run's last line.
 
 Chain to `{nextStepFile}`: the health-check step is the true terminal step, so do not stop here even though the summary reads as final.

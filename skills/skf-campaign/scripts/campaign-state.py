@@ -117,7 +117,10 @@ Operations:
                     those two fields is exit 2, with nothing written.
   set-campaign      Write campaign-level fields: the architecture document
                     path, unattended (--unattended, from campaign resume
-                    --unattended), and the capstone, verification or refinement
+                    --unattended), fail_on_skill_failure
+                    (--fail-on-skill-failure, from a campaign resume or a
+                    campaign that resumes given that flag), and the capstone,
+                    verification or refinement
                     summary read from the sub-skill's result envelope line
                     (a file or `-`; the line's SKF_*_RESULT_JSON: prefix is
                     optional). A success envelope is recorded; an error
@@ -179,7 +182,7 @@ CLI:
   uv run campaign-state.py init --state-file <p> --targets-file <p|-> --name <name> \\
       [--hard <value>] --soft-target <N> --soft-fallback <N> [--brief-file <p>] \\
       [--directive-path <p>] [--architecture-doc-path <p>] \\
-      [--brief-out <p> [--brief-template <p>] [--notes <text>]]
+      [--brief-out <p> [--brief-template <p>] [--notes <text>]] [--fail-on-skill-failure]
   uv run campaign-state.py set-stage --state-file <p> --stage <N>
   uv run campaign-state.py set-skill --state-file <p> --skill <name> [--skill <name> ...] \\
       [--status <status> [--halt-reason <text>]] [--quality-score <N>] [--skill-path <p>] \\
@@ -193,7 +196,7 @@ CLI:
   uv run campaign-state.py append-workarounds --state-file <p> --skill <name> \\
       (--entry <text> [--entry <text> ...] | --doc-rot-file <p>) [--stage <N>]
   uv run campaign-state.py set-campaign --state-file <p> [--architecture-doc-path <p>] [--unattended] \\
-      [--capstone <p|-> | --no-capstone] [--verification <p|-> | --no-verification] \\
+      [--fail-on-skill-failure] [--capstone <p|-> | --no-capstone] [--verification <p|-> | --no-verification] \\
       [--refinement <p|-> | --no-refinement] \\
       [--no-result capstone|verification|refinement ...] [--stage <N>]
   uv run campaign-state.py recover --state-file <p>
@@ -609,6 +612,8 @@ def op_init(args: argparse.Namespace) -> dict:
         campaign["directive_path"] = args.directive_path
     if args.architecture_doc_path:
         campaign["architecture_doc_path"] = args.architecture_doc_path
+    if args.fail_on_skill_failure:
+        campaign["fail_on_skill_failure"] = True
     campaign["quality_gate"] = {key: gate[key] for key in ("hard", "soft_target", "soft_fallback")}
     # Only the values the seeding brief set go into the new brief: one copied from customize.toml would win
     # over a later override when this brief seeds a campaign again.
@@ -653,7 +658,8 @@ def op_init(args: argparse.Namespace) -> dict:
             "notes": notes if isinstance(notes, str) else "",
         })
     write_atomic(path, dump_state(state))
-    changed = [f"skills={len(skills)}", "campaign.quality_gate"]
+    changed = [f"skills={len(skills)}", "campaign.quality_gate"] + (
+        ["campaign.fail_on_skill_failure=true"] if args.fail_on_skill_failure else [])
     brief_file = Path(args.brief_out) if brief_data is not None else None
     if brief_file is not None:
         write_atomic(brief_file, brief_data)
@@ -1073,6 +1079,9 @@ def op_set_campaign(args: argparse.Namespace) -> dict:
         if args.unattended:
             campaign["unattended"] = True
             changed.append("campaign.unattended=true")
+        if args.fail_on_skill_failure:
+            campaign["fail_on_skill_failure"] = True
+            changed.append("campaign.fail_on_skill_failure=true")
         for field, build in SUMMARIES:
             # Each branch decides the stage outcome; a failed one takes its row's halt_reason and exit_code.
             if field in envelopes and not _readable(envelopes[field]):
@@ -1349,6 +1358,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--brief-out", help="also write campaign-brief.yaml here, from the same targets")
     p.add_argument("--brief-template", help="the brief template (default: assets/campaign-brief-template.yaml)")
     p.add_argument("--notes", help="the brief's notes (default: the --brief-file's notes, else empty)")
+    p.add_argument("--fail-on-skill-failure", action="store_true",
+                   help="the campaign's --fail-on-skill-failure: campaign.fail_on_skill_failure true, so the "
+                        "finished campaign's envelope reports skills-failed (exit code 14) when a skill failed")
 
     command("set-stage", "write campaign.current_stage", stage="required")
 
@@ -1397,6 +1409,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--architecture-doc-path")
     p.add_argument("--unattended", action="store_true",
                    help="campaign resume --unattended: campaign.unattended true for the rest of the campaign")
+    p.add_argument("--fail-on-skill-failure", action="store_true",
+                   help="--fail-on-skill-failure on a resumed campaign: campaign.fail_on_skill_failure true")
     for field, _build in SUMMARIES:
         group = p.add_mutually_exclusive_group()
         group.add_argument(f"--{field}", help=f"the {field} sub-skill's result envelope line, a file or -")

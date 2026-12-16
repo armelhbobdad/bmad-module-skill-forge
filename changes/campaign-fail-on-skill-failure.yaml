@@ -1,0 +1,4 @@
+type: added
+scope: skf-campaign
+summary: |
+  Campaign takes a new opt-in `--fail-on-skill-failure` flag, on `campaign` or `campaign resume`, so a CI job can tell a campaign where a skill failed from one where every skill passed. With it, a campaign that finishes with any failed skill still writes its report, and its `SKF_CAMPAIGN_RESULT_JSON` line carries `status` `error`, `halt_reason` `skills-failed` and the new exit code 14. The campaign's state keeps the flag, so it holds whichever run finishes the campaign. Without it nothing changes: such a campaign ends with `status` `success` and exit code 0, and `skills_failed` counts the failures. 15.0 plans to make the non-zero exit the default.

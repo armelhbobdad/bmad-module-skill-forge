@@ -23,7 +23,8 @@
           "report-failure": 10,
           "export-cancelled": 11,
           "user-cancelled": 12,
-          "dependency-blocked": 13
+          "dependency-blocked": 13,
+          "skills-failed": 14
         },
         "success_exit_code": 0,
         "result_file": null
@@ -49,12 +50,12 @@
     "status": {
       "type": "string",
       "enum": ["success", "error"],
-      "description": "'success' when the campaign completed and its report was written. 'error' on any HARD HALT, and on the one degraded finish: a campaign that completed but whose report could not be generated (halt_reason report-failure, exit_code 10, campaign_report_path null), which keeps its state intact."
+      "description": "'success' when the campaign completed and its report was written, failed skills included (skills_failed counts them). 'error' on any HARD HALT, and on the two finishes that keep the state intact: a campaign that completed but whose report could not be generated (halt_reason report-failure, exit_code 10, campaign_report_path null), and, only when the campaign was started or resumed with the opt-in --fail-on-skill-failure, a campaign that completed with at least one failed skill (halt_reason skills-failed, exit_code 14, the report written)."
     },
     "exit_code": {
       "type": "integer",
-      "enum": [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
-      "description": "The campaign's exit code, derived from halt_reason: null gives 0, invalid-input 2, invalid-state 3, circular-deps 4, invalid-pin 5, inaccessible-repo 6, dependency-deadlock 7, missing-brief 8, corrupt-state 9, report-failure 10, export-cancelled 11, user-cancelled 12, dependency-blocked 13."
+      "enum": [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+      "description": "The campaign's exit code, derived from halt_reason: null gives 0, invalid-input 2, invalid-state 3, circular-deps 4, invalid-pin 5, inaccessible-repo 6, dependency-deadlock 7, missing-brief 8, corrupt-state 9, report-failure 10, export-cancelled 11, user-cancelled 12, dependency-blocked 13, skills-failed 14."
     },
     "halt_reason": {
       "type": ["string", "null"],
@@ -71,9 +72,10 @@
         "report-failure",
         "export-cancelled",
         "user-cancelled",
-        "dependency-blocked"
+        "dependency-blocked",
+        "skills-failed"
       ],
-      "description": "Null on success. The Exit Codes meaning of the halt otherwise, so a pipeline branches on the failure class without parsing the message; report-failure is the degraded finish described under status."
+      "description": "Null on success. The Exit Codes meaning of the halt otherwise, so a pipeline branches on the failure class without parsing the message; report-failure and skills-failed are the finishes described under status, and skills-failed comes only with --fail-on-skill-failure."
     },
     "phase": {
       "type": "string",

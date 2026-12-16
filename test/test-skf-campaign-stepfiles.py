@@ -578,12 +578,13 @@ RAISED_BY: list[tuple[str, str, int]] = [
     ("missing-brief", "step-resume.md", 3),
     ("corrupt-state", "step-resume.md", 1),
     ("report-failure", "step-11-maintenance.md", 2),
+    ("skills-failed", "step-11-maintenance.md", 2),
     ("export-cancelled", "step-10-export.md", 4),
     ("dependency-blocked", "step-05-skill-loop.md", 4),
 ]
 
 # The rows whose Note changes what a caller does next; every other row leaves it empty.
-NOTED_EXITS = {"success", "invalid-pin", "dependency-deadlock", "report-failure", "export-cancelled",
+NOTED_EXITS = {"success", "invalid-pin", "dependency-deadlock", "report-failure", "skills-failed", "export-cancelled",
                "user-cancelled", "dependency-blocked"}
 
 
@@ -959,7 +960,8 @@ def test_steps_keep_the_rules_they_act_on() -> None:
     assert ("7. If the pass ends with a Tier A skill still `pending` (only a hand-edited state can do this), "
             "HALT (exit code 7, `dependency-deadlock`) and log it (type `event`).") in gate.splitlines()
     assert "runs `[H]alt`.\n" in gate
-    assert ("Its JSON result on stdout carries `skills_completed`, `skills_failed` and `duration`, which §6 displays; "
+    assert ("Its JSON result on stdout carries `skills_completed`, `skills_failed`, `duration` and `failed_run`, "
+            "which §6 displays; "
             "§5 builds the envelope from `{resultContextFile}`") in _section(_step("step-11-maintenance.md"), 2)
 
 
@@ -1416,8 +1418,9 @@ def test_only_the_dependency_gate_takes_the_unattended_default() -> None:
 
 def test_resume_sets_unattended_before_it_chains() -> None:
     text = _step("step-resume.md")
-    assert ("- Leave state untouched except for the three writes below (§1 backup restore, §3 `[R]e-run`, §4 "
-            "`--unattended`), each through `{stateScript}`, and on a non-zero exit HALT with the same code."
+    assert ("- Leave state untouched except for the four writes below (§1 backup restore, §3 `[R]e-run`, §4 "
+            "`--unattended` and `--fail-on-skill-failure`), each through `{stateScript}`, and on a non-zero exit "
+            "HALT with the same code."
             ) in _rules_section(text)
     routing = _section(text, 4)
     first = routing.strip().split("\n\n")[0]

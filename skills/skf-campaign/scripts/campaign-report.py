@@ -15,7 +15,8 @@ Output (JSON on stdout):
    "export_verdicts":{"skill":"pass|fallback|fail",...},"skills_excluded":["skill",...],
    "skills_exported":["skill",...],
    "export_failures":[{"skill","halt_reason","exit_code"},...],
-   "stage_outcomes":{"capstone|verification|refinement":{"outcome","halt_reason","exit_code"}}}
+   "stage_outcomes":{"capstone|verification|refinement":{"outcome","halt_reason","exit_code"}},
+   "failed_run":bool}
 
 `export_verdicts` holds each completed skill's quality-gate verdict at Export
 and `skills_excluded` the completed skills the gate kept from export, both
@@ -60,6 +61,14 @@ state gives (none when it cannot be read). So step 11 stages nothing by hand
 on either path. It first removes the payload an earlier run left, so a
 payload that cannot be written leaves no file and step 11 takes its fallback
 instead of an earlier run's envelope.
+
+`failed_run` is true when the state's `campaign.fail_on_skill_failure` is
+true (the campaign was started or resumed with --fail-on-skill-failure) and
+`skills_failed` is above 0. The report is still written, and the payload
+then ends the campaign as failed: `status` error and `halt_reason`
+skills-failed, which the emitter maps to exit code 14, with every other
+field as on success. Without the flag a failed skill never changes the
+payload's `status` success: the failures are in `skills_failed`.
 
 Exit codes:
   0  success
@@ -499,8 +508,12 @@ def run(
         **_export_outcomes(state),
         "stage_outcomes": _stage_outcomes(state),
     }
+    # --fail-on-skill-failure (D6): opt-in, so a campaign started without it keeps status success.
+    campaign = state.get("campaign") if isinstance(state.get("campaign"), dict) else {}
+    result["failed_run"] = campaign.get("fail_on_skill_failure") is True and result["skills_failed"] > 0
     _write_context(context_file, {
-        "status": "success",
+        "status": "error" if result["failed_run"] else "success",
+        **({"halt_reason": "skills-failed"} if result["failed_run"] else {}),
         "skills_completed": result["skills_completed"],
         "skills_failed": result["skills_failed"],
         "quality_scores": result["quality_scores"],
