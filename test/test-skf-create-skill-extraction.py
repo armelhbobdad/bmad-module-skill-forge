@@ -472,8 +472,15 @@ def test_tool_resolution_names_the_qmd_tool_qmd_registers() -> None:
     rows = [line for line in resolution.splitlines() if line.startswith("| `qmd_bridge` |")]
     ops = [row.split("|")[2].strip() for row in rows]
     assert ops == ["`query(searches, collections)`", "`search(query)`", "`vsearch(query)`", "`version()`"]
-    assert "| `query` with one `lex` search " in rows[1] and "`qmd search \"{query}\"`" in rows[1]
-    assert "| `query` with one `vec` search " in rows[2] and "`qmd vsearch \"{query}\"`" in rows[2]
+    # A search takes `type` and `query` only: qmd's schema drops any other key with no error, so `intent` is
+    # top-level. `query` reranks unless `rerank` is false; `qmd search` and `qmd vsearch` never rerank.
+    assert ("`searches` (each `{type, query}`, `type` one of `lex`, `vec` and `hyde`), `collections` and an optional "
+            "top-level `intent`") in rows[0]
+    assert "| `query` with one `lex` search and `rerank: false` " in rows[1] and "`qmd search \"{query}\"`" in rows[1]
+    assert "| `query` with one `vec` search and `rerank: false` " in rows[2] and "`qmd vsearch \"{query}\"`" in rows[2]
+    assert "so `intent` goes beside `searches`" in resolution
+    enrich_calls = [line for line in _read(REFS / "enrich.md").splitlines() if "qmd_bridge.query(searches=" in line]
+    assert len(enrich_calls) == 4 and not [line for line in enrich_calls if "intent" in line], enrich_calls
     assert ("qmd 2.9.0 registers `query`, `get`, `multi_get`, `status` and `metadata`, and no `search`, "
             "`vector_search` or `deep_search` tool") in resolution
     assert ("`npx skills add cocoindex-io/cocoindex-code` installs it as `/ccc`, and the Claude Code plugin as "

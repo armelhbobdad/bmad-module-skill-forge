@@ -60,13 +60,13 @@ Read the functions and their source files from `{extraction_inventory}`, the ext
 
 **Primary searches (BM25, always runs, no GPU/VRAM dependency):**
 
-1. **Issues/PRs:** `qmd_bridge.query(searches=[{type:'lex', query:'{module_context} {function_name}', intent:'issues-prs'}], collections={enrichment_collections})`: related discussions, scoped by module context
-2. **Changelog entries:** `qmd_bridge.query(searches=[{type:'lex', query:'{function_name} changelog', intent:'changelog'}], collections={enrichment_collections})`: version history and breaking changes (kept generic, since changelogs rarely use module paths)
-3. **Migration notes:** `qmd_bridge.query(searches=[{type:'lex', query:'{function_name} migration deprecated breaking', intent:'migration'}], collections={enrichment_collections})`: deprecation or migration context, by exact keyword matching
+1. **Issues/PRs:** `qmd_bridge.query(searches=[{type:'lex', query:'{module_context} {function_name}'}], collections={enrichment_collections})`: related discussions, scoped by module context
+2. **Changelog entries:** `qmd_bridge.query(searches=[{type:'lex', query:'{function_name} changelog'}], collections={enrichment_collections})`: version history and breaking changes (kept generic, since changelogs rarely use module paths)
+3. **Migration notes:** `qmd_bridge.query(searches=[{type:'lex', query:'{function_name} migration deprecated breaking'}], collections={enrichment_collections})`: deprecation or migration context, by exact keyword matching
 
 **Supplemental search (best-effort, requires GPU/VRAM, may fail):**
 
-4. **Semantic migration context:** `qmd_bridge.query(searches=[{type:'vec', query:'{module_context} {function_name} migration deprecated', intent:'semantic-migration'}], collections={enrichment_collections})`: adds semantic matches (synonyms, paraphrases) that BM25 keyword search may miss. Merge results with search #3, deduplicating by document ID. If the `vec`-type search fails (VRAM, GPU driver, model loading), discard silently: the BM25 (`lex`) results from search #3 provide baseline coverage.
+4. **Semantic migration context:** `qmd_bridge.query(searches=[{type:'vec', query:'{module_context} {function_name} migration deprecated'}], collections={enrichment_collections})`: adds semantic matches (synonyms, paraphrases) that BM25 keyword search may miss. Merge results with search #3, deduplicating by document ID. If the `vec`-type search fails (VRAM, GPU driver, model loading), discard silently: the BM25 (`lex`) results from search #3 provide baseline coverage.
 
 **Time limit for search #4:** give each one 60 seconds. The CLI form, `qmd vsearch`, loads its embedding model on every call, and on a CPU with other runs embedding one call can take minutes, so run it with a 60-second shell timeout (`timeout 60 qmd vsearch ...` where the shell has `timeout`, else your shell tool's time limit): exit code 124, or a call your shell tool stopped at that limit, means it timed out. An MCP `query` call cannot be stopped, so time it instead: run `date +%s` just before the call and again once it answers, and count it as timed out when the two differ by more than 60. After the first timeout, skip search #4 for every function left in this run and keep the BM25 results, and record the degradation once in the extraction inventory, which compile lists under the evidence report's warnings:
 
@@ -76,7 +76,7 @@ uv run {extractionInventoryHelper} add --inventory "{extraction_inventory}" --fi
 SKF_WARN
 ```
 
-**Tool resolution for qmd_bridge:** QMD MCP exposes a single `query` tool that accepts a `searches[]` array and a `collections` list. Each search has a `type` field (`'lex'` for BM25 keyword search, `'vec'` for semantic vector search, `'hyde'` for hypothetical-document retrieval) plus `query` and `intent` fields. Claude Code: the `query` tool of the qmd MCP server, under the prefix its install gives it. Cursor: qmd MCP server. CLI: `qmd search "{query}"` (BM25) or `qmd vsearch "{query}"` (semantic), with one `-c {collection}` for each collection of `{enrichment_collections}`. See `knowledge/tool-resolution.md`.
+**Tool resolution for qmd_bridge:** QMD MCP exposes a single `query` tool that accepts a `searches[]` array and a `collections` list. Each search has a `type` field (`'lex'` for BM25 keyword search, `'vec'` for semantic vector search, `'hyde'` for hypothetical-document retrieval) plus a `query` field; qmd drops any other key in a search, and an `intent`, when one is given, goes beside `searches`. Claude Code: the `query` tool of the qmd MCP server, under the prefix its install gives it. Cursor: qmd MCP server. CLI: `qmd search "{query}"` (BM25) or `qmd vsearch "{query}"` (semantic), with one `-c {collection}` for each collection of `{enrichment_collections}`. See `knowledge/tool-resolution.md`.
 
 **Tool probe (graceful degradation):** If any tool-not-found error surfaces while invoking `query` (e.g., legacy `vector_search` still expected by an older client, or a bridge returns "tool not registered"), treat it as a non-fatal failure for that function's enrichment and continue with the remaining functions. Do not retry against the stale `vector_search` tool name: that name was removed from the QMD MCP server. Record the degradation in context for the evidence report.
 
