@@ -19,7 +19,7 @@ So 14.1 is about trust and cost, 14.2 about checked truth, and every change that
 Skill Forge shipped ten major versions between 4 November and 15 December 2026. Each one had breaking changes, so every project had to read its migration notes before moving. From 14.0 on, releases work like this:
 
 - **14.x is additive.** A 14.x release adds features and fixes bugs. It does not remove or rename anything the [stability contract](docs/_internal/STABILITY.md) covers.
-- **A change that would move a verdict ships opt-in first.** If a change could turn a PASS into a FAIL, change a score, or stop a run that used to finish, it ships in 14.x behind a flag or a preference, runs in shadow beside the current behavior, or shows as advice. Your results stay the same until you opt in.
+- **A change that would move a verdict ships opt-in first.** If a change could turn a PASS into a FAIL, or halt a run that used to finish, it ships in 14.x behind a flag or a preference, runs in shadow beside the current behavior, or shows as advice. Bug fixes still ship in 14.x, including fixes to extraction, and a fix can move a score. The release notes say when one does.
 - **There is one 15.0.** It collects those default changes into one major release. It ships no sooner than about March 2027, and only once 14.2's shadow runs have shown in advance what each verdict change will do.
 - **Each breaking change gets a migration.** The 15.0 release notes will say, for each change, what to do.
 
@@ -74,7 +74,7 @@ No target date yet: 14.2 follows 14.1. Nothing in 14.2 is breaking either: every
 
 15.0 ships no sooner than about March 2027, and only once 14.2's shadow data shows in advance what each change below does to real skills. Each change comes with a migration. The list can still change.
 
-1. **Migration skills, the headline new capability.** A migration skill tells an agent how to move code from one version of a library to the next, with each claim cited at both versions. It is the first new kind of skill since campaign and forge-auto, and it breaks nothing.
+1. **Migration skills, the headline new capability.** A migration skill tells an agent how to move code from one version of a library to the next, with each claim cited at both versions. It is the first new compilation capability since campaign, and it breaks nothing.
 2. **Command and pattern surfaces chosen automatically** for skills of command-line tools, scripts and reference apps. Reason: these skills are scored against the wrong surface today. The export-based score stays available for one release.
 3. **Script signature decisions become authoritative.** Reason: tested code decides the same way on every run, while judges can disagree.
 4. **A `claim_gate` preference.** It defaults to advisory, and becomes a gate only if, in 14.2, at least 80% of the claims Claim Check flags are confirmed wrong on a freshly labeled set. Reason: a noisy gate would cost more trust than no gate.
@@ -96,11 +96,11 @@ The workspace is a shared, system-level cache of git clones and their tool index
 
 ### Layer 0: core workspace (shipped)
 
-Persistent clones and ccc indexes, kept across forges, projects and sessions, with no new dependency. The workspace is created on the first remote forge, under `~/.skf/workspace/` or the folder the `SKF_WORKSPACE` variable names. Each run reads the commit it needs into a private tree of its own, so parallel runs cannot move each other's checkout, and a lock guards updates to the shared clone. Any failure falls back to an ephemeral clone.
+Persistent clones and ccc indexes, kept across forges, projects and sessions, with no new dependency. The workspace is created on the first remote forge, under `~/.skf/workspace/` or the folder the `SKF_WORKSPACE` variable names. Some workflows read the commit they need into a private tree of their own, so another run cannot move their checkout: Update Skill, Create Skill on a remote source, and Audit Skill when it audits a newer upstream ref. A lock guards updates to the shared clone. Test Skill, and Audit Skill on its default path, still read the shared clone. Test Skill checks at the start that the clone holds the skill's pinned commit, but a parallel run on another version of the same repository can still move the clone while it reads. Any failure falls back to an ephemeral clone.
 
-### Layer 1: registry intelligence (light version planned for 14.2)
+### Layer 1: registry intelligence (a light version could ship in 14.2)
 
-Our own parallel test runs showed one forge waiting behind another run's indexing with no message, and qmd collections left behind after runs. So a light Layer 1 is planned for 14.2: lock waits that say what they are waiting for, and `workspace list` and `workspace clean` commands, which also list and remove the qmd collections Skill Forge registered. Indexing only the part of a clone that a brief needs comes after a design pass.
+Our own parallel test runs showed one forge waiting behind another run's indexing with no message, and qmd collections left behind after runs. So a light Layer 1 could ship in 14.2, or move to a later 14.x. It would give Test Skill, and Audit Skill on its default path, a private tree of their own, so no run reads a clone another run can move. It would also make lock waits say what they are waiting for, and add `workspace list` and `workspace clean` commands, which also list and remove the qmd collections Skill Forge registered. Indexing only the part of a clone that a brief needs comes after a design pass.
 
 The rest of Layer 1 ships when its triggers fire: a workspace with 5 or more repositories, disk complaints, forge failures from concurrent runs, or users asking what their workspace holds. **Registry:** `registry.json` with a `schema_version`, staleness thresholds, a disk budget with LRU eviction, and PID-based locking. **Commands:** `workspace remove` and `workspace migrate`. **Cross-platform hardening:** Windows long paths, case-sensitivity detection, file-lock retry. **Recovery paths:** a self-healing registry, a git health check, and graceful handling of authentication failures.
 
@@ -108,7 +108,7 @@ The rest of Layer 1 ships when its triggers fire: a workspace with 5 or more rep
 
 Ships when Layer 1 is stable and a tool meets the **Tool Maturity Gate**: a versioned schema, 6 or more months of releases, no critical security fix in the last 3 months, deletion handling in incremental updates, and support for Linux, macOS and Windows. Tenant tools keep their output inside the repository checkout (`.cocoindex_code/`, `graphify-out/` and so on), and the registry's extensible `tools` section tracks each tool's state with no tool-specific code.
 
-**Re-evaluation of December 2026: not triggered.** The re-evaluation set for the fourth quarter of 2026 found that no candidate clears the gate, and Layer 1, which Layer 2 builds on, has not shipped yet. The [candidates](#layer-2-tenant-candidates) below show where each one stands.
+**Re-evaluation of December 2026: not triggered.** It found that no candidate clears the gate, and Layer 1, which Layer 2 builds on, has not shipped yet. The [candidates](#layer-2-tenant-candidates) below show where each one stands.
 
 ### Layer 3: cross-repo intelligence (not triggered)
 
@@ -128,7 +128,7 @@ Skill Forge contributes upstream rather than forking. Three open-source candidat
 
 **Status on 2026-12-16.** This check covered each candidate's license, releases, CI platforms and published security advisories. Items marked "from April" come from the April 2026 review and were not checked again.
 
-- **[graphify](https://github.com/Graphify-Labs/graphify)**, now at `Graphify-Labs/graphify` (it was `safishamsi/graphify`) and Apache-2.0 (it was MIT). It now meets two criteria: its `graph.json` carries a `schema_version`, and it has more than six months of releases. It still fails two: its CI runs on Linux only, and it published high-severity security advisories in September and November 2026. Leiden clustering, the algorithm Layer 3 names, is an optional extra. It now also installs into AI coding assistants as a skill of its own, so Skill Forge would read its `graph.json` output as a tenant rather than wrap its commands.
+- **[graphify](https://github.com/Graphify-Labs/graphify)**, now at `Graphify-Labs/graphify` (it was `safishamsi/graphify`) and Apache-2.0 (it was MIT). It now meets two criteria: its `graph.json` carries a `schema_version`, and it has more than six months of releases. It fails one: its CI runs on Linux only. It published two high-severity security advisories, in September and November 2026. The gate counts only critical fixes, so these do not fail it. This check did not cover deletion handling. Leiden clustering, the algorithm Layer 3 names, is an optional extra. It now also installs into AI coding assistants as a skill of its own, so Skill Forge would read its `graph.json` output as a tenant rather than wrap its commands.
   - From April: a cross-repository graph-merge API, a stable documented Python API, shallow-clone validation.
 - **[CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext)**, MIT. A native multi-repository graph in embedded KùzuDB, scoped by `repo_path`, with CI on Linux, macOS and Windows. Its last release is v0.5.7, from August 2026. It still has no community detection, which Skill Forge would have to add upstream or delegate. Choosing it means the one-tier path above.
   - From April: a security review (a hardened fork claims path-traversal and Cypher-injection fixes), a stable programmatic API, shallow-clone validation.
@@ -153,7 +153,7 @@ Skill Forge checks skills against the [Agent Skills spec](https://github.com/age
 
 | When | Event | What we will decide |
 | --- | --- | --- |
-| About mid-January 2027 | 14.1 target | Run the three-skill check and publish its numbers |
+| About mid-January 2027 | 14.1 target | Publish the full re-baseline's cost and time numbers with 14.1, then run the three-skill check before each later 14.x minor |
 | 2027-01-27 | [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector) reaches six months of GitHub releases | Whether Skill Forge offers it as an opt-in scanner. Sooner if its open macOS and Windows issues close and its JSON report gains a top-level schema version |
 | 2027-02-05 | [NVIDIA SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) checkpoint | Check again the agent-harness facts the discovery pre-flight would rely on |
 | About March 2027, or later | Earliest 15.0 | Set the 15.0 date when 14.2 ships |
@@ -166,9 +166,9 @@ Skill Forge checks skills against the [Agent Skills spec](https://github.com/age
 ## Not planned, and why
 
 - **An opt-in NVIDIA SkillSpector scan.** In our tests it caught no problem the built-in security checks missed, and it warned on some of the good skills we built. We will look again on the dates above.
-- **Signing skills (OMS or Sigstore).** Skill Forge's provenance works claim by claim, through citations. A signature proves who published a skill, not that it is accurate, and it needs a decision on signing identity.
-- **Distribution through `gh skill` or as BMAD modules.** `gh skill` is still in preview. At most, Export may print a one-line hint.
-- **Agent definition files shipped as a Claude Code plugin.** They work only in Claude Code, while most people install Skill Forge through the skills CLI, so Skill Forge would behave differently between hosts.
+- **Signing skills (OpenSSF Model Signing or Sigstore).** Skill Forge's provenance works claim by claim, through citations. A signature proves who published a skill, not that it is accurate, and it needs a decision on signing identity.
+- **Distribution of generated skills through `gh skill` or as BMAD modules.** `gh skill` is still in preview. At most, Export may print a one-line hint.
+- **Agent definition files shipped as a Claude Code plugin.** They work only in Claude Code. The skills CLI is the supported way to install Skill Forge 13 or later, and installing it as a Claude Code plugin is not supported, so Skill Forge would behave differently between hosts.
 - **Per-host frontmatter overlays.** To be decided with 15.0.
 - **New input types (PDF, OpenAPI, .NET) and RAG exports.** Skill Forge goes deep on checked claims about source code rather than wide on input formats.
 - **Tessl Review's automatic fixes.** It has suggested removing provenance, which is what a Skill Forge skill is for.
