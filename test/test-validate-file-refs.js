@@ -246,7 +246,7 @@ function quietEnv() {
  * Copy the v13 fixture, write `files` over it (paths relative to its root,
  * null deletes) and run the tool on its skills/ folder.
  */
-function runV13(files = {}, flags = ['--strict']) {
+function runV13(files = {}, flags = ['--strict'], env = quietEnv()) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vfr-v13-'));
   tmpRoots.push(root);
   copyTree(V13_FIXTURE, root);
@@ -259,10 +259,7 @@ function runV13(files = {}, flags = ['--strict']) {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, body);
   }
-  const result = spawnSync(process.execPath, [TOOL, '--src-dir', path.join(root, 'skills'), ...flags], {
-    encoding: 'utf8',
-    env: quietEnv(),
-  });
+  const result = spawnSync(process.execPath, [TOOL, '--src-dir', path.join(root, 'skills'), ...flags], { encoding: 'utf8', env });
   return { root, status: result.status, out: result.stdout + result.stderr };
 }
 
@@ -335,7 +332,8 @@ test("without --src-dir, the checkout's layout picks skills/ (v13) or src/ (v12)
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vfr-checkout-'));
     tmpRoots.push(root);
     fs.mkdirSync(path.join(root, 'tools'));
-    for (const name of ['validate-file-refs.js', 'layout.js'])
+    fs.mkdirSync(path.join(root, 'tools', 'cli', 'lib'), { recursive: true });
+    for (const name of ['validate-file-refs.js', 'layout.js', 'prose-contract.js', path.join('cli', 'lib', 'python.js')])
       fs.copyFileSync(path.join(__dirname, '..', 'tools', name), path.join(root, 'tools', name));
     fs.symlinkSync(path.join(__dirname, '..', 'node_modules'), path.join(root, 'node_modules'), 'junction');
     tree(root);
@@ -357,6 +355,193 @@ test("without --src-dir, the checkout's layout picks skills/ (v13) or src/ (v12)
   assert.ok(v12.out.includes(`Validating file references in: ${path.join(v12.root, 'src')}\n`), v12.out);
   assert.match(v12.out, /Unpaired src\/ paths: 1/);
 });
+
+// --- Prose contracts: helper-flag --------------------------------------------
+
+const prose = require(path.join(__dirname, '..', 'tools', 'prose-contract.js'));
+
+test('shellWords: quotes, $(...) and {placeholders} stay whole; an operator ends the command', () => {
+  const words = prose.shellWords(`rec --warning "$(cat "{a b}" --x)" {each path, quoted} 'it --y' --z 2> err | jq`);
+  assert.deepStrictEqual(
+    words.map((w) => [w.text, w.quoted]),
+    [
+      ['rec', false],
+      ['--warning', false],
+      ['"$(cat "{a b}" --x)"', true],
+      ['{each path, quoted}', false],
+      ["'it --y'", true],
+      ['--z', false],
+      ['2', false],
+    ],
+  );
+});
+
+test('commandsIn: fenced lines join on a trailing backslash, a heredoc body is skipped, inline spans count', () => {
+  const md = [
+    'Run `uv run {h} a --one`.', // 1
+    '```bash', // 2
+    'uv run {h} b \\', // 3
+    '  --two', // 4
+    "uv run {h} c <<'EOF'", // 5
+    'uv run {h} d --not-a-command', // 6
+    'EOF', // 7
+    '```', // 8
+    'Then `x`.', // 9
+  ].join('\n');
+  assert.deepStrictEqual(
+    prose.commandsIn(md).map((c) => [c.line, c.text.replaceAll(/\s+/g, ' ')]),
+    [
+      [1, 'uv run {h} a --one'],
+      [3, 'uv run {h} b --two'],
+      [5, "uv run {h} c <<'EOF'"],
+      [9, 'x'],
+    ],
+  );
+});
+
+test("helperRuns: uv's own options before the script are skipped", () => {
+  const runs = prose.helperRuns('uv run --no-project --with pyyaml "{h}" sub --f');
+  assert.deepStrictEqual(
+    runs.map((r) => [r.script, r.words.map((w) => w.text)]),
+    [['{h}', ['sub', '--f']]],
+  );
+});
+
+const SURFACE = {
+  parser: {
+    flags: { '-h': false, '--help': false, '--verbose': false, '--format': true },
+    positionals: 1,
+    abbrev: true,
+    subs: {
+      emit: { flags: { '-h': false, '--help': false, '--run-dir': true }, positionals: 0, abbrev: true, subs: {} },
+      record: { flags: { '-h': false, '--help': false, '--warning': true }, positionals: 0, abbrev: true, subs: {} },
+    },
+  },
+  extra: [],
+  opaque: [],
+};
+
+test('checkHelperRun: flags are judged against the subcommand they follow', () => {
+  const check = (cmd) => prose.checkHelperRun(prose.helperRuns(cmd)[0].words, SURFACE, 'h.py');
+  assert.deepStrictEqual(check('uv run {h} --format json "{folder}" emit --run-dir "{d}" [--help]'), []);
+  assert.deepStrictEqual(check('uv run {h} {folder} emit --warning "x --nope"'), ['h.py emit does not accept --warning']);
+  assert.deepStrictEqual(check('uv run {h} {folder} emitt'), ['h.py has no subcommand emitt (it has emit, record)']);
+  assert.deepStrictEqual(check('uv run {h} --nope {folder} record'), ['h.py does not accept --nope before its subcommand']);
+  // A subcommand given as a placeholder cannot be told: any flag of the helper passes, others do not
+  assert.deepStrictEqual(check('uv run {h} {folder} {sub} --warning --run-dir --zz'), ['h.py does not accept --zz']);
+  // An opaque reading, or flags the helper reads by hand, never fail a run
+  assert.deepStrictEqual(prose.checkHelperRun(prose.helperRuns('uv run {h} --zz')[0].words, { ...SURFACE, opaque: ['x'] }, 'h.py'), []);
+  assert.deepStrictEqual(
+    prose.checkHelperRun(prose.helperRuns('uv run {h} {f} emit --zz')[0].words, { ...SURFACE, extra: ['--zz'] }, 'h.py'),
+    [],
+  );
+});
+
+// A helper with the argparse shapes SKF's helpers use: a subcommand loop over
+// literal pairs, a wrapper that returns add_parser, a shared-flags function,
+// a mutually exclusive group, and a by-hand reader behind parse_known_args.
+const DEMO_CLI = `import argparse, sys
+
+FLAGS = ("--alpha", "--beta")
+
+
+def common(p):
+    p.add_argument("--run-dir", required=True)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="skf-demo-cli")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    def command(name, text):
+        return sub.add_parser(name, help=text)
+
+    emit = command("emit", "emit it")
+    common(emit)
+    kind = emit.add_mutually_exclusive_group()
+    kind.add_argument("--warning", action="append")
+    for name, text in (("find", "find it"), ("list", "list them")):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("--forge-data")
+    return parser
+
+
+def main(argv=None):
+    return build_parser().parse_args(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+`;
+
+const DEMO_HAND = `import argparse, sys
+
+
+def main(argv):
+    _, argv = argparse.ArgumentParser(prog="skf-demo-hand").parse_known_args(argv)
+    if argv and argv[0] == "--root":
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
+`;
+
+/** A step file of the fixture's skf-init-forge that binds the demo helpers and runs `body`. */
+function helperStep(body) {
+  return (
+    "---\ndemoCliHelper: '{project-root}/_bmad/skf/scripts/skf-demo-cli.py'\n---\n\n# Step\n\n" +
+    'Bind `{handHelper}` ← `{project-root}/_bmad/skf/scripts/skf-demo-hand.py`, then run:\n\n' +
+    body
+  );
+}
+
+const HELPERS = {
+  'skills/bmod-skf/scripts/skf-demo-cli.py': DEMO_CLI,
+  'skills/bmod-skf/scripts/skf-demo-hand.py': DEMO_HAND,
+};
+
+test('v13 helper-flag: commands that match the helpers pass --strict', () => {
+  const { status, out } = runV13({
+    ...HELPERS,
+    'skills/skf-init-forge/references/run.md': helperStep(
+      '```bash\nuv run {demoCliHelper} emit --run-dir "{run_dir}" \\\n  --warning "$(cat x --nope)"\n' +
+        'uv run "{demoCliHelper}" list --forge-data "{forge_data_folder}" 2> err.txt\n```\n\n' +
+        'Then `uv run {handHelper} --root "{skills_output_folder}"` and `uv run {project-root}/_bmad/skf/scripts/skf-demo-cli.py find --help`.\n',
+    ),
+  });
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /Prose-contract issues: 0/);
+});
+
+test('v13 helper-flag: a flag, or a subcommand, the helper does not accept fails --strict at its line', () => {
+  const { status, out } = runV13({
+    ...HELPERS,
+    'skills/skf-init-forge/references/run.md': helperStep(
+      '```bash\nuv run {demoCliHelper} find --run-dir "{run_dir}"\n```\n\n' +
+        'Then `uv run {demoCliHelper} emitt --run-dir x` and `uv run {handHelper} --rooot x`.\n',
+    ),
+  });
+  assert.strictEqual(status, 1, out);
+  const at = (line, reason) => `[HELPER-FLAG] ${path.join('skills', 'skf-init-forge', 'references', 'run.md')}:${line}: ${reason}`;
+  assert.ok(out.includes(at(10, 'skf-demo-cli.py find does not accept --run-dir')), out);
+  assert.ok(out.includes(at(13, 'skf-demo-cli.py has no subcommand emitt (it has emit, find, list)')), out);
+  assert.ok(out.includes(at(13, 'skf-demo-hand.py does not accept --rooot')), out);
+  assert.match(out, /Prose-contract issues: 3/);
+});
+
+if (process.platform !== 'win32') {
+  test('v13 helper-flag: with no Python to read the helpers, the rule says it could not run and --strict fails', () => {
+    const { status, out } = runV13(
+      { ...HELPERS, 'skills/skf-init-forge/references/run.md': helperStep('`uv run {demoCliHelper} find`\n') },
+      ['--strict'],
+      { ...quietEnv(), PATH: '' },
+    );
+    assert.strictEqual(status, 1, out);
+    assert.match(out, /\[HELPER-FLAG] skills:0: the rule could not run: no Python 3\.11 or later was found/);
+  });
+}
 
 for (const root of tmpRoots) fs.rmSync(root, { recursive: true, force: true });
 

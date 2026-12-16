@@ -38,6 +38,11 @@
  * - {skill-root}/<p> resolves from the folder of the skill that names it
  *   (a path holding a {placeholder} or a * is not checked).
  * - The src/ twin rule is dropped: SKF 13 has no src/ fallback.
+ * - The prose-contract rules (tools/prose-contract.js) read the markdown:
+ *   [HELPER-FLAG] a command that runs an SKF helper passes a flag, or names
+ *   a subcommand, that the helper's argparse definitions do not accept (the
+ *   helpers are read with Python's ast, never run; with no Python 3.11 or
+ *   later the rule reports that it could not run).
  * A v12 tree (src/) is checked as before.
  *
  * Usage:
@@ -56,6 +61,8 @@ const path = require('node:path');
 const yaml = require('yaml');
 const { parse: parseCsv } = require('csv-parse/sync');
 const { LAYOUTS, layoutOf } = require('./layout.js');
+const proseContract = require('./prose-contract.js');
+const { findPython } = require('./cli/lib/python.js');
 
 // --src-dir points the tool at another tree (its own tests use fixture trees);
 // the parent of that directory becomes the root for displayed paths. The
@@ -589,6 +596,29 @@ function findSrcPathRefs(content) {
   return refs;
 }
 
+// --- Prose Contracts (v13) ---
+
+/**
+ * Run the prose-contract rules of tools/prose-contract.js over the tree's
+ * markdown files. Returns [{file, line, rule, ref, reason}], in file order.
+ */
+function runProseContracts(markdown) {
+  const issues = [];
+  const resolveHelper = proseContract.helperResolver({
+    files: markdown,
+    mapInstalled: (value) => mapInstalledToSource(value),
+    skillDirOf,
+    moduleRoot: MODULE_ROOT_DIR,
+  });
+  const helperFlags = proseContract.checkHelperFlags({ files: markdown, python: findPython(), resolveHelper });
+  issues.push(...helperFlags.issues);
+  if (helperFlags.skipped) {
+    issues.push({ file: SRC_DIR, line: 0, rule: 'helper-flag', ref: '', reason: `the rule could not run: ${helperFlags.skipped}` });
+  }
+  const order = new Map(markdown.map(({ file }, i) => [file, i]));
+  return issues.sort((a, b) => (order.get(a.file) ?? -1) - (order.get(b.file) ?? -1) || a.line - b.line);
+}
+
 // --- Exports (for testing) ---
 module.exports = { extractCsvRefs, findSrcPathRefs, PAIR_SCAN_EXTENSIONS };
 
@@ -613,11 +643,13 @@ if (require.main === module) {
   let totalUnpaired = 0;
   let filesWithIssues = 0;
   const allIssues = []; // Collect for $GITHUB_STEP_SUMMARY
+  const markdown = []; // v13: the prose-contract rules read these
 
   for (const filePath of files) {
     const relativePath = path.relative(PROJECT_ROOT, filePath);
     const content = fs.readFileSync(filePath, 'utf-8');
     const ext = path.extname(filePath);
+    if (V13 && ext === '.md') markdown.push({ file: filePath, content });
 
     // Extract references (the .py, .toml and .json files are read only for
     // the src/-path check below)
@@ -728,6 +760,20 @@ if (require.main === module) {
     }
   }
 
+  // Prose contracts (v13): what the workflows' prose says against what it names
+  const proseIssues = V13 ? runProseContracts(markdown) : [];
+  if (proseIssues.length > 0) {
+    console.log('\nProse contracts');
+    for (const issue of proseIssues) {
+      const rel = path.relative(PROJECT_ROOT, issue.file);
+      console.log(`  [${issue.rule.toUpperCase()}] ${rel}:${issue.line}: ${issue.reason}`);
+      allIssues.push({ file: rel, line: issue.line, ref: issue.ref, issue: issue.rule });
+      if (process.env.GITHUB_ACTIONS) {
+        console.log(`::warning file=${rel},line=${issue.line}::${escapeAnnotation(`${issue.rule}: ${issue.reason}`)}`);
+      }
+    }
+  }
+
   // Summary
   console.log(`\n${'─'.repeat(60)}`);
   console.log(`\nSummary:`);
@@ -736,8 +782,9 @@ if (require.main === module) {
   console.log(`   Broken references: ${brokenRefs}`);
   console.log(`   Absolute path leaks: ${totalLeaks}`);
   if (!V13) console.log(`   Unpaired src/ paths: ${totalUnpaired}`);
+  if (V13) console.log(`   Prose-contract issues: ${proseIssues.length}`);
 
-  const hasIssues = brokenRefs > 0 || totalLeaks > 0 || totalUnpaired > 0;
+  const hasIssues = brokenRefs > 0 || totalLeaks > 0 || totalUnpaired > 0 || proseIssues.length > 0;
 
   if (hasIssues) {
     console.log(`\n   ${filesWithIssues} file(s) with issues`);
@@ -764,7 +811,7 @@ if (require.main === module) {
       }
       summary += '\n';
     }
-    summary += `**${files.length} files scanned, ${totalRefs} references checked, ${brokenRefs + totalLeaks + totalUnpaired} issues found**\n`;
+    summary += `**${files.length} files scanned, ${totalRefs} references checked, ${brokenRefs + totalLeaks + totalUnpaired + proseIssues.length} issues found**\n`;
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   }
 
