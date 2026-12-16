@@ -113,7 +113,7 @@ def test_the_result_and_finding_keys_are_the_ones_the_steps_read():
     assert mod.REQUIRED_KEYS == ("security_result", "scanner", "findings", "errors", "note")
     # N09: two keys added after the five 14.0 printed, which `parse` still reads alone
     assert mod.RESULT_KEYS == mod.REQUIRED_KEYS + ("security_coverage", "notices")
-    assert mod.COVERAGE_KEYS == ("files_read", "files_not_read", "not_read", "complete")
+    assert mod.COVERAGE_KEYS == ("files_read", "files_not_read", "not_read", "media_not_read", "complete")
     assert (mod.SEVERITIES, mod.NOTICE_SEVERITY) == (("high", "review"), "info")
     assert mod.FINDING_KEYS == ("rule", "severity", "file", "line", "excerpt", "detail", "in_code", "text")
     assert set(mod.RULE_TITLES) == {
@@ -145,8 +145,8 @@ def test_a_clean_package_passes(tmp_path):
                            "assets/logo.png": b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"})
     assert out == {"security_result": "pass", "scanner": "skf-builtin-checks@1", "findings": [], "errors": [],
                    "note": "the built-in checks found nothing in 2 files; 1 image, font, audio or video file not read",
-                   "security_coverage": {"files_read": 2, "files_not_read": 1, "complete": True, "not_read": [
-                       {"file": "assets/logo.png", "reason": "an image, font, audio or video file, counted, not read"}]},
+                   "security_coverage": {"files_read": 2, "files_not_read": 1, "not_read": [], "media_not_read": 1,
+                                         "complete": True},
                    "notices": []}
 
 
@@ -358,11 +358,13 @@ def test_a_package_that_passes_still_passes_with_a_garbled_file_in_it(tmp_path):
     assert [(n["rule"], n["severity"], n["file"], n["line"], n["detail"]) for n in after["notices"]] == [
         ("package.unscanned_file", "info", rel, None, why) for rel, why in LOSSY.items()]
     assert all(tuple(n) == mod.FINDING_KEYS for n in after["notices"])
-    assert after["notices"][0]["text"] == f"references/bom.md: a file the checks could not read (info): {LOSSY['references/bom.md']}"
+    # a notice keeps the rule id with a title of its own: the checks read the file, only in part
+    assert after["notices"][0]["text"] == (f"references/bom.md: a file the checks read only in part (info): "
+                                           f"{LOSSY['references/bom.md']}")
     assert after["note"] == ("the built-in checks found nothing in 5 files; 3 files read only in part, with bytes that "
                              "do not decode: references/bom.md, references/latin1.md, references/stray.md")
     assert after["security_coverage"] == {
-        "files_read": 2, "files_not_read": 3, "complete": True,
+        "files_read": 2, "files_not_read": 3, "media_not_read": 0, "complete": True,
         "not_read": [{"file": rel, "reason": why} for rel, why in LOSSY.items()]}
     # what the steps read through `parse` is a pass too, with the coverage and notices carried
     parsed = mod.classify(0, json.dumps(after))
@@ -381,17 +383,16 @@ def test_a_garbled_file_changes_no_finding_a_warn_already_had(tmp_path):
                            "part, with bytes that do not decode: references/latin1.md")
 
 
-def test_a_media_only_package_passes_and_lists_what_it_did_not_read(tmp_path):
-    """The plan's metric: `pass` with a non-empty not-read list. Media are counted, never a finding."""
+def test_a_media_only_package_passes_and_counts_what_it_did_not_read(tmp_path):
+    """The plan's metric: `pass` with files counted but not read. Media are counted, never a finding, and no list
+    names them: the note and media_not_read count them."""
     png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
     out = _scan(tmp_path, {"SKILL.md": SKILL, "assets/a.png": png, "assets/font.woff2": b"wOF2\x00\x01",
                            "assets/big.mp4": b"\x00" * (mod.MAX_TEXT_BYTES + 1)})
     assert (out["security_result"], out["findings"], out["notices"]) == ("pass", [], [])
-    assert out["security_coverage"] == {"files_read": 1, "files_not_read": 3, "complete": True, "not_read": [
-        {"file": "assets/a.png", "reason": "an image, font, audio or video file, counted, not read"},
-        {"file": "assets/big.mp4", "reason": f"an image, font, audio or video file of {mod.MAX_TEXT_BYTES + 1} "
-                                             "bytes, counted, not read"},
-        {"file": "assets/font.woff2", "reason": "an image, font, audio or video file, counted, not read"}]}
+    assert out["security_coverage"] == {"files_read": 1, "files_not_read": 3, "not_read": [], "media_not_read": 3,
+                                        "complete": True}
+    assert out["note"].endswith("; 3 image, font, audio or video files not read")
 
 
 def test_every_unscanned_finding_is_also_in_the_not_read_list(tmp_path):
@@ -405,9 +406,20 @@ def test_every_unscanned_finding_is_also_in_the_not_read_list(tmp_path):
 
 
 def test_the_not_read_list_is_capped_and_its_count_is_not(tmp_path):
-    files = {"SKILL.md": SKILL, **{f"assets/{i:03}.png": b"\x00" for i in range(mod.MAX_FINDINGS + 5)}}
+    files = {"SKILL.md": SKILL, **{f"bin/{i:03}.so": b"\x00" for i in range(mod.MAX_FINDINGS + 5)}}
     coverage = _scan(tmp_path, files)["security_coverage"]
     assert coverage["files_not_read"] == mod.MAX_FINDINGS + 5 and len(coverage["not_read"]) == mod.MAX_FINDINGS
+
+
+def test_an_asset_heavy_package_keeps_its_coverage_short(tmp_path):
+    """Create, Update, Stack and Export print the scan's JSON into the agent's context: 205 images add a count,
+    not 205 entries with the same reason."""
+    files = {"SKILL.md": SKILL, **{f"assets/{i:03}.png": b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+                                    for i in range(mod.MAX_FINDINGS + 5)}}
+    out = _scan(tmp_path, files)
+    assert out["security_coverage"] == {"files_read": 1, "files_not_read": mod.MAX_FINDINGS + 5, "not_read": [],
+                                        "media_not_read": mod.MAX_FINDINGS + 5, "complete": True}
+    assert len(json.dumps(out)) < 1000
 
 
 def test_the_note_names_three_garbled_files_and_counts_the_rest(tmp_path):
@@ -421,7 +433,19 @@ def test_coverage_is_incomplete_when_the_time_limit_stops_the_scan(tmp_path):
     times = iter([0.0] + [1000.0] * 50)
     out = mod.run_scan(_package(tmp_path / "pkg", {"SKILL.md": SKILL}), timeout=10, clock=lambda: next(times))
     assert out["security_result"] == "skipped"
-    assert out["security_coverage"] == {"files_read": 0, "files_not_read": 0, "not_read": [], "complete": False}
+    assert out["security_coverage"] == {"files_read": 0, "files_not_read": 0, "not_read": [], "media_not_read": 0,
+                                        "complete": False}
+
+
+def test_a_scan_the_time_limit_stopped_names_its_garbled_files_too(tmp_path):
+    """The skipped note carries the same suffix as a pass or a warn, so every result names the files read only in
+    part."""
+    scan = mod.Scan(tmp_path, 10, lambda: 0.0)
+    scan.text_files, scan.lossy_files, scan.lossy_names, scan.timed_out = 2, 1, ["r/a.md"], True
+    out = mod._summary(scan)
+    assert out["security_result"] == "skipped"
+    assert out["note"] == ("the scan stopped at its 10 s limit after 2 files and found nothing; 1 file read only in "
+                           "part, with bytes that do not decode: r/a.md")
 
 
 def test_a_result_with_no_walk_has_no_coverage(tmp_path):

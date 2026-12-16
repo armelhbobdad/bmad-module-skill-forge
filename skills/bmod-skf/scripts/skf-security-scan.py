@@ -121,15 +121,18 @@ reads a saved result that has only the REQUIRED_KEYS, as 14.0 wrote it):
   note             one line the step files record with security_result
   security_coverage
                    what the checks read, with the keys in COVERAGE_KEYS:
-                   {files_read, files_not_read, not_read, complete}:
-                   files_read counts the files every check read whole,
-                   files_not_read every file counted but not read whole
-                   (a package.unscanned_file finding or notice, an image,
-                   font, audio or video file the note counts), not_read
-                   lists them as {file, reason}, sorted, at most
-                   MAX_FINDINGS, and complete is false when the time limit
-                   stopped the scan before every entry was reached. Null
-                   when the scan did not walk the package.
+                   {files_read, files_not_read, not_read, media_not_read,
+                   complete}: files_read counts the files every check read
+                   whole, files_not_read every file counted but not read
+                   whole (a package.unscanned_file finding or notice, an
+                   image, font, audio or video file the note counts),
+                   not_read lists the ones that are not image, font, audio
+                   or video files as {file, reason}, sorted, at most
+                   MAX_FINDINGS, media_not_read counts the image, font,
+                   audio and video files (the note counts them too, so
+                   no list names them), and complete is false when the time
+                   limit stopped the scan before every entry was reached.
+                   Null when the scan did not walk the package.
   notices          info findings, in the shape of `findings`: what the
                    checks read only in part. They never change
                    security_result, and nothing that counts findings
@@ -178,10 +181,13 @@ SCANNER = "skf-builtin-checks@1"
 DEFAULT_TIMEOUT_SEC = 110
 REQUIRED_KEYS = ("security_result", "scanner", "findings", "errors", "note")
 RESULT_KEYS = REQUIRED_KEYS + ("security_coverage", "notices")
-COVERAGE_KEYS = ("files_read", "files_not_read", "not_read", "complete")
+COVERAGE_KEYS = ("files_read", "files_not_read", "not_read", "media_not_read", "complete")
 FINDING_KEYS = ("rule", "severity", "file", "line", "excerpt", "detail", "in_code", "text")
 SEVERITIES = ("high", "review")
 NOTICE_SEVERITY = "info"  # a notice's: never a finding, never moves security_result
+# A notice keeps package.unscanned_file's rule id with a title of its own: the checks read the file, with the bytes
+# that do not decode replaced.
+NOTICE_TITLE = "a file the checks read only in part"
 NOTE_NAMES = 3  # the files read only in part the note names; security_coverage lists them all
 MAX_TEXT_BYTES = 5 * 1024 * 1024
 MAX_ENTRIES = 20000
@@ -964,9 +970,8 @@ class Scan:
         self.unread.append((rel, why))
 
     def counted(self, rel: str, why: str) -> None:
-        """A media file the note counts: not read, and no finding names it."""
+        """A media file the note counts: not read, and no finding or not_read entry names it."""
         self.media_files += 1
-        self.unread.append((rel, why))
 
     def lossy(self, rel: str, why: str) -> None:
         """A text file whose bytes do not decode cleanly: an info notice, which changes no security_result."""
@@ -974,7 +979,8 @@ class Scan:
         self.lossy_names.append(rel)
         self.unread.append((rel, why))
         if len(self.notices) < MAX_FINDINGS:
-            self.notices.append(_finding("package.unscanned_file", NOTICE_SEVERITY, rel, None, "", why))
+            self.notices.append(_finding("package.unscanned_file", NOTICE_SEVERITY, rel, None, "", why,
+                                         title=NOTICE_TITLE))
 
     # -- walking -----------------------------------------------------------
 
@@ -1288,13 +1294,15 @@ def _last_line(text: str) -> str:
     return _one_line(redact(lines[-1])) if lines else ""
 
 
-def _finding(rule: str, severity: str, rel: str, line: int | None, shown, detail: str, in_code: bool = False) -> dict:
-    """One finding or notice in the FINDING_KEYS shape; `shown`, the excerpt or a callable giving it."""
+def _finding(rule: str, severity: str, rel: str, line: int | None, shown, detail: str, in_code: bool = False,
+             title: str | None = None) -> dict:
+    """One finding or notice in the FINDING_KEYS shape; `shown`, the excerpt or a callable giving it, and `title`,
+    the text's title when it is not the rule's own (a notice's)."""
     shown = shown() if callable(shown) else shown
     detail = _clip(detail)
     rel = redact(rel)  # a file named after a token is shown redacted too
     where = f"{rel}:{line}" if line else rel
-    text = f"{where}: {RULE_TITLES[rule]} ({severity})"
+    text = f"{where}: {title or RULE_TITLES[rule]} ({severity})"
     if detail:
         text += f": {detail}"
     if shown:
@@ -1312,9 +1320,9 @@ def result(security_result: str, note: str, findings: list | None = None, errors
 
 def _coverage(scan: "Scan") -> dict:
     unread = sorted(scan.unread)
-    return {"files_read": scan.text_files - scan.lossy_files, "files_not_read": len(unread),
+    return {"files_read": scan.text_files - scan.lossy_files, "files_not_read": len(unread) + scan.media_files,
             "not_read": [{"file": redact(rel), "reason": _clip(redact(why))} for rel, why in unread[:MAX_FINDINGS]],
-            "complete": not scan.timed_out}
+            "media_not_read": scan.media_files, "complete": not scan.timed_out}
 
 
 def _plural(count: int, word: str) -> str:
@@ -1325,11 +1333,13 @@ def _summary(scan: Scan) -> dict:
     files = _plural(scan.text_files, "file")
     media = (f"; {_plural(scan.media_files, 'image, font, audio or video file')} not read"
              if scan.media_files else "")
+    lossy = ""
     if scan.lossy_files:
         names = sorted(scan.lossy_names)
         shown = ", ".join(names[:NOTE_NAMES]) + (f" and {len(names) - NOTE_NAMES} more" if len(names) > NOTE_NAMES
                                                   else "")
-        media += f"; {_plural(scan.lossy_files, 'file')} read only in part, with bytes that do not decode: {shown}"
+        lossy = f"; {_plural(scan.lossy_files, 'file')} read only in part, with bytes that do not decode: {shown}"
+    media += lossy
     coverage, notices = _coverage(scan), scan.notices
     if scan.total:
         note = (f"the built-in checks reported {_plural(scan.total, 'finding')} ({scan.counts['high']} high, "
@@ -1341,7 +1351,7 @@ def _summary(scan: Scan) -> dict:
         return result("warn", note + media, scan.findings, scan.errors, coverage, notices)
     if scan.timed_out:
         return result("skipped", f"the scan stopped at its {scan.timeout:g} s limit after {files} and found "
-                                 "nothing", errors=scan.errors, coverage=coverage, notices=notices)
+                                 f"nothing{lossy}", errors=scan.errors, coverage=coverage, notices=notices)
     return result("pass", f"the built-in checks found nothing in {files}{media}", errors=scan.errors,
                   coverage=coverage, notices=notices)
 
