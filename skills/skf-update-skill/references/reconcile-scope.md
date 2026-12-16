@@ -160,7 +160,7 @@ The halt leaves `{run_dir}` in place, with the decisions the gates below recorde
    - **`no-report`**: no finished drift report under `{forge_data_folder}/{skill_name}/{baseline_version}/` (a report a halted audit left counts as none). **Skip §1c entirely**: proceed to step 6's summary line (omit). detect-changes.md §2.2's post-detection deletion-ratio trigger still catches major restructures.
    - **`no-candidates`**: report exists but the Out-of-Scope section is absent or empty. Proceed to step 6's summary line with `"no out-of-scope observations in drift report."`
    - **`candidates-found`**: iterate `classified[]`:
-     - `status: "already-in-scope"` → skip silently (`prior_action: "promoted"`).
+     - `status: "already-in-scope"` → skip silently: a prior run promoted it (`prior_action: "promoted"`), or a `scope.include` glob already takes the path and no `scope.exclude` glob does (`covered_by` names that glob), so Category A extracts it with no promotion. Only a plain path counts as covered; a candidate written as a glob (`*`, `?`) is asked about.
      - `status: "pre-decided-skipped"` → honor silently (`prior_action: "skipped"`).
      - `status: "pre-decided-demoted"` → record as `pre_decided`; do not re-prompt (`prior_action` ∈ `demoted-include`, `demoted-exclude`).
      - `status: "unresolved"` → continue to step 3 (user prompt). A `prior_action` of `deferred-headless` marks a path a headless run deferred (the legacy `skipped` amendment with reason `headless: no user to prompt` reads the same): a person decides it now.
@@ -191,10 +191,10 @@ The halt leaves `{run_dir}` in place, with the decisions the gates below recorde
 
 6. **Summary:** After all candidates are resolved (or none were found):
 
-   - `"Scope reconciliation: {N} candidates, {P} promoted, {S} skipped, {D} deferred to an interactive run, {A} pre-decided from amendments."`
+   - `"Scope reconciliation: {N} candidates, {P} promoted, {S} skipped, {D} deferred to an interactive run, {A} pre-decided from amendments, {C} already in scope through a scope.include glob."`, `{A}` being `summary.pre_decided_count` and `{C}` `summary.covered_count`.
    - If N = 0 (section absent or empty): `"Scope reconciliation: no out-of-scope observations in drift report."`
    - If §1c was skipped entirely (a docs-only skill, no skill brief or no drift report): omit this line; detect-changes.md §2.2 will still run.
 
-**Record for evidence report:** append the record `scope_reconciliation_pre: {drift_report: path, candidates: N, promoted: P, skipped: S, deferred: D, pre_decided: A, decisions: [{path, action, evidence}]}` to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `scope_reconciliation_pre` (none when §1c was skipped).
+**Record for evidence report:** append the record `scope_reconciliation_pre: {drift_report: path, candidates: N, promoted: P, skipped: S, deferred: D, pre_decided: A, covered: C, decisions: [{path, action, evidence}]}` to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `scope_reconciliation_pre` (none when §1c was skipped).
 
 This step auto-proceeds: once §1b and §1c are done, load, read the full file, then execute `{nextStepFile}`.

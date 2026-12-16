@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  Update Skill's scope check for new public API that an audit found outside the brief no longer asks about a file the brief's `scope.include` already takes. Before, it checked only the brief's recorded decisions, so it asked [P] Promote or [S] Skip about such a file (18 files for cocoindex v1.4.0, 5 for cognee v1.6.14): [P] wrote an include that repeated an existing glob and listed the file as added, and [S] recorded a skip for a file the run extracts anyway. Now a file an include glob takes, and no `scope.exclude` glob takes, counts as already in scope, with no question and no amendment, and `skf-provenance-gap-dispatch.py dispatch` names the glob in the new `covered_by` field and counts such files in `summary.covered_count`. A file an exclude also takes, a path written as a glob, and a file a person already decided on are handled as before.

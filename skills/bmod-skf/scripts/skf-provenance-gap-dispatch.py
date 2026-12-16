@@ -24,6 +24,13 @@ deterministic operations before the LLM can prompt the user:
        it for a person: unresolved, so the next interactive run asks
      - no matching amendment → unresolved (caller prompts user)
 
+     An unresolved candidate that is a plain path (no `*` or `?`) a
+     `scope.include` glob already takes, and no `scope.exclude` glob takes,
+     is `already-in-scope` instead, with that glob as `covered_by`: Category
+     A's in-scope test (an exclude wins over an include) already extracts
+     it, so there is nothing to ask, and a promotion would only repeat the
+     glob. A glob candidate is asked about as before.
+
      A `skipped` amendment whose reason is `headless: no user to prompt`
      is the automatic skip a headless run wrote before `deferred-headless`
      existed. No person declined the path, so it counts as
@@ -56,14 +63,20 @@ Output JSON (stdout):
                 | "unresolved",
         "prior_action": "promoted" | "skipped"
                       | "demoted-include" | "demoted-exclude"
-                      | "deferred-headless" | null
+                      | "deferred-headless" | null,
+        "covered_by": "<scope.include glob>" | null
       }, ...
     ],
     "summary": {
       "pre_decided_count": N,
+      "covered_count":     N,
       "unresolved_count":  N
     }
   }
+
+`pre_decided_count` counts the candidates an amendment decides,
+`covered_count` those a `scope.include` glob already takes (`covered_by`
+set), and `unresolved_count` the rest.
 
 `status` field shortcuts the caller:
   - `no-report`     → no finished drift report exists; §1c skipped entirely
@@ -357,14 +370,35 @@ def load_brief(brief_path: Path) -> dict:
     return brief
 
 
+def _covering_include(path: str, includes: list[str], excludes: list[str]) -> str | None:
+    """The first scope.include glob that takes `path`, a plain path (no `*` or `?`), when no scope.exclude glob
+    takes it, by the in-scope test Category A applies (skf-resolve-authoritative-files.py's scope_match); else
+    None."""
+    if not includes or any(char in path for char in "*?"):
+        return None
+    resolver = _resolver()
+    rel = resolver.normalize_rel_path(path)
+    norm = [resolver.normalize_rel_path(p) for p in includes]
+    if not resolver.scope_match(rel, norm, [resolver.normalize_rel_path(p) for p in excludes])[0]:
+        return None
+    return next(p for p, n in zip(includes, norm) if resolver.glob_match(rel, n))
+
+
 def reconcile(candidates: list[dict], brief: dict) -> list[dict]:
-    """Classify each candidate against brief.scope.amendments[]."""
+    """Classify each candidate against brief.scope.amendments[], then an unresolved one against the brief's
+    scope.include and scope.exclude globs (_covering_include)."""
     scope = brief.get("scope")
     amendments = []
     if isinstance(scope, dict):
         amendments = scope.get("amendments") or []
     if not isinstance(amendments, list):
         amendments = []
+    includes, excludes = [], []
+    if isinstance(scope, dict):
+        includes = [p for p in scope.get("include") or [] if isinstance(p, str)] \
+            if isinstance(scope.get("include"), list) else []
+        excludes = [p for p in scope.get("exclude") or [] if isinstance(p, str)] \
+            if isinstance(scope.get("exclude"), list) else []
 
     # index amendments by path → list of actions (most recent first preserved)
     by_path: dict[str, list[str]] = {}
@@ -382,12 +416,16 @@ def reconcile(candidates: list[dict], brief: dict) -> list[dict]:
         evidence = candidate.get("evidence", "")
         prior_actions = by_path.get(path, [])
         status, prior_action = _classify(prior_actions)
+        covered = _covering_include(path, includes, excludes) if status == _UNRESOLVED else None
+        if covered is not None:
+            status = _ALREADY_IN_SCOPE
         classified.append(
             {
                 "path": path,
                 "evidence": evidence,
                 "status": status,
                 "prior_action": prior_action,
+                "covered_by": covered,
             }
         )
     return classified
@@ -445,7 +483,7 @@ def dispatch(
             "report_path": None,
             "candidates_total": 0,
             "classified": [],
-            "summary": {"pre_decided_count": 0, "unresolved_count": 0},
+            "summary": {"pre_decided_count": 0, "covered_count": 0, "unresolved_count": 0},
         }
 
     text = report.read_text(encoding="utf-8")
@@ -456,7 +494,7 @@ def dispatch(
             "report_path": str(report),
             "candidates_total": 0,
             "classified": [],
-            "summary": {"pre_decided_count": 0, "unresolved_count": 0},
+            "summary": {"pre_decided_count": 0, "covered_count": 0, "unresolved_count": 0},
         }
 
     candidates = parse_candidates(section)
@@ -466,13 +504,14 @@ def dispatch(
             "report_path": str(report),
             "candidates_total": 0,
             "classified": [],
-            "summary": {"pre_decided_count": 0, "unresolved_count": 0},
+            "summary": {"pre_decided_count": 0, "covered_count": 0, "unresolved_count": 0},
         }
 
     brief = load_brief(brief_path)
     classified = reconcile(candidates, brief)
 
-    pre_decided = sum(1 for c in classified if c["status"] != _UNRESOLVED)
+    covered = sum(1 for c in classified if c["covered_by"] is not None)
+    pre_decided = sum(1 for c in classified if c["status"] != _UNRESOLVED and c["covered_by"] is None)
     unresolved = sum(1 for c in classified if c["status"] == _UNRESOLVED)
 
     return {
@@ -482,6 +521,7 @@ def dispatch(
         "classified": classified,
         "summary": {
             "pre_decided_count": pre_decided,
+            "covered_count": covered,
             "unresolved_count": unresolved,
         },
     }
