@@ -1,6 +1,6 @@
 type: added
 scope: skf-export-skill
 summary: |
-  Export Skill now runs SKF's built-in security checks again on each package it exports, after its last write, since a package can change after the workflow that built it scanned it (a hand edit, a correction block, the new `context-snippet.md`). The re-scan is advice only: the summary gains a Security re-scan row and lists any findings, a headless run adds them to the envelope's `warnings` under the new code `security_rescan`, and the export completes with the same `status` and `exit_code` as before. A dry run does not re-scan. On the dogfood skills it adds about 0.1 to 0.2 seconds per skill.
+  Export Skill now runs SKF's built-in security checks again on each package it exports, after its last write, since a package can change after the workflow that built it scanned it (a hand edit, a correction block, the new `context-snippet.md`). The re-scan is advice only: the summary gains a Security re-scan row and lists any findings, a headless run adds them to the envelope's `warnings` under the new code `security_rescan`, and the export completes with the same `status` and `exit_code` as before. It runs with passive context off too, and a dry run does not re-scan. Each finding is recorded through a file, so text it quotes from the package, such as `$( )`, a backtick or a quote, is never handed to a shell. On the dogfood skills the scan helper runs for about 0.1 to 0.2 seconds per skill.
 issues: [1315]
 prs: [1375]
