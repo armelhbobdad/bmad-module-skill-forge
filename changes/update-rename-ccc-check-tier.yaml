@@ -2,3 +2,4 @@ type: fixed
 scope: skf-update-skill
 summary: |
   Rename detection pairs a deleted file with an added one through CCC only when the tier is Forge+ or Deep, as its heading says and as Create Skill, Audit Skill and Brief Skill gate CCC. A Quick or Forge run, including one set by `tier_override`, no longer runs a CCC search on a local source because ccc happens to be installed.
+prs: [1370]
