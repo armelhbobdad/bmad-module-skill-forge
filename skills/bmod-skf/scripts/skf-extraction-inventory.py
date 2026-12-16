@@ -43,7 +43,8 @@ Subcommands:
            pair of the diff's `public` or `other_definitions` (each other
            in-scope definition of a public name, #830; its name, or the
            name `local` gives it in that file) or `extraction_gaps`, or
-           when a `public` item of its name and family has no file;
+           when a `public` item of its family has no file and its name or
+           `local` is the export's (an untraced `X as Y` keeps both);
            `public: false` otherwise. A
            `public` item with `via` namespace and a `members` list (what
            the submodule passes on, which users reach as `pkg.sub.name`)
@@ -65,7 +66,8 @@ Subcommands:
            be told from an internal one: a package entry point no file
            answers, a star import, `export *` or glob whose module no file
            here holds, a namespace whose module the trace could not read
-           (its `public` item's `members` null), or a Rust `pub mod` no file
+           (the item's `via` namespace, or its `public` item's `members`
+           null), or a Rust `pub mod` no file
            of its own holds (a `crate::` path). An unresolved item that
            names one name (a re-export from a compiled module, another
            package, or a module the trace does not follow from that entry
@@ -527,7 +529,7 @@ class _PublicSurface:
         self.untraced: list[dict] = []  # the unresolved items naming one name each (public_surface)
         self.barrels = {family for family, status in statuses.items() if status == "barrel"}
         self.pairs: set[tuple[str, str]] = set()
-        self.unfiled: set[tuple[object, str]] = set()  # (family, name) of a public name no file defines
+        self.unfiled: set[tuple[object, str]] = set()  # (family, name or local) of a public name no file defines
         for key in ("public", "other_definitions", "extraction_gaps"):
             for item in diff.get(key) or []:
                 if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"]:
@@ -545,11 +547,12 @@ class _PublicSurface:
 
     def _add(self, family: object, name: str, local: object, path: object, listed_public: bool) -> None:
         """The pairs one public name (or gap) gives: (name, file) and (local, file), or, with no file, its
-        (family, name) when `public` lists it."""
+        (family, name) and (family, local) when `public` lists it: an untraced `from .m import X as Y` keeps the
+        definition of X public as well as any export named Y."""
         file = _norm_path(path)
         if not file:
             if listed_public:
-                self.unfiled.add((family, name))
+                self.unfiled.update((family, n) for n in (name, local) if isinstance(n, str) and n)
             return
         self.pairs.update((n, file) for n in (name, local) if isinstance(n, str) and n)
 
@@ -567,13 +570,15 @@ class _PublicSurface:
 def _hides_names(item: object, unread: set[tuple[object, object]]) -> bool:
     """Whether an entry_points.unresolved item hides which names a module passes on: a package entry point no file
     answers (no `entry`), a star import, `export *` or glob (name `*`), a Rust `pub mod` no file of its own holds
-    (a `crate::` path), or a namespace whose module the trace could not read (a `public` row of the diff, at that
-    entry and name, with null `members`). Anything else names one name, which a module no file here holds passes
-    on: a compiled module, another package, or a module the trace does not follow from that entry point."""
+    (a `crate::` path), or a namespace whose module the trace could not read (the item's `via` namespace, or, from
+    a runner that does not mark it, a `public` row of the diff, at that entry and name, with null `members`; the
+    mark matters when another entry point holds the name, so no row is the namespace's). Anything else names one
+    name, which a module no file here holds passes on: a compiled module, another package, or a module the trace
+    does not follow from that entry point."""
     if not isinstance(item, dict) or not isinstance(item.get("entry"), str):
         return True
     name, source = item.get("name"), item.get("from")
-    if not isinstance(name, str) or not name or name == "*":
+    if not isinstance(name, str) or not name or name == "*" or item.get("via") == "namespace":
         return True
     if isinstance(source, str) and source.startswith("crate::"):
         return True

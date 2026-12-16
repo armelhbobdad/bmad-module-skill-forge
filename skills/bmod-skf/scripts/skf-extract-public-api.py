@@ -514,8 +514,11 @@ included, a build output mapped back to its source when the target is not
 committed, a pattern subpath's `*` matched against the tree, one entry per
 file, less the subpaths a `null` target takes out), else its
 types/module/main fields, else index.* or src/index.*; a Python package's
-top __init__.py (its __all__ when it has one, else the public names it
-defines or imports from the package, and those its star imports give); a
+top __init__.py (its __all__ when it has one and every part of it is a
+string literal, else the public names it defines or imports from the
+package, and those its star imports give; for `__all__ = _target.__all__
++ ["X"]`, X and the names read the second way, as its literal part alone
+would miss _target's); a
 crate's lib.rs (its `pub use` items, globs included, and column-0
 unrestricted `pub` items); a Go package's capitalized top-level names
 outside _test.go, package main and internal/ folders. Each entry point is
@@ -694,7 +697,8 @@ Output JSON (stdout, or -o):
                                        "non_root_subpaths": N,
                                        "wildcard_subpaths": N}, ...],
                      "unresolved": [{"package", "subpath", "targets"}
-                                    | {"entry", "name", "from", "file"}, ...]},
+                                    | {"entry", "name", "from", "file",
+                                       "via"}, ...]},  # via: namespace only
     "entry_point_diff": {
         "public": [{"name", "language", "entry", "via", "from", "local",
                     "file", "line",
@@ -735,7 +739,9 @@ is null where no line defines the name (a module, a name from another
 package), and a member's `file` is null for a name from another package.
 An `unresolved` item names a subpath whose targets name no file, or a
 chain met tracing `entry` that stops at `file`, the module `from` naming
-no file here.
+no file here; one that re-exports that module as a whole (a JS/TS
+`export * as ns from`) has `via` namespace, since which names it passes
+on is unknown.
 Without ast-grep the JSON still has the files in scope, the entry points'
 `files`, the `exports_maps`, the unresolved subpaths and the `arms`.
 `file_issues` lists the files to read by eye: a file ast-grep skips (not
@@ -1554,11 +1560,11 @@ def scan_exports_python(content: str, source_file: str, warnings: list[str] | No
     its public definitions and the names it imports from its own
     package."""
     try:
-        all_names, bound, stars = _py_bindings(content)
+        all_names, bound, stars = _py_bindings(content, whole=False)
     except SyntaxError as exc:
         _note(warnings, f"{source_file}: this Python cannot parse it ({exc.msg}, line {exc.lineno}); "
                         "its names are read from its text")
-        all_names, bound, stars = _py_text_bindings(content)
+        all_names, bound, stars = _py_text_bindings(content, whole=False)
     # The package an __init__.py opens, whose own modules its absolute imports
     # can name: by any trailing run of its folders, as a nested or namespace
     # package is imported (storage, cloud.storage, acme.cloud.storage).
@@ -3737,9 +3743,10 @@ class _Surface:
             self._other_at.setdefault(name, set()).add(at)
         return self.names[name]
 
-    def unresolve(self, entry: str, name: str, source: str | None, file: str) -> None:
-        """A re-export in `file`, met tracing `entry`, that names no file here."""
-        item = {"entry": entry, "name": name, "from": source, "file": file}
+    def unresolve(self, entry: str, name: str, source: str | None, file: str, via: str | None = None) -> None:
+        """A re-export in `file`, met tracing `entry`, that names no file here; `via` namespace for a module
+        re-exported as a whole."""
+        item = {"entry": entry, "name": name, "from": source, "file": file, **({"via": via} if via else {})}
         if item not in self.unresolved:
             self.unresolved.append(item)
 
@@ -3952,7 +3959,7 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
             surface.add(name, entry, "namespace", namespace, None, source,
                         members=members(namespace) if namespace is not None else None)
             if namespace is None:
-                surface.unresolve(entry, name, fact["source"], where)
+                surface.unresolve(entry, name, fact["source"], where, "namespace")
             reach(namespace)
         elif how == "re-export":
             surface.add(name, entry, via, None, None, source, local)
@@ -4037,14 +4044,34 @@ def _literal_names(node: ast.AST | None) -> list[str] | None:
     return None
 
 
-def _py_bindings(text: str) -> tuple[list[str] | None, dict[str, dict], list[dict]]:
+class _PartialAll(list):
+    """The literal part of an `__all__` that also holds a part no reader of
+    its file can list (another module's `__all__`, a list built at run
+    time): each name it holds is exported, and other names may be."""
+
+
+def _listed_all(names: list[str] | None) -> list[str] | None:
+    """An `__all__` read whole, or None for none or a _PartialAll."""
+    return None if names is None or isinstance(names, _PartialAll) else names
+
+
+def _py_bindings(text: str, whole: bool = True) -> tuple[list[str] | None, dict[str, dict], list[dict]]:
     """A Python module's (__all__ or None, the names it binds at module
     level, its star imports). A binding: {"line", "kind": "definition" |
     "import" | "module-import"}; a definition's "form" (`def` for a def or
     async def, `class`, `variable` for an assignment); an import's
-    "module", "level" and "imported" name. Raises SyntaxError."""
+    "module", "level" and "imported" name. __all__ is None when the module
+    has none. When the last value it gives `__all__` (or a `+=`,
+    `.extend()` or `.append()` after it) holds a part that is no string
+    literal, such as `_target.__all__ + ["SignInError"]`, its literal part
+    alone is not the list: __all__ is then that part as a _PartialAll, and
+    a reader takes it with the names the module binds and those its star
+    imports give, as for a module with none. With `whole` False (quick
+    mode, which warns of such a part) it is that literal part as a plain
+    list. Raises SyntaxError."""
     tree = ast.parse(text)
     all_names: list[str] | None = None
+    dynamic = False  # the current __all__ holds a part no reader of this file can list
     bound: dict[str, dict] = {}
     stars: list[dict] = []
     for node in _module_statements(tree.body):
@@ -4054,12 +4081,13 @@ def _py_bindings(text: str) -> tuple[list[str] | None, dict[str, dict], list[dic
         elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             names = [n for t in targets for n in _target_names(t)]
-            if "__all__" in names:
-                listed = _literal_names(node.value)
+            if "__all__" in names and node.value is not None:
+                unread = _py_all_unread(node.value)
                 if isinstance(node, ast.AugAssign):
-                    all_names = (all_names or []) + (listed or [])
-                elif listed is not None:
-                    all_names = listed
+                    dynamic = dynamic or unread
+                    all_names = (all_names or []) + (_literal_names(node.value) or [])
+                else:
+                    all_names, dynamic = _literal_names(node.value), unread
             if not isinstance(node, ast.AugAssign):
                 for name in names:
                     bound.setdefault(name, {"line": node.lineno, "kind": "definition", "form": "variable"})
@@ -4079,21 +4107,28 @@ def _py_bindings(text: str) -> tuple[list[str] | None, dict[str, dict], list[dic
               and isinstance(node.value.func, ast.Attribute)
               and isinstance(node.value.func.value, ast.Name) and node.value.func.value.id == "__all__"
               and node.value.func.attr in ("extend", "append") and node.value.args):
+            dynamic = dynamic or _py_all_unread(node.value.args[0])
             all_names = (all_names or []) + (_literal_names(node.value.args[0]) or [])
-    return all_names, bound, stars
+    return (_PartialAll(all_names or []) if dynamic and whole else all_names), bound, stars
 
 
 _PY_ALL_RE = re.compile(r"^__all__\s*\+?=\s*[\[(]([^\])]*)[\])]", re.M)
+# another module's `__all__`, which a module that names it builds its own from
+_PY_ALL_OTHER_RE = re.compile(r"\b[A-Za-z_][\w.]*\.__all__\b")
 _PY_DEF_RE = re.compile(r"^(?:async\s+)?(def|class)\s+(\w+)", re.M)
 _PY_FROM_RE = re.compile(r"^from\s+(\.*)([\w.]*)\s+import\s+(\([^)]*\)|[^\n]+)", re.M)
 
 
-def _py_text_bindings(text: str) -> tuple[list[str] | None, dict[str, dict], list[dict]]:
+def _py_text_bindings(text: str, whole: bool = True) -> tuple[list[str] | None, dict[str, dict], list[dict]]:
     """_py_bindings read from text, for a module this Python cannot parse
-    (newer syntax): __all__, column-0 def and class, from-imports."""
+    (newer syntax): __all__, column-0 def and class, from-imports. __all__
+    is a _PartialAll when the module names another module's `__all__`,
+    unless `whole` is False, as for _py_bindings."""
     all_names = None
     for m in _PY_ALL_RE.finditer(text):
         all_names = (all_names or []) + re.findall(r"""['"]([^'"]+)['"]""", m.group(1))
+    if whole and _PY_ALL_OTHER_RE.search(text):
+        all_names = _PartialAll(all_names or [])
     bound: dict[str, dict] = {}
     stars: list[dict] = []
     for m in _PY_DEF_RE.finditer(text):
@@ -4207,10 +4242,12 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
                 continue
             visited.add(module)
             listed, bound, stars = bindings(module)
-            if listed is not None:
+            if _listed_all(listed) is not None:
                 for name in listed:
                     out.setdefault(name, module)
                 continue
+            for name in listed or []:  # the literal part of an __all__ also built from another module's
+                out.setdefault(name, module)
             for name, binding in bound.items():
                 if packaged(module, binding, top) and not name.startswith("_"):
                     out.setdefault(name, module)
@@ -4316,10 +4353,13 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
         top = posixpath.dirname(entry)
         all_names, bound, stars = bindings(entry)
         names: dict[str, str | None]  # name -> the star import that gives it, if one does
-        if all_names is not None:
+        if _listed_all(all_names) is not None:
             names = dict.fromkeys(all_names)
         else:
-            names = {name: None for name, binding in bound.items() if packaged(entry, binding, top)}
+            # the literal part of an __all__ also built from another module's, then what a module with none gives
+            names = dict.fromkeys(all_names or [])
+            names.update({name: None for name, binding in bound.items()
+                          if packaged(entry, binding, top) and name not in names})
             missing: list[tuple[str, str]] = []
             for star in stars:
                 source = "." * star["level"] + (star["module"] or "")

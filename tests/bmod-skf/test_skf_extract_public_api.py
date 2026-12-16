@@ -2485,6 +2485,30 @@ class TestTextReaders:
         assert bound["speed"]["kind"] == "import" and "m" not in bound and bound["K"]["line"] == 14
         assert stars == [{"module": "star", "level": 1, "line": 13}]
 
+    @pytest.mark.parametrize("text, literal", [
+        ("__all__ = _target.__all__ + _reader.__all__ + ['SignInError']\n", ["SignInError"]),  # cocoindex google_docs
+        ("__all__ = ['a', *_x.__all__]\n", ["a"]),
+        ("__all__ = ['a']\n__all__ += _x.__all__\n", ["a"]),
+        ("__all__ = ['a']\n__all__.extend(_x.__all__)\n", ["a"]),
+        ("__all__ = _x.__all__\n", []),
+        ("__all__ = ['old'] + _x.__all__\n__all__ += ['b']\n", ["old", "b"]),  # it stays partial
+    ], ids=["sum", "starred", "augmented", "extended", "only-another", "then-literal"])
+    def test_python_bindings_read_a_partly_dynamic_all_as_its_literal_part_only(self, text, literal) -> None:
+        """1377 review: an `__all__` with a part no reader of the file can list is no whole list. Full mode gets its
+        literal part as a _PartialAll and reads the module's bindings too; quick mode, which warns of it, gets the
+        literal part as before."""
+        all_names, _, _ = mod._py_bindings(text)
+        assert isinstance(all_names, mod._PartialAll) and all_names == literal
+        assert mod._listed_all(all_names) is None
+        quick, _, _ = mod._py_bindings(text, whole=False)
+        assert (type(quick) is list and quick == literal) if literal else quick is None  # as before
+        # a later literal assignment is a whole list again
+        whole, _, _ = mod._py_bindings(text + "__all__ = ['z']\n")
+        assert type(whole) is list and whole == ["z"] and mod._listed_all(whole) == ["z"]
+        texted, _, _ = mod._py_text_bindings("__all__ = (\n    _x.__all__\n    + ['a']\n)\n")
+        assert isinstance(texted, mod._PartialAll) and texted == ["a"]
+        assert type(mod._py_text_bindings("__all__ = (\n    _x.__all__\n    + ['a']\n)\n", whole=False)[0]) is list
+
     def test_python_bindings_skip_type_checking_imports(self) -> None:
         text = ("import typing\nfrom typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from .a import A\n"
                 "else:\n    from .b import B\nif typing.TYPE_CHECKING:\n    from .c import C\n"
@@ -3002,6 +3026,54 @@ class TestFullRuns:
         assert public["core"]["members"] == [_member("public", "pkg/core.py", 4)]
         assert (diff["extraction_gaps"], diff["outside_scope"]) == ([], [])
         assert out["counts"]["exports_public_api"] == 1
+
+    def test_an_unreadable_namespace_is_marked_on_its_unresolved_item(self, tmp_path, capsys) -> None:
+        """1377 review: an `export * as ns` whose module no file here holds passes on names no one can list. Its
+        unresolved item says so (`via` namespace), so a reader need not find the namespace's `public` row, which
+        another entry point holding the same name takes; a named re-export's item has no `via`."""
+        root = _tree(tmp_path, {
+            "package.json": '{"name": "demo", "exports": {".": "./src/index.ts"}}\n',
+            "src/index.ts": ("export * as ns from '@scope/deep';\nexport { z } from 'zod';\n"
+                             "export function own(): void {}\n"),
+        })
+        code, out = _full(capsys, root, "--include", "src/**")
+        assert (code, out["status"]) == (0, "ok")
+        items = {u["name"]: u for u in out["entry_points"]["unresolved"]}
+        assert items["ns"] == {"entry": "src/index.ts", "name": "ns", "from": "@scope/deep", "file": "src/index.ts",
+                               "via": "namespace"}
+        assert "via" not in items["z"]
+
+    @pytest.mark.parametrize("barrel", ["pkg", "pkg/connectors/docs"], ids=["namespace", "entry"])
+    def test_a_partly_dynamic_python_all_passes_on_every_name(self, tmp_path, capsys, barrel) -> None:
+        """1377 review M1, cocoindex v1.4.0's connectors/google_docs: `__all__ = _target.__all__ + _reader.__all__
+        + ["SignInError"]`. Only its literal part was read, so declare_doc and read_doc_edits were off the public
+        surface. Now the literal names and every name the module binds or star-imports are public, whether the
+        module is a namespace the package exports or an entry point of its own."""
+        docs = "pkg/connectors/docs"
+        files = {
+            f"{docs}/__init__.py": ("from . import _target\nfrom . import _reader\nfrom ._target import *\n"
+                                    "from ._reader import *\nfrom pkg.auth import SignInError as SignInError\n\n"
+                                    "__all__ = (\n    _target.__all__\n    + _reader.__all__\n"
+                                    '    + ["SignInError"]\n)\n'),
+            f"{docs}/_target.py": '__all__ = ["declare_doc"]\n\n\ndef declare_doc():\n    pass\n\n\ndef plan():\n    pass\n',
+            f"{docs}/_reader.py": ('__all__ = ["read_doc_edits"]\n\n\ndef read_doc_edits():\n    pass\n\n\n'
+                                   "def parse():\n    pass\n"),
+            "pkg/auth.py": "class SignInError(Exception):\n    pass\n",
+        }
+        if barrel == "pkg":
+            files.update({"pkg/__init__.py": "from .connectors import docs\n__all__ = ['docs']\n",
+                          "pkg/connectors/__init__.py": ""})
+        code, out = _full(capsys, _tree(tmp_path, files))
+        assert (code, out["status"]) == (0, "ok")
+        public = {p["name"]: p for p in out["entry_point_diff"]["public"]}
+        if barrel == "pkg":
+            assert sorted(m["name"] for m in public["docs"]["members"]) == ["SignInError", "declare_doc",
+                                                                            "read_doc_edits"]
+        else:  # pkg has no __init__.py: the connector is a package of its own, and pkg.auth another one's
+            assert {"declare_doc", "read_doc_edits", "SignInError"} <= set(public)
+            assert "SignInError" in {u["name"] for u in out["entry_points"]["unresolved"]}
+        internal = {i["name"] for i in out["entry_point_diff"]["internal"]}
+        assert {"plan", "parse"} <= internal and not {"declare_doc", "read_doc_edits"} & internal
 
     def test_quick_mode_keeps_its_underscore_rule(self, tmp_path, capsys) -> None:
         """#817: quick mode is unchanged: on the TS underscore fixture it gives what it gave before."""

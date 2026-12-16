@@ -949,11 +949,15 @@ COCO_TREE = {
                                                            '__all__ = ["DriveSource"]\n'),
     "python/cocopkg/connectors/google_drive/_source.py": "class DriveSource:\n    pass\n",
     "python/cocopkg/connectors/google_drive/_oauth.py": "class SignInError(Exception):\n    pass\n",
+    # cocoindex's own form: an __all__ built from its submodules' and a literal part (1377 review M1)
     "python/cocopkg/connectors/google_docs/__init__.py": (
-        'from ._reader import DocsReader\n'
+        'from . import _reader\n'
+        'from ._reader import *\n'
         'from cocopkg.connectors.google_drive._oauth import SignInError as SignInError\n\n'
-        '__all__ = ["DocsReader", "SignInError"]\n'),
-    "python/cocopkg/connectors/google_docs/_reader.py": "class DocsReader:\n    pass\n",
+        '__all__ = (\n    _reader.__all__\n    + ["SignInError"]\n)\n'),
+    "python/cocopkg/connectors/google_docs/_reader.py": ('__all__ = ["DocsReader"]\n\n\n'
+                                                         "class DocsReader:\n    pass\n\n\n"
+                                                         "def parse_blocks():\n    pass\n"),
     "python/cocopkg/cli.py": "def main():\n    pass\n",
     "examples/text_embedding/main.py": "class DocEmbedding:\n    pass\n\n\ndef main():\n    pass\n",
 }
@@ -962,9 +966,10 @@ COCO_TREE = {
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 def test_a_cocoindex_shaped_package_marks_what_its_barrels_reach(tmp_path):
     """cocoindex v1.4.0: three names its barrels re-export do not resolve to a file here. Before, the whole surface
-    was dropped: create's init marked nothing and its map took all 11 exports, examples and internals included,
-    and update's records did the same. Now the 6 the barrels reach are public, the other 5 are left out, and one
-    warning names the 3 untraced names."""
+    was dropped: create's init marked nothing and its map took all 12 exports, examples and internals included,
+    and update's records did the same. Now the 6 the barrels reach are public, the other 6 are left out, and one
+    warning names the 3 untraced names. google_docs builds its __all__ from its submodule's and a literal part,
+    as cocoindex does: DocsReader, which only the submodule's part names, is public too."""
     source = tmp_path / "src"
     for rel, text in COCO_TREE.items():
         (source / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -992,6 +997,7 @@ def test_a_cocoindex_shaped_package_marks_what_its_barrels_reach(tmp_path):
               "DriveSource": "connectors/google_drive/_source.py", "ValkeyTarget": "connectors/valkey/_target.py"}
     off = {("run_pending", "python/cocopkg/_internal/api.py"), ("main", "python/cocopkg/cli.py"),
            ("build_client", "python/cocopkg/connectors/valkey/_target.py"),
+           ("parse_blocks", "python/cocopkg/connectors/google_docs/_reader.py"),
            ("DocEmbedding", "examples/text_embedding/main.py"), ("main", "examples/text_embedding/main.py")}
     marks = {(e["export_name"], e["source_file"]): e.get("public") for e in data["exports"]}
     assert marks == {**{(name, f"python/cocopkg/{rel}"): True for name, rel in public.items()},
@@ -1090,7 +1096,11 @@ def test_a_surface_the_rule_cannot_read_keeps_every_export_with_one_warning(tmp_
      "inner (src/lib.rs, from crate::outer::inner)"),  # a Rust `pub mod` no file of its own holds
     ({"entry": "pkg/__init__.py", "name": "gen", "from": "./gen", "file": "pkg/__init__.py"}, "gen",
      "gen (pkg/__init__.py, from ./gen)"),  # a namespace whose module the trace could not read
-], ids=["package-subpath", "star", "rust-module", "unread-namespace"])
+    # 1377 review: the runner marks it on the item, which counts when another entry point holds the name, so no
+    # `public` row is the namespace's
+    ({"entry": "pkg/__init__.py", "name": "foo", "from": "@s/c/deep", "file": "pkg/__init__.py", "via": "namespace"},
+     None, "foo (pkg/__init__.py, from @s/c/deep)"),
+], ids=["package-subpath", "star", "rust-module", "unread-namespace", "namespace-on-the-item"])
 def test_an_unresolved_item_that_hides_names_keeps_every_export(tmp_path, item, namespace, named):
     """Where the names an unresolved item passes on are unknown, an export reachable through it cannot be told from
     an internal one: nothing is marked, as before, and the warning names the item."""
@@ -1138,6 +1148,30 @@ def test_an_unresolved_name_blocks_nothing_else(tmp_path):
     # update-skill's records keeps to the same surface
     assert _update_marks_public(extraction) == {("foo", "pkg/a.py"), ("baz", "pkg/sub.py"),
                                                 ("SignInError", "pkg/_oauth.py")}
+
+
+def test_an_untraced_alias_keeps_its_definition_public(tmp_path):
+    """1377 review: `from pkg.drive._oauth import SignInError as AuthError`, untraced. The definition, recorded
+    under its own name, stays public as the warning says, not only an export named AuthError."""
+    extraction = _fixture_run()
+    extraction["exports"].append(_fixture_export("SignInError", "pkg/_oauth.py", 3))
+    extraction["entry_points"]["unresolved"] = [
+        {"entry": "pkg/__init__.py", "name": "AuthError", "from": "pkg.drive._oauth", "file": "pkg/__init__.py"}]
+    extraction["entry_point_diff"]["public"].append(
+        {"name": "AuthError", "entry": "pkg/__init__.py", "via": "re-export", "from": "pkg.drive._oauth",
+         "local": "SignInError", "file": None, "line": None, "language": "python"})
+    path = _init_from(tmp_path, extraction)
+    marks = {(e["export_name"], e["source_file"]): e.get("public") for e in _load(path)["exports"]}
+    assert marks[("SignInError", "pkg/_oauth.py")] is True
+    assert _update_marks_public(extraction) == {("foo", "pkg/a.py"), ("baz", "pkg/sub.py"),
+                                                ("SignInError", "pkg/_oauth.py")}
+    # an export read by eye later under either name is marked the same way, from the surface the inventory keeps
+    out = _ok(_run("add", "--inventory", str(path), "--field", "exports", stdin=json.dumps([
+        {"export_name": "SignInError", "export_type": "class", "source_file": "pkg/other.py"},
+        {"export_name": "AuthError", "export_type": "class", "source_file": "pkg/other.py"}])))
+    assert out["counts"]["not_public"] == 2  # bar and helper, as before the two were added
+    assert [(e["export_name"], e["public"]) for e in _load(path)["exports"][-2:]] == [("SignInError", True),
+                                                                                    ("AuthError", True)]
 
 
 def test_the_untraced_warning_names_ten_then_how_many_more(tmp_path):
