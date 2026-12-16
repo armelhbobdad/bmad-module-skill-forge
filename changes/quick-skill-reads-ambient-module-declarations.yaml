@@ -2,3 +2,4 @@ type: fixed
 scope: skf-quick-skill
 summary: |
   Quick Skill now reads the exports a TypeScript declaration file declares inside an ambient `declare module '<name>' { ... }` block named after the package itself, as tinydate's `index.d.ts` does. Such a package used to give a skill with 0 exports; tinydate now gives `Formatter`, `Dictionary` and `tinydate`. A block named after another module (an augmentation) adds nothing, and with no package name in the manifest each block is named in a warning to read by eye. A new quick skill of such a package documents more exports, so its Test Skill score can move.
+prs: [1369]

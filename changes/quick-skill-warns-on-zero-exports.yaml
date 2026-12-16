@@ -2,3 +2,4 @@ type: changed
 scope: skf-quick-skill
 summary: |
   A quick skill that documents no exports now says so: the run's result carries a `zero-exports:` warning that SKILL.md describes the package from its README alone, and the validation report lists the note "no exports documented". It is a warning only: validation, the quality score and the run's status are as before. A score that reflects the missing API waits for SKF 15.0.
+prs: [1369]
