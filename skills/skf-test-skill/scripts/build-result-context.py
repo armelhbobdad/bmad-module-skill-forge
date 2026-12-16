@@ -591,12 +591,17 @@ def _coverage_count(coverage: dict | None, surface: str) -> str:
 
 def surface_lines(scored: dict, surfaces: dict) -> list[str]:
     """The Command Surface subsection: which surface decides and why, and, with a shadow, both surfaces' coverage,
-    score and verdict side by side, the shadow marked as information only."""
+    score and verdict side by side, the shadow marked as information only. None for a run the export surface
+    decides with no shadow and no note: a library with no command has nothing to show there."""
     choice = surfaces["choice"]
     verdict, shadow = choice["verdict"], choice.get("shadow")
+    notes = [n for n in choice.get("notes") or [] if isinstance(n, str) and n.strip()]
+    if verdict == "export" and (shadow is None or surfaces.get("scored") is None) and not notes:
+        return []
     why = {"default": "the default",
            "no-export-surface": "the export surface counts no name, so the run takes the commands the source "
-                                "declares instead of halting `indeterminate-surface`",
+                                "declares instead of halting `indeterminate-surface`, and skips Signature Accuracy "
+                                "and Type Coverage, as no export was compared",
            "requested": ("asked for with `--surface=command`" if choice.get("requestedBy") == "flag"
                          else "asked for by the brief's `scope.coverage_surface`")}.get(choice.get("why"), "")
     lines = ["", "### Command Surface", "", f"**Verdict Surface:** {verdict} ({why})"]
@@ -614,9 +619,8 @@ def surface_lines(scored: dict, surfaces: dict) -> list[str]:
                   "surface's."
                   + (" `--surface=command`, or `scope.coverage_surface: command` in the skill's brief, makes the "
                      "command surface decide." if shadow == "command" else "")]
-    notes = [n for n in choice.get("notes") or [] if isinstance(n, str) and n.strip()]
     if notes:
-        lines.append(f"**Surface Notes:** {'; '.join(notes)}")
+        lines += ["", f"**Surface Notes:** {'; '.join(notes)}"]
     return lines
 
 

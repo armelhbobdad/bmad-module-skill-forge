@@ -66,15 +66,15 @@ Build the flags the script reads from what the earlier steps wrote: `mode` from 
 
 #### 3b. Run the Scoring Script
 
-Pass the §3a JSON and the score files that exist: `--signatures` when coverage-check scored the signatures, `--coherence` in contextual mode, and `--surface` whenever `{run_dir}/surface.json` exists (every run but a docs-only one). The script refuses a `docsOnly` that `coverage.json` contradicts and a `state2` that `surface.json` contradicts, so a flag a long run lost cannot skip Cap 2 or the State 2 deduction:
+Pass the §3a JSON and the score files that exist: `--signatures` when coverage-check scored the signatures, `--coherence` in contextual mode, `--surface` whenever `{run_dir}/surface.json` exists (every run but a docs-only one), and `--surface-choice` whenever coverage-check §2b wrote `{run_dir}/surface-choice.json`. When the command surface decides because the export surface counts no name, `--surface-choice` has the script skip Signature Accuracy and Type Coverage, as for a reference app, since no export signature or type was compared. The script refuses a `docsOnly` that `coverage.json` contradicts and a `state2` that `surface.json` contradicts, so a flag a long run lost cannot skip Cap 2 or the State 2 deduction:
 
 ```bash
-uv run {scoringScript} --json-input '<the §3a JSON>' --coverage "{run_dir}/coverage.json" [--signatures "{run_dir}/signatures.json"] [--coherence "{run_dir}/coherence.json"] --external "{run_dir}/external.json" [--surface "{run_dir}/surface.json"] > "{run_dir}/score.json"
+uv run {scoringScript} --json-input '<the §3a JSON>' --coverage "{run_dir}/coverage.json" [--signatures "{run_dir}/signatures.json"] [--coherence "{run_dir}/coherence.json"] --external "{run_dir}/external.json" [--surface "{run_dir}/surface.json"] [--surface-choice "{run_dir}/surface-choice.json"] > "{run_dir}/score.json"
 ```
 
 Where `{scoringScript}` is the path resolved from the frontmatter variable (relative to the skill root, i.e., the skf-test-skill/ directory).
 
-**The shadow score.** When `{run_dir}/shadow-coverage.json` exists, run the same command again with `--coverage "{run_dir}/shadow-coverage.json"`, writing `> "{run_dir}/shadow-score.json"`. It is information only: no verdict, threshold, cap or gap below reads it, and §6 shows it beside the verdict. A refusal or a failure of this run leaves `shadow-score.json` out, and §6 shows no shadow.
+**The shadow score.** When `{run_dir}/shadow-coverage.json` exists, run the same command again with `--coverage "{run_dir}/shadow-coverage.json"` and without `--surface-choice`, writing `> "{run_dir}/shadow-score.json"`. It is information only: no verdict, threshold, cap or gap below reads it, and §6 shows it beside the verdict. A refusal or a failure of this run leaves `shadow-score.json` out, and §6 shows no shadow.
 
 Read its output from `{run_dir}/score.json`, where the report step's result contract reads `activeCategories` and `inconclusiveReasons` too. The script returns:
 - `weights`: final redistributed weights per category

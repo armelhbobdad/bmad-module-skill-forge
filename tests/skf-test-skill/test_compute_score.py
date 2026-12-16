@@ -709,3 +709,50 @@ def test_cli_scores_a_state_2_run_whose_surface_holds_no_counts(tmp_path):
     base["state2"] = True
     assert json.loads(_run_files(tmp_path, _state2_files(tmp_path, STATE2_SURFACE), base).stdout)[
         "state2Deduction"]["applied"] is True
+
+
+# N07 round 1: a run the command surface decides because the export surface counts no name compared no export
+# signature or type, so Signature Accuracy and Type Coverage are skipped, never a free 100.
+
+
+def _command_run(tmp_path, choice, signatures=None, coverage_source="command"):
+    flags = ["--coverage", _write_json(tmp_path / "coverage.json",
+                                       {"exportCoverage": 55.56, "denominatorSource": coverage_source}),
+             "--external", _write_json(tmp_path / "external.json", {"externalScore": 100.0}),
+             "--surface-choice", _write_json(tmp_path / "surface-choice.json", choice)]
+    if signatures is not None:
+        flags += ["--signatures", _write_json(tmp_path / "signatures.json",
+                                              {"valid": True, "signatureAccuracy": signatures, "typeCoverage": signatures})]
+    return _run_files(tmp_path, flags, {"mode": "naive", "tier": "Deep", "toolingStatus": "ok", "threshold": 80})
+
+
+def test_a_command_verdict_for_want_of_exports_skips_signatures_and_types(tmp_path):
+    proc = _command_run(tmp_path, {"verdict": "command", "why": "no-export-surface", "shadow": None}, signatures=100.0)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert set(out["skippedCategories"]) == {"signatureAccuracy", "typeCoverage", "coherence"}  # naive: no coherence
+    assert out["skipReasons"]["signatureAccuracy"] == "command surface (no export signature or type to compare)"
+    # 55.56 on the commands no longer passes on 45 points nothing earned
+    assert (out["totalScore"], out["result"]) == (63.64, "FAIL")
+    assert out == compute_score({"mode": "naive", "tier": "Deep", "toolingStatus": "ok", "threshold": 80,
+                                 "noExportSurface": True, "scores": out["input"]["scores"]})
+
+
+@pytest.mark.parametrize("choice", [
+    {"verdict": "command", "why": "requested", "shadow": "export"},
+    {"verdict": "export", "why": "default", "shadow": "command"},
+], ids=["requested", "export"])
+def test_a_run_whose_export_surface_was_compared_keeps_its_signature_categories(tmp_path, choice):
+    source = "command" if choice["verdict"] == "command" else "barrel"
+    proc = _command_run(tmp_path, choice, signatures=90.0, coverage_source=source)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert json.loads(proc.stdout)["skippedCategories"] == ["coherence"]  # naive mode
+
+
+@pytest.mark.parametrize("choice, source", [
+    ({"verdict": "command", "why": "no-export-surface"}, "barrel"),
+    ({"verdict": "export", "why": "default", "shadow": "command"}, "command"),
+], ids=["command-verdict-export-file", "export-verdict-command-file"])
+def test_the_surface_choice_refuses_the_other_surfaces_coverage(tmp_path, choice, source):
+    proc = _command_run(tmp_path, choice, signatures=90.0, coverage_source=source)
+    assert proc.returncode == 2 and "pass the verdict surface's coverage.json" in proc.stdout + proc.stderr

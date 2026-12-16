@@ -1032,9 +1032,22 @@ def test_settle_names_the_command_surface_when_it_decides(tmp_path):
     assert "| Export Coverage (command surface) | 97.14% |" in proc.stdout
     assert proc.stdout.endswith(
         "### Command Surface\n\n**Verdict Surface:** command (the export surface counts no name, so the run takes "
-        "the commands the source declares instead of halting `indeterminate-surface`)\n**Surface Notes:** the "
+        "the commands the source declares instead of halting `indeterminate-surface`, and skips Signature Accuracy "
+        "and Type Coverage, as no export was compared)\n\n**Surface Notes:** the "
         "export surface counts no name, so the 35 commands the source declares decide the verdict, where the run "
         "used to halt `indeterminate-surface`\n")
+
+
+def test_settle_shows_no_command_surface_for_a_library_with_nothing_to_show(tmp_path):
+    """An ordinary library run: the export surface decides, with no shadow and no note. The section is the one a
+    run without --surface-choice prints, with no empty Command Surface subsection."""
+    report = _settle_report(tmp_path)
+    score = _scored(tmp_path)
+    plain = _settle(report, score, _external(tmp_path))
+    choice = _choice(tmp_path, shadow=None, commandCount=0)
+    proc = _settle(report, score, _external(tmp_path), "--surface-choice", str(choice))
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == plain.stdout and "### Command Surface" not in proc.stdout
 
 
 @pytest.mark.parametrize("extra, error", [

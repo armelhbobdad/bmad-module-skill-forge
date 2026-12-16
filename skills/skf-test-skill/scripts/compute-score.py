@@ -23,6 +23,9 @@ read from the run folder by path, so no score is copied out of the report:
   --coherence   aggregate-coherence.py --output: combinedCoherence -> coherence
   --external    combine-external-scores.py --output: externalScore -> externalValidation
   --surface     load-coverage-inputs.py surface --output: its `state2` counts
+  --surface-choice  read-command-surface.py select --output: `noExportSurface`
+                true when its `verdict` is `command` and its `why` is
+                `no-export-surface`, false otherwise
 Each file sets its fields and wins over the same field in the JSON; a file
 that holds an error envelope or lacks its field is refused (exit 2).
 Two flags must agree with the files, so a flag a long run lost cannot skip
@@ -33,6 +36,9 @@ Cap 2 or the State 2 deduction (exit 2 otherwise):
                 holds the counts only when it was built from the provenance
                 map and metadata.json without reading the source, State 2 by
                 construction (a null `state2` beside `state2: true` is fine)
+  --surface-choice  with --coverage, a `command` verdict needs a coverage
+                file whose `denominatorSource` is `command`, and an `export`
+                verdict one whose is not
 
 Input schema (one object):
   {
@@ -51,7 +57,11 @@ Input schema (one object):
                             metadata-only and remote-only skip Signature Accuracy
                             and Type Coverage, as Quick tier does>",
     "toolingStatus": "<optional: 'ok', or the tooling problem, e.g. 'frontmatter-validator-timeout'>",
-    "state2Counts": {"provenance": N, "metadata": N, "union": N}   # optional, State 2
+    "state2Counts": {"provenance": N, "metadata": N, "union": N},  # optional, State 2
+    "noExportSurface": <bool, optional: the command surface decides because the
+                        export surface counts no name, so no export signature
+                        or type was compared; skips Signature Accuracy and Type
+                        Coverage>
   }
 
 Verdict order (each step reads the one before it):
@@ -149,7 +159,7 @@ STATE2_DEDUCTION = 10
 # `weights` / `activeCategories` / `skippedCategories` output depends ONLY on
 # three things: the base table (contextual vs naive), whether Signature Accuracy
 # + Type Coverage are skipped (Quick tier OR docsOnly OR state2 OR stackSkill OR
-# referenceApp OR State 3/4), and whether External Validation is skipped
+# referenceApp OR State 3/4 OR noExportSurface), and whether External Validation is skipped
 # (externalValidation is null). Every (mode × tier × docsOnly × state2 ×
 # stackSkill × referenceApp × analysisConfidence)
 # cell with an identical skip set + base table therefore reduces to the same
@@ -189,8 +199,9 @@ STATE2_DEDUCTION = 10
 # | 25 | naive      | Quick  | F        | T      | naive      | Quick + State 2        | if null  | D     | (equiv.)                         |
 # | 26 | naive      | *      | T        | T      | naive      | docs-only + State 2    | if null  | D     | (equiv.)                         |
 #
-# Stack skills (stackSkill), reference-app skills (referenceApp) and State 3/4
-# runs (analysisConfidence metadata-only or remote-only) share the skip set of
+# Stack skills (stackSkill), reference-app skills (referenceApp), runs the
+# command surface decides for want of an export surface (noExportSurface) and
+# State 3/4 runs (analysisConfidence metadata-only or remote-only) share the skip set of
 # the docsOnly/state2 rows: contextual → class B, naive → class D; only
 # skipReasons differs (fixtures suite_u_stack_skill_deep,
 # suite_v_reference_app_deep, suite_ab_naive_forge_metadata_only). Quick-tier
@@ -305,6 +316,7 @@ def compute_score(inp):
     state2 = inp.get("state2") is True
     stack_skill = inp.get("stackSkill") is True
     reference_app = inp.get("referenceApp") is True
+    no_export_surface = inp.get("noExportSurface") is True
     no_local_source = inp.get("analysisConfidence") in NO_LOCAL_SOURCE
     threshold = inp.get("threshold") if inp.get("threshold") is not None else DEFAULT_THRESHOLD
     scores = inp["scores"]
@@ -314,7 +326,8 @@ def compute_score(inp):
 
     # 3. Determine skip set
     skip_reasons = {}
-    skip_sig_type = tier == "Quick" or docs_only or state2 or stack_skill or reference_app or no_local_source
+    skip_sig_type = (tier == "Quick" or docs_only or state2 or stack_skill or reference_app or no_local_source
+                     or no_export_surface)
 
     if skip_sig_type:
         reasons = []
@@ -330,6 +343,8 @@ def compute_score(inp):
             reasons.append("reference-app (no library export signatures)")
         if no_local_source:
             reasons.append("no local source (State 3/4)")
+        if no_export_surface:
+            reasons.append("command surface (no export signature or type to compare)")
         reason = " + ".join(reasons)
         skip_reasons["signatureAccuracy"] = reason
         skip_reasons["typeCoverage"] = reason
@@ -596,6 +611,8 @@ def _build_parser() -> argparse.ArgumentParser:
     files.add_argument("--coherence", metavar="PATH", help="aggregate-coherence.py output: combinedCoherence")
     files.add_argument("--external", metavar="PATH", help="combine-external-scores.py output: externalScore")
     files.add_argument("--surface", metavar="PATH", help="load-coverage-inputs.py surface output: state2")
+    files.add_argument("--surface-choice", metavar="PATH",
+                       help="read-command-surface.py select output: noExportSurface")
     return parser
 
 
@@ -673,7 +690,28 @@ def apply_score_files(inp, args):
             inp["state2Counts"] = {"provenance": state2.get("provenanceCount"),
                                    "metadata": state2.get("metadataCount"),
                                    "union": state2.get("unionCount")}
+    if args.surface_choice is not None:
+        _apply_surface_choice(inp, args)
     return inp
+
+
+def _apply_surface_choice(inp, args):
+    """Set `noExportSurface` from read-command-surface.py select's result: true when the command surface decides
+    because the export surface counts no name, so nothing compared an export signature or type. With --coverage,
+    a `command` verdict needs a command coverage file and an `export` one any other, so the shadow surface's
+    coverage is never scored as the verdict's."""
+    path = args.surface_choice
+    data = _read_score_file(path, "surface-choice")
+    verdict = data.get("verdict")
+    if verdict not in ("export", "command"):
+        raise ScoreFileError(f"--surface-choice {path} is not read-command-surface.py select's result (no `verdict`)")
+    if args.coverage is not None:
+        source = _read_score_file(args.coverage, "coverage").get("denominatorSource")
+        if isinstance(source, str) and (source == "command") != (verdict == "command"):
+            raise ScoreFileError(
+                f"--surface-choice {path} names the {verdict} surface as the verdict's, but --coverage "
+                f"{args.coverage} is the {source!r} branch's: pass the verdict surface's coverage.json")
+    inp["noExportSurface"] = verdict == "command" and data.get("why") == "no-export-surface"
 
 
 def _resolve_input(args: argparse.Namespace) -> str:
