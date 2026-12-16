@@ -177,6 +177,7 @@ Each reference file includes:
 ```json
 {
   "provenance_version": "2.0",
+  "signature_format": 2,
   "skill_name": "{name}",
   "skill_type": "single|stack",
   "source_repo": "{url or [urls] for multi-source}",
@@ -230,6 +231,9 @@ Each reference file includes:
 ```
 
 - `provenance_version`: Schema version. `"2.0"` enables unified single/stack support. Audit reads both v1 (no version field) and v2.
+- `signature_format`: the shape of the entries' signatures, `2` in a map Create Skill writes: Python's `/` and `*` markers kept in `params`, no one-line function body in `return_type`. A map without it was written by an earlier SKF; audit and update compare its signatures in the older shape, so the extractor's change reads as no drift. A stack map has none.
+- `params`: one typed string per parameter (`"userId: string"`, `"options?: TokenOptions"`, `"retries: int = 3"`). A Python def's parameter-kind markers are items of their own, where the def writes them: `"/"` after the positional-only parameters, and `"*"` before the keyword-only ones when no `*args` comes first (`def f(a, /, b, *, c)` gives `["a", "/", "b", "*", "c"]`).
+- `async`: `true` on a function the recipe runner read as async (a Python `async def`, a JS/TS `async function` or a const bound to an `async` arrow, unless the const's type annotation gives a type parameter a default, a Rust `async fn`), after `return_type`. Any other entry has no `async` key, so its absence says nothing on an entry read by eye or written before SKF recorded it.
 - `source_library`: Identifies which library an export belongs to. For single skills, defaults to the skill/package name. For stack skills, identifies the constituent library.
 - `integrations`: Stack-only. Describes cross-library integration patterns with their own schema, not shoehorned into entries.
 - `constituents`: Stack-only (compose-mode). Tracks the compose-time snapshot of each source skill for staleness detection. `metadata_hash` enables audit to detect constituent drift without re-reading all constituent files.

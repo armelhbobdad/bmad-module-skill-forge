@@ -85,6 +85,14 @@ assignment inside a block).
       that destructures, and a `module.exports`, `exports` or
       `exports.<name>` assignment that does not open its line (in an `if`, a
       block or a function, so which one runs the file alone cannot tell).
+      The same forms are read at the top level of a column-0 ambient
+      `declare module '<name>' { ... }` block whose name is the package's
+      own (the manifest's `name`), each statement without its indent, so a
+      `.d.ts` that declares the package's API in such a block gives its
+      names (`export = <name>` included, typed by the block's own
+      declaration of it); a block that names another module (an
+      augmentation) gives none, and with no manifest name a warning names
+      each block.
   Python  with `__all__` (literal lists and tuples, however the module
       builds it, read as full mode reads it), every public name it lists,
       typed by what binds it in the file: `def` (async def included),
@@ -470,10 +478,21 @@ kind the recipe declares, and
 `export_type` its metadata.export_type (for a list, the declaration
 keyword before the name picks one). A function (export_type `function`)
 also gets `params`, each parameter read from `signature` as {name, type,
-default, optional} (Python's through its own parser; a rest or variadic
-parameter, `...rest`, `*args`, `**kwargs` or Go's `...T`, is optional, and
-a Go name shares the type written after it), and `return_type`, the type
-the declaration states, null when it states none. Both are null for any
+default, optional} (Python's through its own parser, with its
+parameter-kind markers where the def writes them, each a parameter of
+that name with no type or default and not optional: `/` after the
+positional-only parameters, and a bare `*` before the keyword-only ones
+when no `*args` comes first; a rest or variadic parameter, `...rest`,
+`*args`, `**kwargs` or Go's `...T`, is optional, and a Go name shares the
+type written after it), and `return_type`, the type the declaration
+states, null when it states none (the type alone: the body a one-line
+function writes after it, `void {}` or `u8 { 1 }`, is no part of it,
+while a TypeScript object type, a Go `struct{}` or `interface{}` is). A
+function the declaration makes async
+(a Python `async def`, a JS/TS `async function` or a const bound to an
+`async` arrow or function, unless the const's type annotation gives a
+type parameter a default, a Rust `async fn`) also gets `async: true`;
+any other export has no `async` key. Both are null for any
 other export, and for a signature the reader does not parse (one cut at
 the line cap, say), which the caller then reads by eye. An item of a local `export { ... }`
 list takes instead the type of the top-level binding it names in its file:
@@ -650,6 +669,7 @@ Output JSON (stdout, or -o):
     "exports": [{"export_name", "source_file", "source_line", "signature_line",
                  "signature", "params": [{"name", "type", "default",
                  "optional"}, ...] | null, "return_type": "<type>" | null,
+                 "async": true,  # only on an async function
                  "citation": "[AST:<file>:L<line>]", "ast_recipe",
                  "ast_node_type", "export_type", "language",
                  "from": "<module>" | null, "from_file": "<file>" | null,
@@ -1328,13 +1348,76 @@ def _js_more_declarators(code: str, pos: int) -> list[tuple[int, str]]:
     return names
 
 
+# A column-0 ambient module declaration, `declare module 'name'`: its
+# quote opens the module's name.
+_JS_AMBIENT_MODULE_RE = re.compile(r"^declare\s+module\s+(['\"])", re.MULTILINE)
+
+
+def _ambient_module_blocks(content: str, code: str, package: str | None, source_file: str,
+                           warnings: list[str] | None) -> list[tuple[str, str]]:
+    """(text, blanked text) of each column-0 `declare module '<package>' {
+    ... }` block of a file, the module's own name: the lines at the block's
+    top level, each without its indent, and every other line empty, so the
+    column-0 readers read the block's statements at the lines they hold. A
+    block that names another module adds nothing (it augments that module);
+    with no package name, a warning names each block."""
+    blocks: list[tuple[str, str]] = []
+    for m in _JS_AMBIENT_MODULE_RE.finditer(code):
+        quote = m.end(1) - 1
+        close = code.find(code[quote], quote + 1)
+        brace = _JS_SPACE_RE.match(code, close + 1).end() if close >= 0 else -1
+        if brace < 0 or not code.startswith("{", brace):
+            continue  # `declare module 'x';`, a shorthand that declares no name
+        name = _js_string(content, code, quote)
+        if package is None:
+            _note(warnings, f"{source_file} line {_line_of(code, m.start())}: `declare module '{name}'` declares "
+                            "a module's names, and no manifest names the package, so quick mode does not read "
+                            "them: read them by eye")
+            continue
+        if name != package:
+            continue
+        end = _close(code, brace, angle=False)
+        end = len(code) if end is None else end
+        texts: list[str] = []
+        codes: list[str] = []
+        depth, start = 0, brace + 1
+        for code_line in code[start:end].split("\n"):
+            text_line = content[start:start + len(code_line)]
+            if depth == 0:
+                lead = len(code_line) - len(code_line.lstrip())
+                texts.append(text_line[lead:])
+                codes.append(code_line[lead:])
+            else:
+                texts.append("")
+                codes.append("")
+            depth += code_line.count("{") - code_line.count("}")
+            start += len(code_line) + 1
+        before = "\n" * code.count("\n", 0, brace)
+        blocks.append((before + "\n".join(texts), before + "\n".join(codes)))
+    return blocks
+
+
 def scan_exports_js(content: str, source_file: str, warnings: list[str] | None = None,
-                    unlisted: list[dict] | None = None, defaults: bool = True) -> list[dict]:
+                    unlisted: list[dict] | None = None, defaults: bool = True,
+                    package: str | None = None) -> list[dict]:
     """The names a JS/TS entry file exports (see "Quick mode" above), read
     from its text with comments, string contents and regular expressions
-    blanked. Without `defaults` (a module reached through `export *`) its
-    `export default` is left out, unread and unwarned."""
+    blanked: its column-0 statements, then those at the top level of each
+    ambient `declare module '<package>' { ... }` block that names the
+    package itself (a `.d.ts` that declares its API that way). Without
+    `defaults` (a module reached through `export *`) its `export default`
+    is left out, unread and unwarned."""
     code = _blank(content, "js")
+    found = _js_found(content, code, source_file, warnings, unlisted, defaults)
+    for block_text, block_code in _ambient_module_blocks(content, code, package, source_file, warnings):
+        found.extend(_js_found(block_text, block_code, source_file, warnings, unlisted, defaults))
+    return _exports(found, source_file)
+
+
+def _js_found(content: str, code: str, source_file: str, warnings: list[str] | None,
+              unlisted: list[dict] | None, defaults: bool) -> list[tuple[int, str, str]]:
+    """(offset, name, type) of each name the column-0 statements of `code`
+    (`content` blanked) export: scan_exports_js's reading of one text."""
     declared: dict[str, str] = {}
     found: list[tuple[int, str, str]] = []
     read_defaults: set[int] = set()  # the `export default` statements a name was read from
@@ -1412,7 +1495,7 @@ def scan_exports_js(content: str, source_file: str, warnings: list[str] | None =
         else:
             _note(warnings, f"{source_file} line {line}: `{target}` is assigned inside a block or a condition: "
                             "read the names it exports by eye")
-    return _exports(found, source_file)
+    return found
 
 
 def _py_export_type(binding: dict | None) -> str:
@@ -1748,6 +1831,7 @@ def extract(payload: dict) -> dict:
     parsed["version"] = _literal_version(parsed.get("version"), warnings)
 
     _, scanner = LANGUAGE_DISPATCH[language]
+    package = parsed.get("name") if isinstance(parsed.get("name"), str) and parsed.get("name") else None
     exports: list[dict] = []
     unlisted: list[dict] = []
     entry_paths: set[str] = set()
@@ -1760,9 +1844,11 @@ def extract(payload: dict) -> dict:
         if not content:
             continue
         try:
-            if entry.get("followed") and scanner is scan_exports_js:
-                # `export *` passes on no default export
-                exports.extend(scan_exports_js(content, path, warnings, unlisted, defaults=False))
+            if scanner is scan_exports_js:
+                # `export *` passes on no default export; a `declare module` block of the package's own name
+                # declares its names
+                exports.extend(scan_exports_js(content, path, warnings, unlisted,
+                                               defaults=not entry.get("followed"), package=package))
             else:
                 exports.extend(scanner(content, path, warnings, unlisted))
         except Exception as e:  # noqa: BLE001 (best-effort: scanner errors are warnings, not fatal)
@@ -2525,6 +2611,7 @@ def _export_record(match: dict, form: dict) -> dict:
         export_type = _keyword_type(match["text"], match["name"], export_type)
     params, return_type = (signature_parts(match["signature"], match["language"], match["name"])
                            if export_type == "function" else (None, None))
+    is_async = export_type == "function" and signature_async(match["signature"], match["language"], match["name"])
     return {
         "export_name": match["name"],
         "source_file": match["file"],
@@ -2533,6 +2620,7 @@ def _export_record(match: dict, form: dict) -> dict:
         "signature": match["signature"],
         "params": params,
         "return_type": return_type,
+        **({"async": True} if is_async else {}),
         "citation": f"[AST:{match['file']}:L{match['line']}]",
         "ast_recipe": match["rule"],
         "ast_node_type": form["rule"]["kind"],
@@ -2604,13 +2692,78 @@ def _close(text: str, start: int, angle: bool = True, quotes: str = "'\"`") -> i
     return None
 
 
+# What a TypeScript type literal's `{` follows in a return type: an operator
+# or a keyword that takes a type after it. After anything else (a name, a
+# `)`, `]`, `>` or `}` that ends a type) a `{` at depth 0 opens the body.
+_TS_TYPE_LEADS = ("=>", "|", "&", ",", ":", "?", "(", "<", "[", "=")
+_TS_TYPE_LEAD_WORDS = frozenset({"is", "extends", "keyof", "typeof", "readonly", "infer", "asserts", "new"})
+# The Go keywords whose `{` opens a type (`struct{}`, `interface{ M() }`).
+_GO_TYPE_LITERAL_WORDS = ("struct", "interface")
+_BODY_QUOTES = {"rust": '"', "go": '"`'}
+
+
+def _opens_body(before: str, language: str) -> bool:
+    """True when a `{` at depth 0 after `before`, the return type's text
+    so far, opens the function's body rather than a type literal."""
+    before = before.rstrip()
+    words = _WORD_RE.findall(before[-12:])
+    if language == "go":
+        return not (words and before.endswith(words[-1]) and words[-1] in _GO_TYPE_LITERAL_WORDS)
+    if language == "rust":
+        return True
+    if not before or before.endswith(_TS_TYPE_LEADS):
+        return False
+    return not (words and before.endswith(words[-1]) and words[-1] in _TS_TYPE_LEAD_WORDS)
+
+
+def _return_without_body(text: str, language: str) -> str | None:
+    """A declared return type (the text after `):`, `->` or a Go
+    parameter list) less the body a one-line function writes after it
+    (`void {}` -> `void`, `u8 { 1 }` -> `u8`), and less the `{` or `;`
+    that ends a declaration line. A `{` at depth 0 opens the body unless
+    it opens a type: a TypeScript object type with nothing before it or
+    after an operator (`=> { a: T }`, `A | { b: U }`), a Go `struct{}` or
+    `interface{}`; Rust writes no type literal. None when a type literal
+    the line opens does not close on it (the type goes on, cut)."""
+    quotes = _BODY_QUOTES.get(language, "'\"`")
+    angle = language != "go"
+    depth, quote, i = 0, None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in quotes:
+            quote = ch
+        elif ch in "([" or (angle and ch == "<"):
+            depth += 1
+        elif ch in ")]" or (angle and ch == ">" and text[i - 1:i] not in ("=", "-")):
+            depth -= 1
+        elif ch == "{":
+            if depth == 0 and _opens_body(text[:i], language):
+                text = text[:i]
+                break
+            end = _close(text, i, angle=angle, quotes=quotes)
+            if end is None:
+                return None
+            i = end
+        i += 1
+    text = text.rstrip()
+    return text[:-1].rstrip() if text.endswith(";") else text
+
+
 def _param(name: str | None, type_: str | None, default: str | None, optional: bool) -> dict:
     return {"name": name or None, "type": type_ or None, "default": default or None, "optional": optional}
 
 
 def _python_parts(signature: str) -> tuple[list[dict] | None, str | None]:
     """A Python def's parameters and return annotation, through its own
-    parser, each as the source writes it."""
+    parser, each as the source writes it. The parameter-kind markers stay
+    where the def writes them, each as a parameter of that name with no
+    type or default: `/` after the positional-only parameters, and a bare
+    `*` before the keyword-only ones when no `*args` comes first."""
     head = signature.strip()
     if head.endswith(":"):
         head = head[:-1]
@@ -2631,10 +2784,14 @@ def _python_parts(signature: str) -> tuple[list[dict] | None, str | None]:
         # the source's own text (`"x"`, `0x10`), never ast.unparse's normal form (`'x'`, `16`)
         return (ast.get_source_segment(source, value) or ast.unparse(value)) if value is not None else None
 
-    for arg, default in zip(positional, defaults):
+    for place, (arg, default) in enumerate(zip(positional, defaults), start=1):
         params.append(_param(arg.arg, text(arg.annotation), text(default), default is not None))
+        if place == len(a.posonlyargs):
+            params.append(_param("/", None, None, False))
     if a.vararg is not None:
         params.append(_param("*" + a.vararg.arg, text(a.vararg.annotation), None, True))
+    elif a.kwonlyargs:
+        params.append(_param("*", None, None, False))
     for arg, default in zip(a.kwonlyargs, a.kw_defaults):
         params.append(_param(arg.arg, text(arg.annotation), text(default), default is not None))
     if a.kwarg is not None:
@@ -2700,7 +2857,7 @@ def _js_parts(signature: str, name: str) -> tuple[list[dict] | None, str | None]
             return None, None
         returns = pieces[0].strip()
     else:
-        returns = tail[:-1].rstrip() if tail.endswith(("{", ";")) else tail
+        returns = _return_without_body(tail, "typescript")
     return (params, returns) if returns else (None, None)
 
 
@@ -2733,8 +2890,8 @@ def _rust_parts(signature: str, name: str) -> tuple[list[dict] | None, str | Non
     tail = rest[end + 1:].strip()
     if not tail.startswith("->"):
         return params, None
-    returns = re.split(r"\s+where\s+", tail[2:].strip(), maxsplit=1)[0].strip()
-    returns = returns[:-1].rstrip() if returns.endswith(("{", ";")) else returns
+    returns = _return_without_body(tail[2:].strip(), "rust")
+    returns = re.split(r"\s+where\s+", returns, maxsplit=1)[0].strip() if returns else None
     return (params, returns) if returns else (None, None)
 
 
@@ -2777,9 +2934,8 @@ def _go_parts(signature: str, name: str) -> tuple[list[dict] | None, str | None]
         pending = []
     if pending:
         return None, None
-    tail = rest[end + 1:].strip()
-    tail = tail[:-1].rstrip() if tail.endswith("{") else tail
-    return params, (tail or None)
+    tail = _return_without_body(rest[end + 1:].strip(), "go")
+    return (params, tail or None) if tail is not None else (None, None)
 
 
 def signature_parts(signature: str, language: str, name: str) -> tuple[list[dict] | None, str | None]:
@@ -2797,6 +2953,28 @@ def signature_parts(signature: str, language: str, name: str) -> tuple[list[dict
     if language == "go":
         return _go_parts(signature, name)
     return None, None
+
+
+def signature_async(signature: str, language: str, name: str) -> bool:
+    """True when the one-line `signature` of the function `name` declares
+    it async: a Python `async def`, a JS/TS `async function` (a generator
+    `async function*` included) or a const bound to an `async` arrow or
+    function (a type annotation may hold `=>`, not another `=`, such as a
+    generic default's), a Rust `async fn` (`async unsafe fn` and an `extern`
+    ABI included). Go has no async function."""
+    if language == "python":
+        return re.match(r"\s*async\s+def\s", signature) is not None
+    if language in ("typescript", "tsx", "javascript"):
+        at = re.search(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])", signature)
+        if at is None:
+            return False
+        if re.search(r"(?<![\w$])async\s+function\s*\*?\s*$", signature[:at.start()]):
+            return True
+        return re.match(r"\s*(?::(?:[^=]|=>)*?)?=\s*async(?![\w$])", signature[at.end():]) is not None
+    if language == "rust":
+        return re.search(r"\basync\s+(?:unsafe\s+)?(?:extern\s*(?:\"[^\"]*\"\s*)?)?fn\s+" + re.escape(name) + r"\b",
+                         signature) is not None
+    return False
 
 
 def _preferred(at_line: list[dict], forms: dict, order: dict[str, int]) -> dict:

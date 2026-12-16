@@ -1,0 +1,5 @@
+type: added
+scope: skf-create-skill, skf-update-skill
+summary: |
+  The provenance map now records an async function: its entry carries `"async": true` (a Python `async def`, a JavaScript or TypeScript `async function` or a const bound to an `async` arrow, a Rust `async fn`), and any other entry has no `async` key. A const whose type annotation gives a type parameter a default (`<T = string>`) is not read as async. A newly created skill's SKILL.md writes such a function's signature with its `async` keyword, which the map used to drop. When Update Skill rewrites an entry for an export the recipe runner extracted, it sets or drops the key as the runner reads the function; a rewrite from details read by eye, or at Quick tier, keeps the key the entry had. A newly created skill's Test Skill score can move, since its signatures are now closer to the source. A map written before this release has no `async` key, and its next audit or update reports none as drift.
+prs: [1369]

@@ -651,9 +651,18 @@ CHANGED = [
     ("open-no-language", "a.txt", {"signature": "def f(a):"}, {"signature": "def f(a, b):"}, UNREAD, "CRITICAL"),
     ("open-vue", "a.vue", {"signature": "export function f(a) {"}, {"signature": "export function f(a, b) {"},
      UNREAD, "CRITICAL"),
-    ("open-bare-star", "a.py", {"params": ["a", "b = 1"]}, {"params": ["a", "*", "b = 1", "c = 2"]}, UNREAD,
+    # a bare * or / item is a Python marker, read as the kind it gives the parameters it marks
+    ("open-bare-star", "a.py", {"params": ["a", "b = 1"]}, {"params": ["a", "*", "b = 1", "c = 2"]}, OPEN,
      "CRITICAL"),
-    ("open-bare-slash", "a.py", {"params": ["a", "b"]}, {"params": ["a", "b", "/", "c = 1"]}, UNREAD, "CRITICAL"),
+    ("open-bare-slash", "a.py", {"params": ["a", "b"]}, {"params": ["a", "b", "/", "c = 1"]}, OPEN, "CRITICAL"),
+    ("optional-beside-markers", "a.py", {"params": ["a", "/", "b", "*", "c = 1"]},
+     {"params": ["a", "/", "b", "*", "c = 1", "d = 2"]}, "optional_parameter", "MEDIUM"),
+    ("open-positional-only-renamed-params", "a.py", {"params": ["a", "/", "b"]}, {"params": ["x", "/", "b"]},
+     OPEN, "CRITICAL"),
+    ("optional-beside-positional-only-renamed-params", "a.py", {"params": ["a", "/"]},
+     {"params": ["x", "/", "b = 1"]}, "optional_parameter", "MEDIUM"),
+    ("open-keyword-only-moved-params", "a.py", {"params": ["a", "*", "b = 1"]}, {"params": ["a", "b = 1"]}, OPEN,
+     "CRITICAL"),
     ("return-unread-params", "a.py", {"signature": "grows(a)", "return_type": "int"},
      {"signature": "grows(a, b)", "return_type": "str"}, "return_type", "CRITICAL"),
     ("open-quoted-return-unread-params", "a.py", {"signature": "grows(a)", "return_type": "'Node'"},
@@ -661,9 +670,11 @@ CHANGED = [
 ]
 
 
-def _changed_diff(file, base_fields, curr_fields):
+def _changed_diff(file, base_fields, curr_fields, signature_format=2):
+    """The diff of a map in today's signature format (or `signature_format`'s) with one changed export."""
     name = "add" if file == "add.py" else "f"
-    return _diff([_export(name, file, 3, **base_fields)], [_export(name, file, 3, **curr_fields)])
+    return _diff([_export(name, file, 3, **base_fields)], [_export(name, file, 3, **curr_fields)],
+                 signature_format=signature_format)
 
 
 class TestChangedCategory:
@@ -679,6 +690,18 @@ class TestChangedCategory:
         assert (finding["type"], finding["category"]) == ("changed", category)
         assert finding.get("category_choices") == choices
         assert classify_all(first)["findings"][0]["severity"] == severity
+
+    @pytest.mark.parametrize("signature_format", [None, 1])
+    def test_an_older_map_grades_without_the_markers(self, signature_format):
+        """A map written before the markers (no signature_format, or an older one) lists none, so the diff drops
+        them on both sides: a marker alone is no change, and the rest grades as it did before them."""
+        same = _changed_diff("a.py", {"params": ["a", "b = 1"]}, {"params": ["a", "*", "b = 1"]}, signature_format)
+        assert (same["changed"], same["unchanged_count"]) == ([], 1)
+        assert {"transform": "legacy-parameter-markers", "count": 1} in same["applied_transforms"]
+        grown = _changed_diff("a.py", {"params": ["a"]}, {"params": ["a", "/", "*", "b = 1"]}, signature_format)
+        (finding,) = mod.project_diff(grown)
+        assert (finding["category"], classify_all([finding])["findings"][0]["severity"]) == (
+            "optional_parameter", "MEDIUM")
 
     def test_a_signature_python_warns_on_leaves_stderr_empty(self, tmp_path):
         """#1131 review 3: a default such as '\\s+' makes Python's parser
@@ -709,7 +732,7 @@ class TestChangedCategory:
             name = "add" if file == "add.py" else "f"
             base.append(_export(name, f"x{i}/{file}", 3, **base_fields))
             curr.append(_export(name, f"x{i}/{file}", 3, **curr_fields))
-        diff = _diff(base, curr)
+        diff = _diff(base, curr, signature_format=2)
         runs = [classify_all(mod.project_diff(json.loads(json.dumps(diff)))) for _ in range(2)]
         assert runs[0] == runs[1]
         graded = {f["file"]: (f["category"], f["severity"]) for f in runs[0]["findings"]}

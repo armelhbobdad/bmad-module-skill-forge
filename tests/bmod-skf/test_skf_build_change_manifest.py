@@ -776,6 +776,36 @@ class TestRenameCandidates:
         out = mod.rename_candidates(_classify([], []), diff, {"entries": []}, None, None, "Forge+")
         assert out["category_c"]["renamed_exports"] == []
 
+    @pytest.mark.parametrize(("signature_format", "paired"), [(None, True), (2, False)],
+                             ids=["older-map", "todays-map"])
+    def test_an_older_maps_signatures_pair_with_todays_runner(self, signature_format, paired) -> None:
+        """N08: a map written before the markers and the body cut holds `close(client, timeout)` and `void {}`
+        where today's runner reads `close(client, *, timeout)` and `void`; at Forge the files still pair, as
+        Category B's diff of that map reads them alike. A map in today's format is taken at its word."""
+        entries = [
+            {"export_name": "close", "export_type": "function", "source_file": "pkg/old.py", "source_line": 1,
+             "params": ["client: Client", "timeout: float = 5.0"], "return_type": "None"},
+            {"export_name": "reset", "export_type": "function", "source_file": "pkg/old.py", "source_line": 5,
+             "params": ["force: bool = False"], "return_type": "None"},
+            {"export_name": "noop", "export_type": "function", "source_file": "src/old.ts", "source_line": 1,
+             "params": [], "return_type": "void {}"}]
+        today = {"close": ["client: Client", "*", "timeout: float = 5.0"], "reset": ["*", "force: bool = False"]}
+        runner = {"exports": [
+            {"export_name": name, "export_type": "function", "source_file": "pkg/new.py", "source_line": i + 1,
+             "params": params, "return_type": "None", "language": "python", "confidence": "T1",
+             "extraction_method": "ast-grep"} for i, (name, params) in enumerate(today.items())] + [
+            {"export_name": "noop", "export_type": "function", "source_file": "src/new.ts", "source_line": 1,
+             "params": [], "return_type": "void", "language": "typescript", "confidence": "T1",
+             "extraction_method": "ast-grep"}]}
+        provenance = {"provenance_version": "2.0", "entries": entries}
+        if signature_format is not None:
+            provenance["signature_format"] = signature_format
+        out = mod.rename_candidates(_classify(["pkg/old.py", "src/old.ts"], ["pkg/new.py", "src/new.ts"]), None,
+                                    provenance, runner, None, "Forge")
+        pairs = [{"old_path": "pkg/old.py", "new_path": "pkg/new.py"},
+                 {"old_path": "src/old.ts", "new_path": "src/new.ts"}]
+        assert out["category_c"]["renamed_files"] == (pairs if paired else [])
+
     def test_an_export_moved_to_an_added_file_names_its_old_file(self) -> None:
         diff = {"removed": [{"name": "search", "type": "function", "file": "pkg/api.py", "line": 5,
                              "params": ["q"], "return_type": None}], "added": []}
@@ -926,6 +956,37 @@ class TestApplyNormal:
         assert (doc["source_commit"], doc["source_ref"]) == ("bbb", "v2")
         assert stats.check_label_agreement(doc) == []
         assert sorted(summary["entries"]["removed"]) == ["gone_a", "mv", "old_fn"]
+
+    def test_an_entry_takes_async_from_the_runner_and_loses_a_stale_one(self) -> None:
+        """The runner reads `async` from the declaration: an entry it adds or rewrites takes `async: true` for an
+        async function and drops one the function no longer has, while a rewrite from by-eye details alone keeps
+        the entry's."""
+        old = _old_map()
+        old["entries"] = [_entry("search", "pkg/a.py", 10, **{"async": True}), _entry("shifted", "pkg/a.py", 30),
+                          _entry("by_eye_only", "pkg/a.py", 60, **{"async": True})]
+        manifest = {"total_export_changes": 4, "per_file": [{"file_path": "pkg/a.py", "status": "MODIFIED",
+                                                             "exports_affected": [
+            {"name": "search", "change_type": "MODIFIED_EXPORT", "old_line": 10, "new_line": 11},
+            {"name": "shifted", "change_type": "MODIFIED_EXPORT", "old_line": 30, "new_line": 31},
+            {"name": "helper", "change_type": "NEW_EXPORT", "old_line": None, "new_line": 50},
+            {"name": "by_eye_only", "change_type": "MODIFIED_EXPORT", "old_line": 60, "new_line": 61}]}]}
+        runner = {"export_type": "function", "source_file": "pkg/a.py", "ast_node_type": "function_definition",
+                  "confidence": "T1", "extraction_method": "ast-grep", "return_type": None}
+        extraction = {"exports": [
+            {**runner, "export_name": "search", "source_line": 11, "params": [{"name": "q", "type": None,
+                                                                               "default": None, "optional": False}]},
+            {**runner, "export_name": "shifted", "source_line": 31, "params": [], "async": True},
+            {**runner, "export_name": "helper", "source_line": 50, "params": [], "async": True}]}
+        details = {"exports": [{"export_name": "by_eye_only", "source_file": "pkg/a.py", "source_line": 61,
+                                "params": ["x"], "return_type": None}]}
+        doc, _ = mod.apply_update(update_type="incremental", provenance=old, skill_name="lib",
+                                  test_report_run_id=None, manifest=manifest, extraction=extraction,
+                                  details=details, **BLOCK)
+        entries = {e["export_name"]: e for e in doc["entries"]}
+        assert {name: e.get("async") for name, e in entries.items()} == {
+            "search": None, "shifted": True, "helper": True, "by_eye_only": True}
+        keys = list(entries["helper"])
+        assert keys.index("params") < keys.index("async") < keys.index("source_file")
 
     def test_a_new_export_with_no_record_is_named_not_invented(self) -> None:
         inputs = self._inputs()

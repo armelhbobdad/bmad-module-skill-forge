@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill, skf-update-skill
+summary: |
+  A one-line TypeScript, JavaScript, Rust or Go function no longer has its body read as part of its return type. `export function f(): void {}` records `void`, where the provenance map and SKILL.md used to show `void {}`, and Go's `func F() { run() }` records no return type, where they used to show `{ run() }`. A TypeScript object type, a Go `struct{}` or `interface{}` result still counts as the type. A newly created skill's Test Skill score can move, since its signatures are now closer to the source. A map written before this release with such a return type reports no drift for it at its next audit or update.
+prs: [1369]

@@ -126,6 +126,14 @@ Check:
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/tag-pin-warning.txt")"
 ```
 
+**Once no write above failed and the `stats.exports_documented` of `{skill_package}/metadata.json` is 0**, the skill documents no export: its SKILL.md describes the package from the README alone, whatever the package exports. Say so in the run's result, so a caller does not read the skill as covering an API. Write `zero-exports: Quick Skill documented no exports of {repo_name} {version}, so SKILL.md describes the package from its README alone; check the API it names against the package, or brief it with @Ferris BS and compile it with @Ferris CS, which read every source file` to `{run_dir}/zero-exports-warning.txt` with a file write, never `echo`, then run:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/zero-exports-warning.txt")"
+```
+
+Record the validation note "no exports documented: SKILL.md describes the package from its README alone" too, which §6 lists. The warning and the note count nothing: validation, the quality score and the run's status are what they would be without them.
+
 ### 3. Validate SKILL.md via SKF Skill Check
 
 SKF Skill Check validates the skill package written in section 2 on every run: `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first. It checks SKILL.md against the agentskills.io specification, scores it and fixes what has one answer. Its `--fix` leaves the frontmatter `description` the user approved in step 4 alone (only `--fix-description` rewrites it, and SKF never passes that flag), so SKILL.md stays in step with `metadata.json`; the call still runs inside the description guard, as a safety net.
@@ -210,11 +218,12 @@ Use `{validationSummaryHelper}` (SKF's `skf-summarize-validation.py` helper unde
 uv run {validationSummaryHelper} --skill-check "{run_dir}/skill-check.json" --frontmatter "{run_dir}/frontmatter.json" --output "{run_dir}/output.json" --security "{run_dir}/security.json" --skill-dir "{skill_package}" > "{run_dir}/validation-summary.json"
 ```
 
-Bind `{quality_score}` ← `quality_score` (SKF Skill Check's score for this skill, null when it printed no JSON or reported no score) and `{validation_issues}` ← `validation_issues` from `{run_dir}/validation-summary.json`. Under the SKILL.md, context-snippet.md, metadata.json and Security headings below, list the entries of that file's `issues.skill_md`, `issues.context_snippet`, `issues.metadata` and `issues.security`, each with its `check`, `severity`, `message` and `line`: the issues the counts count. List beside them the notes §3 recorded, which count nothing: the rebuild notes, the rewrite note, the guard note, "SKF Skill Check failed", "description guard unavailable" and the guard's high-severity issues.
+Bind `{quality_score}` ← `quality_score` (SKF Skill Check's score for this skill, null when it printed no JSON or reported no score) and `{validation_issues}` ← `validation_issues` from `{run_dir}/validation-summary.json`. Under the SKILL.md, context-snippet.md, metadata.json and Security headings below, list the entries of that file's `issues.skill_md`, `issues.context_snippet`, `issues.metadata` and `issues.security`, each with its `check`, `severity`, `message` and `line`: the issues the counts count. List beside them the notes §3 recorded, which count nothing: the rebuild notes, the rewrite note, the guard note, "SKF Skill Check failed", "description guard unavailable" and the guard's high-severity issues. List §2's "no exports documented" note there too, when §2 recorded it.
 
 "**Validation complete:**
 
 **SKILL.md:** {pass/issues found}{ (quality score: {quality_score}/100), only when `{quality_score}` is not null}
+{the §2 note "no exports documented: SKILL.md describes the package from its README alone", only when §2 recorded it}
 {list any issues}
 {list the auto-fixed issues: the §3 rebuild note when the frontmatter was rebuilt, the §3 rewrite note when `{skill_md_changed}` is true, and the §3 description-guard note when the guard restored the description}
 

@@ -1,0 +1,5 @@
+type: changed
+scope: skf-create-skill, skf-audit-skill, skf-update-skill
+summary: |
+  A provenance map Create Skill writes now carries `signature_format: 2` in its header. The structural diff that Audit Skill and Update Skill run compares a map with no such stamp, as an earlier SKF wrote it, in the older signature format: on both sides it drops the bare `/` and `*` Python parameter markers and cuts a one-line body from a TypeScript, JavaScript, Rust or Go return type, and it lists each step in `applied_transforms` (`legacy-parameter-markers`, `legacy-return-type-body`). Against such a map, a Python parameter that only moves across a `/` or `*` is not reported, and neither is a return type a one-line function gains when the map recorded its body in place of one. Update Skill keeps the header of the map it updates, so the map of a skill created before this release is read this way until the skill is created again. A stamped map is compared as it is. Update Skill's rename pairing reads an unstamped map the same way.
+prs: [1369]

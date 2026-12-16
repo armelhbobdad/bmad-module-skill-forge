@@ -242,7 +242,11 @@ Rename candidates (update-skill detect-changes Category C):
                         return_type, a parameter list or a return type
                         given) and the names differ
   A deleted file's exports come from the provenance map, an added file's
-  from --extraction and --export-details. A pair is kept only when it is
+  from --extraction and --export-details. When the map has no
+  signature_format of 2 or more (one written before it), both sides'
+  signatures compare in the older shape skf-structural-diff.py gives them
+  (no bare `/` or `*` parameter, no one-line body in a return type), as
+  Category B's diff of that map does. A pair is kept only when it is
   each side's best match: the highest similarity wins, and a tie between
   two candidates pairs neither. category_c.renamed_files holds {old_path,
   new_path}; renamed_exports holds {old_name, new_name, file, old_file?},
@@ -290,7 +294,11 @@ Apply (update-skill write.md §3):
   recipe runner's exports) and --export-details. A fresh record of an
   export takes its line, export_type and ast labels from the runner, then
   the details, then step 3's record; its params and return_type from the
-  details, then step 3's record (the runner's in the map's typed form).
+  details, then step 3's record (the runner's in the map's typed form),
+  and `async: true` when any of them records the function as async. An
+  entry rewritten from a fresh record the runner holds drops an `async`
+  key that record does not give, since the runner reads it from the
+  declaration; any other rewrite keeps the entry's `async` as it is.
   Per file of the manifest:
     MODIFIED  NEW_EXPORT adds an entry, MODIFIED_EXPORT rewrites the
               export's fields (file included) from its fresh record,
@@ -1408,13 +1416,35 @@ def _params(value) -> tuple | None:
     return tuple(out)
 
 
-def _signature(record: dict) -> tuple:
-    """(export_type, params, return_type) of an export record, the parts a signature compares."""
+def _signature(record: dict, legacy: bool = False) -> tuple:
+    """(export_type, params, return_type) of an export record, the parts a signature compares. With legacy (a map
+    older than skf-structural-diff.py's SIGNATURE_FORMAT), both in the older shape its legacy_shape gives, so an
+    export the map holds compares with today's runner record of it."""
     kind = record.get("export_type", record.get("type"))
-    params = record.get("params", record.get("parameters"))
+    params = _params(record.get("params", record.get("parameters")))
     ret = record.get("return_type")
-    return (kind if isinstance(kind, str) else None, _params(params),
+    if legacy:
+        params, ret = _structural_diff().legacy_shape(params, ret, record.get("language"), _file_of(record))
+    return (kind if isinstance(kind, str) else None, params,
             "".join(ret.split()) if isinstance(ret, str) else None)
+
+
+_DIFF = None
+
+
+def _structural_diff():
+    """skf-structural-diff.py, loaded once from this folder: its rule for a map written before its signature
+    format, so Category B's diff and Category C's pairing read an older map alike."""
+    global _DIFF
+    if _DIFF is None:
+        path = Path(__file__).resolve().parent / "skf-structural-diff.py"
+        spec = importlib.util.spec_from_file_location("skf_structural_diff", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DIFF = module
+    return _DIFF
 
 
 def _name_of(record: dict) -> str | None:
@@ -1522,6 +1552,8 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
     if tier not in TIERS:
         raise ValueError(f"--tier must be one of {', '.join(TIERS)}, got {tier!r}")
     forge = tier != "Quick"
+    legacy = forge and _structural_diff().legacy_signatures(
+        provenance.get("signature_format") if isinstance(provenance, dict) else None)
     moves = [m for m in _get_list(category_a_doc, "moved_files") if isinstance(m, dict)]
     moved_old = {_norm_path(m.get("old_path")) for m in moves}
     moved_new = {_norm_path(m.get("new_path")) for m in moves}
@@ -1553,7 +1585,8 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
                 continue
             if forge:
                 matched = sum(1 for name, e in old_exports.items()
-                              if name in new_exports and _signature(e) == _signature(new_exports[name]))
+                              if name in new_exports
+                              and _signature(e, legacy) == _signature(new_exports[name], legacy))
                 score = matched / max(len(old_exports), len(new_exports))
                 if score > RENAME_SIMILARITY:
                     file_candidates.append((round(score, 4), old, new, "signatures"))
@@ -1600,11 +1633,11 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
 
     export_candidates = []
     for old in removed:
-        old_sig = _signature(old)
+        old_sig = _signature(old, legacy)
         for new in candidates_new:
             if old["_key"][0] == new["_key"][0]:
                 continue
-            new_sig = _signature(new)
+            new_sig = _signature(new, legacy)
             if forge:
                 if old_sig[1] is None and old_sig[2] is None:
                     continue
@@ -1778,10 +1811,16 @@ class _Fresh:
             "export_type": first("export_type", "type"),
             "params": params,
             "return_type": first("return_type"),
+            "async": True if any(record.get("async") is True for record in sources) else None,
             "source_file": path,
             "source_line": line,
             **_labels(method, node),
         }
+
+    def async_drop(self, name: str, path: str) -> tuple:
+        """("async",) when the runner holds the export, which reads `async` from its declaration, so a rewrite
+        drops an `async` key the fresh record does not give; else () and the entry keeps the one it has."""
+        return ("async",) if self.runner.get((name, path)) is not None else ()
 
 
 def _without_none(fields: dict, keep: tuple = ()) -> dict:
@@ -1789,8 +1828,8 @@ def _without_none(fields: dict, keep: tuple = ()) -> dict:
 
 
 # a provenance entry's keys, in create-skill's order
-_ENTRY_KEYS = ("export_name", "reexported_as", "export_type", "source_library", "params", "return_type", "source_file",
-               "source_line", "confidence", "extraction_method", "ast_node_type", "signature_source")
+_ENTRY_KEYS = ("export_name", "reexported_as", "export_type", "source_library", "params", "return_type", "async",
+               "source_file", "source_line", "confidence", "extraction_method", "ast_node_type", "signature_source")
 # the keys of a docs-only record that apply reads or sets: every other key the record gives goes onto its entry
 _DOCS_RECORD_KEYS = frozenset(("name", "export_name", "type", "export_type", "params", "parameters", "return_type",
                                "url", "source_file", "source_library", "confidence", "signature_source"))
@@ -1827,7 +1866,8 @@ class _Map:
 
     def __init__(self, provenance: dict | None, skill_name: str):
         self.doc = json.loads(json.dumps(provenance)) if provenance is not None else {
-            "provenance_version": "2.0", "skill_name": skill_name, "skill_type": "single", "entries": []}
+            "provenance_version": "2.0", "signature_format": 2, "skill_name": skill_name, "skill_type": "single",
+            "entries": []}
         if not isinstance(self.doc.get("entries"), list):
             raise ValueError("provenance `entries` must be an array")
         # the map's libraries in entry order, and each file's, as the map stood before the run (#808)
@@ -1979,7 +2019,7 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             if add and not off_surface(name, path):
                 pmap.add(_new_entry(record, pmap.library_for(path, name, old=old)))
             return
-        pmap.update(index, _without_none(record, keep=("ast_node_type",)))
+        pmap.update(index, _without_none(record, keep=("ast_node_type",)), drop=fresh.async_drop(name, path))
 
     for item in per_file:
         status, path = item.get("status"), _norm_path(item.get("file_path"))
@@ -1998,7 +2038,8 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                 carried = old_entries.get(name)
                 if carried is None and off_surface(name, key_path):
                     continue
-                entry = _rewrite(carried, _without_none(record, keep=("ast_node_type",))) if carried \
+                entry = _rewrite(carried, _without_none(record, keep=("ast_node_type",)),
+                                 fresh.async_drop(name, key_path)) if carried \
                     else _new_entry(record, pmap.library_for(key_path, name, old=old))
                 pmap.add(entry)
             continue

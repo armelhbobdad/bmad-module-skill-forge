@@ -37,6 +37,7 @@ With provenance tracking:
 ```json
 {
   "provenance_version": "2.0",
+  "signature_format": 2,
   "skill_name": "express-skill",
   "skill_type": "single",
   "source_repo": "https://github.com/expressjs/express",
@@ -80,7 +81,8 @@ With provenance tracking:
 - `extraction_method` distinguishes how the entry was obtained
 - An ast-grep entry's `ast_node_type` is the `kind` the matching pattern or recipe declares in `shared/references/extraction-patterns.md`, copied because ast-grep's output never reports a match's kind. A TypeScript export records `export_statement`: its `export ...` recipe matches the whole export statement, not the `function_declaration` or `class_declaration` inside it. A name exported through a list records `export_specifier`, the one specifier that names it: a re-export (`export { a, b as c } from '...'`, the `js-reexports` recipe) or a local list with no `from` (`export { a, b as c }`, the `js-local-exports` recipe)
 - Confidence tier is recorded per-entry, not per-file
-- `params` is an array of typed strings (e.g., `"userId: string"`), which enables param-by-param diffing
+- `params` is an array of typed strings (e.g., `"userId: string"`), which enables param-by-param diffing. A Python def's `/` and bare `*` markers are items of their own, where the def writes them (`["a", "/", "b", "*", "c"]` for `def f(a, /, b, *, c)`), so a keyword-only parameter never reads as positional
+- An async function's entry carries `"async": true` after `return_type`, so SKILL.md writes its signature async; any other entry has no `async` key
 
 ### Example 2: Evidence Report
 

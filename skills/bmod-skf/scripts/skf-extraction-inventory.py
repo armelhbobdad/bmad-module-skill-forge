@@ -124,7 +124,12 @@ Subcommands:
            else null), provenance_version (default
            "2.0"), skill_name (default the inventory's), skill_type
            (default "single") and generated_at (default now, ISO-8601
-           UTC); any other key is refused. entries[] holds the entry of
+           UTC); any other key is refused. The header also carries
+           signature_format 2, after provenance_version: the shape of the
+           signatures the entries hold (Python's `/` and bare `*` markers
+           kept, no one-line body in a return type), which
+           skf-structural-diff.py reads to tell a map written before it
+           from one written after. entries[] holds the entry of
            every export of the inventory, in its order, but one marked
            `public: false` (off a public-api skill's public surface, which
            neither entries[] nor `unsigned` lists): export_name,
@@ -135,15 +140,20 @@ Subcommands:
            ast_node_type its recipe declares, signature_source T1); any
            other was read by eye and is T1-low (extraction_method
            source-read, ast_node_type null, signature_source T1-low).
-           params holds the map's typed strings, one per parameter the
-           runner (or a patch) recorded: `name: type`, `name?: type` for a
-           JS/TS parameter that is optional and has no default,
-           ` = default` after a default, and the type alone for a
-           parameter with no name; a string a patch or an add sent is kept
-           as it is. params and return_type are null on an export whose
-           params is null: any export but a function, or a function nobody
-           read the signature of, which `unsigned` lists (patch them and
-           run provenance again). The inventory is not changed.
+           params holds the map's typed strings, one per parameter the runner
+           (or a patch) recorded: `name: type`, `name?: type` for a JS/TS
+           parameter that is optional and has no default, ` = default` after a
+           default, the type alone for a parameter with no name, and a Python
+           def's parameter-kind markers as the def writes them, `/` after the
+           positional-only parameters and a bare `*` before the keyword-only
+           ones (the runner records each as a parameter of that name); a
+           string a patch or an add sent is kept as it is. params and
+           return_type are null on an export whose params is null: any export
+           but a function, or a function nobody read the signature of, which
+           `unsigned` lists (patch them and run provenance again). An export
+           the runner (or an add) recorded with `async` true, an async
+           function, gets `async: true` after return_type; any other entry has
+           no `async` key. The inventory is not changed.
            With --add-entries, stdin holds instead a JSON object with an
            `entries` list, a `file_entries` list or both, appended to the
            map at --target: the entries the inventory does not hold (T2 and
@@ -861,7 +871,9 @@ JS_LANGUAGES = frozenset({"typescript", "tsx", "javascript"})
 
 def typed_param(param, language: str | None) -> str | None:
     """One parameter as the provenance map writes it ('userId: string',
-    'options?: TokenOptions', 'retries: int = 3'); a string is kept."""
+    'options?: TokenOptions', 'retries: int = 3', and a Python marker the
+    runner records as a parameter of that name as '/' or '*'); a string is
+    kept."""
     if isinstance(param, str):
         return param
     if not isinstance(param, dict):
@@ -922,6 +934,7 @@ def provenance_entries(data: dict) -> tuple[list[dict], list[str]]:
             "export_type": export.get("export_type"),
             "params": params,
             "return_type": export.get("return_type") if params is not None else None,
+            **({"async": True} if export.get("async") is True else {}),
             "source_file": export.get("source_file"),
             "source_line": export.get("source_line"),
             **_labels(export),
@@ -954,10 +967,21 @@ def map_header(data: dict, given) -> dict:
     return {key: given[key] if key in given else defaults.get(key, default) for key, default in MAP_HEADER.items()}
 
 
+# The shape of the signatures a map this writes holds: Python's `/` and bare `*` markers kept, no one-line body in a
+# return type. skf-structural-diff.py reads a map without it (or with a smaller one) as older, and compares its
+# signatures in the older shape.
+SIGNATURE_FORMAT = 2
+
+
 def provenance_map(data: dict, header) -> tuple[dict, list[str]]:
     """(the provenance map of the inventory, the functions with no params)."""
     entries, unsigned = provenance_entries(data)
-    return {**map_header(data, header), "entries": entries}, unsigned
+    doc: dict = {}
+    for key, value in map_header(data, header).items():
+        doc[key] = value
+        if key == "provenance_version":
+            doc["signature_format"] = SIGNATURE_FORMAT
+    return {**doc, "entries": entries}, unsigned
 
 
 def add_map_entries(provenance: dict, payload, off: frozenset = frozenset()) -> tuple[int, int, list[dict]]:

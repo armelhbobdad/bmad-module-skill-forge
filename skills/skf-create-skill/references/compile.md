@@ -77,7 +77,7 @@ Assemble every signature by rule 7 (Signature fidelity) of `{assemblyRulesData}`
 
 ### 1c. Stage the Provenance Map
 
-The map holds one entry per export of the inventory's `exports[]` (export_name, export_type, params[] as typed strings, return_type, source_file, source_line, confidence, extraction_method, ast_node_type, and signature_source, the tier that contributed the structural signature: "T1", "T1-low", "T2" or "T3"), then the entries and file entries the inventory does not hold. `{extractionInventoryHelper}` writes it: never type an entry the inventory holds. It is staged before §2 assembles SKILL.md, so a signature its `unsigned` list below sends back through `patch` reaches SKILL.md and `references/`. From `{project-root}`, run it with the brief's `source_repo`: it takes `source_commit` and `source_ref` from the inventory's `run`, which step 3 §2a recorded (send one only to correct it):
+The map holds one entry per export of the inventory's `exports[]` (export_name, export_type, params[] as typed strings, return_type, `async: true` on an async function, source_file, source_line, confidence, extraction_method, ast_node_type, and signature_source, the tier that contributed the structural signature: "T1", "T1-low", "T2" or "T3"), then the entries and file entries the inventory does not hold. `{extractionInventoryHelper}` writes it: never type an entry the inventory holds. It is staged before §2 assembles SKILL.md, so a signature its `unsigned` list below sends back through `patch` reaches SKILL.md and `references/`. From `{project-root}`, run it with the brief's `source_repo`: it takes `source_commit` and `source_ref` from the inventory's `run`, which step 3 §2a recorded (send one only to correct it):
 
 ```bash
 uv run {extractionInventoryHelper} provenance --inventory "{extraction_inventory}" --target "{project-root}/_bmad-output/.skf-stage/{skill-name}/provenance-map.json" <<'SKF_JSON'
@@ -85,7 +85,7 @@ uv run {extractionInventoryHelper} provenance --inventory "{extraction_inventory
 SKF_JSON
 ```
 
-It writes the map's header (`provenance_version` `"2.0"`, the skill's name, `skill_type` `"single"` and `generated_at`) and every export's entry, labeled by the tool that produced it, at every forge tier:
+It writes the map's header (`provenance_version` `"2.0"`, `signature_format` `2`, the skill's name, `skill_type` `"single"` and `generated_at`) and every export's entry, labeled by the tool that produced it, at every forge tier:
 
 - `extraction_method: "ast-grep"` (an ast-grep rule matched the export): `confidence: "T1"`, `signature_source: "T1"`, an `[AST:...]` citation, and `ast_node_type` the `kind` the matching recipe declares in extraction-patterns.md, copied from the recipe, never inferred from the source (validate.md §7a asks ast-grep whether it is a real kind).
 - `extraction_method: "source-read"` (the export was read by eye): `confidence: "T1-low"`, `signature_source: "T1-low"`, a `[SRC:...]` citation and `ast_node_type: null`.

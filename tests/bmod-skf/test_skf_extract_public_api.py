@@ -966,6 +966,68 @@ def _quick(capsys, *argv: str) -> tuple[int, dict | None]:
     return code, json.loads(out) if out.strip() else None
 
 
+# tinydate 1.3.0's index.d.ts, verbatim (N08): its API is declared in an ambient module of its own name
+TINYDATE_DTS = (
+    "declare module 'tinydate' {\n"
+    "\ttype Defaults = 'YYYY' | 'YY' | 'MM' | 'DD' | 'HH' | 'mm' | 'ss' | 'fff';\n"
+    "\texport type Formatter = (date: Date) => string | number;\n"
+    "\texport type Dictionary = Record<Defaults | string, Formatter>;\n"
+    "\n"
+    "\tfunction tinydate(template: string, dict?: Dictionary): (date?: Date) => string;\n"
+    "\texport = tinydate;\n"
+    "}\n"
+)
+
+
+class TestQuickAmbientModule:
+    def test_the_packages_own_ambient_module_gives_its_names(self, tmp_path, capsys):
+        root = _stage(tmp_path, {"package.json": '{"name": "tinydate", "version": "1.3.0"}',
+                                 "index.d.ts": TINYDATE_DTS})
+        code, out = _quick(capsys, "--language", "typescript", "--source-root", str(root),
+                           "--manifest-file", "package.json", "--entry-file", "index.d.ts")
+        assert code == 0
+        assert [(e["name"], e["type"], e["source_file"]) for e in out["exports"]] == [
+            ("Formatter", "type", "index.d.ts"), ("Dictionary", "type", "index.d.ts"),
+            ("tinydate", "function", "index.d.ts")]
+        assert out["warnings"] == []
+
+    def test_only_top_level_statements_of_the_block_count(self):
+        src = ("export const top = 1;\n"
+               "declare module \"pkg\" {\n"
+               "  export function run(): void;\n"
+               "  namespace inner {\n"
+               "    export const hidden: number;\n"
+               "  }\n"
+               "  export interface Options { a: string }\n"
+               "  export { run as start };\n"
+               "}\n"
+               "declare module 'pkg/sub' {\n"
+               "  export const sub: number;\n"
+               "}\n"
+               "declare module 'other' {\n"
+               "  export const augmented: number;\n"
+               "}\n"
+               "declare module 'shorthand';\n")
+        warnings: list[str] = []
+        exports = mod.scan_exports_js(src, "index.d.ts", warnings, package="pkg")
+        assert [(e["name"], e["type"]) for e in exports] == [
+            ("top", "const"), ("run", "function"), ("Options", "interface"), ("start", "re-export")]
+        assert warnings == []
+        # with no package name, only the column-0 statements are read, and each block is named
+        warnings = []
+        exports = mod.scan_exports_js(src, "index.d.ts", warnings)
+        assert [e["name"] for e in exports] == ["top"]
+        assert warnings == [
+            f"index.d.ts line {line}: `declare module '{name}'` declares a module's names, and no manifest names "
+            "the package, so quick mode does not read them: read them by eye"
+            for line, name in ((2, "pkg"), (10, "pkg/sub"), (13, "other"))]
+
+    def test_a_block_without_a_closing_brace_reads_to_the_end(self):
+        src = "declare module 'pkg' {\n  export const a: number;\n"
+        exports = mod.scan_exports_js(src, "index.d.ts", [], package="pkg")
+        assert [e["name"] for e in exports] == ["a"]
+
+
 class TestQuickFiles:
     def test_a_destructuring_export_is_still_read_by_eye(self, tmp_path, capsys):
         """#786: full mode reads the names a destructuring export binds; quick mode still leaves them to the eye."""
@@ -2105,14 +2167,33 @@ class TestSignatureParts:
         ("signature", "language", "name", "params", "return_type"),
         [
             ("def fetch(url: str, *, retries: int = 3) -> bytes:", "python", "fetch",
-             [_p("url", "str"), _p("retries", "int", "3", True)], "bytes"),
+             [_p("url", "str"), _p("*"), _p("retries", "int", "3", True)], "bytes"),
             ("async def run(a, /, b: Opts = None, *args: int, k: str, **kw) -> list[str]:", "python", "run",
-             [_p("a"), _p("b", "Opts", "None", True), _p("*args", "int", None, True), _p("k", "str"),
+             [_p("a"), _p("/"), _p("b", "Opts", "None", True), _p("*args", "int", None, True), _p("k", "str"),
               _p("**kw", None, None, True)], "list[str]"),
             ("def plain():", "python", "plain", [], None),
             ('def tag(b: str = "x", mask: int = 0x10, *, sep: "Sep"=None) -> Dict[str,int]:', "python", "tag",
-             [_p("b", "str", '"x"', True), _p("mask", "int", "0x10", True), _p("sep", '"Sep"', "None", True)],
+             [_p("b", "str", '"x"', True), _p("mask", "int", "0x10", True), _p("*"), _p("sep", '"Sep"', "None", True)],
              "Dict[str,int]"),
+            ("def only_pos(a, b=1, /):", "python", "only_pos", [_p("a"), _p("b", None, "1", True), _p("/")], None),
+            ("def only_kw(*, x, y=2):", "python", "only_kw", [_p("*"), _p("x"), _p("y", None, "2", True)], None),
+            ("def both(a, /, *, b):", "python", "both", [_p("a"), _p("/"), _p("*"), _p("b")], None),
+            # a one-line body never lands in return_type (FOLLOWUPS A6 F1); a type literal is kept
+            ("export function noop(): void {}", "typescript", "noop", [], "void"),
+            ("export function shape(): { a: number } { return { a: 1 }; }", "typescript", "shape", [],
+             "{ a: number }"),
+            ("export function pick(k: string): A | { b: 1 } { return x; }", "typescript", "pick",
+             [_p("k", "string")], "A | { b: 1 }"),
+            ("export function isBox(x: unknown): x is { box: true } { return true; }", "typescript", "isBox",
+             [_p("x", "unknown")], "x is { box: true }"),
+            ("export function cond<T>(t: T): T extends { a: 1 } ? { b: 2 } : never { return t as never; }",
+             "typescript", "cond", [_p("t", "T")], "T extends { a: 1 } ? { b: 2 } : never"),
+            ("pub fn one() -> u8 { 1 }", "rust", "one", [], "u8"),
+            ("pub fn make<T>() -> T where T: Default { T::default() }", "rust", "make", [], "T"),
+            ("func One() int { return 1 }", "go", "One", [], "int"),
+            ("func Run() { start() }", "go", "Run", [], None),
+            ("func Empty() struct{} { return struct{}{} }", "go", "Empty", [], "struct{}"),
+            ("func Any() interface{ M() } { return nil }", "go", "Any", [], "interface{ M() }"),
             ("export function connect(host: string, port?: number, ...rest: string[]): Promise<Client> {",
              "typescript", "connect",
              [_p("host", "string"), _p("port", "number", None, True), _p("...rest", "string[]", None, True)],
@@ -2142,7 +2223,12 @@ class TestSignatureParts:
             ("func Write(chan int, string) error {", "go", "Write", [_p(None, "chan int"), _p(None, "string")],
              "error"),
         ],
-        ids=["python-keyword-only", "python-every-kind", "python-none", "python-source-text", "ts-optional-rest",
+        ids=["python-keyword-only", "python-every-kind", "python-none", "python-source-text",
+             "python-positional-only-last", "python-keyword-only-first", "python-both-markers",
+             "ts-one-line-body", "ts-object-type-and-body", "ts-union-object-and-body", "ts-predicate-and-body",
+             "ts-conditional-and-body", "rust-one-line-body", "rust-where-and-body", "go-one-line-body",
+             "go-no-result-one-line-body", "go-struct-result-and-body", "go-interface-result-and-body",
+             "ts-optional-rest",
              "ts-this-and-callback", "ts-generic", "tsx-destructured", "tsx-async-arrow", "js-bare-arrow",
              "ts-dollar-name", "ts-dollar-suffix", "js-string-default",
              "rust-lifetime-and-where", "rust-self", "go-shared-type", "go-generic", "go-unnamed"],
@@ -2159,12 +2245,43 @@ class TestSignatureParts:
             ("export const handler = makeHandler(options)", "typescript", "handler"),
             ("pub fn open(", "rust", "open"),
             ("func Open(a int", "go", "Open"),
+            ("func Config() struct {", "go", "Config"),  # a struct result on the lines after
             ("defineProps<Props>()", "html", "Props"),
         ],
-        ids=["ts-split-return", "python-cut", "ts-not-an-arrow", "rust-cut", "go-cut", "other-language"],
+        ids=["ts-split-return", "python-cut", "ts-not-an-arrow", "rust-cut", "go-cut", "go-split-struct-result",
+             "other-language"],
     )
     def test_a_form_it_cannot_read_gives_none(self, signature, language, name) -> None:
         assert mod.signature_parts(signature, language, name) == (None, None)
+
+    @pytest.mark.parametrize(
+        ("signature", "language", "name", "expected"),
+        [
+            ("async def fetch(url):", "python", "fetch", True),
+            ("def fetch(url):", "python", "fetch", False),
+            ("export async function fetchAll(url: string): Promise<R> {", "typescript", "fetchAll", True),
+            ("export async function* pages(size = 50): AsyncGenerator<string[]> {", "typescript", "pages", True),
+            ("export default async function handler(req) {", "javascript", "handler", True),
+            ("export const load = async (id: string): Promise<void> => {};", "typescript", "load", True),
+            ("export const load: Loader = async function (id) {", "tsx", "load", True),
+            ("export const save: (x: T) => Promise<void> = async (x) => {};", "typescript", "save", True),
+            ("export const run: Handler = (x) => { const g = async () => 1; };", "typescript", "run", False),
+            ("export const id: <T = string>(x: T) => Promise<T> = async (x) => x;", "typescript", "id", False),
+            ("export const asyncLike = (x) => x", "javascript", "asyncLike", False),
+            ("export const wrapped = asyncWrap(handler)", "javascript", "wrapped", False),
+            ("export function after(): void {", "typescript", "after", False),
+            ("pub async fn close(&mut self, code: u16) {", "rust", "close", True),
+            ('pub(crate) async unsafe extern "C" fn raw() {', "rust", "raw", True),
+            ("pub fn sync_fn() {", "rust", "sync_fn", False),
+            ("func Do() error {", "go", "Do", False),
+        ],
+        ids=["python-async", "python-sync", "ts-async", "ts-async-generator", "js-default-async", "ts-async-arrow",
+             "tsx-async-function-value", "ts-async-arrow-typed-as-an-arrow", "ts-arrow-holding-an-async-arrow",
+             "ts-generic-default-not-read", "js-name-with-async", "js-call-not-async", "ts-sync", "rust-async",
+             "rust-async-unsafe-extern", "rust-sync", "go"],
+    )
+    def test_a_signature_says_whether_the_function_is_async(self, signature, language, name, expected) -> None:
+        assert mod.signature_async(signature, language, name) is expected
 
     def test_an_export_record_carries_them_for_a_function_only(self) -> None:
         match = {"name": "run", "file": "a.py", "line": 1, "signature_line": "def run(a: int) -> str:",
@@ -3152,7 +3269,7 @@ class TestFullRuns:
         assert (code, out["status"]) == (0, "ok")
         got = {e["export_name"]: (e["params"], e["return_type"]) for e in out["exports"]}
         assert got == {
-            "fetch": ([_p("url", "str"), _p("retries", "int", "3", True)], "bytes"),
+            "fetch": ([_p("url", "str"), _p("*"), _p("retries", "int", "3", True)], "bytes"),
             "Session": (None, None),
             "connect": ([_p("host", "string"), _p("port", "number", None, True)], "Promise<Client>"),
             "close": ([_p("code", "number")], "Promise<void>"),
@@ -3346,6 +3463,7 @@ _INVENTORY_SPEC = importlib.util.spec_from_file_location(
     "skf_extraction_inventory_for_shapes", SCRIPTS / "skf-extraction-inventory.py")
 inventory = importlib.util.module_from_spec(_INVENTORY_SPEC)
 _INVENTORY_SPEC.loader.exec_module(inventory)
+DIFF_PATH = SCRIPTS / "skf-structural-diff.py"
 
 # D2: two public modules with one basename in two packages. Skill Seekers named
 # each API page by basename, so one overwrote the other.
@@ -3400,6 +3518,37 @@ PARAM_KINDS = {
 }
 
 
+ONE_LINE_BODIES = {
+    "src/index.ts": ("export function noop(): void {}\n"
+                     "export function shape(): { a: number } { return { a: 1 }; }\n"
+                     "export function plain(x: number) { return x; }\n"),
+    "src/lib.rs": "pub fn one() -> u8 { 1 }\npub fn unit() {}\n",
+    "cmd/main.go": "package cmd\n\nfunc One() int { return 1 }\n\nfunc Run() { start() }\n",
+}
+
+
+# N08: one source, and the provenance map origin/main's extractor (before the markers, async and the body cut)
+# wrote of it, value for value
+SIGNATURE_FORMATS = {
+    "pyproject.toml": '[project]\nname = "pkg"\nversion = "1.0.0"\n',
+    "pkg/__init__.py": "from .kinds import split, fetch\n",
+    "pkg/kinds.py": ("def split(a, b=1, /, c=2, *, d) -> None:\n    pass\n\n\n"
+                     "async def fetch(url: str, *, timeout: float = 5.0) -> bytes:\n    pass\n"),
+    **ONE_LINE_BODIES,
+}
+OLDER_MAP_SIGNATURES = {
+    ("One", "cmd/main.go"): ([], "int { return 1 }"),
+    ("Run", "cmd/main.go"): ([], "{ start() }"),
+    ("split", "pkg/kinds.py"): (["a", "b = 1", "c = 2", "d"], "None"),
+    ("fetch", "pkg/kinds.py"): (["url: str", "timeout: float = 5.0"], "bytes"),
+    ("noop", "src/index.ts"): ([], "void {}"),
+    ("shape", "src/index.ts"): ([], "{ a: number } { return { a: 1 }; }"),
+    ("plain", "src/index.ts"): (["x: number"], None),
+    ("one", "src/lib.rs"): ([], "u8 { 1 }"),
+    ("unit", "src/lib.rs"): ([], None),
+}
+
+
 def _seeded(out: dict) -> dict:
     """The inventory Create Skill's init seeds from the runner's JSON."""
     return inventory.init("pkg", "source", "Forge", extraction=out)
@@ -3434,12 +3583,12 @@ class TestSkillSeekersShapes:
         assert [(e["source_file"], e["source_line"], e["export_name"], e["params"]) for e in entries
                 if e["export_name"] == "load"] == [
             ("pkg/a/utils.py", 1, "load", ["path: str"]),
-            ("pkg/b/utils.py", 1, "load", ["url: str", "timeout: float = 5.0"])]
+            ("pkg/b/utils.py", 1, "load", ["url: str", "*", "timeout: float = 5.0"])]
         assert (len(entries), unsigned) == (4, [])
 
     def test_async_python_functions_keep_their_marker(self, tmp_path, capsys) -> None:
-        """The runner keeps `async` in each signature. The provenance map, which SKILL.md's signatures come
-        from, has no place for it yet: a known loss, left to a follow-up that changes the map."""
+        """The runner keeps `async` in each signature and records `async: true` on each async function, and
+        the provenance map SKILL.md's signatures come from carries it (A6 F2)."""
         code, out = _full(capsys, _tree(tmp_path, ASYNC_PY))
         assert (code, out["status"], out["file_issues"]) == (0, "ok", [])
         got = [(e["source_line"], e["export_name"], e["export_type"], e["signature"]) for e in out["exports"]]
@@ -3451,8 +3600,15 @@ class TestSkillSeekersShapes:
         ]
         by_name = {e["export_name"]: e for e in out["exports"]}
         assert (by_name["fetch"]["params"], by_name["fetch"]["return_type"]) == (
-            [_p("url", "str"), _p("retries", "int", "3", True)], "bytes")
+            [_p("url", "str"), _p("*"), _p("retries", "int", "3", True)], "bytes")
         assert (by_name["stream"]["params"], by_name["stream"]["return_type"]) == ([_p("n", "int", "10", True)], None)
+        assert {name: e.get("async") for name, e in by_name.items()} == {
+            "fetch": True, "stream": True, "Client": None, "after": None}
+        entries, _ = inventory.provenance_entries(_seeded(out))
+        assert {e["export_name"]: e.get("async") for e in entries} == {
+            "fetch": True, "stream": True, "Client": None, "after": None}
+        assert list(next(e for e in entries if e["export_name"] == "fetch"))[3:6] == [
+            "return_type", "async", "source_file"]
         # an async method is the class's, as any method is: no export of its own
         diff = out["entry_point_diff"]
         assert sorted(p["name"] for p in diff["public"]) == ["Client", "after", "fetch", "stream"]
@@ -3473,43 +3629,97 @@ class TestSkillSeekersShapes:
             (11, "Client", "class", "export class Client {", None),
             (21, "after", "function", "export function after(): void {", "void"),
         ]
+        assert {e["export_name"]: e.get("async") for e in out["exports"]} == {
+            "fetchAll": True, "pages": True, "load": True, "Client": None, "after": None}
+        entries, _ = inventory.provenance_entries(_seeded(out))
+        assert {e["export_name"]: e.get("async") for e in entries} == {
+            "fetchAll": True, "pages": True, "load": True, "Client": None, "after": None}
         diff = out["entry_point_diff"]
         assert sorted(p["name"] for p in diff["public"]) == ["Client", "after", "fetchAll", "load", "pages"]
         assert (diff["extraction_gaps"], diff["internal"]) == ([], [])
+
+    def test_a_one_line_body_stays_out_of_the_return_type(self, tmp_path, capsys) -> None:
+        """A6 F1: `export function f(): void {}` gave `void {}`; the map now holds the type alone."""
+        root = _tree(tmp_path, ONE_LINE_BODIES)
+        list_file = _tree(tmp_path / "lists", {"files.json": json.dumps(sorted(ONE_LINE_BODIES))})
+        code, out = _full(capsys, root, "--files-from", str(list_file / "files.json"), "--head-cap", "0")
+        assert (code, out["status"]) == (0, "ok")
+        assert {e["export_name"]: (e["params"], e["return_type"]) for e in out["exports"]} == {
+            "noop": ([], "void"), "shape": ([], "{ a: number }"), "plain": ([_p("x", "number")], None),
+            "one": ([], "u8"), "unit": ([], None), "One": ([], "int"), "Run": ([], None)}
+        entries, _ = inventory.provenance_entries(_seeded(out))
+        assert {e["export_name"]: e["return_type"] for e in entries} == {
+            "noop": "void", "shape": "{ a: number }", "plain": None, "one": "u8", "unit": None, "One": "int",
+            "Run": None}
+
+    def test_an_older_map_and_a_new_one_of_one_source_show_no_drift(self, tmp_path, capsys) -> None:
+        """N08: the extractor's change is not the source's. Against today's runner, the map written before it
+        (no signature_format) and the one written now (signature_format 2) both diff clean, by the CLI Update
+        Skill's Category B runs, where the older diff read six signatures as changed."""
+        root = _tree(tmp_path, SIGNATURE_FORMATS)
+        list_file = _tree(tmp_path / "lists", {"files.json": json.dumps(sorted(SIGNATURE_FORMATS))})
+        code, out = _full(capsys, root, "--files-from", str(list_file / "files.json"), "--head-cap", "0")
+        assert (code, out["status"]) == (0, "ok")
+        new_map, _ = inventory.provenance_map(_seeded(out), {"source_repo": None, "source_commit": None})
+        assert new_map["signature_format"] == 2
+        older = {k: v for k, v in new_map.items() if k != "signature_format"}
+        older["entries"] = [{key: value for key, value in e.items() if key != "async"} for e in new_map["entries"]]
+        for entry in older["entries"]:
+            entry["params"], entry["return_type"] = OLDER_MAP_SIGNATURES[(entry["export_name"],
+                                                                          entry["source_file"])]
+        assert len(older["entries"]) == len(OLDER_MAP_SIGNATURES)
+        runner = tmp_path / "extraction.json"
+        runner.write_text(json.dumps(out), encoding="utf-8")
+        for name, doc in (("older", older), ("new", new_map)):
+            path = tmp_path / f"{name}-map.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            done = subprocess.run([sys.executable, str(DIFF_PATH), str(path), str(runner)], capture_output=True,
+                                  text=True, timeout=60, check=False)
+            diff = json.loads(done.stdout)
+            assert (done.returncode, diff["summary"]["changed"], diff["unchanged_count"]) == (0, 0, 9), name
+        # the same older map, taken for one in today's format, shows what the version stamp keeps out
+        stamped = tmp_path / "stamped-older-map.json"
+        stamped.write_text(json.dumps({**older, "signature_format": 2}), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(DIFF_PATH), str(stamped), str(runner)], capture_output=True,
+                              text=True, timeout=60, check=False)
+        assert done.returncode == 1
+        assert sorted((c["name"], c["field"]) for c in json.loads(done.stdout)["changed"]) == [
+            ("One", "return_type"), ("fetch", "params"), ("noop", "return_type"), ("one", "return_type"),
+            ("shape", "return_type"), ("split", "params")]
 
     def test_more_defaults_than_plain_positional_parameters(self, tmp_path, capsys) -> None:
         code, out = _full(capsys, _tree(tmp_path, PARAM_KINDS))
         assert (code, out["status"], out["file_issues"]) == (0, "ok", [])
         by_name = {e["export_name"]: e for e in out["exports"]}
         assert sorted(by_name) == ["defaults_only", "mixed", "only_kw", "only_pos", "split"]
-        # every parameter, with its default; the `/` and `*` markers stay in the signature
+        # every parameter, with its default, and the `/` and bare `*` markers where the def writes them
         expected = {
             "mixed": ("def mixed(a, b=1, /, c=2, *args, d, e=3, **kwargs):",
-                      [_p("a"), _p("b", None, "1", True), _p("c", None, "2", True), _p("*args", None, None, True),
-                       _p("d"), _p("e", None, "3", True), _p("**kwargs", None, None, True)]),
+                      [_p("a"), _p("b", None, "1", True), _p("/"), _p("c", None, "2", True),
+                       _p("*args", None, None, True), _p("d"), _p("e", None, "3", True),
+                       _p("**kwargs", None, None, True)]),
             "only_kw": ("def only_kw(*, x, y=None, z: int = 0):",
-                        [_p("x"), _p("y", None, "None", True), _p("z", "int", "0", True)]),
+                        [_p("*"), _p("x"), _p("y", None, "None", True), _p("z", "int", "0", True)]),
             "only_pos": ("def only_pos(p, q=1, r=2, /):",
-                         [_p("p"), _p("q", None, "1", True), _p("r", None, "2", True)]),
+                         [_p("p"), _p("q", None, "1", True), _p("r", None, "2", True), _p("/")]),
             "defaults_only": ("def defaults_only(a=1, b=2, /, c=3, *, d=4, e=5):",
-                              [_p("a", None, "1", True), _p("b", None, "2", True), _p("c", None, "3", True),
-                               _p("d", None, "4", True), _p("e", None, "5", True)]),
+                              [_p("a", None, "1", True), _p("b", None, "2", True), _p("/"), _p("c", None, "3", True),
+                               _p("*"), _p("d", None, "4", True), _p("e", None, "5", True)]),
             "split": ('def split(first, /, second: str = "x", *rest: int, key: bool = False, **extra: object) -> None:',
-                      [_p("first"), _p("second", "str", '"x"', True), _p("*rest", "int", None, True),
+                      [_p("first"), _p("/"), _p("second", "str", '"x"', True), _p("*rest", "int", None, True),
                        _p("key", "bool", "False", True), _p("**extra", "object", None, True)]),
         }
         assert {name: (e["signature"], e["params"]) for name, e in by_name.items()} == expected
         assert by_name["split"]["return_type"] == "None"
-        # The provenance map Create Skill writes SKILL.md's signatures from keeps each parameter and default.
-        # It drops the bare `/` and `*` markers (only_kw's x reads as positional): a known loss, left to a
-        # follow-up that changes the map, which would then update this expectation.
+        # The provenance map Create Skill writes SKILL.md's signatures from keeps each parameter, its default
+        # and the `/` and bare `*` markers, so only_kw's x reads as keyword-only there too (A6 F2).
         entries, unsigned = inventory.provenance_entries(_seeded(out))
         assert {e["export_name"]: e["params"] for e in entries} == {
-            "mixed": ["a", "b = 1", "c = 2", "*args", "d", "e = 3", "**kwargs"],
-            "only_kw": ["x", "y = None", "z: int = 0"],
-            "only_pos": ["p", "q = 1", "r = 2"],
-            "defaults_only": ["a = 1", "b = 2", "c = 3", "d = 4", "e = 5"],
-            "split": ["first", 'second: str = "x"', "*rest: int", "key: bool = False", "**extra: object"],
+            "mixed": ["a", "b = 1", "/", "c = 2", "*args", "d", "e = 3", "**kwargs"],
+            "only_kw": ["*", "x", "y = None", "z: int = 0"],
+            "only_pos": ["p", "q = 1", "r = 2", "/"],
+            "defaults_only": ["a = 1", "b = 2", "/", "c = 3", "*", "d = 4", "e = 5"],
+            "split": ["first", "/", 'second: str = "x"', "*rest: int", "key: bool = False", "**extra: object"],
         }
         assert unsigned == []
 

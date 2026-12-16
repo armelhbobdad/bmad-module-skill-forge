@@ -1,0 +1,5 @@
+type: changed
+scope: skf-create-skill, skf-audit-skill, skf-update-skill
+summary: |
+  A newly created skill's Python signatures now keep Python's parameter-kind markers. The provenance map lists `/` after the positional-only parameters and `*` before the keyword-only ones, where the def writes them, and SKILL.md writes them in the signature, so a keyword-only parameter no longer reads as positional. Drift classification reads a `/` or bare `*` item as the kind it gives the parameters around it, where it used to leave that export's parameters unknown. A newly created Python skill's Test Skill score can move, since its signatures are now closer to the source.
+prs: [1369]
