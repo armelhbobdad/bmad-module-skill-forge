@@ -6632,8 +6632,8 @@ def test_write_guard_reads_the_snapshot_from_the_run_folder():
 
 def test_scope_reconciliation_asks_only_what_a_promotion_can_change():
     """storybook v11.0.6: all 452 of §1c's candidates were plain paths the brief's globs already decided, 302 taken by
-    a scope.include glob and 150 left out by a scope.exclude glob, which wins over the include a promotion appends.
-    §1c honors both globs."""
+    a scope.include glob and 150 left out by a scope.exclude glob, which wins over the include a promotion appends;
+    and one `amend` call per decision took 10m44s. §1c honors both globs and writes every decision in one call."""
     one_c = _slice(_read(RECONCILE), "### 1c.", "This step auto-proceeds")
     for needle in ("a `scope.include` glob already takes the path and no `scope.exclude` glob does (`covered_by` names "
                    "that glob)",
@@ -6642,7 +6642,13 @@ def test_scope_reconciliation_asks_only_what_a_promotion_can_change():
                    "in: only narrowing the exclude with skf-brief-skill can.",
                    "{E} left out by a scope.exclude glob.\"`",
                    "`{E}` `summary.excluded_count`",
-                   "covered: C, excluded: E, decisions:"):
+                   "covered: C, excluded: E, decisions:",
+                   "§1c does not call `amend` once per decision, as §1b does.",
+                   "Once every unresolved candidate is decided, headless deferrals included, write them all with one "
+                   "`amend` call",
+                   "Before a [U] halt, write the decisions made so far the same way, so the next run replays them",
+                   "add one `brief-not-amended: {path}: {its stderr, or skf-write-skill-brief.py is missing}` warning "
+                   "per path the call held"):
         assert needle in one_c, needle
 
 
