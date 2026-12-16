@@ -702,6 +702,16 @@ class TestComponentLibraryScopeSchema:
         assert result["valid"] is False
         assert any(e["field"].startswith(f"scope.{field}") for e in result["errors"]), result["errors"]
 
+    @pytest.mark.parametrize("value, valid", [("export", True), ("command", True), ("pattern", False)])
+    def test_the_coverage_surface_is_export_or_command(self, value: str, valid: bool) -> None:
+        """N07: the surface skf-test-skill scores a CLI skill on, an added property."""
+        brief = _valid_brief()
+        brief["scope"]["coverage_surface"] = value
+        result = mod.validate_brief(brief)
+        assert result["valid"] is valid, result["errors"]
+        if not valid:
+            assert any(e["field"].startswith("scope.coverage_surface") for e in result["errors"]), result["errors"]
+
     def test_a_nested_missing_field_is_named_by_its_path(self) -> None:
         brief = self._component_brief()
         brief["scope"]["rationale"] = {"recommended": "component-library", "chosen": "component-library",

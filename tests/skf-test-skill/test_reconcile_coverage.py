@@ -1818,3 +1818,100 @@ def test_the_record_reads_the_candidates_load_coverage_inputs_writes(tmp_path):
         assert f'"{field}":' in written, field
     assert set(mod.DENOMINATOR_ANNOTATIONS) == {"standard-barrel", "empty-barrel", "stratified-scope",
                                                 "pattern-reference", "specific-modules", "multi-entry"}
+
+
+# --------------------------------------------------------------------------
+# Command branch: the commands the source declares (read-command-surface.py read)
+# --------------------------------------------------------------------------
+
+DECLARED = [
+    {"name": "deploy", "file": "src/cli.py", "line": 10, "end": 19, "function": "deploy", "functionLine": 12,
+     "aliases": ["d"]},
+    {"name": "db", "file": "src/cli.py", "line": 20, "end": 24},
+    {"name": "db migrate", "file": "src/cli.py", "line": 25, "end": 40},
+    {"name": "create", "file": "pkg/pr/create.go", "line": 5, "end": 30, "function": "NewCmdCreate",
+     "functionLine": 3},
+    {"name": "create", "file": "pkg/issue/create.go", "line": 5, "end": 30, "function": "NewCmdCreate",
+     "functionLine": 3},
+]
+
+
+def _command_skill(tmp_path, skill_md: str) -> str:
+    (tmp_path / "SKILL.md").write_text(skill_md, encoding="utf-8")
+    return str(tmp_path)
+
+
+def test_command_branch_binds_by_name_with_the_program_word_and_aliases():
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED[:3], "exports": [
+        {"name": "tool d --force", "kind": "command"},
+        {"name": "tool db migrate <to>", "kind": "command"},
+        # a tool and an export are not commands
+        {"name": "db", "kind": "tool"},
+        {"name": "deploy", "kind": "function"},
+    ]})
+    assert out["branch"] == "command" and out["staleApplicable"] is False and out["stale"] == []
+    # `tool db migrate` names `db migrate` and `db`, the parent it documents a subcommand of
+    assert (out["documented"], out["denominator"], out["exportCoverage"]) == (3, 3, 100.0)
+    assert [(b["command"], b["by"], b["entries"]) for b in out["bindings"]] == [
+        ("db", ["name"], ["tool db migrate <to>"]),
+        ("db migrate", ["name"], ["tool db migrate <to>"]),
+        ("deploy", ["name"], ["tool d --force"]),
+    ]
+
+
+def test_command_branch_binds_by_the_citation_a_documented_command_writes(tmp_path):
+    skill = _command_skill(tmp_path, "\n".join([
+        "# tool",
+        "",
+        "| Command | What |",
+        "|---------|------|",
+        "| `tool ship` | Deploys the app [AST:src/cli.py:L12] |",
+        "| `tool new` | Opens an issue [AST:pkg/issue/create.go:L3] |",
+        "",
+    ]))
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED, "skillPackagePath": skill, "exports": [
+        {"name": "tool ship", "kind": "command", "at": "SKILL.md:5"},
+        {"name": "tool new", "kind": "command", "at": "SKILL.md:6"},
+    ]})
+    # `ship` names no command, but its citation lands in `deploy`'s function; two files declare `create`, so
+    # only a citation binds one, and the other stays missing, its place in its label
+    assert [(b["command"], b["by"]) for b in out["bindings"]] == [
+        ("create (pkg/issue/create.go:5)", ["citation"]),
+        ("deploy", ["citation"]),
+    ]
+    assert out["missing"] == ["create (pkg/pr/create.go:5)", "db", "db migrate"]
+    assert out["missingCommands"][0] == {"name": "create (pkg/pr/create.go:5)", "file": "pkg/pr/create.go",
+                                         "line": 5}
+    assert (out["documented"], out["denominator"], out["exportCoverage"]) == (2, 5, 40.0)
+
+
+def test_command_branch_reads_no_citation_of_a_whole_file(tmp_path):
+    skill = _command_skill(tmp_path, "# tool\n\n- `tool ship`: deploys [SRC:src/cli.py]\n")
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED[:3], "skillPackagePath": skill,
+                     "exports": [{"name": "tool ship", "kind": "command", "at": "SKILL.md:3"}]})
+    assert out["documented"] == 0 and out["unbound"] == ["tool ship"]
+
+
+def test_command_branch_refuses_an_empty_surface_and_needs_the_inventory():
+    assert reconcile({"denominatorSource": "command", "commands": [], "exports": []})["code"] == "INVALID_INPUT"
+    assert reconcile({"denominatorSource": "command", "commands": DECLARED})["code"] == "INVALID_INPUT"
+
+
+def test_command_branch_from_the_file_flags_and_its_render(tmp_path):
+    fixtures = REPO_ROOT / "test" / "fixtures" / "command-surface" / "skill-check-rules"
+    out_path = tmp_path / "coverage.json"
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--denominator-source", "command",
+                           "--commands", str(fixtures / "commands.json"),
+                           "--inventory", str(fixtures / "inventory.json"), "--output", str(out_path)],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    coverage = json.loads(out_path.read_text(encoding="utf-8"))
+    assert (coverage["documented"], coverage["denominator"], coverage["frameworks"]) == (9, 9, {"commander": 9})
+    # `skill-check`, the program itself, names no command the program declares
+    assert coverage["unbound"] == ["skill-check"]
+    text = mod.render(coverage)
+    assert text.startswith("**Denominator:** command surface (9 commands the source declares, read statically "
+                           "from 1 file: commander 9)\n")
+    assert "| `check` | yes | name | src/cli/main.ts:972 | PASS |" in text
+    assert "- **Documented Commands That Name No Declared Command:** `skill-check`" in text
+    assert "| Export Coverage (command surface) | 100% |" in text

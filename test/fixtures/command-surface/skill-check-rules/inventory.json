@@ -1,0 +1,69 @@
+{
+  "exports": [
+    {
+      "name": "skill-check",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "check",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "split-body",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "report",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "security-scan",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "rules",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "new",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "diff",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "watch",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "init",
+      "kind": "command",
+      "description": ""
+    },
+    {
+      "name": "analyze",
+      "kind": "function",
+      "description": ""
+    },
+    {
+      "name": "resolveConfig",
+      "kind": "function",
+      "description": ""
+    },
+    {
+      "name": "runRuleEngine",
+      "kind": "function",
+      "description": ""
+    }
+  ]
+}

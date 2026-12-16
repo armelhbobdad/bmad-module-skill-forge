@@ -1914,3 +1914,51 @@ class TestDroppedVIsReported:
                               encoding="utf-8")
         assert proc.returncode == 1
         assert message in json.loads(proc.stderr)["message"]
+
+
+# --------------------------------------------------------------------------
+# scope.coverage_surface (N07): the surface skf-test-skill scores a CLI skill
+# on. A ratify re-write keeps it, as it keeps the component-library fields.
+# --------------------------------------------------------------------------
+
+
+class TestCoverageSurface:
+    @staticmethod
+    def _ctx(value) -> dict:
+        ctx = _baseline_ctx()
+        ctx["scope"]["coverage_surface"] = value
+        return ctx
+
+    @pytest.mark.parametrize("value", ["export", "command"])
+    def test_each_surface_validates_and_is_kept_last(self, value):
+        assert mod.validate_context(self._ctx(value)) == []
+        brief = mod.assemble_brief(self._ctx(value), "1.0.0")
+        assert list(brief["scope"])[-1] == "coverage_surface" and brief["scope"]["coverage_surface"] == value
+
+    @pytest.mark.parametrize("value", ["pattern", "", ["command"]], ids=["unknown", "empty", "a-list"])
+    def test_another_value_fails(self, value, capsys):
+        with pytest.raises(SystemExit):
+            mod.validate_context(self._ctx(value))
+        assert json.loads(capsys.readouterr().err)["field"] == "scope.coverage_surface"
+
+    def test_absent_by_default_and_from_the_flat_payload(self):
+        assert "coverage_surface" not in mod.assemble_brief(_baseline_ctx(), "1.0.0")["scope"]
+        flat = _baseline_flat()
+        flat["scope_coverage_surface"] = "command"
+        nested = mod.flat_to_nested(flat)
+        assert nested["scope"]["coverage_surface"] == "command" and "scope_coverage_surface" not in nested
+        flat["scope_coverage_surface"] = None
+        assert "coverage_surface" not in mod.flat_to_nested(flat)["scope"]
+
+    def test_a_written_brief_validates_against_the_schema(self, tmp_path):
+        target = tmp_path / "skill-brief.yaml"
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), "write", "--target", str(target)],
+            input=json.dumps(self._ctx("command")), capture_output=True, text=True,
+        )
+        assert proc.returncode == 0, proc.stderr + proc.stdout
+        assert yaml.safe_load(target.read_text(encoding="utf-8"))["scope"]["coverage_surface"] == "command"
+        checked = subprocess.run(
+            [sys.executable, str(VALIDATE_SCHEMA_PATH), str(target)], capture_output=True, text=True,
+        )
+        assert checked.returncode == 0, checked.stdout + checked.stderr

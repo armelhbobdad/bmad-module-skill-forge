@@ -1,6 +1,6 @@
 # Coverage Check: Branch Sections
 
-Load this file only from the coverage-check.md sentence that names one of its sections, and follow that section alone: **Inventory Failures** from coverage-check.md §1a when the inventory check fails; **States 2 to 4** from coverage-check.md §2 when the source is not local, and only its State 2 command from coverage-check.md §2b when `rebuild` is `provenance-fold`; **Scalar and Stack Branches** from coverage-check.md §2c on the scalar or stack branch; **Metadata Count Cross-Check** from coverage-check.md §4b; **Docs-Only Run** from coverage-check.md §0 when the run is docs-only; **Split-Body Sources** from coverage-check.md §5b when §1b found a split-body mismatch. Load it once: when another sentence names one of its sections, read that section from the copy already loaded. A bare § in a section is coverage-check.md's. coverage-check.md's frontmatter bindings, its run files, its per-file results and its §2 **Exits** apply here unchanged. When the section is done, continue in coverage-check.md right after the sentence that loaded it.
+Load this file only from the coverage-check.md sentence that names one of its sections, and follow that section alone: **Inventory Failures** from coverage-check.md §1a when the inventory check fails; **States 2 to 4** from coverage-check.md §2 when the source is not local, and only its State 2 command from coverage-check.md §2b when `rebuild` is `provenance-fold`; **Command Surface** from coverage-check.md §2b at State 1; **Scalar and Stack Branches** from coverage-check.md §2c on the scalar or stack branch; **Command Branch** from coverage-check.md §2c on the command branch or with a shadow surface; **Metadata Count Cross-Check** from coverage-check.md §4b; **Docs-Only Run** from coverage-check.md §0 when the run is docs-only; **Split-Body Sources** from coverage-check.md §5b when §1b found a split-body mismatch. Load it once: when another sentence names one of its sections, read that section from the copy already loaded. A bare § in a section is coverage-check.md's. coverage-check.md's frontmatter bindings, its run files, its per-file results and its §2 **Exits** apply here unchanged. When the section is done, continue in coverage-check.md right after the sentence that loaded it.
 
 ## Inventory Failures
 
@@ -24,6 +24,31 @@ Load this file only from the coverage-check.md sentence that names one of its se
   Step 5's scoring script reads its `state2` counts, and the report its fold summary, `canonical.summary`.
 - **State 3**: the `metadata.json` `exports[]` names: `surface --metadata "{resolved_skill_package}/metadata.json" [--monorepo] [--pattern-reference-intent] [--curated-subset] --output "{run_dir}/surface.json"`.
 - **State 4**: the names read remotely by eye, as per-file results: `surface --per-file "{run_dir}/per-file-<n>.json" [--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"] --metadata "{resolved_skill_package}/metadata.json" [--monorepo] [--pattern-reference-intent] [--curated-subset] [--barrel <state>] --output "{run_dir}/surface.json"`.
+
+## Command Surface
+
+A CLI documents commands, which no export barrel holds. Read the commands the scoped source declares, statically (from the source files alone: SKF never runs the tool or its `--help`), then pick which surface decides the verdict. Leave `--brief` out with no brief, and `--requested` when init.md §1 bound no `{coverage_surface}`:
+
+```bash
+uv run {commandSurfaceScript} read --source-root "{source_path}" [--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"] --output "{run_dir}/commands.json"
+uv run {commandSurfaceScript} select --commands "{run_dir}/commands.json" --surface "{run_dir}/surface.json" --coverage-inputs "{run_dir}/coverage-inputs.json" [--requested {coverage_surface}] [--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"] --output "{run_dir}/surface-choice.json"
+```
+
+`surface-choice.json` `verdict` is the surface choice: the surface that decides the verdict. `shadow` is the one score.md shows beside it, as information only. The export surface decides unless the run asked for the command surface (`--surface=command`, or the brief's `scope.coverage_surface: command`), or the export denominator is 0 and the reader found commands (`why` `no-export-surface`), where the run used to stop `indeterminate-surface`, unless it asked for the export surface. With a `command` verdict, the chosen denominator is the number of commands the source declares (`commandCount`), never 0. A run that reaches no State 1, a docs-only skill and a stack write no `surface-choice.json`: the export surface decides, with no shadow.
+
+## Command Branch
+
+Run the command branch when `surface-choice.json` `verdict` is `command`, and the shadow when it names a `shadow`; §2c's exits apply to each.
+
+- **Command**: the commands the source declares are the denominator. A documented `command` entry documents a declared command when its name names it (`qmd collection add` names `collection add` and its parent `collection`, an alias included), or when its own `[AST:]` or `[SRC:]` citation, with a line, lands in the command's declaration or the function that declares it:
+
+  ```bash
+  uv run {reconcileScript} --denominator-source command --commands "{run_dir}/commands.json" --inventory "{run_dir}/inventory.json" --skill-dir "{resolved_skill_package}" --output "{run_dir}/coverage.json"
+  ```
+
+  Its `missing` lists each command the source declares that no documented command names, which §5b records at the line that declares it. It judges no stale name. §5's render lists the declared commands in place of the per-export table.
+
+- **The shadow surface**: run its branch too, with `--output "{run_dir}/shadow-coverage.json"`: the command branch above when the shadow is `command`, else the export branch §2b picked. Nothing records a gap from it: score.md §3b scores it, and its §6 shows that score beside the verdict.
 
 ## Scalar and Stack Branches
 

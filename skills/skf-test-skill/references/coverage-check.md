@@ -11,6 +11,7 @@ validateInventoryScript: 'scripts/validate-inventory.py'
 coverageInputsScript: 'scripts/load-coverage-inputs.py'
 scoreSignaturesScript: 'scripts/score-signatures.py'
 reconcileScript: 'scripts/reconcile-coverage.py'
+commandSurfaceScript: 'scripts/read-command-surface.py'
 coherenceScript: 'scripts/check-metadata-coherence.py'
 numeratorVerifyScript: 'scripts/verify-declared-numerator.py'
 stageHelperPayloadScript: 'scripts/stage-helper-payload.py'
@@ -105,7 +106,7 @@ Only when the validated inventory's `references` is non-empty. Each `cross_check
 
 Identify the public API surface from the package entry points (0b), as deep as the tier allows; whichever branch runs, `{coverageInputsScript} surface` writes it to `{run_dir}/surface.json`. Names read by eye reach it as per-file results, `{"file": "<path>", "exports_found": [<each name>], "signature_mismatches": []}` for each file, saved to `{run_dir}/per-file-<n>.json` with the Write tool and given to `surface` with one `--per-file` each. An `export * from` or `export type * from` another package adds no name: list `<line>: <statement>` in `unresolved_stars` and Coverage Analysis.
 
-**Exits.** Every `{coverageInputsScript}` and `{scoreSignaturesScript}` command in §2 and §2b exits 0, or exits 1 with its error on stderr: HALT with it (`halt_reason: "helper-failed"`, phase `coverage-check:surface`). `surface` with a `--per-file`, and `score`, also exit 2 when a subagent response breaks the schema or leaves out a file its batch was given: re-dispatch each judge a violation names (for a left-out file, its batch's) once with its `violations[]` appended (or correct a result the main thread wrote, or the response files passed: one per batch, in batch order), save each new response over the old one and run the command again; a second failure HALTs the same way.
+**Exits.** Every `{coverageInputsScript}`, `{scoreSignaturesScript}` and `{commandSurfaceScript}` command in §2 and §2b exits 0, or exits 1 with its error on stderr: HALT with it (`halt_reason: "helper-failed"`, phase `coverage-check:surface`). `surface` with a `--per-file`, and `score`, also exit 2 when a subagent response breaks the schema or leaves out a file its batch was given: re-dispatch each judge a violation names (for a left-out file, its batch's) once with its `violations[]` appended (or correct a result the main thread wrote, or the response files passed: one per batch, in batch order), save each new response over the old one and run the command again; a second failure HALTs the same way.
 
 **Quick Tier (no AST tools):** load `{coverageTiersFile}` and follow its **Quick Tier** section. Signatures cannot be verified at this tier (§5's render marks them unverified).
 
@@ -183,7 +184,9 @@ uv run {numeratorVerifyScript} --inputs "{run_dir}/coverage-inputs.json" --skill
 
 Unless §2c's scalar branch counts its set, it takes the `verified` count as the numerator when `inflated` is true; §4b records the gap. Exit 1 or 2: HALT with its message (`halt_reason: "helper-failed"`, phase `coverage-check:numerator`).
 
-**If the chosen denominator is 0 AND `docs_only_mode == false` AND `metadata.json.skill_type != "stack"`:** HALT (`halt_reason: "indeterminate-surface"`, phase `coverage-check:denominator`) with:
+**At State 1**, unless the skill is docs-only or a stack, load `{coverageBranchesFile}` and follow its **Command Surface** section.
+
+**If the chosen denominator is 0 AND `docs_only_mode == false` AND `metadata.json.skill_type != "stack"` AND the surface choice is not `command`:** HALT (`halt_reason: "indeterminate-surface"`, phase `coverage-check:denominator`) with:
 
 ```
 Error: indeterminate API surface: 0 exports discovered in source for {skill_name}.
@@ -217,6 +220,8 @@ It grades each mismatch of a compared name by facts it checks, never a `differen
 2. **Scalar or stack**: load `{coverageBranchesFile}` and follow its **Scalar and Stack Branches** section, which runs the branch's command.
 
 3. **Docs-only**: the command in the Docs-Only Run section of coverage-check-branches.md.
+
+4. **Command**, or a shadow: load `{coverageBranchesFile}` and follow its **Command Branch** section.
 
 Exit 2 printed an `INVALID_INPUT` envelope: correct the input it names and run it again. Exit 1: HALT with its stderr (`halt_reason: "helper-failed"`, phase `coverage-check:reconcile`).
 

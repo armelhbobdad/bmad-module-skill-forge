@@ -1,0 +1,4 @@
+type: changed
+scope: skf-test-skill
+summary: |
+  A CLI skill whose export surface counts no name now gets a score on its command surface, where Test Skill used to halt `indeterminate-surface` with no verdict: the commands its source declares are the denominator, and each one no documented command names is a Medium `Missing command` gap at the line that declares it. The halt stays for a source in which the static reader finds no command, and for a run given `--surface=export` or a brief with `scope.coverage_surface: export`. No run that gets a score today changes its verdict.

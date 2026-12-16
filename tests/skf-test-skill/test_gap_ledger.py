@@ -2717,6 +2717,29 @@ class TestCoverageAdapter:
         with pytest.raises(mod.AdapterError, match=message):
             mod.from_coverage(cov, **options)
 
+    def test_each_missing_command_is_a_medium_gap_at_its_declaration(self):
+        """N07: a run the command surface decides records each command the source declares that no documented
+        command names, at the line that declares it, and never a stale name."""
+        records = mod.from_coverage({"branch": "command", "missing": ["skill help", "watch"], "stale": [],
+                                     "missingCommands": [
+                                         {"name": "skill help", "file": "src/cli/qmd.ts", "line": 5440},
+                                         {"name": "watch", "file": "src/cli/main.ts", "line": None}]})
+        assert brief(records) == [
+            ("Medium", "missing-export", "Missing command: skill help", "src/cli/qmd.ts:5440", "skill help"),
+            ("Medium", "missing-export", "Missing command: watch", "src/cli/main.ts", "watch"),
+        ]
+        assert "read its declaration at `src/cli/qmd.ts:5440`" in records[0]["remediation"]
+        assert mod.from_coverage({"branch": "command", "missingCommands": []}) == []
+
+    @pytest.mark.parametrize("cov", [
+        {"branch": "command"},
+        {"branch": "command", "missingCommands": [{"name": "x"}]},
+        {"branch": "command", "missingCommands": ["x"]},
+    ], ids=["no-list", "no-file", "a-bare-name"])
+    def test_a_malformed_missing_command_list_is_refused(self, cov):
+        with pytest.raises(mod.AdapterError, match="missingCommands"):
+            mod.from_coverage(cov)
+
 
 class TestCountAdapters:
     def test_guards(self):

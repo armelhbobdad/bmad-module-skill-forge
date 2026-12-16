@@ -33,7 +33,8 @@ Pass `effective_threshold` into the scoring-input JSON's `threshold` field in §
 
 The category scores are never read back out of the report: each is the output file of the script that computed it, in the run folder `{run_dir}` (init.md §6b), and §3b hands the files to the scoring script by path:
 
-- `coverage.json`: Export Coverage (coverage-check §2c)
+- `coverage.json`: Export Coverage (coverage-check §2c), on the surface that decides the verdict
+- `shadow-coverage.json` and `surface-choice.json`: the surface coverage-check §2b picked to show beside the verdict, and its coverage, when it picked one
 - `signatures.json`: Signature Accuracy and Type Coverage (coverage-check §2b; there is none at Quick tier, for a docs-only skill, at States 2 to 5, or for a stack or a reference app)
 - `coherence.json`: the combined coherence (coherence-contextual.md §5c; contextual mode only)
 - `external.json`: the external validation score (external-validators §4; its `externalScore` is null when neither validator scored)
@@ -72,6 +73,8 @@ uv run {scoringScript} --json-input '<the §3a JSON>' --coverage "{run_dir}/cove
 ```
 
 Where `{scoringScript}` is the path resolved from the frontmatter variable (relative to the skill root, i.e., the skf-test-skill/ directory).
+
+**The shadow score.** When `{run_dir}/shadow-coverage.json` exists, run the same command again with `--coverage "{run_dir}/shadow-coverage.json"`, writing `> "{run_dir}/shadow-score.json"`. It is information only: no verdict, threshold, cap or gap below reads it, and §6 shows it beside the verdict. A refusal or a failure of this run leaves `shadow-score.json` out, and §6 shows no shadow.
 
 Read its output from `{run_dir}/score.json`, where the report step's result contract reads `activeCategories` and `inconclusiveReasons` too. The script returns:
 - `weights`: final redistributed weights per category
@@ -147,6 +150,8 @@ Recommend the next workflow by the **settled verdict** (§3b); §6's settle writ
 ```bash
 uv run {resultContextScript} settle --report "{outputFile}" --score "{run_dir}/score.json" --external "{run_dir}/external.json"
 ```
+
+When coverage-check §2b wrote `{run_dir}/surface-choice.json`, add `--surface-choice "{run_dir}/surface-choice.json"`, and when §3b wrote `shadow-score.json`, add `--shadow-score "{run_dir}/shadow-score.json" --shadow-coverage "{run_dir}/shadow-coverage.json"` too: the section then ends with a **Command Surface** subsection that names the surface that decided and why, and shows both surfaces' coverage, score and verdict side by side, the shadow marked as information only. When §2b named a shadow and §3b wrote no `shadow-score.json`, leave `--surface-choice` out too.
 
 Exit 0: write its output unchanged as the **Completeness Score** section, in place of the template's `## Completeness Score` heading and the placeholder comment under it, in `{outputFile}`. Exit 2 is a usage error: correct the command and run it again. Exit 1 printed its error on stderr and left the report as it was: HALT with it (`halt_reason: "helper-failed"`, phase `score:settle`).
 

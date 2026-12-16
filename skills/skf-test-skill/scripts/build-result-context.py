@@ -179,6 +179,8 @@ EXTERNAL_VALIDATORS = {
     frozenset({"tessl"}): "Tessl Review only",
     frozenset(): "none: weight redistributed",
 }
+# read-command-surface.py select's verdict surfaces.
+SURFACES = ("export", "command")
 DRIFT_NOTE = "workspace drift overridden: the PASS is conditional; re-run against the pinned commit before export"
 _KEY_RE = re.compile(r"^([A-Za-z_][\w-]*):\s*(.*?)\s*$")
 
@@ -515,7 +517,29 @@ def prior_test_report(report: Path) -> str | None:
     return max(names, key=_report_rank) if names else None
 
 
-def settle(report: str, score: str, external: str) -> tuple[str, str]:
+def _surfaces(choice: str | None, shadow_score: str | None, shadow_coverage: str | None) -> dict | None:
+    """The surface record the Completeness Score section shows beside the verdict (read-command-surface.py
+    select's `choice`, the scoring output on the shadow surface and its coverage result), None without
+    --surface-choice. A shadow file without its choice, or a choice that names a shadow without its scoring
+    output, raises ContextError."""
+    if choice is None:
+        if shadow_score is not None or shadow_coverage is not None:
+            raise ContextError("--shadow-score and --shadow-coverage need --surface-choice")
+        return None
+    picked = _read_json(choice, "--surface-choice")
+    if not isinstance(picked, dict) or picked.get("verdict") not in SURFACES:
+        raise ContextError(f"--surface-choice {choice} is not read-command-surface.py select's result")
+    shadow = picked.get("shadow")
+    if shadow is not None and shadow_score is None:
+        raise ContextError(f"--surface-choice {choice} names the {shadow} surface as the shadow: pass its scoring "
+                           "output with --shadow-score")
+    scored = _scoring_output(shadow_score) if shadow is not None else None
+    coverage = _read_json(shadow_coverage, "--shadow-coverage") if shadow is not None and shadow_coverage else None
+    return {"choice": picked, "scored": scored, "coverage": coverage if isinstance(coverage, dict) else None}
+
+
+def settle(report: str, score: str, external: str, choice: str | None = None, shadow_score: str | None = None,
+           shadow_coverage: str | None = None) -> tuple[str, str]:
     """(the report text with its verdict fields written, the Completeness Score section). Raises ContextError
     (exit 1); writes nothing."""
     try:
@@ -545,11 +569,59 @@ def settle(report: str, score: str, external: str) -> tuple[str, str]:
     except ContextError as exc:
         raise ContextError(f"--report {report} {exc}") from exc
     prior = prior_test_report(Path(report)) if fell_back else None
-    return written, completeness_section(scored, fields, front, validators, prior)
+    surfaces = _surfaces(choice, shadow_score, shadow_coverage)
+    return written, completeness_section(scored, fields, front, validators, prior, surfaces)
+
+
+def _settled(scored: dict) -> str:
+    """A scoring output's settled verdict word: `effectiveResult` when a cap or the fallback engaged, else
+    `result`."""
+    value = scored.get("effectiveResult") or scored.get("result")
+    return value if isinstance(value, str) else "-"
+
+
+def _coverage_count(coverage: dict | None, surface: str) -> str:
+    if not isinstance(coverage, dict):
+        return ""
+    documented, denominator = coverage.get("documented"), coverage.get("denominator")
+    if not (isinstance(documented, int) and isinstance(denominator, int)):
+        return ""
+    return f" ({documented} of {denominator} {'commands' if surface == 'command' else 'exports'})"
+
+
+def surface_lines(scored: dict, surfaces: dict) -> list[str]:
+    """The Command Surface subsection: which surface decides and why, and, with a shadow, both surfaces' coverage,
+    score and verdict side by side, the shadow marked as information only."""
+    choice = surfaces["choice"]
+    verdict, shadow = choice["verdict"], choice.get("shadow")
+    why = {"default": "the default",
+           "no-export-surface": "the export surface counts no name, so the run takes the commands the source "
+                                "declares instead of halting `indeterminate-surface`",
+           "requested": ("asked for with `--surface=command`" if choice.get("requestedBy") == "flag"
+                         else "asked for by the brief's `scope.coverage_surface`")}.get(choice.get("why"), "")
+    lines = ["", "### Command Surface", "", f"**Verdict Surface:** {verdict} ({why})"]
+    if shadow is not None and surfaces.get("scored") is not None:
+        given = scored["input"].get("scores") if isinstance(scored["input"].get("scores"), dict) else {}
+        other = surfaces["scored"]
+        other_given = other["input"].get("scores") if isinstance(other["input"].get("scores"), dict) else {}
+        lines += ["", "| Surface | Coverage | Score | Result |", "|---------|----------|-------|--------|",
+                  f"| {verdict.capitalize()} (verdict) | {pct(given.get('exportCoverage'))} | "
+                  f"{pct(scored['totalScore'])} | {_settled(scored)} |",
+                  f"| {shadow.capitalize()} (shadow) | {pct(other_given.get('exportCoverage'))}"
+                  f"{_coverage_count(surfaces.get('coverage'), shadow)} | {pct(other['totalScore'])} | "
+                  f"{_settled(other)} |", "",
+                  f"**Shadow:** information only: the verdict, the score and the gap report are the {verdict} "
+                  "surface's."
+                  + (" `--surface=command`, or `scope.coverage_surface: command` in the skill's brief, makes the "
+                     "command surface decide." if shadow == "command" else "")]
+    notes = [n for n in choice.get("notes") or [] if isinstance(n, str) and n.strip()]
+    if notes:
+        lines.append(f"**Surface Notes:** {'; '.join(notes)}")
+    return lines
 
 
 def completeness_section(scored: dict, fields: dict, front: dict[str, str], validators: str,
-                         prior_report: str | None = None) -> str:
+                         prior_report: str | None = None, surfaces: dict | None = None) -> str:
     """The Completeness Score section score.md §6 writes, from the scoring output, the settled fields, the report
     frontmatter and the External Validators label; after a threshold fallback, `prior_report` is the file name of
     the latest earlier test report beside this one (`prior_test_report`), or None when none was found."""
@@ -567,7 +639,10 @@ def completeness_section(scored: dict, fields: dict, front: dict[str, str], vali
             value = deduction["exportCoverage"]
         else:
             value = given.get(cat)
-        lines.append(f"| {CATEGORY_LABELS.get(cat, cat)} | {pct(value)} | {pct(scored['weights'].get(cat))} "
+        label = CATEGORY_LABELS.get(cat, cat)
+        if cat == "exportCoverage" and surfaces is not None and surfaces["choice"]["verdict"] == "command":
+            label += " (command surface)"
+        lines.append(f"| {label} | {pct(value)} | {pct(scored['weights'].get(cat))} "
                      f"| {pct(scored['weightedScores'].get(cat))} |")
     total = pct(scored["totalScore"])
     lines += [f"| **Total** | | **100%** | **{total}** |", "", "### Result", "",
@@ -604,6 +679,8 @@ def completeness_section(scored: dict, fields: dict, front: dict[str, str], vali
                   f"**Threshold Source:** {front.get('thresholdSource', '')}",
                   f"**Prior Test Report:** {prior}",
                   f"**Findings:** the Gap Report lists this run's gaps; address them to reach the {target} target"]
+    if surfaces is not None:
+        lines += surface_lines(scored, surfaces)
     return "\n".join(lines) + "\n"
 
 
@@ -626,9 +703,15 @@ def _settle_main(argv: list[str]) -> int:
     parser.add_argument("--report", required=True, help="the test report whose frontmatter takes the verdict")
     parser.add_argument("--score", required=True, help="compute-score.py's output (score.json)")
     parser.add_argument("--external", required=True, help="combine-external-scores.py's result (external.json)")
+    parser.add_argument("--surface-choice",
+                        help="read-command-surface.py select's result (surface-choice.json): which surface decides")
+    parser.add_argument("--shadow-score", help="compute-score.py's output on the shadow surface (shadow-score.json)")
+    parser.add_argument("--shadow-coverage",
+                        help="reconcile-coverage.py's result on the shadow surface (shadow-coverage.json)")
     args = parser.parse_args(argv)
     try:
-        written, section = settle(args.report, args.score, args.external)
+        written, section = settle(args.report, args.score, args.external, args.surface_choice, args.shadow_score,
+                                  args.shadow_coverage)
         # The report keeps its own line endings, so it is written back as bytes.
         _write_atomic(Path(args.report), written.encode("utf-8"))
     except (ContextError, OSError) as exc:

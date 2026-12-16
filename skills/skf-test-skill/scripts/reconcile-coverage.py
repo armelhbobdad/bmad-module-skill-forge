@@ -272,13 +272,17 @@ import argparse
 import importlib.util
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
-VALID_SOURCES = ("barrel", "scalar", "stack", "docsOnly")
+VALID_SOURCES = ("barrel", "scalar", "stack", "docsOnly", "command")
+# A word of a documented command's name that names a command: not a flag, a placeholder or a value
+# (`qmd collection add <path> --name N` gives `qmd`, `collection`, `add`).
+COMMAND_WORD_RE = re.compile(r"[A-Za-z0-9][\w.:-]*")
 # load-coverage-inputs.py metadata's `stack.basis`: the provenance map's cited export names, or the libraries
 # and integration pairs the stack composes.
 STACK_BASES = ("provenance", "composition")
@@ -399,6 +403,12 @@ def _validate(inp):
         )
     if inp.get("undecided") is not None and not isinstance(inp["undecided"], list):
         return "`undecided` must be a list (the inventory's open readings) when present"
+    if source == "command":
+        if not isinstance(inp.get("commands"), list):
+            return "command branch requires `commands` (read-command-surface.py read's list, or --commands)"
+        if not isinstance(inp.get("exports"), list):
+            return "command branch requires the §1 inventory `exports` (or --inventory)"
+        return None
     if source == "barrel":
         if inp.get("barrelSet") is None and inp.get("perFileResults") is None:
             return "barrel branch requires either `barrelSet` or `perFileResults`"
@@ -522,6 +532,135 @@ def _docs_only(inp):
     }
 
 
+def command_words(name):
+    """The words of a command name that name a command (COMMAND_WORD_RE), in order.
+
+    >>> command_words("qmd collection add <path> [--name N]")
+    ['qmd', 'collection', 'add']
+    >>> command_words("check [target]")
+    ['check']
+    """
+    return [w for w in name.split() if COMMAND_WORD_RE.fullmatch(w)]
+
+
+def _names_command(words, path):
+    """Whether a documented command's `words` name the declared command `path` (its words): the path opens
+    them, or follows their first word, the program's name (`qmd collection add` names `collection add`, and
+    `collection`, its parent, which it documents a subcommand of; it names no `add` of the root)."""
+    k = len(path)
+    return bool(path) and (words[:k] == path or words[1:1 + k] == path)
+
+
+def _declared_paths(command):
+    """Each word list a declared command answers to: its name, and its name with an alias for its last word."""
+    words = command["name"].split()
+    paths = [words]
+    for alias in command.get("aliases") or []:
+        if isinstance(alias, str) and alias.strip():
+            paths.append(words[:-1] + alias.split())
+    return paths
+
+
+def _command_label(command, homonyms):
+    """A declared command's name, with its place when another file declares the same name (cobra's `create`)."""
+    name = command["name"]
+    return f"{name} ({command['file']}:{command['line']})" if name in homonyms else name
+
+
+def _command_citations(entry, doc_lines, places):
+    """The `[AST:]` and `[SRC:]` citations a documented command's place writes (validate-inventory.py's
+    form_citations), those with a line only: a citation of a whole file would name every command it declares."""
+    at = _inventory().parse_at(entry.get("at"))
+    if at is None:
+        return set()
+    path, line = at
+    lines = doc_lines(path)
+    others = {other for where, other in places.get(entry["name"], ()) if where == path and other != line}
+    return {c for c in _inventory().form_citations(lines, line, entry["name"], others) if c[1] is not None}
+
+
+def _command_surface(inp, doc_text=None):
+    """The command branch: the commands the source declares (read-command-surface.py read) as the denominator,
+    each documented when a documented `command` entry's own citations name its declaration (the queue's rule:
+    `[AST:src/cli.py:L40]` at the place of `tool deploy`) or the entry's name names it (`qmd collection add`
+    names `collection add`, an alias included). Stale is not judged: a documented command the reader did not
+    find may sit in a framework it does not read."""
+    declared = [c for c in inp["commands"] if isinstance(c, dict) and isinstance(c.get("name"), str)
+                and c["name"].strip() and isinstance(c.get("file"), str)]
+    if not declared:
+        return make_error(
+            "command branch: the source declares no command (read-command-surface.py found none), so the "
+            "command surface is empty; coverage-check.md §2b should not pick it")
+    entries = [e for e in inp["exports"] if isinstance(e, dict) and e.get("kind") == "command"
+               and isinstance(e.get("name"), str) and e["name"].strip()]
+    root = inp.get("skillPackagePath")
+    texts = {}
+
+    def doc_lines(path):
+        if path not in texts:
+            try:
+                texts[path] = (Path(root) / path).read_text(encoding="utf-8").splitlines() if root else []
+            except (OSError, UnicodeDecodeError):
+                texts[path] = []
+        return texts[path]
+
+    places = {}
+    for entry in entries:
+        at = _inventory().parse_at(entry.get("at"))
+        if at is not None:
+            places.setdefault(entry["name"], []).append(at)
+    counts = {}
+    for c in declared:
+        counts[c["name"]] = counts.get(c["name"], 0) + 1
+    homonyms = {name for name, n in counts.items() if n > 1}
+    # each entry's words and own citations, read once
+    read = [(entry, command_words(entry["name"]), _command_citations(entry, doc_lines, places) if root else set())
+            for entry in entries]
+    bindings, bound_entries = [], set()
+    for c in declared:
+        lines = [v for v in (c.get("line"), c.get("functionLine")) if isinstance(v, int) and not isinstance(v, bool)]
+        start = min(lines) if lines else None
+        end = c["end"] if isinstance(c.get("end"), int) and start is not None and c["end"] >= start else start
+        by, named_by = set(), []
+        for entry, words, citations in read:
+            hit = False
+            if c["name"] not in homonyms and any(_names_command(words, p) for p in _declared_paths(c)):
+                by.add("name")
+                hit = True
+            if start is not None and citations and _inventory().cites_declaration(citations, c["file"], start, end):
+                by.add("citation")
+                hit = True
+            if hit:
+                named_by.append(entry["name"])
+                bound_entries.add(entry["name"])
+        if by:
+            bindings.append({"command": _command_label(c, homonyms), "file": c["file"], "line": c.get("line"),
+                             "by": sorted(by), "entries": sorted(set(named_by))})
+    bound = {b["command"] for b in bindings}
+    labels = [_command_label(c, homonyms) for c in declared]
+    missing = [{"name": label, "file": c["file"], "line": c.get("line")}
+               for label, c in zip(labels, declared) if label not in bound]
+    denominator, documented = len(declared), len(bound)
+    return {
+        "branch": "command",
+        "denominatorSource": "command",
+        "denominator": denominator,
+        "documented": documented,
+        "documentedNames": sorted(bound),
+        "missing": sorted(m["name"] for m in missing),
+        "missingCount": len(missing),
+        "missingCommands": sorted(missing, key=lambda m: m["name"]),
+        "stale": [],
+        "staleCount": 0,
+        "staleApplicable": False,
+        "exportCoverage": round2(documented / denominator * 100),
+        "bindings": sorted(bindings, key=lambda b: b["command"]),
+        "unbound": sorted({e["name"] for e in entries} - bound_entries),
+        "frameworks": inp.get("commandFrameworks") or {},
+        "commandFiles": sorted({c["file"] for c in declared}),
+    }
+
+
 def reconcile(inp, doc_text=None):
     """Pure reconciliation. `doc_text` may be injected (tests); else loaded from disk. The inventory's open
     readings, a non-empty `undecided` (#1021), ride along unchanged in every branch's result, for render."""
@@ -541,6 +680,9 @@ def _reconcile(inp, doc_text=None):
 
     if source == "docsOnly":
         return _docs_only(inp)
+
+    if source == "command":
+        return _command_surface(inp, doc_text)
 
     if source == "barrel":
         documented_set = build_documented_set(inp.get("exports"))
@@ -650,7 +792,7 @@ def _reconcile(inp, doc_text=None):
 
 # --- The Coverage Analysis section (render) -----------------------------------
 
-BRANCHES = ("enumerated", "scalar", "stack", "docsOnly")
+BRANCHES = ("enumerated", "scalar", "stack", "docsOnly", "command")
 # Why a branch names no export: the line it writes in place of the table, and its stale count.
 NO_NAMES = {
     "scalar": "the scalar denominator (`stats.effective_denominator`) counts the exports without naming them",
@@ -987,6 +1129,8 @@ def render(coverage, surface=None, signatures=None, inputs=None):
         raise RenderError("--signatures is not score-signatures.py score's result (no `valid: true`)")
     branch = coverage["branch"]
     docs_only = branch == "docsOnly"
+    if branch == "command":
+        return render_command(coverage, signatures)
 
     if surface is None:
         files = "N/A: no source surface"
@@ -1050,6 +1194,64 @@ def render(coverage, surface=None, signatures=None, inputs=None):
     scores = signatures or {}
     lines += ["", "### Category Scores", "", "| Category | Score |", "|----------|-------|",
               f"| Export Coverage | {coverage_pct} |",
+              f"| Signature Accuracy | {_pct(scores.get('signatureAccuracy'))} |",
+              f"| Type Coverage | {_pct(scores.get('typeCoverage'))} |"]
+    return "\n".join(lines) + "\n"
+
+
+def _frameworks(coverage):
+    found = coverage.get("frameworks") if isinstance(coverage.get("frameworks"), dict) else {}
+    return ", ".join(f"{name} {count}" for name, count in sorted(found.items()))
+
+
+def render_command(coverage, signatures=None):
+    """The Coverage Analysis section of a run the command surface decides (the command branch): the Denominator
+    line, a table of the commands the source declares, the summary and the category scores. A missing command is
+    a WARN row, as a missing export is."""
+    files = _string_list(coverage, "commandFiles", "--coverage")
+    denominator, documented = coverage.get("denominator"), coverage.get("documented")
+    framework = _frameworks(coverage)
+    lines = [f"**Denominator:** command surface ({denominator} commands the source declares, read statically from "
+             f"{len(files)} {'file' if len(files) == 1 else 'files'}" + (f": {framework}" if framework else "") + ")",
+             "", f"**Files Analyzed:** {len(files)}", "", "### Command Coverage", "",
+             "| Command | Documented | Bound By | Source Location | Status |",
+             "|---------|------------|----------|-----------------|--------|"]
+    bindings = {b["command"]: b for b in coverage.get("bindings") or [] if isinstance(b, dict)
+                and isinstance(b.get("command"), str)}
+    rows = [(b["command"], "yes", ", ".join(b.get("by") or []) or "-", b.get("file"), b.get("line"), "PASS")
+            for b in bindings.values()]
+    rows += [(m["name"], "no", "-", m.get("file"), m.get("line"), "WARN")
+             for m in coverage.get("missingCommands") or [] if isinstance(m, dict) and isinstance(m.get("name"), str)]
+    for name, doc, by, file, line, status in sorted(rows):
+        where = f"{file}:{line}" if file and isinstance(line, int) else (file or "-")
+        lines.append(f"| `{name}` | {doc} | {by} | {where} | {status} |")
+    unbound = _string_list(coverage, "unbound", "--coverage")
+    lines += ["", "### Coverage Summary", "",
+              f"- **Commands Found:** {denominator}",
+              f"- **Documented:** {documented} ({_pct(coverage.get('exportCoverage'))})",
+              f"- **Missing Documentation:** {coverage.get('missingCount')}"]
+    mismatches = signatures.get("mismatches") if signatures is not None else None
+    if isinstance(mismatches, list):
+        named = [m for m in mismatches if isinstance(m, dict)]
+        lenient = sum(1 for m in named if m.get("severity") in NON_BLOCKING_MISMATCH)
+        lines.append(f"- **Signature Mismatches:** {len(named) - lenient}"
+                     + (f", plus {lenient} graded Low or Info and counted as matching" if lenient else ""))
+    else:
+        lines.append("- **Signature Mismatches:** N/A")
+    lines.append("- **Stale Documentation:** N/A: a documented command the static reader did not find may be "
+                 "declared in a form it does not read")
+    if unbound:
+        lines.append("- **Documented Commands That Name No Declared Command:** "
+                     + ", ".join(f"`{name}`" for name in unbound))
+    calls = [_borderline(item, who) for data, who in ((coverage, "inventory reader"), (signatures, "signature judge"))
+             if data is not None and isinstance(data.get("undecided"), list)
+             for item in data["undecided"] if isinstance(item, dict)]
+    if calls:
+        lines.append("- **Borderline Calls:**")
+        lines += [f"  - {call}" for call in calls]
+    scores = signatures or {}
+    lines += ["", "### Category Scores", "", "| Category | Score |", "|----------|-------|",
+              f"| Export Coverage (command surface) | {_pct(coverage.get('exportCoverage'))} |",
               f"| Signature Accuracy | {_pct(scores.get('signatureAccuracy'))} |",
               f"| Type Coverage | {_pct(scores.get('typeCoverage'))} |"]
     return "\n".join(lines) + "\n"
@@ -1153,6 +1355,13 @@ def apply_file_inputs(inp, args):
             inp["moduleNames"] = data.get("moduleNames")
             if args.denominator_value is None:
                 inp["denominatorValue"] = stack.get("denominator")
+    if args.commands is not None:
+        data = _read_json_file(args.commands, "--commands")
+        if not isinstance(data, dict) or not isinstance(data.get("commands"), list):
+            raise InputFileError(f"--commands {args.commands} is not read-command-surface.py read's result "
+                                 "(no `commands` list)")
+        inp["commands"] = data["commands"]
+        inp["commandFrameworks"] = data.get("frameworks") if isinstance(data.get("frameworks"), dict) else {}
     if args.verified is not None:
         data = _read_json_file(args.verified, "--verified")
         if not isinstance(data, dict):
@@ -1213,6 +1422,8 @@ def _build_parser():
                        help="the name set of --surface the barrel or scalar branch counts (default: all)")
     files.add_argument("--coverage-inputs", metavar="PATH",
                        help="load-coverage-inputs.py metadata output (scalar and stack branches)")
+    files.add_argument("--commands", metavar="PATH",
+                       help="read-command-surface.py read output: the command branch's declared commands")
     files.add_argument("--verified", metavar="PATH",
                        help="verify-declared-numerator.py output (scalar branch)")
     parser.add_argument("--output", metavar="PATH", help="write the result to this file and print only its summary")
@@ -1220,7 +1431,7 @@ def _build_parser():
 
 
 FILE_FLAGS = ("denominator_source", "denominator_value", "skill_dir", "inventory", "surface",
-              "coverage_inputs", "verified")
+              "coverage_inputs", "verified", "commands")
 
 
 def _resolve_input(args):

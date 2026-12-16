@@ -1,0 +1,400 @@
+{
+  "commands": [
+    {
+      "name": "context",
+      "file": "src/cli/qmd.ts",
+      "line": 4760,
+      "end": 4773,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "context add",
+      "file": "src/cli/qmd.ts",
+      "line": 4774,
+      "end": 4810,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "context list",
+      "file": "src/cli/qmd.ts",
+      "line": 4811,
+      "end": 4815,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "context rm",
+      "file": "src/cli/qmd.ts",
+      "line": 4816,
+      "end": 4828,
+      "framework": "dispatch-switch",
+      "aliases": [
+        "remove"
+      ],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "get",
+      "file": "src/cli/qmd.ts",
+      "line": 4837,
+      "end": 4849,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "multi-get",
+      "file": "src/cli/qmd.ts",
+      "line": 4850,
+      "end": 4863,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "ls",
+      "file": "src/cli/qmd.ts",
+      "line": 4864,
+      "end": 4868,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection",
+      "file": "src/cli/qmd.ts",
+      "line": 4869,
+      "end": 4871,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection list",
+      "file": "src/cli/qmd.ts",
+      "line": 4872,
+      "end": 4876,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection add",
+      "file": "src/cli/qmd.ts",
+      "line": 4877,
+      "end": 4908,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection remove",
+      "file": "src/cli/qmd.ts",
+      "line": 4909,
+      "end": 4919,
+      "framework": "dispatch-switch",
+      "aliases": [
+        "rm"
+      ],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection rename",
+      "file": "src/cli/qmd.ts",
+      "line": 4920,
+      "end": 4930,
+      "framework": "dispatch-switch",
+      "aliases": [
+        "mv"
+      ],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection set-update",
+      "file": "src/cli/qmd.ts",
+      "line": 4931,
+      "end": 4959,
+      "framework": "dispatch-switch",
+      "aliases": [
+        "update-cmd"
+      ],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection include",
+      "file": "src/cli/qmd.ts",
+      "line": 4960,
+      "end": 4979,
+      "framework": "dispatch-switch",
+      "aliases": [
+        "exclude"
+      ],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection show",
+      "file": "src/cli/qmd.ts",
+      "line": 4980,
+      "end": 5007,
+      "framework": "dispatch-switch",
+      "aliases": [
+        "info"
+      ],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection metadata",
+      "file": "src/cli/qmd.ts",
+      "line": 5008,
+      "end": 5016,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "collection help",
+      "file": "src/cli/qmd.ts",
+      "line": 5017,
+      "end": 5048,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "init",
+      "file": "src/cli/qmd.ts",
+      "line": 5058,
+      "end": 5065,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "status",
+      "file": "src/cli/qmd.ts",
+      "line": 5066,
+      "end": 5069,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "doctor",
+      "file": "src/cli/qmd.ts",
+      "line": 5070,
+      "end": 5073,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "update",
+      "file": "src/cli/qmd.ts",
+      "line": 5074,
+      "end": 5077,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "trust",
+      "file": "src/cli/qmd.ts",
+      "line": 5078,
+      "end": 5081,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "embed",
+      "file": "src/cli/qmd.ts",
+      "line": 5082,
+      "end": 5106,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "pull",
+      "file": "src/cli/qmd.ts",
+      "line": 5107,
+      "end": 5131,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "search",
+      "file": "src/cli/qmd.ts",
+      "line": 5132,
+      "end": 5140,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "vsearch",
+      "file": "src/cli/qmd.ts",
+      "line": 5141,
+      "end": 5155,
+      "framework": "dispatch-switch",
+      "aliases": [
+        "vector-search"
+      ],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "query",
+      "file": "src/cli/qmd.ts",
+      "line": 5156,
+      "end": 5166,
+      "framework": "dispatch-switch",
+      "aliases": [
+        "deep-search"
+      ],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "bench",
+      "file": "src/cli/qmd.ts",
+      "line": 5167,
+      "end": 5190,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "mcp",
+      "file": "src/cli/qmd.ts",
+      "line": 5191,
+      "end": 5402,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "skills",
+      "file": "src/cli/qmd.ts",
+      "line": 5403,
+      "end": 5420,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "skill",
+      "file": "src/cli/qmd.ts",
+      "line": 5421,
+      "end": 5423,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "skill show",
+      "file": "src/cli/qmd.ts",
+      "line": 5424,
+      "end": 5428,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "skill install",
+      "file": "src/cli/qmd.ts",
+      "line": 5429,
+      "end": 5437,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "skill help",
+      "file": "src/cli/qmd.ts",
+      "line": 5438,
+      "end": 5452,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    },
+    {
+      "name": "cleanup",
+      "file": "src/cli/qmd.ts",
+      "line": 5462,
+      "end": 5516,
+      "framework": "dispatch-switch",
+      "aliases": [],
+      "function": null,
+      "functionLine": null
+    }
+  ],
+  "frameworks": {
+    "dispatch-switch": 35
+  },
+  "filesRead": 11,
+  "files": [
+    "src/cli/qmd.ts"
+  ],
+  "skipped": [],
+  "warnings": [],
+  "scope": {
+    "include": [
+      "src/cli/qmd.ts",
+      "src/cli/formatter.ts",
+      "src/cli/embed-lock.ts",
+      "src/cli/mcp-pid.ts",
+      "src/cli/version.ts",
+      "src/collections.ts",
+      "src/paths.ts",
+      "src/trust.ts",
+      "src/maintenance.ts",
+      "src/mcp/server.ts",
+      "src/store.ts",
+      "README.md",
+      "CHANGELOG.md",
+      "docs/SYNTAX.md",
+      "example-index.yml",
+      "package.json"
+    ],
+    "exclude": []
+  }
+}

@@ -968,3 +968,101 @@ def test_score_md_settles_through_its_command_as_written(tmp_path):
     typed = re.findall(r"`(?:testResult|score|threshold|nextWorkflow|thresholdFallback|originalThreshold): [^`]*`",
                        after)
     assert typed == [], typed
+
+
+# N07: the command surface beside the verdict surface, information only unless the run opts in.
+
+
+def _choice(folder: Path, **fields) -> Path:
+    path = folder / "surface-choice.json"
+    path.write_bytes(json.dumps({"verdict": "export", "why": "default", "shadow": "command", "requested": None,
+                                 "requestedBy": None, "exportDenominator": 38, "commandCount": 35, "notes": [],
+                                 **fields}).encode("utf-8"))
+    return path
+
+
+def _shadow(folder: Path, export_coverage: float) -> Path:
+    path = folder / "shadow-score.json"
+    data = {"mode": "naive", "tier": "Deep", "threshold": 90, "referenceApp": True,
+            "scores": {**dict.fromkeys(CATEGORIES), "exportCoverage": export_coverage, "externalValidation": 100.0}}
+    path.write_bytes(json.dumps(compute.compute_score(data)).encode("utf-8"))
+    return path
+
+
+GOLDEN_SURFACE = """### Command Surface
+
+**Verdict Surface:** export (the default)
+
+| Surface | Coverage | Score | Result |
+|---------|----------|-------|--------|
+| Export (verdict) | 5.26% | 22.48% | FAIL |
+| Command (shadow) | 97.14% (34 of 35 commands) | 97.66% | PASS |
+
+**Shadow:** information only: the verdict, the score and the gap report are the export surface's. \
+`--surface=command`, or `scope.coverage_surface: command` in the skill's brief, makes the command surface decide.
+"""
+
+
+def test_settle_shows_the_command_score_beside_the_export_score_and_changes_no_verdict(tmp_path):
+    """qmd-cli in the 14.0.2 re-baseline: 22.48 FAIL over its SDK barrel, 97.66 on the commands it declares."""
+    report = _settle_report(tmp_path, testMode="'naive'", thresholdSource="'CLI override (90%)'")
+    score = _scored(tmp_path, mode="naive", threshold=90, referenceApp=True,
+                    scores={**dict.fromkeys(CATEGORIES), "exportCoverage": 5.26, "externalValidation": 100.0})
+    coverage = tmp_path / "shadow-coverage.json"
+    coverage.write_bytes(json.dumps({"branch": "command", "documented": 34, "denominator": 35}).encode("utf-8"))
+    plain = _settle(report, score, _external(tmp_path))
+    proc = _settle(report, score, _external(tmp_path), "--surface-choice", str(_choice(tmp_path)),
+                   "--shadow-score", str(_shadow(tmp_path, 97.14)), "--shadow-coverage", str(coverage))
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.endswith("\n" + GOLDEN_SURFACE)
+    # everything above it is the section a run without the shadow prints
+    assert proc.stdout[:len(plain.stdout)] == plain.stdout
+    assert _front_lines(report)["testResult"] == "testResult: 'fail'"
+    assert _builds(tmp_path, report, score)["verdict"] == "FAIL"
+
+
+def test_settle_names_the_command_surface_when_it_decides(tmp_path):
+    report = _settle_report(tmp_path)
+    score = _scored(tmp_path, all=97.14)
+    choice = _choice(tmp_path, verdict="command", why="no-export-surface", shadow=None, exportDenominator=0,
+                     notes=["the export surface counts no name, so the 35 commands the source declares decide the "
+                            "verdict, where the run used to halt `indeterminate-surface`"])
+    proc = _settle(report, score, _external(tmp_path), "--surface-choice", str(choice))
+    assert proc.returncode == 0, proc.stderr
+    assert "| Export Coverage (command surface) | 97.14% |" in proc.stdout
+    assert proc.stdout.endswith(
+        "### Command Surface\n\n**Verdict Surface:** command (the export surface counts no name, so the run takes "
+        "the commands the source declares instead of halting `indeterminate-surface`)\n**Surface Notes:** the "
+        "export surface counts no name, so the 35 commands the source declares decide the verdict, where the run "
+        "used to halt `indeterminate-surface`\n")
+
+
+@pytest.mark.parametrize("extra, error", [
+    (("--shadow-score", "score.json"), "need --surface-choice"),
+    (("--surface-choice", "{choice}"), "pass its scoring output with --shadow-score"),
+    (("--surface-choice", "{bad}"), "is not read-command-surface.py select's result"),
+], ids=["shadow-without-choice", "choice-without-shadow", "not-a-choice"])
+def test_settle_refuses_a_shadow_it_cannot_show(tmp_path, extra, error):
+    report = _settle_report(tmp_path)
+    score = _scored(tmp_path)
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"verdict": "pattern"}', encoding="utf-8")
+    args = [a.format(choice=_choice(tmp_path), bad=bad) for a in extra]
+    args = [str(tmp_path / a) if a == "score.json" else a for a in args]
+    before = report.read_bytes()
+    proc = _settle(report, score, _external(tmp_path), *args)
+    assert proc.returncode == 1 and error in proc.stderr
+    assert report.read_bytes() == before
+
+
+def test_score_md_names_the_surface_flags_settle_takes():
+    """score.md §6 adds the surface files coverage-check §2b and §3b wrote; settle accepts each flag it names."""
+    text = SCORE_STEP.read_text(encoding="utf-8")
+    section6 = text[text.index("### 6. Write the Completeness Score Section"):text.index("### 7.")]
+    for flag, name in (("--surface-choice", "surface-choice.json"), ("--shadow-score", "shadow-score.json"),
+                       ("--shadow-coverage", "shadow-coverage.json")):
+        assert f'`{flag} "{{run_dir}}/{name}"' in section6 or f'{flag} "{{run_dir}}/{name}"`' in section6, flag
+        assert flag in _run("settle", "--help").stdout
+    section3b = text[text.index("#### 3b. Run the Scoring Script"):text.index("#### 3c.")]
+    assert '--coverage "{run_dir}/shadow-coverage.json"' in section3b
+    assert '> "{run_dir}/shadow-score.json"' in section3b

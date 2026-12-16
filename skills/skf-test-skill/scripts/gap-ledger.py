@@ -268,6 +268,10 @@ cites (never read; default `metadata.json`):
             `missing-export` gap `Incomplete documentation: {name}
             ({kind})` at the first --inventory `at` of the name (SKILL.md's
             first), else SKILL.md, its issue naming the fields it lacks.
+            command branch (the command surface decides the verdict): each
+            `missingCommands` item, a command the source declares that no
+            documented command names, is one Medium `missing-export` gap
+            `Missing command: {name}` at its `{file}:{line}`.
             Every per-name gap carries `export`.
   guards    --input load-coverage-inputs.py's surface result; --metadata.
             `guards.deflation.fires` is a Medium `metadata-drift` gap at
@@ -1955,8 +1959,36 @@ def from_coverage(cov: object, surface: object = None, signatures: object = None
             records += _stale_gaps(cov, surface, stale, scored, skill_dir, inventory)
     elif branch == "docsOnly":
         records += _incomplete_gaps(cov, inventory)
+    elif branch == "command":
+        records += _missing_command_gaps(cov)
     else:
         raise AdapterError(f"--input (reconcile-coverage.py): unknown branch {branch!r}")
+    return records
+
+
+def _missing_command_gaps(cov: dict) -> list[dict]:
+    """The command branch's `missingCommands`: one Medium `missing-export` gap per command the source declares
+    that no documented command names, at the line that declares it."""
+    items = cov.get("missingCommands")
+    if not isinstance(items, list):
+        raise AdapterError("--input (reconcile-coverage.py): the command branch's result has no "
+                           "`missingCommands` list")
+    records = []
+    for item in items:
+        if not (isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"]
+                and isinstance(item.get("file"), str) and item["file"]):
+            raise AdapterError("--input (reconcile-coverage.py): each `missingCommands` item needs a `name` and a "
+                               "`file`")
+        line = _count(item.get("line"))
+        where = f"{item['file']}:{line}" if line is not None else item["file"]
+        name = item["name"]
+        records.append(_gap(
+            "Medium", "missing-export", f"Missing command: {name}", where,
+            f"Document the `{name}` command in SKILL.md or a reference file: read its declaration at `{where}` "
+            "and add its synopsis, its arguments and flags and what it does, citing that line.",
+            issue=f"`{name}` is a command the source declares, and no command SKILL.md and references/ document "
+                  "names it",
+            export=name))
     return records
 
 
