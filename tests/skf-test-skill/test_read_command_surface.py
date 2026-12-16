@@ -346,6 +346,34 @@ def test_cobra_cli_package_variables_added_in_init_hang_under_the_root(tmp_path)
     assert [(c["name"], c["why"]) for c in result["notCounted"]] == [("app", "program")]
 
 
+COBRA_INLINE = """package cmd
+import "github.com/spf13/cobra"
+func init() {
+	cfg := &cobra.Command{Use: "config"}
+	cfg.AddCommand(&cobra.Command{
+		Use: "get",
+		Run: func(cmd *cobra.Command, args []string) {
+			doGet()
+		},
+	})
+	cfg.AddCommand(&cobra.Command{
+		Use: "set",
+		Run: func(cmd *cobra.Command, args []string) {
+			doSet()
+		},
+	})
+	rootCmd.AddCommand(cfg)
+}
+"""
+
+
+def test_a_cobra_literal_span_ends_before_the_next_literal_its_function_declares(tmp_path):
+    """A citation of `set` (line 14) cannot credit `get`, though one `init()` declares both."""
+    result = mod.read(str(_tree(tmp_path, {**COBRA_INIT, "cmd/inline.go": COBRA_INLINE})))
+    spans = {c["name"]: (c["line"], c["end"]) for c in result["commands"] if c["file"] == "cmd/inline.go"}
+    assert spans == {"config": (4, 4), "config get": (6, 10), "config set": (12, 18)}
+
+
 HIDDEN = {
     "py/cli.py": """import argparse, click, typer
 @click.group()
@@ -474,6 +502,34 @@ def test_a_commander_command_variable_prefixes_its_subcommands_and_the_program_i
     assert [(c["name"], c["why"]) for c in result["notCounted"]] == [("mytool", "program")]
 
 
+SCOPED_RECEIVERS = """import { Command } from 'commander';
+function registerDb(program: Command) {
+  const cmd = program.command('db');
+  cmd.command('migrate').action(() => {});
+}
+function registerUser(program: Command) {
+  const cmd = program.command('user');
+  cmd.command('add').action(() => {});
+}
+function makeCache() {
+  const cmd = new Command('cache');
+  cmd.command('clear').action(() => {});
+  return cmd;
+}
+function attach(cmd: Command) {
+  cmd.command('extra').action(() => {});
+}
+"""
+
+
+def test_a_commander_receiver_is_the_binding_in_scope_where_it_is_used(tmp_path):
+    """Each register function's own `const cmd`; a parameter of the same name binds nothing."""
+    result = mod.read(str(_tree(tmp_path, {"src/cli.ts": SCOPED_RECEIVERS})))
+    assert [(c["name"], c["parentKnown"]) for c in result["commands"]] == [
+        ("db", True), ("db migrate", True), ("user", True), ("user add", True), ("cache", False),
+        ("cache clear", False), ("extra", False)]
+
+
 SPLIT_CLICK = {
     "tool/main.py": """import click
 from tool import users
@@ -572,6 +628,69 @@ def test_a_typer_program_with_one_command_runs_it_as_itself(tmp_path):
     result = mod.read(str(_tree(tmp_path, {"cli.py": "import typer\napp = typer.Typer()\n@app.command()\n"
                                                      "def main(name: str):\n    pass\n"})))
     assert result["commands"] == [] and [(c["name"], c["why"]) for c in result["notCounted"]] == [("main", "program")]
+
+
+REEXPORTS = {
+    "tool/__init__.py": "",
+    "tool/main.py": """import click
+import typer
+from tool.commands import users_app, db
+app = typer.Typer()
+app.add_typer(users_app, name="users")
+
+@app.command()
+def serve():
+    pass
+
+@click.group()
+def cli():
+    pass
+
+cli.add_command(db)
+""",
+    "tool/commands/__init__.py": "from .users import users_app\nfrom .db import db\n",
+    "tool/commands/users.py": """import typer
+users_app = typer.Typer()
+
+@users_app.command()
+def create():
+    pass
+""",
+    "tool/commands/db.py": """import click
+
+@click.group()
+def db():
+    pass
+
+@db.command()
+def migrate():
+    pass
+""",
+}
+
+
+def test_a_sub_app_or_group_a_package_re_exports_hangs_under_its_parent(tmp_path):
+    result = mod.read(str(_tree(tmp_path, REEXPORTS)))
+    assert {c["name"]: c["parentKnown"] for c in result["commands"]} == {
+        "users": True, "users create": True, "serve": True, "db": True, "db migrate": True}
+    assert [(c["name"], c["why"]) for c in result["notCounted"]] == [("cli", "program")]
+
+
+def test_a_sub_app_the_reader_cannot_find_is_still_the_command_add_typer_names(tmp_path):
+    """Its parent holds a sub-app, so the parent's one command is no program."""
+    result = mod.read(str(_tree(tmp_path, {"tool/main.py": "import typer\nfrom elsewhere import users_app\n"
+                                                           "app = typer.Typer()\n"
+                                                           "app.add_typer(users_app, name=\"users\")\n"
+                                                           "@app.command()\ndef serve():\n    pass\n"})))
+    assert [(c["name"], c["framework"]) for c in result["commands"]] == [("users", "typer"), ("serve", "typer")]
+    assert result["notCounted"] == []
+
+
+def test_a_typer_app_with_commands_in_other_modules_is_no_one_command_program(tmp_path):
+    result = mod.read(str(_tree(tmp_path, {
+        "tool/app.py": "import typer\napp = typer.Typer()\n@app.command()\ndef serve():\n    pass\n",
+        "tool/build.py": "from tool.app import app\n@app.command()\ndef build():\n    pass\n"})))
+    assert set(_names(result)) == {"serve", "build"} and result["notCounted"] == []
 
 
 # --------------------------------------------------------------------------

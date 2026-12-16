@@ -34,10 +34,13 @@ writing one JSON object.
                   without `name=` takes its `Typer(name=...)` or its
                   callback's name, else its commands join its parent's.
                   Groups and apps are linked across modules where an import
-                  names one file (`from tool.main import db`). A group no
-                  call attaches (`@click.group()`) is the program itself, as
-                  is a Typer program with one command and no callback, or a
-                  lone `@click.command()` the file calls. argparse: each
+                  names one file (`from tool.main import db`), directly or
+                  through a package `__init__` that re-exports it; one the
+                  reader cannot find is still the command `name=` names. A
+                  group no call attaches (`@click.group()`) is the program
+                  itself, as is a Typer program with one command in every
+                  module, no sub-app and no callback, or a lone
+                  `@click.command()` the file calls. argparse: each
                   `add_parser("name", aliases=[...])` call, its parser's
                   name prefixing the parsers its `add_subparsers()` adds.
             .js .jsx .mjs .cjs .ts .tsx .mts .cts
@@ -52,7 +55,8 @@ writing one JSON object.
                   return the program, so an `.alias()` after them is an
                   option's and never read. A receiver bound by `const db =
                   program.command('db')` or `const db = new Command('db')`
-                  prefixes the commands added to it, and
+                  prefixes the commands added to it where that binding is in
+                  scope (not a parameter of the same name), and
                   `program.addCommand(db)` attaches it; a `new Command('x')`
                   that `.parse()` runs is the program itself. And a
                   dispatch switch: a `switch` on an expression whose last
@@ -376,8 +380,8 @@ def python_unit(text: str, rel: str) -> tuple[dict | None, list[str]]:
     """What one Python file declares, before its references to other modules are resolved: its click groups,
     Typer apps and free commands (`symbols`), what it attaches to what (`edges`: a decorator on a group,
     `add_typer`, `add_command`), its decorated commands, and its argparse commands, whole."""
-    if not PYTHON_CLI_HINT_RE.search(text):
-        return None, []  # no decorator, sub-app or parser any framework here declares a command with
+    if not PYTHON_CLI_HINT_RE.search(text) and not rel.endswith("__init__.py"):
+        return None, []  # no decorator, sub-app or parser; a package's `__init__` is kept for its re-exports
     try:
         tree = ast.parse(text, filename=rel)
     except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
@@ -453,7 +457,7 @@ def python_unit(text: str, rel: str) -> tuple[dict | None, list[str]]:
                       "file": rel, "framework": "typer" if attr == "add_typer" else "click", "decorator": False})
     called = {n.func.id for n in calls if isinstance(n.func, ast.Name)}
     return {"file": rel, "module": py_module(rel), "symbols": symbols, "edges": edges, "commands": commands,
-            "called": called, "argparse": _read_argparse(nodes, calls, rel)}, []
+            "called": called, "imports": imports, "argparse": _read_argparse(nodes, calls, rel)}, []
 
 
 UNKNOWN = ("unknown",)
@@ -466,24 +470,33 @@ def link_python(units: list[dict]) -> tuple[list[dict], list[dict]]:
     lack its parents' words."""
     by_file = {u["file"]: u for u in units}
 
-    def resolve(unit, ref):
+    def resolve(unit, ref, depth=0):
         if ref is None:
             return UNKNOWN
         if ref[0] == "local":
             return (unit["file"], ref[1])
         _, module, name = ref
-        hits = [u["file"] for u in units if name in u["symbols"]
-                and (u["module"] == module or u["module"].endswith("." + module))]
-        return (hits[0], name) if len(hits) == 1 else UNKNOWN
+        modules = [u for u in units if u["module"] == module or u["module"].endswith("." + module)]
+        hits = [u["file"] for u in modules if name in u["symbols"]]
+        if len(hits) == 1:
+            return (hits[0], name)
+        # a package's re-export: `from tool.commands import users_app`, its `__init__` `from .users import ...`
+        if not hits and len(modules) == 1 and depth < 5 and (modules[0]["imports"].get(name) or (None, None))[1]:
+            again, original = modules[0]["imports"][name]
+            return resolve(modules[0], ("import", again, original), depth + 1)
+        return UNKNOWN
 
     def symbol(key):
         return by_file[key[0]]["symbols"][key[1]] if key is not UNKNOWN else None
 
     parent_of: dict[tuple, tuple[tuple, dict]] = {}
+    unresolved = []  # `add_typer` and `add_command` calls whose child no file the reader read defines
     for unit in units:
         for edge in unit["edges"]:
             child = resolve(unit, edge["child"])
-            if child is not UNKNOWN and child not in parent_of:
+            if child is UNKNOWN:
+                unresolved.append((unit, edge))
+            elif child not in parent_of:
                 parent_of[child] = (resolve(unit, edge["parent"]), edge)
 
     memo: dict = {}
@@ -552,18 +565,32 @@ def link_python(units: list[dict]) -> tuple[list[dict], list[dict]]:
                 not_counted.append(_not_counted(c, "hidden"))
             else:
                 commands.append(c)
-    # Typer: an app that is the program and holds one command and no sub-app runs that command as itself.
+    # A child the reader cannot find is still a command when the call names it: `add_typer(users_app,
+    # name="users")` with `users_app` from a module it did not resolve.
+    holders = {resolve(unit, edge["parent"]) for unit, edge in unresolved}
+    unseen = {c["parent"][2] for u in units for c in u["commands"]  # `@app.command()` on an app not found
+              if c["parent"] and c["parent"][0] == "import" and resolve(u, c["parent"]) is UNKNOWN}
+    for unit, edge in unresolved:
+        if edge["given"]:
+            parent = resolve(unit, edge["parent"])
+            words, known, hidden = path_of(parent)
+            emit(words + [edge["given"]], {**edge, "function": None, "functionLine": None}, edge["framework"],
+                 known and parent is not UNKNOWN, hidden or edge["hidden"])
+    # Typer: an app that is the program and holds one command and no sub-app runs that command as itself. Its
+    # commands may be decorated in other modules (`from tool.app import app`).
     for unit in units:
         for name, sym in unit["symbols"].items():
             key = (unit["file"], name)
-            if sym["kind"] != "app" or key in parent_of or "callbackWord" in sym:
+            if (sym["kind"] != "app" or key in parent_of or "callbackWord" in sym or key in holders
+                    or name in unseen):
                 continue
             if any(p == key for p, _e in parent_of.values()):
                 continue
-            own = [c for c in unit["commands"] if resolve(unit, c["parent"]) == key]
+            own = [(u, c) for u in units for c in u["commands"] if resolve(u, c["parent"]) == key]
             if len(own) == 1:
-                lone = next((c for c in commands if c["file"] == unit["file"] and c["line"] == own[0]["line"]
-                             and c["name"] == own[0]["word"]), None)
+                where, lone_command = own[0]
+                lone = next((c for c in commands if c["file"] == where["file"] and c["line"] == lone_command["line"]
+                             and c["name"] == lone_command["word"]), None)
                 if lone is not None:
                     commands.remove(lone)
                     not_counted.append(_not_counted(lone, "program"))
@@ -833,6 +860,24 @@ def _last_line(code: str, start: int, end: int, line_of) -> int:
     return line_of(max(k, start))
 
 
+def _blocks(code: str, offsets: list[int]) -> dict[int, tuple[int, int]]:
+    """The innermost `{...}` around each offset in masked code, as (open, close); (-1, len(code)) at the top
+    level."""
+    wanted = sorted(set(offsets))
+    found, stack, pairs, k = {}, [], {}, 0
+    for i, ch in enumerate(code):
+        while k < len(wanted) and wanted[k] == i:
+            found[wanted[k]] = stack[-1] if stack else -1
+            k += 1
+        if ch == "{":
+            stack.append(i)
+        elif ch == "}" and stack:
+            pairs[stack.pop()] = i
+    for offset in wanted[k:]:
+        found[offset] = stack[-1] if stack else -1
+    return {o: (-1, len(code)) if at < 0 else (at, pairs.get(at, len(code))) for o, at in found.items()}
+
+
 def _imports(strings, names: tuple[str, ...]) -> bool:
     return any(s[2] in names or any(s[2].startswith(n + "/") for n in names) for s in strings)
 
@@ -949,10 +994,14 @@ def read_js(text: str, rel: str) -> tuple[list[dict], list[dict], list[str]]:
                       "var": bound.group(1) if bound else None, "parent": None, "returnsCommand": True,
                       "kind": "new"})
     nodes.sort(key=lambda n: n["offset"])
-    by_var = {}
-    for n in nodes:
-        if n["var"]:
-            by_var.setdefault(n["var"], n)
+    blocks = _blocks(code, [n["offset"] for n in nodes if n["var"]])
+
+    def binding(var, at):
+        """The command `var` names at offset `at`: its nearest binding before `at` whose block holds `at`, as
+        `const cmd` is scoped (two register functions may each bind a `cmd`). None when none is in scope."""
+        found = [n for n in nodes if n["var"] == var and n["offset"] < at
+                 and blocks[n["offset"]][0] < at < blocks[n["offset"]][1]]
+        return found[-1] if found else None
     programs = {_receiver(code, m.start()) for m in PARSE_RE.finditer(code)} - {None}
     roots = programs | ROOT_RECEIVERS | {m.group(1) for m in NAMELESS_COMMAND_RE.finditer(code)}
     # `parent.addCommand(db)`, `parent.addCommand(new Command('x'), {hidden: true})`
@@ -963,11 +1012,12 @@ def read_js(text: str, rel: str) -> tuple[list[dict], list[dict], list[str]]:
         if not args:
             continue
         a, b = args[0]
-        child = by_var.get(code[a:b]) if re.fullmatch(r"[A-Za-z_$][\w$]*", code[a:b]) else next(
+        child = binding(code[a:b], a) if re.fullmatch(r"[A-Za-z_$][\w$]*", code[a:b]) else next(
             (n for n in nodes if n["kind"] == "new" and a <= n["offset"] < b), None)
         if child is None or child["parent"] is not None:
             continue
         child["parent"] = _receiver(code, m.start()) or ""
+        child["parentAt"] = m.start()
         if len(args) > 1 and HIDDEN_OPTION_RE.search(code[args[1][0]:args[1][1]]):
             child["hidden"] = True
     # Each command's chain: what follows its call up to its statement's end or the next command the statement
@@ -1005,11 +1055,11 @@ def read_js(text: str, rel: str) -> tuple[list[dict], list[dict], list[str]]:
         """`const program = new Command('mytool')`, run by `.parse()`: the program itself, no command."""
         return node["kind"] == "new" and node["parent"] is None and node["var"] in (programs | ROOT_RECEIVERS)
 
-    def under(var, depth):
-        """(words, parent known, hidden) of the commands added to `var`: a command it is bound to, the program
-        (a receiver `.parse()` runs, `program`, a nameless `new Command()`), or a variable the file does not
-        bind (a parameter, an import), whose path is unknown."""
-        node = by_var.get(var)
+    def under(var, at, depth):
+        """(words, parent known, hidden) of the commands added to `var` at offset `at`: a command it is bound to
+        there, the program (a receiver `.parse()` runs, `program`, a nameless `new Command()`), or a variable no
+        binding in scope names (a parameter, an import), whose path is unknown."""
+        node = binding(var, at)
         if node is None:
             return [], var in roots, False
         return path_of(node, depth + 1)
@@ -1021,9 +1071,11 @@ def read_js(text: str, rel: str) -> tuple[list[dict], list[dict], list[str]]:
             return [], True, node["hidden"]
         if node["kind"] == "call":
             # a call on a call (`yargs(argv).command(...)`, `program.name('x').command(...)`) is the program's
-            words, known, hidden = under(node["receiver"], depth) if node["receiver"] else ([], True, False)
+            words, known, hidden = (under(node["receiver"], node["offset"], depth) if node["receiver"]
+                                    else ([], True, False))
         elif node["parent"] is not None:
-            words, known, hidden = under(node["parent"], depth) if node["parent"] else ([], False, False)
+            words, known, hidden = (under(node["parent"], node["parentAt"], depth) if node["parent"]
+                                    else ([], False, False))
         else:
             words, known, hidden = [], False, False  # a `new Command('x')` no `addCommand` in the file attaches
         return words + [node["name"]], known, hidden or node["hidden"]
@@ -1229,6 +1281,12 @@ def go_unit(text: str, rel: str) -> tuple[dict, list[str]]:
                          "line": line_of(brace + 1 + use.start()), "var": bound.group(1) if bound else None,
                          "func": fn[2] if fn else None, "functionLine": line_of(fn[0]) if fn else None,
                          "end": line_of(fn[1] if fn else close)})
+    # A literal's span ends before the next literal its function declares: a citation of one command in a function
+    # that declares several (`init()` adding inline literals, gh's extension constructor) credits that one alone.
+    for lit, following in zip(literals, literals[1:]):
+        if lit["func"] is not None and (following["func"], following["functionLine"]) == (lit["func"],
+                                                                                         lit["functionLine"]):
+            lit["end"] = max(lit["line"], min(lit["end"], line_of(following["offset"]) - 1))
     # The command a constructor returns: the one its own `return cmd` names (a closure's return is not its),
     # else its first.
     returns = {}
