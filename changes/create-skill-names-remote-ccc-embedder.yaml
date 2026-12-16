@@ -1,0 +1,5 @@
+type: changed
+scope: skf-create-skill
+prs: [1374]
+summary: |
+  At Forge+ or Deep with ccc, Create Skill now says when ccc's embedder can send code off the machine, as Setup Forge does. Before ccc runs, it shows Setup Forge's Embedder line for an embedder other than a local `sentence-transformers` model, once per run (once per `--batch`), and each brief's `SKF_CREATE_SKILL_RESULT_JSON` carries the same `ccc_embedder_remote: <provider> <model>` entry in `warnings` that Setup Forge's envelope gives.

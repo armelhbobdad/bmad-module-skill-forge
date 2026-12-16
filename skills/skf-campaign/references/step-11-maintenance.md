@@ -41,7 +41,7 @@ uv run {reportScript} \
     --decision-log {decisionLogFile}
 ```
 
-Its JSON result on stdout carries `skills_completed`, `skills_failed` and `duration`, which §6 displays; §5 builds the envelope from `{resultContextFile}`, the payload the script also writes, on success and on failure alike.
+Its JSON result on stdout carries `skills_completed`, `skills_failed`, `duration` and `failed_run`, which §6 displays; §5 builds the envelope from `{resultContextFile}`, the payload the script also writes, on success and on failure alike. `failed_run` is true when the state records `--fail-on-skill-failure` (`campaign.fail_on_skill_failure`) and a skill failed: the script then writes the payload as the campaign's failed finish (`status` `error`, `halt_reason` `skills-failed`, exit code 14), the report written and every other field as on success. Without the flag a failed skill never fails the campaign.
 
 **On success** (exit code 0): log the report path and the summary stats from the result JSON (type `event`).
 
@@ -67,12 +67,12 @@ When `{headless_mode}` is true, build the campaign's result envelope from the pa
 uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}
 ```
 
-`{emitEnvelopeHelper}` is the shared emitter (its path is in the Result Contract of `references/campaign-contracts.md`). It checks the line against `schemas/skf-campaign-result-envelope.v1.json` (in the SKF module root: {project-root}/_bmad/skf/scripts/), the one definition of the envelope: the success line, or the degraded one when §2 failed. Bind `{result_envelope_line}` to the `SKF_CAMPAIGN_RESULT_JSON:` line it prints, and do not display it here: the health check displays it verbatim as the run's last line, the final message a `claude -p` caller reads. If `{resultContextFile}` is missing (the report script could not write it), give the same command `{"status": "error", "halt_reason": "report-failure", "decision_log": "{decisionLogFile}"}` on stdin instead. If the emitter exits non-zero, log its error (type `event`) and leave `{result_envelope_line}` empty.
+`{emitEnvelopeHelper}` is the shared emitter (its path is in the Result Contract of `references/campaign-contracts.md`). It checks the line against `schemas/skf-campaign-result-envelope.v1.json` (in the SKF module root: {project-root}/_bmad/skf/scripts/), the one definition of the envelope: the success line, the skills-failed line when §2's `failed_run` is true, or the degraded one when §2 failed. Bind `{result_envelope_line}` to the `SKF_CAMPAIGN_RESULT_JSON:` line it prints, and do not display it here: the health check displays it verbatim as the run's last line, the final message a `claude -p` caller reads. If `{resultContextFile}` is missing (the report script could not write it), give the same command `{"status": "error", "halt_reason": "report-failure", "decision_log": "{decisionLogFile}"}` on stdin instead. If the emitter exits non-zero, log its error (type `event`) and leave `{result_envelope_line}` empty.
 
 When not in headless mode, skip this section.
 
 ### §6: Chain to Health Check
 
-When `{headless_mode}` is false, display, from the §2 result: "**Campaign summary:** {skills_completed} completed, {skills_failed} failed in {duration}. Report at `{reportFile}`." When §2 degraded, display "**The campaign report could not be generated** (see the decision log); state is intact." instead. In headless mode display nothing: the envelope is the run's last line.
+When `{headless_mode}` is false, display, from the §2 result: "**Campaign summary:** {skills_completed} completed, {skills_failed} failed in {duration}. Report at `{reportFile}`." When its `failed_run` is true, add: "**The campaign ends as failed** (exit code 14, `skills-failed`): it ran with `--fail-on-skill-failure` and {skills_failed} skill(s) failed." When §2 degraded, display "**The campaign report could not be generated** (see the decision log); state is intact." instead. In headless mode display nothing: the envelope is the run's last line.
 
 Chain to `{nextStepFile}`: the health-check step is the true terminal step, so do not stop here even though the summary reads as final.

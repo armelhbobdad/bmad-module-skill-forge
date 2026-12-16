@@ -194,14 +194,14 @@ Append update operation section to `{forge_version}/evidence-report.md` (create 
 
 ### Description Guard
 - Restored: {true/false}
-- Triggering tool: {tool_name, or an em dash}
+- Triggering tool: {tool_name, or none}
 - Original description preserved: {true/false}
-- Notes: {one-sentence detail, or an em dash}
+- Notes: {one-sentence detail, or none}
 
 ### Context Snippet
 - Regenerated: {true/false}
-- Triggers fired: {list, or an em dash}
-- Notes: {one-sentence detail, or an em dash}
+- Triggers fired: {list, or none}
+- Notes: {one-sentence detail, or none}
 ```
 
 **Trigger and Mode:** `Mode` is `{update_mode}`. A gap-driven run writes the test-report Trigger, with the `{test_report_run_id}` of the report it applied, whether `--from-test-report` or load-baseline.md §4b's [G] started it; any other run writes `audit-skill chain` when audit-skill started it, else `manual`.

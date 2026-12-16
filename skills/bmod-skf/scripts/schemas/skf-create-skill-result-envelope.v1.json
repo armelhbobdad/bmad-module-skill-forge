@@ -283,7 +283,7 @@
     "warnings": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
-      "description": "Non-fatal anomalies the run recorded in its run folder, one string each, such as customization_resolver_unavailable. Empty when none."
+      "description": "Non-fatal anomalies the run recorded in its run folder, one string each, such as customization_resolver_unavailable, or ccc_embedder_remote ('<provider> <model>': at Forge+ or Deep with ccc, ccc indexes with a LiteLLM model, so the chunks of every file it indexes can go to a hosted API; the warning Setup Forge gives, recorded once per brief). Empty when none."
     }
   }
 }

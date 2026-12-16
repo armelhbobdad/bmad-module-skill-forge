@@ -216,8 +216,11 @@ Select: [R] Retry with new hints · [P] Proceed anyway (low-confidence skill) ·
 - **Source files read:** {count} (the files §1 and §2 fetched and the extraction's `followed`; name each one that could not be read)
 {If the fetch output's `truncated` was true, add:} - **Listing:** truncated by GitHub (a very large tree), so a file a glob names may have been missed
 {If `{run_dir}/entries.json` lists `unresolved` entries, add:} - **Entry points not found:** {each one's `package` and `subpath`, with the `targets` tried}
+{If an extraction file holds `warnings[]` entries, add:} - **Extractor warnings:** {each entry of `{run_dir}/extract.json`'s `warnings[]`, then of each `{run_dir}/extract-module-<n>.json`'s, in order, leaving out the warning of each record §4 lists in `external_stars`, the one that starts with the record's `file`, then `line`, its `line` and a colon, then its `statement` in backticks (it advises passing the module as an entry, but a star from another package adds no name)}
 
 **Proceeding to compilation...**"
+
+Step 4 records these warnings in the result envelope once the extraction is final, on its [C]: step 4's [S] and §4.5's [R] run this step again under another scope, whose warnings replace these.
 
 ### 6. Auto-Proceed to Compilation
 

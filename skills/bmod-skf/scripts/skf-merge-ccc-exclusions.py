@@ -94,6 +94,8 @@ Flags:
                           language, as the skill brief names it
   --include-ext           clone or check mode, repeatable: a file extension
                           whose files ccc must index (`ex`, `.ex`)
+  --embedder              instead of --project-root: report the embedder
+                          ccc indexes with (embedder mode, below)
 
 Clone mode (create-skill step 3 and step 7) prepares the settings.yml of an
 SKF workspace clone, a source repository rather than an SKF project, so the
@@ -146,6 +148,20 @@ C# `csharp`, C++ `cpp`, Shell `bash` and Golang `go`. `unmatched_exts`
 lists the --include-ext values no include_patterns entry of the folder's
 own settings.yml matches, read as clone mode reads them; it is null when no
 --include-ext was given or that file holds no include_patterns list.
+
+Embedder mode (create-skill step 2b, once per run, before ccc runs) says
+where the code ccc embeds goes, in Setup Forge's own words:
+
+  uv run skf-merge-ccc-exclusions.py --embedder [--result-to /abs/run/ccc-embedder.json]
+
+It reads ccc's global_settings.yml as setup mode does (read_embedder) and
+nothing else: no project, no ccc command, no file but --result-to. An
+embedder that is not local gives the `ccc_embedder_remote: <provider>
+<model>` warning of setup's envelope in `warnings`, and the Embedder line
+of setup's FORGE STATUS banner, without its indent, in `notice`; a local
+embedder, and settings that cannot be read, give neither, as in setup. So
+`record --warnings-file` of skf-emit-result-envelope.py can read the
+--result-to file as it stands.
 
 Settings states (target = {project-root}/.cocoindex_code/settings.yml):
 
@@ -539,6 +555,19 @@ Check mode output (single JSON document on stdout, ASCII only):
     "unmatched_exts": [str] | null,
     "embedder":       {"provider", "model", "local"} | null,  the embedder
                       ccc indexes with, as setup mode reports it
+  }
+
+Embedder mode output (single JSON document on stdout, ASCII only):
+
+  {
+    "status": "ok",
+    "version": "v2",
+    "embedder":  {"provider", "model", "local"} | null,  as setup mode
+                 reports it
+    "warnings":  [str],  ["ccc_embedder_remote: <provider> <model>"] when
+                 the embedder is not local, else []
+    "notice":    str | null,  the Embedder line setup's FORGE STATUS
+                 banner shows for that embedder, else null
   }
 
 Payload safety: setup's steps once embedded these strings in
@@ -2309,6 +2338,26 @@ def read_embedder() -> dict | None:
             "local": provider == LOCAL_EMBEDDER}
 
 
+# A non-local embedder in Setup Forge's words: its envelope warning and its FORGE
+# STATUS Embedder line (skf-emit-result-envelope.py's _assemble_warnings and
+# render-report), so Create Skill says the same. A test holds them equal.
+EMBEDDER_WARNING = "ccc_embedder_remote: {embedder}"
+EMBEDDER_NOTICE = ("Embedder: {embedder}. ccc sends the chunks of every file it indexes to this embedder, which can "
+                   "be a hosted API; to keep the code on this machine, name a sentence-transformers model in ccc's "
+                   "global_settings.yml")
+
+
+def embedder_report() -> dict:
+    """Embedder mode: the embedder ccc indexes with and, when it is not local, setup's warning and notice for it."""
+    embedder = read_embedder()
+    if embedder is None or embedder.get("local"):
+        return {"status": "ok", "version": "v2", "embedder": embedder, "warnings": [], "notice": None}
+    # As setup names it: `<provider> <model>`, the model left out when the settings name none.
+    text = " ".join(part for part in (embedder.get("provider") or DEFAULT_EMBEDDER, embedder.get("model")) if part)
+    return {"status": "ok", "version": "v2", "embedder": embedder,
+            "warnings": [EMBEDDER_WARNING.format(embedder=text)], "notice": EMBEDDER_NOTICE.format(embedder=text)}
+
+
 def _first_index(root: Path, prior_state_from) -> bool:
     """No ccc index here yet: no index database in .cocoindex_code/ and no file count on record."""
     count = _prior_index(prior_state_from).get("file_count")
@@ -2960,6 +3009,12 @@ def main() -> None:
         help="Check mode: read whether ccc indexed --language in ROOT (running ccc index again "
              "while a pass is in progress) and print a verdict. Runs no ccc init and writes no file.",
     )
+    roots.add_argument(
+        "--embedder", action="store_true",
+        help="Embedder mode: print the embedder ccc indexes with, from its global_settings.yml, and, when it is "
+             "not local, Setup Forge's ccc_embedder_remote warning and Embedder line for it. Reads no project, "
+             "runs no ccc command and writes no file but --result-to.",
+    )
     parser.add_argument(
         "--language", default=None,
         help="Check mode only, required: the source's primary language as the skill brief names it.",
@@ -3070,6 +3125,18 @@ def main() -> None:
     ) if value is not None]
     if args.language is not None and args.check_index is None:
         _die(2, "usage error: --language needs --check-index")
+    if args.embedder:
+        refused = setup_flags + [flag for flag, value in (
+            ("--no-ccc-init", args.no_ccc_init or None),
+            ("--include-ext", args.include_ext or None)) if value is not None]
+        if refused:
+            _die(2, f"usage error: --embedder takes only --result-to ({', '.join(refused)})")
+        try:
+            payload = embedder_report()
+        except Exception as e:  # noqa: BLE001 (every failure must stay stderr JSON)
+            fail(2, f"unexpected error: {type(e).__name__}: {e}")
+        done(payload)
+        return
     if args.check_index is not None:
         refused = setup_flags + [flag for flag, value in (
             ("--no-ccc-init", args.no_ccc_init or None), ("--result-to", args.result_to)) if value is not None]

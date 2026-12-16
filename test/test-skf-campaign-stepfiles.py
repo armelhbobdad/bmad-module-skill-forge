@@ -578,12 +578,13 @@ RAISED_BY: list[tuple[str, str, int]] = [
     ("missing-brief", "step-resume.md", 3),
     ("corrupt-state", "step-resume.md", 1),
     ("report-failure", "step-11-maintenance.md", 2),
+    ("skills-failed", "step-11-maintenance.md", 2),
     ("export-cancelled", "step-10-export.md", 4),
     ("dependency-blocked", "step-05-skill-loop.md", 4),
 ]
 
 # The rows whose Note changes what a caller does next; every other row leaves it empty.
-NOTED_EXITS = {"success", "invalid-pin", "dependency-deadlock", "report-failure", "export-cancelled",
+NOTED_EXITS = {"success", "invalid-pin", "dependency-deadlock", "report-failure", "skills-failed", "export-cancelled",
                "user-cancelled", "dependency-blocked"}
 
 
@@ -711,12 +712,19 @@ def test_halt_payload_comes_from_the_helper() -> None:
     assert (halt.phase, halt.halt_reason) == ("setup", "invalid-input")
 
 
-def test_a_finished_campaign_resumes_to_its_success_line() -> None:
+def test_a_finished_campaign_resumes_to_the_line_it_finished_with() -> None:
     point = _section(_step("step-resume.md"), 3)
     complete = next(line for line in point.splitlines() if line.startswith("- **`complete: true`:**"))
-    assert "which is no error halt: stop with exit code 0" in complete
-    assert "uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}" in complete
-    assert '{"status": "success", "skills_completed": <completed>, "skills_failed": <failed>' in complete
+    assert "which is no error halt: stop and display" in complete
+    # Whatever the reason: a `--from` resume that finds nothing open replays the finish too, and the
+    # payload comes from the state helper, never a success line typed over failed skills.
+    assert "whatever the `reason` (`complete`, or `nothing-after-from` after `--from`)" in complete
+    call = ("uv run {stateScript} finish-payload --state-file {stateFile} --context-file {resultContextFile} | "
+            "uv run {emitEnvelopeHelper} emit --workflow skf-campaign")
+    assert call in complete
+    finish = _state_parser().parse_args(["finish-payload", "--state-file", "s", "--context-file", "c"])
+    assert (finish.op, finish.context_file) == ("finish-payload", "c")
+    assert '{"status": "success"' not in complete and "{campaignStatusHelper}" not in complete
     assert "verbatim as the run's last line" in complete
     assert "emit-halt" not in complete
     row = next(m.group(3) for m in EXIT_ROW_RE.finditer(_step("campaign-contracts.md")) if m.group(1) == "0")
@@ -959,7 +967,8 @@ def test_steps_keep_the_rules_they_act_on() -> None:
     assert ("7. If the pass ends with a Tier A skill still `pending` (only a hand-edited state can do this), "
             "HALT (exit code 7, `dependency-deadlock`) and log it (type `event`).") in gate.splitlines()
     assert "runs `[H]alt`.\n" in gate
-    assert ("Its JSON result on stdout carries `skills_completed`, `skills_failed` and `duration`, which §6 displays; "
+    assert ("Its JSON result on stdout carries `skills_completed`, `skills_failed`, `duration` and `failed_run`, "
+            "which §6 displays; "
             "§5 builds the envelope from `{resultContextFile}`") in _section(_step("step-11-maintenance.md"), 2)
 
 
@@ -1416,8 +1425,9 @@ def test_only_the_dependency_gate_takes_the_unattended_default() -> None:
 
 def test_resume_sets_unattended_before_it_chains() -> None:
     text = _step("step-resume.md")
-    assert ("- Leave state untouched except for the three writes below (§1 backup restore, §3 `[R]e-run`, §4 "
-            "`--unattended`), each through `{stateScript}`, and on a non-zero exit HALT with the same code."
+    assert ("- Leave state untouched except for the four writes below (§1 backup restore, §3 `[R]e-run`, §4 "
+            "`--unattended` and `--fail-on-skill-failure`), each through `{stateScript}`, and on a non-zero exit "
+            "HALT with the same code."
             ) in _rules_section(text)
     routing = _section(text, 4)
     first = routing.strip().split("\n\n")[0]

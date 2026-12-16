@@ -7954,9 +7954,9 @@ def test_stage_text_states_the_step_at_hand():
     seven = _slice(_read(VERIFY), "### 7. Run Post-Write Validation", "**Run SKF Skill Check:**")
     assert "# Phase" not in seven and "ad-hoc" not in seven
     assert "**Context Snippet population**" not in write
-    # a clean run's three Description Guard fields name the dash the template offers, `Original description
-    # preserved` included, whose `{true/false}` placeholder has none of its own
-    assert ("When `Restored: false`, each of the other three fields is the dash the `Triggering tool` and `Notes` "
+    # a clean run's three Description Guard fields name the `none` the template offers, `Original description
+    # preserved` included, whose `{true/false}` placeholder has no empty value of its own
+    assert ("When `Restored: false`, each of the other three fields is the `none` the `Triggering tool` and `Notes` "
             "placeholders offer, the clean-run expected state, except when") in _read(VERIFY)
     assert "keep the template's no-fire dash" not in write + _read(VERIFY)
     five = _from(write, "### 5. Regenerate context-snippet.md")

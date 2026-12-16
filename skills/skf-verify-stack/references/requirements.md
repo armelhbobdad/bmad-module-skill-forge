@@ -92,7 +92,7 @@ uv run {coverageTallyScript} --kind requirements --stdin < "{run_dir}/requiremen
 
 | ID | Requirement | Category | Verdict | Contributing Skills |
 |----|-------------|----------|---------|-------------------|
-| {id} | {requirement_text} | {category} | {Fulfilled/Partially Fulfilled/Not Addressed} | {skill_names, or an em dash} |
+| {id} | {requirement_text} | {category} | {Fulfilled/Partially Fulfilled/Not Addressed} | {skill_names, or none} |
 
 **Coverage: {requirements_fulfilled} Fulfilled, {requirements_partial} Partially Fulfilled, {requirements_not_addressed} Not Addressed** (from `{run_dir}/requirement-tally.json`)
 

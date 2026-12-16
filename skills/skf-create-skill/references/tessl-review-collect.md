@@ -31,7 +31,7 @@ Every key is always present: the scores and `{tessl_validation}` are null and th
 
 After its `- Result: {tessl_summary}` line, the evidence report's `## Tessl Review` section (§8) holds:
 
-- Workspace: {tessl_workspace, or an em dash} · tessl {tessl_version, or an em dash} · Run: {tessl_run_id, or an em dash}
+- Workspace: {tessl_workspace, or "none"} · tessl {tessl_version, or "unknown"} · Run: {tessl_run_id, or "none"}
 - Validation findings: {each {tessl_validation} finding as `name (status): message`, or "none"}
 - Description suggestions (to act on one, edit the description in the brief and re-run create-skill): {each of {tessl_description_suggestions}, or "none"}
 - Content suggestions (advisory, not applied): {each of {tessl_content_suggestions} with its `(not applicable: <rule-id>)` mark, or "none"}

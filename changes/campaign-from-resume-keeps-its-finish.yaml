@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-campaign
+prs: [1374]
+summary: |
+  A headless `campaign resume --from <skill>` that finds no skill left to run now prints the result line the campaign finished with, as a plain `campaign resume` of a finished campaign does. It printed a success line with exit code 0 instead, so a campaign whose report could not be written read as a success there, where a plain resume gives its `report-failure` line with exit code 10.

@@ -743,6 +743,9 @@ def _assemble_warnings(payload: dict) -> list[str]:
         warnings.append(f"ccc_registry_stale_removed: {p}")
     if payload.get("qmd_status") == "daemon_stopped":
         warnings.append("qmd_daemon_stopped")
+    # The banner's `ccc doctor` line, for a run that shows no banner: the ccc index fails until it is resolved.
+    if _normalize_tools(payload.get("tools"))["ccc"] and _ccc_daemon(payload) == "error":
+        warnings.append("ccc_daemon_error")
     # A registered collection QMD lists with no file answers no search; its
     # folder's cause says whether re-indexing can refill it.
     causes = _dict(payload.get("hygiene_empty_causes"))
@@ -785,6 +788,11 @@ def _assemble_warnings(payload: dict) -> list[str]:
         warnings += [f"orphan_removed: {name}" for name in _strings(orphan.get("removed"))]
         warnings += [f"orphan_remove_failed: {name}" for name in _strings(orphan.get("failed"))]
     return warnings
+
+
+def _ccc_daemon(payload: dict):
+    """The ccc daemon's state detect-tools reported (healthy, error, ...), or None."""
+    return _dict(_dict(payload.get("tools")).get("ccc")).get("daemon")
 
 
 def _dict(value) -> dict:
@@ -1410,7 +1418,7 @@ def render_report(payload: dict, copy: dict) -> list[str]:
     added, removed, changed = inner["tools_added"], inner["tools_removed"], inner["tier_changed"]
     index = inner["ccc_index"]["status"]
     probes = _dict(payload.get("tools"))
-    ccc_daemon = _dict(probes.get("ccc")).get("daemon")
+    ccc_daemon = _ccc_daemon(payload)
     root = str(payload.get("project_root") or "{project-root}").rstrip("/\\")
     hygiene = payload.get("hygiene_result")
     settings_written = payload.get("settings_yml_written")

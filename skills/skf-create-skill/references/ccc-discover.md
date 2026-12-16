@@ -1,6 +1,8 @@
 ---
 nextStepFile: 'extract.md'
 cccGitHygieneHelper: '{project-root}/_bmad/skf/scripts/skf-ccc-git-hygiene.py'
+mergeCccExclusionsHelper: '{project-root}/_bmad/skf/scripts/skf-merge-ccc-exclusions.py'
+emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
 ---
 
 # Step 2b: CCC Semantic Discovery
@@ -29,7 +31,10 @@ Set `{ccc_discovery: []}` in context. Auto-proceed silently. Display no message.
 
 Check `tools.ccc` from forge-tier.yaml. If `tools.ccc` is false, set `{ccc_discovery: []}` in context and auto-proceed to section 5.
 
-If `tools.ccc` is true, check the remote source guard **before** proceeding to section 2:
+If `tools.ccc` is true, first say where ccc's embedder sends the code, then check the remote source guard **before** proceeding to section 2.
+
+**Embedder, once per run:** ccc embeds the chunks of every file it indexes with the embedder its own `global_settings.yml` names, which can be a hosted API, so say so before ccc runs, as Setup Forge does. Bind `{embedder_file}` ← `{batch_dir}/ccc-embedder.json` under `--batch`, else `{run_dir}/ccc-embedder.json`. When that file does not exist yet, use `{mergeCccExclusionsHelper}` (SKF's `skf-merge-ccc-exclusions.py` helper under the module root) and, from `{project-root}`, run `uv run {mergeCccExclusionsHelper} --embedder --result-to "{embedder_file}"`, then display its `notice` verbatim when it is not null: the Embedder line of Setup Forge's FORGE STATUS. Under `--batch` a later brief finds the file an earlier one wrote and displays nothing. Then, in every mode and for every brief, record the file's warning in this brief's sink with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{embedder_file}"`: a remote embedder gives the `ccc_embedder_remote: <provider> <model>` warning of Setup Forge's envelope, which the result envelope carries (step 8 does not list it again), and a local one records nothing. If the helper is missing or either command fails, continue: this check never blocks.
+
 
 **Remote source guard:** If `source_root` is a remote URL (a GitHub repository, which step 3 reads into a private tree), CCC cannot operate yet. Set `{ccc_discovery: []}` and display: "CCC discovery deferred: remote source will be indexed after clone in step 3." Auto-proceed to section 5 (step completion). Step-03 will detect the deferred scenario and run CCC discovery on SKF's workspace clone, once it holds the commit step 3 reads, before AST extraction begins.
 
