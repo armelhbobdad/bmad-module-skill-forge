@@ -477,7 +477,10 @@ positional-only parameters, and a bare `*` before the keyword-only ones
 when no `*args` comes first; a rest or variadic parameter, `...rest`,
 `*args`, `**kwargs` or Go's `...T`, is optional, and a Go name shares the
 type written after it), and `return_type`, the type the declaration
-states, null when it states none. A function the declaration makes async
+states, null when it states none (the type alone: the body a one-line
+function writes after it, `void {}` or `u8 { 1 }`, is no part of it,
+while a TypeScript object type, a Go `struct{}` or `interface{}` is). A
+function the declaration makes async
 (a Python `async def`, a JS/TS `async function` or a const bound to an
 `async` arrow or function, a Rust `async fn`) also gets `async: true`;
 any other export has no `async` key. Both are null for any
@@ -2614,6 +2617,68 @@ def _close(text: str, start: int, angle: bool = True, quotes: str = "'\"`") -> i
     return None
 
 
+# What a TypeScript type literal's `{` follows in a return type: an operator
+# or a keyword that takes a type after it. After anything else (a name, a
+# `)`, `]`, `>` or `}` that ends a type) a `{` at depth 0 opens the body.
+_TS_TYPE_LEADS = ("=>", "|", "&", ",", ":", "?", "(", "<", "[", "=")
+_TS_TYPE_LEAD_WORDS = frozenset({"is", "extends", "keyof", "typeof", "readonly", "infer", "asserts", "new"})
+# The Go keywords whose `{` opens a type (`struct{}`, `interface{ M() }`).
+_GO_TYPE_LITERAL_WORDS = ("struct", "interface")
+_BODY_QUOTES = {"rust": '"', "go": '"`'}
+
+
+def _opens_body(before: str, language: str) -> bool:
+    """True when a `{` at depth 0 after `before`, the return type's text
+    so far, opens the function's body rather than a type literal."""
+    before = before.rstrip()
+    words = _WORD_RE.findall(before[-12:])
+    if language == "go":
+        return not (words and before.endswith(words[-1]) and words[-1] in _GO_TYPE_LITERAL_WORDS)
+    if language == "rust":
+        return True
+    if not before or before.endswith(_TS_TYPE_LEADS):
+        return False
+    return not (words and before.endswith(words[-1]) and words[-1] in _TS_TYPE_LEAD_WORDS)
+
+
+def _return_without_body(text: str, language: str) -> str | None:
+    """A declared return type (the text after `):`, `->` or a Go
+    parameter list) less the body a one-line function writes after it
+    (`void {}` -> `void`, `u8 { 1 }` -> `u8`), and less the `{` or `;`
+    that ends a declaration line. A `{` at depth 0 opens the body unless
+    it opens a type: a TypeScript object type with nothing before it or
+    after an operator (`=> { a: T }`, `A | { b: U }`), a Go `struct{}` or
+    `interface{}`; Rust writes no type literal. None when a type literal
+    the line opens does not close on it (the type goes on, cut)."""
+    quotes = _BODY_QUOTES.get(language, "'\"`")
+    angle = language != "go"
+    depth, quote, i = 0, None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in quotes:
+            quote = ch
+        elif ch in "([" or (angle and ch == "<"):
+            depth += 1
+        elif ch in ")]" or (angle and ch == ">" and text[i - 1:i] not in ("=", "-")):
+            depth -= 1
+        elif ch == "{":
+            if depth == 0 and _opens_body(text[:i], language):
+                text = text[:i]
+                break
+            end = _close(text, i, angle=angle, quotes=quotes)
+            if end is None:
+                return None
+            i = end
+        i += 1
+    text = text.rstrip()
+    return text[:-1].rstrip() if text.endswith(";") else text
+
+
 def _param(name: str | None, type_: str | None, default: str | None, optional: bool) -> dict:
     return {"name": name or None, "type": type_ or None, "default": default or None, "optional": optional}
 
@@ -2717,7 +2782,7 @@ def _js_parts(signature: str, name: str) -> tuple[list[dict] | None, str | None]
             return None, None
         returns = pieces[0].strip()
     else:
-        returns = tail[:-1].rstrip() if tail.endswith(("{", ";")) else tail
+        returns = _return_without_body(tail, "typescript")
     return (params, returns) if returns else (None, None)
 
 
@@ -2750,8 +2815,8 @@ def _rust_parts(signature: str, name: str) -> tuple[list[dict] | None, str | Non
     tail = rest[end + 1:].strip()
     if not tail.startswith("->"):
         return params, None
-    returns = re.split(r"\s+where\s+", tail[2:].strip(), maxsplit=1)[0].strip()
-    returns = returns[:-1].rstrip() if returns.endswith(("{", ";")) else returns
+    returns = _return_without_body(tail[2:].strip(), "rust")
+    returns = re.split(r"\s+where\s+", returns, maxsplit=1)[0].strip() if returns else None
     return (params, returns) if returns else (None, None)
 
 
@@ -2794,9 +2859,8 @@ def _go_parts(signature: str, name: str) -> tuple[list[dict] | None, str | None]
         pending = []
     if pending:
         return None, None
-    tail = rest[end + 1:].strip()
-    tail = tail[:-1].rstrip() if tail.endswith("{") else tail
-    return params, (tail or None)
+    tail = _return_without_body(rest[end + 1:].strip(), "go")
+    return (params, tail or None) if tail is not None else (None, None)
 
 
 def signature_parts(signature: str, language: str, name: str) -> tuple[list[dict] | None, str | None]:

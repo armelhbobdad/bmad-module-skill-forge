@@ -2116,6 +2116,22 @@ class TestSignatureParts:
             ("def only_pos(a, b=1, /):", "python", "only_pos", [_p("a"), _p("b", None, "1", True), _p("/")], None),
             ("def only_kw(*, x, y=2):", "python", "only_kw", [_p("*"), _p("x"), _p("y", None, "2", True)], None),
             ("def both(a, /, *, b):", "python", "both", [_p("a"), _p("/"), _p("*"), _p("b")], None),
+            # a one-line body never lands in return_type (FOLLOWUPS A6 F1); a type literal is kept
+            ("export function noop(): void {}", "typescript", "noop", [], "void"),
+            ("export function shape(): { a: number } { return { a: 1 }; }", "typescript", "shape", [],
+             "{ a: number }"),
+            ("export function pick(k: string): A | { b: 1 } { return x; }", "typescript", "pick",
+             [_p("k", "string")], "A | { b: 1 }"),
+            ("export function isBox(x: unknown): x is { box: true } { return true; }", "typescript", "isBox",
+             [_p("x", "unknown")], "x is { box: true }"),
+            ("export function cond<T>(t: T): T extends { a: 1 } ? { b: 2 } : never { return t as never; }",
+             "typescript", "cond", [_p("t", "T")], "T extends { a: 1 } ? { b: 2 } : never"),
+            ("pub fn one() -> u8 { 1 }", "rust", "one", [], "u8"),
+            ("pub fn make<T>() -> T where T: Default { T::default() }", "rust", "make", [], "T"),
+            ("func One() int { return 1 }", "go", "One", [], "int"),
+            ("func Run() { start() }", "go", "Run", [], None),
+            ("func Empty() struct{} { return struct{}{} }", "go", "Empty", [], "struct{}"),
+            ("func Any() interface{ M() } { return nil }", "go", "Any", [], "interface{ M() }"),
             ("export function connect(host: string, port?: number, ...rest: string[]): Promise<Client> {",
              "typescript", "connect",
              [_p("host", "string"), _p("port", "number", None, True), _p("...rest", "string[]", None, True)],
@@ -2146,7 +2162,11 @@ class TestSignatureParts:
              "error"),
         ],
         ids=["python-keyword-only", "python-every-kind", "python-none", "python-source-text",
-             "python-positional-only-last", "python-keyword-only-first", "python-both-markers", "ts-optional-rest",
+             "python-positional-only-last", "python-keyword-only-first", "python-both-markers",
+             "ts-one-line-body", "ts-object-type-and-body", "ts-union-object-and-body", "ts-predicate-and-body",
+             "ts-conditional-and-body", "rust-one-line-body", "rust-where-and-body", "go-one-line-body",
+             "go-no-result-one-line-body", "go-struct-result-and-body", "go-interface-result-and-body",
+             "ts-optional-rest",
              "ts-this-and-callback", "ts-generic", "tsx-destructured", "tsx-async-arrow", "js-bare-arrow",
              "ts-dollar-name", "ts-dollar-suffix", "js-string-default",
              "rust-lifetime-and-where", "rust-self", "go-shared-type", "go-generic", "go-unnamed"],
@@ -2163,9 +2183,11 @@ class TestSignatureParts:
             ("export const handler = makeHandler(options)", "typescript", "handler"),
             ("pub fn open(", "rust", "open"),
             ("func Open(a int", "go", "Open"),
+            ("func Config() struct {", "go", "Config"),  # a struct result on the lines after
             ("defineProps<Props>()", "html", "Props"),
         ],
-        ids=["ts-split-return", "python-cut", "ts-not-an-arrow", "rust-cut", "go-cut", "other-language"],
+        ids=["ts-split-return", "python-cut", "ts-not-an-arrow", "rust-cut", "go-cut", "go-split-struct-result",
+             "other-language"],
     )
     def test_a_form_it_cannot_read_gives_none(self, signature, language, name) -> None:
         assert mod.signature_parts(signature, language, name) == (None, None)
@@ -3429,6 +3451,15 @@ PARAM_KINDS = {
 }
 
 
+ONE_LINE_BODIES = {
+    "src/index.ts": ("export function noop(): void {}\n"
+                     "export function shape(): { a: number } { return { a: 1 }; }\n"
+                     "export function plain(x: number) { return x; }\n"),
+    "src/lib.rs": "pub fn one() -> u8 { 1 }\npub fn unit() {}\n",
+    "cmd/main.go": "package cmd\n\nfunc One() int { return 1 }\n\nfunc Run() { start() }\n",
+}
+
+
 def _seeded(out: dict) -> dict:
     """The inventory Create Skill's init seeds from the runner's JSON."""
     return inventory.init("pkg", "source", "Forge", extraction=out)
@@ -3517,6 +3548,20 @@ class TestSkillSeekersShapes:
         diff = out["entry_point_diff"]
         assert sorted(p["name"] for p in diff["public"]) == ["Client", "after", "fetchAll", "load", "pages"]
         assert (diff["extraction_gaps"], diff["internal"]) == ([], [])
+
+    def test_a_one_line_body_stays_out_of_the_return_type(self, tmp_path, capsys) -> None:
+        """A6 F1: `export function f(): void {}` gave `void {}`; the map now holds the type alone."""
+        root = _tree(tmp_path, ONE_LINE_BODIES)
+        list_file = _tree(tmp_path / "lists", {"files.json": json.dumps(sorted(ONE_LINE_BODIES))})
+        code, out = _full(capsys, root, "--files-from", str(list_file / "files.json"), "--head-cap", "0")
+        assert (code, out["status"]) == (0, "ok")
+        assert {e["export_name"]: (e["params"], e["return_type"]) for e in out["exports"]} == {
+            "noop": ([], "void"), "shape": ([], "{ a: number }"), "plain": ([_p("x", "number")], None),
+            "one": ([], "u8"), "unit": ([], None), "One": ([], "int"), "Run": ([], None)}
+        entries, _ = inventory.provenance_entries(_seeded(out))
+        assert {e["export_name"]: e["return_type"] for e in entries} == {
+            "noop": "void", "shape": "{ a: number }", "plain": None, "one": "u8", "unit": None, "One": "int",
+            "Run": None}
 
     def test_more_defaults_than_plain_positional_parameters(self, tmp_path, capsys) -> None:
         code, out = _full(capsys, _tree(tmp_path, PARAM_KINDS))
