@@ -1,0 +1,16 @@
+# A project-local registry for tests/bmod-skf/test_skf_preapply.py, passed with
+# --local-registry. Its entries are test data only: no skill text uses them.
+version: 1
+workarounds:
+  - fingerprint: "LEGACY_TOKEN"
+    fix: "CURRENT_TOKEN"
+    source: test-fixture
+    severity: medium
+    description: Substring entry the helper replaces as written
+
+  - fingerprint: "\\bstatus:\\s*(?:none|unset)\\b"
+    fix: "status: fixture-set"
+    source: test-fixture
+    severity: low
+    description: Regex entry the helper replaces through re.sub
+    regex: true
