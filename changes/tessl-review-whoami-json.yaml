@@ -2,3 +2,4 @@ type: fixed
 scope: skf-create-skill, skf-test-skill
 summary: |
   Tessl Review now checks the sign-in with `tessl whoami --json` and reads its `{"authenticated": false}` answer as signed out, instead of matching English text in tessl's output. A failure that tessl 0.129.0 reports as an `{"error": ...}` document is read from that document, so its first-run Terms notice is no longer taken for the reason. The text match stays as a fallback, so a tessl whose failure output is plain text is still reported as `signed-out` when it asks you to log in.
+prs: [1366]
