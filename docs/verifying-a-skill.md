@@ -276,7 +276,7 @@ Precision comes first, so each rule is narrow:
 - A dated history entry, a `T2-past` note, a past-tense sentence and a sentence that itself states a change ("instead of", "no longer") are history already.
 - An old note that no later note of the package contradicts is left alone: whether it still holds is a judgment.
 - The provenance and history checks do not run on a stack skill, whose composed skills pin their own versions.
-- The history check needs a version it can compare, such as 1.4.2, 1.10 or 2.0.0-rc.1. The report says when a check did not run, and why.
+- The history check needs a version it can compare, such as 1.4.2, 1.10 or 2.0.0-beta.1. The report says when a check did not run, and why.
 
 The checks are advice. Each finding is a row of the report's **Claim Checks (advisory)** section, after the Gap Report, with its file and line, its shape and the reason. Each of the first 20 findings is also a `claim-check` warning in the `SKF_TEST_RESULT_JSON` line and the result files, then one warning counts the rest. No finding changes the score, the verdict, the hard gate or the exit code. None is a gap, so Update Skill's `--from-test-report` does not act on them. If the checks cannot run, the section says why and the run goes on.
 
