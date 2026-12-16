@@ -1057,7 +1057,7 @@ METADATA_STATS = SRC / "bmod-skf" / "scripts" / "skf-render-metadata-stats.py"
 COMPUTE_SCORE = TEST_SKILL / "scripts" / "compute-score.py"
 CAMPAIGN = SRC / "skf-campaign"
 LABEL_TABLE = "Provenance label differences (not drift)"
-AST_RECEIPT = "[AST:cognee/api/v1/search/search.py:L41]"
+AST_RECEIPT = "[AST:cognee/api/v1/search/search.py:L45]"
 SCORE_CATEGORIES = ("exportCoverage", "signatureAccuracy", "typeCoverage", "coherence", "externalValidation")
 
 
@@ -1077,14 +1077,14 @@ def _score(threshold: int, score: int, tooling: str = "ok") -> dict:
 
 
 def test_verifying_example_entry_carries_the_labels_its_tool_implies():
-    """The step 2 entry (oms-cognee 1.6.2) passes the label check; the 1.0.0 entry the page contrasts is flagged by it.
+    """The step 2 entry (oms-cognee 1.6.14) passes the label check; the 1.0.0 entry the page contrasts is flagged by it.
 
     The checks bullet the step links to describes that label check and the relabel Create Skill applies.
     """
     step = _slice(_read(VERIFYING), "### 2. Open the skill's `provenance-map.json`", "### 3. ")
     entry = json.loads(_slice(step, "```json\n", "```\n")[len("```json\n"):])
     check = _script(METADATA_STATS).check_label_agreement
-    assert (entry["extraction_method"], entry["confidence"], entry["source_line"]) == ("ast-grep", "T1", 41)
+    assert (entry["extraction_method"], entry["confidence"], entry["source_line"]) == ("ast-grep", "T1", 45)
     assert check({"entries": [entry]}) == []
     assert [v["expected"] for v in check({"entries": [{**entry, "ast_node_type": None}]})] == ["non-null"]
     published = {**entry, "extraction_method": "source-read", "source_line": 26}
@@ -1094,7 +1094,7 @@ def test_verifying_example_entry_carries_the_labels_its_tool_implies():
                   "gets `T1-low`, `source-read`, no node kind and an `[SRC:]` citation, at every forge tier",
                   "It records `search` as `source-read` but labels it `T1`",
                   "points at line 26, the blank line above the definition", f"cites `{AST_RECEIPT}`",
-                  "cites `[AST:cognee/api/v1/search/search.py:L27]`", "forge-data/oms-cognee/1.6.2/provenance-map.json",
+                  "cites `[AST:cognee/api/v1/search/search.py:L27]`", "forge-data/oms-cognee/1.6.14/provenance-map.json",
                   "A source read is `T1-low` with an `[SRC:]` citation, and its line is 27, the `def` line",
                   "[line, label and citation checks](#workflow-time-enforcement)"):
         assert token in step, token
