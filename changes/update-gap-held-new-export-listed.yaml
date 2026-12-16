@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  Update Skill's `--from-test-report` repair now lists in `metadata.json` `exports[]` each new export it located and kept public, including one whose provenance entry the map already held while `exports[]` left it out. Before, `exports[]` gained only the exports whose entry the repair added, so such an export stayed out whether the repair changed its entry or left it as it was, and the provenance check at the end of the run kept reporting that entry as orphaned.
+issues: [1373]
+prs: [1376]

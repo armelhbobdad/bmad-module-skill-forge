@@ -1248,6 +1248,43 @@ class TestApplyGapDriven:
                                         merge_records=merge, test_report_run_id="r", **BLOCK)
         assert doc["entries"] == old["entries"] and summary["entries"]["updated"] == []
 
+    def test_a_record_taken_at_its_declaration_keeps_what_it_did_not_read(self) -> None:
+        """#1372: a local `export { ... }` list item's record, taken at its declaration line, gives no params or
+        return type: a held entry keeps its own (and the signature_source they came with), an entry the repair adds
+        takes merge's, and neither loses a parameter."""
+        unread = {"export_type": "function", "params": None, "return_type": None, "extraction_method": "ast-grep",
+                  "ast_node_type": "export_specifier"}
+        old = _old_map()
+        old["entries"][0].update(export_type="variable", params=["x"], return_type="int", signature_source="T1-low",
+                                 ast_node_type="lexical_declaration")
+        records = self._signed("stable", "verified", "MODIFIED_EXPORT", in_map=True,
+                               map_entry={"source_file": "pkg/a.py", "source_line": 1}, declaration_line=1, **unread)
+        merge = {"exports": [{"export_name": "stable", "params": ["z"], "return_type": "str"}]}
+        doc, summary = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", records=records,
+                                        merge_records=merge, test_report_run_id="r", **BLOCK)
+        stable = doc["entries"][0]
+        assert {k: stable[k] for k in ("export_type", "params", "return_type", "ast_node_type", "signature_source",
+                                       "confidence", "extraction_method")} == \
+            {"export_type": "function", "params": ["x"], "return_type": "int", "ast_node_type": "export_specifier",
+             "signature_source": "T1-low", "confidence": "T1", "extraction_method": "ast-grep"}
+        assert summary["relabeled"] == [] and summary["warnings"] == []
+        # a cited new export the map lacks: the record's kind, merge's params and return type
+        records = self._signed("Button", "verified", "NEW_EXPORT", reachability="public",
+                               source_citation={"file": "src/ui/button.tsx", "line": 7}, declaration_line=7, **unread)
+        merge = {"exports": [{"export_name": "Button", "export_type": "class", "params": ["props: ButtonProps"],
+                              "return_type": "React.ReactNode"}]}
+        doc, _ = mod.apply_update(update_type="gap-driven", provenance=_old_map(), skill_name="lib", records=records,
+                                  merge_records=merge, test_report_run_id="r", **BLOCK)
+        [button] = [e for e in doc["entries"] if e["export_name"] == "Button"]
+        assert (button["export_type"], button["params"], button["return_type"], button["source_line"]) == \
+            ("function", ["props: ButtonProps"], "React.ReactNode", 7)
+        # a part the record does read stands over merge's, and the one it does not read is still merge's
+        records["verification"][0].update(params=["props: Props"])
+        doc, _ = mod.apply_update(update_type="gap-driven", provenance=_old_map(), skill_name="lib", records=records,
+                                  merge_records=merge, test_report_run_id="r", **BLOCK)
+        [button] = [e for e in doc["entries"] if e["export_name"] == "Button"]
+        assert (button["params"], button["return_type"]) == (["props: Props"], "React.ReactNode")
+
     def test_a_record_of_another_kind_brings_its_node_kind(self) -> None:
         old = _old_map()
         old["entries"][0].update(export_type="variable", ast_node_type="assignment")
@@ -1810,6 +1847,25 @@ class TestRecords:
                                        "step 2 recorded; not added"]
         assert summary["confidence_breakdown"]["T2"] == 1
 
+    def test_a_local_export_list_item_keeps_its_declaration(self) -> None:
+        """#1372: the runner records an item of a local `export { ... }` list at the list, with the line and source
+        line of the binding its file declares; the record keeps both, its own location and signature at the list."""
+        item = {**_runner("helper", "src/ui/button.tsx", 17, language="tsx", node="export_specifier"),
+                "signature": "export { Button, helper };", "declaration_line": 11,
+                "declaration_signature_line": "function helper(x: number): number {"}
+        details = {"exports": [{"export_name": "by_eye", "export_type": "constant", "source_file": "src/ui/button.tsx",
+                                "source_line": 3, "declaration_line": 2, "extraction_method": "source-read"}]}
+        records, _ = mod.build_records({"exports": [item, _runner("Direct", "src/ui/button.tsx", 15)]}, details,
+                                       None, [])
+        by_name = {r["name"]: r for r in records["files"][0]["exports"]}
+        assert {k: by_name["helper"][k] for k in ("location", "signature", "declaration_line",
+                                                  "declaration_signature_line")} == \
+            {"location": "src/ui/button.tsx:17", "signature": "export { Button, helper };", "declaration_line": 11,
+             "declaration_signature_line": "function helper(x: number): number {"}
+        # an export declared in place, and one read by eye, carry neither
+        for name in ("Direct", "by_eye"):
+            assert "declaration_line" not in by_name[name] and "declaration_signature_line" not in by_name[name]
+
     def test_a_renamed_reexport_gives_its_public_name_to_the_record(self) -> None:
         """#807: the runner names a record after its declaration; the entry-point diff's `local` pairs it with the
         public name a re-export gives it in that file, which the record carries in `aliases`."""
@@ -2271,6 +2327,33 @@ class TestApplyExports:
         exports = self._exports("gap-driven", {"exports": ["stable", "search", "old_fn", "shifted"]},
                                 provenance=_old_map(), records=records._records(), merge_records=records._merge())
         assert exports == ["stable", "search", "shifted", "deep", "cited", "doc_only"]
+
+    def test_a_gap_driven_repair_lists_a_new_export_the_map_already_held(self) -> None:
+        """#1373: a NEW_EXPORT whose entry the map held, out of exports[] (an orphan), is updated or left as it was,
+        never added; once the repair locates it public, exports[] names it either way, under its public name. A
+        MODIFIED_EXPORT's update and an internal NEW_EXPORT add no name."""
+        old = {"entries": [_entry("Keep", "pkg/a.py", 1), _entry("FOO", "pkg/a.py", 5, params=["a"]),
+                           _entry("BAR", "pkg/a.py", 9), _entry("MOD", "pkg/a.py", 12),
+                           _entry("HID", "pkg/a.py", 15), _entry("Store", "pkg/s.py", 2, reexported_as="PublicStore")]}
+        signed = {"export_type": "function", "extraction_method": "ast-grep", "reachability": "public"}
+
+        def held(name: str, category: str, line: int, path: str = "pkg/a.py", **extra) -> dict:
+            return _verification(name, "verified", category, in_map=True,
+                                 map_entry={"source_file": path, "source_line": line}, **extra)
+
+        records = {"mode": "gap-driven", "verification": [
+            held("FOO", "NEW_EXPORT", 5, params=["b"], **signed),  # changed
+            held("BAR", "NEW_EXPORT", 9, reachability="public"),  # no record: left as it was
+            held("MOD", "MODIFIED_EXPORT", 12, params=["c"], **signed),
+            held("HID", "NEW_EXPORT", 15, reachability="internal-unreachable"),
+            held("PublicStore", "NEW_EXPORT", 2, path="pkg/s.py", reachability="public"),
+            _verification("NEW", "verified", "NEW_EXPORT", source_citation={"file": "pkg/n.py", "line": 3},
+                          reachability="public")]}
+        _doc, summary = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib",
+                                         records=records, metadata={"exports": ["Keep"]}, test_report_run_id="r",
+                                         **BLOCK)
+        assert summary["entries"] == {"added": ["NEW"], "updated": ["FOO", "MOD"], "removed": []}
+        assert summary["lists"]["exports"] == ["Keep", "NEW", "FOO", "BAR", "PublicStore"]
 
     def test_a_docs_only_update_follows_the_changed_urls(self) -> None:
         url = "https://docs.example.com/api"
@@ -3371,6 +3454,61 @@ class TestGapRecords:
         remediation["files"][0]["exports"][0]["location"] = None
         records, summary = _records(entries, tmp_path, remediation=remediation)
         assert records["verification"][0]["export_type"] == "function" and summary["warnings"] == []
+        # a record whose declaration_line is another line is not taken either
+        remediation = _remediation(("pkg/api.py", [("search", 9, "ast-grep")]))
+        remediation["files"][0]["exports"][0]["declaration_line"] = 2
+        records, summary = _records(entries, tmp_path, remediation=remediation)
+        assert (records["verification"][0]["export_type"], summary["warnings"]) == (None, [warning])
+
+    @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+    def test_a_local_export_list_item_takes_its_record_at_its_declaration(self, tmp_path: Path) -> None:
+        """#1372: Test Skill cites an item of a local `export { ... }` list at its declaration, while the runner's
+        record of it sits at the list. Located there, it takes that record (the runner's declaration_line), with no
+        `signature not repaired` warning, and apply loses none of the parameters merge documented from the source.
+        Run the recipe runner, `records` and gap-records on the shape, then step 5's apply."""
+        root = tmp_path / "src tree"
+        (root / "src" / "ui").mkdir(parents=True)
+        (root / "src" / "ui" / "button.tsx").write_bytes(
+            b'import * as React from "react";\n\nexport interface ButtonProps {\n  label: string;\n}\n\n'
+            b"const Button = (props: ButtonProps): React.ReactNode => {\n  return props.label;\n};\n\n"
+            b"function helper(x: number): number {\n  return x;\n}\n\n"
+            b"export const Direct = (y: string): string => y;\n\nexport { Button, helper };\n")
+        extraction = _run_runner(root, tmp_path / "extraction.json")
+        listed = {e["export_name"]: (e["source_line"], e.get("declaration_line"), e["params"])
+                  for e in extraction["exports"] if e["export_name"] in ("Button", "helper")}
+        assert listed == {"Button": (17, 7, None), "helper": (17, 11, None)}
+        remediation, _ = mod.build_records(extraction, None, ["src/ui/button.tsx"], [])
+        path = "src/ui/button.tsx"
+        entries = [_gap_entry(f"GAP-00{i}", name, "NEW_EXPORT", category="missing-export",
+                              citation={"file": path, "line": line})
+                   for i, (name, line) in enumerate((("Button", 7), ("helper", 11), ("Direct", 15)), 1)]
+        judgments = {f"GAP-00{i}": {"reachability": "public"} for i in (1, 2, 3)}
+        records, summary = _records(entries, source_root=root, remediation=remediation, judgments=judgments)
+        assert summary["status"] == "written", summary
+        assert summary["warnings"] == []
+        assert [(r["export_name"], r["verification"], r["export_type"], r["params"], r["extraction_method"],
+                 r["declaration_line"]) for r in records["verification"]] == [
+            ("Button", "verified", "function", None, "ast-grep", 7),
+            ("helper", "verified", "function", None, "ast-grep", 11),
+            ("Direct", "verified", "function", ["y: string"], "ast-grep", None)]
+        # merge documents each from the declaration it was located at, not from the `export { ... }` list
+        copied = {r["name"]: (r["location"], r["signature"]) for r in records["files"][0]["exports"]}
+        assert copied == {
+            "Button": (f"{path}:7", "const Button = (props: ButtonProps): React.ReactNode => {"),
+            "helper": (f"{path}:11", "function helper(x: number): number {"),
+            "Direct": (f"{path}:15", "export const Direct = (y: string): string => y;")}
+        # merge-records.json gives the params and return types the list's records do not read
+        merge = {"exports": [
+            {"export_name": "Button", "params": ["props: ButtonProps"], "return_type": "React.ReactNode"},
+            {"export_name": "helper", "params": ["x: number"], "return_type": "number"}]}
+        doc, applied = mod.apply_update(update_type="gap-driven", provenance={"entries": []}, skill_name="lib",
+                                        records=records, merge_records=merge, test_report_run_id="r", **BLOCK)
+        assert applied["warnings"] == []
+        assert [(e["export_name"], e["source_line"], e["export_type"], e["params"], e["return_type"])
+                for e in doc["entries"]] == [
+            ("Button", 7, "function", ["props: ButtonProps"], "React.ReactNode"),
+            ("helper", 11, "function", ["x: number"], "number"),
+            ("Direct", 15, "function", ["y: string"], "string")]
 
     def test_a_moved_export_takes_the_record_at_its_new_line(self, tmp_path: Path) -> None:
         entries = [_gap_entry("GAP-001", "search", "MODIFIED_EXPORT", match=_found("pkg/api.py", 4))]
@@ -4126,7 +4264,8 @@ class TestGapRecords:
                                 "map_entry", "provenance_citation", "source_citation", "new_location",
                                 "unknown_reason", "citation_check", "map_locations", "outside_scope",
                                 "pinned_definition_lines", "resolution_source", "reachability",
-                                "export_type", "params", "return_type", "extraction_method", "ast_node_type"]
+                                "export_type", "params", "return_type", "extraction_method", "ast_node_type",
+                                "declaration_line"]
         assert record["gap_id"] == "GAP-001"
         assert (record["in_map"], record["map_entry"], record["pinned_definition_lines"]) == \
             (True, {"source_file": "pkg/api.py", "source_line": 4}, [5])
