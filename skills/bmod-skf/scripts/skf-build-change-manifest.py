@@ -501,10 +501,14 @@ Apply (update-skill write.md §3):
   --metadata-in exports[] less each name whose entry this run removed (a
   DELETED_EXPORT, a DELETED file's or a MOVED file's old path's, a
   rescoped one, a changed URL's) or renamed, unless an entry of the new
-  map still holds it, then each name it added an entry for (the entry's
-  reexported_as when it has one, the public name) or renamed an entry to,
-  each once; a renamed name takes its old name's place. A name
-  left out as off the public surface (the summary's not_public) has no
+  map still holds it, then each name it added an entry for and, in
+  gap-driven mode, each NEW_EXPORT a verification record gives verified,
+  moved or re-extracted and not internal-unreachable, whether apply added
+  its entry, updated one the map held or left that one as it was (#1373),
+  each under its public name (the entry's reexported_as when it has one),
+  then each name it renamed an entry to, each once and only when an entry
+  of the new map holds it; a renamed name takes its old name's place. A
+  name left out as off the public surface (the summary's not_public) has no
   entry, so it is not added. A full update, which rebuilds the map, also
   drops each name the new map does not hold, and a reference app
   (scope_type reference-app) gets []. scripts and assets: one row per
@@ -1912,6 +1916,9 @@ class _Map:
         self.updated: list[str] = []
         self.removed: list[str] = []
         self.renamed: list[tuple[str, str]] = []  # (old name, new name)
+        # gap-driven: the public name of each NEW_EXPORT the repair located public, whether its entry was added,
+        # updated or left as the map held it (#1373)
+        self.documented: list[str] = []
         self.touched_files: set[str] = set()
 
     def library_for(self, path: str | None, name: str | None = None, *, old: str | None = None) -> str:
@@ -2403,6 +2410,10 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
                 warnings.append(f"provenance: {name}: {outcome} ({why(r) + '; ' if why(r) else ''}{note}{r5})")
             else:
                 warnings.append(f"provenance: {name}: {outcome}{f' ({why(r)})' if why(r) else ''}{r5}")
+    # what exports[] gains: one whose entry the map already held was updated or left as it was, never added (#1373)
+    pmap.documented = [_name_of(r) for r in verification if r.get("gap_category") == "NEW_EXPORT"
+                       and r.get("verification") in ("verified", "moved", "re-extracted")
+                       and r.get("reachability") != "internal-unreachable"]
     return len(pmap.touched_files), len(verification)
 
 
@@ -2476,7 +2487,7 @@ def _export_name(item: object) -> str | None:
 
 
 def exports_after(metadata: object, pmap: _Map, update_type: str) -> list:
-    """metadata.json's exports[] after the update (see "Exports" in the module docstring)."""
+    """metadata.json's exports[] after the update (see "Lists" in the module docstring)."""
     if not isinstance(metadata, dict):
         raise ValueError("--metadata-in file must hold a JSON object (the skill's metadata.json)")
     if metadata.get("scope_type") == REFERENCE_APP:
@@ -2505,7 +2516,7 @@ def exports_after(metadata: object, pmap: _Map, update_type: str) -> list:
             put(new, new if new in held else None)
         else:
             put(item, name)
-    for name in [public.get(n, n) for n in pmap.added] + [new for _old, new in pmap.renamed]:
+    for name in [public.get(n, n) for n in pmap.added + pmap.documented] + [new for _old, new in pmap.renamed]:
         put(name, name if name in held or name in public.values() else None)
     return out
 

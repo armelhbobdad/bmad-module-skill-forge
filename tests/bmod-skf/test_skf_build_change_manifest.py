@@ -2328,6 +2328,33 @@ class TestApplyExports:
                                 provenance=_old_map(), records=records._records(), merge_records=records._merge())
         assert exports == ["stable", "search", "shifted", "deep", "cited", "doc_only"]
 
+    def test_a_gap_driven_repair_lists_a_new_export_the_map_already_held(self) -> None:
+        """#1373: a NEW_EXPORT whose entry the map held, out of exports[] (an orphan), is updated or left as it was,
+        never added; once the repair locates it public, exports[] names it either way, under its public name. A
+        MODIFIED_EXPORT's update and an internal NEW_EXPORT add no name."""
+        old = {"entries": [_entry("Keep", "pkg/a.py", 1), _entry("FOO", "pkg/a.py", 5, params=["a"]),
+                           _entry("BAR", "pkg/a.py", 9), _entry("MOD", "pkg/a.py", 12),
+                           _entry("HID", "pkg/a.py", 15), _entry("Store", "pkg/s.py", 2, reexported_as="PublicStore")]}
+        signed = {"export_type": "function", "extraction_method": "ast-grep", "reachability": "public"}
+
+        def held(name: str, category: str, line: int, path: str = "pkg/a.py", **extra) -> dict:
+            return _verification(name, "verified", category, in_map=True,
+                                 map_entry={"source_file": path, "source_line": line}, **extra)
+
+        records = {"mode": "gap-driven", "verification": [
+            held("FOO", "NEW_EXPORT", 5, params=["b"], **signed),  # changed
+            held("BAR", "NEW_EXPORT", 9, reachability="public"),  # no record: left as it was
+            held("MOD", "MODIFIED_EXPORT", 12, params=["c"], **signed),
+            held("HID", "NEW_EXPORT", 15, reachability="internal-unreachable"),
+            held("PublicStore", "NEW_EXPORT", 2, path="pkg/s.py", reachability="public"),
+            _verification("NEW", "verified", "NEW_EXPORT", source_citation={"file": "pkg/n.py", "line": 3},
+                          reachability="public")]}
+        _doc, summary = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib",
+                                         records=records, metadata={"exports": ["Keep"]}, test_report_run_id="r",
+                                         **BLOCK)
+        assert summary["entries"] == {"added": ["NEW"], "updated": ["FOO", "MOD"], "removed": []}
+        assert summary["lists"]["exports"] == ["Keep", "NEW", "FOO", "BAR", "PublicStore"]
+
     def test_a_docs_only_update_follows_the_changed_urls(self) -> None:
         url = "https://docs.example.com/api"
         old = {"entries": [{"export_name": "get", "source_file": url, "confidence": "T3"},
