@@ -2147,6 +2147,9 @@ def test_a_located_export_takes_the_signature_the_runner_gives_at_its_line(tmp_p
     assert "Document it from its record in `files`" in _slice(merge, "**Priority 5", "**Priority 6")
     assert "Leave out each part a record gives, and leave out an export whose record gives all three" in \
         _from(merge, "### 6. Compile Merge Results")
+    # #1372: a local `export { ... }` list item's record, taken at its declaration, reads no params or return type
+    assert ("is the exception: the runner reads no `params` or `return_type` there, so give each one that record "
+            "holds as null, and `apply` takes it from merge") in _from(merge, "### 6. Compile Merge Results")
     src = tmp_path / "src tree"
     (src / "pkg").mkdir(parents=True)
     (src / "pkg" / "api.py").write_bytes(b"def search(query: str, limit: int = 10) -> list:\n    return []\n\n\n"
