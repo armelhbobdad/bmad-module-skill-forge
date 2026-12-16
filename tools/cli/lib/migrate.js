@@ -18,16 +18,18 @@
  *      does not read back;
  *   3. moves, from every platform's skills folder, each skf-* folder without
  *      a bmod.toml (an SKF 12 copy; every SKF 13 skill has one) and the files
- *      SKF 12 installed in its shared/ folder into the backup. These go
- *      first: a shared/ file is SKF 12's when it matches _bmad/skf/shared/ or
- *      the manifest, so a run resumed after a failed move still tells them;
+ *      SKF 12 installed in its shared/ folder into the backup, and those of
+ *      the knowledge/ folder the installers before 12.0.0 also copied there.
+ *      These go first: a shared/ file is SKF 12's when it matches
+ *      _bmad/skf/shared/ or the manifest (a knowledge/ file, _bmad/skf/knowledge/
+ *      or the manifest), so a run resumed after a failed move still tells them;
  *   4. moves _skf-learn/, every entry of _bmad/skf/ but scripts/ and
  *      _bmad/_config/skf-manifest.yaml into the backup;
  *   5. keeps the sidecar, and appends its _bmad/_memory/ entry to .gitignore.
  *
  * Nothing is deleted: every file moves into the backup at its path from the
  * project root (the only removals are folders a move left empty inside an
- * IDE shared/ folder). It never runs bmad setup, and writes config only under
+ * IDE shared/ or knowledge/ folder). It never runs bmad setup, and writes config only under
  * [modules.skf]. A second run finds nothing to move or restore; when a
  * detect signal of migration-1.toml is left that migrate does not move (a
  * file that differs from what SKF 12 installed), it lists it as a leftover.
@@ -39,7 +41,7 @@
 const path = require('node:path');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
-const { classifySupportFolder, loadPlatforms, removeEmptyFolders } = require('./ide-skills');
+const { SUPPORT_FOLDERS, classifySupportFolder, loadPlatforms, removeEmptyFolders } = require('./ide-skills');
 const { readManifest } = require('./manifest');
 const { PROJECT_ROOT_RE } = require('./project-folders');
 const {
@@ -52,6 +54,7 @@ const {
   V12_MODULE_DIR,
   V13_PREFLIGHT,
   V13_SCRIPTS,
+  isDirectory,
   isFile,
   isUnusable,
   posix,
@@ -113,6 +116,30 @@ async function backupName(projectDir, now) {
     const name = index === 1 ? base : `${base}-${index}`;
     if (!(await fs.pathExists(path.join(projectDir, name)))) return name;
   }
+}
+
+/**
+ * What a skills folder's `<name>/` (shared/ or knowledge/) is compared with: the folder holding `<name>/` as
+ * Skill Forge installed it. That is _bmad/skf/ while _bmad/skf/<name>/ is there, else the _bmad/skf/ of the newest
+ * backup an earlier migrate left that holds `<name>/` (a migrate of 14.0.2 or earlier moved _bmad/skf/knowledge/
+ * there and left the skills folders' knowledge/), else null. A _bmad/skf/ that is a link is null: its entries are
+ * left where they are.
+ */
+async function supportReference(projectDir, moduleStat, name) {
+  const moduleDir = path.join(projectDir, V12_MODULE_DIR);
+  if (moduleStat?.isSymbolicLink()) return null;
+  if (moduleStat?.isDirectory() && (await isDirectory(path.join(moduleDir, name)))) return moduleDir;
+  const order = (entry) => /^\.skf-v12-backup-(\d{8}-\d{4})(?:-(\d+))?$/.exec(entry);
+  const backups = (await fs.readdir(projectDir).catch(() => []))
+    .map((entry) => ({ entry, match: order(entry) }))
+    .filter(({ match }) => match)
+    // Newest first: by the minute, then by the -2, -3 a folder of the same minute takes.
+    .sort((a, b) => b.match[1].localeCompare(a.match[1]) || Number(b.match[2] ?? 1) - Number(a.match[2] ?? 1));
+  for (const { entry } of backups) {
+    const dir = path.join(projectDir, entry, V12_MODULE_DIR);
+    if (await isDirectory(path.join(dir, name))) return dir;
+  }
+  return null;
 }
 
 /**
@@ -262,9 +289,11 @@ function platformsByCode() {
 /**
  * The entries of _bmad/skf/ that move, the manifest and the learning folder,
  * and every IDE skills folder's SKF 12 entries, each as a move, plus the
- * entries kept in the shared/ folders SKF files move out of. `unlisted` is
+ * entries kept in the shared/ and knowledge/ folders SKF files move out of. `unlisted` is
  * the code of the error that kept _bmad/skf/ from being listed (EACCES, for
- * one), else null: then none of its entries is planned.
+ * one), else null: then none of its entries is planned. `unreferenced` names
+ * each shared/ or knowledge/ folder nothing moves from because there is no
+ * copy of what Skill Forge installed in it to compare it with.
  */
 async function planMoves(projectDir, manifest) {
   const moves = [];
@@ -274,7 +303,12 @@ async function planMoves(projectDir, manifest) {
   const moduleDir = path.join(projectDir, V12_MODULE_DIR);
   const moduleStat = await fs.lstat(moduleDir).catch(() => null);
 
-  // Classify the IDE shared/ folders first, while _bmad/skf/shared/ is there to compare with.
+  // Classify the IDE shared/ and knowledge/ folders first, while _bmad/skf/shared/ and _bmad/skf/knowledge/ are there
+  // to compare with, or a backup's copy of them when they are gone.
+  const references = {};
+  for (const name of SUPPORT_FOLDERS) references[name] = await supportReference(projectDir, moduleStat, name);
+  // The support folders nothing is planned from because nothing tells what in them Skill Forge installed.
+  const unreferenced = [];
   const listed = new Set(
     (Array.isArray(manifest?.files?.ide_skills) ? manifest.files.ide_skills : [])
       .filter((entry) => typeof entry === 'string')
@@ -302,23 +336,26 @@ async function planMoves(projectDir, manifest) {
       if (await isFile(path.join(dir, name, 'bmod.toml'))) continue;
       ideMoves.push({ path: posix(path.join(folder, name)), kind: 'ide-skill', type: 'folder' });
     }
-    if (!names.includes('shared')) continue;
-    const shared = await classifySupportFolder(projectDir, folder, 'shared', {
-      moduleDir: moduleStat?.isDirectory() ? moduleDir : null,
-      listed,
-    });
-    if (!shared || shared.remove.length === 0) continue;
-    if (shared.kept.length === 0) {
-      ideMoves.push({ path: posix(shared.folder), kind: 'ide-shared', type: 'folder' });
-    } else {
-      for (const file of shared.remove) ideMoves.push({ path: posix(file), kind: 'ide-shared', type: 'file', prune: posix(shared.folder) });
-      kept.push(...shared.kept.map((entry) => posix(entry)));
+    // shared/, and the knowledge/ folder the installers before 12.0.0 also copied there (the same files as
+    // _bmad/skf/knowledge/), each classified as uninstall classifies it.
+    for (const name of SUPPORT_FOLDERS) {
+      if (!names.includes(name)) continue;
+      const support = await classifySupportFolder(projectDir, folder, name, { moduleDir: references[name], listed });
+      if (support && support.remove.length === 0 && !references[name]) unreferenced.push(posix(support.folder));
+      if (!support || support.remove.length === 0) continue;
+      const kind = `ide-${name}`;
+      if (support.kept.length === 0) {
+        ideMoves.push({ path: posix(support.folder), kind, type: 'folder' });
+      } else {
+        for (const file of support.remove) ideMoves.push({ path: posix(file), kind, type: 'file', prune: posix(support.folder) });
+        kept.push(...support.kept.map((entry) => posix(entry)));
+      }
     }
   }
 
   // The IDE moves go first and _bmad/skf/ and the manifest last: a run that
-  // stops at a failed move can be resumed, since what the IDE shared/ files
-  // are compared with is still there.
+  // stops at a failed move can be resumed, since what the IDE shared/ and
+  // knowledge/ files are compared with is still there.
   moves.push(...ideMoves);
   const learning = await fs.lstat(path.join(projectDir, V12_LEARNING)).catch(() => null);
   if (learning) moves.push({ path: V12_LEARNING, kind: 'learning', type: learning.isDirectory() ? 'folder' : 'file' });
@@ -341,7 +378,7 @@ async function planMoves(projectDir, manifest) {
   }
   if (await fs.lstat(path.join(projectDir, V12_MANIFEST)).catch(() => null))
     moves.push({ path: posix(V12_MANIFEST), kind: 'manifest', type: 'file' });
-  return { moves, kept, warnings, unlisted };
+  return { moves, kept, warnings, unlisted, unreferenced };
 }
 
 /**
@@ -654,10 +691,14 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     .replace(/^v/, '');
 
   const changes = restores.length > 0 || planned.moves.length > 0;
-  // A detect signal migrate does not move, such as an IDE shared/ file whose
-  // bytes differ from SKF 12's: bmad migrate skf would keep offering this
-  // migration, so it is no "nothing to do".
-  const leftovers = changes || gitignore ? [] : (await readProjectState(root, { homeDir: null })).v12Signals;
+  // A detect signal migrate does not move, such as an IDE shared/ or
+  // knowledge/ file whose bytes differ from SKF 12's: bmad migrate skf would keep offering this
+  // migration, so it is no "nothing to do". A signal in a folder with nothing to compare it with names the folder:
+  // which of its files Skill Forge installed is not known.
+  const signals = changes || gitignore ? [] : (await readProjectState(root, { homeDir: null })).v12Signals;
+  const folderOf = (signal) => planned.unreferenced.find((folder) => signal.startsWith(`${folder}/`));
+  const leftovers = [...new Set(signals.map((signal) => (folderOf(signal) ? `${folderOf(signal)}/` : signal)))];
+  const unreferenced = leftovers.filter((entry) => planned.unreferenced.includes(entry.slice(0, -1)));
   // Nothing to migrate: say so only when SKF 13 can start, as its preflight decides.
   const preflight = changes || gitignore || leftovers.length > 0 ? null : preflightConfig(python, root, { env });
   return {
@@ -679,6 +720,8 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     gitignore: { add: gitignore, entry: GITIGNORE_ENTRY },
     hasTableInCustom: lookup(parsed[CUSTOM_CONFIG], ['modules', MODULE_CODE]) !== undefined,
     leftovers,
+    // The leftovers that are folders migrate has nothing to compare with, so the text gives their own reason.
+    unreferenced,
     preflight,
     nothingToDo: !changes && !gitignore && leftovers.length === 0 && preflight?.ok === true,
     date: now.toISOString().slice(0, 10),
@@ -848,15 +891,16 @@ async function applyMigration(plan, { env = process.env } = {}) {
 
 /**
  * The migration checklist items a test answers: _bmad/skf/ holds only
- * scripts/, no skf-manifest.yaml, no SKF 12 shared/ files or skf-* copies in
- * any skills folder, a backup that ignores itself, and skf-preflight.py
+ * scripts/, no skf-manifest.yaml, no SKF 12 shared/ or knowledge/ files or
+ * skf-* copies in any skills folder, a backup that ignores itself, and skf-preflight.py
  * --config-only reading the config as SKF 13 can start with (`preflight`
  * holds its status, code and error).
  */
 async function checkResult(projectDir, plan) {
   // A folder that is gone holds nothing; one that cannot be listed is not shown to hold only scripts/.
   const entries = await fs.readdir(path.join(projectDir, V12_MODULE_DIR)).catch((error) => (error.code === 'ENOENT' ? [] : null));
-  // The skills-folder signals of migration-1.toml's detect: shared/scripts/skf-preflight.py, or an skf-* folder without bmod.toml.
+  // The skills-folder signals of migration-1.toml's detect: shared/scripts/skf-preflight.py,
+  // knowledge/skf-knowledge-index.csv, or an skf-* folder without bmod.toml.
   const ideLeft = (await readProjectState(projectDir, { homeDir: null })).v12Signals.filter((signal) => !signal.startsWith('_bmad/'));
   const backupIgnores = plan.backup
     ? (await fs.readFile(path.join(projectDir, plan.backup, '.gitignore'), 'utf8').catch(() => '')).split(/\r?\n/).includes('*')

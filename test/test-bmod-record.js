@@ -414,6 +414,17 @@ function copyFixture(dest) {
   walk('');
 }
 
+/**
+ * Give the copy of the fixture at `project` the knowledge/ folder the Skill Forge 10 and 11 npm installer also copied
+ * into the Claude Code skills folder: the same files as _bmad/skf/knowledge/.
+ */
+function addSkf10Knowledge(project) {
+  const source = path.join(project, '_bmad', 'skf', 'knowledge');
+  const target = path.join(project, '.claude', 'skills', 'knowledge');
+  fs.mkdirSync(target, { recursive: true });
+  for (const name of fs.readdirSync(source)) fs.copyFileSync(path.join(source, name), path.join(target, name));
+}
+
 /** A TOML value for a string or a boolean. */
 function tomlValue(value) {
   return typeof value === 'boolean' ? String(value) : JSON.stringify(value);
@@ -519,6 +530,7 @@ test('the detect signals are the ones the CLI finds on test/fixtures/v12-install
     '`{project-root}/_bmad/_config/skf-manifest.yaml`',
     '`{project-root}/_bmad/skf/shared/`',
     '`shared/scripts/skf-preflight.py`',
+    '`knowledge/skf-knowledge-index.csv`',
     '`skf-*`',
     '`bmod.toml`',
   ]) {
@@ -533,6 +545,7 @@ test('the detect signals are the ones the CLI finds on test/fixtures/v12-install
   tmpRoots.push(root);
   const project = path.join(root, 'acme-app');
   copyFixture(project);
+  addSkf10Knowledge(project);
   makeV13(project);
   const signals = (await readProjectState(project, { homeDir: null })).v12Signals;
   for (const signal of [
@@ -540,6 +553,7 @@ test('the detect signals are the ones the CLI finds on test/fixtures/v12-install
     '_bmad/_config/skf-manifest.yaml',
     '_bmad/skf/shared/',
     '.claude/skills/shared/scripts/skf-preflight.py',
+    '.claude/skills/knowledge/skf-knowledge-index.csv',
     '.claude/skills/skf-setup/',
     '.cursor/skills/skf-forger/',
   ]) {
@@ -576,6 +590,8 @@ test('on test/fixtures/v12-install, every checklist item holds after migrate --y
   tmpRoots.push(root);
   const project = path.join(root, 'acme-app');
   copyFixture(project);
+  // Skill Forge 10 and 11 left knowledge/ there too: the checklist holds for that footprint as well.
+  addSkf10Knowledge(project);
   makeV13(project);
 
   // Step 2: the dry run prints the plan, with every key the guide reads from it, and changes nothing.
@@ -652,6 +668,7 @@ test('on test/fixtures/v12-install, every checklist item holds after migrate --y
           const dir = path.join(project, folder);
           if (!fs.existsSync(dir)) continue;
           assert.ok(!fs.existsSync(path.join(dir, 'shared', 'scripts', 'skf-preflight.py')), `${folder}/shared/ is left`);
+          assert.ok(!fs.existsSync(path.join(dir, 'knowledge')), `${folder}/knowledge/ is left`);
           for (const name of fs.readdirSync(dir).filter((entry) => entry.startsWith('skf-'))) {
             assert.ok(fs.existsSync(path.join(dir, name, 'bmod.toml')), `${folder}/${name} is an SKF 12 copy`);
           }

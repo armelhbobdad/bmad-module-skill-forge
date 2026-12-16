@@ -658,11 +658,14 @@ def skills_folders(project: Path) -> list[Path]:
 
 
 def ide_leftovers(project: Path) -> list[str]:
-    """SKF 12 copies in a skills folder: shared/scripts/skf-preflight.py, or an skf-* folder without bmod.toml."""
+    """SKF 12 copies in a skills folder: shared/scripts/skf-preflight.py, knowledge/skf-knowledge-index.csv (the
+    installers before SKF 12 copied knowledge/ there too), or an skf-* folder without bmod.toml."""
     left = []
     for folder in skills_folders(project):
         if (folder / "shared" / "scripts" / "skf-preflight.py").exists():
             left.append((folder / "shared").relative_to(project).as_posix())
+        if (folder / "knowledge" / "skf-knowledge-index.csv").exists():
+            left.append((folder / "knowledge").relative_to(project).as_posix())
         for entry in sorted(folder.glob("skf-*")):
             if entry.is_dir() and not (entry / "bmod.toml").is_file():
                 left.append(entry.relative_to(project).as_posix())

@@ -736,6 +736,32 @@ async function makeV13Project(projectDir, { v12 = true, setUp = true } = {}) {
 }
 
 /**
+ * Give a project copied from test/fixtures/v12-install the footprint the
+ * Skill Forge 10 and 11 npm installer left, as the dry run of a real 10.0.0
+ * project found it: beside shared/, each skills folder of `folders` holds
+ * knowledge/, a copy of _bmad/skf/knowledge/ (byte for byte), and the
+ * manifest records version 10.0.0 and lists those copies under
+ * files.ide_skills when `listed` (SKF 10's did). Returns the knowledge/
+ * files written, as project paths with forward slashes.
+ */
+async function addSkf10Knowledge(projectDir, { folders = ['.claude/skills', '.cursor/skills'], listed = true } = {}) {
+  const source = path.join(projectDir, '_bmad', 'skf', 'knowledge');
+  const written = [];
+  for (const folder of folders) {
+    for (const rel of await filesUnder(source)) {
+      await fs.copy(path.join(source, rel), path.join(projectDir, folder, 'knowledge', rel));
+      written.push(`${folder}/knowledge/${rel.split(path.sep).join('/')}`);
+    }
+  }
+  const manifestFile = path.join(projectDir, '_bmad', '_config', 'skf-manifest.yaml');
+  const manifest = yaml.load(await fs.readFile(manifestFile, 'utf8'));
+  manifest.version = '10.0.0';
+  if (listed) manifest.files.ide_skills.push(...written);
+  await fs.writeFile(manifestFile, yaml.dump(manifest, { lineWidth: -1 }));
+  return written;
+}
+
+/**
  * Write into `projectDir` a BMAD v6 project with Skill Forge 12.0.1 added as a
  * BMAD v6 custom module (npx bmad-method@6 install --custom-source <repo>), as
  * BMAD 6.12.0 leaves it: [modules.skf] in _bmad/config.toml holding the
@@ -1488,14 +1514,42 @@ async function testStatus() {
     );
     const v12Text = runCli(preload, ['status'], v12, envWithPath(noTools));
     assert(
-      v12Text.status === 0 && v12Text.stdout.includes('Skill Forge 12 (npm installer)') && /\n {2}Tools\n/.test(v12Text.stdout),
-      "the fixture: status says Skill Forge 12 and prints the tool report from SKF 12's list",
+      v12Text.status === 0 &&
+        /State: +Skill Forge 12 or earlier \(npm installer\)\n/.test(v12Text.stdout) &&
+        /\n {4}SKF 12: +v12\.0\.1, for claude-code, cursor\n/.test(v12Text.stdout) &&
+        v12Text.stdout.includes('\n  Files of Skill Forge 12 or earlier\n') &&
+        /\n {2}Tools\n/.test(v12Text.stdout),
+      "the fixture: status says Skill Forge 12 or earlier (npm installer), SKF 12: v12.0.1, and prints the tool report from SKF 12's list",
       v12Text.output,
     );
     assert(
       v12Text.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13 or later`),
       'the fixture: status names this release in the install command it prints',
       v12Text.stdout,
+    );
+    // Skill Forge 10 and 11 left the same footprint, and knowledge/ beside shared/: status names the install by the
+    // major it records, not "SKF 12", and lists each knowledge/ copy among the files migrate moves.
+    const v10 = path.join(root, 'v10');
+    await fs.copy(FIXTURE, v10);
+    await addSkf10Knowledge(v10);
+    const v10Status = await getStatus(v10);
+    const v10Text = runCli(preload, ['status'], v10, envWithPath(noTools));
+    assert(
+      v10Status.kind === 'v12' &&
+        v10Status.v12?.version === '10.0.0' &&
+        v10Text.status === 0 &&
+        /State: +Skill Forge 12 or earlier \(npm installer\)\n/.test(v10Text.stdout) &&
+        /\n {4}SKF 10: +v10\.0\.0, for claude-code, cursor\n/.test(v10Text.stdout) &&
+        !v10Text.stdout.includes('SKF 12:'),
+      'a 10.0.0 install: status says Skill Forge 12 or earlier (npm installer) and SKF 10: v10.0.0, never SKF 12',
+      v10Text.output,
+    );
+    assert(
+      ['.claude/skills/knowledge/', '.cursor/skills/knowledge/'].every(
+        (entry) => v10Status.leftovers.includes(entry) && v10Text.stdout.includes(`\n    ${entry}\n`),
+      ) && !v10Status.leftovers.some((entry) => entry.endsWith('skf-knowledge-index.csv')),
+      'a 10.0.0 install: status lists each IDE knowledge/ folder among the files migrate moves, its signal not again',
+      v10Status.leftovers.join(', '),
     );
     // Skill Forge 12 added as a custom module of BMAD v6's installer, as BMAD 6.12 leaves it (no skf-manifest.yaml):
     // status says so, not "npm installer", and points to install, which prints the pin for it (#1315).
@@ -1527,6 +1581,7 @@ async function testStatus() {
         v6CustomStatus.state.v6Install?.customSkf === true &&
         v6CustomText.status === 0 &&
         /State: +Skill Forge 12 \(BMAD v6 custom module\)/.test(v6CustomText.stdout) &&
+        /\n {4}Old SKF: +version unknown\n/.test(v6CustomText.stdout) &&
         !v6CustomText.stdout.includes('npm installer') &&
         v6CustomText.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13 or later`),
       'a BMAD v6 custom module: status says Skill Forge 12 (BMAD v6 custom module), not npm installer, and points to install',
@@ -1549,6 +1604,49 @@ async function testStatus() {
       'Skill Forge 13 before setup: status says to run bmad setup skf',
       notSetUpText.stdout,
     );
+
+    // npx skills add installs into .agents/skills/ and, by default, links .claude/skills/<name> to each skill there,
+    // the record included; a platform's skills folder can be a link to another's too. The record is one file: status
+    // lists it once, under the path with no link in it. Two copies are two records.
+    if (IS_WINDOWS) {
+      console.log(`${colors.dim}  a linked record: skipped on Windows${colors.reset}`);
+    } else {
+      const linked = path.join(root, 'linked-record');
+      await makeV13Project(linked, { v12: false, setUp: false });
+      const claudeRecord = path.join(linked, '.claude', 'skills', 'bmod-skf');
+      const agentsRecord = path.join(linked, '.agents', 'skills', 'bmod-skf');
+      await fs.move(claudeRecord, agentsRecord);
+      await fs.symlink(path.join('..', '..', '.agents', 'skills', 'bmod-skf'), claudeRecord);
+      await fs.ensureDir(path.join(linked, '.windsurf'));
+      await fs.symlink(path.join('..', '.claude', 'skills'), path.join(linked, '.windsurf', 'skills'));
+      const recordPaths = async () => (await getStatus(linked, { resolve: false })).state.records.map((record) => record.path);
+      const linkedText = runCli(preload, ['status'], linked, envWithPath(noTools));
+      const recordLines = linkedText.stdout.split('\n').filter((line) => /^ {4}Record:/.test(line));
+      assert(
+        JSON.stringify(await recordPaths()) === '[".agents/skills/bmod-skf/bmod.toml"]' &&
+          recordLines.length === 1 &&
+          /Record: +\.agents\/skills\/bmod-skf\/bmod\.toml \(version 13\.0\.0\)$/.test(recordLines[0]),
+        'a record the skills CLI linked: status lists it once, under .agents/skills/, the path with no link in it',
+        linkedText.stdout,
+      );
+      // Every path has a link (the record lives outside the skills folders): the first one found, once.
+      await fs.remove(claudeRecord);
+      await fs.move(agentsRecord, path.join(linked, 'vendor', 'bmod-skf'));
+      await fs.symlink(path.join('..', '..', 'vendor', 'bmod-skf'), claudeRecord);
+      assert(
+        JSON.stringify(await recordPaths()) === '[".claude/skills/bmod-skf/bmod.toml"]',
+        'a record reached only through links: status lists it once, under the first path found',
+        JSON.stringify(await recordPaths()),
+      );
+      await fs.remove(claudeRecord);
+      await fs.copy(path.join(linked, 'vendor', 'bmod-skf'), claudeRecord);
+      await fs.copy(path.join(linked, 'vendor', 'bmod-skf'), agentsRecord);
+      assert(
+        JSON.stringify((await recordPaths()).toSorted()) === '[".agents/skills/bmod-skf/bmod.toml",".claude/skills/bmod-skf/bmod.toml"]',
+        'two copies of the record: status lists both, and the linked skills folder neither again',
+        JSON.stringify(await recordPaths()),
+      );
+    }
 
     // "bmad setup skf" is the next step only for Skill Forge 13 in a BMAD v7 project. BMAD v6's custom-module installer
     // wrote [modules.skf] for Skill Forge 12: in a BMAD v6 project, with Skill Forge 13 installed for the user or not,
@@ -4957,6 +5055,177 @@ async function testMigrateLeftoversAndUserFiles() {
       report.kept.includes('.claude/skills/shared/notes.md'),
       "a user's file in shared/: the report names it as kept",
       JSON.stringify(report.kept),
+    );
+
+    // Skill Forge 10's footprint: knowledge/ beside shared/ in each IDE's skills folder, a copy of _bmad/skf/knowledge/.
+    // Claude Code's copies are listed in the manifest and hold a note of the user's; Cursor's are not listed, so their
+    // bytes alone say they are SKF's. migrate moves SKF's files and keeps the note, as it does in shared/.
+    const v10 = path.join(root, 'v10-knowledge');
+    await makeV13Project(v10);
+    const written = [
+      ...(await addSkf10Knowledge(v10, { folders: ['.claude/skills'] })),
+      ...(await addSkf10Knowledge(v10, { folders: ['.cursor/skills'], listed: false })),
+    ];
+    const cursorKnowledge = path.join(v10, '.cursor', 'skills', 'knowledge');
+    const knowledgeNote = path.join(v10, '.claude', 'skills', 'knowledge', 'my-notes.md');
+    await fs.outputFile(knowledgeNote, 'my own knowledge notes\n');
+    const knowledgeBytes = new Map();
+    for (const file of written) knowledgeBytes.set(file, await fs.readFile(path.join(v10, file)));
+    const claudeKnowledgeFiles = written.filter((file) => file.startsWith('.claude/'));
+
+    const v10Before = await projectSnapshot(v10);
+    const v10Dry = runCli(preload, ['migrate', '--dry-run', '--json'], v10);
+    const v10Plan = migrateJson(v10Dry);
+    const knowledgeMoves = v10Plan?.moves.filter((move) => move.path.includes('/knowledge')) ?? [];
+    assert(
+      v10Dry.status === 0 &&
+        v10Plan?.status === 'planned' &&
+        knowledgeMoves.some(
+          (move) => move.path === '.cursor/skills/knowledge' && move.kind === 'ide-knowledge' && move.type === 'folder' && !move.prune,
+        ) &&
+        JSON.stringify(
+          knowledgeMoves
+            .filter((move) => move.path.startsWith('.claude/'))
+            .map((move) => move.path)
+            .toSorted(),
+        ) === JSON.stringify(claudeKnowledgeFiles.toSorted()) &&
+        knowledgeMoves
+          .filter((move) => move.path.startsWith('.claude/'))
+          .every((move) => move.kind === 'ide-knowledge' && move.type === 'file' && move.prune === '.claude/skills/knowledge'),
+      "SKF 10's knowledge/, --dry-run --json: Cursor's moves whole, Claude Code's file by file around the user's note",
+      JSON.stringify(knowledgeMoves),
+    );
+    assert(
+      JSON.stringify(v10Plan?.kept) === '[".claude/skills/knowledge/my-notes.md"]',
+      "SKF 10's knowledge/, --dry-run --json: the plan keeps the user's note, and only it",
+      JSON.stringify(v10Plan?.kept),
+    );
+    const v10DryText = runCli(preload, ['migrate', '--dry-run'], v10);
+    assert(
+      v10DryText.status === 0 &&
+        v10DryText.stdout.includes('\n  .cursor/skills/knowledge/\n') &&
+        v10DryText.stdout.includes('\n  .claude/skills/knowledge/skf-knowledge-index.csv\n') &&
+        v10DryText.stdout.includes('Left in place, not files Skill Forge 12 installed:\n  .claude/skills/knowledge/my-notes.md'),
+      "SKF 10's knowledge/, --dry-run: the plan lists the knowledge/ moves and the note it leaves",
+      v10DryText.output,
+    );
+    assert(JSON.stringify(await projectSnapshot(v10)) === JSON.stringify(v10Before), "SKF 10's knowledge/, --dry-run: nothing changes");
+    const v10Run = runCli(preload, ['migrate', '--yes', '--json'], v10);
+    const v10Applied = migrateJson(v10Run);
+    assert(
+      v10Run.status === 0 &&
+        v10Applied?.status === 'migrated' &&
+        v10Applied.checks.no_ide_leftovers === true &&
+        JSON.stringify(v10Applied.checks.ide_leftovers) === '[]',
+      "SKF 10's knowledge/, --yes: the migration runs and the IDE leftovers check passes",
+      v10Run.output,
+    );
+    const backupHolds = [];
+    for (const [file, bytes] of knowledgeBytes) {
+      backupHolds.push(
+        !(await fs.pathExists(path.join(v10, file))) && (await fs.readFile(path.join(v10, v10Applied.backup, file))).equals(bytes),
+      );
+    }
+    assert(
+      backupHolds.length > 0 && backupHolds.every(Boolean),
+      "SKF 10's knowledge/, --yes: every knowledge/ copy SKF installed is in the backup, byte for byte, and gone from its skills folder",
+      JSON.stringify(backupHolds),
+    );
+    assert(
+      (await fs.readFile(knowledgeNote, 'utf8')) === 'my own knowledge notes\n' &&
+        JSON.stringify(await filesUnder(path.join(v10, '.claude', 'skills', 'knowledge'))) === '["my-notes.md"]' &&
+        !(await fs.pathExists(cursorKnowledge)),
+      "SKF 10's knowledge/, --yes: the user's note stays alone in knowledge/, and Cursor's knowledge/ is gone",
+      JSON.stringify(await filesUnder(path.join(v10, '.claude', 'skills', 'knowledge'))),
+    );
+    const v10Report = JSON.parse(await fs.readFile(path.join(v10, v10Applied.backup, 'skf-migrate-report.json'), 'utf8'));
+    assert(
+      v10Report.kept.includes('.claude/skills/knowledge/my-notes.md'),
+      "SKF 10's knowledge/, --yes: the report names the note as kept",
+      JSON.stringify(v10Report.kept),
+    );
+    const v10Again = runCli(preload, ['migrate', '--dry-run', '--json'], v10);
+    assert(
+      v10Again.status === 0 && migrateJson(v10Again)?.status === 'nothing-to-do',
+      "SKF 10's knowledge/: a second run has nothing to do",
+      v10Again.output,
+    );
+    // A project a migrate of 14.0.2 or earlier left knowledge/ in: it moved _bmad/skf/ and the manifest into the
+    // backup, so migrate compares the folder with the backup's _bmad/skf/knowledge/ and moves it as before.
+    const { getStatus: statusOf } = require('../tools/cli/commands/status');
+    const cursorFiles = [...knowledgeBytes].filter(([file]) => file.startsWith('.cursor/'));
+    await fs.copy(path.join(v10, v10Applied.backup, '.cursor', 'skills', 'knowledge'), cursorKnowledge);
+    const cursorMove = JSON.stringify([{ path: '.cursor/skills/knowledge', kind: 'ide-knowledge', type: 'folder' }]);
+    const leftBehind = runCli(preload, ['migrate', '--dry-run', '--json'], v10);
+    const leftBehindJson = migrateJson(leftBehind);
+    const leftBehindStatus = await statusOf(v10, { resolve: false });
+    assert(
+      leftBehind.status === 0 &&
+        leftBehindJson?.status === 'planned' &&
+        JSON.stringify(leftBehindJson.moves) === cursorMove &&
+        JSON.stringify(leftBehindStatus.leftovers) === '[".cursor/skills/knowledge/"]',
+      'knowledge/ an earlier migrate left: migrate plans its move, compared with the backup, and status lists the folder',
+      `${leftBehind.output}\n${leftBehindStatus.leftovers.join(', ')}`,
+    );
+    const leftBehindRun = runCli(preload, ['migrate', '--yes', '--json'], v10);
+    const leftBehindApplied = migrateJson(leftBehindRun);
+    const movedAgain = [];
+    for (const [file, bytes] of cursorFiles) {
+      movedAgain.push((await fs.readFile(path.join(v10, leftBehindApplied?.backup ?? '-', file)).catch(() => null))?.equals(bytes));
+    }
+    assert(
+      leftBehindRun.status === 0 &&
+        leftBehindApplied?.status === 'migrated' &&
+        leftBehindApplied.checks.no_ide_leftovers === true &&
+        leftBehindApplied.backup !== v10Applied.backup &&
+        movedAgain.length > 0 &&
+        movedAgain.every(Boolean) &&
+        !(await fs.pathExists(cursorKnowledge)) &&
+        (await fs.readFile(knowledgeNote, 'utf8')) === 'my own knowledge notes\n',
+      'knowledge/ an earlier migrate left, --yes: it moves into a new backup, byte for byte, the checks pass and the note stays',
+      leftBehindRun.output,
+    );
+    // The reference is the newest backup that holds _bmad/skf/knowledge/: the run above made a newer one without it.
+    await fs.copy(path.join(v10, leftBehindApplied.backup, '.cursor', 'skills', 'knowledge'), cursorKnowledge);
+    const fromOlder = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], v10));
+    assert(
+      fromOlder?.status === 'planned' && JSON.stringify(fromOlder.moves) === cursorMove,
+      'knowledge/ an earlier migrate left: the newest backup without _bmad/skf/knowledge/ is passed over for one with it',
+      JSON.stringify(fromOlder),
+    );
+    // With no copy of _bmad/skf/knowledge/ left (the backups deleted), nothing says which files there Skill Forge
+    // installed: migrate and status name the whole folder and say why migrate leaves it, never that bytes differ.
+    await fs.remove(path.join(v10, v10Applied.backup));
+    await fs.remove(path.join(v10, leftBehindApplied.backup));
+    const noCopyReason =
+      'migrate has no copy of the files Skill Forge installed in .cursor/skills/knowledge/ to compare with, so it leaves that folder: move or delete it yourself if it holds nothing of yours.';
+    const noCopy = runCli(preload, ['migrate', '--dry-run', '--json'], v10);
+    const noCopyText = runCli(preload, ['migrate', '--dry-run'], v10);
+    assert(
+      noCopy.status === 1 &&
+        migrateJson(noCopy)?.status === 'leftovers' &&
+        JSON.stringify(migrateJson(noCopy).leftovers) === '[".cursor/skills/knowledge/"]',
+      'knowledge/ with no copy to compare with: migrate reports leftovers naming the folder, not its index alone',
+      noCopy.output,
+    );
+    assert(
+      noCopyText.status === 1 &&
+        noCopyText.stdout.includes('\n  .cursor/skills/knowledge/\n') &&
+        noCopyText.stdout.includes(noCopyReason) &&
+        noCopyText.stdout.includes('Until none is left, bmad migrate skf keeps offering this migration.') &&
+        !noCopyText.stdout.includes('bytes differ'),
+      'knowledge/ with no copy to compare with, as text: migrate names the folder and the reason it leaves it',
+      noCopyText.output,
+    );
+    const noCopyStatus = runCli(preload, ['status'], v10);
+    assert(
+      noCopyStatus.status === 0 &&
+        noCopyStatus.stdout.includes('\n    .cursor/skills/knowledge/\n') &&
+        noCopyStatus.stdout.includes(`    ${noCopyReason}`) &&
+        !noCopyStatus.stdout.includes('skf-knowledge-index.csv') &&
+        !noCopyStatus.stdout.includes('Move them into a backup'),
+      'knowledge/ with no copy to compare with: status lists the folder with the same reason, and does not send the user to migrate',
+      noCopyStatus.output,
     );
 
     // An older SKF 12 copy no manifest lists, with other bytes: it stays, the checks say so, and the run exits 1.

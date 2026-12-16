@@ -50,6 +50,12 @@ Surfaced by `/skf-init-forge` when SKF 13's scripts are installed but BMAD's con
 
 **Fix:** ask your agent to run `bmad setup skf`, then `bmad migrate skf`, which moves the Skill Forge 12 files into a backup and keeps your settings. Then re-run `/skf-init-forge`. See [Upgrading to SKF 13](/docs/upgrading-to-13.md) for the whole move. On a BMAD v6 project, stay on Skill Forge 12 instead: Skill Forge 13 does not run there.
 
+### After `npx skills add`, `git status` lists Skill Forge 12 skill files as deleted
+
+Seen in a project moving from Skill Forge 12 or earlier, after step 2 of [Upgrading to SKF 13](/docs/upgrading-to-13.md#the-steps) and before its migration. The skills CLI installs Skill Forge into `.agents/skills/` in every case, and with its recommended Symlink method it links the skill folders of the agents that do not read `.agents/skills/` themselves, such as Claude Code, to the copies there. So each Skill Forge 12 `skf-*` folder in `.claude/skills/`, or in another skills folder it links, that a Skill Forge 13 skill shares a name with is now that link, and git lists the old folder's files as deleted. The rest of Skill Forge 12 is still in place.
+
+**Fix:** nothing is wrong. Go on with the upgrade guide: `bmad setup skf`, then `bmad migrate skf`, which moves what is left of Skill Forge 12 into a backup. Commit the result when you are ready.
+
 ### "Installation failed: Map keys must be unique"
 
 Printed by BMAD v6's installer (`npx bmad-method@6 install`) in a project that added Skill Forge as a custom module from this repository without a tag, once BMAD v6 reads Skill Forge 13 or later from it: on a run that adds the source, on Modify and on Quick Update. It reads:

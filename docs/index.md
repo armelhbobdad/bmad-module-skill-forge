@@ -64,7 +64,7 @@ npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1 --skill "*"
 npx skills add armelhbobdad/bmad-module-skill-forge#v14.0.0 --skill "*"
 ```
 
-Ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to run `bmad setup skf`, which asks where to save your skills. Then start Ferris, the Skill Forge agent: type `/skf-forger` (`$skf-forger` in Codex), or ask your tool to talk to Ferris. Each line below is a request to Ferris, written as `@Ferris <code>`. Generate your first skill:
+Answer Yes when the skills CLI asks "Proceed with installation?" after its security table. Then ask your AI coding tool (Claude Code, Cursor, GitHub Copilot and others) to run `bmad setup skf`, which asks where to save your skills. Then start Ferris, the Skill Forge agent: type `/skf-forger` (`$skf-forger` in Codex), or ask your tool to talk to Ferris. Each line below is a request to Ferris, written as `@Ferris <code>`. Generate your first skill:
 
 ```
 @Ferris SF                         # Set up your forge (once per project)

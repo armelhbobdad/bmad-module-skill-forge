@@ -291,6 +291,26 @@ async function readV6Install(root) {
 }
 
 /**
+ * The records found, one per file in each scope: a record reached through
+ * more than one skills folder (the skills CLI links .claude/skills/bmod-skf
+ * to .agents/skills/bmod-skf by default, and one platform's skills folder can
+ * be a link to another's) is listed once, under the path with no link in it,
+ * or under the first path found when each one has a link. `found` holds each
+ * record with the file's real path (`real`, null when it cannot be read) and
+ * whether a link leads to it (`linked`), in the order they were found.
+ */
+function onePerFile(found) {
+  const kept = new Map();
+  for (const entry of found) {
+    const key = entry.real === null ? `${entry.scope}\0path\0${entry.record.path}` : `${entry.scope}\0${entry.real}`;
+    const held = kept.get(key);
+    if (!held || (held.linked && !entry.linked)) kept.set(key, entry);
+  }
+  const keep = new Set(kept.values());
+  return found.filter((entry) => keep.has(entry)).map((entry) => entry.record);
+}
+
+/**
  * Read a project's state. `homeDir` is the folder the skills CLI's global
  * installs sit under (os.homedir() unless given).
  *
@@ -306,8 +326,9 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
   // The bmad skill, the v7 core-tools record and SKF 13 records, in every skills folder.
   const bmadSkill = [];
   const coreToolsRecords = [];
-  const records = [];
+  const found = [];
   for (const base of bases) {
+    const realBase = await fs.realpath(base.dir).catch(() => base.dir);
     for (const folder of folders) {
       const dir = path.join(base.dir, folder);
       const shown = base.scope === 'project' ? posix(folder) : `~/${posix(folder)}`;
@@ -316,10 +337,17 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
       const record = path.join(dir, RECORD_FOLDER, 'bmod.toml');
       if (await isFile(record)) {
         const text = await fs.readFile(record, 'utf8').catch(() => '');
-        records.push({ path: `${shown}/${RECORD_FOLDER}/bmod.toml`, scope: base.scope, version: recordVersion(text) });
+        const real = await fs.realpath(record).catch(() => null);
+        found.push({
+          record: { path: `${shown}/${RECORD_FOLDER}/bmod.toml`, scope: base.scope, version: recordVersion(text) },
+          scope: base.scope,
+          real,
+          linked: real !== path.join(realBase, folder, RECORD_FOLDER, 'bmod.toml'),
+        });
       }
     }
   }
+  const records = onePerFile(found);
 
   const v7Scripts = [];
   for (const name of V7_SCRIPT_MARKERS) {
@@ -345,6 +373,10 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
     const dir = path.join(root, folder);
     if (await isFile(path.join(dir, 'shared', 'scripts', 'skf-preflight.py')))
       v12Signals.push(`${posix(folder)}/shared/scripts/skf-preflight.py`);
+    // The knowledge/ folder the installers before 12.0.0 copied beside shared/: every release from 1.0.0 to 11.x
+    // shipped this index in it.
+    if (await isFile(path.join(dir, 'knowledge', 'skf-knowledge-index.csv')))
+      v12Signals.push(`${posix(folder)}/knowledge/skf-knowledge-index.csv`);
     for (const name of await namesIn(dir)) {
       if (!name.startsWith('skf-')) continue;
       const stat = await lstatOrNull(path.join(dir, name));
@@ -400,6 +432,7 @@ module.exports = {
   V13_SCRIPTS,
   V6_MANIFEST,
   definesModuleTable,
+  isDirectory,
   isFile,
   isUnfilled,
   isUnusable,
