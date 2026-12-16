@@ -283,7 +283,7 @@ Execute the chosen action:
 
 If the **R** or **C** call exits non-zero, log its stderr message and make no further call for this finding: **C** posts no comment after a failed reaction, and a reaction it already added stays. Record nothing (run neither record call below) and write the finding to the local queue (§5c) with the failed-submission reason.
 
-When every call of **R** or **C** succeeded, record the outcome under `{fp}`, also when the match was found by `{legacy_fp}`: `reacted` after **R** and `commented` after **C**, with the matched issue's `url` and today's date as YYYY-MM-DD:
+When every call of **R** or **C** succeeded, record the outcome under `{fp}`, also when the match was found by `{legacy_fp}`: `reacted` after **R** and `commented` after **C**, with the matched issue's `url` and `{today}`, today's date as YYYY-MM-DD:
 
 ```
 uv run {seenCacheHelper} record --fp "{fp}" --action {reacted|commented} --issue-url "{url}" --date "{today}"
@@ -333,7 +333,7 @@ After creating all issues, display those that were created, `{N}` counting only 
 
 ### 5b. On success, update the seen-cache
 
-After each successful `gh issue create`, on its first run or its retry without `--label` (§5a-ii), record the new issue under `{fp}`, with the URL `gh issue create` printed and today's date as YYYY-MM-DD:
+After each successful `gh issue create`, on its first run or its retry without `--label` (§5a-ii), record the new issue under `{fp}`, with `{new_issue_url}`, the URL `gh issue create` printed, and `{today}`, today's date as YYYY-MM-DD:
 
 ```
 uv run {seenCacheHelper} record --fp "{fp}" --action created --issue-url "{new_issue_url}" --date "{today}"
@@ -359,7 +359,7 @@ Write each such finding into `{localFallbackFolder}` with the helper, `{title}` 
 uv run {seenCacheHelper} queue --queue-dir "{localFallbackFolder}" --body-file "{draft_path}" --title "{title}" --repo "{healthCheckRepo}"
 ```
 
-It copies the draft, unchanged and with no frontmatter, to `{localFallbackFolder}/hc-{workflow}-{YYYYMMDD-HHmmss}.md` (UTC) and prints `{"path", "commands"}`: the file it wrote and the three commands that submit it. A finding with the fingerprint `N/A` gets no queue call, and nor does any finding when `{healthCheckRepo}` is no repository (§3) or after a refused call (§3): list its draft (§3) in the queue file's place, or display the text of a finding that has no draft on disk, as when the call fails or prints no JSON (log its error then), followed, in place of commands, by "Submit it as <https://armelhbobdad.github.io/bmad-module-skill-forge/workflows/#submitting-a-queued-finding> says." A block that lists no queue file ends with `{reason}` alone.
+It copies the draft, unchanged and with no frontmatter, to `{localFallbackFolder}/hc-{workflow}-{YYYYMMDD-HHmmss}.md` (UTC) and prints `{"path", "commands", "already_queued"}`: the file it wrote and the three commands that submit it. When a queue file already holds a draft of `{fp}`, from this run or an earlier one, it rewrites that file with this draft and prints it with `already_queued` true: list it once. A finding with the fingerprint `N/A` gets no queue call, and nor does any finding when `{healthCheckRepo}` is no repository (§3) or after a refused call (§3): list its draft (§3) in the queue file's place, or display the text of a finding that has no draft on disk, as when the call fails or prints no JSON (log its error then), followed, in place of commands, by "Submit it as <https://armelhbobdad.github.io/bmad-module-skill-forge/workflows/#submitting-a-queued-finding> says." A block that lists no queue file ends with `{reason}` alone.
 
 After writing the files, display one block per reason, each listing its own files, then "Workflow complete." after the last block:
 

@@ -1,0 +1,5 @@
+type: changed
+scope: all workflows
+summary: |
+  The local improvement queue now keeps one file per finding. When it already holds a finding with the same fingerprint, the key GitHub's dedup Action uses, the health check rewrites that file with the newest draft instead of adding another, so repeated runs that hit the same defect leave one draft to submit, carrying the latest run's evidence and, for a regression, its regression section.
+prs: [1370]

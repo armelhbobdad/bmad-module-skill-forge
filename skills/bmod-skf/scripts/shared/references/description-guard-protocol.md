@@ -8,6 +8,8 @@ The on-disk description is **authoritative**: it has been compiled (in `skf-crea
 
 Any tool invocation that may touch SKILL.md must run inside the four-phase guard below. Workflows invoke the deterministic phases (1, 3, 4) via `skf-description-guard.py`, which each calling step binds as `{descriptionGuardHelper}` from its `descriptionGuardHelper` frontmatter key (SKF's helper under the module root); the LLM only performs phase 2 (the tool call itself).
 
+In the commands below, `<skill-md-path>` is the path of the SKILL.md the tool may rewrite, and `<run-folder>` is the calling workflow's run folder.
+
 ## The Four-Phase Guard
 
 ### 1. Capture
