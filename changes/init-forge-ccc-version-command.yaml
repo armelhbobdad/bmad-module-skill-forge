@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  Setup Forge now reads ccc's version from `ccc version` (cocoindex-code 0.2.40 and later), which gives the version of the ccc on your PATH however it was installed. It read only the cocoindex-code line of `uv tool list` before, so a ccc that pipx or pip installed showed no version in FORGE STATUS and the `tool_versions` of `SKF_SETUP_RESULT_JSON`, and a ccc on your PATH other than the one uv installed showed uv's version. An older ccc, which has no `version` command, still reads from `uv tool list`. `ccc version` runs only once `ccc --help` has shown that the `ccc` on your PATH is cocoindex-code.

@@ -535,26 +535,76 @@ def test_detect_counts_a_tool_at_or_above_its_minimum_or_of_unknown_version(vers
     assert out["require_tier"]["satisfied"] is True and out["tools_below_minimum"] == []
 
 
-def test_ccc_version_comes_from_uv_tool_list():
-    listing = ("claude-swap v0.26.0\n- claude-swap\ncocoindex-code v0.2.41\n- ccc\n- cocoindex-code\n"
-               "graphifyy v0.9.69\n- graphify\n")
+UV_TOOL_LIST = ("claude-swap v0.26.0\n- claude-swap\ncocoindex-code v0.2.41\n- ccc\n- cocoindex-code\n"
+                "graphifyy v0.9.69\n- graphify\n")
+
+
+def _ccc_answers(answers):
+    """A subprocess.run stand-in that answers each logical argv from `answers` and records the calls."""
+    calls = []
 
     def _side_effect(cmd, **kwargs):
-        assert _logical(cmd) == ["uv", "tool", "list"], cmd
-        return _fake_run(0, listing)
+        logical = tuple(_logical(cmd))
+        calls.append(logical)
+        assert logical in answers, logical
+        return _fake_run(*answers[logical])
 
+    return calls, _side_effect
+
+
+@pytest.mark.parametrize("printed, version", [("0.2.44\n", "0.2.44"), ("v0.2.45\n", "0.2.45"),
+                                              ("0.2.46.dev3\n", "0.2.46")])
+def test_ccc_version_comes_from_ccc_version(printed, version):
+    """`ccc version` (0.2.40 and later) reads the ccc on PATH, however it was installed: no `uv tool list`."""
+    calls, side_effect = _ccc_answers({("ccc", "version"): (0, printed)})
     with (
         patch.object(mod.shutil, "which", _which_identity),
-        patch.object(mod.subprocess, "run", side_effect=_side_effect),
+        patch.object(mod.subprocess, "run", side_effect=side_effect),
+    ):
+        assert mod.probe_ccc_version() == version
+    assert calls == [("ccc", "version")]
+
+
+@pytest.mark.parametrize("answer", [(2, "", "Usage: ccc [OPTIONS] COMMAND [ARGS]...\nNo such command 'version'.\n"),
+                                    (0, "Usage: ccc [OPTIONS] COMMAND [ARGS]...\n"), (0, "")],
+                         ids=["no-version-command", "usage-text", "nothing-printed"])
+def test_an_older_ccc_falls_back_to_uv_tool_list(answer):
+    calls, side_effect = _ccc_answers({("ccc", "version"): answer, ("uv", "tool", "list"): (0, UV_TOOL_LIST)})
+    with (
+        patch.object(mod.shutil, "which", _which_identity),
+        patch.object(mod.subprocess, "run", side_effect=side_effect),
     ):
         assert mod.probe_ccc_version() == "0.2.41"
+    assert calls == [("ccc", "version"), ("uv", "tool", "list")]
+    _, side_effect = _ccc_answers({("ccc", "version"): answer, ("uv", "tool", "list"): (0, "ruff v0.6.0\n- ruff\n")})
     with (
         patch.object(mod.shutil, "which", _which_identity),
-        patch.object(mod.subprocess, "run", return_value=_fake_run(0, "ruff v0.6.0\n- ruff\n")),
+        patch.object(mod.subprocess, "run", side_effect=side_effect),
     ):
         assert mod.probe_ccc_version() is None
     with patch.object(mod.shutil, "which", return_value=None):
         assert mod.probe_ccc_version() is None
+
+
+def test_a_foreign_ccc_never_runs_ccc_version():
+    """`ccc version` runs only on a binary whose --help names CocoIndex Code: a code2prompt alias would read
+    `version` as a path."""
+    calls, side_effect = _ccc_answers({("ccc", "--help"): (0, "Usage: ccc [OPTIONS] <PATH>\n")})
+    with (
+        patch.object(mod.shutil, "which", _which_identity),
+        patch.object(mod.subprocess, "run", side_effect=side_effect),
+    ):
+        assert mod.probe_ccc_and_version() == {"available": False, "daemon": None, "version": None}
+    assert calls == [("ccc", "--help")]
+    calls, side_effect = _ccc_answers({
+        ("ccc", "--help"): (0, "Usage: ccc [OPTIONS] COMMAND [ARGS]...\n\n  CocoIndex Code: semantic search\n"),
+        ("ccc", "doctor"): (0, "Global Settings\n"), ("ccc", "version"): (0, "0.2.44\n")})
+    with (
+        patch.object(mod.shutil, "which", _which_identity),
+        patch.object(mod.subprocess, "run", side_effect=side_effect),
+    ):
+        assert mod.probe_ccc_and_version() == {"available": True, "daemon": "healthy", "version": "0.2.44"}
+    assert calls == [("ccc", "--help"), ("ccc", "doctor"), ("ccc", "version")]
 
 
 def test_detect_sets_ccc_version_only_for_an_installed_ccc():

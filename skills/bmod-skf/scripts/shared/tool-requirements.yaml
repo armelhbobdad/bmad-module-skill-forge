@@ -152,8 +152,11 @@ tools:
     minimum: null
     tested: ["0.2.41", "0.2.44"]
     basis: No minimum yet. The tests stub ccc. On 2026-10-04 the v3.0.0 pre-release tool check (recorded in pull request 667) ran the ccc commands of main b5150b08 (the release candidate) on cocoindex-code 0.2.41. skf-detect-tools.py found ccc with a healthy daemon (Forge+), and skf-merge-ccc-exclusions.py in setup and clone mode (ccc init, ccc index and ccc status) and the create-skill and audit-skill ccc search commands ran on scratch projects. Earlier full workflow runs on 0.2.41 were /skf-init-forge on SKF 2.2.0 (issue 490, 2026-09-23), the workspace-clone and audit-skill runs of pull request 509 (2026-09-27), and the /skf-init-forge re-runs of pull request 517 (2026-09-28). Both pull requests are unreleased v3 development. The Skill Forge 13.0.0 dogfood run of 2026-12-12 and 2026-12-13 (its harvest is recorded in pull request 1327) installed SKF from the v13.0.0 tag, ran Setup Forge at the Deep tier and built ten skills with Create Skill on cocoindex-code 0.2.44. In it skf-detect-tools.py found ccc with a healthy daemon, Setup Forge built this repository's index through skf-merge-ccc-exclusions.py (ccc init, ccc index, ccc status), and eight Create Skill runs indexed their workspace clones with ccc, five of them reporting the regions their ccc searches found.
-    # ccc has no --version flag: the version is on the cocoindex-code line of
-    # `uv tool list` when ccc was installed with uv.
+    # ccc has no --version flag. skf-detect-tools.py reads `ccc version`
+    # (cocoindex-code 0.2.40 and later), and for an older ccc the
+    # cocoindex-code line of `uv tool list`, which only a ccc uv installed has.
+    # The tool check of the helper CLI reads `uv tool list` only, since it
+    # runs no ccc command (it cannot tell ccc from another `ccc` on PATH).
     version_command: [uv, tool, list]
     install_url: https://github.com/cocoindex-io/cocoindex-code
     upgrade: uv tool upgrade cocoindex-code
