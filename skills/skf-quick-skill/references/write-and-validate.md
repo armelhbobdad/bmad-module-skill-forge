@@ -128,7 +128,23 @@ uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_
 
 ### 3. Validate SKILL.md via SKF Skill Check
 
-SKF Skill Check validates the skill package written in section 2 on every run: `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first. It checks SKILL.md against the agentskills.io specification, scores it and fixes what has one answer. Its `--fix` leaves the frontmatter `description` the user approved in step 4 alone (only `--fix-description` rewrites it, and SKF never passes that flag), so SKILL.md stays in step with `metadata.json`; the call still runs inside the description guard, as a safety net. Use `{descriptionGuardHelper}` (SKF's `skf-description-guard.py` helper under the module root) and `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run the five commands in order. `verify-restore` runs whatever SKF Skill Check exits; note that exit code:
+SKF Skill Check validates the skill package written in section 2 on every run: `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first. It checks SKILL.md against the agentskills.io specification, scores it and fixes what has one answer. Its `--fix` leaves the frontmatter `description` the user approved in step 4 alone (only `--fix-description` rewrites it, and SKF never passes that flag), so SKILL.md stays in step with `metadata.json`; the call still runs inside the description guard, as a safety net.
+
+**Rebuild a frontmatter that does not parse.** SKF Skill Check keeps a frontmatter it cannot read as it is and scores the skill 70, and the guard cannot capture its description, so before SKF Skill Check scores the skill, have `{descriptionGuardHelper}` (SKF's `skf-description-guard.py` helper under the module root) write it again from `metadata.json`:
+
+```bash
+uv run {descriptionGuardHelper} rebuild "{skill_package}/SKILL.md" --metadata "{skill_package}/metadata.json" > "{run_dir}/frontmatter-rebuild.json"
+```
+
+It leaves a frontmatter that parses alone (`rebuilt` false). When SKILL.md starts with a byte order mark, has no frontmatter, has one with no closing `---` line or holds one that is not a YAML mapping, such as a plain `description:` line that holds a second `: `, it writes the frontmatter again from the `name` and `description` of `metadata.json`, the two fields a quick skill's frontmatter holds, keeps the body and prints `rebuilt` true with a one-line `note` that says what was wrong. Then write `frontmatter-rebuilt: {note}; Quick Skill wrote the frontmatter again from the name and description in metadata.json` to `{run_dir}/frontmatter-warning.txt` with a file write, never `echo` (the note can hold quotes), and run:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/frontmatter-warning.txt")"
+```
+
+Record the validation note "frontmatter rebuilt from metadata.json ({note})" too, which §6 lists with the auto-fixed issues. When `rebuild` exits 1 (`metadata.json` cannot be read or has no name or description, or no Markdown heading follows an unclosed frontmatter to tell where the body starts), SKILL.md is left as it was: record the validation note "frontmatter not rebuilt: {its `error:` line}" and go on, and the guard below then records that it could not check the description. When it exits 2 with JSON on stdout (the JSON carries `rebuild_error`), the rebuilt file could not be written: record the validation note "frontmatter not rebuilt: {rebuild_error}" and go on.
+
+Now use `{descriptionGuardHelper}` and `{hashContentHelper}` (SKF's `skf-hash-content.py` helper under the module root), then run the five commands in order. `verify-restore` runs whatever SKF Skill Check exits; note that exit code:
 
 ```bash
 uv run {hashContentHelper} hash "{skill_package}/SKILL.md" > "{run_dir}/skill-md-hash-before.json"
@@ -144,7 +160,7 @@ uv run {hashContentHelper} hash "{skill_package}/SKILL.md" > "{run_dir}/skill-md
 
 **Rewrite note.** The two `hash` commands tell whether `--fix` changed SKILL.md. Bind `{skill_md_changed}` ← true when the `content_hash` in `{run_dir}/skill-md-hash-before.json` differs from the one in `{run_dir}/skill-md-hash-after.json`, taken after the last `verify-restore` (run the second `hash` command again after a `verify-restore` re-run). When `{hashContentHelper}` is missing (leave both `hash` commands out) or either file holds no `content_hash`, SKILL.md was not hashed: bind `{skill_md_changed}` ← true as well. When `{skill_md_changed}` is true, record the validation note "SKF Skill Check --fix rewrote SKILL.md", or "SKILL.md may have been rewritten (not hashed) by SKF Skill Check --fix" when it was not hashed, which §6 lists with the auto-fixed issues. When the block above did not run (the guard below is missing), `--fix` did not run: hash nothing and bind `{skill_md_changed}` ← false.
 
-**If `{descriptionGuardHelper}` is missing**, never run `--fix` unguarded. Run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity --skill-dir-name {repo_name}` instead, which validates without fixing, with the same capture (`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`, its exit code noted), and log the validation issue "description guard unavailable (`skf-description-guard.py` missing): SKF Skill Check ran without `--fix`".
+**If `{descriptionGuardHelper}` is missing**, nothing rebuilds a frontmatter that does not parse, and never run `--fix` unguarded. Run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity --skill-dir-name {repo_name}` instead, which validates without fixing, with the same capture (`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`, its exit code noted), and log the validation issue "description guard unavailable (`skf-description-guard.py` missing): SKF Skill Check ran without `--fix`".
 
 **If `{run_dir}/skill-check.json` does not start with a JSON object**, SKF Skill Check stopped before it validated (exit 2 on a usage or internal error, which prints nothing on stdout): log "SKF Skill Check failed: {the stderr line that names the cause, or its last line}" and run the frontmatter validator below. Otherwise it validated: §6 reads the score and the remaining diagnostics from that JSON, and nothing follows the JSON on stdout.
 
@@ -194,13 +210,13 @@ Use `{validationSummaryHelper}` (SKF's `skf-summarize-validation.py` helper unde
 uv run {validationSummaryHelper} --skill-check "{run_dir}/skill-check.json" --frontmatter "{run_dir}/frontmatter.json" --output "{run_dir}/output.json" --security "{run_dir}/security.json" --skill-dir "{skill_package}" > "{run_dir}/validation-summary.json"
 ```
 
-Bind `{quality_score}` ← `quality_score` (SKF Skill Check's score for this skill, null when it printed no JSON or reported no score) and `{validation_issues}` ← `validation_issues` from `{run_dir}/validation-summary.json`. Under the SKILL.md, context-snippet.md, metadata.json and Security headings below, list the entries of that file's `issues.skill_md`, `issues.context_snippet`, `issues.metadata` and `issues.security`, each with its `check`, `severity`, `message` and `line`: the issues the counts count. List beside them the notes §3 recorded, which count nothing: the rewrite note, the guard note, "SKF Skill Check failed", "description guard unavailable" and the guard's high-severity issues.
+Bind `{quality_score}` ← `quality_score` (SKF Skill Check's score for this skill, null when it printed no JSON or reported no score) and `{validation_issues}` ← `validation_issues` from `{run_dir}/validation-summary.json`. Under the SKILL.md, context-snippet.md, metadata.json and Security headings below, list the entries of that file's `issues.skill_md`, `issues.context_snippet`, `issues.metadata` and `issues.security`, each with its `check`, `severity`, `message` and `line`: the issues the counts count. List beside them the notes §3 recorded, which count nothing: the rebuild notes, the rewrite note, the guard note, "SKF Skill Check failed", "description guard unavailable" and the guard's high-severity issues.
 
 "**Validation complete:**
 
 **SKILL.md:** {pass/issues found}{ (quality score: {quality_score}/100), only when `{quality_score}` is not null}
 {list any issues}
-{list the auto-fixed issues: the §3 rewrite note when `{skill_md_changed}` is true, and the §3 description-guard note when the guard restored the description}
+{list the auto-fixed issues: the §3 rebuild note when the frontmatter was rebuilt, the §3 rewrite note when `{skill_md_changed}` is true, and the §3 description-guard note when the guard restored the description}
 
 **context-snippet.md:** {pass/issues found}
 {list any issues}

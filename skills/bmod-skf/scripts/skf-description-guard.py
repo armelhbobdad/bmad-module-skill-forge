@@ -49,6 +49,24 @@ Subcommands:
       where `description` is the value now on disk. No shell quoting of the
       description is involved, so backticks and `$` in it are safe.
 
+  rebuild <skill-md> --metadata <metadata.json>
+      When the frontmatter does not parse, write it again from the `name`
+      and `description` of metadata.json, the two fields a quick skill's
+      frontmatter holds, and keep the body. "Does not parse" means the file
+      starts with a byte order mark, has no frontmatter, has one with no
+      closing `---` line (the body then starts at its first Markdown
+      heading), or holds one that is not a YAML mapping to PyYAML or to
+      SKF Skill Check (skf-skill-check.py beside this script, which also
+      refuses a repeated key). Emits
+        {"rebuilt": true|false, "cause": "bom"|"missing"|"unclosed"|
+         "invalid-yaml"|"not-a-mapping"|null, "note": "..."|null}
+      where `note` says in one line what was wrong; a frontmatter that
+      parses is left alone (`rebuilt` false, exit 0) and metadata.json is
+      not read. One that does not parse is left as it is, exit 1, when
+      metadata.json cannot be read, is not a JSON object or has no
+      non-empty string `name` and `description`, or when an unclosed
+      frontmatter has no heading after it to tell where the body starts.
+
 Token-stream comparison is the documented sweet spot: catches replaced
 words, truncation, and reintroduced angle-brackets while ignoring cosmetic
 whitespace fixes (trailing newline, re-wrapped quoted strings). See
@@ -64,26 +82,33 @@ is auto-resolved:
   uv run skf-description-guard.py verify-restore <skill-md> \\
       --captured-file guard.json
   uv run skf-description-guard.py sanitize <skill-md>
+  uv run skf-description-guard.py rebuild <skill-md> --metadata metadata.json
 
 Exit codes:
-  0:   operation succeeded (including no-divergence verify)
+  0:   operation succeeded (including no-divergence verify, and a rebuild
+       with nothing to rebuild)
   1:   user error (bad args, empty captured description, file missing,
-       frontmatter unparseable)
-  2:   operation failure (restore or sanitize write failed)
+       frontmatter unparseable, or one rebuild cannot rebuild)
+  2:   operation failure (restore, sanitize or rebuild write failed)
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
 from pathlib import Path
 
 import yaml
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 
 # --------------------------------------------------------------------------
@@ -249,6 +274,143 @@ def restore_description(skill_md: Path, captured: str) -> None:
 
 
 # --------------------------------------------------------------------------
+# Rebuild (a frontmatter that does not parse)
+# --------------------------------------------------------------------------
+
+# SKF Skill Check's frontmatter block: a `---` line, the YAML, a `---` line.
+_FRONTMATTER_RE = re.compile(r"^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|\Z)")
+_HEADING_RE = re.compile(r"^#{1,6}(?:[ \t]|$)", re.MULTILINE)
+_SKILL_CHECK: list = []
+
+
+def _skill_check():
+    """SKF Skill Check (skf-skill-check.py beside this script), loaded once;
+    None when it is missing or does not load."""
+    if not _SKILL_CHECK:
+        module = None
+        path = Path(__file__).resolve().parent / "skf-skill-check.py"
+        name = "_skf_description_guard_skill_check"
+        try:
+            spec = importlib.util.spec_from_file_location(name, path)
+            if spec is not None and spec.loader is not None and path.is_file():
+                module = importlib.util.module_from_spec(spec)
+                sys.modules[name] = module  # its dataclasses look the module up while it loads
+                spec.loader.exec_module(module)
+        except Exception:  # noqa: BLE001 - any failure means PyYAML alone decides
+            sys.modules.pop(name, None)
+            module = None
+        _SKILL_CHECK.append(module)
+    return _SKILL_CHECK[0]
+
+
+def _yaml_problem(exc: yaml.YAMLError) -> str:
+    """A PyYAML error in one line, as SKF Skill Check words it."""
+    if isinstance(exc, yaml.MarkedYAMLError):
+        mark = exc.problem_mark or exc.context_mark
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        return f"{exc.problem or exc.context or 'invalid YAML'}{where}"
+    return " ".join(str(exc).split()) or exc.__class__.__name__
+
+
+def frontmatter_problem(text: str) -> tuple[str, str] | None:
+    """(cause, note) when the frontmatter of `text` does not parse, else None."""
+    if text.startswith("\ufeff"):
+        return "bom", "SKILL.md starts with a byte order mark, which hides its frontmatter"
+    match = _FRONTMATTER_RE.match(text)
+    if match is None:
+        if text.startswith("---"):
+            return "unclosed", "SKILL.md's frontmatter has no closing --- line"
+        return "missing", "SKILL.md has no frontmatter"
+    try:
+        data = yaml.safe_load(match.group(1))
+    except yaml.YAMLError as exc:
+        return "invalid-yaml", f"SKILL.md's frontmatter is not valid YAML ({_yaml_problem(exc)})"
+    if not isinstance(data, dict):
+        return "not-a-mapping", "SKILL.md's frontmatter is not a YAML mapping"
+    port = _skill_check()
+    error = port.parse_frontmatter(text).error if port is not None else None
+    if error == "frontmatter must be a YAML object":
+        return "not-a-mapping", "SKILL.md's frontmatter is not a YAML mapping to SKF Skill Check"
+    if error:
+        problem = " ".join(error.removeprefix("invalid YAML frontmatter: ").split())
+        return "invalid-yaml", f"SKILL.md's frontmatter is not valid YAML to SKF Skill Check ({problem})"
+    return None
+
+
+def _body(text: str) -> str | None:
+    """What follows the frontmatter: after its closing line, or from the
+    first Markdown heading when it has none; all of a file without one.
+    None when an unclosed frontmatter has no heading after it."""
+    text = text.removeprefix("\ufeff")
+    match = _FRONTMATTER_RE.match(text)
+    if match is not None:
+        return text[match.end():]
+    if not text.startswith("---"):
+        return text
+    heading = _HEADING_RE.search(text, text.find("\n") + 1 or len(text))
+    return text[heading.start():] if heading else None
+
+
+def _read_names(metadata: Path) -> tuple[str, str]:
+    """metadata.json's non-empty string `name` and `description`; ValueError otherwise."""
+    try:
+        data = json.loads(metadata.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"cannot read {metadata}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{metadata} is not JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{metadata} is not a JSON object")
+    values = []
+    for field in ("name", "description"):
+        value = data.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{metadata} has no non-empty string `{field}`")
+        values.append(value)
+    return values[0], values[1]
+
+
+def rebuild_frontmatter(text: str, name: str, description: str) -> str | None:
+    """`text` with its frontmatter written again as `name` and `description`
+    and its body kept; None when the body cannot be told apart."""
+    body = _body(text)
+    if body is None:
+        return None
+    fm = yaml.safe_dump({"name": name, "description": description}, sort_keys=False,
+                        default_flow_style=False, allow_unicode=True, width=10**9)
+    if body and not body.startswith(("\n", "\r\n")):
+        body = "\n" + body
+    new_text = f"---\n{fm}---\n{body}"
+    # Read it back as capture and SKF Skill Check will: never write a frontmatter that does not parse.
+    readers = []
+    if frontmatter_problem(new_text) is None:
+        readers.append(yaml.safe_load(_FRONTMATTER_RE.match(new_text).group(1)))
+        port = _skill_check()
+        if port is not None:
+            readers.append(port.parse_frontmatter(new_text).frontmatter)
+    if not readers or any(not isinstance(r, dict) or (r.get("name"), r.get("description")) != (name, description)
+                          for r in readers):
+        raise ValueError("the rebuilt frontmatter does not read back as the name and description of metadata.json")
+    return new_text
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    fd, tmp_path = tempfile.mkstemp(prefix=path.name + ".", suffix=".skf-guard.tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as tmp:
+            tmp.write(text)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+# --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
 
@@ -369,6 +531,37 @@ def _cmd_sanitize(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_rebuild(args: argparse.Namespace) -> int:
+    skill_md = Path(args.skill_md)
+    try:
+        text = skill_md.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        _fail(f"cannot read {skill_md}: {exc}")
+    problem = frontmatter_problem(text)
+    if problem is None:
+        json.dump({"rebuilt": False, "cause": None, "note": None}, sys.stdout)
+        sys.stdout.write("\n")
+        return 0
+    cause, note = problem
+    try:
+        name, description = _read_names(Path(args.metadata))
+    except ValueError as exc:
+        _fail(f"{note}, and it was not rebuilt: {exc}")
+    result = {"rebuilt": False, "cause": cause, "note": note}
+    try:
+        new_text = rebuild_frontmatter(text, name, description)
+        if new_text is None:
+            _fail(f"{note}, and it was not rebuilt: no Markdown heading follows it to tell where the body starts")
+        _write_atomic(skill_md, new_text)
+    except (OSError, ValueError) as exc:
+        json.dump({**result, "rebuild_error": str(exc)}, sys.stdout)
+        sys.stdout.write("\n")
+        return 2
+    json.dump({**result, "rebuilt": True}, sys.stdout)
+    sys.stdout.write("\n")
+    return 0
+
+
 def _fail(msg: str) -> None:
     print(f"error: {msg}", file=sys.stderr)
     raise SystemExit(1)
@@ -407,6 +600,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_san.add_argument("skill_md", help="path to SKILL.md")
     p_san.set_defaults(func=_cmd_sanitize)
+
+    p_reb = sub.add_parser(
+        "rebuild",
+        help="write a frontmatter that does not parse again from metadata.json's name and description",
+    )
+    p_reb.add_argument("skill_md", help="path to SKILL.md")
+    p_reb.add_argument("--metadata", required=True,
+                       help="the skill's metadata.json, whose `name` and `description` the frontmatter gets")
+    p_reb.set_defaults(func=_cmd_rebuild)
 
     return parser
 
