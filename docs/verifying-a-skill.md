@@ -189,6 +189,7 @@ Some categories cannot be scored for every skill. These conditions skip Signatur
 | **Source not on disk**: Test Skill works from the saved provenance map (`analysisConfidence` `provenance-map`), from the export list in the skill's `metadata.json` (`metadata-only`) or from a remote read of the source (`remote-only`) | Signature Accuracy, Type Coverage | Names can be matched, but signatures cannot be re-checked without the source |
 | **Stack skill**, any tier | Signature Accuracy, Type Coverage | The signatures and types belong to the libraries the stack combines |
 | **Reference-app skill**, any tier | Signature Accuracy, Type Coverage | It documents how parts are wired together, not a library's exports |
+| **Command surface** decides because the export surface counts no name | Signature Accuracy, Type Coverage | No export signature or type was compared |
 | **Forge / Forge+ / Deep** individual skill with its source on disk | None | Full AST-backed scoring |
 
 When categories are skipped, their combined weight is redistributed proportionally to the remaining active categories. A Quick-tier skill and a Deep-tier skill both pass at the same 80% threshold. The score reflects what your tier can actually measure.
