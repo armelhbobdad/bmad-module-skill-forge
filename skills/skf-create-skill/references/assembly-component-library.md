@@ -54,7 +54,7 @@ Replace generic types with the top 5 most-used Props interfaces (by component co
 ### {ComponentName}Props
 | Prop | Type | Default | Required |
 |------|------|---------|----------|
-| {prop} | {type} | {default, or an em dash} | {yes/no} |
+| {prop} | {type} | {default, or empty} | {yes/no} |
 ```
 
 Show only the 5 most important Props interfaces inline. Full Props details go in Tier 2.
@@ -72,7 +72,7 @@ Organize by component (not by function). Per component:
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| {prop} | {type} | {default} | {JSDoc description, or an em dash} |
+| {prop} | {type} | {default} | {JSDoc description, or none} |
 ```
 
 **context-snippet.md, Component Library format:**

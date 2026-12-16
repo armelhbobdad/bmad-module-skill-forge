@@ -25,11 +25,11 @@ Replace the function-call-chain format with copy-this-wiring narrative. Prefer n
 ```markdown
 ## Adoption Steps
 
-1. **{Step name}** {an em dash} {one-line description}
+1. **{Step name}:** {one-line description}
    ```{language}
    {minimal wiring snippet}
    ```
-2. **{Step name}** {an em dash} {one-line description}
+2. **{Step name}:** {one-line description}
    …
 ```
 

@@ -1,0 +1,4 @@
+type: changed
+scope: skf-create-skill, skf-update-skill, skf-verify-stack
+summary: |
+  The reports and skill bodies these workflows write no longer put an em dash where a value is empty or between two fields. An empty Description Guard field (`Triggering tool`, `Notes`), Update Skill's `Triggers fired`, Verify Stack's Contributing Skills cell, a component prop's description and the Tessl Review's workspace and run say `none` (the Tessl version says `unknown`), a component prop with no default leaves its Default cell empty, a reference app's adoption steps put a colon after the step name, and the whole-language notes use a colon or a new sentence. A refused description restore in Create Skill now reads `guard refused: empty captured snapshot (empty-capture)`, as in Update Skill. The context snippet's IMPORTANT line keeps its em dash until 15.0, which rewrites every managed section once.
