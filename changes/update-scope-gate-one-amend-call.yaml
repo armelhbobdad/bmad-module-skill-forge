@@ -2,3 +2,4 @@ type: changed
 scope: skf-update-skill
 summary: |
   Update Skill's scope check for new public API that an audit found outside the brief now writes its decisions to the brief in one `skf-write-skill-brief.py amend` call once every question is answered, not one call per decision: storybook v11.0.6's 452 decisions took 452 calls and 10 minutes 44 seconds. The helper already took the decisions as arrays. Choosing [U] Update first writes the decisions made before it, so the next run asks only the rest, as before. A run stopped some other way before the last answer now loses the answers given so far, and the next run asks them again. When the one call fails, each of its paths gets the `brief-not-amended` warning, and the next run asks about all of them again. The authoritative-files check before it still writes each decision at once.
+prs: [1377]
