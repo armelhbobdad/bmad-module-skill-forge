@@ -2105,14 +2105,17 @@ class TestSignatureParts:
         ("signature", "language", "name", "params", "return_type"),
         [
             ("def fetch(url: str, *, retries: int = 3) -> bytes:", "python", "fetch",
-             [_p("url", "str"), _p("retries", "int", "3", True)], "bytes"),
+             [_p("url", "str"), _p("*"), _p("retries", "int", "3", True)], "bytes"),
             ("async def run(a, /, b: Opts = None, *args: int, k: str, **kw) -> list[str]:", "python", "run",
-             [_p("a"), _p("b", "Opts", "None", True), _p("*args", "int", None, True), _p("k", "str"),
+             [_p("a"), _p("/"), _p("b", "Opts", "None", True), _p("*args", "int", None, True), _p("k", "str"),
               _p("**kw", None, None, True)], "list[str]"),
             ("def plain():", "python", "plain", [], None),
             ('def tag(b: str = "x", mask: int = 0x10, *, sep: "Sep"=None) -> Dict[str,int]:', "python", "tag",
-             [_p("b", "str", '"x"', True), _p("mask", "int", "0x10", True), _p("sep", '"Sep"', "None", True)],
+             [_p("b", "str", '"x"', True), _p("mask", "int", "0x10", True), _p("*"), _p("sep", '"Sep"', "None", True)],
              "Dict[str,int]"),
+            ("def only_pos(a, b=1, /):", "python", "only_pos", [_p("a"), _p("b", None, "1", True), _p("/")], None),
+            ("def only_kw(*, x, y=2):", "python", "only_kw", [_p("*"), _p("x"), _p("y", None, "2", True)], None),
+            ("def both(a, /, *, b):", "python", "both", [_p("a"), _p("/"), _p("*"), _p("b")], None),
             ("export function connect(host: string, port?: number, ...rest: string[]): Promise<Client> {",
              "typescript", "connect",
              [_p("host", "string"), _p("port", "number", None, True), _p("...rest", "string[]", None, True)],
@@ -2142,7 +2145,8 @@ class TestSignatureParts:
             ("func Write(chan int, string) error {", "go", "Write", [_p(None, "chan int"), _p(None, "string")],
              "error"),
         ],
-        ids=["python-keyword-only", "python-every-kind", "python-none", "python-source-text", "ts-optional-rest",
+        ids=["python-keyword-only", "python-every-kind", "python-none", "python-source-text",
+             "python-positional-only-last", "python-keyword-only-first", "python-both-markers", "ts-optional-rest",
              "ts-this-and-callback", "ts-generic", "tsx-destructured", "tsx-async-arrow", "js-bare-arrow",
              "ts-dollar-name", "ts-dollar-suffix", "js-string-default",
              "rust-lifetime-and-where", "rust-self", "go-shared-type", "go-generic", "go-unnamed"],
@@ -3152,7 +3156,7 @@ class TestFullRuns:
         assert (code, out["status"]) == (0, "ok")
         got = {e["export_name"]: (e["params"], e["return_type"]) for e in out["exports"]}
         assert got == {
-            "fetch": ([_p("url", "str"), _p("retries", "int", "3", True)], "bytes"),
+            "fetch": ([_p("url", "str"), _p("*"), _p("retries", "int", "3", True)], "bytes"),
             "Session": (None, None),
             "connect": ([_p("host", "string"), _p("port", "number", None, True)], "Promise<Client>"),
             "close": ([_p("code", "number")], "Promise<void>"),
@@ -3434,7 +3438,7 @@ class TestSkillSeekersShapes:
         assert [(e["source_file"], e["source_line"], e["export_name"], e["params"]) for e in entries
                 if e["export_name"] == "load"] == [
             ("pkg/a/utils.py", 1, "load", ["path: str"]),
-            ("pkg/b/utils.py", 1, "load", ["url: str", "timeout: float = 5.0"])]
+            ("pkg/b/utils.py", 1, "load", ["url: str", "*", "timeout: float = 5.0"])]
         assert (len(entries), unsigned) == (4, [])
 
     def test_async_python_functions_keep_their_marker(self, tmp_path, capsys) -> None:
@@ -3451,7 +3455,7 @@ class TestSkillSeekersShapes:
         ]
         by_name = {e["export_name"]: e for e in out["exports"]}
         assert (by_name["fetch"]["params"], by_name["fetch"]["return_type"]) == (
-            [_p("url", "str"), _p("retries", "int", "3", True)], "bytes")
+            [_p("url", "str"), _p("*"), _p("retries", "int", "3", True)], "bytes")
         assert (by_name["stream"]["params"], by_name["stream"]["return_type"]) == ([_p("n", "int", "10", True)], None)
         # an async method is the class's, as any method is: no export of its own
         diff = out["entry_point_diff"]
@@ -3482,34 +3486,34 @@ class TestSkillSeekersShapes:
         assert (code, out["status"], out["file_issues"]) == (0, "ok", [])
         by_name = {e["export_name"]: e for e in out["exports"]}
         assert sorted(by_name) == ["defaults_only", "mixed", "only_kw", "only_pos", "split"]
-        # every parameter, with its default; the `/` and `*` markers stay in the signature
+        # every parameter, with its default, and the `/` and bare `*` markers where the def writes them
         expected = {
             "mixed": ("def mixed(a, b=1, /, c=2, *args, d, e=3, **kwargs):",
-                      [_p("a"), _p("b", None, "1", True), _p("c", None, "2", True), _p("*args", None, None, True),
-                       _p("d"), _p("e", None, "3", True), _p("**kwargs", None, None, True)]),
+                      [_p("a"), _p("b", None, "1", True), _p("/"), _p("c", None, "2", True),
+                       _p("*args", None, None, True), _p("d"), _p("e", None, "3", True),
+                       _p("**kwargs", None, None, True)]),
             "only_kw": ("def only_kw(*, x, y=None, z: int = 0):",
-                        [_p("x"), _p("y", None, "None", True), _p("z", "int", "0", True)]),
+                        [_p("*"), _p("x"), _p("y", None, "None", True), _p("z", "int", "0", True)]),
             "only_pos": ("def only_pos(p, q=1, r=2, /):",
-                         [_p("p"), _p("q", None, "1", True), _p("r", None, "2", True)]),
+                         [_p("p"), _p("q", None, "1", True), _p("r", None, "2", True), _p("/")]),
             "defaults_only": ("def defaults_only(a=1, b=2, /, c=3, *, d=4, e=5):",
-                              [_p("a", None, "1", True), _p("b", None, "2", True), _p("c", None, "3", True),
-                               _p("d", None, "4", True), _p("e", None, "5", True)]),
+                              [_p("a", None, "1", True), _p("b", None, "2", True), _p("/"), _p("c", None, "3", True),
+                               _p("*"), _p("d", None, "4", True), _p("e", None, "5", True)]),
             "split": ('def split(first, /, second: str = "x", *rest: int, key: bool = False, **extra: object) -> None:',
-                      [_p("first"), _p("second", "str", '"x"', True), _p("*rest", "int", None, True),
+                      [_p("first"), _p("/"), _p("second", "str", '"x"', True), _p("*rest", "int", None, True),
                        _p("key", "bool", "False", True), _p("**extra", "object", None, True)]),
         }
         assert {name: (e["signature"], e["params"]) for name, e in by_name.items()} == expected
         assert by_name["split"]["return_type"] == "None"
-        # The provenance map Create Skill writes SKILL.md's signatures from keeps each parameter and default.
-        # It drops the bare `/` and `*` markers (only_kw's x reads as positional): a known loss, left to a
-        # follow-up that changes the map, which would then update this expectation.
+        # The provenance map Create Skill writes SKILL.md's signatures from keeps each parameter, its default
+        # and the `/` and bare `*` markers, so only_kw's x reads as keyword-only there too (A6 F2).
         entries, unsigned = inventory.provenance_entries(_seeded(out))
         assert {e["export_name"]: e["params"] for e in entries} == {
-            "mixed": ["a", "b = 1", "c = 2", "*args", "d", "e = 3", "**kwargs"],
-            "only_kw": ["x", "y = None", "z: int = 0"],
-            "only_pos": ["p", "q = 1", "r = 2"],
-            "defaults_only": ["a = 1", "b = 2", "c = 3", "d = 4", "e = 5"],
-            "split": ["first", 'second: str = "x"', "*rest: int", "key: bool = False", "**extra: object"],
+            "mixed": ["a", "b = 1", "/", "c = 2", "*args", "d", "e = 3", "**kwargs"],
+            "only_kw": ["*", "x", "y = None", "z: int = 0"],
+            "only_pos": ["p", "q = 1", "r = 2", "/"],
+            "defaults_only": ["a = 1", "b = 2", "/", "c = 3", "*", "d = 4", "e = 5"],
+            "split": ["first", "/", 'second: str = "x"', "*rest: int", "key: bool = False", "**extra: object"],
         }
         assert unsigned == []
 

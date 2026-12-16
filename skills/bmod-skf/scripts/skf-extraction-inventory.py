@@ -138,9 +138,12 @@ Subcommands:
            params holds the map's typed strings, one per parameter the
            runner (or a patch) recorded: `name: type`, `name?: type` for a
            JS/TS parameter that is optional and has no default,
-           ` = default` after a default, and the type alone for a
-           parameter with no name; a string a patch or an add sent is kept
-           as it is. params and return_type are null on an export whose
+           ` = default` after a default, the type alone for a
+           parameter with no name, and a Python def's parameter-kind
+           markers as the def writes them, `/` after the positional-only
+           parameters and a bare `*` before the keyword-only ones (the
+           runner records each as a parameter of that name); a string a
+           patch or an add sent is kept as it is. params and return_type are null on an export whose
            params is null: any export but a function, or a function nobody
            read the signature of, which `unsigned` lists (patch them and
            run provenance again). The inventory is not changed.
@@ -861,7 +864,9 @@ JS_LANGUAGES = frozenset({"typescript", "tsx", "javascript"})
 
 def typed_param(param, language: str | None) -> str | None:
     """One parameter as the provenance map writes it ('userId: string',
-    'options?: TokenOptions', 'retries: int = 3'); a string is kept."""
+    'options?: TokenOptions', 'retries: int = 3', and a Python marker the
+    runner records as a parameter of that name as '/' or '*'); a string is
+    kept."""
     if isinstance(param, str):
         return param
     if not isinstance(param, dict):

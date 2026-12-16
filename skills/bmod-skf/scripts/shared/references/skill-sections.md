@@ -230,6 +230,7 @@ Each reference file includes:
 ```
 
 - `provenance_version`: Schema version. `"2.0"` enables unified single/stack support. Audit reads both v1 (no version field) and v2.
+- `params`: one typed string per parameter (`"userId: string"`, `"options?: TokenOptions"`, `"retries: int = 3"`). A Python def's parameter-kind markers are items of their own, where the def writes them: `"/"` after the positional-only parameters, and `"*"` before the keyword-only ones when no `*args` comes first (`def f(a, /, b, *, c)` gives `["a", "/", "b", "*", "c"]`).
 - `source_library`: Identifies which library an export belongs to. For single skills, defaults to the skill/package name. For stack skills, identifies the constituent library.
 - `integrations`: Stack-only. Describes cross-library integration patterns with their own schema, not shoehorned into entries.
 - `constituents`: Stack-only (compose-mode). Tracks the compose-time snapshot of each source skill for staleness detection. `metadata_hash` enables audit to detect constituent drift without re-reading all constituent files.

@@ -470,10 +470,14 @@ kind the recipe declares, and
 `export_type` its metadata.export_type (for a list, the declaration
 keyword before the name picks one). A function (export_type `function`)
 also gets `params`, each parameter read from `signature` as {name, type,
-default, optional} (Python's through its own parser; a rest or variadic
-parameter, `...rest`, `*args`, `**kwargs` or Go's `...T`, is optional, and
-a Go name shares the type written after it), and `return_type`, the type
-the declaration states, null when it states none. Both are null for any
+default, optional} (Python's through its own parser, with its
+parameter-kind markers where the def writes them, each a parameter of
+that name with no type or default and not optional: `/` after the
+positional-only parameters, and a bare `*` before the keyword-only ones
+when no `*args` comes first; a rest or variadic parameter, `...rest`,
+`*args`, `**kwargs` or Go's `...T`, is optional, and a Go name shares the
+type written after it), and `return_type`, the type the declaration
+states, null when it states none. Both are null for any
 other export, and for a signature the reader does not parse (one cut at
 the line cap, say), which the caller then reads by eye. An item of a local `export { ... }`
 list takes instead the type of the top-level binding it names in its file:
@@ -2610,7 +2614,10 @@ def _param(name: str | None, type_: str | None, default: str | None, optional: b
 
 def _python_parts(signature: str) -> tuple[list[dict] | None, str | None]:
     """A Python def's parameters and return annotation, through its own
-    parser, each as the source writes it."""
+    parser, each as the source writes it. The parameter-kind markers stay
+    where the def writes them, each as a parameter of that name with no
+    type or default: `/` after the positional-only parameters, and a bare
+    `*` before the keyword-only ones when no `*args` comes first."""
     head = signature.strip()
     if head.endswith(":"):
         head = head[:-1]
@@ -2631,10 +2638,14 @@ def _python_parts(signature: str) -> tuple[list[dict] | None, str | None]:
         # the source's own text (`"x"`, `0x10`), never ast.unparse's normal form (`'x'`, `16`)
         return (ast.get_source_segment(source, value) or ast.unparse(value)) if value is not None else None
 
-    for arg, default in zip(positional, defaults):
+    for place, (arg, default) in enumerate(zip(positional, defaults), start=1):
         params.append(_param(arg.arg, text(arg.annotation), text(default), default is not None))
+        if place == len(a.posonlyargs):
+            params.append(_param("/", None, None, False))
     if a.vararg is not None:
         params.append(_param("*" + a.vararg.arg, text(a.vararg.annotation), None, True))
+    elif a.kwonlyargs:
+        params.append(_param("*", None, None, False))
     for arg, default in zip(a.kwonlyargs, a.kw_defaults):
         params.append(_param(arg.arg, text(arg.annotation), text(default), default is not None))
     if a.kwarg is not None:

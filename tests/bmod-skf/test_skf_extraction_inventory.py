@@ -483,7 +483,7 @@ def _t1(name: str, language: str, signature: str, export_type: str = "function",
     ("language", "signature", "name", "params", "return_type"),
     [
         ("python", "def fetch(url: str, *, retries: int = 3, **kw) -> bytes:", "fetch",
-         ["url: str", "retries: int = 3", "**kw"], "bytes"),
+         ["url: str", "*", "retries: int = 3", "**kw"], "bytes"),
         ("typescript", "export function getToken(userId: string, options?: TokenOptions): Token {", "getToken",
          ["userId: string", "options?: TokenOptions"], "Token"),
         ("tsx", "export const Card = ({ title }: CardProps, ref?: Ref<HTMLDivElement>) => {", "Card",
@@ -494,12 +494,15 @@ def _t1(name: str, language: str, signature: str, export_type: str = "function",
          ["&self", "input: &str"], "Result<Ast, Error>"),
         ("go", "func New(a, b int, opts ...Option) (*Client, error) {", "New",
          ["a: int", "b: int", "opts: ...Option"], "(*Client, error)"),
+        ("python", "def split(a, b=1, /, c=2, *, d) -> None:", "split",
+         ["a", "b = 1", "/", "c = 2", "*", "d"], "None"),
     ],
-    ids=["python", "typescript", "tsx", "javascript", "rust", "go"],
+    ids=["python", "typescript", "tsx", "javascript", "rust", "go", "python-markers"],
 )
 def test_provenance_writes_each_language_as_the_maps_typed_strings(tmp_path, language, signature, name, params,
                                                                    return_type):
-    """skill-sections.md's form: 'userId: string', 'options?: TokenOptions'."""
+    """skill-sections.md's form: 'userId: string', 'options?: TokenOptions',
+    and a Python def's `/` and bare `*` markers where it writes them."""
     path = _write(tmp_path, {**INVENTORY, "exports": [_t1(name, language, signature)]})
     target = tmp_path / "provenance-map.json"
     out = _provenance(path, target)

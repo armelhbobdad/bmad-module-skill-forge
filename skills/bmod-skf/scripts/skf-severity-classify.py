@@ -96,28 +96,30 @@ Classify (the default mode):
                 next character; in a Rust file from " only, since ' opens
                 a lifetime there), a list item by item
     open        the kind (type) changed
-  Else each side's parameters come from the params item (each typed
-  string read as the recipe runner reads a JS/TS parameter, a name that
-  starts with * optional too) and its return type from the return_type
-  item, and each part no such item holds from the signature item, by the
-  runner's signature_parts for the file's language. A signature it cannot
-  parse, an export with no file, a language the reader does not read
-  (.vue, Java, Ruby), or a params value that is not a list of strings or
-  holds a bare * or / item leaves that part unknown. When either side's
+  Else each side's parameters come from the params item (each typed string
+  read as the recipe runner reads a JS/TS parameter, a name that starts
+  with * optional too) and its return type from the return_type item, and
+  each part no such item holds from the signature item, by the runner's
+  signature_parts for the file's language. A signature it cannot parse, an
+  export with no file, a language the reader does not read (.vue, Java,
+  Ruby), or a params value that is not a list of strings leaves that part
+  unknown. A bare / item of a params value marks the parameters before it
+  positional-only, and a bare * item the ones after it keyword-only, as a
+  Python def writes them: neither is a parameter. When either side's
   parameters are unknown, only return_type can hold. Parameters match by
   squashed name in a Python file (a nameless one by position), where a
-  caller can pass any of them by keyword, and by position in any other.
-  In a Python file a * parameter (*args) matches the other side's * one
-  and a ** parameter (**kwargs) its ** one whatever their names, and a
+  caller can pass any of them by keyword, and by position in any other. In
+  a Python file a * parameter (*args) matches the other side's * one and a
+  ** parameter (**kwargs) its ** one whatever their names, and a
   positional-only one whose name is gone matches the positional-only one
-  at its place, since no caller passes any of them by name: a rename
-  alone settles nothing. A type or a return type compares only when both
-  sides state one; in a Python file it compares as Python reads it: a
-  quoted annotation or a quoted part of one ('Node', 'list[Node]',
-  Optional['pkg.Node']) as the type it quotes, Optional[X] and
-  Union[X, Y] as X | None and X | Y, a union's members in any order, and
-  List, Dict, Set, FrozenSet, Tuple, Type, Deque and DefaultDict as the
-  builtins they name (list[int] for List[int]). The first that holds:
+  at its place, since no caller passes any of them by name: a rename alone
+  settles nothing. A type or a return type compares only when both sides
+  state one; in a Python file it compares as Python reads it: a quoted
+  annotation or a quoted part of one ('Node', 'list[Node]',
+  Optional['pkg.Node']) as the type it quotes, Optional[X] and Union[X, Y]
+  as X | None and X | Y, a union's members in any order, and List, Dict,
+  Set, FrozenSet, Tuple, Type, Deque and DefaultDict as the builtins they
+  name (list[int] for List[int]). The first that holds:
     parameter_count     a baseline parameter is gone
     parameter_type      a kept parameter's type differs
     return_type         both return types are known and differ
@@ -125,7 +127,8 @@ Classify (the default mode):
                         their order, or a kept one its kind
                         (positional-only, positional or keyword,
                         keyword-only: read with Python's own parser, or
-                        from a params value, keyword-only after a * name)
+                        from a params value, positional-only before a
+                        bare /, keyword-only after a * name or a bare *)
                         or its place among the ones a caller passes by
                         position; outside a Python file, a kept
                         parameter's squashed name changed at its place (a
@@ -581,10 +584,32 @@ def _squash(value, quotes=QUOTES):
     return "".join(out)
 
 
+def _marked(params):
+    """`params` with Python's parameter-kind markers taken out and given to
+    the parameters they mark: kind `positional` to each one before a bare
+    `/` (positional-only), kind `keyword` to each one after a bare `*`
+    (keyword-only); a `*args` or `**kwargs` parameter keeps no kind, since
+    _listed_kinds reads what follows it. None stays None."""
+    if params is None:
+        return None
+    out, keyword = [], False
+    for param in params:
+        name = param.get("name") if isinstance(param.get("name"), str) else ""
+        if name.strip() == "/":
+            out = [p if (p.get("name") or "").startswith("*") else {**p, "kind": "positional"} for p in out]
+            continue
+        if name.strip() == "*":
+            keyword = True
+            continue
+        out.append({**param, "kind": "keyword"} if keyword and not name.startswith("*") else param)
+    return out
+
+
 def _typed_params(value):
     """A params value's parameters, each typed string read as the runner
-    reads a JS/TS one (a name that starts with * is optional too); None when
-    the value is not a list of strings."""
+    reads a JS/TS one (a name that starts with * is optional too, and a bare
+    `/` or `*` item is a marker, a parameter of that name); None when the
+    value is not a list of strings."""
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         return None
     params = []
@@ -624,7 +649,7 @@ def _sides(items, file, name):
                 params = parsed[0]
             if "return_type" in parts:
                 ret = parsed[1]
-        sides.append((params, ret if isinstance(ret, str) and ret.strip() else None))
+        sides.append((_marked(params), ret if isinstance(ret, str) and ret.strip() else None))
     return sides
 
 
@@ -682,11 +707,10 @@ def _side_kinds(fields, sides):
 
 
 def _unread(params):
-    """True when a side's parameters are unknown: none read, or a params
-    value with a bare * or / item, whose marker the reader takes for a
-    parameter."""
-    return params is None or any(isinstance(param.get("name"), str) and param["name"].strip() in ("*", "/")
-                                 for param in params)
+    """True when a side's parameters are unknown: none read. A bare * or /
+    marker is no parameter: _marked has taken it out and given its kind to
+    the parameters it marks."""
+    return params is None
 
 
 # A quoted name or dotted name: in a Python annotation, the forward
@@ -816,16 +840,19 @@ def _python_kinds(signature):
 
 def _listed_kinds(params):
     """{name: (kind, place)}, as _python_kinds gives them, of a params
-    value's Python parameters: either up to the first one whose name starts
-    with *, keyword after it."""
+    value's Python parameters, read with their markers (_marked): positional
+    before a `/`, keyword after a bare `*` or after the first one whose name
+    starts with *, either for the others."""
     kinds, place = {}, 0
     for param in params:
         name = param.get("name") if isinstance(param.get("name"), str) else ""
-        if name.startswith("*"):
+        if name.startswith("*") or param.get("kind") == "keyword":
             place = None
+        if name.startswith("*"):
             continue
         if name.strip():
-            kinds.setdefault(_squash(name), ("either", place) if place is not None else ("keyword", None))
+            kind = "positional" if param.get("kind") == "positional" else "either"
+            kinds.setdefault(_squash(name), (kind, place) if place is not None else ("keyword", None))
         if place is not None:
             place += 1
     return kinds
