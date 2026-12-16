@@ -2170,6 +2170,31 @@ class TestSignatureParts:
     def test_a_form_it_cannot_read_gives_none(self, signature, language, name) -> None:
         assert mod.signature_parts(signature, language, name) == (None, None)
 
+    @pytest.mark.parametrize(
+        ("signature", "language", "name", "expected"),
+        [
+            ("async def fetch(url):", "python", "fetch", True),
+            ("def fetch(url):", "python", "fetch", False),
+            ("export async function fetchAll(url: string): Promise<R> {", "typescript", "fetchAll", True),
+            ("export async function* pages(size = 50): AsyncGenerator<string[]> {", "typescript", "pages", True),
+            ("export default async function handler(req) {", "javascript", "handler", True),
+            ("export const load = async (id: string): Promise<void> => {};", "typescript", "load", True),
+            ("export const load: Loader = async function (id) {", "tsx", "load", True),
+            ("export const asyncLike = (x) => x", "javascript", "asyncLike", False),
+            ("export const wrapped = asyncWrap(handler)", "javascript", "wrapped", False),
+            ("export function after(): void {", "typescript", "after", False),
+            ("pub async fn close(&mut self, code: u16) {", "rust", "close", True),
+            ('pub(crate) async unsafe extern "C" fn raw() {', "rust", "raw", True),
+            ("pub fn sync_fn() {", "rust", "sync_fn", False),
+            ("func Do() error {", "go", "Do", False),
+        ],
+        ids=["python-async", "python-sync", "ts-async", "ts-async-generator", "js-default-async", "ts-async-arrow",
+             "tsx-async-function-value", "js-name-with-async", "js-call-not-async", "ts-sync", "rust-async",
+             "rust-async-unsafe-extern", "rust-sync", "go"],
+    )
+    def test_a_signature_says_whether_the_function_is_async(self, signature, language, name, expected) -> None:
+        assert mod.signature_async(signature, language, name) is expected
+
     def test_an_export_record_carries_them_for_a_function_only(self) -> None:
         match = {"name": "run", "file": "a.py", "line": 1, "signature_line": "def run(a: int) -> str:",
                  "signature": "def run(a: int) -> str:", "rule": "python-public-functions", "language": "python",
@@ -3442,8 +3467,8 @@ class TestSkillSeekersShapes:
         assert (len(entries), unsigned) == (4, [])
 
     def test_async_python_functions_keep_their_marker(self, tmp_path, capsys) -> None:
-        """The runner keeps `async` in each signature. The provenance map, which SKILL.md's signatures come
-        from, has no place for it yet: a known loss, left to a follow-up that changes the map."""
+        """The runner keeps `async` in each signature and records `async: true` on each async function, and
+        the provenance map SKILL.md's signatures come from carries it (A6 F2)."""
         code, out = _full(capsys, _tree(tmp_path, ASYNC_PY))
         assert (code, out["status"], out["file_issues"]) == (0, "ok", [])
         got = [(e["source_line"], e["export_name"], e["export_type"], e["signature"]) for e in out["exports"]]
@@ -3457,6 +3482,13 @@ class TestSkillSeekersShapes:
         assert (by_name["fetch"]["params"], by_name["fetch"]["return_type"]) == (
             [_p("url", "str"), _p("*"), _p("retries", "int", "3", True)], "bytes")
         assert (by_name["stream"]["params"], by_name["stream"]["return_type"]) == ([_p("n", "int", "10", True)], None)
+        assert {name: e.get("async") for name, e in by_name.items()} == {
+            "fetch": True, "stream": True, "Client": None, "after": None}
+        entries, _ = inventory.provenance_entries(_seeded(out))
+        assert {e["export_name"]: e.get("async") for e in entries} == {
+            "fetch": True, "stream": True, "Client": None, "after": None}
+        assert list(next(e for e in entries if e["export_name"] == "fetch"))[3:6] == [
+            "return_type", "async", "source_file"]
         # an async method is the class's, as any method is: no export of its own
         diff = out["entry_point_diff"]
         assert sorted(p["name"] for p in diff["public"]) == ["Client", "after", "fetch", "stream"]
@@ -3477,6 +3509,11 @@ class TestSkillSeekersShapes:
             (11, "Client", "class", "export class Client {", None),
             (21, "after", "function", "export function after(): void {", "void"),
         ]
+        assert {e["export_name"]: e.get("async") for e in out["exports"]} == {
+            "fetchAll": True, "pages": True, "load": True, "Client": None, "after": None}
+        entries, _ = inventory.provenance_entries(_seeded(out))
+        assert {e["export_name"]: e.get("async") for e in entries} == {
+            "fetchAll": True, "pages": True, "load": True, "Client": None, "after": None}
         diff = out["entry_point_diff"]
         assert sorted(p["name"] for p in diff["public"]) == ["Client", "after", "fetchAll", "load", "pages"]
         assert (diff["extraction_gaps"], diff["internal"]) == ([], [])

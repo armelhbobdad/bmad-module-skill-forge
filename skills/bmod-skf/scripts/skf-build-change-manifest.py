@@ -290,7 +290,11 @@ Apply (update-skill write.md §3):
   recipe runner's exports) and --export-details. A fresh record of an
   export takes its line, export_type and ast labels from the runner, then
   the details, then step 3's record; its params and return_type from the
-  details, then step 3's record (the runner's in the map's typed form).
+  details, then step 3's record (the runner's in the map's typed form),
+  and `async: true` when any of them records the function as async. An
+  entry rewritten from a fresh record the runner holds drops an `async`
+  key that record does not give, since the runner reads it from the
+  declaration; any other rewrite keeps the entry's `async` as it is.
   Per file of the manifest:
     MODIFIED  NEW_EXPORT adds an entry, MODIFIED_EXPORT rewrites the
               export's fields (file included) from its fresh record,
@@ -1778,10 +1782,16 @@ class _Fresh:
             "export_type": first("export_type", "type"),
             "params": params,
             "return_type": first("return_type"),
+            "async": True if any(record.get("async") is True for record in sources) else None,
             "source_file": path,
             "source_line": line,
             **_labels(method, node),
         }
+
+    def async_drop(self, name: str, path: str) -> tuple:
+        """("async",) when the runner holds the export, which reads `async` from its declaration, so a rewrite
+        drops an `async` key the fresh record does not give; else () and the entry keeps the one it has."""
+        return ("async",) if self.runner.get((name, path)) is not None else ()
 
 
 def _without_none(fields: dict, keep: tuple = ()) -> dict:
@@ -1789,8 +1799,8 @@ def _without_none(fields: dict, keep: tuple = ()) -> dict:
 
 
 # a provenance entry's keys, in create-skill's order
-_ENTRY_KEYS = ("export_name", "reexported_as", "export_type", "source_library", "params", "return_type", "source_file",
-               "source_line", "confidence", "extraction_method", "ast_node_type", "signature_source")
+_ENTRY_KEYS = ("export_name", "reexported_as", "export_type", "source_library", "params", "return_type", "async",
+               "source_file", "source_line", "confidence", "extraction_method", "ast_node_type", "signature_source")
 # the keys of a docs-only record that apply reads or sets: every other key the record gives goes onto its entry
 _DOCS_RECORD_KEYS = frozenset(("name", "export_name", "type", "export_type", "params", "parameters", "return_type",
                                "url", "source_file", "source_library", "confidence", "signature_source"))
@@ -1979,7 +1989,7 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             if add and not off_surface(name, path):
                 pmap.add(_new_entry(record, pmap.library_for(path, name, old=old)))
             return
-        pmap.update(index, _without_none(record, keep=("ast_node_type",)))
+        pmap.update(index, _without_none(record, keep=("ast_node_type",)), drop=fresh.async_drop(name, path))
 
     for item in per_file:
         status, path = item.get("status"), _norm_path(item.get("file_path"))
@@ -1998,7 +2008,8 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                 carried = old_entries.get(name)
                 if carried is None and off_surface(name, key_path):
                     continue
-                entry = _rewrite(carried, _without_none(record, keep=("ast_node_type",))) if carried \
+                entry = _rewrite(carried, _without_none(record, keep=("ast_node_type",)),
+                                 fresh.async_drop(name, key_path)) if carried \
                     else _new_entry(record, pmap.library_for(key_path, name, old=old))
                 pmap.add(entry)
             continue

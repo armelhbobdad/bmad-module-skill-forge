@@ -135,18 +135,20 @@ Subcommands:
            ast_node_type its recipe declares, signature_source T1); any
            other was read by eye and is T1-low (extraction_method
            source-read, ast_node_type null, signature_source T1-low).
-           params holds the map's typed strings, one per parameter the
-           runner (or a patch) recorded: `name: type`, `name?: type` for a
-           JS/TS parameter that is optional and has no default,
-           ` = default` after a default, the type alone for a
-           parameter with no name, and a Python def's parameter-kind
-           markers as the def writes them, `/` after the positional-only
-           parameters and a bare `*` before the keyword-only ones (the
-           runner records each as a parameter of that name); a string a
-           patch or an add sent is kept as it is. params and return_type are null on an export whose
-           params is null: any export but a function, or a function nobody
-           read the signature of, which `unsigned` lists (patch them and
-           run provenance again). The inventory is not changed.
+           params holds the map's typed strings, one per parameter the runner
+           (or a patch) recorded: `name: type`, `name?: type` for a JS/TS
+           parameter that is optional and has no default, ` = default` after a
+           default, the type alone for a parameter with no name, and a Python
+           def's parameter-kind markers as the def writes them, `/` after the
+           positional-only parameters and a bare `*` before the keyword-only
+           ones (the runner records each as a parameter of that name); a
+           string a patch or an add sent is kept as it is. params and
+           return_type are null on an export whose params is null: any export
+           but a function, or a function nobody read the signature of, which
+           `unsigned` lists (patch them and run provenance again). An export
+           the runner (or an add) recorded with `async` true, an async
+           function, gets `async: true` after return_type; any other entry has
+           no `async` key. The inventory is not changed.
            With --add-entries, stdin holds instead a JSON object with an
            `entries` list, a `file_entries` list or both, appended to the
            map at --target: the entries the inventory does not hold (T2 and
@@ -927,6 +929,7 @@ def provenance_entries(data: dict) -> tuple[list[dict], list[str]]:
             "export_type": export.get("export_type"),
             "params": params,
             "return_type": export.get("return_type") if params is not None else None,
+            **({"async": True} if export.get("async") is True else {}),
             "source_file": export.get("source_file"),
             "source_line": export.get("source_line"),
             **_labels(export),

@@ -927,6 +927,37 @@ class TestApplyNormal:
         assert stats.check_label_agreement(doc) == []
         assert sorted(summary["entries"]["removed"]) == ["gone_a", "mv", "old_fn"]
 
+    def test_an_entry_takes_async_from_the_runner_and_loses_a_stale_one(self) -> None:
+        """The runner reads `async` from the declaration: an entry it adds or rewrites takes `async: true` for an
+        async function and drops one the function no longer has, while a rewrite from by-eye details alone keeps
+        the entry's."""
+        old = _old_map()
+        old["entries"] = [_entry("search", "pkg/a.py", 10, **{"async": True}), _entry("shifted", "pkg/a.py", 30),
+                          _entry("by_eye_only", "pkg/a.py", 60, **{"async": True})]
+        manifest = {"total_export_changes": 4, "per_file": [{"file_path": "pkg/a.py", "status": "MODIFIED",
+                                                             "exports_affected": [
+            {"name": "search", "change_type": "MODIFIED_EXPORT", "old_line": 10, "new_line": 11},
+            {"name": "shifted", "change_type": "MODIFIED_EXPORT", "old_line": 30, "new_line": 31},
+            {"name": "helper", "change_type": "NEW_EXPORT", "old_line": None, "new_line": 50},
+            {"name": "by_eye_only", "change_type": "MODIFIED_EXPORT", "old_line": 60, "new_line": 61}]}]}
+        runner = {"export_type": "function", "source_file": "pkg/a.py", "ast_node_type": "function_definition",
+                  "confidence": "T1", "extraction_method": "ast-grep", "return_type": None}
+        extraction = {"exports": [
+            {**runner, "export_name": "search", "source_line": 11, "params": [{"name": "q", "type": None,
+                                                                               "default": None, "optional": False}]},
+            {**runner, "export_name": "shifted", "source_line": 31, "params": [], "async": True},
+            {**runner, "export_name": "helper", "source_line": 50, "params": [], "async": True}]}
+        details = {"exports": [{"export_name": "by_eye_only", "source_file": "pkg/a.py", "source_line": 61,
+                                "params": ["x"], "return_type": None}]}
+        doc, _ = mod.apply_update(update_type="incremental", provenance=old, skill_name="lib",
+                                  test_report_run_id=None, manifest=manifest, extraction=extraction,
+                                  details=details, **BLOCK)
+        entries = {e["export_name"]: e for e in doc["entries"]}
+        assert {name: e.get("async") for name, e in entries.items()} == {
+            "search": None, "shifted": True, "helper": True, "by_eye_only": True}
+        keys = list(entries["helper"])
+        assert keys.index("params") < keys.index("async") < keys.index("source_file")
+
     def test_a_new_export_with_no_record_is_named_not_invented(self) -> None:
         inputs = self._inputs()
         inputs["extraction"]["exports"] = [e for e in inputs["extraction"]["exports"] if e["export_name"] != "helper"]

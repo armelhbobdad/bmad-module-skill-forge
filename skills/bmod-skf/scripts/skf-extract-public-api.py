@@ -477,7 +477,10 @@ positional-only parameters, and a bare `*` before the keyword-only ones
 when no `*args` comes first; a rest or variadic parameter, `...rest`,
 `*args`, `**kwargs` or Go's `...T`, is optional, and a Go name shares the
 type written after it), and `return_type`, the type the declaration
-states, null when it states none. Both are null for any
+states, null when it states none. A function the declaration makes async
+(a Python `async def`, a JS/TS `async function` or a const bound to an
+`async` arrow or function, a Rust `async fn`) also gets `async: true`;
+any other export has no `async` key. Both are null for any
 other export, and for a signature the reader does not parse (one cut at
 the line cap, say), which the caller then reads by eye. An item of a local `export { ... }`
 list takes instead the type of the top-level binding it names in its file:
@@ -654,6 +657,7 @@ Output JSON (stdout, or -o):
     "exports": [{"export_name", "source_file", "source_line", "signature_line",
                  "signature", "params": [{"name", "type", "default",
                  "optional"}, ...] | null, "return_type": "<type>" | null,
+                 "async": true,  # only on an async function
                  "citation": "[AST:<file>:L<line>]", "ast_recipe",
                  "ast_node_type", "export_type", "language",
                  "from": "<module>" | null, "from_file": "<file>" | null,
@@ -2529,6 +2533,7 @@ def _export_record(match: dict, form: dict) -> dict:
         export_type = _keyword_type(match["text"], match["name"], export_type)
     params, return_type = (signature_parts(match["signature"], match["language"], match["name"])
                            if export_type == "function" else (None, None))
+    is_async = export_type == "function" and signature_async(match["signature"], match["language"], match["name"])
     return {
         "export_name": match["name"],
         "source_file": match["file"],
@@ -2537,6 +2542,7 @@ def _export_record(match: dict, form: dict) -> dict:
         "signature": match["signature"],
         "params": params,
         "return_type": return_type,
+        **({"async": True} if is_async else {}),
         "citation": f"[AST:{match['file']}:L{match['line']}]",
         "ast_recipe": match["rule"],
         "ast_node_type": form["rule"]["kind"],
@@ -2808,6 +2814,27 @@ def signature_parts(signature: str, language: str, name: str) -> tuple[list[dict
     if language == "go":
         return _go_parts(signature, name)
     return None, None
+
+
+def signature_async(signature: str, language: str, name: str) -> bool:
+    """True when the one-line `signature` of the function `name` declares
+    it async: a Python `async def`, a JS/TS `async function` (a generator
+    `async function*` included) or a const bound to an `async` arrow or
+    function, a Rust `async fn` (`async unsafe fn` and an `extern` ABI
+    included). Go has no async function."""
+    if language == "python":
+        return re.match(r"\s*async\s+def\s", signature) is not None
+    if language in ("typescript", "tsx", "javascript"):
+        at = re.search(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])", signature)
+        if at is None:
+            return False
+        if re.search(r"(?<![\w$])async\s+function\s*\*?\s*$", signature[:at.start()]):
+            return True
+        return re.match(r"\s*(?::[^=]*?)?=\s*async(?![\w$])", signature[at.end():]) is not None
+    if language == "rust":
+        return re.search(r"\basync\s+(?:unsafe\s+)?(?:extern\s*(?:\"[^\"]*\"\s*)?)?fn\s+" + re.escape(name) + r"\b",
+                         signature) is not None
+    return False
 
 
 def _preferred(at_line: list[dict], forms: dict, order: dict[str, int]) -> dict:
