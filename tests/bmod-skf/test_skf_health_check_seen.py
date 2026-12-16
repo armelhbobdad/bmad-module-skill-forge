@@ -2020,8 +2020,9 @@ class TestQueue:
                                                        f"hc-skf-test-skill-{STAMP}-3.md"]
         assert taken.read_text(encoding="utf-8") == "an earlier finding\n"
 
-    def test_a_finding_already_queued_is_not_queued_again(self, tmp_path):
-        """The dogfood run's 77 queued findings were 62 defects: a fingerprint already in the queue writes nothing."""
+    def test_a_finding_already_queued_keeps_one_file_with_its_newest_draft(self, tmp_path):
+        """The dogfood run's 77 queued findings were 62 defects: a fingerprint already queued adds no file, and its
+        file takes the newer draft."""
         queue_dir = tmp_path / "q"
         code, out, err = _queue(queue_dir, _draft(tmp_path))
         assert code == 0, err
@@ -2034,12 +2035,56 @@ class TestQueue:
         second = json.loads(out)
         assert second == {"path": first["path"], "commands": first["commands"], "already_queued": True}
         assert [entry.name for entry in queue_dir.iterdir()] == [Path(first["path"]).name]
-        assert Path(first["path"]).read_bytes() == (tmp_path / "bodies" / f"{FP_A}-{STAMP}.md").read_bytes()
+        assert Path(first["path"]).read_bytes() == again.read_bytes()
         # another fingerprint is queued
         other = _draft(tmp_path, header=SAMPLE_HEADER.replace(FP_A, FP_B), name=f"{FP_B}-{STAMP}.md")
         code, out, err = _queue(queue_dir, other, title=TITLE_PREFIX.replace(FP_A, FP_B) + DESCRIPTION)
         assert code == 0, err
         assert json.loads(out)["already_queued"] is False and len(list(queue_dir.iterdir())) == 2
+
+    def test_a_regression_queued_over_its_first_sighting_lists_its_section_with_its_title(self, tmp_path):
+        """A later SKF version finds the defect fixed then back: the queued file and the printed commands agree."""
+        queue_dir = tmp_path / "q"
+        first_body = _draft(tmp_path, rest="\n## Finding\nOne sentence.\n\n## Environment\n| SKF | 14.0.1 |\n")
+        code, out, err = _queue(queue_dir, first_body)
+        assert code == 0, err
+        first = json.loads(out)
+        rest = (f"\n## Regression\nRegression of {URL} (resolved {DAY}).\n\n## Finding\nOne sentence.\n\n"
+                "## Environment\n| SKF | 14.1.0 |\n")
+        regression = _draft(tmp_path, rest=rest, name=f"{FP_A}-regression.md")
+        title = TITLE_PREFIX + "REGRESSION: " + DESCRIPTION
+        code, out, err = _queue(queue_dir, regression, title=title)
+        assert code == 0, err
+        payload = json.loads(out)
+        assert payload["already_queued"] is True and payload["path"] == first["path"]
+        assert [entry.name for entry in queue_dir.iterdir()] == [Path(payload["path"]).name]
+        queued = Path(payload["path"]).read_text(encoding="utf-8")
+        assert f"Regression of {URL}" in queued and "| SKF | 14.1.0 |" in queued and "14.0.1" not in queued
+        create = shlex.split(payload["commands"][1])
+        assert create[create.index("--title") + 1] == title
+        assert create[create.index("--body-file") + 1] == payload["path"]
+
+    def test_a_queued_file_that_cannot_be_rewritten_keeps_its_earlier_draft_and_exits_1(self, tmp_path, monkeypatch,
+                                                                                         capsys):
+        queue_dir = tmp_path / "q"
+        code, out, err = _queue(queue_dir, _draft(tmp_path))
+        assert code == 0, err
+        queued = Path(json.loads(out)["path"])
+        before = queued.read_bytes()
+        again = _draft(tmp_path, rest="\n## Finding\nSeen again.\n", name=f"{FP_A}-later.md")
+
+        def failing_replace(src, dst):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(_mod(), "_replace", failing_replace)
+        code = _mod().main(["queue", "--queue-dir", str(queue_dir), "--body-file", str(again), "--title",
+                            TITLE_PREFIX + DESCRIPTION, "--repo", HEALTH_CHECK_REPO])
+        monkeypatch.undo()
+        assert code == 1
+        captured = capsys.readouterr()
+        assert captured.out == "" and "earlier draft" in json.loads(captured.err)["message"]
+        assert queued.read_bytes() == before
+        assert [entry.name for entry in queue_dir.iterdir()] == [queued.name], "no temp file is left"
 
     def test_only_a_queue_file_that_opens_with_the_fingerprint_matches(self, tmp_path):
         queue_dir = tmp_path / "q"

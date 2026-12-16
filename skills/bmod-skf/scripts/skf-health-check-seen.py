@@ -327,19 +327,21 @@ longer than TITLE_MAX or holding a character a short_description may not;
 a --repo that is not [HOST/]OWNER/REPO. A --body-file that cannot be read
 exits 1.
 
-A finding already in the queue is not queued again: when an
-hc-*.md file of --queue-dir opens with a body_header of the same
-fingerprint, the fp-XXXXXXX the dedup Action keys issues on, nothing is
-written and that file is printed, with already_queued true. Otherwise it
-creates --queue-dir when absent and writes the draft's bytes, unchanged
-and with no frontmatter, to <queue-dir>/hc-<workflow>-<UTC
+A finding already in the queue keeps one file, holding its newest draft:
+when an hc-*.md file of --queue-dir opens with a body_header of the same
+fingerprint, the fp-XXXXXXX the dedup Action keys issues on, the draft's
+bytes replace that file's (temp file, then rename; a failure exits 1 and
+leaves the earlier draft) and it is printed, with already_queued true, so a
+later run's evidence or a regression's section goes with its title.
+Otherwise it creates --queue-dir when absent and writes the draft's
+bytes, unchanged and with no frontmatter, to <queue-dir>/hc-<workflow>-<UTC
 YYYYMMDD-HHmmss>.md, opened with O_CREAT|O_EXCL so no file is ever
 overwritten: a taken name gets -2, -3 and so on before `.md`. A folder or a
 file that cannot be created or written exits 1, and a file half written is
 removed.
 
-  Output: {"path": <the absolute path written, or of the file already
-           queued>, "commands": [L, C, B], "already_queued": bool}
+  Output: {"path": <the absolute path written, or rewritten>,
+           "commands": [L, C, B], "already_queued": bool}
 
 L, C and B submit it: the label create and the create, run in that order (a
 failed L, the label there already or no push access, is no error), and B,
@@ -1232,15 +1234,17 @@ def _replace(src: Path, dst: Path) -> None:
             time.sleep(_REPLACE_POLL_SECONDS)
 
 
-def _atomic_write(target: Path, content: str) -> None:
-    """Crash-safe write via temp + fsync + rename, as skf-forge-tier-rw.py's _atomic_write does."""
+def _atomic_write(target: Path, content: str | bytes) -> None:
+    """Crash-safe write via temp + fsync + rename, as skf-forge-tier-rw.py's _atomic_write does. Bytes go unchanged."""
     tmp = target.with_name(f"{target.name}.skf-{secrets.token_hex(4)}-tmp")
     # O_BINARY (Windows only; 0 elsewhere) keeps \n from turning into \r\n.
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(tmp, flags, 0o644)
         try:
-            os.write(fd, content.encode("utf-8"))
+            data = memoryview(content.encode("utf-8") if isinstance(content, str) else content)
+            while data:
+                data = data[os.write(fd, data):]  # os.write may write fewer bytes than asked
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -1435,6 +1439,11 @@ def queue(queue_dir: Path, body_file: Path, title: str, repo: str) -> dict:
                          f"is not printable (a tab or a line break included)")
     queued = _queued_with(queue_dir, fp)
     if queued is not None:
+        # One file per fingerprint, holding the newest draft: a later run's evidence, or a regression's section
+        try:
+            _atomic_write(queued, body)
+        except OSError as exc:
+            raise WriteError(f"cannot rewrite {queued}: {exc}. It still holds the earlier draft.") from None
         path = os.path.abspath(queued)
         return {"path": path, "commands": submit_commands(repo, title, severity, fp, path), "already_queued": True}
     try:
