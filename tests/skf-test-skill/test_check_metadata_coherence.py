@@ -200,3 +200,162 @@ def test_cli_unreadable_inputs_exit_1(tmp_path):
     proc = subprocess.run([sys.executable, str(SCRIPT), "--inputs", str(tmp_path / "absent.json")],
                           capture_output=True, text=True)
     assert proc.returncode == 1 and "cannot read --inputs" in proc.stderr
+
+
+# ---------------------------------------------------------------------------
+# Advisory prose counts (--skill-dir): the "package disagrees with itself"
+# shape of the claim checks. Nothing here reaches check() or the gap ledger.
+# ---------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+DIST = {"t1": 80, "t1_low": 2, "t2": 0, "t3": 0}
+STATS = {"exports_documented": 82, "exports_public_api": 82, "exports_internal": 3, "exports_total": 85}
+
+
+def _package(tmp_path, body, metadata=None, description="A skill.", files=None):
+    root = tmp_path / "pkg"
+    root.mkdir(parents=True)
+    meta = {"name": "pkg", "version": "1.0.0", "confidence_distribution": DIST, "stats": STATS}
+    if metadata is not None:
+        meta = metadata
+    if meta:
+        (root / "metadata.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    head = ["---", "name: pkg", f"description: {description}", "---", "", "# Pkg", ""]
+    (root / "SKILL.md").write_text("\n".join(head + list(body)) + "\n", encoding="utf-8")
+    for rel, lines in (files or {}).items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return root
+
+
+def _prose(root):
+    return cmc.prose_count_findings(cmc.load_package(root))
+
+
+def _rules(root):
+    return [(f["rule"], f["file"], f["line"]) for f in _prose(root)["findings"]]
+
+
+@pytest.mark.parametrize("line, expected", [
+    ("- Forge tier: Deep. 82 exports: 80 T1 and 2 T1-low.", []),
+    ("- Forge tier: Deep. 82 exports: 79 T1 and 2 T1-low.", [("tier count", "SKILL.md", 8)]),
+    ("- 82 exports, all T1 (ast-grep).", [("tier count", "SKILL.md", 8)]),
+    ("- 85 exports, 82 documented.", []),
+    ("- 90 exports: 80 T1 and 2 T1-low.", [("item total", "SKILL.md", 8)]),
+    ("- 90 exports documented.", []),  # a total is read only on a line that gives tier counts
+    ("- 82 exports, plus 18 T2 changelog annotations.", []),
+    ("- 11 T2 and 6 T3 annotations enrich the 82 exports.", []),
+    ("- 80 T1 [AST:src/a.py:L3], 2 T1-low [SRC:src/b.py:L9].", []),
+])
+def test_tier_and_total_rules(tmp_path, line, expected):
+    notes = {"references/notes.md": [f"- n{i} [QMD:pkg-temporal:changelog.md]" for i in range(20)]}
+    assert _rules(_package(tmp_path, [line], files=notes)) == expected
+
+
+def test_all_tier_with_the_matching_total(tmp_path):
+    meta = {"name": "pkg", "confidence_distribution": {"t1": 0, "t1_low": 0, "t2": 0, "t3": 69}}
+    assert _rules(_package(tmp_path, ["- 69 documented items, all T3."], meta)) == []
+    assert _rules(_package(tmp_path / "b", ["- 70 documented items, all T3."], meta)) == [
+        ("item total", "SKILL.md", 8), ("tier count", "SKILL.md", 8)]
+
+
+def test_tier_rules_skip_a_stack_skill_and_a_package_with_no_distribution(tmp_path):
+    stack = {"name": "pkg", "skill_type": "stack", "confidence_distribution": DIST}
+    assert _rules(_package(tmp_path, ["- 5 T1."], stack)) == []
+    assert "tier count" not in _prose(_package(tmp_path / "b", ["- 5 T1."], {"name": "pkg"}))["checked"]
+
+
+def test_t2_annotations_rule_counts_the_qmd_citations(tmp_path):
+    notes = [f"- note {i} [QMD:pkg-temporal:changelog.md]" for i in range(3)]
+    files = {"references/notes.md": ["# Notes", "", *notes]}
+    assert _rules(_package(tmp_path, ["- 3 T2 annotations."], files=files)) == []
+    assert _rules(_package(tmp_path / "b", ["- 4 T2 annotations."], files=files)) == [
+        ("T2 annotations", "SKILL.md", 8)]
+    assert _rules(_package(tmp_path / "c", ["- No T2 annotations."], files=files)) == [
+        ("T2 annotations", "SKILL.md", 8)]
+    # t2 in confidence_distribution bins extracted items, not annotations.
+    assert _rules(_package(tmp_path / "d", ["- 2 T2 annotations; t2 is 0."], files=files)) == []
+
+
+@pytest.mark.parametrize("body, expected", [
+    (["Three modes:", "", "- `a`", "- `b`", "- `c`"], []),
+    (["Four modes:", "", "- `a`", "- `b`", "- `c`"], [("list count", "SKILL.md", 8)]),
+    (["4 flags:", "", "| Flag | Use |", "|---|---|", "| `-a` | a |", "| `-b` | b |", "| `-c` | c |"],
+     [("list count", "SKILL.md", 8)]),
+    (["3 flags:", "", "| Flag | Use |", "|---|---|", "| `-a` | a |", "| `-b` | b |", "| `-c` | c |"], []),
+    (["- Exits with code 2:", "", "- `a`", "- `b`"], []),
+    (["Two outputs: `json` and `text`."], []),
+    (["Three outputs: `json`, `text`."], [("list count", "SKILL.md", 8)]),
+    (["Three outputs, such as `json` and `text`."], []),
+    (["Three outputs: e.g. `json`, `text`."], []),
+    (["```text", "Four modes:", "", "- `a`", "```"], []),
+])
+def test_list_count_rule(tmp_path, body, expected):
+    assert _rules(_package(tmp_path, body)) == expected
+
+
+def test_description_count_rule(tmp_path):
+    body = ["The 12 rules below.", "", "Rules: 12 rules."]
+    assert _rules(_package(tmp_path, body, description="Checks 12 rules in 30 seconds.")) == []
+    assert _rules(_package(tmp_path / "b", body, description="Checks 14 rules.")) == [
+        ("description count", "SKILL.md", 3)]
+
+
+def test_corrected_count_rule(tmp_path):
+    files = {"references/settings.md": ["# Settings", "", "| `include` | 60 globs |", "",
+                                        "- **Default:** 58 globs, not 60."]}
+    found = _prose(_package(tmp_path, ["See references/settings.md."], files=files))["findings"]
+    assert [(f["rule"], f["file"], f["line"]) for f in found] == [
+        ("corrected count", "references/settings.md", 3)]
+    assert "58 globs, not 60" in found[0]["reason"] and "references/settings.md:5" in found[0]["reason"]
+
+
+def test_prose_findings_are_advisory_and_never_reach_check(tmp_path):
+    root = _package(tmp_path, ["- 82 exports: 79 T1 and 2 T1-low."])
+    result = _prose(root)
+    assert result["advisory"] is True and result["shape"] == "self-disagreement"
+    assert set(result["checked"]) == set(cmc.PROSE_RULES)
+    for finding in result["findings"]:
+        assert set(finding) == {"shape", "rule", "file", "line", "reason", "excerpt"}
+        assert "severity" not in finding and "title" not in finding
+    # check() reads the coverage inputs alone, so the same package's counts
+    # give no finding there: the prose rules add nothing to the gap ledger.
+    inp = {"skillType": "single", "clusterA": {"exports_public_api": 82, "exports_length": 82},
+           "clusterB": {"exports_documented": 82}, "confidenceDistribution": DIST}
+    assert cmc.check(inp)["findings"] == []
+
+
+def test_load_package_bounds(tmp_path, monkeypatch):
+    root = _package(tmp_path, ["x"], files={"references/big.md": ["y" * 300], ".git/x.md": ["z"]})
+    (root / "link.md").symlink_to(root / "SKILL.md")
+    monkeypatch.setattr(cmc, "MAX_FILE_BYTES", 200)
+    package = cmc.load_package(root)
+    assert "references/big.md" in package.skipped
+    assert set(package.files) == {"SKILL.md"}
+    with pytest.raises(ValueError):
+        cmc.load_package(tmp_path / "absent")
+
+
+def test_a_bad_metadata_file_still_runs_the_text_rules(tmp_path):
+    root = _package(tmp_path, ["Four modes:", "", "- `a`", "- `b`"], metadata={})
+    (root / "metadata.json").write_text("{not json", encoding="utf-8")
+    result = _prose(root)
+    assert "tier count" not in result["checked"]
+    assert [f["rule"] for f in result["findings"]] == ["list count"]
+
+
+def test_cli_skill_dir(tmp_path):
+    root = _package(tmp_path, ["- 82 exports: 79 T1 and 2 T1-low."])
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--skill-dir", str(root)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    assert out["advisory"] is True and [f["rule"] for f in out["findings"]] == ["tier count"]
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--skill-dir", str(tmp_path / "absent")],
+                          capture_output=True, text=True)
+    assert proc.returncode == 2
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--skill-dir", str(root), "--inputs", "x"],
+                          capture_output=True, text=True)
+    assert proc.returncode == 2  # --skill-dir is its own mode
