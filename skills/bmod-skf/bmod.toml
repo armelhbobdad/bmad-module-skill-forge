@@ -75,6 +75,7 @@ scripts = [
   "scripts/shared/references/feasibility-report-schema.md",
   "scripts/shared/references/headless-gate-convention.md",
   "scripts/shared/references/managed-section-format.md",
+  "scripts/shared/references/on-complete-disclosure.md",
   "scripts/shared/references/output-contract-schema.md",
   "scripts/shared/references/pipeline-contracts.md",
   "scripts/shared/references/relabel-rule.md",

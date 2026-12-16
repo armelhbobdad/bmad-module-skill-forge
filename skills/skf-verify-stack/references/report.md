@@ -124,6 +124,8 @@ The shared emitter writes the result contract (per `shared/references/output-con
 }
 ```
 
+**On-complete disclosure.** When `{workflow.on_complete}` is non-empty, name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file say a hook is set.
+
 `<overallVerdict>` and `<coveragePercentage>` are the `overallVerdict` (a case-sensitive schema token: `FEASIBLE`, `CONDITIONALLY_FEASIBLE` or `NOT_FEASIBLE`) and `coveragePercentage` §1's check read into `{run_dir}/report-check.json`; `<recommendationCount>` is the report frontmatter's `recommendationCount`, the count synthesize took from its verdict rollup. Then run, in every mode (the emitter writes result files only into a folder that exists):
 
 ```bash
@@ -141,4 +143,4 @@ When `{headless_mode}` is false, display:
 
 Re-run **[VS] Verify Stack** anytime after making changes to your skills or architecture document."
 
-Delete the run folder, whose inventory, summaries and payloads the run no longer needs: `rm -rf "{run_dir}"`. If `{workflow.on_complete}` is non-empty, carry out that instruction now (e.g. route the verdict onward or trigger a downstream step); in headless, display one line naming what it did. When it fails, display `on_complete failed: {reason}` on a line of its own and continue: the hook never fails the run, whose report and result files are written. When `{headless_mode}` is true, then bind `{result_envelope_line}` ← `{verify_stack_result_line}`: a headless workflow the instruction started binds its own result line to `{result_envelope_line}`, so binding it only now keeps this run's line the one the health check displays last. Then load, read the full file, and execute `{nextStepFile}`, even when the instruction started another workflow: the health-check step is the true terminal step of this workflow.
+Delete the run folder, whose inventory, summaries and payloads the run no longer needs: `rm -rf "{run_dir}"`. If `{workflow.on_complete}` is non-empty, carry out that instruction now (e.g. route the verdict onward or trigger a downstream step) and display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives; in headless, display one line naming what it did. When it fails, display `on_complete failed: {reason}` on a line of its own and continue: the hook never fails the run, whose report and result files are written. When `{headless_mode}` is true, then bind `{result_envelope_line}` ← `{verify_stack_result_line}`: a headless workflow the instruction started binds its own result line to `{result_envelope_line}`, so binding it only now keeps this run's line the one the health check displays last. Then load, read the full file, and execute `{nextStepFile}`, even when the instruction started another workflow: the health-check step is the true terminal step of this workflow.

@@ -12,7 +12,7 @@ To update the SKF managed section in each target context file (CLAUDE.md, AGENTS
 
 - The helper builds and writes the section: never type a snippet, a marker or a date into a context file, and never change the content outside the markers
 - Do not write a context file without user confirmation (§8): this modifies shared project files, and a dry run writes none
-- If `passive_context: false` was detected in step 1, skip to §9b: the export manifest still records the export
+- If `passive_context: false` was detected in step 1, skip to §9b, then run §9d: the export manifest still records the export, and the package is still re-scanned
 - **Multi-skill mode:** this step runs once for the whole batch: each body lists every skill in `skill_batch` (§4a), one gate confirms every target (§8), §9b records every skill, and §9c writes each skill's snippet.
 - Every HALT names its exit code, `halt_reason` and phase; in headless mode it first emits its envelope as `references/result-envelope.md` states
 
@@ -24,7 +24,7 @@ To update the SKF managed section in each target context file (CLAUDE.md, AGENTS
 
 "**Passive context disabled in preferences.yaml. Skipping the context files; the export manifest still records this export.**"
 
-Run §9b, then auto-proceed to {nextStepFile}.
+Run §9b, then §9d, then auto-proceed to {nextStepFile}. A dry run stops after §9b, which auto-proceeds as its dry-run paragraph says, and never re-scans.
 
 **If `passive_context: true` (default):** Continue to §2.
 
@@ -174,7 +174,7 @@ Display one prompt that names every target, then each file in `orphans_to_clear`
 
 #### Gate handling
 
-- **[C]**: write the targets (§9), record the export (§9b) and write the snippets (§9c), then load, read entirely, and execute `{nextStepFile}`. §9 clears each file in `orphans_to_clear` once the targets are written, and with `--version` §9b points the `active` link at `{requested_version}` before it records the export.
+- **[C]**: write the targets (§9), record the export (§9b) and write the snippets (§9c), re-scan each package, which writes nothing (§9d), then load, read entirely, and execute `{nextStepFile}`. §9 clears each file in `orphans_to_clear` once the targets are written, and with `--version` §9b points the `active` link at `{requested_version}` before it records the export.
 - **[S]**, offered only when a target's `{import_agents_md}` is true: set `{import_agents_md}` ← false for every target, then do as [C]: the new `CLAUDE.md` holds the section alone.
 - **[X]** / `cancel` / `exit` / `:q`: delete the `{export_stage_dir}` folder, display "Cancelled: no context files were written." and HALT (exit code 6, `halt_reason: "user-cancelled"`, phase `update-context §8`).
 - **Any other input**: help the user respond, then redisplay this gate.
@@ -253,7 +253,7 @@ uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} [--
 
 ### 9c. Write the Snippets
 
-**This section runs last, after §9b, and only when step 2 staged the snippets**: a run with passive context off has none, and a dry run never reaches it.
+**This section runs after §9b, and only when step 2 staged the snippets**: a run with passive context off has none, and a dry run never reaches it.
 
 For each skill in `skill_batch`, copy its measured draft into its package, byte for byte, so the count step 2 measured is the count of the written file:
 
@@ -266,3 +266,24 @@ Report "**{skill-name}: context-snippet.md written** to `{resolved_skill_package
 On a failed copy, HALT (exit code 4, `halt_reason: "write-failed"`, phase `update-context §9c`) and report `{skill-name}: context-snippet.md was not written: {error}`. The context files, the export manifest and the snippets copied before it stay written: re-run `[EX] Export Skill` on the skills whose snippet was not written (this one and the ones after it).
 
 Once every snippet is written, delete the `{export_stage_dir}` folder.
+
+### 9d. Re-scan Each Exported Package
+
+**This section runs last on every run that is not a dry run: after §9c on a [C] path, or after §9b when passive context is off (§1 sends that run here). A dry run never reaches it.** A package can change after the workflow that built it scanned it (a hand edit, a correction block, the snippet §9c just wrote), so scan the exact folder this export records once more. The re-scan is advice only: whatever it reports, the export stands, and it changes no status, exit code or result field but `warnings`. Never HALT here.
+
+For each skill in `skill_batch`, use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root, bound at SKILL.md On Activation §4) and, from `{project-root}`, run it on the skill's package with the longest timeout your shell tool takes (it stops scanning at 110 seconds, and one very long line can hold it past that):
+
+```bash
+uv run {securityScanHelper} run --package "{resolved_skill_package}"
+```
+
+It runs SKF's built-in security checks, which need no account or token and read the package without running any of it; rely on the JSON it prints, never on an exit code. Bind the skill's `{rescan_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{rescan_note}` ← its `note`. When `{securityScanHelper}` is missing, bind `skipped` and `skf-security-scan.py missing`; when the call prints no JSON object, bind `skipped` and `skf-security-scan.py printed no result`.
+
+Display "**{skill-name}: security re-scan {rescan_result}**: {rescan_note}", then, for `warn`, each `findings[]` entry's `text` on a line of its own. In a headless run, record them in the run sink with the code `security_rescan`, in one `record` call per skill: for `warn`, the note (`security_rescan: {skill-name}: {rescan_note}`), then each of the first 20 `findings[]` entries' `text` (`security_rescan: {skill-name}: {its text}`); for `skipped`, `security_rescan: {skill-name}: scan skipped: {rescan_note}`. A `pass` records nothing. A finding's text quotes the package's own lines, which can hold `$( )`, backticks or quotes, so never type an entry into a shell argument, as SKILL.md's Run log rule does: write the entries as they are, as a JSON array of strings, to `{run_dir}/security-rescan-warnings.json` with a file write, then, from `{project-root}`:
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/security-rescan-warnings.json"
+rm -f "{run_dir}/security-rescan-warnings.json"
+```
+
+When `record` prints an error, display it and go on: the re-scan never stops an export. Step 5 lists `{rescan_result}` in the summary.

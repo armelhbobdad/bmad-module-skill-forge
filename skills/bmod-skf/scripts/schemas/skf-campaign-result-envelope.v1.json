@@ -208,7 +208,7 @@
     "warnings": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
-      "description": "Optional. Non-fatal anomalies the emitter raised, one string each, starting with its code. Present only when there is at least one."
+      "description": "Optional. Non-fatal anomalies the emitter raised, one string each, starting with its code, and the on_complete entry step 11 §4 records when your customization sets that hook (it names no command). Present only when there is at least one."
     }
   }
 }

@@ -209,6 +209,8 @@ mv "{report_file}" "{publishedReportFile}"
 
 and bind `{report_file}` ← `{publishedReportFile}`. If the move fails, HALT (`halt_reason: "write-failed"`, phase `report:publish`, `"path": "{publishedReportFile}"`): no result file has been written, so the previous run's verdict still stands.
 
+**On-complete disclosure.** When `{onCompleteCommand}` is not bound, bind it first as this step's hook does. When it is non-empty, name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file say a hook is set.
+
 **Write the result contract.** The shared emitter writes it, per `{outputContractSchema}`. In every mode, run:
 
 ```bash
@@ -231,7 +233,7 @@ If `{onCompleteCommand}` is non-empty and `{result_path}` is not null, invoke it
 {onCompleteCommand} --result-path="{result_path}"
 ```
 
-Run it from `{project-root}` with a bounded timeout (default 60s). On success: log Info note "on_complete: invoked {command}" and continue. On non-zero exit, timeout, or any failure: keep the reason (for example `on_complete failed (exit {N}): {stderr_first_line}`) for a line of its own in §6, and continue. **The hook must never fail the workflow**: its purpose is integration glue (notify a CI router, post to a queue, archive the result) and any failure there is orthogonal to the test verdict, which the result files already hold. If `{onCompleteCommand}` is empty, this hook is a no-op (no log entry needed).
+Run it from `{project-root}` with a bounded timeout (default 60s). On success: log Info note "on_complete: invoked {command}" and continue. On non-zero exit, timeout, or any failure: keep the reason (for example `on_complete failed (exit {N}): {stderr_first_line}`) for a line of its own in §6, and continue. Either way, once the hook has run, display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives. **The hook must never fail the workflow**: its purpose is integration glue (notify a CI router, post to a queue, archive the result) and any failure there is orthogonal to the test verdict, which the result files already hold. If `{onCompleteCommand}` is empty, this hook is a no-op (no log entry needed).
 
 ### 6. Present Final Report
 
@@ -246,6 +248,10 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 
 {If `{run_dir}/score.json` holds a non-null `capReason`:}
 **Cap:** {capReason}
+
+{For a scored run, the Completeness Score section's two lines, unchanged:}
+**Checked:** {its Checked line}
+**Not checked:** {its Not checked line}
 
 {If `thresholdFallback` is present in output frontmatter:}
 **Threshold fallback:** scored {score}% against {originalThreshold} target: accepted at 80% floor (the Completeness Score section's Threshold Fallback subsection has the details)
@@ -266,7 +272,7 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 **Recommended next step:**
 
 {IF PASS:}
-**export-skill**: This skill is ready for export. Run the export-skill workflow to package it for distribution.
+**export-skill**: This skill passed the checks its Checked line names, so it is ready for export. Run the export-skill workflow to package it for distribution.
 
 {IF PASS_WITH_DRIFT:}
 **update-skill**: The skill scored above threshold, but `--allow-workspace-drift` was in effect: the test ran against workspace HEAD, not `metadata.source_commit`. A conditional PASS is not trustworthy enough to export. Re-sync the source tree to the pinned commit (or re-extract against current HEAD) and re-run test-skill without the drift override before exporting. For a skill built from a folder of your project, prefer re-extracting: checking out the pinned commit moves the whole repository the folder is in.

@@ -1451,7 +1451,8 @@ def test_export_records_the_manifest_with_passive_context_off():
     """architecture-3 and leanness-1: one `set` per skill, whatever passive_context says; its own result confirms it."""
     text = _read(EXPORT_UPDATE)
     passive = _section(text, "### 1. Check Passive Context Setting", "### 2. ")
-    assert "Run §9b, then auto-proceed to {nextStepFile}." in passive
+    # #1375: the route also passes §9d, the re-scan, so a passive-context-off export is re-scanned too
+    assert "Run §9b, then §9d, then auto-proceed to {nextStepFile}." in passive
     manifest = _section(text, "### 9b. Update Export Manifest", "**Dry-run mode:**")
     assert ("uv run {manifestOpsHelper} {skills_output_folder} set {skill-name} {version} "
             "[--ides {ides_written}]") in manifest

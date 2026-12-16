@@ -198,7 +198,7 @@ def test_validate_fills_the_evidence_report_blocks_by_name():
 @pytest.mark.parametrize("token, home", [
     ("Signature conflict for `{export_name}`", SHARED_REFS / "compile-assembly-rules.md"),
     ("keep their angle brackets", SHARED_REFS / "compile-assembly-rules.md"),
-    ("80 characters", REFS / "ccc-discover.md"),
+    ("Truncate to 80 characters", REFS / "ccc-discover.md"),
     ("(`form_validation_rules.md`, not `doc2.md`)", SHARED_REFS / "skill-sections.md"),
 ])
 def test_a_shared_rule_has_one_home(token, home):

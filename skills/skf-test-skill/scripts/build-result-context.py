@@ -113,7 +113,13 @@ stdout:
                        weighted score, then the Total row
   ### Result           Score, Threshold, Result (summary.result), Cap (a
                        cap fired), Inconclusive Reasons (INCONCLUSIVE),
-                       then Threshold Source (frontmatter), Weight
+                       Checked (each category the score weighed, Export
+                       Coverage with the surface it was counted against)
+                       and Not checked (what no stage checks: what the
+                       prose says a call does, beyond naive mode's async
+                       or sync check, and examples, never run), then
+                       Threshold Source
+                       (frontmatter), Weight
                        Distribution (`{mode} (full)`, or `(redistributed)`
                        when a category was skipped), Tier Adjustment,
                        External Validators (--external `toolsUsed`),
@@ -180,6 +186,12 @@ EXTERNAL_VALIDATORS = {
     frozenset(): "none: weight redistributed",
 }
 DRIFT_NOTE = "workspace drift overridden: the PASS is conditional; re-run against the pinned commit before export"
+# The Result block's Checked and Not checked lines: what the score measured, and what no stage of a run checks.
+EXPORT_SURFACE = "against the surface on the Coverage Analysis section's Denominator line"
+NOT_CHECKED = "what the prose says a call does, and whether the examples run (no step runs them)"
+# Naive mode's coherence check 2.5 compares a description's async or sync claim with the examples.
+NOT_CHECKED_NAIVE = ("what the prose says a call does, other than whether it is async or sync (compared with the "
+                     "examples), and whether the examples run (no step runs them)")
 _KEY_RE = re.compile(r"^([A-Za-z_][\w-]*):\s*(.*?)\s*$")
 
 
@@ -548,6 +560,29 @@ def settle(report: str, score: str, external: str) -> tuple[str, str]:
     return written, completeness_section(scored, fields, front, validators, prior)
 
 
+def checked_line(categories, skipped: list, weights: dict) -> str:
+    """The Checked line: each category the score weighed (not skipped, a weight above 0), Export Coverage with the
+    surface it was counted against.
+
+    >>> checked_line(["exportCoverage", "signatureAccuracy", "coherence", "externalValidation"], ["coherence"],
+    ...              {"exportCoverage": 40, "signatureAccuracy": 25, "coherence": 0, "externalValidation": 10})
+    "Export Coverage against the surface on the Coverage Analysis section's Denominator line, Signature Accuracy \
+and External Validation"
+    >>> checked_line(["exportCoverage"], [], {"exportCoverage": 100})
+    "Export Coverage against the surface on the Coverage Analysis section's Denominator line"
+    """
+    names = []
+    for cat in categories:
+        weight = weights.get(cat) if isinstance(weights, dict) else None
+        if cat in skipped or not isinstance(weight, (int, float)) or weight <= 0:
+            continue
+        label = CATEGORY_LABELS.get(cat, cat)
+        names.append(f"{label} {EXPORT_SURFACE}" if cat == "exportCoverage" else label)
+    if not names:
+        return "no category"
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def completeness_section(scored: dict, fields: dict, front: dict[str, str], validators: str,
                          prior_report: str | None = None) -> str:
     """The Completeness Score section score.md §6 writes, from the scoring output, the settled fields, the report
@@ -580,7 +615,9 @@ def completeness_section(scored: dict, fields: dict, front: dict[str, str], vali
         reasons = scored.get("inconclusiveReasons") if isinstance(scored.get("inconclusiveReasons"), list) else []
         lines.append("**Inconclusive Reasons:**")
         lines += [f"- {reason}" for reason in reasons]
-    lines += ["", f"**Threshold Source:** {front.get('thresholdSource', '')}"]
+    lines += ["", f"**Checked:** {checked_line(categories, skipped, scored['weights'])}",
+              f"**Not checked:** {NOT_CHECKED_NAIVE if inputs.get('mode') == 'naive' else NOT_CHECKED}",
+              "", f"**Threshold Source:** {front.get('thresholdSource', '')}"]
     mode = inputs.get("mode")
     lines += [f"**Weight Distribution:** {mode} ({'redistributed' if skipped else 'full'})",
               "**Tier Adjustment:** " + ("Quick tier: signature and type coverage not scored"

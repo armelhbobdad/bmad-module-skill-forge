@@ -983,11 +983,13 @@ def test_tier_miss_halt_emits_no_blocked_envelope():
     assert "This halt emits no blocked envelope" in tier_miss
 
 
-def test_on_complete_is_silent_under_quiet():
+def test_on_complete_shows_only_in_the_envelope_under_quiet():
+    """A quiet run displays nothing but its envelope, so the envelope names the hook it runs (#1315)."""
     chain = _section(_read(REFS / "report.md"), "### 5.")
     item = next(u for _, _, u in _prose_blocks(chain, items=True)
                 if "{onCompleteCommand}" in u and "carry out that instruction now" in u)
-    assert "when `{quiet_mode}` is true, display nothing about it" in item
+    assert ("unless `{quiet_mode}` is true: a quiet run displays nothing about it but its envelope, which section 4 "
+            "made name the hook.") in item
     # Setup builds the index itself, so on_complete never offers that (#596).
     assert "trigger the first index build" not in item
 

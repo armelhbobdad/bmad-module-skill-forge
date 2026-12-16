@@ -316,6 +316,9 @@ def test_security_result_is_the_scan_outcome(name, where):
     assert ("'pass': SKF's built-in security checks, which skf-security-scan.py runs with no account or token, read "
             "every file of the package, less the image, font, audio and video files they count without reading, "
             "and found nothing.") in prop["description"]
+    # #1375: a pass can include a text file read only in part, its bad bytes replaced; the note names it
+    assert ("A pass can include a text file whose bytes do not decode, which the checks read only in part (its bad "
+            "bytes replaced): the scan's note names it.") in prop["description"]
     assert "(a file they could not read is one)" in prop["description"]
     assert "ran out of time before any finding" in prop["description"]
     for gone in ("skill-check", "Snyk", "SNYK_TOKEN", "uvx", "rejected token"):
