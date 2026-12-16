@@ -318,16 +318,30 @@ class TestReconcile:
         ("src/pkg/new.py", ["src/**/*.py"], [], "src/**/*.py"),
         ("./src/pkg/new.py", ["./src/**"], [], "./src/**"),  # compared in Category A's normalized form
         ("src/pkg/new.py", ["docs/**", "src/pkg/*.py"], [], "src/pkg/*.py"),  # the first glob that takes it
-        ("src/pkg/new.py", ["src/**"], ["src/pkg/**"], None),  # an exclude wins
         ("src/pkg/new.py", ["src/**/*.ts"], [], None),  # no include takes it
         ("src/pkg/new.py", [], [], None),  # no include at all: asked, as before
         ("src/pkg/*.py", ["src/**"], [], None),  # a glob candidate is asked
         ("src/pkg/?.py", ["src/**"], [], None),
-    ], ids=["include", "normalized", "first-glob", "excluded", "not-included", "no-include", "glob", "glob-?"])
+        ("src/pkg/*.py", ["src/**"], ["src/pkg/**"], None),  # even one an exclude takes
+    ], ids=["include", "normalized", "first-glob", "not-included", "no-include", "glob", "glob-?", "glob-excluded"])
     def test_an_unresolved_path_an_include_takes_is_in_scope(self, path, include, exclude, covered) -> None:
         [result] = mod.reconcile([{"path": path, "evidence": "x"}], _scoped(include, exclude))
-        assert (result["status"], result["prior_action"], result["covered_by"]) == (
-            ("already-in-scope", None, covered) if covered else ("unresolved", None, None))
+        assert (result["status"], result["prior_action"], result["covered_by"], result["excluded_by"]) == (
+            ("already-in-scope", None, covered, None) if covered else ("unresolved", None, None, None))
+
+    @pytest.mark.parametrize("path, include, exclude, excluded", [
+        ("src/pkg/new.py", ["src/**"], ["src/pkg/**"], "src/pkg/**"),  # an exclude wins over the include
+        ("src/pkg/new.py", ["src/**/*.ts"], ["src/pkg/**"], "src/pkg/**"),  # and over no include
+        ("src/pkg/new.py", [], ["src/pkg/**"], "src/pkg/**"),  # an empty include takes every file but this
+        ("./src/pkg/new.py", ["src/**"], ["./src/pkg/*.py"], "./src/pkg/*.py"),  # normalized, as Category A
+        ("src/pkg/new.py", ["src/**"], ["docs/**", "**/new.py", "src/**"], "**/new.py"),  # the first that takes it
+    ], ids=["over-include", "no-include-takes-it", "empty-include", "normalized", "first-glob"])
+    def test_an_unresolved_path_an_exclude_takes_is_not_asked(self, path, include, exclude, excluded) -> None:
+        """A promotion appends to scope.include, but an exclude wins over an include in Category A's in-scope
+        test, so [P] could not bring the path in: the exclude already decides it."""
+        [result] = mod.reconcile([{"path": path, "evidence": "x"}], _scoped(include, exclude))
+        assert (result["status"], result["prior_action"], result["covered_by"], result["excluded_by"]) == (
+            "pre-decided-skipped", None, None, excluded)
 
     @pytest.mark.parametrize("action, expected", [
         ("deferred-headless", ("already-in-scope", "deferred-headless", "src/**")),  # nothing left to ask
@@ -339,6 +353,17 @@ class TestReconcile:
         brief = _scoped(["src/**"], amendments=[{"action": action, "path": "src/new.py"}])
         [result] = mod.reconcile([{"path": "src/new.py", "evidence": "x"}], brief)
         assert (result["status"], result["prior_action"], result["covered_by"]) == expected
+
+    @pytest.mark.parametrize("action, expected", [
+        ("deferred-headless", ("pre-decided-skipped", "deferred-headless", "src/new.py")),  # nothing left to ask
+        ("skipped", ("pre-decided-skipped", "skipped", None)),
+        ("demoted-exclude", ("pre-decided-demoted", "demoted-exclude", None)),
+        ("promoted", ("already-in-scope", "promoted", None)),  # the decision recorded stands, as before
+    ])
+    def test_an_amendment_decides_before_the_exclude(self, action, expected) -> None:
+        brief = _scoped(["src/**"], ["src/new.py"], amendments=[{"action": action, "path": "src/new.py"}])
+        [result] = mod.reconcile([{"path": "src/new.py", "evidence": "x"}], brief)
+        assert (result["status"], result["prior_action"], result["excluded_by"]) == expected
 
     def test_already_in_scope(self, tmp_path: Path) -> None:
         brief_path = _write_brief(tmp_path, [
@@ -530,12 +555,14 @@ class TestDispatch:
             "src/legacy.py": ("unresolved", "deferred-headless"),
             "src/declined.py": ("pre-decided-skipped", "skipped"),
         }
-        assert result["summary"] == {"pre_decided_count": 1, "covered_count": 0, "unresolved_count": 2}
+        assert result["summary"] == {"pre_decided_count": 1, "covered_count": 0, "excluded_count": 0,
+                                     "unresolved_count": 2}
 
     def test_a_path_an_include_takes_is_not_asked(self, tmp_path: Path) -> None:
         """cocoindex v1.4.0 and cognee v1.6.14: the drift report lists files an existing scope.include glob already
-        takes. Category A extracts them with no promotion, so dispatch asks nothing about them; one an exclude
-        takes too, or no include takes, is asked about as before."""
+        takes. Category A extracts them with no promotion, so dispatch asks nothing about them; nor about one an
+        exclude takes too (storybook v11.0.6: 150 of its 452), which a promotion could not bring in. One no glob
+        takes is asked about as before."""
         brief = {"name": "x", "version": "1.0.0", "scope": {
             "include": ["python/cocoindex/connectors/**/*.py", "cognee/api/v1/**", "cognee/infrastructure/**"],
             "exclude": ["cognee/infrastructure/**"],
@@ -557,18 +584,21 @@ class TestDispatch:
         """)
         result = mod.dispatch(forge_data_folder=forge, skill_name="x", baseline_version="1.0.0",
                               brief_path=brief_path)
-        by_path = {c["path"]: (c["status"], c["prior_action"], c["covered_by"]) for c in result["classified"]}
+        by_path = {c["path"]: (c["status"], c["prior_action"], c["covered_by"], c["excluded_by"])
+                   for c in result["classified"]}
         assert by_path == {
             "python/cocoindex/connectors/localfs/_common.py": ("already-in-scope", None,
-                                                               "python/cocoindex/connectors/**/*.py"),
-            "cognee/api/v1/serve/serve.py": ("already-in-scope", None, "cognee/api/v1/**"),
+                                                               "python/cocoindex/connectors/**/*.py", None),
+            "cognee/api/v1/serve/serve.py": ("already-in-scope", None, "cognee/api/v1/**", None),
             # a decision a person recorded stands
-            "cognee/api/v1/memify/memify.py": ("pre-decided-skipped", "skipped", None),
-            # an exclude wins over an include: a promotion is the person's call
-            "cognee/infrastructure/session/session_node_set.py": ("unresolved", None, None),
-            "cognee/modules/conflicts/methods.py": ("unresolved", None, None),
+            "cognee/api/v1/memify/memify.py": ("pre-decided-skipped", "skipped", None, None),
+            # an exclude wins over an include, and over the include a promotion would append
+            "cognee/infrastructure/session/session_node_set.py": ("pre-decided-skipped", None, None,
+                                                                  "cognee/infrastructure/**"),
+            "cognee/modules/conflicts/methods.py": ("unresolved", None, None, None),
         }
-        assert result["summary"] == {"pre_decided_count": 1, "covered_count": 2, "unresolved_count": 2}
+        assert result["summary"] == {"pre_decided_count": 1, "covered_count": 2, "excluded_count": 1,
+                                     "unresolved_count": 1}
 
 
 # --------------------------------------------------------------------------

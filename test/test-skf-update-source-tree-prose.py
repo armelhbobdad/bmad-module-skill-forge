@@ -6630,6 +6630,22 @@ def test_write_guard_reads_the_snapshot_from_the_run_folder():
         assert needle in rule, needle
 
 
+def test_scope_reconciliation_asks_only_what_a_promotion_can_change():
+    """storybook v11.0.6: all 452 of §1c's candidates were plain paths the brief's globs already decided, 302 taken by
+    a scope.include glob and 150 left out by a scope.exclude glob, which wins over the include a promotion appends.
+    §1c honors both globs."""
+    one_c = _slice(_read(RECONCILE), "### 1c.", "This step auto-proceeds")
+    for needle in ("a `scope.include` glob already takes the path and no `scope.exclude` glob does (`covered_by` names "
+                   "that glob)",
+                   "or a `scope.exclude` glob takes the path (`excluded_by` names that glob). An exclude wins over every "
+                   "`scope.include` glob, the one [P] would append included, so a promotion could not bring such a path "
+                   "in: only narrowing the exclude with skf-brief-skill can.",
+                   "{E} left out by a scope.exclude glob.\"`",
+                   "`{E}` `summary.excluded_count`",
+                   "covered: C, excluded: E, decisions:"):
+        assert needle in one_c, needle
+
+
 def test_the_evidence_records_live_in_the_run_folder():
     """The scope and targeted re-extraction records write §4 renders sit in the run folder, not in context, so a
     compacted context still reports a decision the run made (Workflow Rules: the run log)."""
