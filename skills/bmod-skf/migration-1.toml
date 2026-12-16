@@ -6,14 +6,14 @@ module = "skf"
 from = "12"
 to = "13"
 title = "Move a Skill Forge 12 install into a backup and keep its settings"
-summary = "Restores the SKF 12 settings of `_bmad/skf/config.yaml` whose `[modules.skf]` value is still the SKF 13 default into `_bmad/custom/config.toml`, then moves `_bmad/skf/` (all but `scripts/`), `_bmad/_config/skf-manifest.yaml`, `_skf-learn/` and the SKF 12 skill folders and `shared/` files of every skills folder in the project into a `.skf-v12-backup-<datetime>/` folder that git ignores. Accept the defaults `bmad setup skf` proposes: this migration puts back each SKF 12 setting you had changed. `npx bmad-module-skill-forge@<version> migrate`, at the installed record's version, does the work after you approve its plan. Nothing is deleted, and the sidecar and output folders stay."
+summary = "Restores the SKF 12 settings of `_bmad/skf/config.yaml` whose `[modules.skf]` value is still the SKF 13 default into `_bmad/custom/config.toml`, then moves `_bmad/skf/` (all but `scripts/`), `_bmad/_config/skf-manifest.yaml`, `_skf-learn/` and the SKF 12 skill folders, `shared/` files and `knowledge/` files of every skills folder in the project into a `.skf-v12-backup-<datetime>/` folder that git ignores. Accept the defaults `bmad setup skf` proposes: this migration puts back each SKF 12 setting you had changed. `npx bmad-module-skill-forge@<version> migrate`, at the installed record's version, does the work after you approve its plan. Nothing is deleted, and the sidecar and output folders stay."
 
 # Read-only signals. Any one of them makes this migration worth offering.
 detect = """
 - `{project-root}/_bmad/skf/config.yaml` exists: the settings SKF 12's installer wrote. SKF 13 never reads this file.
 - `{project-root}/_bmad/_config/skf-manifest.yaml` exists: SKF 12's install manifest.
 - `{project-root}/_bmad/skf/shared/` exists: SKF 12's module files. SKF 13 keeps only `_bmad/skf/scripts/` there.
-- A skills folder in the project (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/` or another agent's) holds `shared/scripts/skf-preflight.py`, or an `skf-*` folder with no `bmod.toml`. Every SKF 13 skill carries a `bmod.toml`, so such a folder is an SKF 12 copy.
+- A skills folder in the project (`.claude/skills/`, `.cursor/skills/`, `.agents/skills/` or another agent's) holds `shared/scripts/skf-preflight.py`, `knowledge/skf-knowledge-index.csv` (the installers before SKF 12 copied `knowledge/` there too), or an `skf-*` folder with no `bmod.toml`. Every SKF 13 skill carries a `bmod.toml`, so such a folder is an SKF 12 copy.
 A project with none of those signals is migrated; say so and stop.
 """
 
@@ -21,7 +21,7 @@ target = """
 - `[modules.skf]` resolves to the SKF 12 value of each setting whose SKF 13 value was still the default. A value the user already set for SKF 13 stays.
 - No `[modules.skf]` value is one SKF 13 cannot use: an empty `sidecar_path`, or a value holding a placeholder such as BMAD v6's unfilled `{project-root}/{value}`, which `bmad setup` keeps. Each is replaced by the SKF 12 value when that one is usable, else by the default, so `skf-preflight.py` starts.
 - `_bmad/skf/` holds only `scripts/`, which `bmad setup skf` installs. No `_bmad/_config/skf-manifest.yaml` or `_skf-learn/` remains.
-- Every skills folder in the project holds only SKF 13 skills, each with a `bmod.toml`, and no SKF 12 `shared/` files.
+- Every skills folder in the project holds only SKF 13 skills, each with a `bmod.toml`, and no SKF 12 `shared/` or `knowledge/` files.
 - `{project-root}/.skf-v12-backup-<YYYYMMDD-HHMM>/` holds every moved entry at its path from the project root, `skf-migrate-report.json`, a copy of `_bmad/custom/config.toml` as it was when a restore changed a file already there, and a `.gitignore` of `*`, so git never lists it.
 - The sidecar `_bmad/_memory/forger-sidecar/` and the output folders are untouched. When the sidecar exists, `.gitignore` keeps `_bmad/_memory/` out of git.
 """
@@ -32,8 +32,8 @@ precautions = """
 - Never run `bmad setup`, `setup.py` or `npx skills` from this migration: `bmad setup` owns `_bmad/` and the skills folders.
 - Write config only under `[modules.skf]` in `_bmad/custom/config.toml`, and only for a key whose effective value still equals the SKF 13 default, or is one SKF 13 cannot use (an empty `sidecar_path`, or a value holding a placeholder such as `{value}`), which `target` says to replace. Never edit `_bmad/config.toml`, `[core]` or another module's table.
 - Never touch `_bmad/skf/scripts/` (SKF 13's module root), the sidecar folder `_bmad/_memory/forger-sidecar/` or the output folders.
-- Nothing is deleted. After approval, each SKF 12 entry moves into the backup folder at its path from the project root. The backup holds a `.gitignore` of `*`, so it is never committed, and it is the user's to keep or delete. The only folders removed are the ones a move left empty inside a skills folder's `shared/`.
-- In a skills folder's `shared/`, move only what SKF 12 installed: a file the manifest's `files.ide_skills` lists, or one identical to the same path under `_bmad/skf/shared/`. Leave every other file there and name it in the report.
+- Nothing is deleted. After approval, each SKF 12 entry moves into the backup folder at its path from the project root. The backup holds a `.gitignore` of `*`, so it is never committed, and it is the user's to keep or delete. The only folders removed are the ones a move left empty inside a skills folder's `shared/` or `knowledge/`.
+- In a skills folder's `shared/` or `knowledge/`, move only what SKF 12 installed: a file the manifest's `files.ide_skills` lists, or one identical to the same path under `_bmad/skf/shared/` (for `knowledge/`, `_bmad/skf/knowledge/`). Leave every other file there and name it in the report.
 - The one write outside `_bmad/` and the backup is a `_bmad/_memory/` line added to the project's `.gitignore` when no line there keeps the sidecar out of git.
 """
 
@@ -51,7 +51,7 @@ guide = """
 
 - Make `{project-root}/.skf-v12-backup-<YYYYMMDD-HHMM>/` holding a `.gitignore` of `*`.
 - Read `_bmad/skf/config.yaml`, and the effective table with `uv run "{project-root}/_bmad/scripts/resolve_config.py" --project-root "{project-root}" --key modules.skf`. Restore each of `skills_output_folder`, `forge_data_folder`, `sidecar_path`, `health_check_repo`, `health_check_autosubmit`, `ides` and `snippet_skill_root_override` whose effective value still equals its default in the installed `bmod-skf/bmod.toml` and differs from the SKF 12 value (compare folders as the paths they name, `ides` as a set of names, a comma-separated string as its items). A value SKF 13 cannot use counts as unset on either side: an empty `sidecar_path`, or a folder holding a placeholder such as `{value}`, the template BMAD v6 left unfilled. An effective value of that kind is replaced even when SKF 12's value is the same: with the default. Skip an empty SKF 12 folder value. SKF 12 counted `health_check_autosubmit` as on only for an unquoted lowercase `true`. Copy `_bmad/custom/config.toml` into the backup when it exists, then set each value under `[modules.skf]` there: a folder relative to the project gets a `{project-root}/` prefix, and `ides` is a TOML array. BMAD appends an array to the one a lower layer sets, so when one holds `ides`, write only the names it lacks. Run the resolver again; when a value does not read back, put the file back from the backup.
-- In every skills folder of the project, pick the `shared/` files to move, as `precautions` says, while `_bmad/skf/shared/` is still there to compare with. Then move into the backup, each at its path from the project root: every entry of `_bmad/skf/` but `scripts/`, `_bmad/_config/skf-manifest.yaml`, `_skf-learn/`, each `skf-*` folder with no `bmod.toml` in a skills folder, and those `shared/` files. Use a plain move, never a delete.
+- In every skills folder of the project, pick the `shared/` and `knowledge/` files to move, as `precautions` says, while `_bmad/skf/shared/` and `_bmad/skf/knowledge/` are still there to compare with. Then move into the backup, each at its path from the project root: every entry of `_bmad/skf/` but `scripts/`, `_bmad/_config/skf-manifest.yaml`, `_skf-learn/`, each `skf-*` folder with no `bmod.toml` in a skills folder, and those `shared/` and `knowledge/` files. Use a plain move, never a delete.
 - When no line of `.gitignore` keeps `_bmad/_memory/` out of git, add `_bmad/_memory/`.
 """
 
@@ -60,7 +60,7 @@ checklist = [
   '`uv run "{project-root}/_bmad/scripts/resolve_config.py" --project-root "{project-root}" --key modules.skf` prints every value the plan restored, as `effective` does in the `--json` result.',
   "`_bmad/skf/` holds only `scripts/` (`checks.module_folder_holds_only_scripts`).",
   "`_bmad/_config/skf-manifest.yaml` is gone from the project and is in the backup (`checks.no_skf_manifest`).",
-  "No skills folder in the project holds `shared/scripts/skf-preflight.py` or an `skf-*` folder without `bmod.toml` (`checks.no_ide_leftovers`; `checks.ide_leftovers` names any left).",
+  "No skills folder in the project holds `shared/scripts/skf-preflight.py`, `knowledge/skf-knowledge-index.csv` or an `skf-*` folder without `bmod.toml` (`checks.no_ide_leftovers`; `checks.ide_leftovers` names any left).",
   "The backup folder exists, holds every moved entry and a `.gitignore` of `*` (`checks.backup_ignores_itself`), and `git status` does not list it.",
   '`uv run "{project-root}/_bmad/skf/scripts/skf-preflight.py" --project-root "{project-root}" --config-only` prints `"status": "ok"` with no warning about SKF 12 files (`checks.preflight_config_ok`).',
   'A second `migrate --project-root "{project-root}" --dry-run --json` prints `"status": "nothing-to-do"`, and no `detect` signal is present (a `"status": "leftovers"` names the SKF 12 files still there).',

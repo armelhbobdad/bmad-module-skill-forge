@@ -345,6 +345,10 @@ async function readProjectState(projectDir, { homeDir = os.homedir() } = {}) {
     const dir = path.join(root, folder);
     if (await isFile(path.join(dir, 'shared', 'scripts', 'skf-preflight.py')))
       v12Signals.push(`${posix(folder)}/shared/scripts/skf-preflight.py`);
+    // The knowledge/ folder the installers before 12.0.0 copied beside shared/: every release from 1.0.0 to 11.x
+    // shipped this index in it.
+    if (await isFile(path.join(dir, 'knowledge', 'skf-knowledge-index.csv')))
+      v12Signals.push(`${posix(folder)}/knowledge/skf-knowledge-index.csv`);
     for (const name of await namesIn(dir)) {
       if (!name.startsWith('skf-')) continue;
       const stat = await lstatOrNull(path.join(dir, name));

@@ -397,4 +397,5 @@ module.exports = {
   removeAllSkfSkills,
   removeEmptyFolders,
   SkillsCliInstallError,
+  SUPPORT_FOLDERS,
 };
