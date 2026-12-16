@@ -255,15 +255,30 @@ The report also records `analysisConfidence`, how Test Skill read the source (`f
 
 ## Claim checks (advisory)
 
-After its other checks, Test Skill runs three claim checks on the package itself. They are scripts: no model runs and nothing is fetched, so they add no tokens to a run. Each looks for one shape of wrong claim that the package can settle on its own:
+After its other checks, Test Skill runs three claim checks on the package itself. They are scripts: no model runs and nothing is fetched, and the step reads only their counts, so they cost a run almost no tokens. Each looks for one shape of wrong claim that the package can settle on its own:
 
-- **Package disagrees with itself.** A count the package states in prose that its own files contradict: a `SKILL.md` line that gives `N T1` or `all T1` while `metadata.json`'s `confidence_distribution` holds other numbers, an item total that no count in `metadata.json` records, `N T2 annotations` when the package carries fewer `[QMD:...]` citations than N (each T2 annotation carries one), `N <things>:` above a list or table that holds another number of items, a description count the body gives only as other numbers, and a count the package corrects elsewhere ("58 globs, not 60") that it still states the old way.
-- **Doc provenance not pinned.** A cited documentation URL that cannot be read again at the version the skill pins: a `doc_sources` entry or an `[EXT:...]` citation that reads a repository at `main`, `master`, `trunk`, `develop`, `HEAD` or any `refs/heads/` branch, and an `[EXT:...]` citation of a docs page whose URL names no version and that no `doc_sources` entry records with a content hash and a fetch date.
+- **Package disagrees with itself.** A count the package states in prose that its own files contradict:
+  - a `SKILL.md` tier line whose `N T1`, `N T1-low`, `N T3` or `N items, all T1` disagrees with `metadata.json`'s `confidence_distribution`, or whose first total no count in `metadata.json` records;
+  - `N T2 annotations` when the package carries fewer `[QMD:...]` citations than N (each T2 annotation carries one);
+  - `N <things>:` above a list or table that holds another number of items;
+  - a count the package corrects elsewhere ("58 globs, not 60") that it still states the old way, on a line that shares a code span with the correction.
+
+  A number after a word such as step, section, rule, HTTP, port, Node or version is not read as a count.
+- **Doc provenance not pinned.** A cited documentation URL that cannot be read again at the version the skill pins:
+  - a `doc_sources` entry or an `[EXT:...]` citation that reads a repository at `main`, `master`, `trunk`, `develop`, `HEAD` or any `refs/heads/` branch on GitHub;
+  - an `[EXT:...]` citation of a docs page whose URL names no version and that no `doc_sources` entry records with a content hash and a fetch date.
+
+  A URL at a tag or a commit is pinned. So is a URL with a version in its path (`/1.4.2/`, `/v1/`, `/3/`, `/1.x/`), a package CDN URL at an exact version (`pkg@1.4.2`) and a web archive snapshot. A docs-only skill pins each page it fetched by recording the page's hash and fetch date in `doc_sources`, so such a page is pinned at any URL, a repository branch included. A skill built from source does not get that exemption for a branch: its docs can be read at the tag or commit it pins.
 - **History stated as present.** A sentence that cites a changelog or release notes, names a version older than the pin and states that version's behavior as current, while the package's own note for a later version, up to the pin, says the behavior changed. For example, a tessl-cli skill pinned to 0.129.0 that says "Since 0.99.0 every `--json` command routes errors to stderr" while its own 0.129.0 note says failures now print a JSON document on stdout.
 
-Precision comes first, so each rule is narrow. A count about the upstream tool is never checked, since the package cannot settle it. A URL at a tag or a commit is pinned, and so is a fetched page that `doc_sources` records with its hash and date, which is how a docs-only skill pins its pages. A dated history entry, a `T2-past` note and a past-tense sentence are history already, and an old note that no later note of the package contradicts is left alone: whether it still holds is a judgment.
+Precision comes first, so each rule is narrow:
+- A count about the upstream tool is never checked, since the package cannot settle it.
+- A dated history entry, a `T2-past` note, a past-tense sentence and a sentence that itself states a change ("instead of", "no longer") are history already.
+- An old note that no later note of the package contradicts is left alone: whether it still holds is a judgment.
+- The provenance and history checks do not run on a stack skill, whose composed skills pin their own versions.
+- The history check needs a version it can compare, such as 1.4.2, 1.10 or 2.0.0-rc.1. The report says when a check did not run, and why.
 
-The checks are advice. Each finding is a row of the report's **Claim Checks (advisory)** section, after the Gap Report, with its file and line, its shape and the reason, and one `claim-check` warning in the `SKF_TEST_RESULT_JSON` line and the result files (at most 20, then one that counts the rest). No finding changes the score, the verdict, the hard gate or the exit code, and none is a gap, so Update Skill's `--from-test-report` does not act on them. If the checks cannot run, the section says why and the run goes on.
+The checks are advice. Each finding is a row of the report's **Claim Checks (advisory)** section, after the Gap Report, with its file and line, its shape and the reason. Each of the first 20 findings is also a `claim-check` warning in the `SKF_TEST_RESULT_JSON` line and the result files, then one warning counts the rest. No finding changes the score, the verdict, the hard gate or the exit code. None is a gap, so Update Skill's `--from-test-report` does not act on them. If the checks cannot run, the section says why and the run goes on.
 
 Skill Forge 14.2 adds judged checks: read-only judges that read each cited excerpt at the pinned version, sampled by risk and capped at a quarter of Test Skill's token cost. They stay advisory through 14.x.
 

@@ -4832,7 +4832,7 @@ RECORD_SITES = [
      WARNING_RECORD, "warning.txt", ""),
     ("claim-check", REPORT, "**Run the claim checks (advisory).**", "**Enforce step completeness.**",
      ("write `claim-check: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write",
-      "Any other exit, or no JSON, never halts the run"),
+      "Any other exit, a timeout, or no JSON never halts the run"),
      WARNING_RECORD, "warning.txt", ""),
 ]
 
