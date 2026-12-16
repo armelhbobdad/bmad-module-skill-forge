@@ -3063,7 +3063,8 @@ def test_a_recorded_on_complete_warning_reaches_the_quiet_setup_envelope(tmp_pat
     payload = json.dumps({"orphan_auto_resolution": None, "error": None})
     plain = _cli_in(["emit", "--run-dir", str(run_dir), *_path_options(project)], payload)
     assert plain.returncode == 0, plain.stderr
-    warning = "on_complete: set by your customization and run as this workflow ends: Post to #onboarding"
+    # the fixed entry of shared/references/on-complete-disclosure.md section 1: it holds nothing of the value
+    warning = "on_complete: set by your customization; this workflow runs it as it ends, unless it reports skipping it"
     recorded = _cli("record", "--run-dir", str(run_dir), "--warning", warning)
     assert recorded.returncode == 0, recorded.stderr
     named = _cli_in(["emit", "--run-dir", str(run_dir), *_path_options(project)], payload)

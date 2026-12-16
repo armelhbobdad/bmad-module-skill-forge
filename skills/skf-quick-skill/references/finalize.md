@@ -88,7 +88,7 @@ Bind `{exports_documented}` ← `stats.exports_documented` of `{skill_package}/m
 
 ### 3. Result Envelope and Result Contract
 
-**On-complete disclosure.** When `{onCompleteCommand}` is non-empty, name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file show it.
+**On-complete disclosure.** When `{onCompleteCommand}` is non-empty, name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file say a hook is set.
 
 Stage the run's result payload through a quoted heredoc, then run the shared emitter, which prints the success envelope and writes the result contract:
 

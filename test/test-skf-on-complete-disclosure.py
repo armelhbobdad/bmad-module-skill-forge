@@ -5,14 +5,19 @@
 Setup Forge and Verify Stack. One shared reference, skills/bmod-skf/scripts/shared/references/on-complete-disclosure.md,
 holds the two things every run does about it, and each step that runs the hook points at it:
 
-- section 1: before the emitter builds the result envelope, record the hook as a run warning, so a
-  headless or quiet caller, which reads only the envelope, sees it (Campaign records it after its hook,
-  which runs before its envelope);
-- section 2: once the hook has run, display "Ran the on_complete instruction from your customization: ...".
+- section 1: before the emitter builds the result envelope, record a fixed warning that says a hook is
+  set, so a headless or quiet caller, which reads only the envelope, sees it (Campaign records it after
+  its hook, which runs before its envelope);
+- section 2: once the hook has run, display "Ran the on_complete hook from your customization: ...", the
+  value's first 80 characters in an interactive run only.
+
+The value never reaches a result file or headless output (review round 1 of #1375): a user may keep a
+webhook URL or a token in it, in the `.user.toml` file git ignores, while result files sit in committed
+folders and headless output lands in CI logs.
 
 This file finds every step file that runs the hook and checks that it points at both sections in that
-order, and it runs section 1's command against the real emitter: the warning reaches the envelope as
-written, a value holding `$( )` or a backtick is never run, and nothing but `warnings` changes.
+order, and it runs section 1's command against the real emitter: the entry reaches the envelope as
+written, holds nothing of the value, and changes nothing but `warnings`.
 """
 from __future__ import annotations
 
@@ -92,19 +97,66 @@ def test_each_step_that_runs_the_hook_points_at_both_sections(site):
     if site in HOOK_BEFORE_ENVELOPE:
         assert hook < record < emits[-1], f"{site}: the hook is named after it runs and before the envelope"
         assert "uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}\n```" in text
-        assert 'add `--run-dir "{campaignWorkspacePath}/_on-complete"` to this command' in text
+        assert 'add `--run-dir "{run_dir}"` to the emit command, whichever payload it reads' in text
+        assert "_on-complete" not in text
+        # a run folder of its own under .skf-run, never in the committed campaign workspace, removed either way
+        assert 'mktemp -d "{project-root}/_bmad-output/.skf-run/skf-campaign-XXXXXXXX"' in text
+        assert 'remove that folder whether or not the emitter printed a line: `rm -rf "{run_dir}"`' in text
     else:
         assert any(record < e < hook for e in emits), f"{site}: the warning is recorded before the envelope is built"
 
 
+ENTRY = "on_complete: set by your customization; this workflow runs it as it ends, unless it reports skipping it"
+
+
 def test_the_shared_reference_gives_the_line_and_the_warning():
     text = _read(SHARED)
-    assert '"Ran the on_complete instruction from your customization: <its first 80 characters>"' in text
-    assert "`on_complete: set by your customization and run as this workflow ends: <its first 80 characters>`" in text
-    assert "cut after its 80th character, with `...` added when it was longer" in text
-    assert "never with `echo`" in text
-    assert "a warning never changes a run's `status` or exit code" in text
     assert re.findall(r"^## (\d)\. ", text, flags=re.M) == ["1", "2"]
+    first = text[text.index("## 1. "):text.index("## 2. ")]
+    second = text[text.index("## 2. "):]
+    # Section 1 records fixed text: the value, which can hold a URL or a token, never reaches a result file.
+    assert f"--warning '{ENTRY}'" in _record_command()
+    assert "{onCompleteCommand}" not in first and "80 characters" not in first
+    assert "holds nothing of the value" in first
+    assert "a warning never changes a run's `status` or exit code" in first
+    # Section 2: the value only in an interactive run; a headless run's output lands in CI logs.
+    assert ('- In an interactive run: "Ran the on_complete hook from your customization: <its first 80 '
+            'characters>"') in second
+    assert '- In a headless run: "Ran the on_complete hook from your customization.", without the value.' in second
+    assert "cut after its 80th character, with `...` added when it was longer" in second
+    assert "instruction from your customization" not in text
+    assert "a quiet Setup Forge run, which displays nothing but its envelope, displays neither line" in " ".join(
+        second.split()).replace("A quiet", "a quiet")
+
+
+def test_stack_and_export_record_the_entry_in_their_own_warning_forms():
+    """Stack's warnings read `[<step>/<severity>] <code>: <message>` and Export's `<code>: <skill>: <detail>`."""
+    text = " ".join(_read(SHARED).split())
+    schemas = SRC / "bmod-skf" / "scripts" / "schemas"
+    stack = json.loads(_read(schemas / "skf-stack-result-envelope.v1.json"))["properties"]["warnings"]["description"]
+    export = json.loads(_read(schemas / "skf-export-result-envelope.v1.json"))["properties"]["warnings"]["description"]
+    assert "'[<step>/<severity>] <code>: <message>'" in stack and "'<code>: <skill>: <detail>'" in export
+    assert "so it records `[step-09/info] on_complete: set by your customization; ...`" in text
+    assert "so it records `on_complete: -: set by your customization; ...` (`-` because the hook names no skill)" in text
+    assert "# Step 9: Stack Skill Report" in _read(SRC / "skf-create-stack-skill" / "references" / "report.md")
+    run_folder = _read(SRC / "skf-export-skill" / "references" / "result-envelope.md")
+    assert "summary.md \u00a76 also records `on_complete: -: ...` before its emitter" in run_folder
+    campaign = json.loads(_read(schemas / "skf-campaign-result-envelope.v1.json"))["properties"]["warnings"]
+    assert "the on_complete entry step 11 \u00a74 records" in campaign["description"]
+
+
+def test_update_skill_names_the_hook_only_when_a_run_can_run_it():
+    text = _read(SRC / "skf-update-skill" / "references" / "report.md")
+    assert ("When it is non-empty, and `detect_only_mode` and `dry_run_mode` are both false (a read-only run never "
+            "runs the hook), name it among the run's warnings") in text
+
+
+def test_no_record_command_carries_the_value():
+    """No step hands the hook's value to the run sink, the result file or the result line."""
+    for site in sorted(SITES):
+        for line in _read(SRC / site).splitlines():
+            if "record --run-dir" in line:
+                assert "onComplete" not in line and "on_complete}" not in line, (site, line)
 
 
 def test_setup_forge_names_the_hook_only_in_the_quiet_envelope():
@@ -143,22 +195,16 @@ def _emit(run_dir: Path | None, payload: dict, cwd: Path) -> dict:
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
 def test_the_recorded_warning_reaches_the_envelope_and_changes_nothing_else(tmp_path):
-    hook = "./notify.sh --channel 'ops' \"$(touch pwned)\" `id` $HOME " + "x" * 80
-    shown = (hook[:80] + "...").replace("\n", " ")
-    warning = f"on_complete: set by your customization and run as this workflow ends: {shown}"
-    run_dir = tmp_path / "_on-complete"
-    run_dir.mkdir()
-    # Section 1: a file write (never echo), then the fenced commands as written.
-    (run_dir / "on-complete-warning.txt").write_text(warning + "\n", encoding="utf-8")
+    run_dir = tmp_path / ".skf-run" / "skf-campaign-abcd1234"
+    run_dir.mkdir(parents=True)
     command = (_record_command().replace("uv run {emitEnvelopeHelper}", f'"{sys.executable}" "{EMITTER.as_posix()}"')
                .replace("{run_dir}", run_dir.as_posix()))
     proc = subprocess.run(["bash", "-c", command], capture_output=True, text=True, encoding="utf-8", timeout=60,
                           cwd=tmp_path)
     assert proc.returncode == 0, proc.stderr
-    assert not (tmp_path / "pwned").exists()
-    assert not (run_dir / "on-complete-warning.txt").exists()
     [recorded] = (run_dir / "warnings.jsonl").read_text(encoding="utf-8").splitlines()
-    assert json.loads(recorded) == warning
+    assert json.loads(recorded) == ENTRY
+    warning = ENTRY
 
     payload = {"status": "success", "skills_completed": 2, "skills_failed": 1,
                "campaign_report_path": "/w/campaign-report.md", "decision_log": "/w/_campaign-decision-log.md"}

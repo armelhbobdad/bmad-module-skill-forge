@@ -129,7 +129,7 @@ No context file, snippet, export manifest or result file was written, and no `on
 
 ### 6. Result Contract and Envelope
 
-**On-complete disclosure.** Outside a dry run, when `{onCompleteCommand}` is non-empty and `{run_dir}` is bound (a headless run), name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file show it.
+**On-complete disclosure.** Outside a dry run, when `{onCompleteCommand}` is non-empty and `{run_dir}` is bound (a headless run), name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file say a hook is set.
 
 Build the run's `SKF_EXPORT_RESULT_JSON` envelope, and outside a dry run its result files, with the shared emitter `{emitEnvelopeHelper}` (resolved at SKILL.md On Activation §4). Pass the payload on stdin in a quoted heredoc, so no value is expanded, with each path written with `/` in place of `\` so every value stays a JSON string, and never type the envelope or a result file yourself:
 
