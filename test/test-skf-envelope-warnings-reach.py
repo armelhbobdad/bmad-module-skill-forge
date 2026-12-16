@@ -12,6 +12,8 @@ that never got there:
 - Create Skill step 7, Update Skill and Stack Skill: a skipped security scan, whose reason went only to
   the evidence report or the validation results (Quick Skill already records it).
 - Quick Skill step 3: the extractor's `warnings[]`, which §3 left for §5 and §5 never showed or recorded.
+  §5 shows them, less the advice for a star from another package (`external_stars`), and step 4 records
+  them on [C], once the extraction is final.
 """
 from __future__ import annotations
 
@@ -75,6 +77,19 @@ def test_create_skill_records_a_skipped_security_scan():
     assert "write `security-scan-skipped: {security_note}` to `{run_dir}/security-warning.txt`" in quick
 
 
+def test_create_skill_step_8_shows_each_recorded_warning_once():
+    """Step 8 lists the run log beside the scan row, so the skipped scan it now records shows once, and the
+    embedder entry step 2b already showed in this run is not shown again (the envelope still carries it)."""
+    report = _read("skf-create-skill", "references", "report.md")
+    section = _section(report, "### 3. Display Warnings", "### 4.")
+    assert ("A skipped security scan is one warning: show the log's `security-scan-skipped: <note>` entry, "
+            "not the scan row's note again.") in section
+    assert ("Leave out the log's `ccc_embedder_remote` entry, whose Embedder line step 2b showed in this run"
+            in section)
+    discover = _read("skf-create-skill", "references", "ccc-discover.md")
+    assert "which the result envelope carries (step 8 does not list it again)" in discover
+
+
 def test_update_skill_records_a_skipped_security_scan():
     text = _read("skf-update-skill", "references", "verify-publish.md")
     assert "**Warnings go to the run log.**" in text
@@ -95,9 +110,45 @@ def test_quick_skill_shows_and_records_the_extractor_warnings():
     section = _section(_read("skf-quick-skill", "references", "quick-extract.md"),
                        "### 5. Report Extraction Summary", "### 6.")
     assert "- **Extractor warnings:**" in section
-    assert ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/extract.json"'
-            in section)
-    assert "each `{run_dir}/extract-module-<n>.json` the multi-module loop wrote" in section
+    assert "then of each `{run_dir}/extract-module-<n>.json`'s, in order" in section
+    # An external star adds no name (§3), so its advice to pass the module as an entry is left out.
+    assert ("leaving out the warning of each record §4 lists in `external_stars`, the one that starts with the "
+            "record's `file`, then `line`, its `line` and a colon, then its `statement` in backticks") in section
+    # Recorded once the extraction is final: a re-extraction under another scope runs §5 again.
+    assert "record --run-dir" not in section
+    assert "Step 4 records these warnings in the result envelope once the extraction is final, on its [C]" in section
+    compile_step = _read("skf-quick-skill", "references", "compile.md")
+    assert "- **IF C**: Record the extractor warnings (below), then load" in compile_step
+    record = _section(compile_step, "**Record the extractor warnings** on [C]", "#### Gate:")
+    assert "headless included, and only then" in record
+    assert "the `external_stars` ones left out" in record
+    assert ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file '
+            '"{run_dir}/extract-warnings.json"') in record
+    # §1 of step 3 deletes `extract*.json`, the staged list included, before a re-extraction.
+    assert "-name 'extract*.json' -delete" in _read("skf-quick-skill", "references", "quick-extract.md")
+
+
+def test_an_external_star_warning_names_its_record(tmp_path):
+    """The warning for `export * from 'other-pkg'` starts with the file, line and statement of its
+    `unlisted[]` record, which §4 keeps in `external_stars`, so step 3 §5 can leave it out exactly."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "index.ts").write_text("export * from 'other-pkg';\nexport const a = 1;\n", encoding="utf-8")
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "quick", "--language", "ts",
+                           "--source-root", str(src), "--entry-file", "index.ts"],
+                          capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)
+    [star] = [r for r in out["unlisted"] if r["specifier"] == "other-pkg"]
+    prefix = f"{star['file']} line {star['line']}: `{star['statement']}`"
+    assert [w for w in out["warnings"] if w.startswith(prefix)] == [
+        f"{prefix} passes on names from a module quick mode does not read: "
+        "pass that module as an entry too, or read it by eye"]
+    # The list step 4 stages leaves it out, and records the rest as written.
+    kept = [w for w in out["warnings"] if not w.startswith(prefix)]
+    staged = tmp_path / "extract-warnings.json"
+    staged.write_text(json.dumps({"warnings": kept}), encoding="utf-8")
+    assert _record(tmp_path / "run", "--warnings-file", str(staged)) == kept
 
 
 def test_the_extractor_output_records_as_it_stands(tmp_path):

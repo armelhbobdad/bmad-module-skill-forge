@@ -69,7 +69,7 @@ Before §1's banner, bind the counts from the promoted `{skill_package}/metadata
 
 ### 3. Display Warnings (If Any)
 
-If the run has warnings, display them, each once: those from extraction, validation, enrichment and step 7's security scan, and each one `{run_dir}/warnings.jsonl` holds (one JSON string per line), where steps record theirs, including those of step 7 and later, such as the `-extraction` QMD collection's embed warning:
+If the run has warnings, display them, each once: those from extraction, validation, enrichment and step 7's security scan, and each one `{run_dir}/warnings.jsonl` holds (one JSON string per line), where steps record theirs, including those of step 7 and later, such as the `-extraction` QMD collection's embed warning. A skipped security scan is one warning: show the log's `security-scan-skipped: <note>` entry, not the scan row's note again. Leave out the log's `ccc_embedder_remote` entry, whose Embedder line step 2b showed in this run:
 
 "**Warnings:**
 - {warning_1}

@@ -140,11 +140,13 @@ Display: **Select:** [C] Continue to Validation · [E] Edit description · [S] A
 
 #### Menu Handling Logic:
 
-- **IF C**: Load, read entire file, then execute {nextStepFile}.
+- **IF C**: Record the extractor warnings (below), then load, read entire file, then execute {nextStepFile}.
 - **IF E**: Ask the user for a replacement description ("New description (1–1024 chars; SKF Skill Check scores it in full only with a `Use when` clause and at least 50 chars):"). When the reply is empty, blank (whitespace only) or over 1024 characters, say that a description holds 1 to 1024 characters and ask again; otherwise use it as written, as §2 uses an override. Write `{run_dir}/SKILL.md` again through §2's quoted heredoc with the new frontmatter `description`, stage `{run_dir}/metadata-input.json` again with the new description and run §3's renderer command again, so `{run_dir}/metadata.json` carries it, then re-render the §5 preview from the files and redisplay this menu. Do not edit `metadata.json` by hand, and do not re-run extraction.
 - **IF S**: Ask the user for an adjusted `scope_hint` ("New scope (e.g. `src/server/`, `packages/core/`):") and optionally a `language_hint`. A non-empty new language hint sets `language` to it, `language_resolution` to `hint` and `detected_languages` to `[]`, as step 1 §4 does for a hint. Update the extraction context with the new hints and delete the drafts (`rm -f "{run_dir}/SKILL.md" "{run_dir}/context-snippet.md"`), then load `references/quick-extract.md` to re-extract. The new extraction returns to §1 of this step on completion. Discards the prior compiled output.
 - **IF Q**: HARD HALT with **exit code 6 (user-cancelled)**: "Compilation cancelled. No files written." Stage `{"phase": "compile", "halt_reason": "user-cancelled", "reason": "Compilation cancelled. No files written.", "skill_package": null}` as `{run_dir}/halt.json` (`references/halt-contract.md`). Do not proceed to validation; do not write any artifacts.
 - **IF Any other**: Help the user adjust the compiled output (a free-form revision request): write the changed draft, `{run_dir}/SKILL.md` or `{run_dir}/context-snippet.md`, again through its quoted heredoc, then re-render the §5 preview from the files and redisplay the menu.
+
+**Record the extractor warnings** on [C], headless included, and only then: the extraction is final, so a scope [S] or §4.5's [R] discarded leaves no warning behind. Stage the warnings step 3 §5 lists under **Extractor warnings** (each copied as written, the `external_stars` ones left out) through a quoted heredoc as `{run_dir}/extract-warnings.json`, `{"warnings": [...]}` (`[]` when it lists none), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/extract-warnings.json"`. If the call fails, go on: the warnings are advisory.
 
 #### Gate:
 
