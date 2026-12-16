@@ -516,7 +516,7 @@ def test_the_run_folder_lists_every_code_the_steps_name_at_its_site():
         "gotchas_left_off", "gotchas_carried", "gotchas_dropped_stale", "snippet_trimmed", "orphan_context_malformed",
         "managed_section_skipped_integrity", "managed_section_skipped_deprecated",
         "managed_section_skipped_missing_snippet", "managed_section_skipped_malformed_snippet",
-        "managed_section_warning", "claude_md_imports_agents_md"}
+        "managed_section_warning", "claude_md_imports_agents_md", "security_rescan"}
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")

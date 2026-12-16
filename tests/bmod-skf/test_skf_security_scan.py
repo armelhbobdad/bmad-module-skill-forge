@@ -982,6 +982,34 @@ def test_each_workflow_runs_the_helper_and_keeps_the_scan_out_of_skill_check(wor
     assert "within two minutes" not in text
 
 
+EXPORT = SRC / "skf-export-skill"
+
+
+def test_export_rescans_each_package_it_exports_as_advice_only():
+    """N09: the dogfood edited packages after Create Skill, so Export scans the exact package it records, after its
+    last write. Advice only: no halt, no status or exit code, the findings go to `warnings` under one code."""
+    activation = (EXPORT / "SKILL.md").read_text(encoding="utf-8")
+    assert (f"Bind `{{securityScanHelper}}` \u2190 {HELPER_PATH} too (step 3 \u00a79d), but do not check it here"
+            in activation)
+    update = (EXPORT / "references" / "update-context.md").read_text(encoding="utf-8")
+    rescan = update[update.index("### 9d. Re-scan Each Exported Package"):]
+    assert update.index("### 9c. Write the Snippets") < update.index("### 9d. Re-scan Each Exported Package")
+    assert re.findall(r'uv run \{securityScanHelper\} run --package "[^"]+"', update) == [
+        'uv run {securityScanHelper} run --package "{resolved_skill_package}"']
+    flat = " ".join(rescan.split())
+    for needed in ("`{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root",
+                   "rely on the JSON it prints, never on an exit code", "skf-security-scan.py missing",
+                   "skf-security-scan.py printed no result", "the export stands",
+                   "it changes no status, exit code or result field but `warnings`", "Never HALT here",
+                   "A dry run never reaches it", "with the code `security_rescan`",
+                   f"it stops scanning at {mod.DEFAULT_TIMEOUT_SEC} seconds"):
+        assert needed in flat, needed
+    assert "HALT (" not in rescan
+    envelope = (EXPORT / "references" / "result-envelope.md").read_text(encoding="utf-8")
+    assert "- `security_rescan`: update-context \u00a79d" in envelope
+    assert "| Security re-scan |" in (EXPORT / "references" / "summary.md").read_text(encoding="utf-8")
+
+
 def test_the_helper_runs_whether_or_not_skill_check_is_available():
     quick, create, update, stack = (STEP_FILES[name].read_text(encoding="utf-8") for name in
                                     ("quick-skill", "create-skill", "update-skill", "create-stack-skill"))

@@ -11,7 +11,7 @@ To present a complete export summary showing all files written, token counts, an
 ## Rules
 
 - Focus only on summarizing what was done and providing next steps: the only files this step writes are the result files the emitter writes in §6 (none on a dry run)
-- **Multi-skill mode:** emit ONE consolidated summary and ONE result contract for the whole batch. The files-written table lists every skill in `skill_batch` (one row per skill's `context-snippet.md` + one row per target managed-section file, shared across the batch). The result contract's `outputs` enumerates every context-snippet file, every target context file and the manifest. Distribution instructions (§2) key off `source_authority` per skill: present one block per distinct authority value observed in the batch, listing the skills it applies to.
+- **Multi-skill mode:** emit ONE consolidated summary and ONE result contract for the whole batch. The files-written table lists every skill in `skill_batch` (one row per skill's `context-snippet.md` and one Security re-scan row per skill, from step 3 §9d, + one row per target managed-section file, shared across the batch). The result contract's `outputs` enumerates every context-snippet file, every target context file and the manifest. Distribution instructions (§2) key off `source_authority` per skill: present one block per distinct authority value observed in the batch, listing the skills it applies to.
 
 ## MANDATORY SEQUENCE
 
@@ -36,6 +36,7 @@ To present a complete export summary showing all files written, token counts, an
 | {target-file-N} managed section | {✅ updated ({case}) / ⚠️ skipped / 👁️ previewed} | ~{t} |
 | {each file in `orphans_cleared`} managed section | ✅ cleared | n/a |
 | Package structure | ✅ validated | ~{t} total |
+| Security re-scan | {✅ pass / ⚠️ warn ({the number of findings}, advice only) / ⚠️ skipped ({rescan_note}) / 👁️ not run (dry run)} | n/a |
 
 **Total context cost:** ~{always-on-tokens} tokens always-on, ~{on-trigger-tokens} tokens on-trigger"
 

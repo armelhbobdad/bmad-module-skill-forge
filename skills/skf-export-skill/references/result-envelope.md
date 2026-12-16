@@ -26,6 +26,7 @@ The Run log rule of SKILL.md's Workflow Rules records each warning a step displa
 - `orphan_context_malformed`: update-context §3b
 - `managed_section_skipped_integrity`, `managed_section_skipped_deprecated`, `managed_section_skipped_missing_snippet`, `managed_section_skipped_malformed_snippet` and `managed_section_warning`: update-context §4c
 - `claude_md_imports_agents_md`: update-context §8
+- `security_rescan`: update-context §9d, the re-scan of each exported package (advice only: it never changes `status` or `exit_code`)
 
 ## Emission rule
 

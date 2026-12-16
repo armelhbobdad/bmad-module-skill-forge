@@ -806,8 +806,11 @@ def test_step_3_writes_the_snippets_last_after_the_gate():
     assert "write the targets (§9), record the export (§9b) and write the snippets (§9c)" in gate
     cancel = next(line for line in gate.splitlines() if line.startswith("- **[X]**"))
     assert "delete the `{export_stage_dir}` folder" in cancel and "§9c" not in cancel
-    last = _section(update, "### 9c. Write the Snippets", None)
+    last = _section(update, "### 9c. Write the Snippets", "### 9d. ")
     assert last.rstrip().endswith("Once every snippet is written, delete the `{export_stage_dir}` folder.")
+    # N09: §9d, after it, re-scans each package and writes nothing into one, so §9c's copy stays the last write
+    rescan = _section(update, "### 9d. Re-scan Each Exported Package", None)
+    assert _writes_into_the_package(rescan) == [] and "HALT (" not in rescan
     assert "the end of §9c" in _section(update, "### 2. Stage Folder", "### 3. ")
     rules = _section(_read(SKILL_MD), "## Workflow Rules", "## Stages")
     decision = next(line for line in rules.splitlines() if line.startswith("- **Snippet timing:**"))

@@ -174,7 +174,7 @@ Display one prompt that names every target, then each file in `orphans_to_clear`
 
 #### Gate handling
 
-- **[C]**: write the targets (§9), record the export (§9b) and write the snippets (§9c), then load, read entirely, and execute `{nextStepFile}`. §9 clears each file in `orphans_to_clear` once the targets are written, and with `--version` §9b points the `active` link at `{requested_version}` before it records the export.
+- **[C]**: write the targets (§9), record the export (§9b) and write the snippets (§9c), re-scan each package, which writes nothing (§9d), then load, read entirely, and execute `{nextStepFile}`. §9 clears each file in `orphans_to_clear` once the targets are written, and with `--version` §9b points the `active` link at `{requested_version}` before it records the export.
 - **[S]**, offered only when a target's `{import_agents_md}` is true: set `{import_agents_md}` ← false for every target, then do as [C]: the new `CLAUDE.md` holds the section alone.
 - **[X]** / `cancel` / `exit` / `:q`: delete the `{export_stage_dir}` folder, display "Cancelled: no context files were written." and HALT (exit code 6, `halt_reason: "user-cancelled"`, phase `update-context §8`).
 - **Any other input**: help the user respond, then redisplay this gate.
@@ -266,3 +266,17 @@ Report "**{skill-name}: context-snippet.md written** to `{resolved_skill_package
 On a failed copy, HALT (exit code 4, `halt_reason: "write-failed"`, phase `update-context §9c`) and report `{skill-name}: context-snippet.md was not written: {error}`. The context files, the export manifest and the snippets copied before it stay written: re-run `[EX] Export Skill` on the skills whose snippet was not written (this one and the ones after it).
 
 Once every snippet is written, delete the `{export_stage_dir}` folder.
+
+### 9d. Re-scan Each Exported Package
+
+**This section runs on every [C] path, last: after §9c, or after §9b when passive context is off. A dry run never reaches it.** A package can change after the workflow that built it scanned it (a hand edit, a correction block, the snippet §9c just wrote), so scan the exact folder this export records once more. The re-scan is advice only: whatever it reports, the export stands, and it changes no status, exit code or result field but `warnings`. Never HALT here.
+
+For each skill in `skill_batch`, use `{securityScanHelper}` (SKF's `skf-security-scan.py` helper under the module root, bound at SKILL.md On Activation §4) and, from `{project-root}`, run it on the skill's package with the longest timeout your shell tool takes (it stops scanning at 110 seconds, and one very long line can hold it past that):
+
+```bash
+uv run {securityScanHelper} run --package "{resolved_skill_package}"
+```
+
+It runs SKF's built-in security checks, which need no account or token and read the package without running any of it; rely on the JSON it prints, never on an exit code. Bind the skill's `{rescan_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{rescan_note}` ← its `note`. When `{securityScanHelper}` is missing, bind `skipped` and `skf-security-scan.py missing`; when the call prints no JSON object, bind `skipped` and `skf-security-scan.py printed no result`.
+
+Display "**{skill-name}: security re-scan {rescan_result}**: {rescan_note}", then, for `warn`, each `findings[]` entry's `text` on a line of its own. In a headless run, record them under SKILL.md's Run log rule with the code `security_rescan`, in one `record` call: for `warn`, the note (`security_rescan: {skill-name}: {rescan_note}`), then each of the first 20 `findings[]` entries' `text` (`security_rescan: {skill-name}: {its text}`); for `skipped`, `security_rescan: {skill-name}: scan skipped: {rescan_note}`. A `pass` records nothing. Step 5 lists `{rescan_result}` in the summary.
