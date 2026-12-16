@@ -1199,6 +1199,16 @@ STRAYED = {
     "float-tag": (f"---\nname: zod\ndescription: !!float abc\n---\n{QS_FULL_BODY}", "invalid-yaml"),
     "missing": (QS_FULL_BODY.lstrip("\n"), "missing"),
     "not-a-mapping": (f"---\n\n---\n{QS_FULL_BODY}", "not-a-mapping"),
+    # A `#` comment just above the closing line is YAML, never the body's first heading.
+    "comment-above-the-closing-line": (f"---\nname: zod\ndescription: {COLON}\n# license: MIT\n---\n{QS_FULL_BODY}",
+                                       "invalid-yaml"),
+    "bare-hash-above-the-closing-line": (f"---\nname: zod\ndescription: {COLON}\n#\n---\n{QS_FULL_BODY}",
+                                         "invalid-yaml"),
+    "comment-and-list-above-the-closing-line": (
+        f"---\nname: zod\ndescription: {COLON}\n# tools\n  - Read\n---\n{QS_FULL_BODY}", "invalid-yaml"),
+    "comment-and-blank-line-above-the-closing-line": (
+        f"---\nname: zod\ndescription: {COLON}\n# end\n\n---\n{QS_FULL_BODY}", "invalid-yaml"),
+    "comment-only": (f"---\n# nothing\n---\n{QS_FULL_BODY}", "not-a-mapping"),
 }
 # Shapes where a line the rebuild would replace could be body text: it keeps the file as written, and why.
 UNTOLD = {
@@ -1211,6 +1221,9 @@ UNTOLD = {
                                "line 5 follows a blank line, so it may start the body"),
     "comment-or-heading": (f"---\nname: zod\ndescription: {COLON}\n# zod\nNote: unofficial.\n{QS_FULL_BODY}",
                            "line 4 could be a YAML comment or Markdown body text"),
+    # After a blank line, `# zod` then `---` could be a comment and the closing line, or a heading and a break.
+    "comment-or-heading-above-a-dash-line": (f"---\nname: zod\ndescription: {COLON}\n\n# zod\n---\n{QS_FULL_BODY}",
+                                             "line 5 could be a YAML comment or Markdown body text"),
     "a-list": (f"---\n- zod\n- {COLON}\n---\n{QS_FULL_BODY}",
                "line 2 is neither YAML nor a Markdown heading, so it may be body text"),
     "no-heading": (f"---\nname: zod\ndescription: {COLON}\n",
@@ -1433,10 +1446,10 @@ def test_quick_skill_rebuilds_before_the_guarded_block() -> None:
     for needle in ("Read `rebuilt` and `note` (or `rebuild_error`) from `{run_dir}/frontmatter-rebuild.json`.",
                    "It leaves a frontmatter that parses alone (`rebuilt` false).",
                    "or holds one that is not valid YAML, such as a plain `description:` line that holds a second "
-                   "`: `, or not a YAML mapping,",
+                   "`: `, or one with no keys at all,",
                    "the two fields a quick skill's frontmatter holds, keeps the body",
-                   "`rebuild` never drops a line of the body. It exits 1 when a line it would replace could be body "
-                   "text",
+                   "A line indented under the frontmatter's keys counts as part of the frontmatter, even after a "
+                   "blank line. `rebuild` exits 1 when another line it would replace could be body text",
                    'Record the validation note "frontmatter rebuilt from metadata.json ({note})" too, which §6 lists '
                    "with the auto-fixed issues.",
                    'SKILL.md is then left as it was: record the validation note "frontmatter not rebuilt: {its `error:` '

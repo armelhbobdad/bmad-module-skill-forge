@@ -52,23 +52,26 @@ Subcommands:
   rebuild <skill-md> --metadata <metadata.json>
       When the frontmatter does not parse, write it again from the `name`
       and `description` of metadata.json, the two fields a quick skill's
-      frontmatter holds, keep the body, and use the file's line ending.
-      "Does not parse" means the file starts with a byte order mark, has
-      no frontmatter, has one that does not start on line 1, opens or
-      closes it with a line that is not a bare `---` (`--- `, `----`,
-      `...`), has no closing line before the body's first heading, or
-      holds one that is not valid YAML or not a YAML mapping to PyYAML or
-      to SKF Skill Check (skf-skill-check.py beside this script, which also
-      refuses a repeated key). Emits
+      frontmatter holds, keep the body as written, and use the file's line
+      ending. "Does not parse" means the file starts with a byte order
+      mark, has no frontmatter, has one after blank lines, opens it with
+      `--- ` or `----` or closes it with `--- `, `----` or `...`, has no
+      closing line before the body's first heading, or holds one that is
+      not valid YAML to PyYAML or to SKF Skill Check (skf-skill-check.py
+      beside this script, which also refuses a repeated key), or one with
+      no keys at all. Emits
         {"rebuilt": true|false, "cause": "bom"|"missing"|"displaced"|
          "opening"|"closing"|"unclosed"|"invalid-yaml"|"not-a-mapping"|
          null, "note": "..."|null}
       where `note` says in one line what was wrong; a frontmatter that
       parses is left alone (`rebuilt` false, exit 0) and metadata.json is
-      not read. It never drops a line of the body: the file is left as it
-      is, exit 1, when a line the rebuild would replace could be body text
-      (a code fence, a line that is neither YAML nor a heading, a `key:`
-      line after a blank line), when other text than blank lines comes
+      not read. A line indented under the frontmatter's keys is read as
+      YAML, even after a blank line. The file is left as it is, exit 1,
+      when another line the rebuild would replace could be body text (a
+      code fence, a line that is neither YAML nor a heading, as in a
+      frontmatter that is a YAML list or a single value, a `key:` line
+      after a blank line, or a `#` line that could be a comment or a
+      heading), when text other than blank lines, and no heading, comes
       before the frontmatter, or when nothing tells where the body starts.
       It is left as it is, exit 1, too when metadata.json cannot be read,
       is not a JSON object or has no non-empty string `name` and
@@ -392,15 +395,16 @@ def _layout(text: str) -> tuple[str | None, str | None, str]:
     is in its YAML.
 
     The frontmatter is the lines after its opening line that are YAML: a
-    `key:` line, an indented line, a blank line, or a `#` comment before
-    its first key with a `key:` line after it. It ends at a closing line
-    (`---`, or one written as `--- `, `----` or `...`), or at a Markdown
-    heading at column 0, which starts the body of a frontmatter that has no
-    closing line. Raises RebuildRefused, so no line of the body is ever
-    dropped, when a line before that end could be body text: a code fence,
-    a line that is neither YAML nor a heading, a `key:` line after a blank
-    line, or a `#` line with a `key:` line after it once a key or a blank
-    line was read.
+    `key:` line, an indented line (even after a blank line), a blank line,
+    or a `#` comment that follows a line of YAML and has a `key:` line
+    after it before the first key, or the closing line after it past
+    blank or indented lines. It ends at a closing line (`---`, or one
+    written as `--- `, `----` or `...`), or at a Markdown heading at
+    column 0, which starts the body of a frontmatter that has no closing
+    line. Raises RebuildRefused, leaving the file as written, when a line
+    before that end could be body text: a code fence, a line that is
+    neither YAML nor a heading, a `key:` line after a blank line, or a `#`
+    line that could be a comment or a heading.
     Blank lines before line 1's `---` are dropped; any other text before a
     `---` line that has a `name:` or `description:` line after it, above
     the first heading, is refused.
@@ -456,7 +460,14 @@ def _layout(text: str) -> tuple[str | None, str | None, str]:
             if commented and not keyed and not after_blank:
                 i = after  # a YAML comment before the first key
                 continue
-            if commented or not _HEADING_RE.match(current):
+            end = after
+            while end < len(lines) and (blank(end) or line(end)[0] in " \t") and not _FENCE_RE.match(line(end)):
+                end += 1
+            closes = end < len(lines) and _CLOSE_RE.fullmatch(line(end)) is not None
+            if closes and not after_blank:
+                i = end  # a YAML comment above the closing line, past blank or indented lines
+                continue
+            if commented or closes or not _HEADING_RE.match(current):
                 raise refuse(f"line {i + 1} could be a YAML comment or Markdown body text")
             if cause is None:
                 cause, note = "unclosed", "SKILL.md's frontmatter has no closing --- line"
