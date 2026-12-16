@@ -24,6 +24,24 @@ deterministic operations before the LLM can prompt the user:
        it for a person: unresolved, so the next interactive run asks
      - no matching amendment → unresolved (caller prompts user)
 
+     An unresolved candidate that is a plain path (no `*` or `?`) a
+     `scope.include` glob already takes, and no `scope.exclude` glob takes,
+     is `already-in-scope` instead, with that glob as `covered_by`: it is in
+     scope by Category A's in-scope test (an exclude wins over an include),
+     so there is nothing to ask. Category A still adds a file the provenance
+     map does not track only when it changed or a promoted scope-expansion
+     amendment names it, and a candidate is such a file, often unchanged
+     (a new re-export of an old definition). So each covered candidate
+     still needs that amendment, with no `scope.include` entry, which would
+     only repeat the glob: with --covered-amendments, dispatch writes them
+     to that file as `skf-write-skill-brief.py amend` reads them, for one
+     call. An unresolved plain path a `scope.exclude` glob takes is
+     `pre-decided-skipped` instead, with that glob as `excluded_by`: the
+     brief already leaves it out, and a promotion could not bring it in,
+     since the exclude still wins over the `scope.include` entry [P]
+     appends (only narrowing the exclude, with skf-brief-skill, can). A
+     glob candidate is asked about as before.
+
      A `skipped` amendment whose reason is `headless: no user to prompt`
      is the automatic skip a headless run wrote before `deferred-headless`
      existed. No person declined the path, so it counts as
@@ -38,7 +56,16 @@ discovery and classification one bash call.
 
 Subcommand:
   dispatch --skill-name <name> --baseline-version <ver> \\
-           --forge-data-folder <path> --brief <brief.yaml-path>
+           --forge-data-folder <path> --brief <brief.yaml-path> \\
+           [--covered-amendments <path> [--date <YYYY-MM-DD>]]
+
+  --covered-amendments writes {"amendments": [...]} there, one per
+  `already-in-scope` candidate with `covered_by` set: {path, action
+  "promoted", category "scope-expansion", evidence, reason "in scope through
+  scope.include glob <glob>: recorded so detect-changes extracts it", date
+  (--date, else today, UTC), workflow "skf-update-skill"}. It writes the
+  file only when there is one, and `covered_amendments` in the output names
+  it (null otherwise).
 
 Output JSON (stdout):
 
@@ -56,14 +83,24 @@ Output JSON (stdout):
                 | "unresolved",
         "prior_action": "promoted" | "skipped"
                       | "demoted-include" | "demoted-exclude"
-                      | "deferred-headless" | null
+                      | "deferred-headless" | null,
+        "covered_by": "<scope.include glob>" | null,
+        "excluded_by": "<scope.exclude glob>" | null
       }, ...
     ],
+    "covered_amendments": "<path>" | null,
     "summary": {
       "pre_decided_count": N,
+      "covered_count":     N,
+      "excluded_count":    N,
       "unresolved_count":  N
     }
   }
+
+`pre_decided_count` counts the candidates an amendment decides,
+`covered_count` those a `scope.include` glob already takes (`covered_by`
+set), `excluded_count` those a `scope.exclude` glob leaves out
+(`excluded_by` set), and `unresolved_count` the rest.
 
 `status` field shortcuts the caller:
   - `no-report`     → no finished drift report exists; §1c skipped entirely
@@ -84,6 +121,7 @@ A helper beside this script that cannot be loaded also exits 1.
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib.util
 import json
 import re
@@ -357,14 +395,45 @@ def load_brief(brief_path: Path) -> dict:
     return brief
 
 
+def _covering_include(path: str, includes: list[str], excludes: list[str]) -> str | None:
+    """The first scope.include glob that takes `path`, a plain path (no `*` or `?`), when no scope.exclude glob
+    takes it, by the in-scope test Category A applies (skf-resolve-authoritative-files.py's scope_match); else
+    None."""
+    if not includes or any(char in path for char in "*?"):
+        return None
+    resolver = _resolver()
+    rel = resolver.normalize_rel_path(path)
+    norm = [resolver.normalize_rel_path(p) for p in includes]
+    if not resolver.scope_match(rel, norm, [resolver.normalize_rel_path(p) for p in excludes])[0]:
+        return None
+    return next(p for p, n in zip(includes, norm) if resolver.glob_match(rel, n))
+
+
+def _covering_exclude(path: str, excludes: list[str]) -> str | None:
+    """The first scope.exclude glob that takes `path`, a plain path (no `*` or `?`), else None: Category A's
+    in-scope test leaves such a path out whatever scope.include holds."""
+    if not excludes or any(char in path for char in "*?"):
+        return None
+    resolver = _resolver()
+    rel = resolver.normalize_rel_path(path)
+    return next((p for p in excludes if resolver.glob_match(rel, resolver.normalize_rel_path(p))), None)
+
+
 def reconcile(candidates: list[dict], brief: dict) -> list[dict]:
-    """Classify each candidate against brief.scope.amendments[]."""
+    """Classify each candidate against brief.scope.amendments[], then an unresolved one against the brief's
+    scope.include and scope.exclude globs (_covering_include, _covering_exclude)."""
     scope = brief.get("scope")
     amendments = []
     if isinstance(scope, dict):
         amendments = scope.get("amendments") or []
     if not isinstance(amendments, list):
         amendments = []
+    includes, excludes = [], []
+    if isinstance(scope, dict):
+        includes = [p for p in scope.get("include") or [] if isinstance(p, str)] \
+            if isinstance(scope.get("include"), list) else []
+        excludes = [p for p in scope.get("exclude") or [] if isinstance(p, str)] \
+            if isinstance(scope.get("exclude"), list) else []
 
     # index amendments by path → list of actions (most recent first preserved)
     by_path: dict[str, list[str]] = {}
@@ -382,12 +451,20 @@ def reconcile(candidates: list[dict], brief: dict) -> list[dict]:
         evidence = candidate.get("evidence", "")
         prior_actions = by_path.get(path, [])
         status, prior_action = _classify(prior_actions)
+        covered = _covering_include(path, includes, excludes) if status == _UNRESOLVED else None
+        excluded = _covering_exclude(path, excludes) if status == _UNRESOLVED and covered is None else None
+        if covered is not None:
+            status = _ALREADY_IN_SCOPE
+        elif excluded is not None:  # a promotion could not bring it in: the exclude wins over any include
+            status = _PRE_DECIDED_SKIPPED
         classified.append(
             {
                 "path": path,
                 "evidence": evidence,
                 "status": status,
                 "prior_action": prior_action,
+                "covered_by": covered,
+                "excluded_by": excluded,
             }
         )
     return classified
@@ -445,7 +522,7 @@ def dispatch(
             "report_path": None,
             "candidates_total": 0,
             "classified": [],
-            "summary": {"pre_decided_count": 0, "unresolved_count": 0},
+            "summary": {"pre_decided_count": 0, "covered_count": 0, "excluded_count": 0, "unresolved_count": 0},
         }
 
     text = report.read_text(encoding="utf-8")
@@ -456,7 +533,7 @@ def dispatch(
             "report_path": str(report),
             "candidates_total": 0,
             "classified": [],
-            "summary": {"pre_decided_count": 0, "unresolved_count": 0},
+            "summary": {"pre_decided_count": 0, "covered_count": 0, "excluded_count": 0, "unresolved_count": 0},
         }
 
     candidates = parse_candidates(section)
@@ -466,13 +543,16 @@ def dispatch(
             "report_path": str(report),
             "candidates_total": 0,
             "classified": [],
-            "summary": {"pre_decided_count": 0, "unresolved_count": 0},
+            "summary": {"pre_decided_count": 0, "covered_count": 0, "excluded_count": 0, "unresolved_count": 0},
         }
 
     brief = load_brief(brief_path)
     classified = reconcile(candidates, brief)
 
-    pre_decided = sum(1 for c in classified if c["status"] != _UNRESOLVED)
+    covered = sum(1 for c in classified if c["covered_by"] is not None)
+    excluded = sum(1 for c in classified if c["excluded_by"] is not None)
+    pre_decided = sum(1 for c in classified if c["status"] != _UNRESOLVED
+                      and c["covered_by"] is None and c["excluded_by"] is None)
     unresolved = sum(1 for c in classified if c["status"] == _UNRESOLVED)
 
     return {
@@ -482,6 +562,8 @@ def dispatch(
         "classified": classified,
         "summary": {
             "pre_decided_count": pre_decided,
+            "covered_count": covered,
+            "excluded_count": excluded,
             "unresolved_count": unresolved,
         },
     }
@@ -490,6 +572,15 @@ def dispatch(
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
+
+
+def covered_amendments(classified: list[dict], date: str) -> list[dict]:
+    """The promoted scope-expansion amendment of each candidate a scope.include glob takes (covered_by set), which
+    makes detect-changes' Category A add the file though it did not change; no scope.include entry goes with it."""
+    return [{"path": c["path"], "action": "promoted", "category": "scope-expansion",
+             "evidence": c.get("evidence") or "", "date": date, "workflow": "skf-update-skill",
+             "reason": f"in scope through scope.include glob {c['covered_by']}: recorded so detect-changes extracts it"}
+            for c in classified if c.get("covered_by")]
 
 
 def _cmd_dispatch(args: argparse.Namespace) -> int:
@@ -513,6 +604,19 @@ def _cmd_dispatch(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    result["covered_amendments"] = None
+    if args.covered_amendments:
+        date = (args.date or datetime.datetime.now(datetime.timezone.utc).date()).isoformat()
+        amendments = covered_amendments(result["classified"], date)
+        if amendments:
+            out = Path(args.covered_amendments)
+            try:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(json.dumps({"amendments": amendments}, indent=2) + "\n", encoding="utf-8")
+            except OSError as exc:
+                print(f"error: cannot write {out}: {exc}", file=sys.stderr)
+                return 1
+            result["covered_amendments"] = str(out)
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
@@ -533,6 +637,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--baseline-version", required=True)
     p.add_argument("--forge-data-folder", required=True)
     p.add_argument("--brief", required=True, help="path to skill-brief.yaml")
+    p.add_argument("--covered-amendments", help="write the covered candidates' promoted amendments to this file")
+    p.add_argument("--date", type=datetime.date.fromisoformat,
+                   help="the amendments' date (YYYY-MM-DD); default: today, UTC")
     p.set_defaults(func=_cmd_dispatch)
 
     return parser

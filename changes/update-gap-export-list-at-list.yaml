@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  Update Skill's `--from-test-report` repair no longer drops the parameters and return type of an item of a local `export { ... }` list when it finds the item's record at the list rather than at the declaration, as it does for a provenance entry Create Skill recorded at the list. The recipe runner reads neither for a list item, so the repair used to remove the entry's own; now the entry keeps them, and a new entry takes the ones merge documented, wherever the record was found. When the gap is a `MODIFIED_EXPORT`, whose kept parameters or return type may be stale, a warning names the ones the entry holds and `--export-details`, where reading them by eye repairs them; an entry that holds neither, such as an interface, gets no warning.
+prs: [1377]

@@ -596,7 +596,8 @@ def test_a_public_api_build_marks_the_surface_and_warns_once_without_one() -> No
     warning = _slice(build, "- **`public_surface.problem` is not null**", "- **`complete` is true**")
     for token in ("on the build that goes on to §4 (with `--scope-type public-api`, the public-surface rule could "
                   "read no surface: no runner JSON, as at Quick tier, a runner that could not run, an incomplete "
-                  "run, one with errors, or an entry point the runner could not trace)",
+                  "run, one with errors, or an entry point item the runner could not trace that hides which "
+                  "names a module passes on, such as a star import; one that names one name blocks nothing)",
                   'warn "**Public surface not applied:** {problem}; step 3 reports every export the provenance '
                   'map does not hold as added."',
                   "record `public_surface_not_applied: {problem}` for the envelope, once: write the text to "

@@ -150,18 +150,21 @@ The halt leaves `{run_dir}` in place, with the decisions the gates below recorde
        --skill-name "{skill_name}" \
        --baseline-version "{baseline_version}" \
        --forge-data-folder "{forge_data_folder}" \
-       --brief "{brief_path}"
+       --brief "{brief_path}" \
+       --covered-amendments "{run_dir}/covered-amendments.json"
    ```
 
-   On exit 1 (a forge folder it cannot read, a brief that exists but cannot be read, or a helper beside it that cannot be loaded), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:scope-reconciliation"`, `path: "{brief_path}"` only when its stderr names the brief, `reason: "<its stderr>"`).
+   On exit 1 (a forge folder it cannot read, a brief that exists but cannot be read, a helper beside it that cannot be loaded, or a `--covered-amendments` file it cannot write), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:scope-reconciliation"`, `path: "{brief_path}"` only when its stderr names the brief, `reason: "<its stderr>"`).
+
+   **Record the covered paths.** When its `covered_amendments` is not null, write that file to the brief at once, in one call, from `{project-root}`: `uv run {writeSkillBriefHelper} amend --target "{brief_path}" < "{run_dir}/covered-amendments.json"`. It holds a `promoted` scope-expansion amendment, with no `scope.include` entry, for each candidate a `scope.include` glob already takes (`covered_by`): detect-changes.md §2 Category A adds a file the provenance map does not track only when it changed or such an amendment names it, and a candidate is often an unchanged file with a newly re-exported name. Write it in every mode, headless included: it adds no file to the scope, which already takes each. On a non-zero exit, no JSON or a missing helper, add `brief-not-amended: {path}: {its stderr, or skf-write-skill-brief.py is missing}` to `warnings[]` for each path the file holds and go on: this run does not extract the ones that did not change, and the next run writes them again.
 
 2. **Dispatch on `status`:**
 
    - **`no-report`**: no finished drift report under `{forge_data_folder}/{skill_name}/{baseline_version}/` (a report a halted audit left counts as none). **Skip §1c entirely**: proceed to step 6's summary line (omit). detect-changes.md §2.2's post-detection deletion-ratio trigger still catches major restructures.
    - **`no-candidates`**: report exists but the Out-of-Scope section is absent or empty. Proceed to step 6's summary line with `"no out-of-scope observations in drift report."`
    - **`candidates-found`**: iterate `classified[]`:
-     - `status: "already-in-scope"` → skip silently (`prior_action: "promoted"`).
-     - `status: "pre-decided-skipped"` → honor silently (`prior_action: "skipped"`).
+     - `status: "already-in-scope"` → ask nothing: a prior run promoted it (`prior_action: "promoted"`), or a `scope.include` glob already takes the path and no `scope.exclude` glob does (`covered_by` names that glob), and step 1 recorded its promotion. Only a plain path counts as covered; a candidate written as a glob (`*`, `?`) is asked about.
+     - `status: "pre-decided-skipped"` → honor silently: a prior run's skip (`prior_action: "skipped"`), or a `scope.exclude` glob takes the path (`excluded_by` names that glob). An exclude wins over every `scope.include` glob, the one [P] would append included, so a promotion could not bring such a path in: only narrowing the exclude with skf-brief-skill can. Only a plain path counts, as for `covered_by`.
      - `status: "pre-decided-demoted"` → record as `pre_decided`; do not re-prompt (`prior_action` ∈ `demoted-include`, `demoted-exclude`).
      - `status: "unresolved"` → continue to step 3 (user prompt). A `prior_action` of `deferred-headless` marks a path a headless run deferred (the legacy `skipped` amendment with reason `headless: no user to prompt` reads the same): a person decides it now.
 
@@ -185,16 +188,17 @@ The halt leaves `{run_dir}` in place, with the decisions the gates below recorde
 
 5. **Apply decision** as §1b step 5 does, with these differences:
 
+   - **One write for every decision:** §1c does not call `amend` once per decision, as §1b does. Keep each decision as it is made: the path for `include` ([P] only) and the amendment. Once every unresolved candidate is decided, headless deferrals included, write them all with one `amend` call, whose payload holds them as arrays, `{"include": ["{each promoted path}"], "amendments": [{each amendment}]}`, so a drift report with hundreds of candidates takes one call, not one each. Before a [U] halt, write the decisions made so far the same way, so the next run replays them and asks only the rest. Display each decision's line below once that call has exited 0 with JSON. On a non-zero exit, no JSON or a missing helper, add one `brief-not-amended: {path}: {its stderr, or skf-write-skill-brief.py is missing}` warning per path the call held, and display `"Not recorded {path}: the skill brief could not record it; the next run asks again."` for each: none of them is in the brief.
    - **Amendment fields:** every amendment carries `category: "scope-expansion"` and the candidate's `evidence: {evidence string}` in place of `heuristic`. [P]'s auto reason is "out-of-scope new public API: drift report {report basename}", and [S]'s "user declined promotion at update-skill §1c".
    - **Promotion target:** [P] passes the path in `include` as the drift report gives it, wildcards kept, with the `category` and `evidence` above, and adds no `promoted_docs_new[]` entry and no `--exclude`: detect-changes.md §2 Category A lists the files a promoted code glob matches as ADDED, and step 3 extracts them, unlike §1b's documents. Display: `"Promoted {path}: brief amended; detect-changes.md §2 Category A will pick up matching files as ADDED."`
    - **[S]** leaves `scope.exclude` as it is too, and **[U]** halts with `phase: "detect-changes:scope-reconciliation"`.
 
 6. **Summary:** After all candidates are resolved (or none were found):
 
-   - `"Scope reconciliation: {N} candidates, {P} promoted, {S} skipped, {D} deferred to an interactive run, {A} pre-decided from amendments."`
+   - `"Scope reconciliation: {N} candidates, {P} promoted, {S} skipped, {D} deferred to an interactive run, {A} pre-decided from amendments, {C} already in scope through a scope.include glob, {E} left out by a scope.exclude glob."`, `{A}` being `summary.pre_decided_count`, `{C}` `summary.covered_count` and `{E}` `summary.excluded_count`. When `{E}` is not 0, add `"To bring in a path a scope.exclude glob leaves out, narrow that exclude with skf-brief-skill: a promotion cannot."`
    - If N = 0 (section absent or empty): `"Scope reconciliation: no out-of-scope observations in drift report."`
    - If §1c was skipped entirely (a docs-only skill, no skill brief or no drift report): omit this line; detect-changes.md §2.2 will still run.
 
-**Record for evidence report:** append the record `scope_reconciliation_pre: {drift_report: path, candidates: N, promoted: P, skipped: S, deferred: D, pre_decided: A, decisions: [{path, action, evidence}]}` to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `scope_reconciliation_pre` (none when §1c was skipped).
+**Record for evidence report:** append the record `scope_reconciliation_pre: {drift_report: path, candidates: N, promoted: P, skipped: S, deferred: D, pre_decided: A, covered: C, excluded: E, covered_paths: [{path, glob}], excluded_paths: [{path, glob}], decisions: [{path, action, evidence}]}`, `covered_paths` holding each candidate with `covered_by` set and that glob, and `excluded_paths` each with `excluded_by` set and that glob to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `scope_reconciliation_pre` (none when §1c was skipped).
 
 This step auto-proceeds: once §1b and §1c are done, load, read the full file, then execute `{nextStepFile}`.

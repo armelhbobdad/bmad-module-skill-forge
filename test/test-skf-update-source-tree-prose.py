@@ -1314,6 +1314,42 @@ def test_the_documented_run_lock_calls_hold_across_runs(tmp_path, capsys):
 # --------------------------------------------------------------------------
 
 
+def test_a_code_skill_read_at_a_tag_takes_the_tags_version(capsys):
+    """cocoindex v1.4.0 states no version in a file (a dynamic pyproject version, 999.0.0 in Cargo.toml and
+    _version.py until a release rewrites them), so an update at `--target-ref v1.4.0` took the next patch, 1.0.1.
+    §6c now takes the tag's name as the source's version when §6b read a tag, through the same version order call,
+    which reads `v1.4.0` as 1.4.0 and refuses a name that is no version."""
+    baseline = _read(LOAD_BASELINE)
+    six_b = _slice(baseline, "### 6b. Prepare the Source Tree", "### 6c.")
+    assert "`{target_ref}` ← `target_ref`, `{target_ref_kind}` ← `ref_kind`" in six_b
+    six_c = _slice(baseline, "### 6c. Detect the Source Version", "### 7.")
+    for token in ("the helper reads a release-time placeholder, such as `0.0.0` or the `999.0.0` a release workflow "
+                  "replaces, as none",
+                  "and §6b read a tag (`{source_tree_status}` is `ready` and `{target_ref_kind}` is `tag`), the "
+                  "source's version is that tag's name, `{target_ref}`",
+                  "the call below reads `v1.4.0` as 1.4.0, and exits 1 for a name that is no version, such as "
+                  "`cocoindex-v1.4.0`",
+                  "Otherwise compare the source's version with the metadata.json `version`"):
+        assert token in six_c, token
+    # the tag rule comes after the version file read and before the comparison it feeds
+    order = [six_c.index(t) for t in ("read the source's version from `{source_root}`", "§6b read a tag",
+                                      "§6b read no tag", "Otherwise compare the source's version")]
+    assert order == sorted(order)
+    order_call = _fence(six_c, "uv run {skillInventoryHelper} version order")
+    inventory = _module(INVENTORY_HELPER, "skf_skill_inventory_tag_version")
+
+    def run(values: dict) -> tuple[int, dict]:
+        code = inventory.main(_argv(order_call, "skillInventoryHelper", values))
+        return code, json.loads(capsys.readouterr().out)
+
+    code, out = run({"the source's version": "v1.4.0", "version": "1.0.0"})
+    assert code == 0 and (out["order"], out["a"]["normalized"]) == ("higher", "1.4.0")
+    code, out = run({"the source's version": "1.4.0", "version": "1.0.0"})
+    assert code == 0 and (out["order"], out["a"]["normalized"]) == ("higher", "1.4.0")
+    code, out = run({"the source's version": "cocoindex-v1.4.0", "version": "1.0.0"})
+    assert code == 1 and out["code"] == "NOT_A_VERSION"  # the Exit 1 bullet: the next patch, as before
+
+
 def test_versions_come_from_the_inventory_helper(capsys):
     """init §6c orders the source's version against the skill's, merge §6b takes the next patch (#597)."""
     for path in (INIT, LOAD_BASELINE, MERGE_WRITE):
@@ -1322,7 +1358,7 @@ def test_versions_come_from_the_inventory_helper(capsys):
     order = _fence(six_c, "uv run {skillInventoryHelper} version order")
     for token in ("bind `{source_version_detected}` ← `a.normalized`", "When `major_minor` is `lower`",
                   "reads {a.normalized}, older than {version}", "Never compare the two by hand", "`NOT_A_VERSION`",
-                  "When no version file gives one, leave `{source_version_detected}` unset"):
+                  "When no version file gives one and §6b read no tag, leave `{source_version_detected}` unset"):
         assert token in six_c, token
     assert "strip build metadata as" not in six_c
     choose = _slice(_read(MERGE_WRITE), "**Choose the version this update writes**", "**Create the version folder**")
@@ -2147,9 +2183,12 @@ def test_a_located_export_takes_the_signature_the_runner_gives_at_its_line(tmp_p
     assert "Document it from its record in `files`" in _slice(merge, "**Priority 5", "**Priority 6")
     assert "Leave out each part a record gives, and leave out an export whose record gives all three" in \
         _from(merge, "### 6. Compile Merge Results")
-    # #1372: a local `export { ... }` list item's record, taken at its declaration, reads no params or return type
-    assert ("is the exception: the runner reads no `params` or `return_type` there, so give each one that record "
-            "holds as null, and `apply` takes it from merge") in _from(merge, "### 6. Compile Merge Results")
+    # #1372: a local `export { ... }` list item's record, taken at its declaration or at the list, reads no params or
+    # return type
+    assert ("A record of an item of a local `export { ... }` list (its verification record's `declaration_line` is "
+            "set, whether §4 took it at the declaration or at the list) is the exception: the runner reads no "
+            "`params` or `return_type` for it, so give each one that record holds as null, and `apply` takes it "
+            "from merge") in _from(merge, "### 6. Compile Merge Results")
     src = tmp_path / "src tree"
     (src / "pkg").mkdir(parents=True)
     (src / "pkg" / "api.py").write_bytes(b"def search(query: str, limit: int = 10) -> list:\n    return []\n\n\n"
@@ -3850,8 +3889,9 @@ def test_gap_driven_answers_reachability_from_one_runner_run():
     gate = _slice(text, "     - **Public-reachability gate (`NEW_EXPORT` only):**", "\n")
     for token in ("that `--extraction` did not answer",
                   "the call asks only where that diff cannot decide: no `--extraction` (Quick tier, a runner exit 2 "
-                  "or 3), an incomplete run or one with errors, an entry point the runner could not trace "
-                  "(`entry_points.unresolved`), a name it lists in `extraction_gaps`, or a file outside its "
+                  "or 3), an incomplete run or one with errors, an entry point item the runner could not trace "
+                  "that hides which names a module passes on (`entry_points.unresolved`, a star or a module, not "
+                  "one that names one name), a name it lists in `extraction_gaps`, or a file outside its "
                   "`files_in_scope_list` or in a language no recipe reads"):
         assert token in gate, token
     for gone in ("resolve the symbol's module path", "re-exported from the package entry-point barrel",
@@ -5401,9 +5441,11 @@ def test_headless_skips_are_deferred_for_a_person(tmp_path):
     call = _fence(_slice(detect, "### 1c.", "This step auto-proceeds"), "uv run {provenanceGapDispatchHelper} dispatch")
     code, out = _run_script(SRC / "bmod-skf" / "scripts" / "skf-provenance-gap-dispatch.py", _cmd_args(
         call, "provenanceGapDispatchHelper", {"skill_name": "lib", "baseline_version": "1.0.0",
-                                              "forge_data_folder": str(forge), "brief_path": str(brief)}))
+                                              "forge_data_folder": str(forge), "brief_path": str(brief),
+                                              "run_dir": str(run_dir)}))
     assert code == 0 and {(c["status"], c["prior_action"]) for c in out["classified"]} == {
         ("unresolved", "deferred-headless")}
+    assert out["covered_amendments"] is None  # no include takes them: nothing to record
 
 
 def test_scope_reconciliation_skips_a_skill_with_no_brief(tmp_path):
@@ -5420,8 +5462,8 @@ def test_scope_reconciliation_skips_a_skill_with_no_brief(tmp_path):
         assert f'Display `"{label}: skipped (no skill brief)."`' in skips[section], section
     one_c = _slice(detect, "### 1c.", "This step auto-proceeds")
     halt = _slice(one_c, "   On exit 1 (", "\n")
-    assert ("a forge folder it cannot read, a brief that exists but cannot be read, or a helper beside it that "
-            "cannot be loaded") in halt
+    assert ("a forge folder it cannot read, a brief that exists but cannot be read, a helper beside it that cannot "
+            "be loaded, or a `--covered-amendments` file it cannot write") in halt
     # the brief is the halt's path only when it is at fault, never for a helper that cannot be loaded
     assert '`path: "{brief_path}"` only when its stderr names the brief' in halt
     assert "If §1c was skipped entirely (a docs-only skill, no skill brief or no drift report): omit this line" \
@@ -5433,7 +5475,8 @@ def test_scope_reconciliation_skips_a_skill_with_no_brief(tmp_path):
     proc = subprocess.run([sys.executable, str(SRC / "bmod-skf" / "scripts" / "skf-provenance-gap-dispatch.py"),
                            *_cmd_args(call, "provenanceGapDispatchHelper", {
                                "skill_name": "lib", "baseline_version": "1.0.0", "forge_data_folder": str(forge),
-                               "brief_path": str(forge / "lib" / "skill-brief.yaml")})],
+                               "brief_path": str(forge / "lib" / "skill-brief.yaml"),
+                               "run_dir": str(tmp_path / "run")})],
                           capture_output=True, encoding="utf-8")
     assert proc.returncode == 1 and "brief not found" in proc.stderr
 
@@ -6588,6 +6631,34 @@ def test_write_guard_reads_the_snapshot_from_the_run_folder():
                    "run the same `verify-restore` line again",
                    "`description_guard_refused: empty-capture`"):
         assert needle in rule, needle
+
+
+def test_scope_reconciliation_asks_only_what_a_promotion_can_change():
+    """storybook v11.0.6: all 452 of §1c's candidates were plain paths the brief's globs already decided, 302 taken by
+    a scope.include glob and 150 left out by a scope.exclude glob, which wins over the include a promotion appends;
+    and one `amend` call per decision took 10m44s. §1c honors both globs and writes every decision in one call."""
+    one_c = _slice(_read(RECONCILE), "### 1c.", "This step auto-proceeds")
+    for needle in ("a `scope.include` glob already takes the path and no `scope.exclude` glob does (`covered_by` names "
+                   "that glob)",
+                   "or a `scope.exclude` glob takes the path (`excluded_by` names that glob). An exclude wins over every "
+                   "`scope.include` glob, the one [P] would append included, so a promotion could not bring such a path "
+                   "in: only narrowing the exclude with skf-brief-skill can.",
+                   "{E} left out by a scope.exclude glob.\"`",
+                   "`{E}` `summary.excluded_count`",
+                   "covered: C, excluded: E, covered_paths: [{path, glob}], excluded_paths: [{path, glob}], "
+                   "decisions:",
+                   # 1377 review: a covered file that did not change is extracted only through a promotion
+                   '--covered-amendments "{run_dir}/covered-amendments.json"',
+                   'uv run {writeSkillBriefHelper} amend --target "{brief_path}" < "{run_dir}/covered-amendments.json"',
+                   "Write it in every mode, headless included: it adds no file to the scope, which already takes each.",
+                   "and step 1 recorded its promotion.",
+                   "§1c does not call `amend` once per decision, as §1b does.",
+                   "Once every unresolved candidate is decided, headless deferrals included, write them all with one "
+                   "`amend` call",
+                   "Before a [U] halt, write the decisions made so far the same way, so the next run replays them",
+                   "add one `brief-not-amended: {path}: {its stderr, or skf-write-skill-brief.py is missing}` warning "
+                   "per path the call held"):
+        assert needle in one_c, needle
 
 
 def test_the_evidence_records_live_in_the_run_folder():

@@ -1267,7 +1267,32 @@ class TestApplyGapDriven:
                                        "confidence", "extraction_method")} == \
             {"export_type": "function", "params": ["x"], "return_type": "int", "ast_node_type": "export_specifier",
              "signature_source": "T1-low", "confidence": "T1", "extraction_method": "ast-grep"}
-        assert summary["relabeled"] == [] and summary["warnings"] == []
+        # its params and return type may be stale: the warning #1376 dropped comes back, naming --export-details
+        assert summary["relabeled"] == [] and summary["warnings"] == [
+            "provenance: stable in pkg/a.py: its record is an item of a local `export { ... }` list, whose params "
+            "and return type the recipe runner does not read, so this MODIFIED_EXPORT keeps the map entry's params "
+            "and return type, which may be stale; give the params and return type read by eye in --export-details "
+            "and run the repair again to update them"]
+        # the warning names only the parts the entry holds, and an entry that holds neither (an interface, a type
+        # alias) gets none: nothing it keeps may be stale (1377 review)
+        for held, expected in (({"params": ["x"], "return_type": None}, ["params"]),
+                               ({"params": None, "return_type": "int"}, ["return type"]),
+                               ({"params": None, "return_type": None}, [])):
+            entry = _old_map()
+            entry["entries"][0].update(export_type="interface", **held)
+            _doc, summary = mod.apply_update(update_type="gap-driven", provenance=entry, skill_name="lib",
+                                             records=records, merge_records=merge, test_report_run_id="r", **BLOCK)
+            assert summary["warnings"] == [
+                f"provenance: stable in pkg/a.py: its record is an item of a local `export {{ ... }}` list, whose "
+                f"{what} the recipe runner does not read, so this MODIFIED_EXPORT keeps the map entry's {what}, which "
+                f"may be stale; give the {what} read by eye in --export-details and run the repair again to update "
+                "them" for what in expected], held
+        # a NEW_EXPORT the map holds keeps them with no warning: nothing says they changed
+        records["verification"][0]["gap_category"] = "NEW_EXPORT"
+        records["verification"][0]["reachability"] = "public"
+        _doc, summary = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", records=records,
+                                         merge_records=merge, test_report_run_id="r", **BLOCK)
+        assert summary["warnings"] == []
         # a cited new export the map lacks: the record's kind, merge's params and return type
         records = self._signed("Button", "verified", "NEW_EXPORT", reachability="public",
                                source_citation={"file": "src/ui/button.tsx", "line": 7}, declaration_line=7, **unread)
@@ -1992,7 +2017,8 @@ def _break_surface(extraction: dict, change: str) -> None:
     if change == "errors":
         extraction["errors"] = [{"reason": "ast-grep-timeout", "files": 1, "first_file": COGNIFY, "detail": "x"}]
     if change == "unresolved":
-        extraction["entry_points"]["unresolved"] = [{"entry": "cognee/__init__.py", "name": "x", "from": ".gone",
+        # a star import of a module no file here holds: which names it passes on is unknown
+        extraction["entry_points"]["unresolved"] = [{"entry": "cognee/__init__.py", "name": "*", "from": ".gone",
                                                      "file": "cognee/__init__.py"}]
 
 
@@ -2050,6 +2076,24 @@ class TestPublicSurface:
         records, summary = mod.build_records(extraction, None, None, [])
         assert all("public" not in r for b in records["files"] for r in b["exports"])
         assert summary["marked_not_public"] == 0 and summary["warnings"] == []  # apply gives the one warning
+
+    def test_records_marks_the_rest_when_one_name_does_not_resolve(self) -> None:
+        """cocoindex v1.4.0: a name the barrel re-exports from a compiled module blocks nothing else; the summary
+        names it."""
+        extraction = _public_api_run([_runner("cognify", COGNIFY, 44), _runner("get_default_tasks", COGNIFY, 20)],
+                                     SURFACE)
+        extraction["entry_points"]["unresolved"] = [{"entry": "cognee/__init__.py", "name": "GPUPool",
+                                                     "from": "._core", "file": "cognee/__init__.py"}]
+        records, summary = mod.build_records(extraction, None, None, [])
+        marks = {r["name"]: r.get("public") for b in records["files"] for r in b["exports"]}
+        assert marks == {"cognify": True, "get_default_tasks": False}
+        assert summary["marked_not_public"] == 1
+        assert summary["warnings"] == [
+            "re-extract: not traced to a file here: 1 public name(s) an entry point re-exports from a module no file "
+            "here holds (a compiled module, another package, or a module the runner does not follow from that "
+            "entry point): GPUPool (cognee/__init__.py, from ._core). Each stays public (an export of its name is "
+            "marked public where the runner gives it no file), and every other export is marked by the public "
+            "surface as usual"]
 
     def _inputs(self, scope_type: str = "public-api") -> tuple[dict, dict]:
         """A map whose `old_helper` is an internal entry create-skill kept, a modified file with a public and an
@@ -3510,6 +3554,40 @@ class TestGapRecords:
             ("helper", 11, "function", ["x: number"], "number"),
             ("Direct", 15, "function", ["y: string"], "string")]
 
+    @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+    def test_a_list_item_taken_at_the_list_keeps_what_its_record_did_not_read(self, tmp_path: Path) -> None:
+        """Create Skill's usual shape: the map holds a local `export { ... }` list item at the list. Located there,
+        it takes the runner's record at the list, which reads no params or return type: the verification record
+        still gives its declaration_line, so apply keeps the entry's own (before, it removed them), and warns for a
+        MODIFIED_EXPORT, naming --export-details."""
+        root = tmp_path / "src tree"
+        (root / "src" / "ui").mkdir(parents=True)
+        (root / "src" / "ui" / "button.tsx").write_bytes(
+            b"function helper(x: number): number {\n  return x;\n}\n\nexport { helper };\n")
+        path = "src/ui/button.tsx"
+        extraction = _run_runner(root, tmp_path / "extraction.json")
+        [listed] = [(e["source_line"], e.get("declaration_line"), e["params"]) for e in extraction["exports"]
+                    if e["export_name"] == "helper"]
+        assert listed == (5, 1, None)
+        remediation, _ = mod.build_records(extraction, None, [path], [])
+        old = {"entries": [_entry("helper", path, 5, params=["x: number"], return_type="number",
+                                  ast_node_type="export_specifier")]}
+        entries = [_gap_entry("GAP-001", "helper", "MODIFIED_EXPORT", match=_found(path, 5))]
+        records, summary = _records(entries, source_root=root, remediation=remediation, provenance=old)
+        assert summary["status"] == "written", summary
+        [record] = records["verification"]
+        assert (record["verification"], record["new_location"], record["params"], record["return_type"],
+                record["declaration_line"]) == ("verified", None, None, None, 1)
+        doc, applied = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", records=records,
+                                        merge_records={"exports": []}, test_report_run_id="r", **BLOCK)
+        [helper] = doc["entries"]
+        assert (helper["source_line"], helper["params"], helper["return_type"]) == (5, ["x: number"], "number")
+        assert [w for w in applied["warnings"] if "--export-details" in w] == [
+            f"provenance: helper in {path}: its record is an item of a local `export {{ ... }}` list, whose params "
+            "and return type the recipe runner does not read, so this MODIFIED_EXPORT keeps the map entry's params "
+            "and return type, which may be stale; give the params and return type read by eye in --export-details "
+            "and run the repair again to update them"]
+
     def test_a_moved_export_takes_the_record_at_its_new_line(self, tmp_path: Path) -> None:
         entries = [_gap_entry("GAP-001", "search", "MODIFIED_EXPORT", match=_found("pkg/api.py", 4))]
         remediation = _remediation(("pkg/api.py", [("search", 4, "ast-grep"), ("search", 5, "ast-grep")]))
@@ -4451,11 +4529,20 @@ class TestGapRecordsReachability:
         assert [n["gap_id"] for n in summary["needs_judgment"]] == [f"GAP-00{i}" for i in range(1, 6)]
 
     def test_an_untraced_entry_point_asks_all_but_the_public_pairs(self, tmp_path: Path) -> None:
+        # a star import of a module no file here holds: any internal pair could be public through it
         unresolved = _surface_runner(entry_points={"status": "barrel", "by_language": {"python": "barrel"},
-                                           "unresolved": [{"entry": "pkg/__init__.py", "name": "x", "from": ".gone",
+                                           "unresolved": [{"entry": "pkg/__init__.py", "name": "*", "from": ".gone",
                                                            "file": "pkg/__init__.py"}]})
         _, summary = self._records(tmp_path, unresolved, remediation=SURFACE_REMEDIATION)
         assert [n["gap_id"] for n in summary["needs_judgment"]] == ["GAP-002", "GAP-003", "GAP-004", "GAP-005"]
+
+    def test_an_untraced_name_answers_the_rest_as_before(self, tmp_path: Path) -> None:
+        # one name re-exported from a compiled module: helper is still internal-unreachable, asked nothing
+        unresolved = _surface_runner(entry_points={"status": "barrel", "by_language": {"python": "barrel"},
+                                           "unresolved": [{"entry": "pkg/__init__.py", "name": "GPUPool",
+                                                           "from": "._core", "file": "pkg/__init__.py"}]})
+        _, summary = self._records(tmp_path, unresolved, remediation=SURFACE_REMEDIATION)
+        assert [n["gap_id"] for n in summary["needs_judgment"]] == ["GAP-003", "GAP-004", "GAP-005"]
 
     def test_an_internal_pair_outside_the_scope_list_is_asked(self, tmp_path: Path) -> None:
         _, summary = self._records(tmp_path, _surface_runner(files_in_scope_list=[]), remediation=SURFACE_REMEDIATION)

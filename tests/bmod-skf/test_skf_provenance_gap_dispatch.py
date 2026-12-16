@@ -308,7 +308,63 @@ class TestParseCandidates:
 # --------------------------------------------------------------------------
 
 
+def _scoped(include: list[str], exclude: list[str] = (), amendments: list[dict] = ()) -> dict:
+    return {"name": "x", "scope": {"include": list(include), "exclude": list(exclude),
+                                   "amendments": list(amendments)}}
+
+
 class TestReconcile:
+    @pytest.mark.parametrize("path, include, exclude, covered", [
+        ("src/pkg/new.py", ["src/**/*.py"], [], "src/**/*.py"),
+        ("./src/pkg/new.py", ["./src/**"], [], "./src/**"),  # compared in Category A's normalized form
+        ("src/pkg/new.py", ["docs/**", "src/pkg/*.py"], [], "src/pkg/*.py"),  # the first glob that takes it
+        ("src/pkg/new.py", ["src/**/*.ts"], [], None),  # no include takes it
+        ("src/pkg/new.py", [], [], None),  # no include at all: asked, as before
+        ("src/pkg/*.py", ["src/**"], [], None),  # a glob candidate is asked
+        ("src/pkg/?.py", ["src/**"], [], None),
+        ("src/pkg/*.py", ["src/**"], ["src/pkg/**"], None),  # even one an exclude takes
+    ], ids=["include", "normalized", "first-glob", "not-included", "no-include", "glob", "glob-?", "glob-excluded"])
+    def test_an_unresolved_path_an_include_takes_is_in_scope(self, path, include, exclude, covered) -> None:
+        [result] = mod.reconcile([{"path": path, "evidence": "x"}], _scoped(include, exclude))
+        assert (result["status"], result["prior_action"], result["covered_by"], result["excluded_by"]) == (
+            ("already-in-scope", None, covered, None) if covered else ("unresolved", None, None, None))
+
+    @pytest.mark.parametrize("path, include, exclude, excluded", [
+        ("src/pkg/new.py", ["src/**"], ["src/pkg/**"], "src/pkg/**"),  # an exclude wins over the include
+        ("src/pkg/new.py", ["src/**/*.ts"], ["src/pkg/**"], "src/pkg/**"),  # and over no include
+        ("src/pkg/new.py", [], ["src/pkg/**"], "src/pkg/**"),  # an empty include takes every file but this
+        ("./src/pkg/new.py", ["src/**"], ["./src/pkg/*.py"], "./src/pkg/*.py"),  # normalized, as Category A
+        ("src/pkg/new.py", ["src/**"], ["docs/**", "**/new.py", "src/**"], "**/new.py"),  # the first that takes it
+    ], ids=["over-include", "no-include-takes-it", "empty-include", "normalized", "first-glob"])
+    def test_an_unresolved_path_an_exclude_takes_is_not_asked(self, path, include, exclude, excluded) -> None:
+        """A promotion appends to scope.include, but an exclude wins over an include in Category A's in-scope
+        test, so [P] could not bring the path in: the exclude already decides it."""
+        [result] = mod.reconcile([{"path": path, "evidence": "x"}], _scoped(include, exclude))
+        assert (result["status"], result["prior_action"], result["covered_by"], result["excluded_by"]) == (
+            "pre-decided-skipped", None, None, excluded)
+
+    @pytest.mark.parametrize("action, expected", [
+        ("deferred-headless", ("already-in-scope", "deferred-headless", "src/**")),  # nothing left to ask
+        ("skipped", ("pre-decided-skipped", "skipped", None)),
+        ("demoted-include", ("pre-decided-demoted", "demoted-include", None)),
+        ("promoted", ("already-in-scope", "promoted", None)),
+    ])
+    def test_an_amendment_decides_before_the_include(self, action, expected) -> None:
+        brief = _scoped(["src/**"], amendments=[{"action": action, "path": "src/new.py"}])
+        [result] = mod.reconcile([{"path": "src/new.py", "evidence": "x"}], brief)
+        assert (result["status"], result["prior_action"], result["covered_by"]) == expected
+
+    @pytest.mark.parametrize("action, expected", [
+        ("deferred-headless", ("pre-decided-skipped", "deferred-headless", "src/new.py")),  # nothing left to ask
+        ("skipped", ("pre-decided-skipped", "skipped", None)),
+        ("demoted-exclude", ("pre-decided-demoted", "demoted-exclude", None)),
+        ("promoted", ("already-in-scope", "promoted", None)),  # the decision recorded stands, as before
+    ])
+    def test_an_amendment_decides_before_the_exclude(self, action, expected) -> None:
+        brief = _scoped(["src/**"], ["src/new.py"], amendments=[{"action": action, "path": "src/new.py"}])
+        [result] = mod.reconcile([{"path": "src/new.py", "evidence": "x"}], brief)
+        assert (result["status"], result["prior_action"], result["excluded_by"]) == expected
+
     def test_already_in_scope(self, tmp_path: Path) -> None:
         brief_path = _write_brief(tmp_path, [
             {"action": "promoted", "path": "src/foo.py"}
@@ -499,7 +555,50 @@ class TestDispatch:
             "src/legacy.py": ("unresolved", "deferred-headless"),
             "src/declined.py": ("pre-decided-skipped", "skipped"),
         }
-        assert result["summary"] == {"pre_decided_count": 1, "unresolved_count": 2}
+        assert result["summary"] == {"pre_decided_count": 1, "covered_count": 0, "excluded_count": 0,
+                                     "unresolved_count": 2}
+
+    def test_a_path_an_include_takes_is_not_asked(self, tmp_path: Path) -> None:
+        """cocoindex v1.4.0 and cognee v1.6.14: the drift report lists files an existing scope.include glob already
+        takes. Category A extracts them with no promotion, so dispatch asks nothing about them; nor about one an
+        exclude takes too (storybook v11.0.6: 150 of its 452), which a promotion could not bring in. One no glob
+        takes is asked about as before."""
+        brief = {"name": "x", "version": "1.0.0", "scope": {
+            "include": ["python/cocoindex/connectors/**/*.py", "cognee/api/v1/**", "cognee/infrastructure/**"],
+            "exclude": ["cognee/infrastructure/**"],
+            "amendments": [{"action": "skipped", "path": "cognee/api/v1/memify/memify.py",
+                            "reason": "already in scope through cognee/api/v1/**"}]}}
+        brief_path = tmp_path / "brief.yaml"
+        brief_path.write_text(yaml.safe_dump(brief), encoding="utf-8")
+        forge = tmp_path / "forge"
+        d = _make_report_dir(forge, "x", "1.0.0")
+        _write_report(d, "drift-report-A.md", """
+            # Drift Report
+
+            ## Out-of-Scope Observations
+            - `python/cocoindex/connectors/localfs/_common.py` - FilePath
+            - `cognee/api/v1/serve/serve.py` - serve
+            - `cognee/api/v1/memify/memify.py` - memify
+            - `cognee/infrastructure/session/session_node_set.py` - SessionNodeSetConflictError
+            - `cognee/modules/conflicts/methods.py` - 2 exports
+        """)
+        result = mod.dispatch(forge_data_folder=forge, skill_name="x", baseline_version="1.0.0",
+                              brief_path=brief_path)
+        by_path = {c["path"]: (c["status"], c["prior_action"], c["covered_by"], c["excluded_by"])
+                   for c in result["classified"]}
+        assert by_path == {
+            "python/cocoindex/connectors/localfs/_common.py": ("already-in-scope", None,
+                                                               "python/cocoindex/connectors/**/*.py", None),
+            "cognee/api/v1/serve/serve.py": ("already-in-scope", None, "cognee/api/v1/**", None),
+            # a decision a person recorded stands
+            "cognee/api/v1/memify/memify.py": ("pre-decided-skipped", "skipped", None, None),
+            # an exclude wins over an include, and over the include a promotion would append
+            "cognee/infrastructure/session/session_node_set.py": ("pre-decided-skipped", None, None,
+                                                                  "cognee/infrastructure/**"),
+            "cognee/modules/conflicts/methods.py": ("unresolved", None, None, None),
+        }
+        assert result["summary"] == {"pre_decided_count": 1, "covered_count": 2, "excluded_count": 1,
+                                     "unresolved_count": 1}
 
 
 # --------------------------------------------------------------------------
@@ -553,6 +652,67 @@ class TestCli:
         payload = json.loads(result.stdout)
         assert payload["status"] == "candidates-found"
         assert payload["candidates_total"] == 1
+
+    def test_a_covered_file_that_did_not_change_is_still_extracted(self, tmp_path: Path) -> None:
+        """1377 review M2, cocoindex's localfs/_common.py: the same bytes at v1.0.0 and v1.4.0, but its FilePath is
+        newly re-exported. An include glob takes it, so §1c asks nothing; Category A still adds an untracked file
+        only when it changed or a promoted scope-expansion amendment names it. --covered-amendments writes that
+        amendment, `amend` takes the file as written, and Category A then adds the file; without it, it does not."""
+        root = tmp_path / "src"
+        for rel in ("pkg/a.py", "pkg/localfs/_common.py"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(b"def f():\n    pass\n")
+        brief_path = tmp_path / "skill-brief.yaml"
+        brief_path.write_bytes(b"name: x\nversion: 1.0.0\nscope:\n  type: public-api\n  include:\n  - pkg/**/*.py\n")
+        forge = tmp_path / "forge"
+        _write_report(_make_report_dir(forge, "x", "1.0.0"), "drift-report-A.md", """
+            # Report
+
+            ## Out-of-Scope Observations
+            - `pkg/localfs/_common.py` - exports `FilePath` through `pkg/localfs/__init__.py`
+            - `pkg/other.py` - 1 export
+        """)
+        out = tmp_path / "run" / "covered-amendments.json"
+        result = _run_cli("dispatch", "--skill-name", "x", "--baseline-version", "1.0.0",
+                          "--forge-data-folder", str(forge), "--brief", str(brief_path),
+                          "--covered-amendments", str(out), "--date", "2026-12-17")
+        assert result.returncode == 0, result.stderr
+        payload = json.loads(result.stdout)
+        assert payload["covered_amendments"] == str(out) and payload["summary"]["covered_count"] == 2
+        assert json.loads(out.read_bytes()) == {"amendments": [
+            {"path": path, "action": "promoted", "category": "scope-expansion", "evidence": evidence,
+             "date": "2026-12-17", "workflow": "skf-update-skill",
+             "reason": "in scope through scope.include glob pkg/**/*.py: recorded so detect-changes extracts it"}
+            for path, evidence in (("pkg/localfs/_common.py", "exports `FilePath` through `pkg/localfs/__init__.py`"),
+                                   ("pkg/other.py", "1 export"))]}
+
+        spec = importlib.util.spec_from_file_location(
+            "skf_classify_for_dispatch", SCRIPT_PATH.parent / "skf-classify-changed-files.py")
+        classify = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(classify)
+
+        def added() -> list[str]:
+            brief = yaml.safe_load(brief_path.read_bytes())
+            provenance = {"provenance_version": "2.0", "source_commit": "a", "generated_at": "2026-01-01T00:00:00Z",
+                          "entries": [{"export_name": "f", "source_file": "pkg/a.py"}], "file_entries": []}
+            changed = {"base": "b" * 40, "target": "c" * 40, "files": [{"status": "M", "path": "pkg/a.py"}]}
+            r = classify.classify(root, provenance, brief, diff_status="ok", changed=changed)
+            return sorted(r["category_a"]["added"])
+
+        assert added() == []  # the include alone: the unchanged file is never extracted
+        amended = subprocess.run([sys.executable, str(SCRIPT_PATH.parent / "skf-write-skill-brief.py"), "amend",
+                                  "--target", str(brief_path)], input=out.read_text(encoding="utf-8"),
+                                 capture_output=True, text=True, check=False)
+        assert amended.returncode == 0, amended.stderr
+        assert json.loads(amended.stdout)["appended"] == 2 and json.loads(amended.stdout)["included"] == []
+        assert added() == ["pkg/localfs/_common.py"]  # pkg/other.py is no file here
+        # the next run's dispatch reads them as decided, and writes none again
+        result = _run_cli("dispatch", "--skill-name", "x", "--baseline-version", "1.0.0",
+                          "--forge-data-folder", str(forge), "--brief", str(brief_path),
+                          "--covered-amendments", str(tmp_path / "again.json"))
+        again = json.loads(result.stdout)
+        assert (again["covered_amendments"], again["summary"]["pre_decided_count"]) == (None, 2)
+        assert not (tmp_path / "again.json").exists()
 
     def test_missing_forge_dir_exits_1(self, tmp_path: Path) -> None:
         brief_path = _write_brief(tmp_path, [])

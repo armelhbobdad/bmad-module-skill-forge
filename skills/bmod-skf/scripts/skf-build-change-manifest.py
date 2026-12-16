@@ -330,8 +330,8 @@ Apply (update-skill write.md §3):
   {name, file}, with one warning for them all; an entry the map holds is
   updated whatever its mark, and no entry is removed for it. A public-api
   --extraction the rule cannot read (no entry_point_diff, an incomplete
-  run or one with errors, an unresolved entry point) adds every name, with
-  one warning. A docs-only
+  run or one with errors, an unresolved entry point item that hides which
+  names a module passes on) adds every name, with one warning. A docs-only
   run's records ({"mode": "docs-only", "changed_urls": [...], "exports":
   [{name, type, params, return_type, url, ...}]}) replace the entries of
   each changed URL (one changed_urls lists twice is applied once, the
@@ -360,8 +360,8 @@ Apply (update-skill write.md §3):
   export's export_type, params, return_type, extraction_method and
   ast_node_type (from §4a's record at its line, see "Gap records"; null
   when none holds it), with declaration_line when that record is an item
-  of a local `export { ... }` list taken at its declaration line (null
-  otherwise). It finds an export's entry by its name, else by the
+  of a local `export { ... }` list, whether taken at its declaration
+  line or at the list (null otherwise). It finds an export's entry by its name, else by the
   entry's reexported_as (a renamed re-export the map holds under its
   declared name, which the gap names by its public one):
     verified (map_entry)    unchanged, but a NEW_EXPORT's or
@@ -459,7 +459,11 @@ Apply (update-skill write.md §3):
   local `export { ... }` list, which the runner reads no params or
   return_type for) gives its export_type, and a params or return_type it
   gives as null is never removed: an entry the map holds keeps its own,
-  and an entry this run adds takes --merge-records' (#1372). An entry the
+  and an entry this run adds takes --merge-records' (#1372). For a
+  MODIFIED_EXPORT the map holds, whose own params or return_type may be
+  stale, a warning names the parts it keeps (none when it holds neither,
+  as for an interface) and --export-details, where a by-eye read gives
+  them. An entry the
   map holds keeps its confidence and
   extraction_method; when its own extraction_method is ast-grep or
   ast_bridge, it takes the signature_source of its record's labels (T1
@@ -644,8 +648,13 @@ it scans):
   does not hold, and apply adds none; gap-records drops the mark, and a
   full (degraded) apply adds every record. Any other scope type, a family
   with no barrel, and a run with no entry_point_diff, an incomplete one,
-  one with errors or one whose entry_points.unresolved is not empty mark
-  nothing.
+  one with errors or one whose entry_points.unresolved holds an item that
+  hides which names a module passes on (a package entry point no file
+  answers, a star or glob, a namespace or Rust `pub mod` whose module the
+  trace could not read) mark nothing. An unresolved item that names one
+  name (a re-export from a compiled module, another package, or a module
+  the trace does not follow) blocks nothing: the rest is marked, and the
+  summary's warnings name each such item.
 
 Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
 
@@ -828,8 +837,8 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
      (one copy per name and location, or per record with no location),
      and its type, params, return_type, extraction_method and
      ast_node_type on the verification record, with the declaration_line
-     of one taken at it (see "Apply" for the params and return_type such
-     a record does not read). One with no such record
+     of one that is a list item, wherever it was taken (see "Apply" for
+     the params and return_type such a record does not read). One with no such record
      keeps them null, with a `provenance: {name}: located at
      {file}:{line}, but no record of it there; signature not repaired`
      warning (§4a's by-eye pass may add it to --export-details). Files to
@@ -846,8 +855,9 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
      `local`, a namespace item's `members` in its place) or a `public`
      item of its name and family has no file, by skf-extraction-
      inventory.py's pair rule with no barrel or scope-type gate; else no
-     answer when entry_points.unresolved is not empty, the pair is an
-     extraction_gaps row, or the file is not in files_in_scope_list or is
+     answer when entry_points.unresolved holds an item that hides which
+     names a module passes on (as that rule reads it; one that names one
+     name does not count), the pair is an extraction_gaps row, or the file is not in files_in_scope_list or is
      in files_without_recipes_list; else `internal-unreachable` when the
      diff's `internal` holds the pair; else no answer. A pre-answer wins
      over a --judgments one; the rest are asked, as without --extraction.
@@ -877,8 +887,9 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
   export_type, params, return_type, extraction_method and ast_node_type
   (a located export's record's, step 4; else null, and apply takes the
   signature of an entry it adds from merge.md's merge-records.json), and
-  declaration_line (the line of a record step 4 took at its declaration,
-  else null)],
+  declaration_line (the declaration line of a record step 4 took that is
+  an item of a local `export { ... }` list, at its declaration or at the
+  list, else null)],
   "files": [...]}, and prints {"status": "written",
   "output", "gap_count", "files_extracted", "exports_extracted",
   "confidence_breakdown", "counts" (per verification outcome, and
@@ -2232,6 +2243,16 @@ def _apply_gap_driven(pmap: _Map, records: dict, merge_records: dict | None, dri
             # the signature the entry keeps is partly its own: so is its signature_source
             own = any(part not in parts and part not in gone and entry.get(part) is not None
                       for part in ("params", "return_type"))
+            # the parts the entry keeps because the record did not read them: none when it holds neither (an
+            # interface or a type alias), so there is nothing that may be stale
+            unread = [part for part in ("params", "return_type")
+                      if part not in parts and part not in gone and entry.get(part) is not None]
+            if unread and r.get("gap_category") == "MODIFIED_EXPORT":
+                what = " and ".join("return type" if part == "return_type" else part for part in unread)
+                warnings.append(f"provenance: {_name_of(entry)} in {_file_of(entry)}: its record is an item of a local "
+                                f"`export {{ ... }}` list, whose {what} the recipe runner does not read, so this "
+                                f"MODIFIED_EXPORT keeps the map entry's {what}, which may be stale; give the {what} "
+                                f"read by eye in --export-details and run the repair again to update them")
             if entry.get("extraction_method") in ("ast-grep", "ast_bridge"):
                 old = entry.get("signature_source")
                 new = old if own else _labels(method, None)["signature_source"]
@@ -3026,6 +3047,9 @@ def build_records(extraction: dict | None, details: dict | None, files: list | N
         mark = surface.public(key[0], key[1], languages.get(key))
         if mark is not None:
             seeded[key]["public"] = mark
+    untraced = _inventory().untraced_warning(surface)
+    if untraced:
+        warnings.append(f"re-extract: {untraced[0].lower()}{untraced[1:]}")
     paths = list(dict.fromkeys([p for p in (_norm_path(f) for f in files or []) if p]
                                + sorted({key[1] for key in seeded})))
     blocks = [{"file_path": path, "exports": [seeded[key] for key in sorted(seeded) if key[1] == path]}
@@ -3543,8 +3567,9 @@ class _GapEntry:
             "return_type": signed.get("return_type"),
             "extraction_method": signed.get("extraction_method"),
             "ast_node_type": signed.get("ast_node_type"),
-            # a record taken at its declaration reads no params or return_type there: apply keeps a null one unset
-            "declaration_line": _line_of(signed.get("declaration_line")) if signed and self.at_declaration else None,
+            # an item of a local `export { ... }` list, taken at its declaration or at the list: the runner reads no
+            # params or return_type for it, so apply keeps a null one unset
+            "declaration_line": _line_of(signed.get("declaration_line")) if signed else None,
         }
 
     def label(self, provenance: list[dict]) -> str:
@@ -3588,7 +3613,8 @@ class _Reachability:
         self.surface = inventory._PublicSurface({k: diff.get(k) for k in ("public", "other_definitions")}, {})
         self.families = inventory._FAMILY_OF_EXTENSION
         self.gaps = inventory._PublicSurface({"extraction_gaps": diff.get("extraction_gaps")}, {}).pairs
-        self.unresolved = bool(points.get("unresolved"))
+        # an unresolved item that names one name answers nothing about any other pair (public_surface's rule)
+        self.unresolved = bool(inventory.unresolved_items(extraction)[0])
         self.internal = {(item.get("name"), _norm_path(item.get("source_file")))
                          for item in diff.get("internal") or [] if isinstance(item, dict)}
         self.in_scope = {_norm_path(f) for f in extraction.get("files_in_scope_list") or []}

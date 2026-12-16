@@ -459,6 +459,26 @@ class TestExtract:
         assert result["version"] is None
         assert any("placeholder" in w and "0.0.0-semantically-released" in w for w in result["warnings"])
 
+    @pytest.mark.parametrize("version", ["0.0.0", "0.0.0-dev", "0.0.0.dev0", "0.0.0+local", "0.0", "999.0.0",
+                                         "9999.0.0", "999.0.0-rc.1"])
+    def test_a_version_a_release_replaces_warns_and_nulls(self, version):
+        """cocoindex's workspace Cargo.toml holds 999.0.0 until its release workflow writes the real one, and
+        poetry-dynamic-versioning and changesets monorepos commit 0.0.0: no such version names a release."""
+        result = mod.extract({"language": "js", "entries": [],
+                              "manifest": {"path": "package.json", "content": json.dumps({"name": "foo",
+                                                                                          "version": version})}})
+        assert result["version"] is None
+        assert any(f"manifest version {version!r} is a release-time placeholder" in w for w in result["warnings"])
+
+    @pytest.mark.parametrize("version", ["0.0.1", "0.1.0", "0.0.0.1", "1.0.0", "99.0.0", "999.1.0", "100.0.0",
+                                         "2024.0.0"])
+    def test_a_version_near_a_placeholder_is_a_version(self, version):
+        result = mod.extract({"language": "js", "entries": [],
+                              "manifest": {"path": "package.json", "content": json.dumps({"name": "foo",
+                                                                                          "version": version})}})
+        assert result["version"] == version
+        assert all("placeholder" not in w for w in result["warnings"])
+
     def test_real_version_passes_through_unmolested(self):
         result = mod.extract(
             {
@@ -2465,6 +2485,30 @@ class TestTextReaders:
         assert bound["speed"]["kind"] == "import" and "m" not in bound and bound["K"]["line"] == 14
         assert stars == [{"module": "star", "level": 1, "line": 13}]
 
+    @pytest.mark.parametrize("text, literal", [
+        ("__all__ = _target.__all__ + _reader.__all__ + ['SignInError']\n", ["SignInError"]),  # cocoindex google_docs
+        ("__all__ = ['a', *_x.__all__]\n", ["a"]),
+        ("__all__ = ['a']\n__all__ += _x.__all__\n", ["a"]),
+        ("__all__ = ['a']\n__all__.extend(_x.__all__)\n", ["a"]),
+        ("__all__ = _x.__all__\n", []),
+        ("__all__ = ['old'] + _x.__all__\n__all__ += ['b']\n", ["old", "b"]),  # it stays partial
+    ], ids=["sum", "starred", "augmented", "extended", "only-another", "then-literal"])
+    def test_python_bindings_read_a_partly_dynamic_all_as_its_literal_part_only(self, text, literal) -> None:
+        """1377 review: an `__all__` with a part no reader of the file can list is no whole list. Full mode gets its
+        literal part as a _PartialAll and reads the module's bindings too; quick mode, which warns of it, gets the
+        literal part as before."""
+        all_names, _, _ = mod._py_bindings(text)
+        assert isinstance(all_names, mod._PartialAll) and all_names == literal
+        assert mod._listed_all(all_names) is None
+        quick, _, _ = mod._py_bindings(text, whole=False)
+        assert (type(quick) is list and quick == literal) if literal else quick is None  # as before
+        # a later literal assignment is a whole list again
+        whole, _, _ = mod._py_bindings(text + "__all__ = ['z']\n")
+        assert type(whole) is list and whole == ["z"] and mod._listed_all(whole) == ["z"]
+        texted, _, _ = mod._py_text_bindings("__all__ = (\n    _x.__all__\n    + ['a']\n)\n")
+        assert isinstance(texted, mod._PartialAll) and texted == ["a"]
+        assert type(mod._py_text_bindings("__all__ = (\n    _x.__all__\n    + ['a']\n)\n", whole=False)[0]) is list
+
     def test_python_bindings_skip_type_checking_imports(self) -> None:
         text = ("import typing\nfrom typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from .a import A\n"
                 "else:\n    from .b import B\nif typing.TYPE_CHECKING:\n    from .c import C\n"
@@ -2982,6 +3026,54 @@ class TestFullRuns:
         assert public["core"]["members"] == [_member("public", "pkg/core.py", 4)]
         assert (diff["extraction_gaps"], diff["outside_scope"]) == ([], [])
         assert out["counts"]["exports_public_api"] == 1
+
+    def test_an_unreadable_namespace_is_marked_on_its_unresolved_item(self, tmp_path, capsys) -> None:
+        """1377 review: an `export * as ns` whose module no file here holds passes on names no one can list. Its
+        unresolved item says so (`via` namespace), so a reader need not find the namespace's `public` row, which
+        another entry point holding the same name takes; a named re-export's item has no `via`."""
+        root = _tree(tmp_path, {
+            "package.json": '{"name": "demo", "exports": {".": "./src/index.ts"}}\n',
+            "src/index.ts": ("export * as ns from '@scope/deep';\nexport { z } from 'zod';\n"
+                             "export function own(): void {}\n"),
+        })
+        code, out = _full(capsys, root, "--include", "src/**")
+        assert (code, out["status"]) == (0, "ok")
+        items = {u["name"]: u for u in out["entry_points"]["unresolved"]}
+        assert items["ns"] == {"entry": "src/index.ts", "name": "ns", "from": "@scope/deep", "file": "src/index.ts",
+                               "via": "namespace"}
+        assert "via" not in items["z"]
+
+    @pytest.mark.parametrize("barrel", ["pkg", "pkg/connectors/docs"], ids=["namespace", "entry"])
+    def test_a_partly_dynamic_python_all_passes_on_every_name(self, tmp_path, capsys, barrel) -> None:
+        """1377 review M1, cocoindex v1.4.0's connectors/google_docs: `__all__ = _target.__all__ + _reader.__all__
+        + ["SignInError"]`. Only its literal part was read, so declare_doc and read_doc_edits were off the public
+        surface. Now the literal names and every name the module binds or star-imports are public, whether the
+        module is a namespace the package exports or an entry point of its own."""
+        docs = "pkg/connectors/docs"
+        files = {
+            f"{docs}/__init__.py": ("from . import _target\nfrom . import _reader\nfrom ._target import *\n"
+                                    "from ._reader import *\nfrom pkg.auth import SignInError as SignInError\n\n"
+                                    "__all__ = (\n    _target.__all__\n    + _reader.__all__\n"
+                                    '    + ["SignInError"]\n)\n'),
+            f"{docs}/_target.py": '__all__ = ["declare_doc"]\n\n\ndef declare_doc():\n    pass\n\n\ndef plan():\n    pass\n',
+            f"{docs}/_reader.py": ('__all__ = ["read_doc_edits"]\n\n\ndef read_doc_edits():\n    pass\n\n\n'
+                                   "def parse():\n    pass\n"),
+            "pkg/auth.py": "class SignInError(Exception):\n    pass\n",
+        }
+        if barrel == "pkg":
+            files.update({"pkg/__init__.py": "from .connectors import docs\n__all__ = ['docs']\n",
+                          "pkg/connectors/__init__.py": ""})
+        code, out = _full(capsys, _tree(tmp_path, files))
+        assert (code, out["status"]) == (0, "ok")
+        public = {p["name"]: p for p in out["entry_point_diff"]["public"]}
+        if barrel == "pkg":
+            assert sorted(m["name"] for m in public["docs"]["members"]) == ["SignInError", "declare_doc",
+                                                                            "read_doc_edits"]
+        else:  # pkg has no __init__.py: the connector is a package of its own, and pkg.auth another one's
+            assert {"declare_doc", "read_doc_edits", "SignInError"} <= set(public)
+            assert "SignInError" in {u["name"] for u in out["entry_points"]["unresolved"]}
+        internal = {i["name"] for i in out["entry_point_diff"]["internal"]}
+        assert {"plan", "parse"} <= internal and not {"declare_doc", "read_doc_edits"} & internal
 
     def test_quick_mode_keeps_its_underscore_rule(self, tmp_path, capsys) -> None:
         """#817: quick mode is unchanged: on the TS underscore fixture it gives what it gave before."""
@@ -5414,6 +5506,18 @@ class TestResolveVersion:
         assert (out["version"], out["version_source"]) == (version, source)
         assert probe.asked == []
 
+    def test_a_placeholder_version_file_gives_way_to_the_release_tag(self, tmp_path, capsys, probe):
+        """cocoindex v1.4.0: pyproject.toml's version is dynamic, and _version.py holds 999.0.0 until a release
+        rewrites it, so no file gives a version and the release tag does."""
+        probe.answer["release"] = {"tag": "v1.4.0", "version": "1.4.0"}
+        root = _stage(tmp_path / "src", {"pyproject.toml": self.PYPROJECT,
+                                         "src/pkg/__init__.py": "from ._version import __version__\n",
+                                         "src/pkg/_version.py": '__version__ = "999.0.0"\n'})
+        out = self._resolve(capsys, root, "python", "pyproject.toml", ["src/pkg/__init__.py"],
+                            "--repo", "acme/pkg", "--ref", "v1.4.0")
+        assert (out["version"], out["version_source"]) == ("1.4.0", "tag:v1.4.0")
+        assert probe.asked == [("acme", "pkg", "v1.4.0")]
+
     def test_a_cargo_member_takes_its_workspace_root_version_fetched_from_github(self, tmp_path, capsys,
                                                                                  monkeypatch, probe):
         """The workspace root's Cargo.toml, which the listing holds and the staged folder does not, is
@@ -5845,15 +5949,16 @@ class TestPackageName:
         ((), "unknown", ("4.0.0", "manifest", "tools/cli/package.json", "bin", "@acme/cli")),
         (("tools/cli/package.json",), "unknown", ("5.0.0", "manifest", "tools/deep/cli2/package.json", "bin",
                                                   "@acme/cli2")),
+        # the private root's 0.0.0 is a placeholder: no version, so the release tag is looked up
         (("tools/cli/package.json", "tools/deep/cli2/package.json"), "unknown",
-         ("0.0.0", "manifest", "package.json", "root", "acme-monorepo")),
+         (None, None, "package.json", "root", "acme-monorepo")),
     ], ids=["skill-name", "package-name", "bin", "deeper-bin", "root"])
     def test_a_monorepo_names_the_package_not_a_sibling(self, tmp_path, capsys, tags, drop, name, expected):
         root = _stage(tmp_path / "repo", {k: v for k, v in self.MONOREPO.items() if k not in drop})
         out = self._pick(capsys, root, "typescript", name)
         assert (out["version"], out["version_source"], out["manifest_file"], out["rule"],
                 out["package_name"]) == expected
-        assert tags == []
+        assert tags == ([str(root)] if expected[0] is None else [])
 
     def test_an_unscoped_name_matches_the_scoped_package(self, tmp_path, capsys, tags):
         """A skill named after its package's unscoped name (`foo` for `@acme/foo`) reads that package, never a
