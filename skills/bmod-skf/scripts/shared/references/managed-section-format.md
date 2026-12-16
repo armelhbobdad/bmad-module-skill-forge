@@ -81,7 +81,7 @@ Workflows that resolve context files through `resolve-targets`: `export-skill/st
 
 `skf-rebuild-managed-sections.py <context-file> check` reports the case of each context file as `case`, and the case picks the write. Both writes take only the body between the markers, as `assemble` stages it:
 
-- **Create** (no file): `insert`, which creates the file with the section.
+- **Create** (no file): `insert`, which creates the file with the section. Export's create case for a `CLAUDE.md` beside an `AGENTS.md` (`check` gives `hides_agents_md: true`) runs `insert --import-agents-md`, which writes an `@AGENTS.md` line above the section, so Claude Code keeps reading `AGENTS.md`.
 - **Append** (a file with no `<!-- SKF:BEGIN` marker): `insert`, which adds the section at the end of the file.
 - **Regenerate** (a file with a section): `replace`, which swaps the old section for the new one and writes both markers itself.
 - **Malformed** (a `<!-- SKF:BEGIN` with no `<!-- SKF:END -->` closing it): HALT and leave the file untouched. `check` names the line; the user restores the end marker, or deletes the stray begin marker, and re-runs.
@@ -96,4 +96,4 @@ drop-skill and rename-skill rewrite only a section that exists: they leave a mis
 
 ## Safety Rules
 
-Only the bytes between the `<!-- SKF:BEGIN` and `<!-- SKF:END -->` markers are SKF's to rewrite. Everything above and below them is the user's own file (their CLAUDE.md, AGENTS.md or .cursorrules) and must survive byte-for-byte. Route every write through `skf-rebuild-managed-sections.py`: it writes atomically and reads the file back to check the markers and the bytes outside them, so no separate hand-check is needed. On a write failure, report and stop.
+Only the bytes between the `<!-- SKF:BEGIN` and `<!-- SKF:END -->` markers are SKF's to rewrite. Everything above and below them is the user's own file (their CLAUDE.md, AGENTS.md or .cursorrules) and must survive byte-for-byte. That includes the `@AGENTS.md` line Export's create case writes above the section: once written, it is the user's line like any other outside the markers. Route every write through `skf-rebuild-managed-sections.py`: it writes atomically and reads the file back to check the markers and the bytes outside them, so no separate hand-check is needed. On a write failure, report and stop.

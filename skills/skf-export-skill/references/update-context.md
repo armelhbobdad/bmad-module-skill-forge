@@ -117,6 +117,7 @@ Bind `{case}` ← `case` for that target. The case picks the §9 write:
 | `malformed` | has a `<!-- SKF:BEGIN` marker that no `<!-- SKF:END -->` closes | none: HALT |
 
 - **`malformed`:** HALT (exit code 5, `halt_reason: "malformed-markers"`, phase `update-context §5`) with the helper's `error`, which names the line of the marker and the fix (restore the `<!-- SKF:END -->` line, or remove the stray `<!-- SKF:BEGIN`, then re-run). Write nothing to any target: the helper refuses such a file, because a write there would take the user's lines below the marker for part of the section.
+- **`create` beside an `AGENTS.md`:** `check` gives `hides_agents_md: true` for a new `CLAUDE.md` in a project that holds an `AGENTS.md` with more than an SKF managed section, and no `CLAUDE.local.md` or `.claude/CLAUDE.md`. Claude Code (2.1.277 and later) reads `AGENTS.md` only while a project has none of those files, so a new `CLAUDE.md` that held the section alone would stop Claude Code reading the project's `AGENTS.md`. Bind `{import_agents_md}` ← true for that target, and false for every other target: §9 then starts the new file with an `@AGENTS.md` import line, which Claude Code reads first, unless the user takes [S] at §8.
 
 ### 6. Compare Each Section with Its New Body
 
@@ -142,7 +143,7 @@ Display "**Context update prepared.**", then one block per target, in the order 
 
 **Content outside markers:** {preserved / n/a (new file)}"
 
-Show `{header.new}` alone when `header.old` is null, and "No change to the section." in place of the `diff` fence when `unified` is `""`. In a `rows.changed` entry, show the version once when `old_version` equals `new_version` (the `diff` fence shows what changed), and a null root as `(none)`.
+Show `{header.new}` alone when `header.old` is null, and "No change to the section." in place of the `diff` fence when `unified` is `""`. For a target whose `{import_agents_md}` is true, the last line reads "**Content outside markers:** an `@AGENTS.md` import line above the section (new file), so Claude Code keeps reading `AGENTS.md`". In a `rows.changed` entry, show the version once when `old_version` equals `new_version` (the `diff` fence shows what changed), and a null root as `(none)`.
 
 Then one block per file in `orphans_to_clear`, in the order orphan-context (a) listed them:
 
@@ -159,21 +160,26 @@ Its managed section and both markers are removed; the content outside them stays
 
 {With `--version`:} **[DRY RUN] `active` would point at v{requested_version} for {skill-name}.**
 
+{With a target whose `{import_agents_md}` is true:} **[DRY RUN] The new `CLAUDE.md` would start with an `@AGENTS.md` import line, so Claude Code keeps reading `AGENTS.md`.**
+
 **Proceeding to token report...**"
 
 List every skill in `skill_batch`, and give `{ides_written}` as §9b defines it, over the targets above, or `none` when it is empty. §9 to §9c do not run: keep the `{export_stage_dir}` folder, whose drafts and previews step 4 measures, and auto-proceed to {nextStepFile}.
 
 **If NOT dry-run:**
 
-Display one prompt that names every target, then each file in `orphans_to_clear`: "**Select:** [C] Continue: write changes to {each target as `{context_file}` ({case}), then each file in `orphans_to_clear` as `{context_file}` (clear), comma-separated} | [X] Cancel and exit (or type `cancel` / `exit` / `:q`)"
+When a target's `{import_agents_md}` is true, display first: "**`CLAUDE.md` is new, and the project has an `AGENTS.md`.** Claude Code reads `AGENTS.md` only while a project has no `CLAUDE.md`. [C] starts the new `CLAUDE.md` with an `@AGENTS.md` import line, so Claude Code reads both (recommended). [S] writes the SKF section alone, and Claude Code then stops reading `AGENTS.md`." When `AGENTS.md` is also a target, add: "This export also writes the skill index into `AGENTS.md`, so Claude Code reads it twice: export to `CLAUDE.md` alone to avoid that."
+
+Display one prompt that names every target, then each file in `orphans_to_clear`: "**Select:** [C] Continue: write changes to {each target as `{context_file}` ({case}), then each file in `orphans_to_clear` as `{context_file}` (clear), comma-separated} | {only when a target's `{import_agents_md}` is true: [S] Section only: write `CLAUDE.md` without the `@AGENTS.md` import | }[X] Cancel and exit (or type `cancel` / `exit` / `:q`)"
 
 #### Gate handling
 
 - **[C]**: write the targets (§9), record the export (§9b) and write the snippets (§9c), then load, read entirely, and execute `{nextStepFile}`. §9 clears each file in `orphans_to_clear` once the targets are written, and with `--version` §9b points the `active` link at `{requested_version}` before it records the export.
+- **[S]**, offered only when a target's `{import_agents_md}` is true: set `{import_agents_md}` ← false for every target, then do as [C]: the new `CLAUDE.md` holds the section alone.
 - **[X]** / `cancel` / `exit` / `:q`: delete the `{export_stage_dir}` folder, display "Cancelled: no context files were written." and HALT (exit code 6, `halt_reason: "user-cancelled"`, phase `update-context §8`).
 - **Any other input**: help the user respond, then redisplay this gate.
 - **Dry-run**: auto-proceed without writing.
-- **GATE [default: C]**: headless, record the decision in the run sink with the command below, log "headless: auto-approve context file update", then auto-approve with [C]. If `record` exits non-zero, display its error line and go on: a failed `record` never stops the run.
+- **GATE [default: C]**: headless, record the decision in the run sink with the command below, log "headless: auto-approve context file update", then auto-approve with [C]. If `record` exits non-zero, display its error line and go on: a failed `record` never stops the run. [C] keeps the `@AGENTS.md` import of a target whose `{import_agents_md}` is true: for it, warn (code `claude_md_imports_agents_md`) "`CLAUDE.md` is new and the project has an `AGENTS.md`, so the new `CLAUDE.md` starts with an `@AGENTS.md` import line: Claude Code reads `AGENTS.md` only while a project has no `CLAUDE.md`. Delete that line if Claude Code should read `CLAUDE.md` alone.", followed, when `AGENTS.md` is also a target, by "This export also writes the skill index into `AGENTS.md`, so Claude Code reads it twice: export to `CLAUDE.md` alone to avoid that."
 
 ```bash
 uv run {emitEnvelopeHelper} record --workflow skf-export-skill --run-dir "{run_dir}" --decision <<'SKF_JSON'
@@ -191,13 +197,21 @@ For each target, in order, feed the body §4b staged at `{content_file}` to the 
 uv run {rebuildManagedSectionsHelper} "{context_path}" insert < "{content_file}"
 ```
 
+**Create, for a target whose `{import_agents_md}` is true:**
+
+```bash
+uv run {rebuildManagedSectionsHelper} "{context_path}" insert --import-agents-md < "{content_file}"
+```
+
+It writes `@AGENTS.md`, a blank line, then the section, and refuses (exit 1) a `CLAUDE.md` that exists by then, which it leaves unchanged.
+
 **Regenerate:**
 
 ```bash
 uv run {rebuildManagedSectionsHelper} "{context_path}" replace < "{content_file}"
 ```
 
-Both write the `<!-- SKF:BEGIN updated:{date} -->` and `<!-- SKF:END -->` markers around the body themselves (the date from the clock), write the file atomically (temp file + rename) and read it back to check the markers and the bytes outside them. They refuse (exit 1) a body that holds a marker of its own, and a file whose markers became malformed after §5, and leave that file unchanged. They print their result as JSON on stdout and exit 0 only when `status` is `"ok"`.
+Each writes the `<!-- SKF:BEGIN updated:{date} -->` and `<!-- SKF:END -->` markers around the body itself (the date from the clock), writes the file atomically (temp file + rename) and reads it back to check the markers and the bytes outside them. They refuse (exit 1) a body that holds a marker of its own, and a file whose markers became malformed after §5, and leave that file unchanged. They print their result as JSON on stdout and exit 0 only when `status` is `"ok"`.
 
 On a non-zero exit, bind `{context_error}` ← `error` (the helper's stderr when stdout holds no JSON, such as a Python traceback), HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §9`) and report `{context_file}: {context_error}`. The targets already written stay written.
 

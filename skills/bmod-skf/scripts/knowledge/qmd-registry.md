@@ -133,7 +133,7 @@ qmd collection add "{project-root}/skills/{name}" --name {name}-extraction --mas
 qmd embed
 ```
 
-Then append/replace the registry entry in forge-tier.yaml. Failures never block the workflow. The `qmd embed` call generates vector embeddings required for `vector_search` and `deep_search`.
+Then append/replace the registry entry in forge-tier.yaml. Failures never block the workflow. The `qmd embed` call generates the vector embeddings that `vec` and `hyde` searches need (`qmd vsearch` and `qmd query` on the command line).
 
 ### Example 2: Consumer Discovery (audit-skill)
 

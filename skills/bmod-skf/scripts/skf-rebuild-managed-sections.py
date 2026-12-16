@@ -15,11 +15,17 @@ Actions:
   replace       Replace managed section with content from stdin or --content
   clear         Remove managed section entirely (markers + content)
   insert        Insert managed section if not present (at end of file,
-                creating the file when it is missing)
+                creating the file when it is missing). With
+                --import-agents-md it creates a missing CLAUDE.md whose first
+                line is `@AGENTS.md`, then a blank line, then the section; it
+                refuses (exit 1) a file that exists or is not a CLAUDE.md
   check         Report the section and the write that fits the file as
                 `case`: create (no file), append (no section: insert),
                 regenerate (a section: replace), or, with status "error",
-                malformed or unreadable
+                malformed or unreadable. The create case also gives
+                `hides_agents_md`: true for a missing CLAUDE.md that would
+                stop Claude Code reading the AGENTS.md beside it (one with
+                more than an SKF managed section)
   diff --content-file FILE
                 Compare the section between the markers (empty for create
                 and append) with the body FILE holds: `case` as check gives
@@ -207,6 +213,13 @@ sys.dont_write_bytecode = True
 
 BEGIN_MARKER_PREFIX = "<!-- SKF:BEGIN"
 END_MARKER = "<!-- SKF:END -->"
+# Claude Code (2.1.277 and later) reads a project's AGENTS.md only while none
+# of these files is in its folder, so creating CLAUDE.md there hides it. A
+# CLAUDE.md whose first line imports AGENTS.md keeps it read, as Claude Code's
+# memory docs show ("Share one file with other coding tools").
+AGENTS_MD = "AGENTS.md"
+AGENTS_MD_IMPORT = "@AGENTS.md"
+CLAUDE_MD_FILES = ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md")
 MARKER_PATTERN = re.compile(
     r"(<!-- SKF:BEGIN[^>]*-->)(.*?)(<!-- SKF:END -->)",
     re.DOTALL,
@@ -411,11 +424,36 @@ def _write_and_verify(file_path, updated, *, expect_section):
     return None
 
 
+def hides_agents_md(file_path):
+    """Whether creating `file_path` would stop Claude Code reading the AGENTS.md beside it.
+
+    True for a CLAUDE.md in a folder that holds an AGENTS.md and none of
+    CLAUDE_MD_FILES: Claude Code reads that AGENTS.md now, and would read the
+    new CLAUDE.md in its place. An AGENTS.md that holds nothing but an SKF
+    managed section (SKF wrote it for another IDE) is not hidden: the new
+    CLAUDE.md gets its own section, and importing that one too would give
+    Claude Code two. One SKF cannot read is counted as hidden, since an
+    import line costs nothing. A folder above the project is not looked at.
+    """
+    path = Path(file_path)
+    if path.name != "CLAUDE.md":
+        return False
+    folder = path.parent
+    agents = folder / AGENTS_MD
+    if not agents.is_file() or any((folder / name).exists() for name in CLAUDE_MD_FILES):
+        return False
+    content, err = read_context_file(str(agents))
+    if err:
+        return True
+    return bool(MARKER_PATTERN.sub("", content).strip())
+
+
 def cmd_check(file_path):
     """Report the managed section and the write that fits the file (`case`)."""
     content, err = read_context_file(file_path)
     if err and is_missing(err):
-        return {"status": "ok", "exists": False, "case": "create", "has_managed_section": False, "markers_valid": True}
+        return {"status": "ok", "exists": False, "case": "create", "has_managed_section": False, "markers_valid": True,
+                "hides_agents_md": hides_agents_md(file_path)}
     if err:
         return {
             "status": "error",
@@ -537,11 +575,18 @@ def cmd_clear(file_path):
     return {"status": "ok", "action": "cleared", "bytes_written": len(updated)}
 
 
-def cmd_insert(file_path, new_content):
-    """Insert managed section at end of file if not present."""
+def cmd_insert(file_path, new_content, import_agents_md=False):
+    """Insert managed section at end of file if not present.
+
+    With `import_agents_md`, create a missing CLAUDE.md that starts with the
+    `@AGENTS.md` import line, so Claude Code keeps reading AGENTS.md; a file
+    that exists, or one that is not a CLAUDE.md, is refused and left alone.
+    """
     marker_err = _marker_in_body_error(new_content)
     if marker_err:
         return {"status": "error", "error": marker_err}
+    if import_agents_md and Path(file_path).name != "CLAUDE.md":
+        return {"status": "error", "error": f"--import-agents-md writes only a new CLAUDE.md, not {Path(file_path).name}"}
     content, err = read_context_file(file_path)
     if err:
         # A missing file is created; one that cannot be read is left alone.
@@ -549,6 +594,9 @@ def cmd_insert(file_path, new_content):
             content = ""
         else:
             return {"status": "error", "error": err}
+    elif import_agents_md:
+        return {"status": "error",
+                "error": f"--import-agents-md writes only a new CLAUDE.md, and {file_path} exists: run insert without it"}
 
     problem = find_unclosed_begin(content)
     if problem:
@@ -559,12 +607,18 @@ def cmd_insert(file_path, new_content):
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     section = f"\n<!-- SKF:BEGIN updated:{today} -->\n{new_content}\n{END_MARKER}\n"
-    updated = content.rstrip("\n") + "\n" + section if content.strip() else section.lstrip("\n")
+    if import_agents_md:
+        updated = AGENTS_MD_IMPORT + "\n" + section
+    else:
+        updated = content.rstrip("\n") + "\n" + section if content.strip() else section.lstrip("\n")
 
     verify_err = _write_and_verify(file_path, updated, expect_section=True)
     if verify_err:
         return {"status": "error", "error": verify_err}
-    return {"status": "ok", "action": "inserted", "bytes_written": len(updated)}
+    result = {"status": "ok", "action": "inserted", "bytes_written": len(updated)}
+    if import_agents_md:
+        result["imports_agents_md"] = True
+    return result
 
 
 def _is_row_separator(line):
@@ -1871,13 +1925,17 @@ def main():
         sys.exit(code)
 
     if len(sys.argv) < 3:
-        print("Usage: python3 skf-rebuild-managed-sections.py <context-file> <action> [--content <text>] [--content-file <file>]", file=sys.stderr)
+        print("Usage: python3 skf-rebuild-managed-sections.py <context-file> <action> [--content <text>] [--content-file <file>] [--import-agents-md]", file=sys.stderr)
         print("Actions: read, replace, clear, insert, check, diff", file=sys.stderr)
         print("   or: python3 skf-rebuild-managed-sections.py {" + ",".join(ACTION_FIRST) + "} ...", file=sys.stderr)
         sys.exit(1)
 
     file_path = sys.argv[1]
     action = sys.argv[2]
+    import_agents_md = "--import-agents-md" in sys.argv[3:]
+    if import_agents_md and action != "insert":
+        print(json.dumps({"status": "error", "error": "only insert takes --import-agents-md"}, indent=2))
+        sys.exit(1)
 
     content_arg = None
     if "--content" in sys.argv:
@@ -1921,7 +1979,7 @@ def main():
         if content_arg is None or not content_arg.strip():
             result = {"status": "error", "error": "insert requires non-empty --content or stdin"}
         else:
-            result = cmd_insert(file_path, content_arg)
+            result = cmd_insert(file_path, content_arg, import_agents_md=import_agents_md)
     else:
         result = {"status": "error", "error": f"Unknown action: {action}"}
 

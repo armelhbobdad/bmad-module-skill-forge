@@ -93,7 +93,7 @@
             "git": { "type": ["string", "null"] },
             "uv": { "type": ["string", "null"] }
           },
-          "description": "The version step 1 probed for each tool, as x.y or x.y.z ('0.51.3'), null when the tool is missing or its version cannot be read (ccc's comes from `uv tool list`, so a ccc that uv did not install has none). A tool below its minimum keeps its version here while it reads false under tools. Optional: a blocked envelope leaves it out, and so did setup before 14.0.0."
+          "description": "The version step 1 probed for each tool, as x.y or x.y.z ('0.51.3'), null when the tool is missing or its version cannot be read (ccc's comes from `ccc version`, or for a ccc before 0.2.40, which has no such command, from `uv tool list`, so an older ccc that uv did not install has none). A tool below its minimum keeps its version here while it reads false under tools. Optional: a blocked envelope leaves it out, and so did setup before 14.0.0."
         },
         "config_path": {
           "type": "string",

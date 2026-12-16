@@ -1308,7 +1308,8 @@ def _tool_line(key: str, probe, ccc_daemon) -> str:
     """One Tools Detected line: the tool and its version, the probe's version
     line without the tool's name or a leading "version" (gh prints
     `gh version 2.91.0 (...)`). ccc also shows its daemon; its version is the
-    one `uv tool list` gave, when uv installed it."""
+    one `ccc version` printed, or for a ccc too old for that command the one
+    `uv tool list` gave, when uv installed it."""
     name = TOOL_NAMES[key]
     version = str(_dict(probe).get("version") or "").strip()
     for word in (name, "version"):

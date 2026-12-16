@@ -1731,7 +1731,7 @@ def _run_lifecycle(root: Path, skill: str, override: str | None) -> dict:
         case = _run_documented(_call(skill, "check", "check"), values, override)["case"]
         assembled = _run_documented(_call(skill, "assemble", "assemble"), values, override)
         values["content_file"] = assembled["content_file"]
-        write = "replace" if case == "regenerate" else "insert"
+        write = "replace" if case == "regenerate" else "insert <"  # not export's `insert --import-agents-md`
         _run_documented(_call(skill, "write", write), values, override)
         text = path.read_bytes().decode("utf-8")
         bodies[target["context_file"]] = re.search(r"<!-- SKF:BEGIN updated:[^>]*-->\n(.*)\n<!-- SKF:END -->",

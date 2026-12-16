@@ -1,0 +1,5 @@
+type: fixed
+scope: skf skill check
+summary: |
+  SKF Skill Check's `skf` profile (`skf-skill-check.py check --profile skf`) now also knows Claude Code's `when_to_use`, `arguments` and `shell` frontmatter fields, so a skill that uses them no longer gets `frontmatter.unknown_fields` there. The default `parity` profile, which every workflow that runs SKF Skill Check uses, still reports them, as skill-check 1.2.0 does.
+prs: [1366]

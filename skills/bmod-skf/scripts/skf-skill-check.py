@@ -2883,12 +2883,14 @@ def resolve_local_target(file_path: str, target: str) -> str:
 # ---------------------------------------------------------------------------
 
 SPEC_FIELDS = ("name", "description", "license", "compatibility", "metadata", "allowed-tools")
-# Claude Code skill frontmatter fields (its changelog names each one). The skf
-# profile knows them, so harness fields stop tripping frontmatter.unknown_fields.
+# Claude Code skill frontmatter fields (its changelog names each one, and its
+# skills page lists when_to_use, arguments and shell in its field table). The
+# skf profile knows them, so harness fields stop tripping
+# frontmatter.unknown_fields.
 SKF_EXTRA_KNOWN_FIELDS = (
     "argument-hint", "disable-model-invocation", "user-invocable", "model", "effort", "context",
     "agent", "hooks", "paths", "disallowed-tools", "display-name", "default-enabled", "fallback",
-    "background",
+    "background", "when_to_use", "arguments", "shell",
 )
 DEFAULT_LIMITS = {
     "maxDescriptionChars": 1024,

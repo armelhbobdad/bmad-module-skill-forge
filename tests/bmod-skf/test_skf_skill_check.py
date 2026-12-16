@@ -746,6 +746,23 @@ def test_skf_profile_known_fields_and_known_field_flag(tmp_path):
     assert err == f'Invalid config ({cfg}): unknown key "frontmatter"\n'
 
 
+def test_skf_profile_knows_every_claude_code_field(tmp_path):
+    """The field table of Claude Code's skills page (when_to_use, arguments and shell among them): the skf
+    profile flags none of them, and the parity profile, as skill-check 1.2.0, flags each one."""
+    fields = {"when_to_use": "Use when a harness field test runs.", "argument-hint": "[name]",
+              "arguments": "name format", "disable-model-invocation": "true", "user-invocable": "false",
+              "disallowed-tools": "AskUserQuestion", "model": "inherit", "effort": "low", "context": "fork",
+              "agent": "general-purpose", "background": "false", "hooks": "{}", "paths": "'src/**'",
+              "shell": "bash"}
+    skill(tmp_path, "harness", "name: harness\ndescription: Use when Claude Code fields are present in frontmatter.\n"
+          + "\n".join(f"{key}: {value}" for key, value in fields.items()))
+    assert set(fields) <= set(sc.SKF_EXTRA_KNOWN_FIELDS)
+    _, skf = check_json(tmp_path, "skills", "--profile", "skf")
+    assert skf["diagnostics"] == []
+    _, parity = check_json(tmp_path, "skills")
+    assert parity["diagnostics"][0]["message"] == "unknown frontmatter fields: " + ", ".join(fields)
+
+
 @pytest.mark.parametrize("name", ["My-Skill", "a--b", "-lead", "trail-", "a_b", "a.b", "a b"])
 def test_skf_profile_name_rule_rejects_what_skills_ref_rejects(tmp_path, name):
     skill(tmp_path, name, f"name: '{name}'\ndescription: Use when the skills-ref name rule is checked here.")

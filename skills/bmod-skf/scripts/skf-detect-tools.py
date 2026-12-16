@@ -38,8 +38,10 @@ CCC verification is two-step (matches step 1 §7):
   Step A: `ccc --help` exits 0 AND output contains "CocoIndex Code" marker.
           Rejects code2prompt-aliased-as-ccc and similar PATH shadowing.
   Step B: `ccc doctor` succeeds (daemon healthy).
-  ccc has no version flag: its version is the cocoindex-code line of
-  `uv tool list` (`cocoindex-code v0.2.41`), null when uv did not install it.
+  ccc's version is what `ccc version` prints (cocoindex-code 0.2.40 and
+  later), which reads the ccc on PATH however it was installed. A ccc too old
+  for that command gives the cocoindex-code line of `uv tool list`
+  (`cocoindex-code v0.2.41`) when uv installed it, else null.
 
 QMD verification is two-step (matches step 1 §5 post-PR-#248):
   Step A: `qmd --version` exits 0 (binary identity, falls back to --help).
@@ -163,7 +165,10 @@ REQUIREMENTS_FILE = Path(__file__).resolve().parent / "shared" / "tool-requireme
 # The first x.y or x.y.z of a version line: `gh version 2.101.0 (2026-09-15)`.
 VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 MINIMUM_RE = re.compile(r"\d+(?:\.\d+)*")
-# `uv tool list` names each package uv installed, with its version.
+# `ccc version` (cocoindex-code 0.2.40 and later) prints the bare version of
+# the ccc it runs as, and nothing else. Used with fullmatch on its first line.
+CCC_VERSION_RE = re.compile(r"v?(\d+(?:\.\d+)+)\S*")
+# For an older ccc, `uv tool list` names each package uv installed, with its version.
 CCC_PACKAGE_RE = re.compile(r"^cocoindex-code v(\S+)", re.MULTILINE)
 
 
@@ -325,11 +330,11 @@ def probe_ccc() -> dict:
         return {"available": False, "daemon": None, "version": None}
 
     rc_doctor, _, _ = _run(["ccc", "doctor"])
-    # ccc exposes no version CLI: `ccc --version` prints a usage banner, and
+    # ccc has no --version flag: `ccc --version` prints a usage error, and
     # `ccc doctor` / `ccc --help` lead with a settings header ("Global
     # Settings") or usage line, never a version string. Capturing that first
-    # line mislabels a header as a version, so report daemon health (below)
-    # as ccc's identifier instead of a misparse.
+    # line mislabels a header as a version, so the version is left to
+    # probe_ccc_version() (`ccc version`) and this probe reports daemon health.
     version = None
     if rc_doctor == 0:
         return {"available": True, "daemon": "healthy", "version": version}
@@ -340,10 +345,33 @@ def probe_ccc() -> dict:
 
 
 def probe_ccc_version() -> str | None:
-    """ccc's version from `uv tool list`, or None when uv did not install it."""
+    """ccc's version: what `ccc version` prints, else the cocoindex-code line of `uv tool list`, else None.
+
+    `ccc version` (cocoindex-code 0.2.40 and later) is local: it reads no
+    daemon, and it gives the version of the ccc on PATH, whether uv, pipx or
+    pip installed it. Only a ccc too old for it falls back to `uv tool list`,
+    which names the version uv installed.
+    """
+    rc, stdout, _ = _run(["ccc", "version"])
+    line = _first_line(stdout) if rc == 0 else None
+    match = CCC_VERSION_RE.fullmatch(line) if line else None
+    if match:
+        return found_version(match.group(1))
     rc, stdout, _ = _run(["uv", "tool", "list"])
     match = CCC_PACKAGE_RE.search(stdout) if rc == 0 else None
     return found_version(match.group(1)) if match else None
+
+
+def probe_ccc_and_version() -> dict:
+    """probe_ccc(), then probe_ccc_version() for a ccc that passed its identity check.
+
+    `ccc version` runs only once `ccc --help` showed the binary is ccc, so a
+    foreign `ccc` (a code2prompt alias) never gets `version` as an argument.
+    """
+    result = probe_ccc()
+    if result["available"]:
+        result["version"] = probe_ccc_version()
+    return result
 
 
 def probe_security_scan() -> dict:
@@ -635,20 +663,17 @@ def detect(args: argparse.Namespace) -> dict:
             _die(1, error)
 
     tools: dict = {}
-    with ThreadPoolExecutor(max_workers=7) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         futures = {
             "ast_grep": ex.submit(probe_ast_grep),
             "gh_cli":   ex.submit(probe_gh_cli),
             "qmd":      ex.submit(probe_qmd),
-            "ccc":      ex.submit(probe_ccc),
+            "ccc":      ex.submit(probe_ccc_and_version),
             "git":      ex.submit(probe_git),
             "uv":       ex.submit(probe_uv),
         }
-        ccc_version = ex.submit(probe_ccc_version)
         for key, fut in futures.items():
             tools[key] = fut.result()
-        if tools["ccc"]["available"]:
-            tools["ccc"]["version"] = ccc_version.result()
     tools_below_minimum = apply_minimums(tools, load_requirements())
     tools["security_scan"] = probe_security_scan()
 
