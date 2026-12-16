@@ -52,7 +52,7 @@ Surfaced by `/skf-init-forge` when SKF 13's scripts are installed but BMAD's con
 
 ### After `npx skills add`, `git status` lists Skill Forge 12 skill files as deleted
 
-Seen in a project moving from Skill Forge 12 or earlier, after step 2 of [Upgrading to SKF 13](/docs/upgrading-to-13.md#the-steps) and before its migration. The skills CLI installs Skill Forge into `.agents/skills/` in every case, and with its recommended Symlink method it makes each agent's skill folder a link to the copy there. So each Skill Forge 12 `skf-*` folder in `.claude/skills/`, or in another agent's skills folder, that a Skill Forge 13 skill shares a name with is now that link, and git lists the old folder's files as deleted. The rest of Skill Forge 12 is still in place.
+Seen in a project moving from Skill Forge 12 or earlier, after step 2 of [Upgrading to SKF 13](/docs/upgrading-to-13.md#the-steps) and before its migration. The skills CLI installs Skill Forge into `.agents/skills/` in every case, and with its recommended Symlink method it links the skill folders of the agents that do not read `.agents/skills/` themselves, such as Claude Code, to the copies there. So each Skill Forge 12 `skf-*` folder in `.claude/skills/`, or in another skills folder it links, that a Skill Forge 13 skill shares a name with is now that link, and git lists the old folder's files as deleted. The rest of Skill Forge 12 is still in place.
 
 **Fix:** nothing is wrong. Go on with the upgrade guide: `bmad setup skf`, then `bmad migrate skf`, which moves what is left of Skill Forge 12 into a backup. Commit the result when you are ready.
 
