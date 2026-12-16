@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  ROADMAP.md now sets out the plan after 14.0. Skill Forge 14.x is additive: a change that would move a verdict ships opt-in, in shadow or as advice, and the default changes wait for one 15.0, no sooner than about March 2027, each with a migration. The roadmap lists what 14.1 (trust and cost) and 14.2 (checked truth) aim to ship, the 15.0 candidates led by migration skills, where the persistent workspace stands after the December 2026 Layer 2 re-evaluation (not triggered), the dates the plan will be revisited, and what is not planned and why.
+prs: [1365]
