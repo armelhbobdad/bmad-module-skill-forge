@@ -193,6 +193,28 @@ Some categories cannot be scored for every skill. These conditions skip Signatur
 
 When categories are skipped, their combined weight is redistributed proportionally to the remaining active categories. A Quick-tier skill and a Deep-tier skill both pass at the same 80% threshold. The score reflects what your tier can actually measure.
 
+### CLI skills: the command surface
+
+Export Coverage counts the names a library exports. A CLI documents commands, which no export barrel holds, so for a CLI the export surface can measure what the skill leaves out on purpose: a skill for the qmd CLI documents its commands and is measured against the 38 names its SDK exports. Test Skill therefore also reads the **command surface**: the commands the source declares, read from the scoped source files alone. SKF never runs the tool or its `--help`. The reader knows click, Typer and argparse in Python, commander and yargs in JavaScript and TypeScript, a hand-rolled `switch` on the command name (with a nested `switch` on the subcommand), and cobra in Go. Any other form, such as Rust's clap or an `if` chain, gives no command.
+
+A documented command documents a declared one in either of two ways:
+
+- **By name.** `qmd collection add <path>` names the declared `collection add`, and its parent `collection`. The first word, the program's name, may be left out, and an alias counts.
+- **By citation.** The command's own `[AST:]` or `[SRC:]` citation, with a line, lands in the command's declaration or in the constructor or decorated function that declares it (`[AST:pkg/cmd/pr/create/create.go:L42]` for cobra's `NewCmdCreate`). Two files that each declare a `create` are told apart only this way.
+
+The command surface is shown, not imposed:
+
+| Run | Verdict surface | What the report shows |
+|---|---|---|
+| The export surface counts names (the default) | Export | The export score decides. A **Command Surface** subsection at the end of the Completeness Score section shows the command coverage and score beside it, as information only |
+| `--surface=command`, or `scope.coverage_surface: command` in the brief | Command | The command score decides; the export score is shown beside it. The flag wins over the brief |
+| The export surface counts no name, and the source declares commands | Command | The run scores on its commands where it used to halt `indeterminate-surface` |
+| `--surface=export`, or `scope.coverage_surface: export` | Export | As before, a run whose export surface counts no name halts `indeterminate-surface` |
+
+So a run that gets a score from its exports keeps its verdict, its score and its gaps unless you opt in. When the command surface decides, each declared command no documented command names is a Medium `Missing command` gap at the line that declares it, and no documented name is judged stale. A documented command the reader did not find may be declared in a form it does not read.
+
+On the two CLI skills of the 14.0.2 re-baseline, the qmd skill scores 22.48% (FAIL) on its SDK exports and 97.66% on its 35 commands (only `skill help` is undocumented). The skill-check skill scores 100% on both.
+
 ### Hard gate
 
 Before scoring, a hard gate reads the run's gap ledger, `test-findings-{run_id}.json` in the skill's version folder under `forge-data/`, where the coverage, coherence and external validation steps record every gap they find with its severity. If any gap is **Critical** or **High**, Test Skill stops there: no score is computed, and the result is FAIL whatever the coverage. A blocked run still completes its record. It writes the Gap Report, with the blocking gaps first, and a FAIL result record whose `halt_reason` is `hard-gate-blocked`, runs the `on_complete` hook and the health check, then exits with code 2. SKF recommends `@Ferris US <name> --from-test-report` to repair the blocking gaps. Medium, Low and Info gaps pass through to scoring: a missing export, for example, is Medium, so it lowers Export Coverage and the threshold decides the verdict.
@@ -247,6 +269,8 @@ The test report includes a score breakdown table showing each category's raw sco
 | Coherence | N/A | 0% | 0% |
 | External Validation | 78% | 10% | 7.8% |
 | **Total** | | **100%** | **90.45%** |
+
+A run with a command surface adds a **Command Surface** subsection under the Result: the surface that decided the verdict and why, and, when the other surface is shown beside it, a table of each surface's coverage, score and result, the shadow row marked as information only.
 
 The report also records `analysisConfidence`, how Test Skill read the source (`full`, `provenance-map`, `metadata-only`, `remote-only` or `docs-only`), and includes a degradation notice when source access was limited. It records the health of the tools the run used apart from that, as `toolingStatus`: `ok`, or `frontmatter-validator-timeout`.
 

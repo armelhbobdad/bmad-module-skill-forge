@@ -30,7 +30,7 @@ Present these options to the user for selection:
 - Pattern surface as primary API slot (not individual exports)
 - Adoption Steps as primary workflow format (not API-call chains)
 - Tier 2 organized as `references/pattern-*.md` groupings (not per-function)
-- Export-count stats are pattern-surface proxies, not library exports
+- Export-count stats count documented pattern surfaces, not library exports; no Test Skill score counts pattern surfaces
 - *Looks like:* a Tauri starter app (window setup + IPC bridge + build config); a Next.js auth example (route handlers + middleware + session storage wiring)
 
 ## Boundary Definitions by Scope Type
