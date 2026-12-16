@@ -2,3 +2,4 @@ type: changed
 scope: skf-forger
 summary: |
   A chain started interactively, such as `@Ferris forge-auto <repo-url>`, still runs in your session, but once Create Skill finishes with Test Skill next, Ferris now explains that Create Skill alone fills most of a context window and offers to go on in a fresh session. Accept, and he parks the chain in its journal and gives you the line to paste into a new session, `/skf-forger resume`, which picks the chain up at Test Skill. Decline, the default, and the chain goes on in your session as before. `--one-session` skips the offer.
+prs: [1381]
