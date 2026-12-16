@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  When Create Skill looks for the subpages of a documentation root, the docs site's `robots.txt` now also rules a link that names the docs host with its default port, such as `https://docs.example.com:443/docs/private/`, or with a user name, such as `https://user@docs.example.com/docs/private/`, so a page or sitemap it disallows is no longer fetched through such a link. The host is matched in any letter case and an IPv6 address in any of its spellings, while another port, such as `:8443`, is still another site the rules do not judge. A subpage or sitemap a site names both with its default port and without it is listed and fetched once, without the port.

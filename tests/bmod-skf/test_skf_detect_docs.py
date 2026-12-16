@@ -2518,6 +2518,91 @@ class TestRobots:
         assert robots.allows("https://other.example.com/docs/e") is True  # another site's URL is not its to judge
 
 
+class TestRobotsOrigin:
+    """robots.txt rules a URL on the root's origin (RFC 9309): its scheme, host and port, 80 or 443 when none
+    is written, whatever userinfo the URL holds. An explicit default port or a `user@` named the same docs
+    host a WHATWG fetch tool reaches, and took the URL past a Disallow."""
+
+    ROOT = "https://docs.example.com/docs/"
+    RULES = "User-agent: *\nDisallow: /docs/private/\n"
+
+    @pytest.mark.parametrize("url", [
+        "https://docs.example.com:443/docs/private/x",
+        "https://u@docs.example.com/docs/private/x",
+        "https://u:p@docs.example.com:443/docs/private/x",
+        "https://DOCS.Example.COM/docs/private/x",
+        "HTTPS://docs.example.com:/docs/private/x",
+        "https://docs.example.com:0443/docs/private/x",
+    ], ids=["default-port", "userinfo", "userinfo-and-port", "mixed-case-host", "empty-port", "leading-zero-port"])
+    def test_the_root_s_origin_written_another_way_is_held_to_its_rules(self, url):
+        assert mod._Robots(self.ROOT, self.RULES, None).allows(url) is False
+
+    @pytest.mark.parametrize("url", [
+        "https://docs.example.com:8443/docs/private/x",
+        "http://docs.example.com/docs/private/x",
+        "http://docs.example.com:443/docs/private/x",
+        "https://api.docs.example.com/docs/private/x",
+    ], ids=["other-port", "other-scheme", "http-on-443", "other-host"])
+    def test_another_origin_is_not_its_to_judge(self, url):
+        assert mod._Robots(self.ROOT, self.RULES, None).allows(url) is True
+
+    def test_a_root_s_own_port_and_userinfo(self):
+        robots = mod._Robots("https://u@docs.example.com:8443/docs/", self.RULES, None)
+        assert robots.allows("https://docs.example.com:8443/docs/private/x") is False
+        assert robots.allows("https://docs.example.com/docs/private/x") is True
+        plain = mod._Robots("http://docs.example.com/docs/", self.RULES, None)
+        assert plain.allows("http://docs.example.com:80/docs/private/x") is False
+        assert plain.allows("http://docs.example.com:8080/docs/private/x") is True
+
+    def test_an_ipv6_literal(self):
+        robots = mod._Robots("https://[2001:db8::1]/docs/", self.RULES, None)
+        for url in ("https://[2001:DB8::1]/docs/private/x", "https://[2001:db8:0:0:0:0:0:1]:443/docs/private/x",
+                    "https://u@[2001:db8::1]/docs/private/x"):
+            assert robots.allows(url) is False, url
+        assert robots.allows("https://[2001:db8::1]:8443/docs/private/x") is True
+        assert robots.allows("https://[2001:db8::2]/docs/private/x") is True
+
+    def test_a_port_no_fetch_tool_reads_stays_under_the_rules(self):
+        robots = mod._Robots(self.ROOT, self.RULES, None)
+        assert robots.allows("https://docs.example.com:99999/docs/private/x") is False
+        assert robots.allows("https://docs.example.com:4x3/docs/private/x") is False
+        assert robots.allows("https://docs.example.com:99999/docs/api") is True
+        # A port longer than int() reads (4300 digits) is no port either, and stops no filter-urls run.
+        long_port = "https://docs.example.com:" + "4" * 5000 + "/docs/private/x"
+        assert robots.allows(long_port) is False
+        out = mod.filter_urls(self.ROOT, [(long_port, None), ("https://docs.example.com/docs/api", None)], robots)
+        assert out["disallowed"] == [long_port] and [k["url"] for k in out["kept"]] == [
+            "https://docs.example.com/docs/api"]
+
+    def test_filter_urls_drops_them_and_reads_a_default_port_as_none(self, tmp_path):
+        robots = tmp_path / "robots.txt"
+        robots.write_text(self.RULES, encoding="utf-8")
+        urls = ["https://docs.example.com:443/docs/private/x", "https://u@docs.example.com/docs/private/y",
+                "https://docs.example.com:443/docs/api", "https://docs.example.com/docs/api",
+                "https://docs.example.com:443/docs/", "https://docs.example.com:8443/docs/private/z"]
+        source = tmp_path / "urls.json"
+        source.write_text(json.dumps(urls), encoding="utf-8")
+        out = json.loads(subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), "filter-urls", "--root", self.ROOT, "--robots", str(robots),
+             str(source)], capture_output=True, text=True, encoding="utf-8", timeout=30, check=True).stdout)
+        assert out["disallowed"] == ["https://docs.example.com/docs/private/x",
+                                     "https://u@docs.example.com/docs/private/y"]
+        # One page printed once, as a WHATWG URL parser prints it; the root is the root; another port is kept.
+        assert [k["url"] for k in out["kept"]] == ["https://docs.example.com/docs/api",
+                                                   "https://docs.example.com:8443/docs/private/z"]
+        assert (out["stats"]["disallowed"], out["stats"]["duplicate"], out["stats"]["root"]) == (2, 1, 1)
+
+    def test_the_ladder_holds_its_sitemaps_to_the_rules_and_lists_each_once(self):
+        robots = self.RULES + "".join(f"Sitemap: {u}\n" for u in (
+            "https://docs.example.com:443/docs/sitemap.xml", "https://u@docs.example.com/docs/private/sitemap.xml",
+            "https://docs.example.com:8443/docs/private/sitemap.xml"))
+        out = mod.docs_ladder("https://docs.example.com:443/docs/", robots)
+        assert out["robots"]["url"] == "https://docs.example.com/robots.txt"
+        assert out["sitemaps"] == ["https://docs.example.com/docs/sitemap.xml",
+                                   "https://docs.example.com:8443/docs/private/sitemap.xml"]
+        assert out["disallowed"] == ["https://u@docs.example.com/docs/private/sitemap.xml"]
+
+
 class TestDocsFolder:
     @pytest.mark.parametrize("root, folder", [
         ("https://example.com/docs/", "/docs/"),

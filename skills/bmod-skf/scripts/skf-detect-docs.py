@@ -324,6 +324,11 @@ the root URL.
 --robots names the root site's robots.txt as fetched (a missing, empty or
 unreadable file reads as none): a URL on that site its rules disallow is
 dropped, as docs-ladder reads them, for the --user-agent given, else `*`.
+A URL is on that site when its scheme, host and port are the root's (80
+for http and 443 for https when none is written), whatever userinfo it
+holds: `https://docs.example.com:443/x` and `https://u@docs.example.com/x`
+are on the site of `https://docs.example.com/`, and
+`https://docs.example.com:8443/x` is not.
 
 --from names the URL the input was fetched from. An llms-full.txt or
 llms.txt is used only when it is neither empty nor an HTML page (a site
@@ -352,7 +357,8 @@ printed URL is the one compared, checked against robots.txt and kept.
 
 A URL is kept when it is http or https, on the root URL's registrable
 domain (any subdomain of it), not the root page itself, not a repeat once
-its `#fragment` is dropped (scheme and host compared in any letter case),
+its `#fragment` is dropped (scheme and host compared in any letter case,
+and a default port read as none, as a WHATWG URL parser prints it),
 and has no path segment, less its file extension, that is one of
 SUBPAGE_EXCLUDED_WORDS (`blog`, `changelog`, `pricing`, `about`,
 `careers`): such a segment names a section with no API content, while a
@@ -446,6 +452,7 @@ import argparse
 import base64
 import gzip
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -2085,8 +2092,9 @@ def _whatwg_url(url: str) -> str:
 
 
 def _url_key(parts: urllib.parse.SplitResult) -> str:
-    """A URL as filter-urls compares it: scheme and host in lower case, no `#fragment`."""
-    return parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower(), fragment="").geturl()
+    """A URL as filter-urls compares it: scheme and host in lower case, no
+    default port, no `#fragment`."""
+    return parts._replace(scheme=parts.scheme.lower(), netloc=_netloc_key(parts), fragment="").geturl()
 
 
 def filter_urls(root: str, candidates: List[Tuple[str, Optional[str]]],
@@ -2292,10 +2300,58 @@ def _dot_free(path: str) -> str:
     return "/" + "/".join(out)
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _port_text(netloc: str) -> Optional[str]:
+    """The port a netloc writes after its host (`""` for a bare `:`), else None."""
+    hostport = netloc.rpartition("@")[2]
+    if hostport.endswith("]") or ":" not in hostport:
+        return None
+    return hostport.rpartition(":")[2]
+
+
+def _port_number(scheme: str, port: Optional[str]) -> Optional[int]:
+    """The port a fetch tool connects to: the scheme's default when none or
+    an empty one is written, else the written digits (`0443` is 443); None
+    when they are not ASCII digits or name no port (above 65535, read
+    without int() past five digits, which a long run would make raise)."""
+    if not port:
+        return _DEFAULT_PORTS.get(scheme)
+    digits = port.lstrip("0") or "0"
+    if not (port.isascii() and port.isdigit()) or len(digits) > 5 or int(digits) > 65535:
+        return None
+    return int(digits)
+
+
+def _netloc_key(parts: urllib.parse.SplitResult) -> str:
+    """A URL's netloc in lower case, with no port when it writes its
+    scheme's default one or an empty one, as a WHATWG URL parser prints it."""
+    netloc, port = parts.netloc.lower(), _port_text(parts.netloc)
+    scheme = parts.scheme.lower()
+    if port is not None and _port_number(scheme, port) == _DEFAULT_PORTS.get(scheme):
+        netloc = netloc[: -len(port) - 1]
+    return netloc
+
+
 def _origin(parts: urllib.parse.SplitResult) -> str:
-    """A URL's origin as robots.txt is scoped to it: scheme and host (with
-    its port), in lower case."""
-    return f"{parts.scheme.lower()}://{parts.netloc.lower()}"
+    """A URL's scheme and netloc, for the URLs built on it: in lower case,
+    with a port only when it is not the default one."""
+    return f"{parts.scheme.lower()}://{_netloc_key(parts)}"
+
+
+def _origin_key(parts: urllib.parse.SplitResult) -> Tuple[str, str, Optional[int]]:
+    """A URL's origin as robots.txt is scoped to it (RFC 9309): its scheme,
+    its host in lower case (an IPv6 literal in its shortest form) and the
+    port a fetch tool connects to, 80 or 443 when none is written, None
+    when it cannot be read. Userinfo is not part of it."""
+    scheme, host = parts.scheme.lower(), parts.hostname or ""
+    if ":" in host:
+        try:
+            host = ipaddress.IPv6Address(host).compressed
+        except ValueError:
+            pass
+    return scheme, host, _port_number(scheme, _port_text(parts.netloc))
 
 
 def parse_robots(text: str) -> Dict[str, Any]:
@@ -2453,11 +2509,14 @@ def robots_allows(rules: List[Dict[str, Any]], url: str) -> bool:
 
 class _Robots:
     """The robots.txt rules of one site for one user agent: `allows(url)` is
-    False for a URL on that site the rules disallow, and True for any other."""
+    False for a URL on that site the rules disallow, and True for any other.
+    A URL is on the site when its scheme, host and port are the root's,
+    whatever userinfo it holds; a port either cannot read keeps it there."""
 
     def __init__(self, root: str, text: Optional[str], user_agent: Optional[str]):
         parts = urllib.parse.urlsplit(root.strip())
         self.origin = _origin(parts)
+        self.site = _origin_key(parts)
         self.read = bool(text and text.strip())
         parsed = parse_robots(text) if self.read else {"groups": [], "sitemaps": []}
         self.user_agent, self.rules = robots_rules(parsed, user_agent)
@@ -2466,11 +2525,13 @@ class _Robots:
 
     def allows(self, url: str) -> bool:
         try:
-            parts = urllib.parse.urlsplit(url)
-            if _origin(parts) != self.origin:
-                return True
+            scheme, host, port = _origin_key(urllib.parse.urlsplit(url))
         except ValueError:
             return True
+        if (scheme, host) != self.site[:2]:
+            return True
+        if port is not None and self.site[2] is not None and port != self.site[2]:
+            return True  # another port is another site
         return self._matcher.allows(_robots_target(url))
 
 
@@ -2497,7 +2558,7 @@ def docs_ladder(root: str, robots_text: Optional[str], user_agent: Optional[str]
             host = parsed.hostname
         except ValueError:
             continue
-        shown = shell_encoded(url)
+        shown = shell_encoded(_url_key(parsed))
         if parsed.scheme.lower() in ("http", "https") and host and registrable_domain(host) == domain \
                 and shown not in seen:
             seen.add(shown)
