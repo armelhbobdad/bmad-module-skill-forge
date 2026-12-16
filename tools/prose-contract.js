@@ -20,6 +20,9 @@
  * - section-ref: a section reference (`§6b`, `section 3`) that names no
  *   numbered section: of the named file for `x.md §6b`, of the file or a
  *   file next to it for a bare one (checkSectionRefs).
+ * - tier-words: a heading or bold lead names tiers that its `tools.*`
+ *   condition does not run at (checkTierWords), with the tools each tier
+ *   requires read from the tier definitions, never written here.
  */
 
 const fs = require('node:fs');
@@ -1013,6 +1016,140 @@ function checkSectionRefs(ctx) {
   return issues;
 }
 
+// --- Rule: tier words a lead gives that its condition contradicts ---------------
+
+const TIER_NAME = String.raw`(?:Quick|Forge\+|Forge|Deep)(?![\w+])`;
+// `Forge+ and Deep`, `Forge, Forge+ and Deep tier`, `Forge tier and above`, `Forge+/Deep`
+const TIER_RUN = new RegExp(
+  String.raw`${TIER_NAME}(?:\s*(?:,\s*and|,\s*or|,|\/|and|or)\s*${TIER_NAME})*(?:\s+[Tt]iers?)?(?:\s+(?:and above|or above|or higher))?`,
+  'g',
+);
+const TIER_ROW = /^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|/gm;
+// `tools.ccc` is true, `tools.ccc: true`, `tools.qmd` false
+const TOOL_TEST = /`tools\.(\w+)(?::\s*(true|false))?`(?:\s+(?:is\s+)?(true|false))?/g;
+// a lead in bold at the start of a line or list item, and the rest of its paragraph
+const BOLD_LEAD = /^\s*(?:[-*] |\d+\. )?\*\*(.+?)\*\*(.*)$/;
+const HEADING_LEAD = /^#{1,6} +(.+)$/;
+
+/**
+ * The tools each tier requires: the Requirements column of the tier table in
+ * the tier definitions (knowledge/progressive-capability.md: `| Forge+ |
+ * ast-grep + ccc | ... |`), each tool by its key in tool-requirements.yaml,
+ * the key forge-tier.yaml's `tools.*` uses (`gh` is gh_cli).
+ *
+ * @param {string} table - the markdown that holds the tier table
+ * @param {object} tools - tool-requirements.yaml's `tools`
+ * @returns {{tiers: string[], needs: Map<string, Set<string>>} | {error: string}}
+ */
+function tierRequirements(table, tools) {
+  const keyOf = new Map(Object.entries(tools ?? {}).map(([key, tool]) => [tool?.name, key]));
+  const tiers = [];
+  const needs = new Map();
+  for (const [, tier, cell] of table.matchAll(TIER_ROW)) {
+    if (!new RegExp(String.raw`^${TIER_NAME}$`).test(tier)) continue;
+    const names = /^no tools/i.test(cell)
+      ? []
+      : cell
+          .replace(/\s+available$/i, '')
+          .split('+')
+          .map((name) => name.trim());
+    const unknown = names.find((name) => !keyOf.has(name));
+    if (unknown !== undefined) return { error: `the tier table names ${unknown}, which tool-requirements.yaml does not list` };
+    tiers.push(tier);
+    needs.set(tier, new Set(names.map((name) => keyOf.get(name))));
+  }
+  return tiers.length > 0 ? { tiers, needs } : { error: 'the tier definitions hold no tier table' };
+}
+
+/**
+ * The tiers `text` names, in tier order. A run of two or more names counts,
+ * and a lone name beside "tier" (`Deep Tier Only`); `Forge tier and above`
+ * names each tier from Forge on.
+ */
+function tiersNamed(text, order) {
+  const named = new Set();
+  for (const run of text.matchAll(TIER_RUN)) {
+    const names = run[0].match(new RegExp(TIER_NAME, 'g'));
+    if (names.length < 2 && !/\btiers?\b/i.test(run[0])) continue;
+    const from = /(?:above|higher)$/.test(run[0]) ? order.indexOf(names[0]) : -1;
+    for (const tier of from === -1 ? names : order.slice(from)) named.add(tier);
+  }
+  return order.filter((tier) => named.has(tier));
+}
+
+const joinTiers = (tiers) => (tiers.length > 1 ? `${tiers.slice(0, -1).join(', ')} and ${tiers.at(-1)}` : (tiers[0] ?? 'no tier'));
+
+/**
+ * Rule tier-words: a heading or bold lead that names tiers (`**CCC check
+ * (Forge+ and Deep).**`) must name the tiers its condition runs at. The
+ * condition is the first sentence after the lead (the next paragraph after
+ * a heading) that tests `tools.*`: it runs at the tiers it names itself
+ * (`the tier is Forge+ or Deep and `tools.ccc` is true`), else at the tiers
+ * that require every tool it tests. A condition that tests a tool false, or
+ * one tool or another, is not checked.
+ *
+ * @param {object} ctx - {files: [{file, content}], requirements: () => tierRequirements' result}
+ * @returns {{file, line, rule, ref, reason}[]}
+ */
+function checkTierWords(ctx) {
+  const leads = [];
+  for (const { file, content } of ctx.files) {
+    const lines = content.split(/\r?\n/);
+    let fence = null;
+    for (const [index, line] of lines.entries()) {
+      const marker = line.match(FENCE);
+      if (marker) {
+        if (fence === null) fence = marker[1][0];
+        else if (marker[1][0] === fence) fence = null;
+        continue;
+      }
+      if (fence !== null) continue;
+      let lead;
+      let rest;
+      const bold = line.match(BOLD_LEAD);
+      const heading = line.match(HEADING_LEAD);
+      if (bold) [, lead, rest] = bold;
+      else if (heading) {
+        lead = heading[1];
+        rest = lines.slice(index + 1).find((next) => next.trim() !== '') ?? '';
+      } else continue;
+      if (!new RegExp(TIER_NAME).test(lead)) continue;
+      const sentence = rest.split(/\.\s+(?=[A-Z*`])/)[0];
+      const tests = [...sentence.matchAll(TOOL_TEST)];
+      if (tests.length === 0 || tests.some((m) => (m[2] || m[3]) === 'false') || /`\s+or\s+`tools\./.test(sentence)) continue;
+      leads.push({ file, line: index + 1, lead, sentence, tools: [...new Set(tests.map((m) => m[1]))] });
+    }
+  }
+  if (leads.length === 0) return [];
+  const requirements = ctx.requirements();
+  if (requirements.error) {
+    return [
+      { file: leads[0].file, line: leads[0].line, rule: 'tier-words', ref: '', reason: `the rule could not run: ${requirements.error}` },
+    ];
+  }
+  const { tiers, needs } = requirements;
+  const issues = [];
+  for (const { file, line, lead, sentence, tools } of leads) {
+    const named = tiersNamed(lead, tiers);
+    if (named.length === 0) continue;
+    const own = tiersNamed(sentence.replaceAll(/`[^`]*`/g, ''), tiers);
+    const runs = own.length > 0 ? own : tiers.filter((tier) => tools.every((tool) => needs.get(tier).has(tool)));
+    if (runs.join(',') === named.join(',')) continue;
+    const tested = tools.map((tool) => `tools.${tool}`).join(' and ');
+    issues.push({
+      file,
+      line,
+      rule: 'tier-words',
+      ref: named.join(','),
+      reason:
+        own.length > 0
+          ? `the lead names ${joinTiers(named)} but its condition names ${joinTiers(own)}`
+          : `the lead names ${joinTiers(named)} but its condition tests ${tested}, which ${runs.length === 0 ? 'no tier requires' : `only ${joinTiers(runs)} require${runs.length === 1 ? 's' : ''}`}`,
+    });
+  }
+  return issues;
+}
+
 module.exports = {
   HELPER_SURFACE_PY,
   GLOBAL_NAMES,
@@ -1020,6 +1157,7 @@ module.exports = {
   checkPlaceholders,
   checkHelperRun,
   checkSectionRefs,
+  checkTierWords,
   commandsIn,
   helperResolver,
   helperRuns,
@@ -1029,4 +1167,6 @@ module.exports = {
   scriptBindings,
   sectionsOf,
   shellWords,
+  tierRequirements,
+  tiersNamed,
 };

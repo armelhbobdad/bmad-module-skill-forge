@@ -619,6 +619,77 @@ test('v13 section-ref: a section no file has fails --strict at its line', () => 
   assert.match(out, /Prose-contract issues: 3/);
 });
 
+// --- Prose contracts: tier-words ---------------------------------------------
+
+const TIER_TABLE =
+  '# Progressive Capability\n\n| Tier | Requirements | Capabilities |\n| --- | --- | --- |\n' +
+  '| Quick | No tools required | Fast |\n| Forge | ast-grep available | AST |\n' +
+  '| Forge+ | ast-grep + ccc | Semantic |\n| Deep | ast-grep + gh + qmd | Full |\n';
+const TIER_TOOLS = { ast_grep: { name: 'ast-grep' }, ccc: { name: 'ccc' }, gh_cli: { name: 'gh' }, qmd: { name: 'qmd' } };
+
+test('tierRequirements: the tier table, its tools by their tool-requirements.yaml key', () => {
+  const { tiers, needs } = prose.tierRequirements(TIER_TABLE, TIER_TOOLS);
+  assert.deepStrictEqual(tiers, ['Quick', 'Forge', 'Forge+', 'Deep']);
+  assert.deepStrictEqual([...needs.get('Quick')], []);
+  assert.deepStrictEqual([...needs.get('Forge+')], ['ast_grep', 'ccc']);
+  assert.deepStrictEqual([...needs.get('Deep')], ['ast_grep', 'gh_cli', 'qmd']);
+  assert.match(prose.tierRequirements(TIER_TABLE, { ast_grep: { name: 'ast-grep' } }).error, /names ccc, which tool-requirements\.yaml/);
+  assert.match(prose.tierRequirements('# No table\n', TIER_TOOLS).error, /no tier table/);
+});
+
+test('tiersNamed: a run of tier names, a lone name beside "tier", and "and above"', () => {
+  const order = ['Quick', 'Forge', 'Forge+', 'Deep'];
+  assert.deepStrictEqual(prose.tiersNamed('CCC check (Forge+ and Deep, a local source only).', order), ['Forge+', 'Deep']);
+  assert.deepStrictEqual(prose.tiersNamed('Enrichment (Deep Tier Only)', order), ['Deep']);
+  assert.deepStrictEqual(prose.tiersNamed('Forge tier and above', order), ['Forge', 'Forge+', 'Deep']);
+  assert.deepStrictEqual(prose.tiersNamed('Forge Status Report', order), []);
+});
+
+/** A step whose bold lead names tiers, followed by a condition on `tools.*`. */
+const tierStep = (lead, condition) =>
+  `# Step\n\n**${lead}** ${condition}, run the check.\n\n### 2. Enrich (Deep Tier Only)\n\nWhen \`tools.qmd\` is true, enrich.\n`;
+
+test('v13 tier-words: leads that name the tiers their condition runs at pass --strict', () => {
+  const { status, out } = runV13({
+    'skills/bmod-skf/scripts/knowledge/progressive-capability.md': TIER_TABLE,
+    'skills/bmod-skf/scripts/shared/tool-requirements.yaml': `schema_version: 1\ntools:\n${Object.entries(TIER_TOOLS)
+      .map(([key, tool]) => `  ${key}:\n    name: ${tool.name}\n`)
+      .join('')}`,
+    'skills/skf-init-forge/references/tiers.md': tierStep(
+      'CCC check (Forge+ and Deep).',
+      'When the tier is Forge+ or Deep and `tools.ccc` is true',
+    ),
+    'skills/skf-init-forge/references/forge-up.md': tierStep('Structure (Forge tier and above).', 'When `tools.ast_grep` is true'),
+  });
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /Prose-contract issues: 0/);
+});
+
+test('v13 tier-words: a lead that names tiers its tools.* condition does not run at fails --strict', () => {
+  const files = {
+    'skills/bmod-skf/scripts/knowledge/progressive-capability.md': TIER_TABLE,
+    'skills/bmod-skf/scripts/shared/tool-requirements.yaml': `schema_version: 1\ntools:\n${Object.entries(TIER_TOOLS)
+      .map(([key, tool]) => `  ${key}:\n    name: ${tool.name}\n`)
+      .join('')}`,
+    // the live defect: Deep does not require ccc, so `tools.ccc` alone is a Forge+ condition
+    'skills/skf-init-forge/references/tiers.md': tierStep('CCC check (Forge+ and Deep, a local source only).', 'When `tools.ccc` is true'),
+  };
+  let { status, out } = runV13(files);
+  assert.strictEqual(status, 1, out);
+  const at = `[TIER-WORDS] ${path.join('skills', 'skf-init-forge', 'references', 'tiers.md')}:3: `;
+  assert.ok(out.includes(`${at}the lead names Forge+ and Deep but its condition tests tools.ccc, which only Forge+ requires`), out);
+  assert.match(out, /Prose-contract issues: 1/);
+  // with no tier table to read, the rule says it could not run
+  ({ status, out } = runV13({ ...files, 'skills/bmod-skf/scripts/knowledge/progressive-capability.md': null }));
+  assert.strictEqual(status, 1, out);
+  assert.ok(
+    out.includes(
+      `${at}the rule could not run: ${path.join('skills', 'bmod-skf', 'scripts', 'knowledge', 'progressive-capability.md')} is missing`,
+    ),
+    out,
+  );
+});
+
 if (process.platform !== 'win32') {
   test('v13 helper-flag: with no Python to read the helpers, the rule says it could not run and --strict fails', () => {
     const { status, out } = runV13(

@@ -48,6 +48,8 @@
  *   prose gives in backticks.
  *   [SECTION-REF] a section reference (`§6b`, `section 3`) that names no
  *   numbered section of the file it points to.
+ *   [TIER-WORDS] a heading or bold lead names tiers ("Forge+ and Deep")
+ *   that its `tools.*` condition does not run at.
  * A v12 tree (src/) is checked as before.
  *
  * Usage:
@@ -621,6 +623,26 @@ function isKnowledgeFile(file) {
 }
 
 /**
+ * The tools each tier requires, for the tier-words rule: the tier table of
+ * knowledge/progressive-capability.md, with the tool keys of
+ * shared/tool-requirements.yaml.
+ */
+function tierRequirements() {
+  const table = path.join(MODULE_ROOT_DIR, 'knowledge', 'progressive-capability.md');
+  const list = path.join(MODULE_ROOT_DIR, 'shared', 'tool-requirements.yaml');
+  for (const file of [table, list]) {
+    if (!fs.existsSync(file)) return { error: `${path.relative(PROJECT_ROOT, file)} is missing` };
+  }
+  let tools;
+  try {
+    tools = yaml.parse(fs.readFileSync(list, 'utf8'))?.tools;
+  } catch (error) {
+    return { error: `${path.relative(PROJECT_ROOT, list)} does not parse: ${error.message.split('\n')[0]}` };
+  }
+  return proseContract.tierRequirements(fs.readFileSync(table, 'utf8'), tools);
+}
+
+/**
  * Run the prose-contract rules of tools/prose-contract.js over the tree's
  * markdown files. Returns [{file, line, rule, ref, reason}], in file order.
  */
@@ -658,6 +680,7 @@ function runProseContracts(markdown) {
       ],
     }),
     ...proseContract.checkSectionRefs({ files: markdown, skillDirOf, recordDir: INSTALLED_PREFIX_DIR }),
+    ...proseContract.checkTierWords({ files: markdown, requirements: tierRequirements }),
   );
   const order = new Map(markdown.map(({ file }, i) => [file, i]));
   return issues.sort((a, b) => (order.get(a.file) ?? -1) - (order.get(b.file) ?? -1) || a.line - b.line);
