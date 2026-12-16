@@ -73,7 +73,7 @@ The brief writer renders, checks and writes each brief, and applies the version 
 | created | Current date, `YYYY-MM-DD` |
 | created_by | `{author_name}` from frontmatter |
 
-Write each unit's context as `{run_dir}/brief-{unit-name}.json`, a file and never an echo'd string:
+Write each unit's context as `{run_dir}/brief-{unit-name}.json`, `{unit-name}` the unit's name, a file and never an echo'd string:
 
 ```json
 {

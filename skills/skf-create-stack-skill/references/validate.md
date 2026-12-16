@@ -17,7 +17,7 @@ Validate all written output files against their expected structure and verify co
 ## Rules
 
 - Validate structure and completeness, not content quality
-- Only §3 writes to the committed package: SKF Skill Check's `--fix` may rewrite `SKILL.md`, and a `body.max_lines` finding moves sections into `references/`. Every other section leaves the package as step 7 committed it
+- Only §3 writes to the committed package (`<skill-dir>` in the commands below, `{skill_package}`): SKF Skill Check's `--fix` may rewrite `SKILL.md`, and a `body.max_lines` finding moves sections into `references/`. Every other section leaves the package as step 7 committed it
 - Advisory mode: always proceed to report regardless of findings
 
 ## MANDATORY SEQUENCE

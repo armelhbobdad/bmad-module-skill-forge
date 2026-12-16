@@ -39,7 +39,7 @@ The `metadata` call below writes `{skill_package}/metadata.json` from the map an
 
   **Shape:** for a docs-only skill (`source_type: "docs-only"` in the brief or metadata.json, as step 3 §1 checks), pass `--shape docs-only`. Otherwise read `scope_type` from `{skill_package}/metadata.json` before this section rewrites it (create-skill records the brief's `scope.type` there). When it is `reference-app`, pass `--shape reference-app` and `--skill-md "{skill_package}/SKILL.md"`, which counts `pattern_surfaces_documented`, as create-skill's compile.md §4 does; for any other `scope_type`, or none, pass no `--shape` (the helper's default, the library shape).
 
-  **Invoke**: the helper reads the `entries[]` of the map write.md §3's `apply` wrote; the scripts / assets inventory arrays are the `scripts` and `assets` lists `apply` wrote to `{run_dir}/metadata-lists.json`:
+  **Invoke**: the helper reads the `entries[]` of the map write.md §3's `apply` wrote; the scripts / assets inventory arrays are the `scripts` and `assets` lists `apply` wrote to `{run_dir}/metadata-lists.json`, and `{N}` and `{M}` are the `exports_public_api` and `exports_internal` counts above:
 
   ```bash
   echo '{"exports_public_api": {N}, "exports_internal": {M}, "scripts": {scripts-inventory-or-[]}, "assets": {assets-inventory-or-[]}}' \

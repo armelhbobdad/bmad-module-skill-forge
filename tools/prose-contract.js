@@ -12,6 +12,11 @@
  *   not accept. The helper is found through the `{name}` binding (a
  *   frontmatter key, or a "`{name}` ← path" sentence) or its literal path, and
  *   its command line is read with Python's ast (HELPER_SURFACE_PY below).
+ * - placeholder: a `{name}` or `<name>` in a fenced command that the skill
+ *   never defines. Defined: a frontmatter key, a customize.toml or module
+ *   config key, a `{name} ←` binding, a name the skill's prose gives in a
+ *   backtick span (`{name}`, `<name>`, `name`), the value of a flag the
+ *   file's prose names in backticks, or an entry of PLACEHOLDER_ALLOWLIST.
  */
 
 const fs = require('node:fs');
@@ -325,7 +330,7 @@ const HEREDOC = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/;
 /**
  * The commands a markdown file shows: each logical line of a fenced block
  * (a trailing backslash joins the next line; a heredoc's body is skipped) and
- * each inline code span. Returns [{line, text}], line counted from 1.
+ * each inline code span. Returns [{line, text, fenced}], line counted from 1.
  */
 function commandsIn(content) {
   const lines = content.split(/\r?\n/);
@@ -340,7 +345,7 @@ function commandsIn(content) {
         fence = open[1];
         continue;
       }
-      for (const m of line.matchAll(/`([^`]+)`/g)) out.push({ line: i + 1, text: m[1] });
+      for (const m of line.matchAll(/`([^`]+)`/g)) out.push({ line: i + 1, text: m[1], fenced: false });
       continue;
     }
     if (heredoc !== null) {
@@ -359,9 +364,26 @@ function commandsIn(content) {
     }
     const here = text.match(HEREDOC);
     if (here) heredoc = here[2];
-    out.push({ line: start + 1, text });
+    out.push({ line: start + 1, text, fenced: true });
   }
   return out;
+}
+
+/** The text of a markdown file outside its fenced blocks (fenced lines become empty). */
+function proseOf(content) {
+  let fence = null;
+  return content
+    .split(/\r?\n/)
+    .map((line) => {
+      const open = line.match(FENCE);
+      if (fence === null) {
+        if (open) fence = open[1];
+        return fence === null ? line : '';
+      }
+      if (open && open[1][0] === fence[0] && open[1].length >= fence.length && line.trim() === open[1]) fence = null;
+      return '';
+    })
+    .join('\n');
 }
 
 /** Index just past the brace that closes the one at `i` (or the end). */
@@ -414,20 +436,31 @@ function closeParen(s, i) {
 
 /**
  * The shell words of `s` from index `i` up to the first operator (a pipe,
- * redirection, `;`, `&`, a closing parenthesis or a comment). A word keeps
+ * redirection, `;`, `&`, a closing parenthesis or a comment), or with
+ * `across` past every operator to a comment or the end. A word keeps
  * its quotes; `quoted` says it holds a quote or a `$(...)`, whose text is
  * not a flag. A `{placeholder}` may hold spaces.
  */
-function shellWords(s, i = 0) {
+function shellWords(s, i = 0, { across = false } = {}) {
   const words = [];
+  // `<name>` is a placeholder, not a redirection
+  const placeholderAt = (j) => (s[j] === '<' ? (s.slice(j).match(/^<[A-Za-z][\w.-]*(?: [\w.-]+)*>/)?.[0].length ?? 0) : 0);
+  const ends = (j) => /\s/.test(s[j]) || ('|;&<>)'.includes(s[j]) && placeholderAt(j) === 0);
   while (i < s.length) {
     while (i < s.length && /\s/.test(s[i])) i += 1;
-    if (i >= s.length || '|;&<>)#'.includes(s[i])) break;
+    if (i >= s.length || s[i] === '#') break;
+    if (ends(i)) {
+      if (!across) break;
+      i += 1;
+      continue;
+    }
     const start = i;
     let quoted = false;
-    while (i < s.length && !/\s/.test(s[i]) && !'|;&<>)'.includes(s[i])) {
+    while (i < s.length && !ends(i)) {
       const c = s[i];
-      if (c === "'") {
+      if (placeholderAt(i) > 0) {
+        i += placeholderAt(i);
+      } else if (c === "'") {
         const k = s.indexOf("'", i + 1);
         i = k === -1 ? s.length : k + 1;
         quoted = true;
@@ -659,14 +692,178 @@ function checkHelperFlags(ctx) {
   return { issues };
 }
 
+// --- Rule: placeholders a fenced command uses that nothing defines ------------
+
+// A fenced line that runs a command: its first word is a program or a helper
+const COMMAND_HEAD =
+  /^\s*(?:\$\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:uv|uvx|python3?|node|npx|npm|git|gh|mkdir|mktemp|rm|cp|mv|ln|cat|printf|echo|test|ls|find|jq|curl|qmd|ccc|ast-grep|sg|tessl|bash|sh|cd|touch|sed|grep|head|tail|wc|sort|xargs|diff|tar|chmod|readlink|realpath|date|\{\w+(?:Helper|Script)\})(?=\s|$)|^\s*[A-Za-z_]\w*=\$\(/;
+const BRACE_PLACEHOLDER = /(?<!\{)\{([A-Za-z_][\w-]*)\}(?!\})/g;
+// One word between angle brackets; `<the halt message>` describes itself
+const ANGLE_PLACEHOLDER = /<([A-Za-z][\w.-]*)>/g;
+// A backtick span that names a value: `{x}`, `<x>`, `x` or `a.b.x`
+const NAMED_SPAN = /`(?:\{([A-Za-z_][\w-]*)\}|<([A-Za-z][\w.-]*)>|([A-Za-z_][\w-]*(?:\.[\w-]+)*))`/g;
+const ARROW_BINDING = /\{([A-Za-z_][\w-]*)\}`?(?:\*\*)?\s*←/g;
+
+// BMAD's own config keys that SKF's preflight binds besides the module's
+// (bmod.toml's config_questions and config_defaults), and the two roots
+// every path starts from.
+const GLOBAL_NAMES = [
+  'project-root',
+  'skill-root',
+  'output_folder',
+  'project_name',
+  'author_name',
+  'user_name',
+  'communication_language',
+  'document_output_language',
+];
+
+/**
+ * Placeholders a fenced command uses whose meaning the prose gives only in
+ * words, keyed `<file under skills/> <placeholder>`. Each is a real
+ * exception: a list template's items, or the loop value of a call the prose
+ * runs once per item. Add one only with its reason; name the value in the
+ * prose instead when a name reads naturally.
+ */
+const PLACEHOLDER_ALLOWLIST = new Map([
+  // printf '%s' '["{url-1}", "{url-2}", "..."]': the JSON list of the URLs the step collected
+  ['skf-create-skill/references/step-doc-sources.md {url-1}', 'a list template'],
+  ['skf-create-skill/references/step-doc-sources.md {url-2}', 'a list template'],
+]);
+
+/** The config keys bmod.toml declares (config_questions' keys and config_defaults). */
+function recordConfigKeys(bmodToml) {
+  const keys = [];
+  let table = '';
+  let multiline = false; // inside a """ or ''' string, no line is a header or a key
+  for (const line of bmodToml.split(/\r?\n/)) {
+    const quotes = (line.match(/"""|'''/g) ?? []).length;
+    if (multiline) {
+      if (quotes % 2 === 1) multiline = false;
+      continue;
+    }
+    if (quotes % 2 === 1) multiline = true;
+    const header = line.match(/^\s*\[\[?([^\]]+)\]\]?\s*$/);
+    if (header) {
+      table = header[1].trim();
+      continue;
+    }
+    const kv = line.match(/^\s*([A-Za-z_]\w*)\s*=\s*"?([^"]*)"?/);
+    if (!kv) continue;
+    if (table === 'bmod.config_questions' && kv[1] === 'key') keys.push(kv[2]);
+    if (table === 'bmod.config_defaults') keys.push(kv[1]);
+  }
+  return keys;
+}
+
+/**
+ * The names each skill defines: frontmatter keys, customize.toml keys, values
+ * its prose names in a backtick span, and `{x} ←` bindings. Shared files
+ * (the record folder) define for every skill and read every skill's names.
+ *
+ * @param {object} ctx - {files: [{file, content}], tomls: [{file, content}], skillDirOf, recordDir, isProse(file), globals: string[]}
+ * @returns {(name: string, file: string) => boolean}
+ */
+function definedNames(ctx) {
+  const bySkill = new Map();
+  const all = new Set(ctx.globals);
+  const add = (file, name) => {
+    const skill = ctx.skillDirOf(file);
+    if (!bySkill.has(skill)) bySkill.set(skill, new Set());
+    bySkill.get(skill).add(name);
+    all.add(name);
+  };
+  for (const { file, content } of ctx.files) {
+    for (const m of frontmatterOf(content).matchAll(/^([A-Za-z_][\w-]*):/gm)) add(file, m[1]);
+    for (const m of content.matchAll(ARROW_BINDING)) add(file, m[1]);
+    if (!ctx.isProse(file)) continue;
+    for (const m of proseOf(content).matchAll(NAMED_SPAN)) {
+      const name = m[1] || m[2] || m[3];
+      add(file, name);
+      add(file, name.split('.').pop());
+    }
+  }
+  for (const { file, content } of ctx.tomls) {
+    for (const m of content.matchAll(/^\s*([a-z_]\w*)\s*=/gm)) add(file, m[1]);
+  }
+  const globals = new Set(ctx.globals);
+  const shared = bySkill.get(ctx.recordDir) ?? new Set();
+  return (name, file) => {
+    if (globals.has(name) || shared.has(name)) return true;
+    const skill = ctx.skillDirOf(file);
+    return skill === ctx.recordDir ? all.has(name) : Boolean(bySkill.get(skill)?.has(name));
+  };
+}
+
+/** The flag a placeholder is the value of in a command (`--flag "<x>"`, `--flag=<x>`), or null. */
+function flagBefore(words, token) {
+  for (let k = 0; k < words.length; k++) {
+    if (!words[k].text.includes(token)) continue;
+    const own = words[k].text.match(/^\[?(--[A-Za-z][\w-]*)=/);
+    if (own) return own[1];
+    return k > 0 ? flagOf(words[k - 1]) : null;
+  }
+  return null;
+}
+
+/**
+ * Rule placeholder: each `{name}` or `<name>` a fenced command uses must be
+ * defined (definedNames), be the value of a flag the file's prose names
+ * (`--flag` in backticks, where the prose says what it takes), or be on the
+ * allowlist.
+ *
+ * @param {object} ctx - definedNames' ctx, plus srcDir
+ * @returns {{file, line, rule, ref, reason}[]}
+ */
+function checkPlaceholders(ctx) {
+  const isDefined = definedNames(ctx);
+  const issues = [];
+  for (const { file, content } of ctx.files) {
+    if (!ctx.isStep(file)) continue;
+    const prose = proseOf(content);
+    const rel = path.relative(ctx.srcDir, file).split(path.sep).join('/');
+    const seen = new Set();
+    for (const cmd of commandsIn(content)) {
+      if (!cmd.fenced || !COMMAND_HEAD.test(cmd.text)) continue;
+      const text = cmd.text.replace(HEREDOC, '');
+      const words = shellWords(text, 0, { across: true });
+      const found = [
+        ...[...text.matchAll(BRACE_PLACEHOLDER)].map((m) => [`{${m[1]}}`, m[1]]),
+        ...[...text.matchAll(ANGLE_PLACEHOLDER)].map((m) => [`<${m[1]}>`, m[1]]),
+      ];
+      for (const [token, name] of found) {
+        if (isDefined(name, file) || isDefined(name.split('.').pop(), file)) continue;
+        if (PLACEHOLDER_ALLOWLIST.has(`${rel} ${token}`)) continue;
+        const flag = flagBefore(words, token);
+        if (flag && new RegExp(String.raw`\x60${flag}(?=[\s\x60=])`).test(prose)) continue;
+        const key = `${cmd.line} ${token}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        issues.push({
+          file,
+          line: cmd.line,
+          rule: 'placeholder',
+          ref: token,
+          reason: `${token} in a command is defined nowhere: no frontmatter key, binding, config key or prose of the skill names it`,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
 module.exports = {
   HELPER_SURFACE_PY,
+  GLOBAL_NAMES,
   checkHelperFlags,
+  checkPlaceholders,
   checkHelperRun,
   commandsIn,
   helperResolver,
   helperRuns,
+  proseOf,
   readHelperSurfaces,
+  recordConfigKeys,
   scriptBindings,
   shellWords,
 };

@@ -43,6 +43,9 @@
  *   a subcommand, that the helper's argparse definitions do not accept (the
  *   helpers are read with Python's ast, never run; with no Python 3.11 or
  *   later the rule reports that it could not run).
+ *   [PLACEHOLDER] a `{name}` or `<name>` in a fenced command that nothing of
+ *   the skill defines: no frontmatter key, binding, config key or name its
+ *   prose gives in backticks.
  * A v12 tree (src/) is checked as before.
  *
  * Usage:
@@ -599,6 +602,23 @@ function findSrcPathRefs(content) {
 // --- Prose Contracts (v13) ---
 
 /**
+ * v13: a file a workflow loads and follows: a skill's SKILL.md, a file under
+ * its references/, or a shared step under the module root's shared/.
+ */
+function isStepFile(file) {
+  const parts = path.relative(SRC_DIR, file).split(path.sep);
+  if (parts.length === 2 && parts[1] === 'SKILL.md') return true;
+  if (parts.includes('references')) return true;
+  return path.join(SRC_DIR, parts[0]) === INSTALLED_PREFIX_DIR && parts[1] === 'scripts' && parts[2] === 'shared';
+}
+
+/** v13: a knowledge file under the module root, whose prose defines names every workflow uses. */
+function isKnowledgeFile(file) {
+  const parts = path.relative(SRC_DIR, file).split(path.sep);
+  return path.join(SRC_DIR, parts[0]) === INSTALLED_PREFIX_DIR && parts[1] === 'scripts' && parts[2] === 'knowledge';
+}
+
+/**
  * Run the prose-contract rules of tools/prose-contract.js over the tree's
  * markdown files. Returns [{file, line, rule, ref, reason}], in file order.
  */
@@ -615,6 +635,27 @@ function runProseContracts(markdown) {
   if (helperFlags.skipped) {
     issues.push({ file: SRC_DIR, line: 0, rule: 'helper-flag', ref: '', reason: `the rule could not run: ${helperFlags.skipped}` });
   }
+  const recordToml = path.join(INSTALLED_PREFIX_DIR, 'bmod.toml');
+  const tomls = [];
+  for (const entry of fs.readdirSync(SRC_DIR, { withFileTypes: true })) {
+    const customize = path.join(SRC_DIR, entry.name, 'customize.toml');
+    if (entry.isDirectory() && fs.existsSync(customize)) tomls.push({ file: customize, content: fs.readFileSync(customize, 'utf8') });
+  }
+  issues.push(
+    ...proseContract.checkPlaceholders({
+      files: markdown,
+      tomls,
+      srcDir: SRC_DIR,
+      skillDirOf,
+      recordDir: INSTALLED_PREFIX_DIR,
+      isStep: isStepFile,
+      isProse: (file) => isStepFile(file) || isKnowledgeFile(file),
+      globals: [
+        ...proseContract.GLOBAL_NAMES,
+        ...(fs.existsSync(recordToml) ? proseContract.recordConfigKeys(fs.readFileSync(recordToml, 'utf8')) : []),
+      ],
+    }),
+  );
   const order = new Map(markdown.map(({ file }, i) => [file, i]));
   return issues.sort((a, b) => (order.get(a.file) ?? -1) - (order.get(b.file) ?? -1) || a.line - b.line);
 }
@@ -762,6 +803,7 @@ if (require.main === module) {
 
   // Prose contracts (v13): what the workflows' prose says against what it names
   const proseIssues = V13 ? runProseContracts(markdown) : [];
+  filesWithIssues += new Set(proseIssues.map((issue) => issue.file)).size;
   if (proseIssues.length > 0) {
     console.log('\nProse contracts');
     for (const issue of proseIssues) {

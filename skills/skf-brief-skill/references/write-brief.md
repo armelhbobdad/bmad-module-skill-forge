@@ -22,7 +22,7 @@ The writer enforces the brief schema, so load `shared/references/skill-brief-sch
 
 ### 2. Resolve Output Path
 
-Resolve the target write path:
+Resolve the target write path, `{resolved-target-path}`:
 - Primary: `{forge_data_folder}/{skill-name}/skill-brief.yaml`
 - Fallback (when `{forge_data_folder}` is not set or doesn't exist): `{output_folder}/forge-data/{skill-name}/skill-brief.yaml` and inform user "**Note:** forge_data_folder not configured. Writing to {output_folder}/forge-data/{skill-name}/ instead."
 

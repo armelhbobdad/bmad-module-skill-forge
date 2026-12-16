@@ -492,7 +492,7 @@ if __name__ == "__main__":
 function helperStep(body) {
   return (
     "---\ndemoCliHelper: '{project-root}/_bmad/skf/scripts/skf-demo-cli.py'\n---\n\n# Step\n\n" +
-    'Bind `{handHelper}` ← `{project-root}/_bmad/skf/scripts/skf-demo-hand.py`, then run:\n\n' +
+    'Bind `{handHelper}` ← `{project-root}/_bmad/skf/scripts/skf-demo-hand.py` and `{run_dir}` ← the run folder, then run:\n\n' +
     body
   );
 }
@@ -528,6 +528,55 @@ test('v13 helper-flag: a flag, or a subcommand, the helper does not accept fails
   assert.ok(out.includes(at(10, 'skf-demo-cli.py find does not accept --run-dir')), out);
   assert.ok(out.includes(at(13, 'skf-demo-cli.py has no subcommand emitt (it has emit, find, list)')), out);
   assert.ok(out.includes(at(13, 'skf-demo-hand.py does not accept --rooot')), out);
+  assert.match(out, /Prose-contract issues: 3/);
+});
+
+// --- Prose contracts: placeholder ---------------------------------------------
+
+test('recordConfigKeys: the config_questions keys and the config_defaults keys', () => {
+  const toml =
+    '[bmod]\ncode = "skf"\n[[bmod.config_questions]]\nkey = "skills_output_folder"\nprompt = "x"\n[bmod.config_defaults]\nsidecar_path = "y"\n';
+  assert.deepStrictEqual(prose.recordConfigKeys(toml), ['skills_output_folder', 'sidecar_path']);
+  // a multi-line string holds no table and no key
+  const fooled = 'm = """\n[[bmod.config_questions]]\nkey = "not_one"\n"""\n[bmod.config_defaults]\nides = "x"\n';
+  assert.deepStrictEqual(prose.recordConfigKeys(fooled), ['ides']);
+});
+
+/** A step of the fixture's skf-init-forge whose fenced command uses placeholders. */
+function placeholderStep(prose, command) {
+  return `---\nreportFile: '{run_dir}/report.md'\n---\n\n# Step\n\n${prose}\n\n\`\`\`bash\n${command}\n\`\`\`\n`;
+}
+
+test('v13 placeholder: every value a fenced command uses is defined somewhere, so --strict passes', () => {
+  const { status, out } = runV13({
+    'skills/skf-init-forge/references/defined.md': placeholderStep(
+      'Bind `{run_dir}` ← the run folder. `<tier>` is the tier step 1 chose. The `{report}` file is read later. ' +
+        'Pass one `--pattern` for each glob.',
+      'uv run "{skill-root}/scripts/build-report.py" --out "{reportFile}" --root "{project-root}" --tier <tier> ' +
+        '--report {report} --pattern "{glob}" --mode {stage_mode} --each "<the file it names>"',
+    ),
+    // `{stage_mode}` is named in another file of the same skill, and a customize.toml key names `{activation_steps_prepend}`
+    'skills/skf-init-forge/references/other.md': '# Other\n\nSet `stage_mode` to `full`.\n',
+    'skills/skf-init-forge/references/toml.md': placeholderStep('Run it:', 'echo {activation_steps_prepend} {skills_output_folder}'),
+  });
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /Prose-contract issues: 0/);
+});
+
+test('v13 placeholder: a {name} or <name> no file of the skill defines fails --strict at its command', () => {
+  const { status, out } = runV13({
+    'skills/skf-init-forge/references/undefined.md': placeholderStep(
+      'Run the report on the working folder:',
+      'uv run "{skill-root}/scripts/build-report.py" --target-dir <skill-working-dir> \\\n  --out "{run_dir}/{report_nmae}.md"',
+    ),
+    // a name another skill defines does not count
+    'skills/skf-forger/references/names.md': '# Names\n\n`{report_nmae}` is a typo kept elsewhere.\n',
+  });
+  assert.strictEqual(status, 1, out);
+  const at = `[PLACEHOLDER] ${path.join('skills', 'skf-init-forge', 'references', 'undefined.md')}:10: `;
+  assert.ok(out.includes(`${at}<skill-working-dir> in a command is defined nowhere`), out);
+  assert.ok(out.includes(`${at}{report_nmae} in a command is defined nowhere`), out);
+  assert.ok(out.includes(`${at}{run_dir} in a command is defined nowhere`), out);
   assert.match(out, /Prose-contract issues: 3/);
 });
 
