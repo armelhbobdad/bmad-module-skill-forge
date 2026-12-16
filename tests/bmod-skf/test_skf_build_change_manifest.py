@@ -1267,7 +1267,18 @@ class TestApplyGapDriven:
                                        "confidence", "extraction_method")} == \
             {"export_type": "function", "params": ["x"], "return_type": "int", "ast_node_type": "export_specifier",
              "signature_source": "T1-low", "confidence": "T1", "extraction_method": "ast-grep"}
-        assert summary["relabeled"] == [] and summary["warnings"] == []
+        # its params and return type may be stale: the warning #1376 dropped comes back, naming --export-details
+        assert summary["relabeled"] == [] and summary["warnings"] == [
+            "provenance: stable in pkg/a.py: its record is an item of a local `export { ... }` list, whose params "
+            "and return type the recipe runner does not read, so this MODIFIED_EXPORT keeps the map entry's params "
+            "and return type, which may be stale; give the params and return type read by eye in --export-details "
+            "and run the repair again to update them"]
+        # a NEW_EXPORT the map holds keeps them with no warning: nothing says they changed
+        records["verification"][0]["gap_category"] = "NEW_EXPORT"
+        records["verification"][0]["reachability"] = "public"
+        _doc, summary = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", records=records,
+                                         merge_records=merge, test_report_run_id="r", **BLOCK)
+        assert summary["warnings"] == []
         # a cited new export the map lacks: the record's kind, merge's params and return type
         records = self._signed("Button", "verified", "NEW_EXPORT", reachability="public",
                                source_citation={"file": "src/ui/button.tsx", "line": 7}, declaration_line=7, **unread)
@@ -3528,6 +3539,40 @@ class TestGapRecords:
             ("Button", 7, "function", ["props: ButtonProps"], "React.ReactNode"),
             ("helper", 11, "function", ["x: number"], "number"),
             ("Direct", 15, "function", ["y: string"], "string")]
+
+    @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+    def test_a_list_item_taken_at_the_list_keeps_what_its_record_did_not_read(self, tmp_path: Path) -> None:
+        """Create Skill's usual shape: the map holds a local `export { ... }` list item at the list. Located there,
+        it takes the runner's record at the list, which reads no params or return type: the verification record
+        still gives its declaration_line, so apply keeps the entry's own (before, it removed them), and warns for a
+        MODIFIED_EXPORT, naming --export-details."""
+        root = tmp_path / "src tree"
+        (root / "src" / "ui").mkdir(parents=True)
+        (root / "src" / "ui" / "button.tsx").write_bytes(
+            b"function helper(x: number): number {\n  return x;\n}\n\nexport { helper };\n")
+        path = "src/ui/button.tsx"
+        extraction = _run_runner(root, tmp_path / "extraction.json")
+        [listed] = [(e["source_line"], e.get("declaration_line"), e["params"]) for e in extraction["exports"]
+                    if e["export_name"] == "helper"]
+        assert listed == (5, 1, None)
+        remediation, _ = mod.build_records(extraction, None, [path], [])
+        old = {"entries": [_entry("helper", path, 5, params=["x: number"], return_type="number",
+                                  ast_node_type="export_specifier")]}
+        entries = [_gap_entry("GAP-001", "helper", "MODIFIED_EXPORT", match=_found(path, 5))]
+        records, summary = _records(entries, source_root=root, remediation=remediation, provenance=old)
+        assert summary["status"] == "written", summary
+        [record] = records["verification"]
+        assert (record["verification"], record["new_location"], record["params"], record["return_type"],
+                record["declaration_line"]) == ("verified", None, None, None, 1)
+        doc, applied = mod.apply_update(update_type="gap-driven", provenance=old, skill_name="lib", records=records,
+                                        merge_records={"exports": []}, test_report_run_id="r", **BLOCK)
+        [helper] = doc["entries"]
+        assert (helper["source_line"], helper["params"], helper["return_type"]) == (5, ["x: number"], "number")
+        assert [w for w in applied["warnings"] if "--export-details" in w] == [
+            f"provenance: helper in {path}: its record is an item of a local `export {{ ... }}` list, whose params "
+            "and return type the recipe runner does not read, so this MODIFIED_EXPORT keeps the map entry's params "
+            "and return type, which may be stale; give the params and return type read by eye in --export-details "
+            "and run the repair again to update them"]
 
     def test_a_moved_export_takes_the_record_at_its_new_line(self, tmp_path: Path) -> None:
         entries = [_gap_entry("GAP-001", "search", "MODIFIED_EXPORT", match=_found("pkg/api.py", 4))]
