@@ -115,6 +115,8 @@ It runs SKF's built-in security checks, which need no account or token, so every
 
 Bind `{security_result}` ← the helper's `security_result` (`pass`, `warn` or `skipped`), or `skipped` when the helper is missing or printed no JSON object. Step 9 puts it in the result envelope and the result contract.
 
+**A skipped scan goes to the run log too**, so a headless caller reads why `security_result` is `skipped`: append a `workflow_warnings[]` entry (`step: "step-08"`, `severity: "warn"`, `code: "security-scan-skipped"`, `message`: the note the §10 line gives after "security scan skipped: "), recorded at once as §2's `skill-check-unavailable` entry is.
+
 ### 10. Display Validation Results
 
 Report the validation outcome. If all checks passed, state so and name what was verified: file presence (`{count}/{count}`), SKILL.md structure, metadata.json fields, the `{lib_count}` library + `{pair_count}` integration reference files, and complete confidence-tier coverage. If there were findings, report the `{warning_count}` finding(s), each with severity, description, and file path, plus files present/expected and warning/error counts; when errors include missing files, note this may indicate a write failure in step 07. In both cases, list each §9 security scan note.

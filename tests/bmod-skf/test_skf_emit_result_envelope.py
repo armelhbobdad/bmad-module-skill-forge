@@ -335,6 +335,24 @@ def test_warnings_includes_qmd_daemon_stopped():
     assert "qmd_daemon_stopped" in env["skf_setup"]["warnings"]
 
 
+@pytest.mark.parametrize("ccc,expected", [
+    ({"available": True, "daemon": "error"}, True),
+    ({"available": True, "daemon": "healthy"}, False),
+    ({"available": False, "daemon": "error"}, False),
+    (True, False),
+], ids=["daemon-error", "daemon-healthy", "ccc-unavailable", "no-daemon-state"])
+def test_warnings_include_ccc_daemon_error_as_the_banner_does(ccc, expected):
+    """The FORGE STATUS banner's `ccc doctor` line had no envelope warning, so a headless setup never said that
+    the ccc index will fail until the daemon is fixed. Same condition: ccc available and its daemon `error`."""
+    p = _baseline_payload()
+    p["tools"] = {**p["tools"], "ccc": ccc}
+    env = mod.assemble_envelope(p)
+    assert ("ccc_daemon_error" in env["skf_setup"]["warnings"]) is expected
+    assert mod._validate_against_schema(env, _schema()) == []
+    # The schema's warnings description names it.
+    assert "ccc_daemon_error" in _schema()["properties"]["skf_setup"]["properties"]["warnings"]["description"]
+
+
 def test_warnings_includes_ccc_indexing_failed_reason():
     p = _baseline_payload()
     p["ccc_indexing_failed_reason"] = "out of disk space"

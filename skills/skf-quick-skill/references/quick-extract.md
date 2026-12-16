@@ -216,8 +216,11 @@ Select: [R] Retry with new hints · [P] Proceed anyway (low-confidence skill) ·
 - **Source files read:** {count} (the files §1 and §2 fetched and the extraction's `followed`; name each one that could not be read)
 {If the fetch output's `truncated` was true, add:} - **Listing:** truncated by GitHub (a very large tree), so a file a glob names may have been missed
 {If `{run_dir}/entries.json` lists `unresolved` entries, add:} - **Entry points not found:** {each one's `package` and `subpath`, with the `targets` tried}
+{If an extraction file holds `warnings[]` entries, add:} - **Extractor warnings:** {each entry of `{run_dir}/extract.json`'s `warnings[]`, then of each `{run_dir}/extract-module-<n>.json`'s, in order}
 
 **Proceeding to compilation...**"
+
+**Record the extractor warnings** so the result envelope carries them: from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/extract.json"`, then the same call with each `{run_dir}/extract-module-<n>.json` the multi-module loop wrote, in order. A file whose `warnings[]` is empty records nothing. If a call fails, go on: the warnings are advisory.
 
 ### 6. Auto-Proceed to Compilation
 

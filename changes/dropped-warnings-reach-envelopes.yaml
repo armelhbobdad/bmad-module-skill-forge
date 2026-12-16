@@ -1,0 +1,4 @@
+type: changed
+scope: skf-init-forge, skf-create-skill, skf-quick-skill, skf-update-skill, skf-create-stack-skill
+summary: |
+  Warnings that some workflows showed or wrote only to a report now reach their result envelope's `warnings` too, as more entries in the same list. Setup Forge warns `ccc_daemon_error` when ccc's daemon reports errors, which only its FORGE STATUS banner said. Create Skill records the doc detection notes that say something went wrong (a `skf-detect-docs.py` error, or the README and `docs/` read on the default branch). Create Skill, Update Skill and Stack Skill record why a security scan was skipped as `security-scan-skipped`, as Quick Skill already did. Quick Skill shows and records its extractor's warnings.
