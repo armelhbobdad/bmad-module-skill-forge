@@ -2303,12 +2303,19 @@ def _dot_free(path: str) -> str:
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
-def _port_text(netloc: str) -> Optional[str]:
-    """The port a netloc writes after its host (`""` for a bare `:`), else None."""
-    hostport = netloc.rpartition("@")[2]
-    if hostport.endswith("]") or ":" not in hostport:
-        return None
-    return hostport.rpartition(":")[2]
+def _split_netloc(netloc: str) -> Tuple[str, str, Optional[str]]:
+    """A netloc's userinfo (with its `@`), host and port text, split as
+    urllib splits them: the port is all that follows the first `:` after
+    the host, or the `:` right after the `]` of an IPv6 literal (`""` for a
+    bare `:`), so `host:8443:443` writes the port `8443:443`, which is no
+    port; None when no port is written."""
+    userinfo, at, hostport = netloc.rpartition("@")
+    before, bracket, bracketed = hostport.partition("[")
+    if bracket:
+        inside, close, rest = bracketed.partition("]")
+        return userinfo + at, before + bracket + inside + close, rest[1:] if rest.startswith(":") else None
+    host, colon, port = hostport.partition(":")
+    return userinfo + at, host, port if colon else None
 
 
 def _port_number(scheme: str, port: Optional[str]) -> Optional[int]:
@@ -2325,18 +2332,20 @@ def _port_number(scheme: str, port: Optional[str]) -> Optional[int]:
 
 
 def _netloc_key(parts: urllib.parse.SplitResult) -> str:
-    """A URL's netloc in lower case, with no port when it writes its
-    scheme's default one or an empty one, as a WHATWG URL parser prints it."""
-    netloc, port = parts.netloc.lower(), _port_text(parts.netloc)
+    """A URL's netloc with its host in lower case and its userinfo as
+    written, and with no port when it writes its scheme's default one or an
+    empty one, as a WHATWG URL parser prints it."""
+    userinfo, host, port = _split_netloc(parts.netloc)
+    tail = parts.netloc[len(userinfo) + len(host):]
     scheme = parts.scheme.lower()
     if port is not None and _port_number(scheme, port) == _DEFAULT_PORTS.get(scheme):
-        netloc = netloc[: -len(port) - 1]
-    return netloc
+        tail = ""
+    return userinfo + host.lower() + tail
 
 
 def _origin(parts: urllib.parse.SplitResult) -> str:
-    """A URL's scheme and netloc, for the URLs built on it: in lower case,
-    with a port only when it is not the default one."""
+    """A URL's scheme and netloc, for the URLs built on it: the scheme and
+    host in lower case, with a port only when it is not the default one."""
     return f"{parts.scheme.lower()}://{_netloc_key(parts)}"
 
 
@@ -2351,7 +2360,7 @@ def _origin_key(parts: urllib.parse.SplitResult) -> Tuple[str, str, Optional[int
             host = ipaddress.IPv6Address(host).compressed
         except ValueError:
             pass
-    return scheme, host, _port_number(scheme, _port_text(parts.netloc))
+    return scheme, host, _port_number(scheme, _split_netloc(parts.netloc)[2])
 
 
 def parse_robots(text: str) -> Dict[str, Any]:

@@ -19,6 +19,7 @@ import sys
 import time
 import tracemalloc
 import unicodedata
+import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
@@ -2573,6 +2574,40 @@ class TestRobotsOrigin:
         out = mod.filter_urls(self.ROOT, [(long_port, None), ("https://docs.example.com/docs/api", None)], robots)
         assert out["disallowed"] == [long_port] and [k["url"] for k in out["kept"]] == [
             "https://docs.example.com/docs/api"]
+
+    @pytest.mark.parametrize("url", [
+        "https://docs.example.com:8443:443/docs/private/x",
+        "https://docs.example.com:443:/docs/private/x",
+        "https://u@[2001:db8::1]:443:/docs/private/x",
+    ], ids=["two-ports", "trailing-colon", "ipv6-trailing-colon"])
+    def test_a_port_is_read_after_the_first_colon_as_urllib_reads_it(self, url):
+        """urllib and a WHATWG parser split host and port at the first colon: `8443:443` is no port, so the URL
+        stays under the rules and is printed as written, not made a fetchable URL on another port."""
+        parts = urllib.parse.urlsplit(url)
+        assert mod._split_netloc(parts.netloc)[2] != "443"
+        assert mod._url_key(parts) == url
+        root = "https://[2001:db8::1]/docs/" if "[" in url else self.ROOT
+        robots = mod._Robots(root, self.RULES, None)
+        assert robots.allows(url) is False
+        out = mod.filter_urls(root, [(url, None), (url.replace("private/x", "api"), None)], robots)
+        assert out["disallowed"] == [url] and [k["url"] for k in out["kept"]] == [url.replace("private/x", "api")]
+
+    def test_an_ipv6_literal_s_port_follows_its_bracket(self):
+        assert mod._split_netloc("u@[2001:db8::1]:8443") == ("u@", "[2001:db8::1]", "8443")
+        assert mod._split_netloc("[2001:db8::1]") == ("", "[2001:db8::1]", None)
+        # Text after the bracket that does not start with `:` names no port (urlsplit refuses such a URL).
+        assert mod._split_netloc("[2001:db8::1]x:443") == ("", "[2001:db8::1]", None)
+
+    def test_userinfo_is_printed_as_written_and_only_the_host_in_lower_case(self):
+        parts = urllib.parse.urlsplit("https://User:Secret@Docs.Example.COM:443/docs/API")
+        assert mod._url_key(parts) == "https://User:Secret@docs.example.com/docs/API"
+        out = mod.filter_urls(self.ROOT, [("https://User:Secret@Docs.Example.COM:443/docs/api", None),
+                                          ("https://user:secret@docs.example.com/docs/api", None)])
+        # A WHATWG parser keeps userinfo's case: two URLs, each printed with its own.
+        assert [k["url"] for k in out["kept"]] == ["https://User:Secret@docs.example.com/docs/api",
+                                                   "https://user:secret@docs.example.com/docs/api"]
+        ladder = mod.docs_ladder(self.ROOT, "Sitemap: https://User:Secret@Docs.Example.COM/docs/sitemap2.xml\n")
+        assert "https://User:Secret@docs.example.com/docs/sitemap2.xml" in ladder["sitemaps"]
 
     def test_filter_urls_drops_them_and_reads_a_default_port_as_none(self, tmp_path):
         robots = tmp_path / "robots.txt"
