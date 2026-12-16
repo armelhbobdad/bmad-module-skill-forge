@@ -36,6 +36,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -1161,10 +1162,11 @@ class TestQuickSkillGuardProse:
 
 SKILL_CHECK_SCRIPT = REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-skill-check.py"
 QS_TEMPLATE = REPO_ROOT / "skills" / "skf-quick-skill" / "assets" / "skill-template.md"
-# The body step 4 writes under the frontmatter, laid out as the template lays it out.
-QS_FULL_BODY = ("\n# zod\n\n## Overview\n- **Package:** zod\n- **Language:** TypeScript\n\n## Description\n"
+# The body step 4 writes under the frontmatter, laid out as the template lays it out, with the `---` lines a
+# body can hold: a thematic break, and a fenced front-matter example (skills for Markdown and YAML tools carry one).
+QS_FULL_BODY = ("\n# zod\n\n## Overview\n- **Package:** zod\n- **Language:** TypeScript\n\n---\n\n## Description\n"
                 "Validates TypeScript schemas at runtime.\n\n## Key Exports\n- `object`: builds an object schema\n\n"
-                "## Usage Patterns\nCall `z.object` with a shape.\n")
+                "## Usage Patterns\nCall `z.object` with a shape.\n\n```markdown\n---\ntitle: Hello\n---\n```\n")
 # A description as the model words it, where a plain scalar ends at the second `: `.
 COLON = "Validates TypeScript schemas: Use when parsing untrusted input into typed values."
 
@@ -1178,10 +1180,48 @@ def _folded(description: str) -> str:
 STRAYED = {
     "plain-colon": (f"---\nname: zod\ndescription: {COLON}\n---\n{QS_FULL_BODY}", "invalid-yaml"),
     "bom": ("﻿" + _folded(COLON) + QS_FULL_BODY, "bom"),
+    # The body's first heading starts it, not its later `---` lines, which SKF Skill Check would close it at.
     "unclosed": (_folded(COLON)[: -len("---\n")] + QS_FULL_BODY, "unclosed"),
+    "unclosed-after-a-comment": (f"---\n# written by the model\nname: zod\ndescription: {COLON}\n{QS_FULL_BODY}",
+                                 "unclosed"),
+    "closing-trailing-space": (f"---\nname: zod\ndescription: {COLON}\n--- \n{QS_FULL_BODY}", "closing"),
+    "closing-four-dashes": (f"---\nname: zod\ndescription: {COLON}\n----\n{QS_FULL_BODY}", "closing"),
+    "closing-dots": (f"---\nname: zod\ndescription: {COLON}\n...\n{QS_FULL_BODY}", "closing"),
+    "opening-trailing-space": ("--- " + _folded(COLON)[len("---"):] + QS_FULL_BODY, "opening"),
+    "opening-four-dashes": ("-" + _folded(COLON) + QS_FULL_BODY, "opening"),
+    "opening-indented": (" " + _folded(COLON) + QS_FULL_BODY, "opening"),
+    "blank-lines-first": ("\n \n" + _folded(COLON) + QS_FULL_BODY, "displaced"),
     "repeated-key": (f"---\nname: zod\nname: zod\ndescription: >\n  {COLON}\n---\n{QS_FULL_BODY}", "invalid-yaml"),
+    # PyYAML builds no date 2026-13-45 and no float from `abc`: capture cannot read either (SKF Skill Check reads
+    # the date as text).
+    "impossible-date": (f"---\nname: zod\ndescription: >\n  {COLON}\ngenerated: 2026-13-45\n---\n{QS_FULL_BODY}",
+                        "invalid-yaml"),
+    "float-tag": (f"---\nname: zod\ndescription: !!float abc\n---\n{QS_FULL_BODY}", "invalid-yaml"),
     "missing": (QS_FULL_BODY.lstrip("\n"), "missing"),
-    "not-a-mapping": (f"---\n- zod\n- {COLON}\n---\n{QS_FULL_BODY}", "not-a-mapping"),
+    "not-a-mapping": (f"---\n\n---\n{QS_FULL_BODY}", "not-a-mapping"),
+}
+# Shapes where a line the rebuild would replace could be body text: it keeps the file as written, and why.
+UNTOLD = {
+    "intro-paragraph": (f"---\nname: zod\ndescription: {COLON}\n\nIntro the model wrote.\n{QS_FULL_BODY}",
+                        "line 5 is neither YAML nor a Markdown heading, so it may be body text"),
+    "fence-before-a-heading": (f"---\nname: zod\ndescription: {COLON}\n\n```markdown\n---\ntitle: Hello\n---\n"
+                               f"```\n{QS_FULL_BODY}",
+                               "line 5 is a code fence before any closing --- line, so it may be body text"),
+    "key-after-a-blank-line": (f"---\nname: zod\ndescription: {COLON}\n\nNote: unofficial.\n\n---\n{QS_FULL_BODY}",
+                               "line 5 follows a blank line, so it may start the body"),
+    "comment-or-heading": (f"---\nname: zod\ndescription: {COLON}\n# zod\nNote: unofficial.\n{QS_FULL_BODY}",
+                           "line 4 could be a YAML comment or Markdown body text"),
+    "a-list": (f"---\n- zod\n- {COLON}\n---\n{QS_FULL_BODY}",
+               "line 2 is neither YAML nor a Markdown heading, so it may be body text"),
+    "no-heading": (f"---\nname: zod\ndescription: {COLON}\n",
+                   "no closing --- line or Markdown heading follows it to tell where the body starts"),
+    "in-a-fence": ("```markdown\n" + _folded(COLON) + QS_FULL_BODY + "```\n",
+                   "its opening --- line is line 2, below text that is not blank, so the rebuild cannot tell what to "
+                   "keep"),
+    "after-a-preamble": ("Here is the SKILL.md:\n\n" + _folded(COLON) + QS_FULL_BODY,
+                         "its opening --- line is line 3, below text that is not blank"),
+    "after-a-comment": ("<!-- generated by skf -->\n" + _folded(COLON) + QS_FULL_BODY,
+                        "its opening --- line is line 2, below text that is not blank"),
 }
 
 
@@ -1273,13 +1313,56 @@ class TestRebuild:
         # Today's behaviour then holds: the guard cannot capture it.
         assert "not valid YAML" in _run_cli("capture", str(skill)).stderr
 
-    def test_an_unclosed_frontmatter_with_no_heading_after_it_is_kept(self, tmp_path) -> None:
-        text = f"---\nname: zod\ndescription: {COLON}\nno heading follows\n"
+    @pytest.mark.parametrize("shape", sorted(UNTOLD))
+    def test_a_line_that_could_be_body_text_keeps_the_file_as_written(self, tmp_path, shape) -> None:
+        """The rebuild never drops a line of the body: when one it would replace could be body text, SKILL.md
+        stays as 14.0.0 left it, and the error line says why."""
+        text, reason = UNTOLD[shape]
         skill, _ = _strayed_package(tmp_path, text)
         result = _run_cli("rebuild", str(skill), "--metadata", str(skill.parent / "metadata.json"))
         assert result.returncode == 1 and result.stdout == ""
-        assert "no Markdown heading follows it to tell where the body starts" in result.stderr
-        assert skill.read_text(encoding="utf-8") == text
+        assert result.stderr.startswith("error: SKILL.md") and result.stderr.count("\n") == 1
+        assert ", and it was not rebuilt: " in result.stderr and reason in result.stderr
+        if shape.startswith(("in-a-", "after-a-")):
+            assert result.stderr.startswith("error: SKILL.md's frontmatter does not start on line 1, ")
+        assert skill.read_bytes() == text.encode("utf-8")
+
+    def test_crlf_line_endings_are_kept(self, tmp_path) -> None:
+        """The rebuilt frontmatter uses the file's line ending, as SKF Skill Check's --fix does."""
+        body = QS_FULL_BODY.replace("\n", "\r\n")
+        skill, metadata = _strayed_package(tmp_path, f"---\r\nname: zod\r\ndescription: {COLON}\r\n---\r\n{body}")
+        result = _run_cli("rebuild", str(skill), "--metadata", str(skill.parent / "metadata.json"))
+        assert json.loads(result.stdout)["rebuilt"] is True
+        assert skill.read_bytes().decode("utf-8") == f"---\r\nname: zod\r\ndescription: '{COLON}'\r\n---\r\n{body}"
+        assert json.loads(_run_cli("capture", str(skill)).stdout)["description"] == metadata["description"]
+        assert _skill_check(skill.parent) == {"score": 100, "rules": []}
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+    def test_the_file_keeps_its_permissions(self, tmp_path) -> None:
+        skill, _ = _strayed_package(tmp_path, STRAYED["plain-colon"][0])
+        skill.chmod(0o644)
+        assert _run_cli("rebuild", str(skill), "--metadata", str(skill.parent / "metadata.json")).returncode == 0
+        assert stat.S_IMODE(skill.stat().st_mode) == 0o644
+        skill.chmod(0o640)
+        mod.restore_description(skill, "Builds schemas. Use when parsing untrusted input into typed values.")
+        assert stat.S_IMODE(skill.stat().st_mode) == 0o640
+
+    @pytest.mark.parametrize("shape", ["impossible-date", "float-tag"])
+    def test_a_value_pyyaml_cannot_build_is_an_error_line_not_a_traceback(self, tmp_path, shape) -> None:
+        skill, _ = _strayed_package(tmp_path, STRAYED[shape][0])
+        captured = _run_cli("capture", str(skill))
+        assert captured.returncode == 1 and captured.stderr.startswith("error: frontmatter in ")
+        assert "is not valid YAML: " in captured.stderr and "Traceback" not in captured.stderr
+
+    def test_nesting_too_deep_to_read_is_rebuilt(self, tmp_path) -> None:
+        text = f"---\nname: zod\ndescription: {COLON}\nextra: {'[' * 3000}{']' * 3000}\n---\n{QS_FULL_BODY}"
+        skill, metadata = _strayed_package(tmp_path, text)
+        captured = _run_cli("capture", str(skill))
+        assert captured.returncode == 1 and "Traceback" not in captured.stderr
+        result = _run_cli("rebuild", str(skill), "--metadata", str(skill.parent / "metadata.json"))
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["cause"] == "invalid-yaml"
+        assert json.loads(_run_cli("capture", str(skill)).stdout)["description"] == metadata["description"]
 
     @pytest.mark.skipif(sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
                         reason="a read-only folder stops the atomic write only on POSIX, and not for root")
@@ -1347,14 +1430,19 @@ def test_quick_skill_rebuilds_before_the_guarded_block() -> None:
         "uv run {skillCheckHelper} check", "**Guard outputs.**")]
     assert order == sorted(order)
     flat = " ".join(section.split())
-    for needle in ("It leaves a frontmatter that parses alone (`rebuilt` false).",
+    for needle in ("Read `rebuilt` and `note` (or `rebuild_error`) from `{run_dir}/frontmatter-rebuild.json`.",
+                   "It leaves a frontmatter that parses alone (`rebuilt` false).",
+                   "or holds one that is not valid YAML, such as a plain `description:` line that holds a second "
+                   "`: `, or not a YAML mapping,",
                    "the two fields a quick skill's frontmatter holds, keeps the body",
+                   "`rebuild` never drops a line of the body. It exits 1 when a line it would replace could be body "
+                   "text",
                    'Record the validation note "frontmatter rebuilt from metadata.json ({note})" too, which §6 lists '
                    "with the auto-fixed issues.",
-                   'SKILL.md is left as it was: record the validation note "frontmatter not rebuilt: {its `error:` '
+                   'SKILL.md is then left as it was: record the validation note "frontmatter not rebuilt: {its `error:` '
                    'line}" and go on, and the guard below then records that it could not check the description.',
-                   '(the JSON carries `rebuild_error`), the rebuilt file could not be written: record the validation '
-                   'note "frontmatter not rebuilt: {rebuild_error}" and go on.',
+                   '(the JSON carries `rebuild_error`), the frontmatter could not be rebuilt or written: record the '
+                   'validation note "frontmatter not rebuilt: {rebuild_error}" and go on.',
                    "**If `{descriptionGuardHelper}` is missing**, nothing rebuilds a frontmatter that does not parse"):
         assert needle in flat, needle
     report = _slice(text, "### 6. Report Validation Results", "### 7. ")
