@@ -580,6 +580,45 @@ test('v13 placeholder: a {name} or <name> no file of the skill defines fails --s
   assert.match(out, /Prose-contract issues: 3/);
 });
 
+// --- Prose contracts: section-ref --------------------------------------------
+
+test('sectionsOf: numbered headings, bold leads and the section a file says it is; fences left out', () => {
+  const content =
+    '# Step 5b §7: Split\n\n### 1. One\n\n### §2. Two\n\n**2a. Sub-step.** Text.\n\n#### 3.1 Deep\n\n```md\n### 9. Not a section\n```\n';
+  assert.deepStrictEqual([...prose.sectionsOf(content)].sort(), ['1', '2', '2a', '3', '7']);
+});
+
+const SECTION_FILES = {
+  'skills/skf-init-forge/references/step-one.md':
+    "---\nsubStepFile: './sub-step.md'\n---\n\n# Step 1\n\n### 1. Read\n\nThen go on to §2a, as section 1 says.\n\n" +
+    '### 2. Act\n\n**2a. Write.** Load `{subStepFile}`. step-two.md §3 and §3b come next; see §3 of `step-two.md`.\n',
+  // a file the step loads names the step's sections: its own and its caller's resolve
+  'skills/skf-init-forge/references/sub-step.md': '# Sub-step\n\n### 1. Check\n\nReturn to §2a.\n',
+  'skills/skf-init-forge/references/step-two.md':
+    '# Step 2\n\n### 3. Finish\n\n### 3b. Report\n\nAs step 1 §9 says, its §8 is elsewhere.\n',
+};
+
+test('v13 section-ref: references to sections that exist pass --strict', () => {
+  const { status, out } = runV13(SECTION_FILES);
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /Prose-contract issues: 0/);
+});
+
+test('v13 section-ref: a section no file has fails --strict at its line', () => {
+  const files = { ...SECTION_FILES };
+  files['skills/skf-init-forge/references/step-one.md'] = files['skills/skf-init-forge/references/step-one.md']
+    .replace('go on to §2a', 'go on to §2c')
+    .replace('step-two.md §3 and §3b', 'step-two.md §3 and §4')
+    .replace('as section 1 says', 'as section 5 says');
+  const { status, out } = runV13(files);
+  assert.strictEqual(status, 1, out);
+  const at = `[SECTION-REF] ${path.join('skills', 'skf-init-forge', 'references', 'step-one.md')}:`;
+  assert.ok(out.includes(`${at}9: §2c names no section of this file or of a file it loads or that loads it`), out);
+  assert.ok(out.includes(`${at}9: section 5 names no section of this file or of a file it loads or that loads it`), out);
+  assert.ok(out.includes(`${at}13: step-two.md has no section 4`), out);
+  assert.match(out, /Prose-contract issues: 3/);
+});
+
 if (process.platform !== 'win32') {
   test('v13 helper-flag: with no Python to read the helpers, the rule says it could not run and --strict fails', () => {
     const { status, out } = runV13(

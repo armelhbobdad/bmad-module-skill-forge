@@ -17,6 +17,9 @@
  *   config key, a `{name} ←` binding, a name the skill's prose gives in a
  *   backtick span (`{name}`, `<name>`, `name`), the value of a flag the
  *   file's prose names in backticks, or an entry of PLACEHOLDER_ALLOWLIST.
+ * - section-ref: a section reference (`§6b`, `section 3`) that names no
+ *   numbered section: of the named file for `x.md §6b`, of the file or a
+ *   file next to it for a bare one (checkSectionRefs).
  */
 
 const fs = require('node:fs');
@@ -852,12 +855,171 @@ function checkPlaceholders(ctx) {
   return issues;
 }
 
+// --- Rule: section references that do not resolve -----------------------------
+
+// A numbered section: `### 3b. Title`, `### §3. Title`, or a bold lead `**6a. Title.**`
+const SECTION_HEADING = /^(?:#{1,6} +(?:\*\*)?|\*\*)§?(\d+[a-z]?)(?:\.\d+)*[.:)]?(?:\*\*)?\s/;
+// A file that is itself a section of another: `# Step 5b §7: Split an Oversized Body`
+const OWN_SECTION = /^# .*?§(\d+[a-z]?)\b/;
+// `§6b`, `§2.1` (section 2), `section 3`
+const SECTION_REF = /(?:§|\bsection )(\d+[a-z]?)(?:\.\d+)*/g;
+// `x.md §4`, `` `x.md`'s §4 ``, `(x.md §4`
+const NAMED_BEFORE = /([\w.-]+\.md)`?\)?(?:'s)?\s*$/;
+// `§4 of x.md`
+const NAMED_AFTER = /^\s+of\s+`?([\w.-]+\.md)\b/;
+// What joins a ref to the one before it, whose file it shares: `x.md §4 and §4a`, `§2b/§1b`, `§3 to §5c`
+const JOINED = /^[\s`*]*(?:,|\/|and|or|to|through|then|,\s*and|,\s*or)?[\s`*]*$/;
+// Words earlier on the line that place a bare ref in another file than its own
+// or its neighbours: a step, a helper or a skill, a file a placeholder names,
+// the file that loaded this one, or a possessive (`its §6`, `step 1's §4`).
+const ELSEWHERE =
+  /\.md\b|\{\w*(?:File|Data|Step\w*|Helper)\}|\bsteps? \d|skf-[a-z]|\b(?:its|their|whose)\s+$|'s\s+$|\bcaller|\bparent|loaded this file|\bsub-?step|\bphase\b|\bMode Routing|On Activation|Workflow Rules/i;
+
+/** The markdown file names `content` mentions (`x.md`, `references/x.md` gives x.md). */
+function mdNames(content) {
+  const names = [];
+  for (let i = content.indexOf('.md'); i !== -1; i = content.indexOf('.md', i + 3)) {
+    if (/\w/.test(content[i + 3] ?? '')) continue;
+    let start = i;
+    while (start > 0 && /[\w.-]/.test(content[start - 1])) start -= 1;
+    if (start < i) names.push(content.slice(start, i + 3));
+  }
+  return names;
+}
+
+/** The section ids a file declares (lower case), fenced code left out. */
+function sectionsOf(content) {
+  const ids = new Set();
+  let fence = null;
+  for (const line of content.split(/\r?\n/)) {
+    const marker = line.match(FENCE);
+    if (marker) {
+      if (fence === null) fence = marker[1][0];
+      else if (marker[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const m = line.match(SECTION_HEADING) || line.match(OWN_SECTION);
+    if (m) ids.add(m[1].toLowerCase());
+  }
+  return ids;
+}
+
+const escapeRegExp = (s) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+/**
+ * Rule section-ref: a section a file names must exist. `x.md §N` (or
+ * `§N of x.md`) must name a section of x.md, when the name finds one file:
+ * the skill's own, else the only one in the tree. A bare `§N` or `section N`
+ * must name a section of the file itself or of a file next to it, one it
+ * loads or one that loads it, since a file loaded by a step often names the
+ * step's sections. Not checked: a ref the line places elsewhere (a step, a
+ * skill, a helper, `its §6`), and a file with no numbered section, whose refs
+ * all name another file's.
+ *
+ * @param {object} ctx - {files: [{file, content}], skillDirOf, recordDir}
+ * @returns {{file, line, rule, ref, reason}[]}
+ */
+function checkSectionRefs(ctx) {
+  const sections = new Map();
+  const mentions = new Map();
+  const skillOf = new Map();
+  const byBase = new Map();
+  const stemsBySkill = new Map();
+  for (const { file, content } of ctx.files) {
+    sections.set(file, sectionsOf(content));
+    mentions.set(file, new Set(mdNames(content)));
+    const base = path.basename(file);
+    if (!byBase.has(base)) byBase.set(base, []);
+    byBase.get(base).push(file);
+    const skill = ctx.skillDirOf(file);
+    skillOf.set(file, skill);
+    if (!stemsBySkill.has(skill)) stemsBySkill.set(skill, new Set());
+    stemsBySkill.get(skill).add(base.replace(/\.md$/, ''));
+  }
+  const skillNames = [...stemsBySkill.keys()]
+    .map((skill) => path.basename(skill))
+    .filter((name) => name.startsWith('skf-'))
+    .map((name) => name.slice(4));
+  // the files next to `file`: itself, and each file of its skill (or of the
+  // record folder) that it names or that names it
+  const neighbours = (file) => {
+    const skill = skillOf.get(file);
+    const base = path.basename(file);
+    const found = [file];
+    for (const [other, otherSkill] of skillOf) {
+      if (other === file || (skill !== otherSkill && skill !== ctx.recordDir && otherSkill !== ctx.recordDir)) continue;
+      if (mentions.get(file).has(path.basename(other)) || mentions.get(other).has(base)) found.push(other);
+    }
+    return found;
+  };
+  const resolve = (from, base) => {
+    const candidates = byBase.get(base) ?? [];
+    const own = candidates.filter((c) => skillOf.get(c) === skillOf.get(from));
+    if (own.length === 1) return own[0];
+    return candidates.length === 1 ? candidates[0] : null;
+  };
+  const issues = [];
+  for (const { file, content } of ctx.files) {
+    // another file of the skill named by its stem: `identify-units, whose §7`
+    const others = [...stemsBySkill.get(skillOf.get(file))].filter((stem) => stem !== path.basename(file, '.md') && stem.length > 3);
+    const stems =
+      others.length > 0 ? new RegExp(String.raw`(?<![\w-])(?:${others.map((stem) => escapeRegExp(stem)).join('|')})(?![\w-])`) : null;
+    let around = null;
+    let fence = null;
+    for (const [index, line] of content.split(/\r?\n/).entries()) {
+      const marker = line.match(FENCE);
+      if (marker) {
+        if (fence === null) fence = marker[1][0];
+        else if (marker[1][0] === fence) fence = null;
+        continue;
+      }
+      if (fence !== null) continue;
+      let previousEnd = -1;
+      let previousTarget = null;
+      for (const m of line.matchAll(SECTION_REF)) {
+        const id = m[1].toLowerCase();
+        const before = line.slice(0, m.index);
+        const end = m.index + m[0].length;
+        let target; // a file, 'near' for a bare ref, or null when not checked
+        if (previousEnd >= 0 && JOINED.test(line.slice(previousEnd, m.index))) target = previousTarget;
+        else {
+          const named = before.slice(-80).match(NAMED_BEFORE) || line.slice(end, end + 80).match(NAMED_AFTER);
+          if (named) target = resolve(file, named[1]);
+          else if (ELSEWHERE.test(before) || skillNames.some((name) => before.includes(name)) || stems?.test(before)) target = null;
+          else target = 'near';
+        }
+        previousEnd = end;
+        previousTarget = target;
+        if (target === null) continue;
+        if (target === 'near') {
+          if (sections.get(file).size === 0) continue;
+          around ??= neighbours(file);
+          if (around.some((other) => sections.get(other).has(id))) continue;
+          issues.push({
+            file,
+            line: index + 1,
+            rule: 'section-ref',
+            ref: m[0],
+            reason: `${m[0]} names no section of this file or of a file it loads or that loads it`,
+          });
+        } else {
+          if (sections.get(target).size === 0 || sections.get(target).has(id)) continue;
+          issues.push({ file, line: index + 1, rule: 'section-ref', ref: m[0], reason: `${path.basename(target)} has no section ${m[1]}` });
+        }
+      }
+    }
+  }
+  return issues;
+}
+
 module.exports = {
   HELPER_SURFACE_PY,
   GLOBAL_NAMES,
   checkHelperFlags,
   checkPlaceholders,
   checkHelperRun,
+  checkSectionRefs,
   commandsIn,
   helperResolver,
   helperRuns,
@@ -865,5 +1027,6 @@ module.exports = {
   readHelperSurfaces,
   recordConfigKeys,
   scriptBindings,
+  sectionsOf,
   shellWords,
 };

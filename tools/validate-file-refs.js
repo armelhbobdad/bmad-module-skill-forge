@@ -46,6 +46,8 @@
  *   [PLACEHOLDER] a `{name}` or `<name>` in a fenced command that nothing of
  *   the skill defines: no frontmatter key, binding, config key or name its
  *   prose gives in backticks.
+ *   [SECTION-REF] a section reference (`§6b`, `section 3`) that names no
+ *   numbered section of the file it points to.
  * A v12 tree (src/) is checked as before.
  *
  * Usage:
@@ -655,6 +657,7 @@ function runProseContracts(markdown) {
         ...(fs.existsSync(recordToml) ? proseContract.recordConfigKeys(fs.readFileSync(recordToml, 'utf8')) : []),
       ],
     }),
+    ...proseContract.checkSectionRefs({ files: markdown, skillDirOf, recordDir: INSTALLED_PREFIX_DIR }),
   );
   const order = new Map(markdown.map(({ file }, i) => [file, i]));
   return issues.sort((a, b) => (order.get(a.file) ?? -1) - (order.get(b.file) ?? -1) || a.line - b.line);
