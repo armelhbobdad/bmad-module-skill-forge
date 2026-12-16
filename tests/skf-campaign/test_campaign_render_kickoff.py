@@ -7,10 +7,11 @@ skill's brief target entry, {{directive_content}} byte for byte from
 --facts-json (or "None"), read from stdin as the customization resolver prints
 it, or from customize.toml (--facts-toml) when the resolver cannot run, with
 {project-root} resolved by --project-root and the `!` drop and the glob run by
-the customization helper's own code (#1106), and {{workarounds_list}} from the
-pre-apply log (--workarounds-file), each applied workaround formatted by the
-script. Also checks that step-05's call fits the script's CLI, passes no JSON
-through shell quoting, and routes each exit 2 the script can give.
+the customization helper's own code (#1106), and {{workarounds_list}} from state,
+or from a pre-apply log a caller passes (--workarounds-file), each applied
+workaround formatted by the script. Also checks that step-05's call fits the
+script's CLI, passes no JSON through shell quoting, runs no pre-apply, and
+routes each exit 2 the script can give.
 """
 
 from __future__ import annotations
@@ -768,7 +769,8 @@ class TestStep05Call:
         assert args.facts_json == "-"
 
     def test_call_passes_every_flag(self):
-        """Every flag but --facts-toml, which the fallback passes in place of `--facts-json -` (#1106)."""
+        """Every flag but --facts-toml, which the fallback passes in place of `--facts-json -` (#1106), and
+        --workarounds-file: step-05 runs no pre-apply, so it has no log to pass."""
         called = {t.lstrip("[") for t in shlex.split(_kickoff_call()) if t.lstrip("[").startswith("--")}
         flags = {
             opt
@@ -776,7 +778,7 @@ class TestStep05Call:
             for opt in action.option_strings
             if opt.startswith("--") and opt != "--help"
         }
-        assert called == flags - {"--facts-toml"}
+        assert called == flags - {"--facts-toml", "--workarounds-file"}
         # The fallback call: the same call with `--facts-toml <customize.toml>` in place of `--facts-json -`.
         tokens = [t.lstrip("[").rstrip("]") for t in shlex.split(_kickoff_call())[3:]]
         tokens = ["value" if t.startswith(("{", "<")) else t for t in tokens]
@@ -808,7 +810,7 @@ class TestStep05Call:
         text = STEP_05.read_text(encoding="utf-8")
         call = _kickoff_call()
         assert "'" not in call
-        assert "[--workarounds-file {preapplyLogFile}]" in call
+        assert "--workarounds-file" not in call
         assert "\\u0027" not in text and "single-quoted JSON" not in text
         assert "--facts-json '" not in text
         # #1106: the fallback hands the script the bundled customize.toml; no list is retyped as JSON.
@@ -817,7 +819,6 @@ class TestStep05Call:
                 "bundled list itself, so no fact or workaround ever passes through shell quoting.") in text
         for gone in ("{factsFile}", "_facts.json", "factsFile:", "as a JSON list with your file-writing tool"):
             assert gone not in text, gone
-        assert "leave `--workarounds-file` out of the kickoff call below" in text
         assert (
             "An exit 2 with no JSON on stderr is a usage error from a mangled call, not invalid input: "
             "fix the call and run it again."
@@ -826,7 +827,7 @@ class TestStep05Call:
     def test_exit_2_routing(self):
         text = STEP_05.read_text(encoding="utf-8")
         assert (
-            "on `BAD_WORKAROUNDS` or `BAD_FACTS` this call's input is wrong, so correct it and run the call again"
+            "on `BAD_FACTS` this call's input is wrong, so correct it and run the call again"
         ) in text
         assert "on `BRIEF_NOT_FOUND` or `BRIEF_UNREADABLE`, HALT (exit code 8, `missing-brief`)" in text
         assert "Correct a call once only: when the corrected call fails too, HALT (exit code 2, `invalid-input`)." in text
@@ -834,10 +835,17 @@ class TestStep05Call:
     def test_routed_codes_are_the_scripts(self):
         # step-05 routes the kickoff script's codes and the gate script's resolve codes.
         routed = set(re.findall(r"`([A-Z]+(?:_[A-Z]+)+)`", STEP_05.read_text(encoding="utf-8")))
-        assert routed == {"BAD_WORKAROUNDS", "BAD_FACTS", "BRIEF_NOT_FOUND", "BRIEF_UNREADABLE", "TARGET_NOT_FOUND"}
+        assert routed == {"BAD_FACTS", "BRIEF_NOT_FOUND", "BRIEF_UNREADABLE", "TARGET_NOT_FOUND"}
         gate_doc = GATE_SCRIPT.read_text(encoding="utf-8").split('"""', 2)[1]
         for code in routed:
             assert code in mod.__doc__ or code in gate_doc, code
+
+    def test_step_runs_no_preapply(self):
+        """step-05 runs no pre-apply: its target placeholder was never defined, and a filled one would rewrite
+        the skill's Markdown from the registry. The kickoff lists the skill's workarounds_applied from state."""
+        text = STEP_05.read_text(encoding="utf-8")
+        for gone in ("skf-preapply", "<skill-working-dir>", "preapplyLogFile", "preapply-log.json", "Pre-apply"):
+            assert gone not in text, gone
 
     def test_step_fills_nothing_by_hand(self):
         text = STEP_05.read_text(encoding="utf-8")

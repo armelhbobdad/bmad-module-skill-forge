@@ -11,11 +11,12 @@ and risked paraphrasing or cutting the operator's directive.
 
   - From state and brief: campaign name, stage, quality gate, skill identity,
     repo, pin, commit and the dependency-status table.
-  - {{workarounds_list}}: one bullet per workaround the pre-apply helper
-    applied, read from its log (--workarounds-file, the preapply-log.json
-    skf-preapply.py writes): the file it changed, the fingerprint and its
-    fix, and the severity. Without the file, the skill's workarounds_applied
-    from state.
+  - {{workarounds_list}}: one bullet per entry of the skill's
+    workarounds_applied in state. A caller that ran the pre-apply helper
+    itself passes its log instead (--workarounds-file, the preapply-log.json
+    skf-preapply.py writes): one bullet per workaround it applied, with the
+    file it changed, the fingerprint and its fix, and the severity. step-05
+    runs no pre-apply, so it passes no log.
   - {{brief_summary}}: the skill's target entry in the campaign brief, every
     field it carries (a language or scope hint included).
   - {{directive_content}}: the directive file byte for byte, whatever its
