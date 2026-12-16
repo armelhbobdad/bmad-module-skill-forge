@@ -76,6 +76,9 @@ def _review(name: str) -> dict:
 # first-run Terms notice on stderr.
 SIGNED_OUT_DOC = _fixture("view-signed-out-v0.129.0.json")
 SIGNED_OUT_DOC_STDERR = _fixture("view-signed-out-v0.129.0.stderr")
+# `tessl whoami --json` signed out, captured from tessl 0.111.0 under an empty HOME (exit 1).
+WHOAMI_SIGNED_OUT = _fixture("whoami-signed-out-v0.111.0.json")
+WHOAMI_SIGNED_OUT_STDERR = _fixture("whoami-signed-out-v0.111.0.stderr")
 SIGNED_OUT_MESSAGE = "Please authenticate with Tessl to continue. Run `tessl login` to sign up or log in."
 
 
@@ -438,7 +441,43 @@ class TestSubmit:
         assert r["status"] == "failed" and "fetch failed" in r["summary"]
         assert all(c[1] != "review" for c in fake.calls)
 
-    @pytest.mark.parametrize("probe, command", [("version", "tessl --version"), ("whoami", "tessl whoami")])
+    def test_whoami_json_signed_out_never_uploads(self, monkeypatch, tmp_path):
+        """tessl 0.111.0's `whoami --json` signed out: `{"authenticated": false}` on stdout, exit 1."""
+        fake = FakeTessl(whoami=(1, WHOAMI_SIGNED_OUT, WHOAMI_SIGNED_OUT_STDERR))
+        r = _submit(monkeypatch, tmp_path, fake)
+        assert r["status"] == "signed-out" and r["summary"] == mod.SUMMARIES["signed-out"]
+        assert r["detail"] == 'tessl whoami --json: {"authenticated": false}' and r["tessl_version"] == "0.111.0"
+        assert fake.calls[1][1:] == ["whoami", "--json"]
+        assert all(c[1] != "review" for c in fake.calls) and fake.bundle_name is None
+
+    def test_whoami_json_read_whatever_the_exit_code(self, monkeypatch, tmp_path):
+        """The document decides: `{"authenticated": false}` is signed out even on exit 0."""
+        r = _submit(monkeypatch, tmp_path, FakeTessl(whoami=(0, '{"authenticated": false}\n', "")))
+        assert r["status"] == "signed-out"
+
+    def test_whoami_json_signed_in_submits(self, monkeypatch, tmp_path):
+        fake = FakeTessl(whoami=(0, '{"authenticated": true, "user": {"email": "dev@example.com"}}\n', ""))
+        r = _submit(monkeypatch, tmp_path, fake)
+        assert r["status"] == "pending" and fake.calls[-1][1:3] == ["review", "run"]
+
+    @pytest.mark.parametrize("document, status", [
+        ('{"error": {"message": "Please authenticate with Tessl to continue. Run `tessl login` to sign up or log '
+         'in."}}', "signed-out"),
+        ('{"error": {"message": "fetch failed", "status": 503}}', "failed"),
+        ('{"error": {"code": "INTERNAL"}}', "failed"),
+    ], ids=["sign-in-message", "network", "no-message"])
+    def test_whoami_json_error_document_is_read(self, monkeypatch, tmp_path, document, status):
+        """tessl 0.129.0 prints a failing `--json` command's error document on stdout."""
+        fake = FakeTessl(whoami=(1, document + "\n", "By using Tessl, you agree to our Terms\n"))
+        r = _submit(monkeypatch, tmp_path, fake)
+        assert r["status"] == status and all(c[1] != "review" for c in fake.calls)
+        if status == "failed":
+            assert "Terms" not in r["summary"], "the notice on stderr is not the failure"
+            assert r["summary"] == f"failed: tessl whoami said {r['detail']}"
+        assert r["detail"] in ("Please authenticate with Tessl to continue. Run `tessl login` to sign up or log in.",
+                               "fetch failed", "tessl reported an error (code INTERNAL)")
+
+    @pytest.mark.parametrize("probe, command", [("version", "tessl --version"), ("whoami", "tessl whoami --json")])
     def test_probe_that_does_not_answer_is_failed_and_uploads_nothing(self, monkeypatch, tmp_path, probe, command):
         """A slow npm launcher is not a missing tessl, and an unanswered sign-in check is not a sign-in."""
         fake = FakeTessl(**{probe: "timeout"})
@@ -719,7 +758,9 @@ class TestRealSubprocess:
         base = self._fake(tmp_path, f"""
             import os, sys
             if sys.argv[1] == "--version": print("Downloading 0.111.0 for linux-x64"); print("0.111.0")
-            elif sys.argv[1] == "whoami": print("ok")
+            elif sys.argv[1] == "whoami":
+                assert sys.argv[2:] == ["--json"]
+                print('{{"authenticated": true}}')
             elif sys.argv[2] == "run":
                 assert os.path.realpath(os.getcwd()) == os.path.realpath(os.path.dirname(sys.argv[3]))
                 assert os.path.isfile(os.path.join(sys.argv[3], "SKILL.md"))

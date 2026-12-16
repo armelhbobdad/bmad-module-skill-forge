@@ -12,11 +12,11 @@ only when the user names that workspace as `tessl_review_workspace` in the
 forger-sidecar preferences.yaml. This helper owns every decision around the
 review, so the step files hold no tessl commands:
 
-  submit   read the preference, find tessl, check the sign-in, copy the
-           skill's own files into a temporary folder, send that copy to
-           Tessl Review without waiting for the review (`--no-wait`), remove
-           the copy and print one JSON result: `pending` with Tessl's run id,
-           or why no review was started.
+  submit   read the preference, find tessl, check the sign-in (`tessl
+           whoami --json`), copy the skill's own files into a temporary
+           folder, send that copy to Tessl Review without waiting for the
+           review (`--no-wait`), remove the copy and print one JSON result:
+           `pending` with Tessl's run id, or why no review was started.
   collect  check a submitted review (`tessl review view <run-id> --json`)
            every POLL_INTERVAL_SEC seconds for up to --max-seconds (at most
            COLLECT_MAX_SEC) and print `pending` again or the finished
@@ -96,7 +96,7 @@ from pathlib import Path
 import yaml
 
 PREF_KEY = "tessl_review_workspace"
-PROBE_TIMEOUT_SEC = 20  # tessl --version, tessl whoami (submit only)
+PROBE_TIMEOUT_SEC = 20  # tessl --version, tessl whoami --json (submit only)
 SUBMIT_TIMEOUT_SEC = 45  # tessl review run --no-wait (about 7 seconds observed)
 VIEW_TIMEOUT_SEC = 20  # one tessl review view
 POLL_INTERVAL_SEC = 10  # pause between two views in one collect
@@ -578,6 +578,36 @@ def _probe_version(base: list[str], cwd: str, **common) -> tuple[str | None, dic
     return version, None
 
 
+def check_sign_in(base: list[str], cwd: str, **common) -> dict | None:
+    """None when `tessl whoami --json` reports a session, else the result to print.
+
+    Signed out, whoami prints `{"authenticated": false}` on stdout and exits 1
+    (tessl 0.111.0 does; the 0.129.0 docs give the same). Any other failure is
+    read from tessl's error document (0.129.0 and later), else from its text,
+    where the sign-in wording of older versions still counts as signed out.
+    `whoami --json` came in 0.99.0, before the `--no-wait` that submit needs.
+    """
+    rc, out, err, timed_out = _run([*base, "whoami", "--json"], PROBE_TIMEOUT_SEC, cwd)
+    if timed_out:
+        detail = f"tessl whoami --json did not answer within {PROBE_TIMEOUT_SEC} seconds"
+        return _result("failed", f"failed: {detail}", detail=detail, **common)
+    data = _extract_json(out)
+    if isinstance(data, dict) and data.get("authenticated") is False:
+        return _result("signed-out", SUMMARIES["signed-out"], detail='tessl whoami --json: {"authenticated": false}',
+                       **common)
+    if rc == 0:
+        return None
+    error = _error_message(data)
+    if error is not None:
+        text, message = error, _first_line(error)
+    else:
+        text, message = f"{err}\n{out}", _first_line(err) or _first_line(out)
+    message = message or f"tessl whoami --json exited with code {rc}"
+    if SIGNED_OUT_RE.search(text):
+        return _result("signed-out", SUMMARIES["signed-out"], detail=message, **common)
+    return _result("failed", f"failed: tessl whoami said {message}", detail=message, **common)
+
+
 def submit_review(skill_dir: Path, prefs_path: Path) -> dict:
     """Send a copy of the skill to Tessl Review without waiting; `pending` with the run id on success."""
     state, workspace, reason = load_workspace(prefs_path)
@@ -598,18 +628,9 @@ def submit_review(skill_dir: Path, prefs_path: Path) -> dict:
         version, failure = _probe_version(base, tmp, workspace=workspace)
         if failure is not None:
             return failure
-        rc, out, err, timed_out = _run([*base, "whoami"], PROBE_TIMEOUT_SEC, tmp)
-        if timed_out:
-            detail = f"tessl whoami did not answer within {PROBE_TIMEOUT_SEC} seconds"
-            return _result("failed", f"failed: {detail}", detail=detail, workspace=workspace,
-                           tessl_version=version)
-        if rc != 0:
-            message = _first_line(err) or _first_line(out) or f"tessl whoami exited with code {rc}"
-            if SIGNED_OUT_RE.search(f"{err}\n{out}"):
-                return _result("signed-out", SUMMARIES["signed-out"], detail=message, workspace=workspace,
-                               tessl_version=version)
-            return _result("failed", f"failed: tessl whoami said {message}", detail=message, workspace=workspace,
-                           tessl_version=version)
+        failure = check_sign_in(base, tmp, workspace=workspace, tessl_version=version)
+        if failure is not None:
+            return failure
         try:
             bundle = stage_bundle(skill_dir, Path(tmp))
         except OSError as exc:

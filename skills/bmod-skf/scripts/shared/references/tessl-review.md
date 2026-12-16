@@ -10,7 +10,7 @@ The helper checks these conditions in order and stops at the first one that fail
 
 1. **Opt-in.** `tessl_review_workspace` in `{sidecar_path}/preferences.yaml` names one of the user's Tessl workspaces. A missing key, `~`, `false` or an empty value means off, the default in interactive and headless runs alike. Setting the key is the user's consent to upload the files listed below to that workspace.
 2. **Installed.** `tessl` is on `PATH`, or its npm launcher is already in the npx cache. SKF never installs tessl.
-3. **Signed in.** `tessl whoami` succeeds: the user ran `tessl login`, or `TESSL_TOKEN` is set for an unattended run.
+3. **Signed in.** `tessl whoami --json` reports a session: the user ran `tessl login`, or `TESSL_TOKEN` is set for an unattended run. Signed out, it prints `{"authenticated": false}`.
 
 The helper's `submit` then sends the copy as `tessl review run <copy> --workspace <tessl_review_workspace> --no-wait --json` and removes the copy once tessl answers with the review's run id, and its `collect` reads the review with `tessl review view <run id> --json`, the only tessl command it runs. A check that fails without an answer SKF can read, or does not answer in time, is tried again, since Tessl may still finish the review. Every tessl call runs with a temporary folder as its working directory, so tessl never reads or writes the user's project.
 
@@ -35,7 +35,7 @@ The helper prints one JSON object whose keys are always present. Both workflows 
 | `off` | `off:` | `tessl_review_workspace` is not set. |
 | `invalid-config` | `not run: tessl_review_workspace must be` | The key holds something that is not a workspace name of letters, digits, `.`, `_` and `-`. |
 | `not-installed` | `not run: tessl is not installed` | Neither `tessl` nor a cached npm launcher was found. |
-| `signed-out` | `not run: not signed in to Tessl` | `tessl whoami` or the review reported that the user is not signed in. |
+| `signed-out` | `not run: not signed in to Tessl` | `tessl whoami --json` or the review reported that the user is not signed in. |
 | `command-unavailable` | `not run: the installed tessl has no working review run command` | The installed tessl lacks or replaced `tessl review run`. |
 | `unknown-run` | `no result: Tessl has no review run` | `tessl review view` found no review with the run id `collect` was given, or that id is not a Tessl run id. |
 | `timeout` | `no result: Tessl Review run` | SKF had not seen the review finish when the sixth `collect` ended: Tessl was still working, or its last checks failed or did not answer. The review may still complete in the workspace (`tessl review view <run id>`). |
