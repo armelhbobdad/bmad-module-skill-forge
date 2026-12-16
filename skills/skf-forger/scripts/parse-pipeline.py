@@ -67,9 +67,11 @@ Output (stdout, one object):
     "malformed_brackets": [],         # e.g. "TS[min:80%]"
     "anti_patterns": [{"pattern","message","suggestion"}, ...],
     "first_input": null | {"code","input","form","halt_reason"},
-    "valid": <bool>                   # runnable: real codes, nothing unknown,
-  }                                   # unexpected, missing or malformed, not
+    "valid": <bool>,                  # runnable: real codes, nothing unknown,
+                                      # unexpected, missing or malformed, not
                                       # removed
+    "one_session": <bool>             # --one-session: the whole chain in the
+  }                                   # session that starts it
 
 A plan entry's `min`, `mode` and `target` are its bracket values, and its
 `skill` and `description` are its code's Capabilities row in SKILL.md
@@ -78,7 +80,10 @@ A plan entry's `min`, `mode` and `target` are its bracket values, and its
 `args` holds only what the invocation gave: `project_path` (forge-auto),
 `target_repo` and `skill_name` (forge), `target` (forge-quick), `skill_name`
 (maintain), and `pin`. `--headless`/`-H` is Ferris's own flag, read at
-activation, so it is accepted and not returned.
+activation, so it is accepted and not returned. `--one-session` says how the
+forger runs the chain, not what a workflow takes: it sets `one_session`,
+never `args`, and pipeline-journal.py `start` reads it there (a split
+headless chain then runs in one session, as SKF 14.0 ran every chain).
 
 `first_input` names the input the chain's first workflow lacks (`input`, as
 "a target"). `form` is the invocation to parse again with the answer in
@@ -228,6 +233,9 @@ ON_THEIR_OWN = {
 VALUE_FLAGS = {"--pin": "pin"}
 # Ferris's own flag: On Activation already read it from the invocation.
 IGNORED_FLAGS = frozenset({"--headless", "-H"})
+# Pipeline-level switches, with no value: each sets its result key true. They
+# say how the forger runs the chain, so no workflow takes them as an input.
+SWITCH_FLAGS = {"--one-session": "one_session"}
 
 _TOKEN_RE = re.compile(r"^([A-Za-z]+)(?:\[([^\]]*)\])?$")
 _ARROWS = re.compile(r"->|→|\u2014>|»")
@@ -263,13 +271,14 @@ def _tokenize(raw):
 
 
 def _split_flags(tokens):
-    """Return (other tokens, args from flags, unexpected flag tokens).
+    """Return (other tokens, args from flags, unexpected flag tokens, switches given).
 
     `--pin <version>` and `--pin=<version>` give `pin`. A flag with no value,
     one given twice or one the pipeline does not take is unexpected: which
-    value was meant has no single answer, so the parse reports it.
+    value was meant has no single answer, so the parse reports it. A switch
+    (SWITCH_FLAGS) takes no value; given twice, it is still on.
     """
-    rest, args, unexpected = [], {}, []
+    rest, args, unexpected, switches = [], {}, [], set()
     tokens = list(tokens)
     while tokens:
         tok = tokens.pop(0)
@@ -277,6 +286,9 @@ def _split_flags(tokens):
             rest.append(tok)
             continue
         if tok in IGNORED_FLAGS:
+            continue
+        if tok in SWITCH_FLAGS:
+            switches.add(SWITCH_FLAGS[tok])
             continue
         name, eq, value = tok.partition("=")
         if name not in VALUE_FLAGS:
@@ -290,7 +302,7 @@ def _split_flags(tokens):
             unexpected.append(tok)
         else:
             args[key] = value
-    return rest, args, unexpected
+    return rest, args, unexpected, switches
 
 
 def _classify_bracket(code, value):
@@ -452,11 +464,14 @@ def _form(result, index, token):
     """The invocation again, with `token` in place of the plan entry at `index`."""
     tokens = list(result["expanded"])
     tokens[index] = token
-    return _with_pin(" ".join(tokens), result["args"])
+    return _with_pin(" ".join(tokens), result)
 
 
-def _with_pin(text, args):
-    return f"{text} --pin {shlex.quote(args['pin'])}" if args.get("pin") else text
+def _with_pin(text, result):
+    """`text` with the pipeline-level flags the invocation gave: `--pin <version>`, then `--one-session`."""
+    args = result["args"]
+    text = f"{text} --pin {shlex.quote(args['pin'])}" if args.get("pin") else text
+    return f"{text} --one-session" if result.get("one_session") else text
 
 
 def _needs(code, needs, form, rest):
@@ -475,7 +490,7 @@ def _bs_input(result, index, entry):
             and all(e["min"] is None and e["mode"] is None and e["target"] is None for e in after)):
         needs = "a skill name" if target else "a target and a skill name"
         form = FORGE_FORM.replace("<repo-url-or-path>", target) if target else FORGE_FORM
-        return _needs("BS", needs, _with_pin(form, result["args"]),
+        return _needs("BS", needs, _with_pin(form, result),
                       f": give {'it' if target else 'them'} as {form}")
     return _needs("BS", "a target and a skill name", None,
                   f", and a chain gives it one bracket: run BS on its own first, or use {FORGE_FORM}")
@@ -544,10 +559,12 @@ def parse_pipeline(raw, *, forge_data_folder=None, skills_output_folder=None):
         "anti_patterns": [],
         "first_input": None,
         "valid": False,
+        "one_session": False,
     }
-    tokens, args, unexpected = _split_flags(_tokenize(raw))
+    tokens, args, unexpected, switches = _split_flags(_tokenize(raw))
     result["args"] = args
     result["unexpected_args"] = unexpected
+    result["one_session"] = "one_session" in switches
     if not tokens:
         return result
 

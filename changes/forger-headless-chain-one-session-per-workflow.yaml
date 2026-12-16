@@ -1,0 +1,4 @@
+type: changed
+scope: skf-forger
+summary: |
+  A chain started headless (`--headless`, `-H` or `headless_mode: true`), such as `forge-auto`, now runs one workflow per session, because Create Skill alone can fill a context window. After each workflow that leaves another to run, Ferris records it in the pipeline journal, parks the chain and ends the session on a `SKF_PIPELINE_HANDOFF_JSON: {...}` line whose `prompt`, `/skf-forger resume --headless`, resumes the chain from the journal in a new session. Ferris never starts a session itself: the caller runs that prompt (the workflows guide has a `claude -p` loop for it), and the chain's last session writes the pipeline result with the same keys and statuses as before. Add `--one-session` to an invocation to run the whole chain in one session, as earlier releases did. A chain started interactively still runs in your session.

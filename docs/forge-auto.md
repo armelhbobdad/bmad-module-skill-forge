@@ -27,7 +27,7 @@ Two kinds of target, one command pattern. The lines below are a repo URL, a doc 
 
 ## Pipeline Stages
 
-forge-auto expands to `AN[auto] BS[auto] CS TS[min:90] EX`. The `[auto]` flag on the two analysis stages (AN, BS) swaps their question-and-answer steps for automatic scoping and briefing. Like every pipeline, forge-auto also runs all five stages in [headless mode](/docs/workflows.md#headless-mode), so no stage stops to ask you anything: each confirmation takes its default answer. The compile, test, and export stages run their usual steps once the analysis context is ready.
+forge-auto expands to `AN[auto] BS[auto] CS TS[min:90] EX`. The `[auto]` flag on the two analysis stages (AN, BS) swaps their question-and-answer steps for automatic scoping and briefing. Like every pipeline, forge-auto also runs all five stages in [headless mode](/docs/workflows.md#headless-mode), so no stage stops to ask you anything: each confirmation takes its default answer. Started headless itself (`--headless`), forge-auto runs each stage in a session of its own: each session ends on a handoff line that names the prompt for the next one, `/skf-forger resume --headless` ([Pipeline Mode](/docs/workflows.md#how-it-works)); add `--one-session` to run all five stages in one session. The compile, test, and export stages run their usual steps once the analysis context is ready.
 
 | Stage | Workflow | Mode | What Happens |
 |-------|----------|------|-------------|
