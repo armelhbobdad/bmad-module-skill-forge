@@ -192,6 +192,71 @@ def test_pin_label(meta, label):
 
 
 # --------------------------------------------------------------------------
+# History stated as present
+# --------------------------------------------------------------------------
+
+LATER_NOTE = ("- `--json` failures: from 2.0.0 they print an `{\"error\": ...}` document on stdout, where older CLIs "
+              "reported them on stderr [EXT:https://docs.example.dev/changelog.md]")
+OLD_CLAIM = ("Since 1.4.0 every `--json` command writes one document to stdout and routes warnings and errors to "
+             "stderr, so stdout stays parseable [EXT:https://docs.example.dev/changelog.md]")
+
+
+def history_package(tmp_path, claim_lines, note_lines=(LATER_NOTE,), version="2.1.0", heading="## Streams"):
+    meta = {"name": "tool-cli", "version": version, "scope_type": "docs-only",
+            "doc_sources": [{"url": "https://docs.example.dev/changelog.md", "content_hash": "sha256:0",
+                             "recorded_at": "2026-12-16T00:00:00Z"}]}
+    files = {"SKILL.md": skill_md(["## Gotchas", "", *note_lines]),
+             "references/json.md": ["# JSON", "", heading, "", *claim_lines]}
+    return make_package(tmp_path / "p", meta, files)
+
+
+def test_an_old_note_a_later_note_contradicts_is_flagged(tmp_path):
+    root = history_package(tmp_path, [OLD_CLAIM])
+    found = findings_of(root, "history-as-present")
+    assert len(found) == 1
+    assert found[0]["file"] == "references/json.md" and found[0]["line"] == 5
+    assert "1.4.0" in found[0]["reason"] and "2.0.0 note at SKILL.md:10" in found[0]["reason"]
+    assert "the skill pins 2.1.0" in found[0]["reason"]
+
+
+@pytest.mark.parametrize("claim_lines, heading, why", [
+    ([OLD_CLAIM.replace("Since 1.4.0", "Since 2.0.0")], "## Streams", "the note is not later than the claim"),
+    ([OLD_CLAIM.replace("[EXT:https://docs.example.dev/changelog.md]", "[EXT:https://docs.example.dev/cli.md]")],
+     "## Streams", "not cited to a changelog"),
+    ([OLD_CLAIM], "## History", "under a history heading"),
+    (["- 1.4.0: every `--json` command routes warnings and errors to stderr [EXT:https://docs.example.dev/changelog.md]"],
+     "## Streams", "a dated entry"),
+    (["- T2-past: since 1.4.0 every `--json` command routes warnings and errors to stderr, so stdout stays parseable "
+      "[QMD:tool-temporal:changelog.md]"], "## Streams", "a T2-past note"),
+    (["Until 1.4.0 every `--json` command routed warnings and errors to stderr, so stdout stayed parseable "
+      "[EXT:https://docs.example.dev/changelog.md]"], "## Streams", "past tense"),
+    ([OLD_CLAIM + " " + LATER_NOTE.lstrip("- ")], "## Streams", "the correction is in the same paragraph"),
+    (["Since 1.4.0 large `--json` output piped to another program is cut short no more "
+      "[EXT:https://docs.example.dev/changelog.md]"], "## Streams", "no shared subject with the later note"),
+])
+def test_history_rule_leaves_alone(tmp_path, claim_lines, heading, why):
+    root = history_package(tmp_path, claim_lines, heading=heading)
+    assert findings_of(root, "history-as-present") == [], why
+
+
+def test_no_later_note_no_finding(tmp_path):
+    root = history_package(tmp_path, [OLD_CLAIM], note_lines=("- `--json` prints one document.",))
+    assert findings_of(root, "history-as-present") == []
+
+
+def test_a_version_newer_than_the_pin_is_no_later_note(tmp_path):
+    root = history_package(tmp_path, [OLD_CLAIM], version="1.9.0")
+    assert findings_of(root, "history-as-present") == []
+
+
+def test_no_semver_pin_no_history_rule(tmp_path):
+    root = history_package(tmp_path, [OLD_CLAIM], version="main")
+    result = cc.run_checks(root)
+    assert result["checked"]["history-as-present"] == []
+    assert [f for f in result["findings"] if f["shape"] == "history-as-present"] == []
+
+
+# --------------------------------------------------------------------------
 # Report section, warnings, CLI
 # --------------------------------------------------------------------------
 

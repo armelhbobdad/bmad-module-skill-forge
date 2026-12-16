@@ -6,7 +6,7 @@
 """Advisory claim checks: the deterministic slice of Claim Check.
 
 Test Skill runs this after its other checks (report.md §4c). It reads the
-skill package alone, runs no model and fetches nothing, and looks for two
+skill package alone, runs no model and fetches nothing, and looks for three
 shapes of wrong claim that a script can find with no judgment:
 
   * self-disagreement ("package disagrees with itself"): a count the package
@@ -23,6 +23,16 @@ shapes of wrong claim that a script can find with no judgment:
     with a content hash and a fetch date. A URL at a tag or a commit is
     pinned, and so is a fetched page doc_sources records with its hash and
     date (how a docs-only skill pins its pages).
+
+  * history-as-present ("history stated as present"): a sentence that gives
+    a changelog or release-notes fact, names a version older than the pinned
+    one and states it as current behavior, while the package's own note for
+    a later version (up to the pin) says that behavior changed. A version
+    label, a "T2-past" or history heading, or a past-tense sentence is
+    history already; a sentence whose change note is in the same paragraph
+    has its correction beside it. Nothing else is flagged: whether an old
+    note still holds without such a note is a judgment, which Claim Check's
+    judged checks (14.2) make.
 
 Every finding is advice. Nothing here reaches the gap ledger, the score, the
 hard gate, the verdict or the exit code: the report gets a section of its
@@ -46,9 +56,11 @@ Output (stdout, one object):
     "advisory": true,
     "skillDir": "<package>",
     "pin": "<version the package pins, or null>",
-    "checked": {"self-disagreement": [...rules], "unpinned-doc-provenance": [...]},
+    "checked": {"self-disagreement": [...rules], "unpinned-doc-provenance": [...],
+                "history-as-present": [...]},
     "skipped": ["<files left out>"],
-    "counts": {"self-disagreement": N, "unpinned-doc-provenance": N, "total": N},
+    "counts": {"self-disagreement": N, "unpinned-doc-provenance": N,
+               "history-as-present": N, "total": N},
     "findings": [{"shape", "rule", "file", "line", "reason", "excerpt"}, ...]
   }
 
@@ -70,10 +82,11 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-SHAPES = ("self-disagreement", "unpinned-doc-provenance")
+SHAPES = ("self-disagreement", "unpinned-doc-provenance", "history-as-present")
 SHAPE_TITLES = {
     "self-disagreement": "package disagrees with itself",
     "unpinned-doc-provenance": "doc provenance not pinned",
+    "history-as-present": "history stated as present",
 }
 SECTION_HEADING = "## Claim Checks (advisory)"
 # Branch names that move: a URL or a source ref at one cannot be re-read at a version.
@@ -100,7 +113,12 @@ def coherence():
     return _COHERENCE
 
 
+CITATION_RE = re.compile(r"\[(EXT|QMD|SRC|AST|DOC):([^\]\s]*)\]")
 EXT_RE = re.compile(r"\[EXT:([^\]\s]+)\]")
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+BULLET_RE = re.compile(r"^(\s*)(?:[-*+]|\d{1,9}[.)])\s")
+CODE_SPAN_RE = re.compile(r"`[^`\n]*`")
+SEMVER_RE = re.compile(r"(?<![\w.])v?(\d+)\.(\d+)\.(\d+)(?![\w-]|\.\d)")
 
 
 def _excerpt(line: str) -> str:
@@ -116,6 +134,13 @@ def _finding(shape: str, rule: str, rel: str, line_no: int, line: str, reason: s
         "reason": reason,
         "excerpt": _excerpt(line),
     }
+
+
+def _semver(text) -> tuple[int, int, int] | None:
+    if not isinstance(text, str):
+        return None
+    match = SEMVER_RE.search(text)
+    return tuple(int(part) for part in match.groups()) if match else None
 
 
 def _pin_label(meta: dict) -> str | None:
@@ -267,6 +292,167 @@ def provenance_findings(package) -> list[dict]:
     return findings
 
 
+# --- shape 3: history stated as present ---------------------------------------
+
+HISTORY_RULES = ("older version stated as current, contradicted by a later note",)
+CHANGELOG_SOURCE_RE = re.compile(r"changelog|release|news|history|whats-new|what-s-new", re.I)
+HISTORY_HEADING_RE = re.compile(
+    r"history|changelog|change log|release|what changed|what's new|earlier|previous|"
+    r"migration|deprecat|breaking|upgrad|\bv?\d+\.\d+\.\d+\b",
+    re.I,
+)
+# A sentence already framed as history: a version label, a T2 history tag or
+# a past-tense or bounded verb.
+VERSION_LABEL_RE = re.compile(r"^\s*(?:[-*+]\s+)?\**v?\d+\.\d+\.\d+\**\s*[:)\]|-]")
+HISTORY_TAG_RE = re.compile(r"\bT2[- ](?:past|future|history)\b|\bT2 history\b", re.I)
+PAST_RE = re.compile(
+    r"\b(?:was|were|had|did|used to|previously|formerly|until|before|prior to|up to|older|"
+    r"earlier|no longer|fixed|added|introduced|removed|deprecated|changed|moved|renamed|dropped|"
+    r"replaced|restored|arrived|became|began|stopped|reverted|switched)\b",
+    re.I,
+)
+# A later note that says an earlier behavior changed: it sets the new
+# behavior against the old one in so many words.
+CHANGE_MARKER_RE = re.compile(
+    r"\b(?:instead of|no longer|older (?:clis?|versions?|releases?|builds?)|where older|"
+    r"previously|used to|in place of|rather than|replaces|replaced by|formerly)\b",
+    re.I,
+)
+MARKER_WORDS = frozenset({"instead", "longer", "older", "previously", "rather", "place", "replaces",
+                          "replaced", "formerly", "where"})
+# A note must share this many content words with the sentence it corrects.
+MIN_SHARED_WORDS = 3
+WORD_RE = re.compile(r"[a-z][a-z-]{3,}")
+STOPWORDS = frozenset("""
+    about above after again against also always another anything around because been before being
+    below between both cannot could does doing done down during each either else every from further
+    have having here into itself just least less like many more most much must never once only other
+    over same shall should since some still such than that their them then there these they this
+    those through under until upon very were what when where which while will with within without
+    would your yours also given gives uses used using unless whether across along among whose
+    command commands flag flags option options value values default defaults file files print
+    prints printed output outputs json version versions release releases changelog note notes
+    every run runs running call calls called time times line lines
+    exit exits exited non-zero zero error errors message messages status fail fails failed
+    failing failure failures success succeed return returns
+""".split())
+SENTENCE_SPLIT_RE = re.compile(r"(?<=\.)\s+(?=[A-Z`(\[])")
+CLAUSE_SPLIT_RE = re.compile(r"(?<=\.)\s+(?=[A-Z`(\[])|(?<=;)\s+")
+
+
+def _blocks(package, rel: str):
+    """Yield (first line number, text, heading) for each paragraph, list item
+    or table row of a file outside code fences."""
+    heading = ""
+    current: list[tuple[int, str]] = []
+
+    def flush():
+        if current:
+            yield current[0][0], " ".join(text.strip() for _, text in current), heading
+
+    for line_no, line in package.prose(rel):
+        h = HEADING_RE.match(line)
+        if h:
+            yield from flush()
+            current = []
+            heading = h.group(2)
+            continue
+        if not line.strip():
+            yield from flush()
+            current = []
+            continue
+        if line.lstrip().startswith("|"):
+            yield from flush()
+            current = []
+            yield line_no, line.strip(), heading
+            continue
+        bullet = BULLET_RE.match(line)
+        if bullet and len(bullet.group(1)) < 2:
+            yield from flush()
+            current = [(line_no, line)]
+            continue
+        current.append((line_no, line))
+    yield from flush()
+
+
+def _versions(text: str) -> list[tuple[int, int, int]]:
+    """The x.y.z versions a text names outside code spans and citations."""
+    plain = CITATION_RE.sub(" ", CODE_SPAN_RE.sub(" ", text))
+    return [tuple(int(p) for p in m.groups()) for m in SEMVER_RE.finditer(plain)]
+
+
+def _content_words(text: str, ignore: frozenset = frozenset()) -> set[str]:
+    """The words two sentences about one behavior would share: no stopword, no
+    change-marker word and none of `ignore` (the skill's own name)."""
+    plain = CITATION_RE.sub(" ", text).lower()
+    words = set()
+    for word in WORD_RE.findall(plain):
+        word = word.strip("-")
+        if len(word) < 4 or word in STOPWORDS or word in MARKER_WORDS or word in ignore:
+            continue
+        words.add(word[:-1] if word.endswith("s") and len(word) > 4 else word)
+    return words
+
+
+def _fmt(version: tuple[int, int, int]) -> str:
+    return ".".join(str(part) for part in version)
+
+
+def history_findings(package) -> list[dict]:
+    pin = _semver(package.metadata.get("version"))
+    if pin is None:
+        return []
+    name = package.metadata.get("name") if isinstance(package.metadata.get("name"), str) else ""
+    ignore = frozenset(part for part in re.split(r"[-_\s]+", (name or package.root.name).lower()) if part)
+    candidates = []
+    notes = []  # (file, block line, block index, sentence, versions up to the pin)
+    for rel in package.ordered_files():
+        for block_no, (line_no, text, heading) in enumerate(_blocks(package, rel)):
+            if not [v for v in _versions(text) if v <= pin]:
+                continue
+            for sentence in SENTENCE_SPLIT_RE.split(text):
+                in_pin = [v for v in _versions(sentence) if v <= pin]
+                if in_pin and CHANGE_MARKER_RE.search(CITATION_RE.sub(" ", sentence)):
+                    notes.append((rel, line_no, block_no, sentence, in_pin))
+            if HISTORY_HEADING_RE.search(heading) or HISTORY_TAG_RE.search(text):
+                continue
+            sources = [m.group(2) for m in CITATION_RE.finditer(text)]
+            if not any(CHANGELOG_SOURCE_RE.search(src) for src in sources):
+                continue
+            for clause in CLAUSE_SPLIT_RE.split(text):
+                older = [v for v in _versions(clause) if v < pin]
+                if not older or VERSION_LABEL_RE.match(clause) or PAST_RE.search(
+                        CITATION_RE.sub(" ", CODE_SPAN_RE.sub(" ", clause))):
+                    continue
+                candidates.append((rel, line_no, block_no, clause, min(older)))
+    findings = []
+    for rel, line_no, block_no, clause, old in candidates:
+        words = _content_words(clause, ignore)
+        beside, elsewhere = False, None
+        for note_rel, note_line, note_block, note_text, note_versions in notes:
+            later = [v for v in note_versions if old < v <= pin]
+            if not later or note_text.strip() == clause.strip():
+                continue
+            shared = words & _content_words(note_text, ignore)
+            if len(shared) < MIN_SHARED_WORDS:
+                continue
+            if note_rel == rel and note_block == block_no:
+                beside = True  # the correction sits in the same paragraph
+                break
+            if elsewhere is None:
+                elsewhere = (note_rel, note_line, max(later), shared)
+        if beside or elsewhere is None:
+            continue
+        note_rel, note_line, later, shared = elsewhere
+        findings.append(_finding(
+            "history-as-present", HISTORY_RULES[0], rel, line_no, clause,
+            f"states a {_fmt(old)} changelog fact as current behavior, but the package's own "
+            f"{_fmt(later)} note at {note_rel}:{note_line} says it changed (shared terms: "
+            f"{', '.join(sorted(shared)[:5])}); the skill pins {_fmt(pin)}",
+        ))
+    return findings
+
+
 # --- orchestration and output -------------------------------------------------
 
 
@@ -278,6 +464,7 @@ def run_checks(skill_dir) -> dict:
     prose = cmc.prose_count_findings(package)
     findings = list(prose["findings"])
     findings += provenance_findings(package)
+    findings += history_findings(package)
     order = {shape: i for i, shape in enumerate(SHAPES)}
     findings.sort(key=lambda f: (order[f["shape"]], f["file"] != "SKILL.md", f["file"], f["line"]))
     counts = {shape: sum(1 for f in findings if f["shape"] == shape) for shape in SHAPES}
@@ -292,6 +479,7 @@ def run_checks(skill_dir) -> dict:
         "checked": {
             "self-disagreement": prose["checked"],
             "unpinned-doc-provenance": list(PROVENANCE_RULES) if _pin_label(package.metadata) else [],
+            "history-as-present": list(HISTORY_RULES) if _semver(package.metadata.get("version")) else [],
         },
         "skipped": skipped,
         "counts": counts,
@@ -383,7 +571,7 @@ def _build_parser():
         prog="check-claims",
         description=(
             "Advisory claim checks of a skill package (Claim Check, deterministic slice): "
-            "self-disagreement and unpinned doc provenance. "
+            "self-disagreement, unpinned doc provenance and history stated as present. "
             "No finding changes a score, a verdict or an exit code."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

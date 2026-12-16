@@ -511,6 +511,203 @@
           "contains": "agentskills.io/specification.md"
         }
       ]
+    },
+    {
+      "id": "tessl-14.0.2-rows-393-395",
+      "ledger": "tessl-cli 0.129.0, 14.0.2 re-baseline, refuted row 393 (history-as-present) and confirmed row 395, both at references/json-output-and-changelog.md:13",
+      "label": {
+        "verdict": "refuted",
+        "shape": "history-as-present"
+      },
+      "note": "One finding, on the 0.99.0 clause (row 393); the 0.117.0 sentence in the same paragraph (row 395) is not flagged. The 0.129.0 note that contradicts it is in SKILL.md.",
+      "package": {
+        "metadata": {
+          "name": "tessl-cli",
+          "version": "0.129.0",
+          "scope_type": "docs-only",
+          "doc_sources": [
+            {
+              "url": "https://docs.tessl.io/reference/cli-commands.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:e87bc9d51e16138dd6f5ba29ebb144619c9776b0b67b5823b4443aa9242b017f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            },
+            {
+              "url": "https://docs.tessl.io/changelog-cli.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:9eff143727efbacb5570fa0e31aeac02665fea79362ccb9483fd0a160d5c3f1f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: tessl-cli",
+            "description: Tessl CLI 0.129.0 as scripts call it.",
+            "---",
+            "",
+            "# Tessl CLI 0.129.0",
+            "",
+            "## Gotchas",
+            "",
+            "- `--json` failures: from 0.129.0 they print an `{\"error\": ...}` document on stdout, where older CLIs reported them on stderr [QMD:tessl-cli-docs:page-10.md]"
+          ],
+          "references/json-output-and-changelog.md": [
+            "# JSON Output Rules",
+            "",
+            "## stdout and stderr with --json",
+            "",
+            "Since 0.99.0 every `--json` command writes one pretty-printed document to stdout and routes hints, progress, warnings and errors to stderr, so stdout stays parseable; the same release added `--json` to `tessl whoami`, `tessl config get`, `tessl config list`, `tessl org list`, `tessl plugin info`, `tessl workspace list` and `tessl workspace list-members` [EXT:https://docs.tessl.io/changelog-cli.md]. Since 0.117.0, large `--json` output piped to another program is no longer cut short when the CLI exits [EXT:https://docs.tessl.io/changelog-cli.md]."
+          ]
+        }
+      },
+      "expect": [
+        {
+          "shape": "history-as-present",
+          "rule": "older version stated as current, contradicted by a later note",
+          "file": "references/json-output-and-changelog.md",
+          "contains": "Since 0.99.0 every"
+        }
+      ]
+    },
+    {
+      "id": "tessl-14.0.2-row-232",
+      "ledger": "tessl-cli 0.129.0, 14.0.2 re-baseline, confirmed row 232",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "note": "An old 'since' note that no later note of the package contradicts is left alone.",
+      "package": {
+        "metadata": {
+          "name": "tessl-cli",
+          "version": "0.129.0",
+          "scope_type": "docs-only",
+          "doc_sources": [
+            {
+              "url": "https://docs.tessl.io/reference/cli-commands.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:e87bc9d51e16138dd6f5ba29ebb144619c9776b0b67b5823b4443aa9242b017f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            },
+            {
+              "url": "https://docs.tessl.io/changelog-cli.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:9eff143727efbacb5570fa0e31aeac02665fea79362ccb9483fd0a160d5c3f1f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: tessl-cli",
+            "description: Tessl CLI 0.129.0 as scripts call it.",
+            "---",
+            "",
+            "# Tessl CLI 0.129.0",
+            "",
+            "## Gotchas",
+            "",
+            "- `--json` failures: from 0.129.0 they print an `{\"error\": ...}` document on stdout, where older CLIs reported them on stderr [QMD:tessl-cli-docs:page-10.md]"
+          ],
+          "references/auth-and-install.md": [
+            "# Auth",
+            "",
+            "## Sign-in",
+            "",
+            "- `--device` signs in with a device code, `--loopback` with a local browser redirect; use only one [EXT:https://docs.tessl.io/reference/cli-commands.md]. Loopback has been the default since 0.101.0 [EXT:https://docs.tessl.io/changelog-cli.md]"
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "tessl-13.0.0-row-2-corrected",
+      "ledger": "tessl-cli 0.129.0, 13.0.0 dogfood sweep, refuted row 2 (changelog stated as present), as corrected in place after the sweep",
+      "label": {
+        "verdict": "refuted-then-corrected",
+        "shape": "history-as-present"
+      },
+      "note": "The correction sits in the same bullet as the 0.99.0 sentence, so nothing is flagged.",
+      "package": {
+        "metadata": {
+          "name": "tessl-cli",
+          "version": "0.129.0",
+          "scope_type": "docs-only",
+          "doc_sources": [
+            {
+              "url": "https://docs.tessl.io/reference/cli-commands.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:e87bc9d51e16138dd6f5ba29ebb144619c9776b0b67b5823b4443aa9242b017f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            },
+            {
+              "url": "https://docs.tessl.io/changelog-cli.md",
+              "detected_via": "brief_doc_urls",
+              "content_hash": "sha256:9eff143727efbacb5570fa0e31aeac02665fea79362ccb9483fd0a160d5c3f1f",
+              "recorded_at": "2026-12-16T13:56:48.135452+00:00"
+            }
+          ]
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: tessl-cli",
+            "description: Tessl CLI 0.129.0 as scripts call it.",
+            "---",
+            "",
+            "# Tessl CLI 0.129.0",
+            "",
+            "See references/json-output.md."
+          ],
+          "references/json-output.md": [
+            "# JSON output",
+            "",
+            "## Streams",
+            "",
+            "- Every `--json` command writes one pretty-printed document to stdout and sends hints, progress and warnings to stderr, so stdout stays parseable (0.99.0) [EXT:https://docs.tessl.io/changelog-cli.md]. Since 0.129.0 a failing `--json` command prints its `{\"error\": ...}` document on stdout instead of an error line on stderr, and exits non-zero with the same code as without `--json` [EXT:https://docs.tessl.io/reference/cli-commands.md]"
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "cocoindex-13.0.0-t2-history",
+      "ledger": "cocoindex-code-cli 0.2.44, 13.0.0 dogfood sweep, unverifiable row 5 (release notes only)",
+      "label": {
+        "verdict": "unverifiable",
+        "shape": "none"
+      },
+      "note": "A T2 history line is framed as history already.",
+      "package": {
+        "metadata": {
+          "name": "cocoindex-code-cli",
+          "version": "0.2.44",
+          "source_ref": "v0.2.44"
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: cocoindex-code-cli",
+            "description: Drives the ccc command line.",
+            "---",
+            "",
+            "# ccc",
+            "",
+            "See references/pattern-cli-commands.md."
+          ],
+          "references/pattern-cli-commands.md": [
+            "# Commands",
+            "",
+            "## init",
+            "",
+            "T2 history: auto-init since v0.2.38 (PR #213); no auto-init of the user settings folder since v0.2.43 (PR #297) [QMD:cocoindex-code-cli-temporal:releases.md]. Open issue #276 proposes watcher-driven refresh [QMD:cocoindex-code-cli-temporal:issues.md]."
+          ]
+        }
+      },
+      "expect": []
     }
   ]
 }
