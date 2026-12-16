@@ -1,0 +1,5 @@
+type: added
+scope: skf-quick-skill, skf-create-skill, skf-update-skill, skf-create-stack-skill
+summary: |
+  SKF's built-in security checks now say what they did not read whole. Their result gains a `security_coverage` object: `files_read`, `files_not_read`, a `not_read` list of each such file with its reason (a `package.unscanned_file` finding, or an image, font, audio or video file the note counts) and `complete`, false when the time limit stopped the scan. A text file whose bytes do not decode cleanly (not valid UTF-8, not valid for its byte order mark, or a UTF-16 or UTF-32 byte order mark in front of UTF-8 text) is now an `info` `package.unscanned_file` notice in a new `notices` list, and the scan's note, which each workflow records beside `security_result`, names it. A notice is never a finding: `security_result` does not move (a package that passed still passes), and no finding count, validation issue count or result envelope changes.
+issues: [1315]

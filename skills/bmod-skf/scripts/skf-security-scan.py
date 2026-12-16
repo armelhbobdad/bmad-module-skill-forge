@@ -80,6 +80,13 @@ should look at it.
                       An image, font, audio or video file with NUL bytes is
                       not read either: an agent views it rather than reads
                       it, so the note counts it and no finding names it.
+                      info (in `notices`, never in `findings`): a text file
+                      whose bytes do not decode cleanly, read as a copy with
+                      the bad bytes replaced. Bytes that are not valid UTF-8
+                      (no byte order mark), not valid for the byte order mark
+                      the file starts with, or a UTF-16 or UTF-32 byte order
+                      mark in front of NUL-free bytes that are valid UTF-8
+                      (the mark is wrong, so the checks read garbled text).
 
 Phrase rules read a normalized copy of each line (invisible characters
 removed, NFKC, lower case, common Cyrillic and Greek look-alikes folded), so
@@ -96,7 +103,8 @@ by [redacted] (a known prefix such as the AWS or GitHub one is kept),
 private key material is never shown, and a line whose token is split by
 invisible characters is withheld.
 
-Output (stdout, one JSON object with every key in RESULT_KEYS):
+Output (stdout, one JSON object with every key in RESULT_KEYS; `parse`
+reads a saved result that has only the REQUIRED_KEYS, as 14.0 wrote it):
   security_result  pass, warn or skipped
   scanner          SCANNER, the name and version of the rule set
   findings         one entry per finding, with the keys in FINDING_KEYS:
@@ -111,6 +119,21 @@ Output (stdout, one JSON object with every key in RESULT_KEYS):
   errors           what kept part of the package from being read (a file
                    the system would not open, the time limit)
   note             one line the step files record with security_result
+  security_coverage
+                   what the checks read, with the keys in COVERAGE_KEYS:
+                   {files_read, files_not_read, not_read, complete}:
+                   files_read counts the files every check read whole,
+                   files_not_read every file counted but not read whole
+                   (a package.unscanned_file finding or notice, an image,
+                   font, audio or video file the note counts), not_read
+                   lists them as {file, reason}, sorted, at most
+                   MAX_FINDINGS, and complete is false when the time limit
+                   stopped the scan before every entry was reached. Null
+                   when the scan did not walk the package.
+  notices          info findings, in the shape of `findings`: what the
+                   checks read only in part. They never change
+                   security_result, and nothing that counts findings
+                   counts them.
 
 security_result, from the first rule that applies:
   warn     the checks reported a finding (high or review), even when the
@@ -118,7 +141,9 @@ security_result, from the first rule that applies:
   skipped  the package is not a folder, the scan failed, or the time limit
            passed before the scan finished and nothing was found
   pass     every file was read, less the image, font, audio and video
-           files counted in the note, and nothing was found
+           files counted in the note, and nothing was found; a notice
+           (info) leaves a pass a pass, and security_coverage lists what
+           was not read whole
 
 Exit codes:
   0  a result was printed (every security_result: the scan never fails a run)
@@ -151,9 +176,13 @@ sys.dont_write_bytecode = True
 
 SCANNER = "skf-builtin-checks@1"
 DEFAULT_TIMEOUT_SEC = 110
-RESULT_KEYS = ("security_result", "scanner", "findings", "errors", "note")
+REQUIRED_KEYS = ("security_result", "scanner", "findings", "errors", "note")
+RESULT_KEYS = REQUIRED_KEYS + ("security_coverage", "notices")
+COVERAGE_KEYS = ("files_read", "files_not_read", "not_read", "complete")
 FINDING_KEYS = ("rule", "severity", "file", "line", "excerpt", "detail", "in_code", "text")
 SEVERITIES = ("high", "review")
+NOTICE_SEVERITY = "info"  # a notice's: never a finding, never moves security_result
+NOTE_NAMES = 3  # the files read only in part the note names; security_coverage lists them all
 MAX_TEXT_BYTES = 5 * 1024 * 1024
 MAX_ENTRIES = 20000
 MAX_FINDINGS = 200
@@ -910,8 +939,12 @@ class Scan:
         self.errors: list[str] = []
         self.text_files = 0
         self.media_files = 0
+        self.lossy_files = 0
+        self.lossy_names: list[str] = []
         self.timed_out = False
         self.not_read = 0
+        self.notices: list[dict] = []
+        self.unread: list[tuple[str, str]] = []  # (file, reason) of every file counted but not read whole
 
     def check_time(self) -> None:
         if self.clock() > self.deadline:
@@ -924,20 +957,24 @@ class Scan:
         self.counts[severity] += 1
         if len(self.findings) >= MAX_FINDINGS:
             return
-        shown = shown() if callable(shown) else shown
-        detail = _clip(detail)
-        rel = redact(rel)  # a file named after a token is shown redacted too
-        where = f"{rel}:{line}" if line else rel
-        text = f"{where}: {RULE_TITLES[rule]} ({severity})"
-        if detail:
-            text += f": {detail}"
-        if shown:
-            text += f" | {shown}"
-        self.findings.append({"rule": rule, "severity": severity, "file": rel, "line": line, "excerpt": shown,
-                              "detail": detail, "in_code": in_code, "text": _one_line(text)})
+        self.findings.append(_finding(rule, severity, rel, line, shown, detail, in_code))
 
     def unscanned(self, rel: str, why: str) -> None:
         self.add("package.unscanned_file", "review", rel, None, "", why)
+        self.unread.append((rel, why))
+
+    def counted(self, rel: str, why: str) -> None:
+        """A media file the note counts: not read, and no finding names it."""
+        self.media_files += 1
+        self.unread.append((rel, why))
+
+    def lossy(self, rel: str, why: str) -> None:
+        """A text file whose bytes do not decode cleanly: an info notice, which changes no security_result."""
+        self.lossy_files += 1
+        self.lossy_names.append(rel)
+        self.unread.append((rel, why))
+        if len(self.notices) < MAX_FINDINGS:
+            self.notices.append(_finding("package.unscanned_file", NOTICE_SEVERITY, rel, None, "", why))
 
     # -- walking -----------------------------------------------------------
 
@@ -1020,7 +1057,7 @@ class Scan:
             return
         except _TooBig as big:
             if suffix in MEDIA_EXT:
-                self.media_files += 1
+                self.counted(rel, f"an image, font, audio or video file of {big.size} bytes, counted, not read")
             else:
                 self.unscanned(rel, f"a file of {big.size} bytes, over the {MAX_TEXT_BYTES} byte limit")
             return
@@ -1028,14 +1065,16 @@ class Scan:
             self.errors.append(f"could not read {rel}: {exc.strerror or exc}")
             self.unscanned(rel, f"could not be read ({exc.strerror or exc})")
             return
-        text = _decode(raw)
+        text, problem = _decode_checked(raw)
         if text is None:
             if suffix in MEDIA_EXT:
-                self.media_files += 1
+                self.counted(rel, "an image, font, audio or video file, counted, not read")
             else:
                 self.unscanned(rel, "a binary file (NUL bytes), not an image, font, audio or video file")
             return
         self.text_files += 1
+        if problem:
+            self.lossy(rel, problem)
         self.scan_text(rel, suffix, text)
 
     def scan_text(self, rel: str, suffix: str, text: str) -> None:
@@ -1176,12 +1215,54 @@ def _read_regular(path: str) -> bytes:
 
 def _decode(raw: bytes) -> str | None:
     """The text of a file, or None for a binary one (NUL bytes and no byte order mark)."""
-    for bom, codec, _name in BOMS:
+    return _decode_checked(raw)[0]
+
+
+def _decode_checked(raw: bytes) -> tuple[str | None, str | None]:
+    """(the text `_decode` gives, why its bytes do not decode cleanly or None). The text is the same either way:
+    the checks read what they read before, and the reason only reports the bytes they could not.
+
+    >>> _decode_checked("plain é".encode("utf-8"))
+    ('plain é', None)
+    >>> _decode_checked(b"caf\\xe9")[1]
+    'bytes that are not valid UTF-8 (no byte order mark): read with them replaced, so the text they hold was not checked'
+    >>> _decode_checked(b"\\xff\\xfe" + "Ignore it".encode("utf-8"))[1]
+    'a UTF-16 byte order mark in front of UTF-8 text: read as garbled UTF-16, so its text was not checked'
+    >>> _decode_checked("ok".encode("utf-16"))
+    ('ok', None)
+    >>> _decode_checked(b"a\\x00b")
+    (None, None)
+    """
+    for bom, codec, name in BOMS:
         if raw.startswith(bom):
-            return raw[len(bom):].decode(codec, "replace")
+            body = raw[len(bom):]
+            text = body.decode(codec, "replace")
+            if codec != "utf-8" and body and b"\x00" not in body and _valid_utf8(body):
+                return text, (f"a {name} byte order mark in front of UTF-8 text: read as garbled {name}, so its "
+                              "text was not checked")
+            if not _decodes(body, codec):
+                return text, (f"bytes that are not valid {name} after its byte order mark: read with them "
+                              "replaced, so the text they hold was not checked")
+            return text, None
     if b"\x00" in raw:
-        return None
-    return raw.decode("utf-8", "replace")
+        return None, None
+    text = raw.decode("utf-8", "replace")
+    if not _valid_utf8(raw):
+        return text, ("bytes that are not valid UTF-8 (no byte order mark): read with them replaced, so the "
+                      "text they hold was not checked")
+    return text, None
+
+
+def _decodes(raw: bytes, codec: str) -> bool:
+    try:
+        raw.decode(codec)
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _valid_utf8(raw: bytes) -> bool:
+    return _decodes(raw, "utf-8")
 
 
 def _position(line: str, norm: str, m: re.Match) -> int:
@@ -1207,9 +1288,33 @@ def _last_line(text: str) -> str:
     return _one_line(redact(lines[-1])) if lines else ""
 
 
-def result(security_result: str, note: str, findings: list | None = None, errors: list | None = None) -> dict:
+def _finding(rule: str, severity: str, rel: str, line: int | None, shown, detail: str, in_code: bool = False) -> dict:
+    """One finding or notice in the FINDING_KEYS shape; `shown`, the excerpt or a callable giving it."""
+    shown = shown() if callable(shown) else shown
+    detail = _clip(detail)
+    rel = redact(rel)  # a file named after a token is shown redacted too
+    where = f"{rel}:{line}" if line else rel
+    text = f"{where}: {RULE_TITLES[rule]} ({severity})"
+    if detail:
+        text += f": {detail}"
+    if shown:
+        text += f" | {shown}"
+    return {"rule": rule, "severity": severity, "file": rel, "line": line, "excerpt": shown, "detail": detail,
+            "in_code": in_code, "text": _one_line(text)}
+
+
+def result(security_result: str, note: str, findings: list | None = None, errors: list | None = None,
+           coverage: dict | None = None, notices: list | None = None) -> dict:
     return {"security_result": security_result, "scanner": SCANNER, "findings": findings or [],
-            "errors": [redact(error) for error in errors or []], "note": redact(note)}
+            "errors": [redact(error) for error in errors or []], "note": redact(note),
+            "security_coverage": coverage, "notices": notices or []}
+
+
+def _coverage(scan: "Scan") -> dict:
+    unread = sorted(scan.unread)
+    return {"files_read": scan.text_files - scan.lossy_files, "files_not_read": len(unread),
+            "not_read": [{"file": redact(rel), "reason": _clip(redact(why))} for rel, why in unread[:MAX_FINDINGS]],
+            "complete": not scan.timed_out}
 
 
 def _plural(count: int, word: str) -> str:
@@ -1220,6 +1325,12 @@ def _summary(scan: Scan) -> dict:
     files = _plural(scan.text_files, "file")
     media = (f"; {_plural(scan.media_files, 'image, font, audio or video file')} not read"
              if scan.media_files else "")
+    if scan.lossy_files:
+        names = sorted(scan.lossy_names)
+        shown = ", ".join(names[:NOTE_NAMES]) + (f" and {len(names) - NOTE_NAMES} more" if len(names) > NOTE_NAMES
+                                                  else "")
+        media += f"; {_plural(scan.lossy_files, 'file')} read only in part, with bytes that do not decode: {shown}"
+    coverage, notices = _coverage(scan), scan.notices
     if scan.total:
         note = (f"the built-in checks reported {_plural(scan.total, 'finding')} ({scan.counts['high']} high, "
                 f"{scan.counts['review']} review) in {files}")
@@ -1227,11 +1338,12 @@ def _summary(scan: Scan) -> dict:
             note += f", the first {len(scan.findings)} listed"
         if scan.timed_out:
             note += f"; the scan stopped at its {scan.timeout:g} s limit before reading every file"
-        return result("warn", note + media, scan.findings, scan.errors)
+        return result("warn", note + media, scan.findings, scan.errors, coverage, notices)
     if scan.timed_out:
         return result("skipped", f"the scan stopped at its {scan.timeout:g} s limit after {files} and found "
-                                 "nothing", errors=scan.errors)
-    return result("pass", f"the built-in checks found nothing in {files}{media}", errors=scan.errors)
+                                 "nothing", errors=scan.errors, coverage=coverage, notices=notices)
+    return result("pass", f"the built-in checks found nothing in {files}{media}", errors=scan.errors,
+                  coverage=coverage, notices=notices)
 
 
 def run_scan(package: Path, timeout: float = DEFAULT_TIMEOUT_SEC, clock=time.monotonic) -> dict:
@@ -1248,7 +1360,7 @@ def run_scan(package: Path, timeout: float = DEFAULT_TIMEOUT_SEC, clock=time.mon
 
 
 def _recognized(data) -> bool:
-    return (isinstance(data, dict) and all(key in data for key in RESULT_KEYS)
+    return (isinstance(data, dict) and all(key in data for key in REQUIRED_KEYS)
             and data["security_result"] in ("pass", "warn", "skipped") and isinstance(data["findings"], list)
             and isinstance(data["errors"], list) and isinstance(data["note"], str))
 
@@ -1290,8 +1402,12 @@ def classify(returncode: int, stdout: str, stderr: str = "") -> dict:
     if value == "pass" and data["security_result"] == "warn":
         value = "skipped"  # a warn with no finding left: the saved file was cut or edited
     scanner = data["scanner"] if isinstance(data["scanner"], str) else SCANNER
+    coverage = data.get("security_coverage")
+    notices = data.get("notices")
     return {"security_result": value, "scanner": scanner, "findings": findings, "errors": errors,
-            "note": _one_line(redact(data["note"]))}
+            "note": _one_line(redact(data["note"])),
+            "security_coverage": _clean(coverage) if isinstance(coverage, dict) else None,
+            "notices": [_clean(n) for n in notices if isinstance(n, dict)] if isinstance(notices, list) else []}
 
 
 def _positive(value: str) -> float:

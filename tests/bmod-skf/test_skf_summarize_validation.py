@@ -294,6 +294,23 @@ def test_no_file_at_all_counts_nothing(tmp_path: Path, package: Path):
                    "validation_issues": ZERO, "issues": {k: [] for k in ZERO}}
 
 
+def test_a_garbled_file_s_notice_counts_no_security_issue(tmp_path: Path, package: Path):
+    """N09: the real scan of a package with a file whose bytes do not decode passes, and its info notice sits in
+    `notices`, which nothing counts: Quick Skill's validation_issues.security stays 0, as it was before."""
+    (package / "references").mkdir(parents=True, exist_ok=True)
+    (package / "references" / "latin1.md").write_bytes("# Caf\u00e9\n".encode("latin-1"))
+    run = tmp_path / "run"
+    run.mkdir()
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "skf-security-scan.py"), "run", "--package", str(package)],
+                          capture_output=True, timeout=120)
+    (run / "security.json").write_bytes(proc.stdout)
+    scanned = json.loads(proc.stdout)
+    assert (scanned["security_result"], scanned["findings"]) == ("pass", [])
+    assert [(n["rule"], n["severity"]) for n in scanned["notices"]] == [("package.unscanned_file", "info")]
+    out = _run(tmp_path, "--security", str(run / "security.json"), "--skill-dir", str(package))
+    assert (out["validation_issues"]["security"], out["issues"]["security"]) == (0, [])
+
+
 def test_the_real_validators_outputs_are_read(tmp_path: Path, package: Path):
     """The output validator, the frontmatter validator and the security scan, run on a fixture package, print
     the shapes the reader counts, so the counts follow their real output."""
