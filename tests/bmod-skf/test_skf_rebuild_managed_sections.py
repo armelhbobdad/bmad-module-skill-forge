@@ -152,6 +152,90 @@ class TestInsertSection:
         Path(fp).unlink()
 
 
+class TestAgentsMdImport:
+    """A new CLAUDE.md hides the AGENTS.md beside it from Claude Code (2.1.277 and later), unless it imports it."""
+
+    BODY = "[SKF Skills]|0 skills|0 stack"
+
+    @pytest.mark.parametrize("files, target, hides", [
+        (["AGENTS.md"], "CLAUDE.md", True),
+        ([], "CLAUDE.md", False),
+        (["AGENTS.md", "CLAUDE.local.md"], "CLAUDE.md", False),
+        (["AGENTS.md", ".claude/CLAUDE.md"], "CLAUDE.md", False),
+        (["AGENTS.md"], ".cursorrules", False),
+        (["agents/AGENTS.md"], "CLAUDE.md", False),
+    ], ids=["agents-md-alone", "no-agents-md", "claude-local-md", "dot-claude-claude-md", "not-claude-md",
+            "agents-md-in-a-subfolder"])
+    def test_check_says_when_a_new_claude_md_hides_agents_md(self, tmp_path, files, target, hides):
+        for name in files:
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).write_text("# Instructions\n", encoding="utf-8")
+        r = mod.cmd_check(str(tmp_path / target))
+        assert (r["case"], r["hides_agents_md"]) == ("create", hides)
+
+    SECTION = "<!-- SKF:BEGIN updated:2026-12-01 -->\n[SKF Skills]|1 skills|0 stack\n<!-- SKF:END -->\n"
+
+    @pytest.mark.parametrize("agents, hides", [
+        (SECTION, False),
+        ("\n\n" + SECTION + "\n", False),
+        ("# Instructions\n\n" + SECTION, True),
+        (SECTION + "\nRun the tests with npm test.\n", True),
+        ("", False),
+        (b"\xff\xfe not utf-8", True),
+    ], ids=["skf-section-only", "skf-section-and-blank-lines", "text-above", "text-below", "empty", "unreadable"])
+    def test_an_agents_md_that_holds_only_the_skf_section_is_not_hidden(self, tmp_path, agents, hides):
+        """SKF wrote that AGENTS.md for another IDE: the new CLAUDE.md gets its own section, and an import would
+        give Claude Code two."""
+        path = tmp_path / "AGENTS.md"
+        path.write_bytes(agents if isinstance(agents, bytes) else agents.encode("utf-8"))
+        assert mod.cmd_check(str(tmp_path / "CLAUDE.md"))["hides_agents_md"] is hides
+
+    def test_check_gives_it_only_for_the_create_case(self, tmp_path):
+        (tmp_path / "AGENTS.md").write_text("# Instructions\n", encoding="utf-8")
+        (tmp_path / "CLAUDE.md").write_text("# Mine\n", encoding="utf-8")
+        assert "hides_agents_md" not in mod.cmd_check(str(tmp_path / "CLAUDE.md"))
+
+    def test_insert_with_the_import_creates_claude_md_importing_agents_md(self, tmp_path):
+        (tmp_path / "AGENTS.md").write_text("# Instructions\n", encoding="utf-8")
+        claude = tmp_path / "CLAUDE.md"
+        proc = subprocess.run([sys.executable, str(SCRIPT), str(claude), "insert", "--import-agents-md"],
+                              input=self.BODY, capture_output=True, encoding="utf-8")
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert json.loads(proc.stdout)["imports_agents_md"] is True
+        text = claude.read_text(encoding="utf-8")
+        assert text.startswith("@AGENTS.md\n\n<!-- SKF:BEGIN updated:")
+        assert mod.find_managed_section(text).group(2) == "\n" + self.BODY + "\n"
+        assert mod.cmd_check(str(claude))["case"] == "regenerate"
+        # A later export replaces the section and keeps the import line.
+        assert mod.cmd_replace(str(claude), "[SKF Skills]|1 skills|0 stack")["status"] == "ok"
+        assert claude.read_text(encoding="utf-8").startswith("@AGENTS.md\n\n<!-- SKF:BEGIN updated:")
+        assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == "# Instructions\n"
+
+    def test_insert_without_the_import_is_unchanged(self, tmp_path):
+        (tmp_path / "AGENTS.md").write_text("# Instructions\n", encoding="utf-8")
+        claude = tmp_path / "CLAUDE.md"
+        r = mod.cmd_insert(str(claude), self.BODY)
+        assert r == {"status": "ok", "action": "inserted", "bytes_written": len(claude.read_text(encoding="utf-8"))}
+        assert claude.read_text(encoding="utf-8").startswith("<!-- SKF:BEGIN updated:")
+
+    @pytest.mark.parametrize("existing", ["", "# Mine\n"], ids=["empty", "user-text"])
+    def test_the_import_refuses_a_claude_md_that_exists(self, tmp_path, existing):
+        """Append stays append: the import goes only into a CLAUDE.md the export creates."""
+        claude = tmp_path / "CLAUDE.md"
+        claude.write_text(existing, encoding="utf-8")
+        r = mod.cmd_insert(str(claude), self.BODY, import_agents_md=True)
+        assert r["status"] == "error" and "exists: run insert without it" in r["error"]
+        assert claude.read_text(encoding="utf-8") == existing
+
+    def test_the_import_refuses_any_other_file_and_any_other_action(self, tmp_path):
+        r = mod.cmd_insert(str(tmp_path / "AGENTS.md"), self.BODY, import_agents_md=True)
+        assert r == {"status": "error", "error": "--import-agents-md writes only a new CLAUDE.md, not AGENTS.md"}
+        assert not (tmp_path / "AGENTS.md").exists()
+        proc = _run(str(tmp_path / "CLAUDE.md"), "check", "--import-agents-md")
+        assert proc.returncode == 1
+        assert json.loads(proc.stdout) == {"status": "error", "error": "only insert takes --import-agents-md"}
+
+
 class TestInsertCollision:
     """Suite 7: Insert fails if section exists."""
 
@@ -833,7 +917,7 @@ class TestCallersPassTheBody:
                 if m:
                     rel = path.relative_to(REPO).as_posix()
                     sites.setdefault(rel, []).append(m.group(1))
-        assert sites == {RENAME_EXECUTE: ["replace"], EXPORT_UPDATE: ["insert", "replace"]}
+        assert sites == {RENAME_EXECUTE: ["replace"], EXPORT_UPDATE: ["insert", "insert", "replace"]}
 
     @pytest.mark.parametrize("rel, start, end, flag", REBUILD_STEPS)
     def test_rebuild_lets_the_helper_build_the_body(self, rel, start, end, flag):
@@ -895,6 +979,8 @@ class TestCallersPassTheBody:
         calls = _helper_calls(writes)
         # #1165: an orphaned file orphan-context (a) listed is cleared here, after [C] and after the targets.
         assert calls == ['uv run {rebuildManagedSectionsHelper} "{context_path}" insert < "{content_file}"',
+                         'uv run {rebuildManagedSectionsHelper} "{context_path}" insert --import-agents-md < '
+                         '"{content_file}"',
                          'uv run {rebuildManagedSectionsHelper} "{context_path}" replace < "{content_file}"',
                          'uv run {rebuildManagedSectionsHelper} "{context_path}" clear']
         clear = writes[writes.index("Once every target is written, clear each file in `orphans_to_clear`"):]
@@ -1112,6 +1198,7 @@ class TestUnclosedBegin:
             "case": "create",
             "has_managed_section": False,
             "markers_valid": True,
+            "hides_agents_md": False,
         }
 
     def test_insert_after_a_stray_end_keeps_the_user_text(self, tmp_path):

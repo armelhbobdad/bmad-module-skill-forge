@@ -529,8 +529,43 @@ def test_update_context_asks_once_naming_every_target_with_its_case():
     assert selects[0] in real
     assert ("[C] Continue: write changes to {each target as `{context_file}` ({case}), then each file in "
             "`orphans_to_clear` as `{context_file}` (clear), comma-separated} | "
+            "{only when a target's `{import_agents_md}` is true: [S] Section only: write `CLAUDE.md` without the "
+            "`@AGENTS.md` import | }"
             "[X] Cancel and exit (or type `cancel` / `exit` / `:q`)") in selects[0]
     assert "**[DRY RUN] No files will be written." in _section(update, "**If dry-run mode:**", "**If NOT dry-run:**")
+
+
+def test_a_new_claude_md_beside_agents_md_imports_it():
+    """N02: Claude Code reads AGENTS.md only while a project has no CLAUDE.md, so a new CLAUDE.md imports it.
+
+    The choice rides on the §8 Confirm Gate, so headless runs keep the gate's [C]: they write the import and
+    warn. Append and regenerate never take it: the helper refuses the import for a CLAUDE.md that exists.
+    """
+    update = _read(UPDATE)
+    check = _section(update, "### 5. Check Each Target File", "### 6. ")
+    assert ("- **`create` beside an `AGENTS.md`:** `check` gives `hides_agents_md: true` for a new `CLAUDE.md` in a "
+            "project that holds an `AGENTS.md` with more than an SKF managed section, and no `CLAUDE.local.md` or "
+            "`.claude/CLAUDE.md`.") in check
+    assert "Bind `{import_agents_md}` \u2190 true for that target, and false for every other target" in check
+    preview = _section(update, "### 7. Present Change Preview", "### 8. ")
+    assert "an `@AGENTS.md` import line above the section (new file)" in preview
+    menu = _section(update, "### 8. Present MENU OPTIONS", "### 9. ")
+    assert ("**[DRY RUN] The new `CLAUDE.md` would start with an `@AGENTS.md` import line, so Claude Code keeps "
+            "reading `AGENTS.md`.**") in _section(menu, "**If dry-run mode:**", "**If NOT dry-run:**")
+    assert "[C] starts the new `CLAUDE.md` with an `@AGENTS.md` import line, so Claude Code reads both (recommended)" \
+        in menu
+    assert ("- **[S]**, offered only when a target's `{import_agents_md}` is true: set `{import_agents_md}` \u2190 "
+            "false for every target, then do as [C]") in menu
+    gate = next(line for line in menu.splitlines() if line.startswith("- **GATE [default: C]**"))
+    assert "[C] keeps the `@AGENTS.md` import of a target whose `{import_agents_md}` is true" in gate
+    assert "(code `claude_md_imports_agents_md`)" in gate
+    write = _section(update, "### 9. Write and Verify", "### 9b. ")
+    assert '"{context_path}" insert --import-agents-md < "{content_file}"' in write
+    assert "refuses (exit 1) a `CLAUDE.md` that exists by then" in write
+    for case in ("append", "regenerate"):
+        assert f"`{case}` beside an `AGENTS.md`" not in update
+    contract = _read("references/invocation-contract.md")
+    assert "with [S] beside it when a new `CLAUDE.md` would start with an `@AGENTS.md` import" in contract
 
 
 # --------------------------------------------------------------------------

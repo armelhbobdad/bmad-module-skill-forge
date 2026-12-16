@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-export-skill
+summary: |
+  Export Skill no longer hides your `AGENTS.md` from Claude Code when it creates `CLAUDE.md`. Claude Code reads a project's `AGENTS.md` only while the project has no `CLAUDE.md`, so a new `CLAUDE.md` that held only the SKF section stopped Claude Code reading your `AGENTS.md`. When Export creates `CLAUDE.md` in a project whose `AGENTS.md` holds more than an SKF section, and that has no `CLAUDE.local.md` or `.claude/CLAUDE.md`, the new `CLAUDE.md` now starts with an `@AGENTS.md` import line, so Claude Code reads both. An interactive run says so before it writes and offers [S] to write the SKF section alone; a headless run writes the import and warns with the code `claude_md_imports_agents_md`. Export changes nothing in a `CLAUDE.md` that already exists.
