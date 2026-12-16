@@ -1590,6 +1590,49 @@ async function testStatus() {
       notSetUpText.stdout,
     );
 
+    // npx skills add installs into .agents/skills/ and, by default, links .claude/skills/<name> to each skill there,
+    // the record included; a platform's skills folder can be a link to another's too. The record is one file: status
+    // lists it once, under the path with no link in it. Two copies are two records.
+    if (IS_WINDOWS) {
+      console.log(`${colors.dim}  a linked record: skipped on Windows${colors.reset}`);
+    } else {
+      const linked = path.join(root, 'linked-record');
+      await makeV13Project(linked, { v12: false, setUp: false });
+      const claudeRecord = path.join(linked, '.claude', 'skills', 'bmod-skf');
+      const agentsRecord = path.join(linked, '.agents', 'skills', 'bmod-skf');
+      await fs.move(claudeRecord, agentsRecord);
+      await fs.symlink(path.join('..', '..', '.agents', 'skills', 'bmod-skf'), claudeRecord);
+      await fs.ensureDir(path.join(linked, '.windsurf'));
+      await fs.symlink(path.join('..', '.claude', 'skills'), path.join(linked, '.windsurf', 'skills'));
+      const recordPaths = async () => (await getStatus(linked, { resolve: false })).state.records.map((record) => record.path);
+      const linkedText = runCli(preload, ['status'], linked, envWithPath(noTools));
+      const recordLines = linkedText.stdout.split('\n').filter((line) => /^ {4}Record:/.test(line));
+      assert(
+        JSON.stringify(await recordPaths()) === '[".agents/skills/bmod-skf/bmod.toml"]' &&
+          recordLines.length === 1 &&
+          /Record: +\.agents\/skills\/bmod-skf\/bmod\.toml \(version 13\.0\.0\)$/.test(recordLines[0]),
+        'a record the skills CLI linked: status lists it once, under .agents/skills/, the path with no link in it',
+        linkedText.stdout,
+      );
+      // Every path has a link (the record lives outside the skills folders): the first one found, once.
+      await fs.remove(claudeRecord);
+      await fs.move(agentsRecord, path.join(linked, 'vendor', 'bmod-skf'));
+      await fs.symlink(path.join('..', '..', 'vendor', 'bmod-skf'), claudeRecord);
+      assert(
+        JSON.stringify(await recordPaths()) === '[".claude/skills/bmod-skf/bmod.toml"]',
+        'a record reached only through links: status lists it once, under the first path found',
+        JSON.stringify(await recordPaths()),
+      );
+      await fs.remove(claudeRecord);
+      await fs.copy(path.join(linked, 'vendor', 'bmod-skf'), claudeRecord);
+      await fs.copy(path.join(linked, 'vendor', 'bmod-skf'), agentsRecord);
+      assert(
+        JSON.stringify((await recordPaths()).toSorted()) === '[".agents/skills/bmod-skf/bmod.toml",".claude/skills/bmod-skf/bmod.toml"]',
+        'two copies of the record: status lists both, and the linked skills folder neither again',
+        JSON.stringify(await recordPaths()),
+      );
+    }
+
     // "bmad setup skf" is the next step only for Skill Forge 13 in a BMAD v7 project. BMAD v6's custom-module installer
     // wrote [modules.skf] for Skill Forge 12: in a BMAD v6 project, with Skill Forge 13 installed for the user or not,
     // status points to install (BMAD v7 first, or stay on 12); in a BMAD v7 project without Skill Forge 13, to installing it.
