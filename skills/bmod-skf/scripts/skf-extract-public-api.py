@@ -490,7 +490,8 @@ function writes after it, `void {}` or `u8 { 1 }`, is no part of it,
 while a TypeScript object type, a Go `struct{}` or `interface{}` is). A
 function the declaration makes async
 (a Python `async def`, a JS/TS `async function` or a const bound to an
-`async` arrow or function, a Rust `async fn`) also gets `async: true`;
+`async` arrow or function, unless the const's type annotation gives a
+type parameter a default, a Rust `async fn`) also gets `async: true`;
 any other export has no `async` key. Both are null for any
 other export, and for a signature the reader does not parse (one cut at
 the line cap, say), which the caller then reads by eye. An item of a local `export { ... }`
@@ -2958,8 +2959,9 @@ def signature_async(signature: str, language: str, name: str) -> bool:
     """True when the one-line `signature` of the function `name` declares
     it async: a Python `async def`, a JS/TS `async function` (a generator
     `async function*` included) or a const bound to an `async` arrow or
-    function, a Rust `async fn` (`async unsafe fn` and an `extern` ABI
-    included). Go has no async function."""
+    function (a type annotation may hold `=>`, not another `=`, such as a
+    generic default's), a Rust `async fn` (`async unsafe fn` and an `extern`
+    ABI included). Go has no async function."""
     if language == "python":
         return re.match(r"\s*async\s+def\s", signature) is not None
     if language in ("typescript", "tsx", "javascript"):
@@ -2968,7 +2970,7 @@ def signature_async(signature: str, language: str, name: str) -> bool:
             return False
         if re.search(r"(?<![\w$])async\s+function\s*\*?\s*$", signature[:at.start()]):
             return True
-        return re.match(r"\s*(?::[^=]*?)?=\s*async(?![\w$])", signature[at.end():]) is not None
+        return re.match(r"\s*(?::(?:[^=]|=>)*?)?=\s*async(?![\w$])", signature[at.end():]) is not None
     if language == "rust":
         return re.search(r"\basync\s+(?:unsafe\s+)?(?:extern\s*(?:\"[^\"]*\"\s*)?)?fn\s+" + re.escape(name) + r"\b",
                          signature) is not None

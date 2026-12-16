@@ -2264,6 +2264,9 @@ class TestSignatureParts:
             ("export default async function handler(req) {", "javascript", "handler", True),
             ("export const load = async (id: string): Promise<void> => {};", "typescript", "load", True),
             ("export const load: Loader = async function (id) {", "tsx", "load", True),
+            ("export const save: (x: T) => Promise<void> = async (x) => {};", "typescript", "save", True),
+            ("export const run: Handler = (x) => { const g = async () => 1; };", "typescript", "run", False),
+            ("export const id: <T = string>(x: T) => Promise<T> = async (x) => x;", "typescript", "id", False),
             ("export const asyncLike = (x) => x", "javascript", "asyncLike", False),
             ("export const wrapped = asyncWrap(handler)", "javascript", "wrapped", False),
             ("export function after(): void {", "typescript", "after", False),
@@ -2273,7 +2276,8 @@ class TestSignatureParts:
             ("func Do() error {", "go", "Do", False),
         ],
         ids=["python-async", "python-sync", "ts-async", "ts-async-generator", "js-default-async", "ts-async-arrow",
-             "tsx-async-function-value", "js-name-with-async", "js-call-not-async", "ts-sync", "rust-async",
+             "tsx-async-function-value", "ts-async-arrow-typed-as-an-arrow", "ts-arrow-holding-an-async-arrow",
+             "ts-generic-default-not-read", "js-name-with-async", "js-call-not-async", "ts-sync", "rust-async",
              "rust-async-unsafe-extern", "rust-sync", "go"],
     )
     def test_a_signature_says_whether_the_function_is_async(self, signature, language, name, expected) -> None:
