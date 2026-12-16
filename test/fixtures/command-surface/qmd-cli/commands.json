@@ -8,7 +8,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "context add",
@@ -18,7 +19,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "context list",
@@ -28,7 +30,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "context rm",
@@ -40,7 +43,8 @@
         "remove"
       ],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "get",
@@ -50,7 +54,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "multi-get",
@@ -60,7 +65,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "ls",
@@ -70,7 +76,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection",
@@ -80,7 +87,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection list",
@@ -90,7 +98,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection add",
@@ -100,7 +109,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection remove",
@@ -112,7 +122,8 @@
         "rm"
       ],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection rename",
@@ -124,7 +135,8 @@
         "mv"
       ],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection set-update",
@@ -136,7 +148,8 @@
         "update-cmd"
       ],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection include",
@@ -148,7 +161,8 @@
         "exclude"
       ],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection show",
@@ -160,7 +174,8 @@
         "info"
       ],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection metadata",
@@ -170,7 +185,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "collection help",
@@ -180,7 +196,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "init",
@@ -190,7 +207,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "status",
@@ -200,7 +218,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "doctor",
@@ -210,7 +229,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "update",
@@ -220,7 +240,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "trust",
@@ -230,7 +251,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "embed",
@@ -240,7 +262,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "pull",
@@ -250,7 +273,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "search",
@@ -260,7 +284,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "vsearch",
@@ -272,7 +297,8 @@
         "vector-search"
       ],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "query",
@@ -284,7 +310,8 @@
         "deep-search"
       ],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "bench",
@@ -294,7 +321,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "mcp",
@@ -304,7 +332,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "skills",
@@ -314,7 +343,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "skill",
@@ -324,7 +354,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "skill show",
@@ -334,7 +365,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "skill install",
@@ -344,7 +376,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "skill help",
@@ -354,7 +387,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "cleanup",
@@ -364,7 +398,8 @@
       "framework": "dispatch-switch",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     }
   ],
   "frameworks": {
@@ -374,6 +409,7 @@
   "files": [
     "src/cli/qmd.ts"
   ],
+  "notCounted": [],
   "skipped": [],
   "warnings": [],
   "scope": {

@@ -28,23 +28,36 @@ writing one JSON object.
                   frameworks' rule (a name that ends in `_command`, `_cmd`,
                   `_group` or `_grp` also gets the name without it, click
                   8.2's, as an alias). A group decorated on another group,
-                  and a Typer app given to `add_typer(app, name="db")`,
-                  prefixes the commands decorated on it (`db migrate`); a
-                  group decorated on nothing (`@click.group()`) is the
-                  program itself, no command. argparse: each
+                  a group given to `add_command(group, name=...)` and a
+                  Typer app given to `add_typer(app, name=...)` prefix the
+                  commands under them (`db migrate`); a Typer app added
+                  without `name=` takes its `Typer(name=...)` or its
+                  callback's name, else its commands join its parent's.
+                  Groups and apps are linked across modules where an import
+                  names one file (`from tool.main import db`). A group no
+                  call attaches (`@click.group()`) is the program itself, as
+                  is a Typer program with one command and no callback, or a
+                  lone `@click.command()` the file calls. argparse: each
                   `add_parser("name", aliases=[...])` call, its parser's
                   name prefixing the parsers its `add_subparsers()` adds.
             .js .jsx .mjs .cjs .ts .tsx .mts .cts
                   read with comments and strings masked: each
                   `.command('<name> ...')` call (commander, yargs), its
                   first word the name (a word that opens with `<`, `[` or
-                  `*` names none), each `.alias('x')` or `.aliases([...])`
-                  before the next command an alias, and a receiver bound by
-                  `const db = program.command('db')` prefixing the commands
-                  added to it; each `new Command('name')`; and a dispatch
-                  switch: a `switch` on an expression whose last name is
-                  `command`, `cmd`, `commandName` or `cmdName`, or on
-                  `argv[N]`, `args[N]` or `argv._[N]`, outside any other
+                  `*` names none), and yargs' `.command(['serve', 's'],
+                  ...)`, whose later words are aliases. A commander call
+                  with no description returns the new command, so each
+                  `.alias('x')` or `.aliases([...])` on its own chain is an
+                  alias; yargs' calls (and commander's with a description)
+                  return the program, so an `.alias()` after them is an
+                  option's and never read. A receiver bound by `const db =
+                  program.command('db')` or `const db = new Command('db')`
+                  prefixes the commands added to it, and
+                  `program.addCommand(db)` attaches it; a `new Command('x')`
+                  that `.parse()` runs is the program itself. And a
+                  dispatch switch: a `switch` on an expression whose last
+                  name is `command`, `cmd`, `commandName` or `cmdName`, or
+                  on `argv[N]`, `args[N]` or `argv._[N]`, outside any other
                   such switch, gives each string `case` directly in its body
                   as a command (labels that fall through to one body name
                   one command, the first its name and the others aliases),
@@ -53,22 +66,40 @@ writing one JSON object.
                   its cases gives that case's subcommands (`collection
                   add`). A switch on anything else, or one on a subcommand
                   outside a command's case, gives none.
-            .go   cobra: each `Use: "name ..."` field, its first word the
-                  name, its `Aliases: []string{...}` before the next `Use:`
-                  the aliases, and the top-level `func` around it (a
-                  `NewCmdCreate` constructor) its `function`.
+            .go   cobra: each `&cobra.Command{...}` literal with a `Use:
+                  "name ..."` field, its first word the name, its
+                  `Aliases: []string{...}` the aliases and the top-level
+                  `func` around it (a `NewCmdCreate` constructor) its
+                  `function`. Each `parent.AddCommand(child)` (and gh's
+                  `cmdutil.AddGroup(parent, "Title", children...)`) makes a
+                  command the child's parent, the child a literal, a
+                  variable, a package variable or a constructor called by
+                  its import path, across packages (`pr merge`). The root
+                  (no call adds it, it adds others, and its variable or
+                  constructor is named for the root or the code executes
+                  it) is the program itself.
 
           Each command: {"name", "file", "line", "end", "framework",
-          "aliases", "function", "functionLine"}: `name` its path from the
-          root command (`collection add`), `file` relative to the root,
-          `line` the line that declares it (a decorator, a `.command(`
-          call, a `case`, a `Use:` field), `end` the last line of its span
-          (the line before the next command the file declares, the end of
-          its function or `case` when that comes first), `function` and
-          `functionLine` the function that declares it when one does. No
-          framework covered here (Rust's clap, urfave/cli, a hand-rolled
-          `if` chain) gives a command: the surface is then empty, which
-          `select` reads as no command surface.
+          "aliases", "function", "functionLine", "parentKnown"}: `name`
+          its path from the root command (`collection add`), `file`
+          relative to the root, `line` the line that declares it (a
+          decorator, a `.command(` call, a `case`, a `Use:` field), `end`
+          the last line of its span (its own statement for a commander or
+          yargs call, its function or `case` otherwise, never past the
+          next command the file declares), `function` and `functionLine`
+          the function that declares it when one does, `parentKnown` false
+          when the reader could not see what it is added to (a parameter,
+          an import it cannot resolve), so its path may lack its parents'
+          words. A command the program's help does not list (click and
+          Typer `hidden=True`, cobra `Hidden: true`, commander `{hidden:
+          true}` or `.hideHelp()`, yargs' `false` description, argparse
+          `help=argparse.SUPPRESS`), with the commands under it, and the
+          program itself are listed in `notCounted` ({"name", "file",
+          "line", "framework", "why": "hidden" | "program"}), never in
+          `commands`. No framework covered here (Rust's clap,
+          urfave/cli, a hand-rolled `if` chain) gives a command: the
+          surface is then empty, which `select` reads as no command
+          surface.
 
   select  which surface decides the verdict, from the files coverage-check
           wrote: --commands (`read`'s output), --surface
@@ -84,8 +115,13 @@ writing one JSON object.
                (a note when the command surface was asked for);
             3. an export denominator of 0 (the run would halt
                `indeterminate-surface`): the command surface decides
-               (`why` `no-export-surface`), no shadow, unless the export
-               surface was asked for (the run then halts as it did);
+               (`why` `no-export-surface`; compute-score.py then skips
+               Signature Accuracy and Type Coverage), no shadow, with the
+               halt's scope advice as a note; unless the export surface
+               was asked for, or the only commands sit in a dispatch
+               switch, which a program that is no CLI may hold too, and
+               the command surface was not asked for: the run then halts
+               as it did;
             4. the command surface asked for: it decides (`why`
                `requested`), the export surface its shadow;
             5. else the export surface decides, and the command surface is
@@ -132,6 +168,8 @@ SKIPPED_DIRS = frozenset({".git", "node_modules", "vendor", "dist", "build", "ou
                           "example", "docs", "e2e", "spec", "benchmarks"})
 TEST_FILE_RE = re.compile(r"(?:^test_.*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[cm]?[jt]sx?$)")
 CLICK_SUFFIXES = ("_command", "_cmd", "_group", "_grp")
+# A Python file holds a command only if it names one of these: a decorator, a sub-app, a parser.
+PYTHON_CLI_HINT_RE = re.compile(r"command|group|add_parser|Typer|add_typer")
 COMMAND_DECORATORS = frozenset({"command", "group"})
 # A dispatch switch's discriminant: a command name (last identifier) or the first positional argument.
 COMMAND_SWITCH_NAMES = frozenset({"command", "cmd", "commandName", "cmdName"})
@@ -204,10 +242,17 @@ def source_files(root: Path, include: list[str], exclude: list[str]) -> tuple[li
 
 
 def _command(name: str, file: str, line: int, framework: str, aliases=(), function=None, function_line=None,
-             end=None) -> dict:
+             end=None, parent_known: bool = True) -> dict:
     return {"name": name, "file": file, "line": line, "end": end, "framework": framework,
             "aliases": sorted({a for a in aliases if a and a != name.split()[-1]}),
-            "function": function, "functionLine": function_line}
+            "function": function, "functionLine": function_line, "parentKnown": parent_known}
+
+
+def _not_counted(command: dict, why: str) -> dict:
+    """A command the source declares that the surface leaves out: `hidden` (the program's help does not list
+    it) or `program` (the program itself)."""
+    return {"name": command["name"], "file": command["file"], "line": command["line"],
+            "framework": command["framework"], "why": why}
 
 
 def _first_word(text: str) -> str | None:
@@ -260,87 +305,305 @@ def _block_end(node) -> int:
     return getattr(node, "end_lineno", None) or node.lineno
 
 
-def read_python(text: str, rel: str) -> tuple[list[dict], list[str]]:
+def _true(node) -> bool:
+    return isinstance(node, ast.Constant) and node.value is True
+
+
+def _suppressed(node) -> bool:
+    """argparse's `help=argparse.SUPPRESS` (or `SUPPRESS` imported)."""
+    return (isinstance(node, ast.Attribute) and node.attr == "SUPPRESS") or (
+        isinstance(node, ast.Name) and node.id == "SUPPRESS")
+
+
+def py_module(rel: str) -> str:
+    """A Python file's dotted module path from the source root: `src/tool/db.py` is `src.tool.db`, a package's
+    `__init__.py` the package."""
+    parts = (rel[:-3] if rel.endswith(".py") else rel).split("/")
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _py_imports(nodes, rel: str) -> dict[str, tuple[str, str | None]]:
+    """Each name an import binds: (module, None) for a module, (module, name) for a name taken from one. A relative
+    import is read from the file's own package."""
+    module = py_module(rel)
+    package = module if rel.endswith("__init__.py") else module.rpartition(".")[0]
+    imports: dict[str, tuple[str, str | None]] = {}
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    imports[alias.asname] = (alias.name, None)
+                else:
+                    head = alias.name.split(".")[0]
+                    imports[head] = (head, None)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                parts = package.split(".") if package else []
+                up = node.level - 1
+                if up > len(parts):
+                    continue
+                parts = parts[:len(parts) - up]
+                base = ".".join(parts + ([base] if base else []))
+            for alias in node.names:
+                if alias.name != "*":
+                    imports[alias.asname or alias.name] = (base, alias.name)
+    return imports
+
+
+def _py_ref(node, local: set[str], imports: dict) -> tuple | None:
+    """What a receiver or an argument names: ("local", name) for a group, app or command this file defines,
+    ("import", module, name) for one another module defines, None when the reader cannot tell (a parameter)."""
+    if isinstance(node, ast.Name):
+        if node.id in local:
+            return ("local", node.id)
+        module, name = imports.get(node.id, (None, None))
+        return ("import", module, name) if module is not None and name else None
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in imports:
+        module, name = imports[node.value.id]
+        return ("import", f"{module}.{name}" if name else module, node.attr)
+    return None
+
+
+def _receiver_node(decorator):
+    func = decorator.func if isinstance(decorator, ast.Call) else decorator
+    return func.value if isinstance(func, ast.Attribute) else None
+
+
+def python_unit(text: str, rel: str) -> tuple[dict | None, list[str]]:
+    """What one Python file declares, before its references to other modules are resolved: its click groups,
+    Typer apps and free commands (`symbols`), what it attaches to what (`edges`: a decorator on a group,
+    `add_typer`, `add_command`), its decorated commands, and its argparse commands, whole."""
+    if not PYTHON_CLI_HINT_RE.search(text):
+        return None, []  # no decorator, sub-app or parser any framework here declares a command with
     try:
         tree = ast.parse(text, filename=rel)
     except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
-        return [], [f"{rel}: not parsed as Python ({type(exc).__name__}), so no command was read from it"]
-    commands: list[dict] = []
-    # The path each group or Typer app variable adds to the commands decorated on it.
-    group_paths: dict[str, list[str]] = {}
-    functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    functions.sort(key=lambda n: n.lineno)
-    # Typer: `app.add_typer(sub, name="db")` names `sub`'s path, before any command is read, and is a command
-    # itself (`tool db` lists the sub-app's commands), as a click group is.
-    for node in sorted((n for n in ast.walk(tree) if isinstance(n, ast.Call)), key=lambda n: (n.lineno, n.col_offset)):
-        recv, attr = _call_name(node)
-        if attr == "add_typer" and node.args and isinstance(node.args[0], ast.Name):
-            name = _string(_keyword(node, "name"))
-            if name:
-                group_paths[node.args[0].id] = group_paths.get(recv or "", []) + [name]
-                commands.append(_command(" ".join(group_paths[node.args[0].id]), rel, node.lineno, "typer",
-                                         end=_block_end(node)))
-    # Groups first (a group may be decorated after a command that uses it only in odd files; two passes keep the
-    # order of the file from mattering).
-    for _pass in range(2):
-        for fn in functions:
-            for deco in fn.decorator_list:
-                recv, attr = _call_name(deco)
-                if attr != "group":
-                    continue
-                name, _ = _decorated_name(deco, fn.name)
-                if recv is None or recv == "click":
-                    group_paths.setdefault(fn.name, [])
-                else:
-                    group_paths[fn.name] = group_paths.get(recv, []) + [name]
+        return None, [f"{rel}: not parsed as Python ({type(exc).__name__}), so no command was read from it"]
+    nodes = list(ast.walk(tree))
+    imports = _py_imports(nodes, rel)
+    framework_alias = {name: module for name, (module, attr) in imports.items() if attr is None
+                       and module in ("click", "typer")}
+    framework_alias.setdefault("click", "click")
+    framework_alias.setdefault("typer", "typer")
+    typer_class = {name for name, (module, attr) in imports.items() if module == "typer" and attr == "Typer"}
+    functions = sorted((n for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))),
+                       key=lambda n: n.lineno)
+    calls = sorted((n for n in nodes if isinstance(n, ast.Call)), key=lambda n: (n.lineno, n.col_offset))
+    symbols: dict[str, dict] = {}
+    # Typer apps: `users = typer.Typer(name="users")`
+    for node in nodes:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and isinstance(node.value, ast.Call):
+            recv, attr = _call_name(node.value)
+            if (attr == "Typer" and framework_alias.get(recv) == "typer") or (recv is None and attr in typer_class):
+                symbols[node.targets[0].id] = {
+                    "kind": "app", "word": _string(_keyword(node.value, "name")),
+                    "hidden": _true(_keyword(node.value, "hidden")), "line": node.lineno, "end": _block_end(node),
+                    "function": None, "functionLine": None, "aliases": [], "file": rel}
+    decorated = []  # (function, decorator, receiver node or None, attr)
     for fn in functions:
         for deco in fn.decorator_list:
             recv, attr = _call_name(deco)
+            if attr == "callback" and recv in symbols and symbols[recv]["kind"] == "app":
+                symbols[recv].setdefault("callbackWord", (
+                    _string(_keyword(deco, "name")) if isinstance(deco, ast.Call) else None)
+                    or fn.name.lower().replace("_", "-"))
+                break
             if attr not in COMMAND_DECORATORS:
                 continue
-            if attr == "group" and (recv is None or recv == "click"):
-                continue  # the program's root group: no command of its own
+            node = _receiver_node(deco)
+            free = node is None or (isinstance(node, ast.Name) and framework_alias.get(node.id) == "click")
             name, aliases = _decorated_name(deco, fn.name)
-            path = (group_paths.get(recv, []) if recv not in (None, "click", "typer") else []) + [name]
-            # the command's line is its first decorator's, so a citation of the decorators binds it
             start = min([d.lineno for d in fn.decorator_list] + [fn.lineno])
-            framework = "click" if recv == "click" or attr == "group" else "click-or-typer"
-            commands.append(_command(" ".join(path), rel, start, framework, aliases, fn.name, fn.lineno,
-                                     _block_end(fn)))
+            hidden = isinstance(deco, ast.Call) and _true(_keyword(deco, "hidden"))
+            record = {"word": name, "aliases": aliases, "hidden": hidden, "line": start, "end": _block_end(fn),
+                      "function": fn.name, "functionLine": fn.lineno, "file": rel}
+            if attr == "group" or free:
+                symbols[fn.name] = {**record, "kind": "group" if attr == "group" else "command", "free": free}
+            decorated.append((fn, record, None if free else node, attr))
             break
-    commands += _read_argparse(tree, rel)
-    return commands, []
+    local = set(symbols)
+    edges, commands = [], []
+    for fn, record, node, attr in decorated:
+        if node is None:
+            continue
+        ref = _py_ref(node, local, imports)
+        if attr == "group":
+            edges.append({"child": ("local", fn.name), "parent": ref, "given": None, "hidden": False,
+                          "line": record["line"], "end": record["end"], "file": rel, "framework": "click",
+                          "decorator": True})
+        else:
+            commands.append({**record, "parent": ref})
+    # `app.add_typer(users, name="users")`, `cli.add_command(db)`: the child is attached where the call is.
+    for node in calls:
+        recv, attr = _call_name(node)
+        if attr not in ("add_typer", "add_command") or not node.args or not isinstance(node.func, ast.Attribute):
+            continue
+        child = _py_ref(node.args[0], local, imports)
+        if child is None:
+            continue
+        given = _string(_keyword(node, "name"))
+        if given is None and attr == "add_command" and len(node.args) > 1:
+            given = _string(node.args[1])
+        edges.append({"child": child, "parent": _py_ref(node.func.value, local, imports), "given": given,
+                      "hidden": _true(_keyword(node, "hidden")), "line": node.lineno, "end": _block_end(node),
+                      "file": rel, "framework": "typer" if attr == "add_typer" else "click", "decorator": False})
+    called = {n.func.id for n in calls if isinstance(n.func, ast.Name)}
+    return {"file": rel, "module": py_module(rel), "symbols": symbols, "edges": edges, "commands": commands,
+            "called": called, "argparse": _read_argparse(nodes, calls, rel)}, []
 
 
-def _read_argparse(tree, rel: str) -> list[dict]:
+UNKNOWN = ("unknown",)
+
+
+def link_python(units: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The commands the Python units declare, each reference to another module resolved where one file defines
+    the name it imports (`from tool.main import db`), and the commands the program does not list: the program
+    itself and what is hidden. A command whose parent the reader cannot find has `parentKnown` false: its path may
+    lack its parents' words."""
+    by_file = {u["file"]: u for u in units}
+
+    def resolve(unit, ref):
+        if ref is None:
+            return UNKNOWN
+        if ref[0] == "local":
+            return (unit["file"], ref[1])
+        _, module, name = ref
+        hits = [u["file"] for u in units if name in u["symbols"]
+                and (u["module"] == module or u["module"].endswith("." + module))]
+        return (hits[0], name) if len(hits) == 1 else UNKNOWN
+
+    def symbol(key):
+        return by_file[key[0]]["symbols"][key[1]] if key is not UNKNOWN else None
+
+    parent_of: dict[tuple, tuple[tuple, dict]] = {}
+    for unit in units:
+        for edge in unit["edges"]:
+            child = resolve(unit, edge["child"])
+            if child is not UNKNOWN and child not in parent_of:
+                parent_of[child] = (resolve(unit, edge["parent"]), edge)
+
+    memo: dict = {}
+
+    def path_of(key, depth=0):
+        """(words, parent known, hidden) of a group or app: the words its commands open with."""
+        if key is UNKNOWN or depth > 50:
+            return [], False, False
+        if key in memo:
+            return memo[key]
+        sym = symbol(key)
+        if key not in parent_of:
+            memo[key] = ([], True, sym["hidden"])  # a root: the program
+            return memo[key]
+        parent, edge = parent_of[key]
+        words, known, hidden = path_of(parent, depth + 1)
+        if parent is UNKNOWN:
+            known = False
+        word = edge["given"] or sym.get("word") or sym.get("callbackWord")
+        memo[key] = (words + ([word] if word else []), known, hidden or edge["hidden"] or sym["hidden"])
+        return memo[key]
+
+    commands, not_counted = [], []
+
+    def emit(words, record, framework, known, hidden, aliases=()):
+        entry = _command(" ".join(words), record["file"], record["line"], framework, aliases, record.get("function"),
+                         record.get("functionLine"), record["end"], parent_known=known)
+        if hidden:
+            not_counted.append(_not_counted(entry, "hidden"))
+        else:
+            commands.append(entry)
+
+    for unit in units:
+        for name, sym in unit["symbols"].items():
+            key = (unit["file"], name)
+            if key in parent_of:
+                parent, edge = parent_of[key]
+                words, known, hidden = path_of(key)
+                if sym["kind"] == "app":
+                    if not (edge["given"] or sym.get("word") or sym.get("callbackWord")):
+                        continue  # merged into its parent: no command of its own
+                    emit(words, {**edge, "function": None, "functionLine": None}, "typer", known, hidden)
+                else:
+                    emit(words, sym, "click", known, hidden, sym["aliases"] if not edge["given"] else ())
+            elif sym["kind"] == "group" and sym.get("free"):
+                not_counted.append(_not_counted(_command(sym["word"], sym["file"], sym["line"], "click"), "program"))
+            elif sym["kind"] == "command":
+                record = _command(sym["word"], sym["file"], sym["line"], "click", sym["aliases"], sym["function"],
+                                  sym["functionLine"], sym["end"], parent_known=False)
+                if sym["function"] in unit["called"]:
+                    not_counted.append(_not_counted(record, "program"))  # `@click.command() def main()`, `main()`
+                elif sym["hidden"]:
+                    not_counted.append(_not_counted(record, "hidden"))
+                else:
+                    commands.append(record)
+        for c in unit["commands"]:
+            parent = resolve(unit, c["parent"])
+            words, known, hidden = path_of(parent)
+            if parent is UNKNOWN:
+                known = False
+            kind = symbol(parent)["kind"] if parent is not UNKNOWN else None
+            framework = {"app": "typer", "group": "click"}.get(kind, "click-or-typer")
+            emit(words + [c["word"]], c, framework, known, hidden or c["hidden"], c["aliases"])
+        for c in unit["argparse"]:
+            if c.pop("_hidden"):
+                not_counted.append(_not_counted(c, "hidden"))
+            else:
+                commands.append(c)
+    # Typer: an app that is the program and holds one command and no sub-app runs that command as itself.
+    for unit in units:
+        for name, sym in unit["symbols"].items():
+            key = (unit["file"], name)
+            if sym["kind"] != "app" or key in parent_of or "callbackWord" in sym:
+                continue
+            if any(p == key for p, _e in parent_of.values()):
+                continue
+            own = [c for c in unit["commands"] if resolve(unit, c["parent"]) == key]
+            if len(own) == 1:
+                lone = next((c for c in commands if c["file"] == unit["file"] and c["line"] == own[0]["line"]
+                             and c["name"] == own[0]["word"]), None)
+                if lone is not None:
+                    commands.remove(lone)
+                    not_counted.append(_not_counted(lone, "program"))
+    return commands, not_counted
+
+
+def _read_argparse(nodes, calls, rel: str) -> list[dict]:
     """argparse's `add_parser` calls, in source order, each parser's path prefixing the parsers its subparsers
-    add."""
+    add. A parser added to subparsers this function does not see (a parameter, an attribute) may lack its
+    parents' words (`parentKnown` false); one with `help=argparse.SUPPRESS`, and the parsers under it, is
+    hidden."""
     targets = {}
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.value, ast.Call):
             if isinstance(node.targets[0], ast.Name):
                 targets[id(node.value)] = node.targets[0].id
-    calls = sorted(((n.lineno, n.col_offset, n, targets.get(id(n))) for n in ast.walk(tree)
-                    if isinstance(n, ast.Call) and _call_name(n)[1] in ("add_parser", "add_subparsers")),
-                   key=lambda c: (c[0], c[1]))
-    parser_paths: dict[str, list[str]] = {}
-    subparser_parents: dict[str, list[str]] = {}
+    calls = [(n.lineno, n.col_offset, n, targets.get(id(n))) for n in calls
+             if _call_name(n)[1] in ("add_parser", "add_subparsers")]
+    parser_paths: dict[str, tuple[list[str], bool, bool]] = {}
+    subparser_parents: dict[str, tuple[list[str], bool, bool]] = {}
     commands = []
     for line, _col, call, target in calls:
         recv, attr = _call_name(call)
         if attr == "add_subparsers" and target:
-            subparser_parents[target] = parser_paths.get(recv, []) if recv else []
+            subparser_parents[target] = parser_paths.get(recv, ([], True, False)) if recv else ([], True, False)
         elif attr == "add_parser" and call.args:
             name = _string(call.args[0])
             if not name:
                 continue
-            path = (subparser_parents.get(recv, []) if recv else []) + [name]
+            words, known, hidden = subparser_parents.get(recv, ([], False, False)) if recv else ([], False, False)
+            path = words + [name]
+            hidden = hidden or _suppressed(_keyword(call, "help"))
             aliases_node = _keyword(call, "aliases")
             aliases = ([_string(e) for e in aliases_node.elts if _string(e)]
                        if isinstance(aliases_node, (ast.List, ast.Tuple)) else [])
-            commands.append(_command(" ".join(path), rel, line, "argparse", aliases, end=_block_end(call)))
+            entry = _command(" ".join(path), rel, line, "argparse", aliases, end=_block_end(call), parent_known=known)
+            entry["_hidden"] = hidden
+            commands.append(entry)
             if target:
-                parser_paths[target] = path
+                parser_paths[target] = (path, known, hidden)
     return commands
 
 
@@ -467,13 +730,23 @@ def _matching_brace(code: str, open_at: int) -> int:
     return len(code)
 
 
-COMMAND_CALL_RE = re.compile(r"\.\s*command\s*\(\s*(?=['\"`])")
-NEW_COMMAND_RE = re.compile(r"\bnew\s+Command\s*\(\s*(?=['\"])")
+COMMAND_CALL_RE = re.compile(r"\.\s*command\s*\(\s*(?=['\"`\[])")
+NEW_COMMAND_RE = re.compile(r"\b(?:new\s+Command|createCommand)\s*\(\s*(?=['\"])")
+NAMELESS_COMMAND_RE = re.compile(
+    r"\b([A-Za-z_$][\w$]*)\s*=\s*(?:new\s+Command|createCommand)\s*\(\s*\)")
 BOUND_COMMAND_RE = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)\s*\.\s*command\s*\(")
-ALIAS_RE = re.compile(r"\.\s*alias(es)?\s*\(\s*")
+ASSIGNED_TO_RE = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*=\s*$")
+ADD_COMMAND_RE = re.compile(r"\.\s*addCommand\s*\(")
+PARSE_RE = re.compile(r"\.\s*parse(?:Async)?\s*\(")
+CHAIN_CALL_RE = re.compile(r"\.\s*(alias|aliases|hideHelp)\s*\(")
+HIDDEN_OPTION_RE = re.compile(r"\b(?:hidden|noHelp)\s*:\s*true\b")
+ROOT_RECEIVERS = frozenset({"program", "yargs"})
 SWITCH_RE = re.compile(r"\bswitch\s*\(")
 CASE_RE = re.compile(r"\bcase\s+(?=['\"])")
 OTHER_LABEL_RE = re.compile(r"(?:case\s[^:]*|default\s*):")
+# A line break ends a statement unless the code before it or after it continues the expression.
+_CONTINUES_AFTER = set(".,([{+-*/%&|=?:<>!~^")
+_CONTINUES_BEFORE = set(".?)]},+-*/%&|=:<>([")
 
 
 def _receiver(code: str, dot: int) -> str | None:
@@ -496,6 +769,72 @@ def _paren_close(code: str, open_at: int) -> int:
             if depth == 0:
                 return k
     return len(code)
+
+
+def _top_args(code: str, open_at: int, close_at: int) -> list[tuple[int, int]]:
+    """The (start, end) of each argument between the `(` at `open_at` and its `)`, white space trimmed."""
+    spans, depth, start = [], 0, open_at + 1
+    for k in range(open_at + 1, close_at):
+        ch = code[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            spans.append((start, k))
+            start = k + 1
+    spans.append((start, close_at))
+    trimmed = []
+    for a, b in spans:
+        while a < b and code[a].isspace():
+            a += 1
+        while b > a and code[b - 1].isspace():
+            b -= 1
+        if a < b:
+            trimmed.append((a, b))
+    return trimmed
+
+
+def _statement_end(code: str, offset: int) -> int:
+    """The offset that ends the statement holding `offset`: a `;`, or a line break that neither the code before
+    it nor the code after it continues, at the statement's own level, or the `}` of the block around it. Leaving
+    the parentheses of a call the statement wraps the command in (`addOptions(program.command('x')).action(f)`)
+    keeps going: the chain goes on after them."""
+    depth, n = 0, len(code)
+    for k in range(offset, n):
+        ch = code[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return k
+        elif ch == ";" and depth <= 0:
+            return k
+        elif ch == "\n" and depth <= 0:
+            before = k - 1
+            while before > offset and code[before] in " \t\r":
+                before -= 1
+            after = k + 1
+            while after < n and code[after].isspace():
+                after += 1
+            if code[before] not in _CONTINUES_AFTER and (after >= n or code[after] not in _CONTINUES_BEFORE):
+                return k
+    return n
+
+
+def _last_line(code: str, start: int, end: int, line_of) -> int:
+    """The line of the last character that is not white space in [start, end)."""
+    k = min(end, len(code)) - 1
+    while k > start and code[k].isspace():
+        k -= 1
+    return line_of(max(k, start))
+
+
+def _imports(strings, names: tuple[str, ...]) -> bool:
+    return any(s[2] in names or any(s[2].startswith(n + "/") for n in names) for s in strings)
 
 
 def _switch_kind(discriminant: str) -> str | None:
@@ -550,7 +889,8 @@ def _cases(code: str, strings, starts, body_open: int, body_close: int) -> list[
     return groups
 
 
-def read_js(text: str, rel: str) -> tuple[list[dict], list[str]]:
+def read_js(text: str, rel: str) -> tuple[list[dict], list[dict], list[str]]:
+    """commander, yargs and dispatch switches: (commands, the ones not counted, notes)."""
     code, strings = mask_js(text)
     starts = [s[0] for s in strings]
     newlines = [k for k, ch in enumerate(text) if ch == "\n"]
@@ -558,61 +898,150 @@ def read_js(text: str, rel: str) -> tuple[list[dict], list[str]]:
     def line_of(offset: int) -> int:
         return bisect.bisect_right(newlines, offset - 1) + 1
 
-    commands: list[dict] = []
-    # commander and yargs: `.command('name ...')`, a bound receiver prefixing the commands added to it.
-    bound: dict[str, list[str]] = {}
-    binding = {m.start(): m.group(1) for m in BOUND_COMMAND_RE.finditer(code)}
-    binding_at = {}
-    for start, var in binding.items():
-        call = code.find(".", start)
-        binding_at[code.find("command", call)] = var
-    found = []
+    uses_yargs = _imports(strings, ("yargs",))
+    uses_commander = _imports(strings, ("commander", "@commander-js/extra-typings"))
+    nodes: list[dict] = []  # each `.command(` call and `new Command('x')`, in source order
+    calls = []
     for m in COMMAND_CALL_RE.finditer(code):
-        literal = _string_at(strings, starts, m.end())
-        if literal is None:
+        open_at = code.find("(", m.start())
+        close = _paren_close(code, open_at)
+        args = _top_args(code, open_at, close)
+        if not args:
             continue
-        name = _first_word(literal[2])
-        if name is None:
-            continue
-        recv = _receiver(code, m.start())
-        path = bound.get(recv, []) + [name] if recv else [name]
-        var = next((v for at, v in binding_at.items() if m.start() <= at <= m.end()), None)
-        if var:
-            bound[var] = path
-        found.append((m.start(), path, "commander"))
+        first, aliases = args[0], []
+        if code[first[0]] == "[":  # yargs: `.command(['serve [port]', 's'], ...)`
+            words = [_first_word(s[2]) for s in strings if first[0] < s[0] < first[1]]
+            words = [w for w in words if w]
+            if not words:
+                continue
+            name, aliases, array = words[0], words[1:], True
+        else:
+            literal = _string_at(strings, starts, first[0])
+            name = _first_word(literal[2]) if literal else None
+            if name is None:
+                continue
+            array = False
+        second = code[args[1][0]:args[1][1]] if len(args) > 1 else ""
+        described = array or (second[:1] in ("'", '"', "`")) or second == "false"
+        hidden = second == "false" or (second.startswith("{") and bool(HIDDEN_OPTION_RE.search(second)))
+        if described:
+            framework = "commander" if uses_commander and not uses_yargs else "yargs"
+        else:
+            framework = "yargs" if uses_yargs and not uses_commander else "commander"
+        calls.append((m.start(), close))
+        nodes.append({"offset": m.start(), "close": close, "name": name, "aliases": aliases, "hidden": hidden,
+                      "framework": framework, "receiver": _receiver(code, m.start()), "var": None, "parent": None,
+                      "returnsCommand": not described, "kind": "call"})
+    for start, var in ((m.start(), m.group(1)) for m in BOUND_COMMAND_RE.finditer(code)):
+        at = code.find("command", code.find(".", start))
+        node = next((n for n in nodes if n["kind"] == "call" and n["offset"] <= at <= n["close"]), None)
+        if node is not None and node["returnsCommand"]:
+            node["var"] = var
     for m in NEW_COMMAND_RE.finditer(code):
         literal = _string_at(strings, starts, m.end())
         name = _first_word(literal[2]) if literal else None
-        if name:
-            found.append((m.start(), [name], "commander"))
-    found.sort()
-    for index, (offset, path, framework) in enumerate(found):
-        following = found[index + 1][0] if index + 1 < len(found) else len(code)
-        aliases = []
-        for a in ALIAS_RE.finditer(code, offset, following):
-            close = _paren_close(code, code.find("(", a.start()))
-            aliases += [s[2] for s in strings if a.end() <= s[0] < close]
-        end = line_of(following) - 1 if index + 1 < len(found) else line_of(_statement_end(code, offset))
-        commands.append(_command(" ".join(path), rel, line_of(offset), framework, aliases,
-                                 end=max(end, line_of(offset))))
+        if name is None:
+            continue
+        bound = ASSIGNED_TO_RE.search(code[max(0, m.start() - 120):m.start()])
+        open_at = code.find("(", m.start())
+        nodes.append({"offset": m.start(), "close": _paren_close(code, open_at), "name": name, "aliases": [],
+                      "hidden": False, "framework": "commander", "receiver": None,
+                      "var": bound.group(1) if bound else None, "parent": None, "returnsCommand": True,
+                      "kind": "new"})
+    nodes.sort(key=lambda n: n["offset"])
+    by_var = {}
+    for n in nodes:
+        if n["var"]:
+            by_var.setdefault(n["var"], n)
+    programs = {_receiver(code, m.start()) for m in PARSE_RE.finditer(code)} - {None}
+    roots = programs | ROOT_RECEIVERS | {m.group(1) for m in NAMELESS_COMMAND_RE.finditer(code)}
+    # `parent.addCommand(db)`, `parent.addCommand(new Command('x'), {hidden: true})`
+    for m in ADD_COMMAND_RE.finditer(code):
+        open_at = code.find("(", m.start())
+        close = _paren_close(code, open_at)
+        args = _top_args(code, open_at, close)
+        if not args:
+            continue
+        a, b = args[0]
+        child = by_var.get(code[a:b]) if re.fullmatch(r"[A-Za-z_$][\w$]*", code[a:b]) else next(
+            (n for n in nodes if n["kind"] == "new" and a <= n["offset"] < b), None)
+        if child is None or child["parent"] is not None:
+            continue
+        child["parent"] = _receiver(code, m.start()) or ""
+        if len(args) > 1 and HIDDEN_OPTION_RE.search(code[args[1][0]:args[1][1]]):
+            child["hidden"] = True
+    # Each command's chain: what follows its call up to its statement's end or the next command the statement
+    # declares. commander's `.command('x')` returns the new command, so an `.alias()` or `.hideHelp()` on that
+    # chain is the command's; yargs' and commander's described form return the program, so theirs are not.
+    for index, n in enumerate(nodes):
+        end = _statement_end(code, n["offset"])
+        following = next((o["offset"] for o in nodes[index + 1:] if o["offset"] > n["close"]), len(code))
+        chain_end = min(end, following)
+        if n["returnsCommand"]:
+            depth = 0
+            k = n["close"] + 1
+            while k < chain_end:
+                ch = code[k]
+                if ch in "([{":
+                    depth += 1
+                elif ch in ")]}":
+                    depth -= 1
+                elif ch == "." and depth <= 0:
+                    call = CHAIN_CALL_RE.match(code, k)
+                    if call:
+                        close = _paren_close(code, code.find("(", call.start()))
+                        if call.group(1) == "hideHelp":
+                            n["hidden"] = True
+                        else:
+                            n["aliases"] += [_first_word(s[2]) or s[2] for s in strings
+                                             if call.end() - 1 <= s[0] < close]
+                        k = close + 1
+                        continue
+                k += 1
+        n["line"] = line_of(n["offset"])
+        n["end"] = max(_last_line(code, n["offset"], chain_end, line_of), n["line"])
+
+    def is_program(node) -> bool:
+        """`const program = new Command('mytool')`, run by `.parse()`: the program itself, no command."""
+        return node["kind"] == "new" and node["parent"] is None and node["var"] in (programs | ROOT_RECEIVERS)
+
+    def under(var, depth):
+        """(words, parent known, hidden) of the commands added to `var`: a command it is bound to, the program
+        (a receiver `.parse()` runs, `program`, a nameless `new Command()`), or a variable the file does not
+        bind (a parameter, an import), whose path is unknown."""
+        node = by_var.get(var)
+        if node is None:
+            return [], var in roots, False
+        return path_of(node, depth + 1)
+
+    def path_of(node, depth=0):
+        if depth > 50:
+            return [], False, False
+        if is_program(node):
+            return [], True, node["hidden"]
+        if node["kind"] == "call":
+            # a call on a call (`yargs(argv).command(...)`, `program.name('x').command(...)`) is the program's
+            words, known, hidden = under(node["receiver"], depth) if node["receiver"] else ([], True, False)
+        elif node["parent"] is not None:
+            words, known, hidden = under(node["parent"], depth) if node["parent"] else ([], False, False)
+        else:
+            words, known, hidden = [], False, False  # a `new Command('x')` no `addCommand` in the file attaches
+        return words + [node["name"]], known, hidden or node["hidden"]
+
+    commands, not_counted = [], []
+    for n in nodes:
+        if is_program(n):
+            not_counted.append(_not_counted(_command(n["name"], rel, n["line"], "commander"), "program"))
+            continue
+        words, known, hidden = path_of(n)
+        entry = _command(" ".join(words), rel, n["line"], n["framework"], [a for a in n["aliases"] if a],
+                         end=n["end"], parent_known=known)
+        if hidden:
+            not_counted.append(_not_counted(entry, "hidden"))
+        else:
+            commands.append(entry)
     commands += _read_switches(code, strings, starts, rel, line_of)
-    return commands, []
-
-
-def _statement_end(code: str, offset: int) -> int:
-    """The `;` that ends the statement holding `offset` at its own depth, else the code's end."""
-    depth = 0
-    for k in range(offset, len(code)):
-        ch = code[k]
-        if ch in "({[":
-            depth += 1
-        elif ch in ")}]":
-            depth -= 1
-            if depth < 0:
-                return k
-        elif ch == ";" and depth <= 0:
-            return k
-    return len(code)
+    return commands, not_counted, []
 
 
 def _read_switches(code: str, strings, starts, rel: str, line_of) -> list[dict]:
@@ -700,10 +1129,61 @@ def mask_go(text: str) -> tuple[str, list[tuple[int, int, str]]]:
 
 USE_RE = re.compile(r"\bUse\s*:\s*(?=[\"`])")
 ALIASES_RE = re.compile(r"\bAliases\s*:\s*\[\]\s*string\s*\{")
+HIDDEN_RE = re.compile(r"\bHidden\s*:\s*true\b")
 GO_FUNC_RE = re.compile(r"^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)", re.MULTILINE)
+GO_IMPORT_RE = re.compile(r"^import\s*(\()?", re.MULTILINE)
+GO_ASSIGNED_RE = re.compile(r"\b([A-Za-z_]\w*)\s*:?=\s*&?\s*$")
+GO_RETURN_RE = re.compile(r"\breturn\s+&?([A-Za-z_]\w*)\s*$", re.MULTILINE)
+GO_CALL_ASSIGN_RE = re.compile(r"\b([A-Za-z_]\w*)\s*:?=\s*(?:([A-Za-z_]\w*)\s*\.\s*)?([A-Za-z_]\w*)\s*\(")
+GO_ADD_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\.\s*(AddCommand|AddGroup)\s*\(")
+GO_EXECUTE_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\.\s*Execute(?:C|Context|ContextC)?\s*\(")
+GO_CALL_ARG_RE = re.compile(r"(?:([A-Za-z_]\w*)\s*\.\s*)?([A-Za-z_]\w*)\s*\(")
+GO_SELECTOR_RE = re.compile(r"([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)")
+ROOT_NAME_RE = re.compile(r"root", re.IGNORECASE)
 
 
-def read_go(text: str, rel: str) -> tuple[list[dict], list[str]]:
+def _go_imports(code: str, strings) -> dict[str, str]:
+    """Each import's name in the file (its alias, else its path's last element, a `/vN` suffix skipped) and its
+    path."""
+    imports = {}
+    for m in GO_IMPORT_RE.finditer(code):
+        end = _paren_close(code, m.end() - 1) if m.group(1) else code.find("\n", m.end())
+        end = len(code) if end < 0 else end
+        for s in strings:
+            if not (m.end() <= s[0] < end) or "\n" in s[2]:
+                continue
+            line_start = code.rfind("\n", 0, s[0]) + 1
+            alias = code[line_start:s[0]].strip()
+            if m.group(1) is None and alias.startswith("import"):
+                alias = alias[len("import"):].strip()
+            parts = s[2].split("/")
+            default = parts[-2] if len(parts) > 1 and re.fullmatch(r"v\d+", parts[-1]) else parts[-1]
+            if alias in ("_", "."):
+                continue
+            imports[alias or default] = s[2]
+    return imports
+
+
+def _flatten(code: str, open_at: int, close_at: int) -> str:
+    """The text between a `{` and its `}` with what nested brackets hold blanked: the literal's own fields."""
+    out, depth = [], 0
+    for k in range(open_at + 1, close_at):
+        ch = code[k]
+        if ch in "([{":
+            depth += 1
+            out.append(ch if depth == 1 else " ")
+        elif ch in ")]}":
+            out.append(ch if depth == 1 else " ")
+            depth -= 1
+        else:
+            out.append(ch if depth == 0 or ch == "\n" else " ")
+    return "".join(out)
+
+
+def go_unit(text: str, rel: str) -> tuple[dict, list[str]]:
+    """One Go file's cobra commands (each `&cobra.Command{...}` literal with a `Use:` field), what each is bound
+    to (a variable, the function returning it), and its `AddCommand` calls, before they are linked across
+    packages."""
     code, strings = mask_go(text)
     starts = [s[0] for s in strings]
     newlines = [k for k, ch in enumerate(text) if ch == "\n"]
@@ -711,29 +1191,196 @@ def read_go(text: str, rel: str) -> tuple[list[dict], list[str]]:
     def line_of(offset: int) -> int:
         return bisect.bisect_right(newlines, offset - 1) + 1
 
-    funcs = [(m.start(), m.group(1)) for m in GO_FUNC_RE.finditer(code)]
-    uses = [m for m in USE_RE.finditer(code)]
-    commands = []
-    for index, m in enumerate(uses):
-        literal = _string_at(strings, starts, m.end())
+    imports = _go_imports(code, strings)
+    cobra = next((a for a, p in imports.items() if p == "github.com/spf13/cobra"), "cobra")
+    literal_re = re.compile(r"\b%s\s*\.\s*Command\s*\{" % re.escape(cobra))
+    funcs = []
+    for m in GO_FUNC_RE.finditer(code):
+        closing = re.compile(r"^}", re.MULTILINE).search(code, m.end())
+        funcs.append((m.start(), closing.start() if closing else len(code), m.group(1)))
+
+    def enclosing(offset):
+        return next(((s, e, name) for s, e, name in funcs if s <= offset <= e), None)
+
+    def own_level(offset) -> bool:
+        """Whether `offset` sits in its function's own body, not in a closure inside it."""
+        fn = enclosing(offset)
+        return fn is None or code.count("{", fn[0], offset) - code.count("}", fn[0], offset) == 1
+
+    literals = []
+    for m in literal_re.finditer(code):
+        brace = code.find("{", m.start())
+        close = _matching_brace(code, brace)
+        fields = _flatten(code, brace, close)
+        use = USE_RE.search(fields)
+        literal = _string_at(strings, starts, brace + 1 + use.end()) if use else None
         name = _first_word(literal[2]) if literal else None
         if name is None:
             continue
-        following = uses[index + 1].start() if index + 1 < len(uses) else len(code)
         aliases = []
-        for a in ALIASES_RE.finditer(code, m.end(), following):
-            close = _matching_brace(code, code.find("{", a.start()))
-            aliases += [s[2] for s in strings if a.end() <= s[0] < close]
-        k = bisect.bisect_right([f[0] for f in funcs], m.start()) - 1
-        function, function_line, end_offset = None, None, following
-        if k >= 0:
-            fn_start, function = funcs[k]
-            function_line = line_of(fn_start)
-            closing = re.compile(r"^}", re.MULTILINE).search(code, m.start())
-            end_offset = min(following, closing.start() if closing else len(code))
-        commands.append(_command(name, rel, line_of(m.start()), "cobra", aliases, function, function_line,
-                                 end=max(line_of(end_offset), line_of(m.start()))))
-    return commands, []
+        for a in ALIASES_RE.finditer(fields):
+            open_at = brace + 1 + a.end() - 1
+            aliases += [s[2] for s in strings if open_at < s[0] < _matching_brace(code, open_at)]
+        fn = enclosing(m.start())
+        bound = GO_ASSIGNED_RE.search(code[max(0, m.start() - 80):m.start()])
+        literals.append({"index": len(literals), "name": name, "aliases": aliases,
+                         "hidden": bool(HIDDEN_RE.search(fields)), "offset": m.start(), "close": close,
+                         "own": own_level(m.start()),
+                         "line": line_of(brace + 1 + use.start()), "var": bound.group(1) if bound else None,
+                         "func": fn[2] if fn else None, "functionLine": line_of(fn[0]) if fn else None,
+                         "end": line_of(fn[1] if fn else close)})
+    # The command a constructor returns: the one its own `return cmd` names (a closure's return is not its),
+    # else its first.
+    returns = {}
+    for s, e, name in funcs:
+        for r in GO_RETURN_RE.finditer(code, s, e):
+            if not own_level(r.start()):
+                continue
+            hit = next((lit for lit in literals if lit["func"] == name and lit["var"] == r.group(1) and lit["own"]),
+                       None)
+            if hit is not None:
+                returns.setdefault(name, hit["index"])
+        if name not in returns:
+            first = next((lit for lit in literals if lit["func"] == name), None)
+            if first is not None:
+                returns[name] = first["index"]
+    # `loginCmd := authLoginCmd.NewCmdLogin(f, nil)`, then `cmd.AddCommand(loginCmd)`
+    assigned = {}
+    for m in GO_CALL_ASSIGN_RE.finditer(code):
+        fn = enclosing(m.start())
+        assigned.setdefault((fn[2] if fn else None, m.group(1)), (m.group(2), m.group(3)))
+    adds = []
+    for m in GO_ADD_RE.finditer(code):
+        open_at = code.find("(", m.end() - 1)
+        args = _top_args(code, open_at, _paren_close(code, open_at))
+        fn = enclosing(m.start())
+        if m.group(2) == "AddCommand":
+            parent, children = m.group(1), args
+        elif m.group(1) in imports and args and re.fullmatch(r"[A-Za-z_]\w*", code[args[0][0]:args[0][1]]):
+            # a helper such as gh's `cmdutil.AddGroup(cmd, "Title", children...)`
+            parent, children = code[args[0][0]:args[0][1]], args[2:]
+        else:
+            continue
+        kids = []
+        for a, b in children:
+            expr = code[a:b]
+            inline = next((lit["index"] for lit in literals if a <= lit["offset"] < b), None)
+            if inline is not None:
+                kids.append(("literal", inline))
+            elif re.fullmatch(r"[A-Za-z_]\w*", expr):
+                call = assigned.get((fn[2] if fn else None, expr))
+                kids.append(("var", expr, call))
+            elif (call := GO_CALL_ARG_RE.match(expr)) is not None:
+                kids.append(("call", call.group(1), call.group(2)))
+            elif (sel := GO_SELECTOR_RE.fullmatch(expr)) is not None:
+                kids.append(("pkgvar", sel.group(1), sel.group(2)))
+        adds.append({"parent": parent, "func": fn[2] if fn else None, "children": kids})
+    executes = {m.group(1) for m in GO_EXECUTE_RE.finditer(code)}
+    folder = rel.rpartition("/")[0]
+    return {"file": rel, "dir": folder, "imports": imports, "literals": literals, "returns": returns,
+            "adds": adds, "executes": executes}, []
+
+
+def link_go(units: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The cobra commands of the Go units, each under the command an `AddCommand` call (or gh's
+    `cmdutil.AddGroup`) adds it to, across packages by import path: `pr merge`, not `merge`. The root command (one
+    no call adds, that adds others, whose variable or constructor is named for the root or that the code
+    executes) is the program and not counted; a command nothing the reader resolved adds has `parentKnown`
+    false."""
+    folders = {u["dir"] for u in units}
+    by_dir: dict[str, list[dict]] = {}
+    for u in units:
+        by_dir.setdefault(u["dir"], []).append(u)
+
+    def folder_of(unit, alias):
+        if alias is None:
+            return unit["dir"]
+        path = unit["imports"].get(alias)
+        if path is None:
+            return None
+        hits = [d for d in folders if d and (path == d or path.endswith("/" + d))]
+        return max(hits, key=len) if hits else None
+
+    def package_var(folder, var):
+        for u in by_dir.get(folder, []):
+            for lit in u["literals"]:
+                if lit["func"] is None and lit["var"] == var:
+                    return (u["file"], lit["index"])
+        return None
+
+    def local(unit, func, var):
+        hits = [lit for lit in unit["literals"] if lit["func"] == func and lit["var"] == var and func is not None]
+        hits.sort(key=lambda lit: not lit["own"])  # the function's own variable before a closure's
+        return (unit["file"], hits[0]["index"]) if hits else package_var(unit["dir"], var)
+
+    def constructor(folder, func):
+        for u in by_dir.get(folder, []):
+            if func in u["returns"]:
+                return (u["file"], u["returns"][func])
+        return None
+
+    parent_of = {}
+    for unit in units:
+        for add in unit["adds"]:
+            parent = local(unit, add["func"], add["parent"]) or UNKNOWN
+            for kid in add["children"]:
+                if kid[0] == "literal":
+                    child = (unit["file"], kid[1])
+                elif kid[0] == "var":
+                    child = local(unit, add["func"], kid[1])
+                    if child is None and kid[2] is not None:
+                        folder = folder_of(unit, kid[2][0])
+                        child = constructor(folder, kid[2][1]) if folder is not None else None
+                elif kid[0] == "call":
+                    folder = folder_of(unit, kid[1])
+                    child = constructor(folder, kid[2]) if folder is not None else None
+                else:
+                    folder = folder_of(unit, kid[1])
+                    child = package_var(folder, kid[2]) if folder is not None else None
+                if child is not None and child != parent:
+                    parent_of.setdefault(child, parent)
+    literal = {(u["file"], lit["index"]): lit for u in units for lit in u["literals"]}
+    unit_of = {u["file"]: u for u in units}
+    has_children = {p for p in parent_of.values() if p is not UNKNOWN}
+
+    def is_root(key):
+        lit = literal[key]
+        named = any(ROOT_NAME_RE.search(n or "") for n in (lit["var"], lit["func"]))
+        return key not in parent_of and key in has_children and (
+            named or (lit["var"] is not None and any(lit["var"] in u["executes"]
+                                                     for u in by_dir.get(unit_of[key[0]]["dir"], []))))
+
+    memo = {}
+
+    def path_of(key, depth=0):
+        if key is UNKNOWN or depth > 50:
+            return [], False, False
+        if key in memo:
+            return memo[key]
+        lit = literal[key]
+        if is_root(key):
+            memo[key] = ([], True, lit["hidden"])
+            return memo[key]
+        if key not in parent_of:
+            memo[key] = ([lit["name"]], False, lit["hidden"])
+            return memo[key]
+        words, known, hidden = path_of(parent_of[key], depth + 1)
+        memo[key] = (words + [lit["name"]], known and parent_of[key] is not UNKNOWN, hidden or lit["hidden"])
+        return memo[key]
+
+    commands, not_counted = [], []
+    for key, lit in literal.items():
+        entry_args = (key[0], lit["line"], "cobra", lit["aliases"], lit["func"], lit["functionLine"], lit["end"])
+        if is_root(key):
+            not_counted.append(_not_counted(_command(lit["name"], *entry_args), "program"))
+            continue
+        words, known, hidden = path_of(key)
+        entry = _command(" ".join(words), *entry_args, parent_known=known)
+        if hidden:
+            not_counted.append(_not_counted(entry, "hidden"))
+        else:
+            commands.append(entry)
+    return commands, not_counted
 
 
 # --------------------------------------------------------------------------
@@ -741,14 +1388,17 @@ def read_go(text: str, rel: str) -> tuple[list[dict], list[str]]:
 # --------------------------------------------------------------------------
 
 
-def _trim_spans(commands: list[dict]) -> None:
-    """End each command's span before the next command its file declares, from the earliest line its declaration
-    or its function starts on."""
+def _trim_spans(commands: list[dict], others: list[dict] = ()) -> None:
+    """End each command's span before the next command its file declares, counted or not, from the earliest line
+    its declaration or its function starts on."""
     by_file: dict[str, list[dict]] = {}
     for c in commands:
         by_file.setdefault(c["file"], []).append(c)
-    for listed in by_file.values():
-        starts = sorted({min(c["line"], c["functionLine"] or c["line"]) for c in listed})
+    declared: dict[str, set[int]] = {}
+    for o in others:
+        declared.setdefault(o["file"], set()).add(o["line"])
+    for file, listed in by_file.items():
+        starts = sorted({min(c["line"], c["functionLine"] or c["line"]) for c in listed} | declared.get(file, set()))
         for c in listed:
             start = min(c["line"], c["functionLine"] or c["line"])
             later = [s for s in starts if s > c["line"]]
@@ -767,7 +1417,8 @@ def read(source_root: str, brief: str | None = None) -> dict:
         scope = _coverage_inputs().read_brief(brief)["scope"]
         include, exclude = scope["include"], scope["exclude"]
     files, skipped = source_files(root, include, exclude)
-    commands, warnings = [], []
+    commands, not_counted, warnings = [], [], []
+    python_units, go_units = [], []
     for rel in files:
         try:
             text = (root / rel).read_bytes().decode("utf-8-sig")
@@ -775,11 +1426,25 @@ def read(source_root: str, brief: str | None = None) -> dict:
             skipped.append({"file": rel, "reason": f"unreadable: {type(exc).__name__}"})
             continue
         suffix = Path(rel).suffix.lower()
-        reader = read_python if suffix in PYTHON_EXTENSIONS else read_js if suffix in JS_EXTENSIONS else read_go
-        found, notes = reader(text, rel)
-        commands += found
+        if suffix in PYTHON_EXTENSIONS:
+            unit, notes = python_unit(text, rel)
+            if unit is not None:
+                python_units.append(unit)
+        elif suffix in JS_EXTENSIONS:
+            found, hidden, notes = read_js(text, rel)
+            commands += found
+            not_counted += hidden
+        else:
+            unit, notes = go_unit(text, rel)
+            go_units.append(unit)
         warnings += notes
-    _trim_spans(commands)
+    # Python and Go commands are linked across files: a group, app or cobra command one file declares is the
+    # parent of commands another adds to it.
+    for link, units in ((link_python, python_units), (link_go, go_units)):
+        found, hidden = link(units)
+        commands += found
+        not_counted += hidden
+    _trim_spans(commands, not_counted)
     # One command per path and file: a path one file declares twice (a parser built in two branches) keeps its
     # first declaration. Two files may declare one path: a cobra `create` in each command package is a command of
     # each (`pr create`, `issue create`), whose parent no static read of `Use:` knows.
@@ -795,8 +1460,9 @@ def read(source_root: str, brief: str | None = None) -> dict:
     for c in unique:
         frameworks[c["framework"]] = frameworks.get(c["framework"], 0) + 1
     return {"commands": unique, "frameworks": dict(sorted(frameworks.items())), "filesRead": len(files),
-            "files": sorted({c["file"] for c in unique}), "skipped": skipped, "warnings": warnings,
-            "scope": {"include": include, "exclude": exclude}}
+            "files": sorted({c["file"] for c in unique}),
+            "notCounted": sorted(not_counted, key=lambda c: (c["file"], c["line"], c["name"])),
+            "skipped": skipped, "warnings": warnings, "scope": {"include": include, "exclude": exclude}}
 
 
 # --------------------------------------------------------------------------
@@ -880,9 +1546,21 @@ def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | 
             out["notes"].append(f"the export surface was asked for ({asked_by}) and counts no name: the run halts "
                                 "`indeterminate-surface` as it did before the command surface")
             return out
+        frameworks = {c.get("framework") for c in commands.get("commands") or [] if isinstance(c, dict)}
+        if asked != "command" and not frameworks - {"dispatch-switch"}:
+            # A `switch` on a command name is no sign of a CLI by itself (a webview's `switch (message.command)`):
+            # without a framework's declaration or a request, the run halts as it did, its scope advice intact.
+            out["notes"].append(f"the export surface counts no name, and the {count} commands the static reader "
+                                "found sit in a dispatch switch only, which a program that is no CLI may hold too: "
+                                "the run halts `indeterminate-surface` as it did. If the skill documents a CLI, "
+                                "pass `--surface command` or set `scope.coverage_surface: command` in the brief")
+            return out
         out.update({"verdict": "command", "why": "no-export-surface"})
         out["notes"].append(f"the export surface counts no name, so the {count} commands the source declares decide "
-                            "the verdict, where the run used to halt `indeterminate-surface`")
+                            "the verdict, where the run used to halt `indeterminate-surface`; Signature Accuracy "
+                            "and Type Coverage are skipped, as no export was compared. If the skill documents a "
+                            "library, its scope may miss the entry point: check `scope.include` in the brief and "
+                            "the skill's source root")
         return out
     if asked == "command":
         out.update({"verdict": "command", "why": "requested", "shadow": "export"})

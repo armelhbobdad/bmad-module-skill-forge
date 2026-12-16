@@ -543,12 +543,19 @@ def command_words(name):
     return [w for w in name.split() if COMMAND_WORD_RE.fullmatch(w)]
 
 
-def _names_command(words, path):
+def _names_command(words, path, parent_unknown=False):
     """Whether a documented command's `words` name the declared command `path` (its words): the path opens
     them, or follows their first word, the program's name (`qmd collection add` names `collection add`, and
-    `collection`, its parent, which it documents a subcommand of; it names no `add` of the root)."""
+    `collection`, its parent, which it documents a subcommand of; it names no `add` of the root). A command whose
+    parents the reader could not see (`parentKnown` false: a group another module defines) is also named by words
+    that end with its path (`tool db migrate` names such a `migrate`)."""
     k = len(path)
-    return bool(path) and (words[:k] == path or words[1:1 + k] == path)
+    return bool(path) and (words[:k] == path or words[1:1 + k] == path
+                           or (parent_unknown and len(words) >= k and words[len(words) - k:] == path))
+
+
+def _ends_with(longer, shorter):
+    return len(longer) >= len(shorter) and longer[len(longer) - len(shorter):] == shorter
 
 
 def _declared_paths(command):
@@ -562,7 +569,7 @@ def _declared_paths(command):
 
 
 def _command_label(command, homonyms):
-    """A declared command's name, with its place when another file declares the same name (cobra's `create`)."""
+    """A declared command's name, with its place when another file declares the same name."""
     name = command["name"]
     return f"{name} ({command['file']}:{command['line']})" if name in homonyms else name
 
@@ -583,8 +590,9 @@ def _command_surface(inp, doc_text=None):
     """The command branch: the commands the source declares (read-command-surface.py read) as the denominator,
     each documented when a documented `command` entry's own citations name its declaration (the queue's rule:
     `[AST:src/cli.py:L40]` at the place of `tool deploy`) or the entry's name names it (`qmd collection add`
-    names `collection add`, an alias included). Stale is not judged: a documented command the reader did not
-    find may sit in a framework it does not read."""
+    names `collection add`, an alias included; see _names_command for a command whose parents are unknown).
+    Stale is not judged: a documented command the reader did not find may sit in a framework it does not read.
+    The commands `read` left out (hidden ones, the program itself) are listed as `notCounted`, never counted."""
     declared = [c for c in inp["commands"] if isinstance(c, dict) and isinstance(c.get("name"), str)
                 and c["name"].strip() and isinstance(c.get("file"), str)]
     if not declared:
@@ -613,18 +621,31 @@ def _command_surface(inp, doc_text=None):
     for c in declared:
         counts[c["name"]] = counts.get(c["name"], 0) + 1
     homonyms = {name for name, n in counts.items() if n > 1}
+    # A command whose parents the reader could not see is named by its own words, which another declared command
+    # may end with (a cobra `create` in each package no `AddCommand` the reader resolved adds): a documented name
+    # cannot tell those apart, so only a citation binds them. Commands whose full paths are known are told apart
+    # by their paths; two that declare one path (two entry points) are both named by it.
+    paths = [_declared_paths(c) for c in declared]
+    unsure = set()
+    for i, c in enumerate(declared):
+        if c.get("parentKnown") is not False:
+            continue
+        if any(j != i and any(_ends_with(other, own) for other in paths[j] for own in paths[i])
+               for j in range(len(declared))):
+            unsure.add(i)
     # each entry's words and own citations, read once
     read = [(entry, command_words(entry["name"]), _command_citations(entry, doc_lines, places) if root else set())
             for entry in entries]
     bindings, bound_entries = [], set()
-    for c in declared:
+    for i, c in enumerate(declared):
+        parent_unknown = c.get("parentKnown") is False
         lines = [v for v in (c.get("line"), c.get("functionLine")) if isinstance(v, int) and not isinstance(v, bool)]
         start = min(lines) if lines else None
         end = c["end"] if isinstance(c.get("end"), int) and start is not None and c["end"] >= start else start
         by, named_by = set(), []
         for entry, words, citations in read:
             hit = False
-            if c["name"] not in homonyms and any(_names_command(words, p) for p in _declared_paths(c)):
+            if i not in unsure and any(_names_command(words, p, parent_unknown) for p in paths[i]):
                 by.add("name")
                 hit = True
             if start is not None and citations and _inventory().cites_declaration(citations, c["file"], start, end):
@@ -658,6 +679,9 @@ def _command_surface(inp, doc_text=None):
         "unbound": sorted({e["name"] for e in entries} - bound_entries),
         "frameworks": inp.get("commandFrameworks") or {},
         "commandFiles": sorted({c["file"] for c in declared}),
+        "notCounted": [{k: n.get(k) for k in ("name", "file", "line", "why")}
+                       for n in inp.get("commandNotCounted") or []
+                       if isinstance(n, dict) and isinstance(n.get("name"), str)],
     }
 
 
@@ -1243,6 +1267,11 @@ def render_command(coverage, signatures=None):
     if unbound:
         lines.append("- **Documented Commands That Name No Declared Command:** "
                      + ", ".join(f"`{name}`" for name in unbound))
+    left_out = [n for n in coverage.get("notCounted") or [] if isinstance(n, dict) and isinstance(n.get("name"), str)]
+    if left_out:
+        why = {"hidden": "hidden", "program": "the program itself"}
+        lines.append("- **Declared, Not Counted:** " + ", ".join(
+            f"`{n['name']}` ({why.get(n.get('why'), n.get('why'))})" for n in left_out))
     calls = [_borderline(item, who) for data, who in ((coverage, "inventory reader"), (signatures, "signature judge"))
              if data is not None and isinstance(data.get("undecided"), list)
              for item in data["undecided"] if isinstance(item, dict)]
@@ -1362,6 +1391,7 @@ def apply_file_inputs(inp, args):
                                  "(no `commands` list)")
         inp["commands"] = data["commands"]
         inp["commandFrameworks"] = data.get("frameworks") if isinstance(data.get("frameworks"), dict) else {}
+        inp["commandNotCounted"] = data.get("notCounted") if isinstance(data.get("notCounted"), list) else []
     if args.verified is not None:
         data = _read_json_file(args.verified, "--verified")
         if not isinstance(data, dict):

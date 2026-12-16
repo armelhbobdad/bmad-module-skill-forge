@@ -86,9 +86,11 @@ def test_click_commands_and_groups_take_their_names_and_paths(tmp_path):
     assert _names(result) == {"init-db": [], "serve": [], "db": [], "db migrate-command": ["migrate"]}
     serve = next(c for c in result["commands"] if c["name"] == "serve")
     assert (serve["file"], serve["line"], serve["function"], serve["framework"]) == \
-        ("app/cli.py", 11, "run_server", "click-or-typer")
-    # a `group` decorator is click's alone; `@cli.command()` may be either framework's
-    assert result["frameworks"] == {"click": 1, "click-or-typer": 3}
+        ("app/cli.py", 11, "run_server", "click")
+    # a command decorated on a click group is click's; the root group is the program, listed as not counted
+    assert result["frameworks"] == {"click": 4}
+    assert [(c["name"], c["why"]) for c in result["notCounted"]] == [("cli", "program")]
+    assert all(c["parentKnown"] for c in result["commands"])
 
 
 TYPER = '''import typer
@@ -208,6 +210,370 @@ def test_cobra_use_fields_take_their_constructor(tmp_path):
     ]
 
 
+GH_ROOT = """package root
+import (
+	"github.com/spf13/cobra"
+	prCmd "github.com/cli/cli/v2/pkg/cmd/pr"
+	authCmd "github.com/cli/cli/v2/pkg/cmd/auth"
+	telemetryCmd "github.com/cli/cli/v2/pkg/cmd/send-telemetry"
+)
+func NewCmdRoot(f *Factory) *cobra.Command {
+	cmd := &cobra.Command{
+		Use: "gh <command> <subcommand> [flags]",
+	}
+	cmd.AddCommand(prCmd.NewCmdPR(f))
+	cmd.AddCommand(authCmd.NewCmdAuth(f))
+	cmd.AddCommand(telemetryCmd.NewCmdSendTelemetry(f))
+	return cmd
+}
+"""
+GH_PR = """package pr
+import (
+	"github.com/spf13/cobra"
+	cmdMerge "github.com/cli/cli/v2/pkg/cmd/pr/merge"
+	cmdCreate "github.com/cli/cli/v2/pkg/cmd/pr/create"
+	"github.com/cli/cli/v2/pkg/cmdutil"
+)
+func NewCmdPR(f *Factory) *cobra.Command {
+	cmd := &cobra.Command{
+		Use: "pr <command>",
+	}
+	cmdutil.AddGroup(cmd, "General commands", cmdCreate.NewCmdCreate(f, nil), cmdMerge.NewCmdMerge(f, nil))
+	return cmd
+}
+"""
+GH_LEAF = """package {pkg}
+import "github.com/spf13/cobra"
+func NewCmd{fn}(f *Factory, runF func() error) *cobra.Command {{
+	cmd := &cobra.Command{{
+		Use:     "{use}",
+		Aliases: []string{{"{alias}"}},
+	}}
+	return cmd
+}}
+"""
+# The constructor returns `leaf`; the `return cmd` of the closure inside it is the closure's.
+GH_MERGE = """package merge
+import "github.com/spf13/cobra"
+func NewCmdMerge(f *Factory, runF func() error) *cobra.Command {
+	leaf := &cobra.Command{
+		Use:     "merge [<number>]",
+		Aliases: []string{"m"},
+	}
+	leaf.AddCommand(func() *cobra.Command {
+		cmd := &cobra.Command{Use: "view"}
+		return cmd
+	}())
+	return leaf
+}
+"""
+GH_AUTH = """package auth
+import (
+	"github.com/spf13/cobra"
+	authLoginCmd "github.com/cli/cli/v2/pkg/cmd/auth/login"
+)
+func NewCmdAuth(f *Factory) *cobra.Command {
+	cmd := &cobra.Command{Use: "auth <command>"}
+	loginCmd := authLoginCmd.NewCmdLogin(f, nil)
+	cmd.AddCommand(loginCmd)
+	cmd.AddCommand(&cobra.Command{Use: "git-credential", Hidden: true})
+	return cmd
+}
+"""
+GH_TELEMETRY = """package telemetry
+import "github.com/spf13/cobra"
+func NewCmdSendTelemetry(f *Factory) *cobra.Command {
+	return &cobra.Command{
+		Use:    "send-telemetry",
+		Hidden: true,
+	}
+}
+"""
+
+
+def _gh_tree(root: Path) -> Path:
+    return _tree(root, {
+        "pkg/cmd/root/root.go": GH_ROOT, "pkg/cmd/pr/pr.go": GH_PR, "pkg/cmd/auth/auth.go": GH_AUTH,
+        "pkg/cmd/send-telemetry/send_telemetry.go": GH_TELEMETRY,
+        "pkg/cmd/pr/merge/merge.go": GH_MERGE,
+        "pkg/cmd/pr/create/create.go": GH_LEAF.format(pkg="create", fn="Create", use="create", alias="new"),
+        "pkg/cmd/auth/login/login.go": GH_LEAF.format(pkg="login", fn="Login", use="login", alias="signin"),
+    })
+
+
+def test_cobra_commands_take_their_parents_from_the_add_command_calls_across_packages(tmp_path):
+    """gh's layout: each package's constructor returns its command, and the parent's package adds it by import
+    path (`AddCommand`, gh's `cmdutil.AddGroup`, a variable assigned from a constructor). A closure's own
+    `return cmd` is not the constructor's."""
+    result = mod.read(str(_gh_tree(tmp_path)))
+    assert _names(result) == {"pr": [], "pr create": ["new"], "pr merge": ["m"], "pr merge view": [], "auth": [],
+                              "auth login": ["signin"]}
+    assert all(c["parentKnown"] for c in result["commands"])
+    merge = next(c for c in result["commands"] if c["name"] == "pr merge")
+    assert (merge["file"], merge["line"], merge["function"], merge["functionLine"]) == \
+        ("pkg/cmd/pr/merge/merge.go", 5, "NewCmdMerge", 3)
+    view = next(c for c in result["commands"] if c["name"] == "pr merge view")
+    assert (view["line"], view["function"]) == (9, "NewCmdMerge")
+    # the root is the program; `Hidden: true` leaves a command, and whatever sits under it, out
+    assert [(c["name"], c["why"]) for c in result["notCounted"]] == [
+        ("auth git-credential", "hidden"), ("gh", "program"), ("send-telemetry", "hidden")]
+
+
+def test_a_cobra_command_no_call_adds_is_read_with_its_parent_unknown(tmp_path):
+    result = mod.read(str(_tree(tmp_path, {"pkg/cmd/pr/merge/merge.go": GH_LEAF.format(
+        pkg="merge", fn="Merge", use="merge", alias="m")})))
+    assert [(c["name"], c["parentKnown"]) for c in result["commands"]] == [("merge", False)]
+
+
+COBRA_INIT = {"cmd/root.go": """package cmd
+import "github.com/spf13/cobra"
+var rootCmd = &cobra.Command{Use: "app"}
+func Execute() error { return rootCmd.Execute() }
+""", "cmd/serve.go": """package cmd
+import "github.com/spf13/cobra"
+var serveCmd = &cobra.Command{
+	Use: "serve",
+}
+func init() {
+	rootCmd.AddCommand(serveCmd)
+}
+"""}
+
+
+def test_cobra_cli_package_variables_added_in_init_hang_under_the_root(tmp_path):
+    result = mod.read(str(_tree(tmp_path, COBRA_INIT)))
+    assert [(c["name"], c["parentKnown"]) for c in result["commands"]] == [("serve", True)]
+    assert [(c["name"], c["why"]) for c in result["notCounted"]] == [("app", "program")]
+
+
+HIDDEN = {
+    "py/cli.py": """import argparse, click, typer
+@click.group()
+def cli():
+    pass
+@cli.command(hidden=True)
+def internal():
+    pass
+@cli.group(hidden=True)
+def debug():
+    pass
+@debug.command()
+def dump():
+    pass
+@cli.command()
+def public():
+    pass
+app = typer.Typer()
+@app.command("run-daemon", hidden=True)
+def run_daemon():
+    pass
+@app.command()
+def index():
+    pass
+@app.command()
+def status():
+    pass
+parser = argparse.ArgumentParser()
+sub = parser.add_subparsers()
+sub.add_parser("secret", help=argparse.SUPPRESS)
+sub.add_parser("shown")
+""",
+    "js/cli.ts": """import { Command } from 'commander';
+const program = new Command();
+program.command('secret', { hidden: true }).action(f);
+program.command('quiet').hideHelp().action(f);
+program.command('open').action(f);
+program.parse();
+""",
+    "js/yargs.js": """const yargs = require('yargs');
+yargs(process.argv.slice(2))
+  .command('internal', false, () => {}, () => {})
+  .command('serve', 'start the server', () => {}, () => {})
+  .argv;
+""",
+}
+
+
+def test_hidden_commands_and_the_commands_under_them_are_listed_as_not_counted(tmp_path):
+    result = mod.read(str(_tree(tmp_path, HIDDEN)))
+    assert set(_names(result)) == {"public", "index", "status", "shown", "open", "serve"}
+    assert sorted((c["name"], c["why"]) for c in result["notCounted"]) == [
+        ("cli", "program"), ("debug", "hidden"), ("debug dump", "hidden"), ("internal", "hidden"),
+        ("internal", "hidden"), ("quiet", "hidden"), ("run-daemon", "hidden"), ("secret", "hidden"),
+        ("secret", "hidden")]
+
+
+YARGS = """const yargs = require('yargs');
+yargs(process.argv.slice(2))
+  .command(['serve [port]', 's'], 'start the server', (y) => y.positional('port', {}), (argv) => {})
+  .command('build', 'build the site', () => {}, (argv) => {})
+  .alias('h', 'help')
+  .alias('v', 'version')
+  .help()
+  .argv;
+"""
+
+
+def test_yargs_aliases_come_from_the_array_form_never_from_a_top_level_alias(tmp_path):
+    result = mod.read(str(_tree(tmp_path, {"src/cli.js": YARGS})))
+    # `.alias('h', 'help')` is an option alias of the program, not one of `build`
+    assert _names(result) == {"serve": ["s"], "build": []}
+    assert result["frameworks"] == {"yargs": 2}
+    serve = next(c for c in result["commands"] if c["name"] == "serve")
+    assert (serve["line"], serve["end"]) == (3, 3)
+
+
+SPANS = """import { Command } from 'commander';
+const program = new Command();
+program.command('alpha').action(runAlpha);
+
+function runAlpha() {
+  console.log('alpha');
+}
+
+function runBeta() {
+  console.log('beta');
+}
+
+addShared(
+  program
+    .command('beta')
+    .alias('b'),
+).action(runBeta);
+program.parse();
+"""
+
+
+def test_a_commander_span_ends_with_its_own_statement(tmp_path):
+    """A helper between two registrations is no part of the one before: a citation of `runBeta` cannot credit
+    `alpha`. A chain wrapped in a helper's call goes on after its parentheses."""
+    result = mod.read(str(_tree(tmp_path, {"src/cli.ts": SPANS})))
+    spans = {c["name"]: (c["line"], c["end"], c["aliases"]) for c in result["commands"]}
+    assert spans == {"alpha": (3, 3, []), "beta": (15, 17, ["b"])}
+
+
+NESTED_COMMANDER = """import { Command } from 'commander';
+const program = new Command('mytool');
+program.version('1.0.0');
+const db = new Command('db');
+db.command('migrate').action(() => {});
+db.command('seed').action(() => {});
+program.addCommand(db);
+program.command('serve').action(() => {});
+program.parse();
+"""
+
+
+def test_a_commander_command_variable_prefixes_its_subcommands_and_the_program_is_no_command(tmp_path):
+    result = mod.read(str(_tree(tmp_path, {"src/cli.ts": NESTED_COMMANDER,
+                                           "src/plugin.ts": "import { register } from './x';\n"
+                                                            "export function add(parent) {\n"
+                                                            "  parent.command('extra').action(f);\n}\n"})))
+    assert [(c["name"], c["parentKnown"]) for c in result["commands"]] == [
+        ("db", True), ("db migrate", True), ("db seed", True), ("serve", True), ("extra", False)]
+    assert [(c["name"], c["why"]) for c in result["notCounted"]] == [("mytool", "program")]
+
+
+SPLIT_CLICK = {
+    "tool/main.py": """import click
+from tool import users
+
+@click.group()
+def cli():
+    pass
+
+@cli.group()
+def db():
+    pass
+
+@click.group(name="admin")
+def admin_group():
+    pass
+
+cli.add_command(admin_group)
+cli.add_command(users.users_group, name="users")
+""",
+    "tool/db_cmds.py": """from tool.main import db
+
+@db.command()
+def migrate():
+    pass
+""",
+    "tool/users.py": """import click
+
+@click.group()
+def users_group():
+    pass
+
+@users_group.command()
+def create():
+    pass
+""",
+    "tool/plugins.py": """from somewhere_else import grp
+
+@grp.command()
+def plug():
+    pass
+""",
+}
+
+
+def test_click_groups_link_across_modules_and_an_unseen_parent_is_marked(tmp_path):
+    result = mod.read(str(_tree(tmp_path, SPLIT_CLICK)))
+    assert {c["name"]: c["parentKnown"] for c in result["commands"]} == {
+        "db": True, "db migrate": True, "admin": True, "users": True, "users create": True, "plug": False}
+    assert [(c["name"], c["why"]) for c in result["notCounted"]] == [("cli", "program")]
+
+
+TYPER_SUBAPPS = {
+    "src/tool/main.py": """import typer
+from tool import items
+from tool.users import app as users_app
+app = typer.Typer()
+db_app = typer.Typer(name="db")
+app.add_typer(db_app)
+app.add_typer(users_app, name="users")
+app.add_typer(items.app)
+
+@db_app.command()
+def migrate():
+    pass
+
+@app.command()
+def serve():
+    pass
+""",
+    "src/tool/users.py": """import typer
+app = typer.Typer()
+
+@app.command()
+def create():
+    pass
+""",
+    "src/tool/items.py": """import typer
+app = typer.Typer()
+
+@app.command()
+def add():
+    pass
+""",
+}
+
+
+def test_typer_sub_apps_take_their_names_from_add_typer_or_the_typer_and_merge_without_one(tmp_path):
+    result = mod.read(str(_tree(tmp_path, TYPER_SUBAPPS)))
+    # `Typer(name="db")` names a sub-app added without `name=`; one with no name anywhere merges into its parent
+    assert set(_names(result)) == {"db", "db migrate", "users", "users create", "add", "serve"}
+    assert all(c["parentKnown"] for c in result["commands"])
+    assert {c["framework"] for c in result["commands"]} == {"typer"}
+
+
+def test_a_typer_program_with_one_command_runs_it_as_itself(tmp_path):
+    result = mod.read(str(_tree(tmp_path, {"cli.py": "import typer\napp = typer.Typer()\n@app.command()\n"
+                                                     "def main(name: str):\n    pass\n"})))
+    assert result["commands"] == [] and [(c["name"], c["why"]) for c in result["notCounted"]] == [("main", "program")]
+
+
 # --------------------------------------------------------------------------
 # read: scope
 # --------------------------------------------------------------------------
@@ -288,7 +654,9 @@ def test_the_re_baseline_skills_score_on_the_command_surface(skill, reference_ap
 # select
 # --------------------------------------------------------------------------
 
-COMMANDS = {"commands": [{"name": "build", "file": "src/cli.ts", "line": 3}]}
+COMMANDS = {"commands": [{"name": "build", "file": "src/cli.ts", "line": 3, "framework": "commander"}]}
+SWITCH_ONLY = {"commands": [{"name": "editor.format", "file": "src/server.ts", "line": 4,
+                             "framework": "dispatch-switch"}]}
 BARREL = {"denominator": {"branch": "barrel", "surfaceSet": "all"}, "sets": {"all": ["a", "b"]}}
 EMPTY_BARREL = {"denominator": {"branch": "barrel", "surfaceSet": "all"}, "sets": {"all": []}}
 
@@ -314,6 +682,22 @@ EMPTY_BARREL = {"denominator": {"branch": "barrel", "surfaceSet": "all"}, "sets"
 def test_select_follows_its_rules(case, kwargs, verdict, why, shadow):
     out = mod.select(COMMANDS, **kwargs)
     assert (out["verdict"], out["why"], out["shadow"]) == (verdict, why, shadow)
+
+
+def test_a_dispatch_switch_alone_keeps_the_halt_unless_the_command_surface_is_asked_for():
+    """A `switch (cmd)` is no sign of a CLI by itself (a webview's message handler): with an empty export surface,
+    the run halts `indeterminate-surface` as it did, and the note says how to opt in."""
+    out = mod.select(SWITCH_ONLY, EMPTY_BARREL)
+    assert (out["verdict"], out["why"], out["shadow"]) == ("export", "default", None)
+    assert "dispatch switch only" in out["notes"][0] and "`--surface command`" in out["notes"][0]
+    for kwargs in ({"requested": "command"}, {"brief_value": "command"}):
+        asked = mod.select(SWITCH_ONLY, EMPTY_BARREL, **kwargs)
+        assert (asked["verdict"], asked["why"]) == ("command", "no-export-surface")
+    # with a framework's declaration, the switch happens on its own, and the halt's scope advice stays a note
+    framework = mod.select(COMMANDS, EMPTY_BARREL)
+    assert (framework["verdict"], framework["why"]) == ("command", "no-export-surface")
+    assert "check `scope.include` in the brief" in framework["notes"][0]
+    assert "Signature Accuracy and Type Coverage are skipped" in framework["notes"][0]
 
 
 def test_select_without_commands_keeps_the_export_surface_and_says_why():

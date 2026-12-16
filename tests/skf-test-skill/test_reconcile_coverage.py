@@ -1829,10 +1829,11 @@ DECLARED = [
      "aliases": ["d"]},
     {"name": "db", "file": "src/cli.py", "line": 20, "end": 24},
     {"name": "db migrate", "file": "src/cli.py", "line": 25, "end": 40},
+    # cobra `create`s no `AddCommand` the reader resolved adds: their parents are unknown
     {"name": "create", "file": "pkg/pr/create.go", "line": 5, "end": 30, "function": "NewCmdCreate",
-     "functionLine": 3},
+     "functionLine": 3, "parentKnown": False},
     {"name": "create", "file": "pkg/issue/create.go", "line": 5, "end": 30, "function": "NewCmdCreate",
-     "functionLine": 3},
+     "functionLine": 3, "parentKnown": False},
 ]
 
 
@@ -1873,8 +1874,9 @@ def test_command_branch_binds_by_the_citation_a_documented_command_writes(tmp_pa
         {"name": "tool ship", "kind": "command", "at": "SKILL.md:5"},
         {"name": "tool new", "kind": "command", "at": "SKILL.md:6"},
     ]})
-    # `ship` names no command, but its citation lands in `deploy`'s function; two files declare `create`, so
-    # only a citation binds one, and the other stays missing, its place in its label
+    # `ship` names no command, but its citation lands in `deploy`'s function; two `create`s whose parents are
+    # unknown cannot be told apart by a name, so only a citation binds one, and the other stays missing, its
+    # place in its label
     assert [(b["command"], b["by"]) for b in out["bindings"]] == [
         ("create (pkg/issue/create.go:5)", ["citation"]),
         ("deploy", ["citation"]),
@@ -1883,6 +1885,47 @@ def test_command_branch_binds_by_the_citation_a_documented_command_writes(tmp_pa
     assert out["missingCommands"][0] == {"name": "create (pkg/pr/create.go:5)", "file": "pkg/pr/create.go",
                                          "line": 5}
     assert (out["documented"], out["denominator"], out["exportCoverage"]) == (2, 5, 40.0)
+
+
+def test_a_command_whose_parents_are_unknown_is_named_by_the_words_a_documented_name_ends_with():
+    """A subcommand added to a group another module defines, or a parameter: `tool db migrate` names it."""
+    declared = [{"name": "migrate", "file": "tool/db_cmds.py", "line": 3, "end": 5, "parentKnown": False},
+                {"name": "serve", "file": "tool/main.py", "line": 9, "end": 12}]
+    out = reconcile({"denominatorSource": "command", "commands": declared, "exports": [
+        {"name": "tool db migrate --dry-run", "kind": "command"},
+        # a known path is named from the front only: `tool admin serve` names no `serve` of the root
+        {"name": "tool admin serve", "kind": "command"},
+    ]})
+    assert [(b["command"], b["by"]) for b in out["bindings"]] == [("migrate", ["name"])]
+    assert out["missing"] == ["serve"] and out["unbound"] == ["tool admin serve"]
+
+
+def test_the_same_path_in_two_entry_points_is_named_by_it_and_an_unknown_parent_is_not():
+    """cocoindex-code: its Typer `index` and its MCP server's argparse `index` are both full paths, both named
+    by `ccc index`. A `list` whose parents are unknown, which `pr list` ends with, needs a citation."""
+    declared = [{"name": "index", "file": "src/cli.py", "line": 689, "end": 700},
+                {"name": "index", "file": "src/server.py", "line": 261, "end": 270},
+                {"name": "pr list", "file": "pkg/pr/list.go", "line": 9, "end": 40},
+                {"name": "list", "file": "pkg/orphan/list.go", "line": 9, "end": 40, "parentKnown": False}]
+    out = reconcile({"denominatorSource": "command", "commands": declared, "exports": [
+        {"name": "ccc index", "kind": "command"}, {"name": "gh pr list", "kind": "command"}]})
+    assert [(b["command"], b["by"]) for b in out["bindings"]] == [
+        ("index (src/cli.py:689)", ["name"]), ("index (src/server.py:261)", ["name"]), ("pr list", ["name"])]
+    assert out["missing"] == ["list"]
+
+
+def test_the_commands_read_left_out_are_listed_and_rendered_never_counted(tmp_path):
+    out = reconcile({"denominatorSource": "command", "commands": DECLARED[:1],
+                     "commandNotCounted": [{"name": "run-daemon", "file": "src/cli.py", "line": 1219,
+                                            "framework": "typer", "why": "hidden"},
+                                           {"name": "gh", "file": "pkg/cmd/root/root.go", "line": 9,
+                                            "framework": "cobra", "why": "program"}],
+                     "exports": [{"name": "tool deploy", "kind": "command"}]})
+    assert (out["documented"], out["denominator"]) == (1, 1)
+    assert out["notCounted"] == [{"name": "run-daemon", "file": "src/cli.py", "line": 1219, "why": "hidden"},
+                                 {"name": "gh", "file": "pkg/cmd/root/root.go", "line": 9, "why": "program"}]
+    out["commandFiles"] = ["src/cli.py"]
+    assert "- **Declared, Not Counted:** `run-daemon` (hidden), `gh` (the program itself)" in mod.render(out)
 
 
 def test_command_branch_reads_no_citation_of_a_whole_file(tmp_path):

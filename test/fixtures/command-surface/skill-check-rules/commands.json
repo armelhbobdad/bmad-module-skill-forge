@@ -4,81 +4,89 @@
       "name": "check",
       "file": "src/cli/main.ts",
       "line": 972,
-      "end": 1257,
+      "end": 1255,
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "split-body",
       "file": "src/cli/main.ts",
       "line": 1258,
-      "end": 1366,
+      "end": 1363,
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "report",
       "file": "src/cli/main.ts",
       "line": 1367,
-      "end": 1420,
+      "end": 1417,
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "security-scan",
       "file": "src/cli/main.ts",
       "line": 1421,
-      "end": 1467,
+      "end": 1465,
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "rules",
       "file": "src/cli/main.ts",
       "line": 1468,
-      "end": 1501,
+      "end": 1499,
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "new",
       "file": "src/cli/main.ts",
       "line": 1502,
-      "end": 1547,
+      "end": 1545,
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "diff",
       "file": "src/cli/main.ts",
       "line": 1548,
-      "end": 1591,
+      "end": 1588,
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "watch",
       "file": "src/cli/main.ts",
       "line": 1592,
-      "end": 1663,
+      "end": 1661,
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     },
     {
       "name": "init",
@@ -88,7 +96,8 @@
       "framework": "commander",
       "aliases": [],
       "function": null,
-      "functionLine": null
+      "functionLine": null,
+      "parentKnown": true
     }
   ],
   "frameworks": {
@@ -98,6 +107,7 @@
   "files": [
     "src/cli/main.ts"
   ],
+  "notCounted": [],
   "skipped": [],
   "warnings": [],
   "scope": {
