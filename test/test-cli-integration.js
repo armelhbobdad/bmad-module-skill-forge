@@ -1514,8 +1514,12 @@ async function testStatus() {
     );
     const v12Text = runCli(preload, ['status'], v12, envWithPath(noTools));
     assert(
-      v12Text.status === 0 && v12Text.stdout.includes('Skill Forge 12 (npm installer)') && /\n {2}Tools\n/.test(v12Text.stdout),
-      "the fixture: status says Skill Forge 12 and prints the tool report from SKF 12's list",
+      v12Text.status === 0 &&
+        /State: +Skill Forge 12 or earlier \(npm installer\)\n/.test(v12Text.stdout) &&
+        /\n {4}SKF 12: +v12\.0\.1, for claude-code, cursor\n/.test(v12Text.stdout) &&
+        v12Text.stdout.includes('\n  Files of Skill Forge 12 or earlier\n') &&
+        /\n {2}Tools\n/.test(v12Text.stdout),
+      "the fixture: status says Skill Forge 12 or earlier (npm installer), SKF 12: v12.0.1, and prints the tool report from SKF 12's list",
       v12Text.output,
     );
     assert(
@@ -1523,13 +1527,23 @@ async function testStatus() {
       'the fixture: status names this release in the install command it prints',
       v12Text.stdout,
     );
-    // Skill Forge 10 and 11 left the same footprint, and knowledge/ beside shared/: status lists each knowledge/ copy
-    // among the files migrate moves.
+    // Skill Forge 10 and 11 left the same footprint, and knowledge/ beside shared/: status names the install by the
+    // major it records, not "SKF 12", and lists each knowledge/ copy among the files migrate moves.
     const v10 = path.join(root, 'v10');
     await fs.copy(FIXTURE, v10);
     await addSkf10Knowledge(v10);
     const v10Status = await getStatus(v10);
     const v10Text = runCli(preload, ['status'], v10, envWithPath(noTools));
+    assert(
+      v10Status.kind === 'v12' &&
+        v10Status.v12?.version === '10.0.0' &&
+        v10Text.status === 0 &&
+        /State: +Skill Forge 12 or earlier \(npm installer\)\n/.test(v10Text.stdout) &&
+        /\n {4}SKF 10: +v10\.0\.0, for claude-code, cursor\n/.test(v10Text.stdout) &&
+        !v10Text.stdout.includes('SKF 12:'),
+      'a 10.0.0 install: status says Skill Forge 12 or earlier (npm installer) and SKF 10: v10.0.0, never SKF 12',
+      v10Text.output,
+    );
     assert(
       ['.claude/skills/knowledge/', '.cursor/skills/knowledge/'].every(
         (entry) => v10Status.leftovers.includes(entry) && v10Text.stdout.includes(`\n    ${entry}\n`),
@@ -1567,6 +1581,7 @@ async function testStatus() {
         v6CustomStatus.state.v6Install?.customSkf === true &&
         v6CustomText.status === 0 &&
         /State: +Skill Forge 12 \(BMAD v6 custom module\)/.test(v6CustomText.stdout) &&
+        /\n {4}Old SKF: +version unknown\n/.test(v6CustomText.stdout) &&
         !v6CustomText.stdout.includes('npm installer') &&
         v6CustomText.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13 or later`),
       'a BMAD v6 custom module: status says Skill Forge 12 (BMAD v6 custom module), not npm installer, and points to install',

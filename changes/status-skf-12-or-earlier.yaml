@@ -1,0 +1,4 @@
+type: fixed
+scope: helper-cli
+summary: |
+  `status` no longer calls an install of Skill Forge 10 or 11 "Skill Forge 12". For a 10.0.0 install it printed "State: Skill Forge 12 (npm installer)" and "SKF 12: v10.0.0". It now prints "Skill Forge 12 or earlier (npm installer)", names the version line by the major the install records ("SKF 10: v10.0.0"), and heads the list of files `migrate` would move "Files of Skill Forge 12 or earlier". The npm installer left the same files from 10.x to 12.x, and `migrate` moves them the same way. Only the text changed.

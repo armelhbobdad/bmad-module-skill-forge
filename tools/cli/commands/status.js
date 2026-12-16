@@ -1,11 +1,11 @@
 /**
  * SKF Status Command
- * Reports which Skill Forge the project holds (13 from the skills CLI, 12
- * from the npm installer, both, or none), the record version, the
- * [modules.skf] config, the forge tier, the tools installed now against the
- * installed tool-requirements.yaml, and the Skill Forge 12 files migrate
- * would move (its own plan of the moves, which only reads), with any detect
- * signal of migration-1.toml that plan leaves. When _bmad/skf/ cannot be
+ * Reports which Skill Forge the project holds (13 or later from the skills
+ * CLI, 12 or earlier from the npm installer, both, or none), the record
+ * version, the [modules.skf] config, the forge tier, the tools installed now
+ * against the installed tool-requirements.yaml, and the files of Skill Forge
+ * 12 or earlier that migrate would move (its own plan of the moves, which
+ * only reads), with any detect signal of migration-1.toml that plan leaves. When _bmad/skf/ cannot be
  * read, it says so and that the folder's permissions are the next step, as
  * neither setup nor migrate can go on. It changes nothing.
  */
@@ -141,7 +141,7 @@ function label(text) {
  * the steps for both.
  */
 function setupAdvice(state, unreadable) {
-  if (unreadable) return `first fix the permissions of ${posix(V12_MODULE_DIR)}/ (${unreadable}), as the Skill Forge 12 files section says`;
+  if (unreadable) return `first fix the permissions of ${posix(V12_MODULE_DIR)}/ (${unreadable}), as the files section below says`;
   if (state.v13 && !state.v6Only) return 'ask the bmad skill to run "bmad setup skf"';
   const install = commands().helperInstall;
   return state.v6Only
@@ -154,17 +154,21 @@ function statusLines(status) {
   const lines = [chalk.white.bold('  Installation')];
   const kinds = {
     v13: chalk.green('Skill Forge 13 or later (skills CLI)'),
-    v12: chalk.yellow(state.v6Install?.customSkf ? 'Skill Forge 12 (BMAD v6 custom module)' : 'Skill Forge 12 (npm installer)'),
-    both: chalk.yellow('Skill Forge 13 or later (skills CLI), with Skill Forge 12 files left'),
+    // The npm installer's footprint is the same from 10.x to 12.x, and migrate moves it the same way.
+    v12: chalk.yellow(state.v6Install?.customSkf ? 'Skill Forge 12 (BMAD v6 custom module)' : 'Skill Forge 12 or earlier (npm installer)'),
+    both: chalk.yellow('Skill Forge 13 or later (skills CLI), with files of Skill Forge 12 or earlier left'),
     none: chalk.dim('not installed'),
   };
   lines.push(`${label('State:')}${kinds[status.kind]}`);
   for (const record of state.records)
     lines.push(`${label('Record:')}${record.path} ${chalk.dim(`(version ${record.version ?? 'unknown'})`)}`);
-  if (status.v12)
+  if (status.v12) {
+    // Named by the major it records (SKF 10 for 10.0.0), as the install can be older than 12.
+    const major = /^v?(\d+)(?:\.|$)/.exec(String(status.v12.version ?? '').trim())?.[1];
     lines.push(
-      `${label('SKF 12:')}${status.v12.version ? `v${status.v12.version}` : 'version unknown'}${status.v12.ides.length > 0 ? chalk.dim(`, for ${status.v12.ides.join(', ')}`) : ''}`,
+      `${label(major ? `SKF ${major}:` : 'Old SKF:')}${status.v12.version ? `v${status.v12.version}` : 'version unknown'}${status.v12.ides.length > 0 ? chalk.dim(`, for ${status.v12.ides.join(', ')}`) : ''}`,
     );
+  }
   const bmad = state.v7Markers.length > 0 ? chalk.green('v7') : state.v6Manifest ? chalk.yellow('v6') : chalk.dim('not found');
   lines.push(
     `${label('BMAD:')}${bmad}${state.bmadSkill.length > 0 ? chalk.dim(` (bmad skill: ${state.bmadSkill[0]})`) : ''}`,
@@ -234,7 +238,7 @@ function leftoverLines(status) {
   const warnings = status.warnings ?? [];
   if (status.leftovers.length === 0 && warnings.length === 0 && !status.unreadable) return [];
   const c = commands();
-  const lines = [chalk.white.bold('  Skill Forge 12 files'), ...status.leftovers.map((entry) => `    ${entry}`)];
+  const lines = [chalk.white.bold('  Files of Skill Forge 12 or earlier'), ...status.leftovers.map((entry) => `    ${entry}`)];
   for (const warning of warnings) lines.push(chalk.yellow(`    Warning: ${warning}`));
   // The next step: the folder's permissions when _bmad/skf/ cannot be read (setup and migrate cannot go on until then),
   // else migrate when there is something listed to move.
