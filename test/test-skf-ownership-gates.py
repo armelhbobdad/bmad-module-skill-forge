@@ -1871,6 +1871,8 @@ def _emitted(proc: subprocess.CompletedProcess, stream: str = "stderr") -> dict:
     [line] = getattr(proc, stream).decode("utf-8").splitlines()
     envelope = json.loads(line.removeprefix("SKF_RENAME_SKILL_RESULT_JSON: "))
     assert not list(Draft202012Validator(_schema()).iter_errors(envelope))
+    # The emitter's clock sets `cost.wall_time_s`, so two calls a second apart differ there alone.
+    envelope.pop("cost", None)
     return envelope
 
 

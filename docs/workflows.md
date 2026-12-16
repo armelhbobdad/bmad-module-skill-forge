@@ -664,6 +664,16 @@ When the per-batch summary file cannot be written, `summary_path` is null and `b
 | EX | `SKF_EXPORT_RESULT_JSON` | `context_files_updated` |
 | VS | `SKF_VERIFY_STACK_RESULT_JSON` | `overall_verdict`, `coverage_percentage` |
 
+**What a run cost.** Every result line can end with a `cost` object, which holds only what the workflow can read for itself, never an estimate, and leaves out what it cannot:
+
+| Field | Where it comes from | When it is there |
+| --- | --- | --- |
+| `started_at` | the clock stamp the run's id starts with (the run folder's name) | Test Skill, Rename Skill, Audit Skill, Verify Stack and Refine Architecture, whose run ids start with the time the run started; a workflow whose run folder has a random name records no start |
+| `wall_time_s` | the seconds from `started_at` to the moment the line was built | with `started_at` |
+| `effort` | the `CLAUDE_EFFORT` variable Claude Code sets for the commands a session runs | under Claude Code |
+
+A line with none of them has no `cost`. The model, tokens and dollars are not in it: Claude Code reports them to whoever started the session, not to the workflow, so read them from `claude -p --output-format json` (`total_cost_usd` and the per-model usage), as the script under the headless chain paragraph above does.
+
 To run these without questions, pass their inputs as flags. Analyze Source takes `--project-path` (one path for an `AN[auto]` run, which exits 2 when given several), `--scope-hint` and `--intent-hint`. Both hints apply to an `AN[auto]` run too, and an interactive run defers the units outside `--intent-hint` before step 4 (you can restore them), where a headless run only ranks by it. Analyze Source also takes `--target-ref <ref>`, one tag or branch for every project path, written into every brief (not with `[auto]`, which pins with `--pin`), or `--target-refs <path:ref,...>`, one ref per path, written into each unit's brief (not with `--target-ref` or `[auto]`). Verify Stack takes `--architecture-doc`, `--prd` and `--previous-report` (`--previous-report none` skips the comparison with an earlier report). Refine Architecture takes `--architecture-doc`, `--vs-report-path` and `--scope-skills`.
 
 ---

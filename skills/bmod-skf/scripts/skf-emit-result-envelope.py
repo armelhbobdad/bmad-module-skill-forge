@@ -184,6 +184,10 @@ envelope field of the same name, except `result_contract` and
     clock), `run_id` (the --run-dir folder name without its
     `<workflow>-` prefix) and `result_path` (the per-run result file this
     call wrote, or null), each when the schema declares it.
+  - `cost`, when the schema declares it, is stamped too and never typed (a
+    payload's own `cost` is dropped): what the run can know of its cost
+    without estimating, each key only when its source exists, and no
+    `cost` at all when none does (see "Cost" below).
   - headless_decisions and warnings: the payload's own entries, then the
     sink's, duplicates dropped. A `customization_resolver_unavailable`
     reason becomes the warning `customization_resolver_unavailable:
@@ -245,6 +249,28 @@ A write that fails adds the warning `result_file_write_failed: <path>:
 <reason>`, and a failed per-run record leaves `result_path` null. A
 workflow whose `result_file` is null writes none: it ignores --result-dir
 with the warning `result_dir_ignored: <workflow> writes no result file`.
+
+Cost. The `cost` object holds only values a workflow can read, never an
+estimate:
+
+  started_at   ISO-8601 UTC: the run's start, read from the clock stamp its
+               run id starts with, `YYYYMMDDTHHMMSSZ` (skf-run-lock.py's
+               run ids: Test Skill, Rename Skill) or `YYYYMMDD-HHmmss`
+               (Audit Skill, Verify Stack, Refine Architecture). A run
+               folder `mktemp` named (`<workflow>-XXXXXXXX`) records no
+               start, so its envelope has neither this key nor the next.
+  wall_time_s  whole seconds from started_at to the clock this call reads
+               for `timestamp`; left out when the clock reads earlier than
+               the start.
+  effort       the effort level the session runs at, from CLAUDE_EFFORT,
+               which Claude Code sets for its Bash tool and hook commands
+               (`low`, `medium`, `high`, `xhigh`, `max`); left out when the
+               variable is unset or not one lower-case word.
+
+The model, tokens and dollars are not in it: Claude Code documents no
+variable that names the active model, and it reports tokens and dollars
+to the caller of `claude -p --output-format json` (`total_cost_usd`,
+`modelUsage`), not to the session's tools.
 
 Clock. The timestamp is the system clock's time, read with time.time().
 The helper imports only argparse, json, os, pathlib, re, shutil, stat,
@@ -2033,6 +2059,47 @@ def _stamps(seconds: int) -> tuple[str, str]:
     return f"{y:04d}-{mo:02d}-{d:02d}T{h:02d}:{mi:02d}:{s:02d}Z", f"{y:04d}{mo:02d}{d:02d}-{h:02d}{mi:02d}{s:02d}"
 
 
+def _civil_seconds(y: int, mo: int, d: int, h: int, mi: int, s: int) -> int:
+    """The Unix time of a UTC date and time (Howard Hinnant's days_from_civil), the inverse of _utc_parts."""
+    y -= 1 if mo <= 2 else 0
+    era = y // 400
+    yoe = y - era * 400
+    doy = (153 * (mo + (-3 if mo > 2 else 9)) + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return (era * 146097 + doe - 719468) * 86400 + h * 3600 + mi * 60 + s
+
+
+_RUN_START_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z|-(\d{2})(\d{2})(\d{2}))(?![0-9])")
+_EFFORT_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+
+
+def run_start(run_id) -> int | None:
+    """The Unix time a run started, from the clock stamp its run id starts with, or None (see "Cost")."""
+    m = _RUN_START_RE.match(run_id) if isinstance(run_id, str) else None
+    if m is None:
+        return None
+    y, mo, d = (int(g) for g in m.group(1, 2, 3))
+    h, mi, s = (int(g) for g in (m.group(4, 5, 6) if m.group(4) is not None else m.group(7, 8, 9)))
+    if not (1 <= mo <= 12 and 1 <= d <= 31 and h <= 23 and mi <= 59 and s <= 59):
+        return None
+    start = _civil_seconds(y, mo, d, h, mi, s)
+    return start if _utc_parts(start)[:3] == (y, mo, d) else None  # 20260231 is no date
+
+
+def run_cost(run_id, now: int, environ=None) -> dict:
+    """The `cost` object of an envelope built at Unix time `now` (see "Cost"); {} when nothing is known."""
+    environ = os.environ if environ is None else environ
+    cost: dict = {}
+    start = run_start(run_id)
+    if start is not None and start <= now:
+        cost["started_at"] = _stamps(start)[0]
+        cost["wall_time_s"] = now - start
+    effort = environ.get("CLAUDE_EFFORT")
+    if isinstance(effort, str) and _EFFORT_RE.match(effort.strip()):
+        cost["effort"] = effort.strip()
+    return cost
+
+
 # ─── generic envelope assembly ──────────────────────────────────────────────
 
 
@@ -2076,8 +2143,9 @@ def build_envelope(schema: dict, payload: dict, *, halt: bool, stamps: dict | No
     """Assemble a workflow's envelope from its payload (see the module docstring).
 
     `stamps` holds the timestamp, run_id and result_path the run supplies,
-    None where it has none; `decisions` and `warnings` are the run's full
-    lists, the payload's own entries included. Pure apart from _die.
+    None where it has none, and its `cost` ({} or absent: none); `decisions`
+    and `warnings` are the run's full lists, the payload's own entries
+    included. Pure apart from _die.
     """
     meta = _meta_of(schema)
     stamps = stamps or {}
@@ -2085,7 +2153,12 @@ def build_envelope(schema: dict, payload: dict, *, halt: bool, stamps: dict | No
     warnings = warnings if warnings is not None else _merged(
         payload_warnings(payload), _resolver_warning(payload))
     if meta["workflow"] == SETUP_WORKFLOW:
-        return _setup_envelope(payload, halt, warnings)
+        envelope = _setup_envelope(payload, halt, warnings)
+        inner = envelope["skf_setup"]
+        inner.pop("cost", None)
+        if stamps.get("cost") and "cost" in _inner_schema(schema).get("properties", {}):
+            inner["cost"] = dict(stamps["cost"])
+        return envelope
 
     inner_schema = _inner_schema(schema)
     props = inner_schema.get("properties", {})
@@ -2125,6 +2198,9 @@ def build_envelope(schema: dict, payload: dict, *, halt: bool, stamps: dict | No
         body.pop(key, None)
         if key in props and (values or key in required):
             body[key] = list(values)
+    body.pop("cost", None)  # stamped, never typed
+    if "cost" in props and stamps.get("cost"):
+        body["cost"] = dict(stamps["cost"])
     if "exit_code" in props and "exit_code" not in body:
         # A halt reads its halt_reason even where the schema has no field for
         # it, and never falls back to the success code.
@@ -2385,10 +2461,12 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
         run_id = name[len(prefix):] if name.startswith(prefix) and len(name) > len(prefix) else name
 
     timestamp = file_stamp = None
+    now = int(time.time())
     if writes or "timestamp" in _inner_schema(schema).get("properties", {}):
-        timestamp, file_stamp = _stamps(int(time.time()))
+        timestamp, file_stamp = _stamps(now)
         if meta.get("result_stamp") == "run_id" and _is_file_stamp(run_id):
             file_stamp = run_id
+    cost = run_cost(run_id, now)
 
     sink_decisions, sink_warnings, problems = read_sink(run_path)
     item_schema = _decision_schema(schema)
@@ -2413,7 +2491,7 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
         warnings = _merged(payload_warnings(payload), _resolver_warning(payload),
                            sink_warnings, problems, tolerated, extra)
         stamps = {"timestamp": timestamp, "run_id": run_id,
-                  "result_path": per_run.as_posix() if per_run else None}
+                  "result_path": per_run.as_posix() if per_run else None, "cost": cost}
         envelope = build_envelope(schema, payload, halt=halt, stamps=stamps,
                                   decisions=decisions, warnings=warnings)
         errors = contract_errors(schema, envelope)

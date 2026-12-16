@@ -175,6 +175,28 @@
         }
       },
       "description": "Present on a HARD HALT only: where the run stopped and why. Pipelines branch on halt_reason and read error for the diagnostic."
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "started_at": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ISO-8601 UTC time the run started, read from the clock stamp its run id starts with (YYYYMMDDTHHMMSSZ or YYYYMMDD-HHmmss). Absent when the run id holds none, as a mktemp run folder's does."
+        },
+        "wall_time_s": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Whole seconds from started_at to the emitter's clock as it built this line. Absent with started_at."
+        },
+        "effort": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The effort level the session ran at (low, medium, high, xhigh, max), from the CLAUDE_EFFORT environment variable Claude Code sets for its Bash tool. Absent when the variable is unset."
+        }
+      },
+      "description": "What the run can know of its cost without estimating, stamped by the emitter, never typed: each key only when its source exists, and no cost at all when none does. It holds no model, token or dollar figure: Claude Code reports those to the caller of claude -p --output-format json (total_cost_usd), not to the workflow."
     }
   }
 }
