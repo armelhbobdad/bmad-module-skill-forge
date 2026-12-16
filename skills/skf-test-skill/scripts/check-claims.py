@@ -82,6 +82,9 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
+# The sibling script this loads must leave no __pycache__ in the installed skill.
+sys.dont_write_bytecode = True
+
 SHAPES = ("self-disagreement", "unpinned-doc-provenance", "history-as-present")
 SHAPE_TITLES = {
     "self-disagreement": "package disagrees with itself",

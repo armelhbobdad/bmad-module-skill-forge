@@ -1,7 +1,7 @@
 """Unit tests for skills/skf-test-skill/scripts/check-claims.py.
 
 The advisory claim checks (Claim Check, deterministic slice): the labeled set
-in fixtures/claim-check-labeled-set.json pins what each detector reports on
+in test/fixtures/claim-check-labeled-set.json pins what each detector reports on
 short package excerpts the claim ledgers labeled, and the cases below pin each
 rule, the report section, the envelope warnings and the CLI. Nothing here may
 move a score, a verdict or an exit code: the last tests pin that the report
@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 TEST_SKILL = REPO / "skills" / "skf-test-skill"
 SCRIPT = TEST_SKILL / "scripts" / "check-claims.py"
 REPORT_STEP = TEST_SKILL / "references" / "report.md"
-LABELED_SET = Path(__file__).resolve().parent / "fixtures" / "claim-check-labeled-set.json"
+LABELED_SET = REPO / "test" / "fixtures" / "claim-check-labeled-set.json"
 
 spec = importlib.util.spec_from_file_location("check_claims", SCRIPT)
 cc = importlib.util.module_from_spec(spec)

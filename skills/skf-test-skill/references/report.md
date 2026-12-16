@@ -155,7 +155,7 @@ Bind `{gap_counts}` ← `counts`, `{total_gaps}` ← `total` and `{blocking_gaps
 uv run {claimCheckScript} --skill-dir "{skillDir}" --report "{outputFile}" --warnings-file "{run_dir}/claim-check-warnings.json" --output "{run_dir}/claim-checks.json"
 ```
 
-Exit 0: it wrote the `## Claim Checks (advisory)` section at the end of `{outputFile}` (in place of one an earlier pass wrote) and one `claim-check` warning per finding, at most 20 and then one that counts the rest, to `{run_dir}/claim-check-warnings.json`. Record them in the run sink, so the envelope and both result files carry them (an empty list records nothing):
+Exit 0: it wrote the `## Claim Checks (advisory)` section at the end of `{outputFile}` (in place of one an earlier pass wrote) and one `claim-check` warning per finding, at most 20 and then one that counts the rest, to `{run_dir}/claim-check-warnings.json`. Record them in the run sink, so the envelope and the result files carry them (an empty list records nothing):
 
 ```bash
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/claim-check-warnings.json"
