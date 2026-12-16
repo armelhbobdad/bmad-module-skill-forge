@@ -200,8 +200,12 @@ not state, in this order, and names where it came from in `version_source`:
 
 A file the lookups read is read under --source-root; with --repo and
 --tree-file, one the listing holds is fetched there first, at --ref. A
-version a file gives must start with a digit and be no placeholder, and
-one a tag gives drops a leading `v`. For JavaScript and TypeScript read
+version a file gives must start with a digit and be no placeholder (a
+`workspace:` protocol, a semantic-release sentinel such as
+`0.0.0-development`, a version whose every number is 0 such as `0.0.0`,
+`0.0.0-dev` or `0.0.0.dev0`, or one such as `999.0.0` whose major is three
+or more nines and every other number 0), and one a tag gives drops a
+leading `v`. For JavaScript and TypeScript read
 with --repo at the default branch, a manifest pre-release (`-alpha`,
 `-beta`, `-rc`, `-next`, `-canary`) gives way to the newest release, with
 a warning. When nothing gives a version, a warning says so.
@@ -1756,6 +1760,10 @@ def _select_manifest_parser(language: str, manifest_path: str) -> ManifestParser
 # strings; surface them at brief-creation instead.
 _PLACEHOLDER_VERSION_PREFIXES = ("workspace:",)
 _PLACEHOLDER_VERSION_EXACTS = frozenset({"0.0.0-development", "0.0.0-semantically-released"})
+# A version whose every number is 0 (0.0.0, 0.0.0-dev, 0.0.0.dev0, 0.0.0+local) or whose major is three or more
+# nines and every other number 0 (999.0.0): what a release workflow replaces, such as the workspace Cargo.toml
+# maturin reads for a `dynamic = ["version"]` pyproject.toml, or poetry-dynamic-versioning's 0.0.0.
+_PLACEHOLDER_VERSION_RE = re.compile(r"v?(?:0+|9{3,})(?:\.0+){1,3}(?:[-+][0-9a-z.+-]*|\.?[a-z][0-9a-z.+-]*)?")
 
 
 def _detect_placeholder_version(version: str | None) -> str | None:
@@ -1763,7 +1771,7 @@ def _detect_placeholder_version(version: str | None) -> str | None:
     if not version or not isinstance(version, str):
         return None
     v = version.strip().lower()
-    if v in _PLACEHOLDER_VERSION_EXACTS:
+    if v in _PLACEHOLDER_VERSION_EXACTS or _PLACEHOLDER_VERSION_RE.fullmatch(v):
         return version
     if any(v.startswith(prefix) for prefix in _PLACEHOLDER_VERSION_PREFIXES):
         return version
@@ -1792,8 +1800,8 @@ def _literal_version(version: object, warnings: list[str]) -> str | None:
     if placeholder is not None:
         warnings.append(
             f"manifest version {placeholder!r} is a release-time placeholder "
-            f"(workspace protocol or semantic-release sentinel) and is not a real version, "
-            f"so the manifest states none"
+            f"(workspace protocol, semantic-release sentinel, or a version such as 0.0.0 or 999.0.0 "
+            f"that a release replaces) and is not a real version, so the manifest states none"
         )
         return None
     return version

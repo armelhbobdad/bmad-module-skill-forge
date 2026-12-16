@@ -126,7 +126,8 @@ def test_baseline_takes_a_docs_only_version_from_the_flag_or_the_brief():
     order = [opening.index(token) for token in (
         "A docs-only skill reads no source and no version file: go straight to **A docs-only skill** below",
         "For any other skill, read the source's version from `{source_root}`",
-        "When no version file gives one, leave `{source_version_detected}` unset and skip the rest of this section")]
+        "When no version file gives one and §6b read no tag, leave `{source_version_detected}` unset and skip the "
+        "rest of this section")]
     assert order == sorted(order)
     paragraph = _docs_only_paragraph()
     for token in ("Take that version from `{target_version_override}` when init.md §1 set it, else from the "

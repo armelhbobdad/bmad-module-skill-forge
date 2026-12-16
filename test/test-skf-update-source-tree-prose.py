@@ -1314,6 +1314,42 @@ def test_the_documented_run_lock_calls_hold_across_runs(tmp_path, capsys):
 # --------------------------------------------------------------------------
 
 
+def test_a_code_skill_read_at_a_tag_takes_the_tags_version(capsys):
+    """cocoindex v1.4.0 states no version in a file (a dynamic pyproject version, 999.0.0 in Cargo.toml and
+    _version.py until a release rewrites them), so an update at `--target-ref v1.4.0` took the next patch, 1.0.1.
+    §6c now takes the tag's name as the source's version when §6b read a tag, through the same version order call,
+    which reads `v1.4.0` as 1.4.0 and refuses a name that is no version."""
+    baseline = _read(LOAD_BASELINE)
+    six_b = _slice(baseline, "### 6b. Prepare the Source Tree", "### 6c.")
+    assert "`{target_ref}` ← `target_ref`, `{target_ref_kind}` ← `ref_kind`" in six_b
+    six_c = _slice(baseline, "### 6c. Detect the Source Version", "### 7.")
+    for token in ("the helper reads a release-time placeholder, such as `0.0.0` or the `999.0.0` a release workflow "
+                  "replaces, as none",
+                  "and §6b read a tag (`{source_tree_status}` is `ready` and `{target_ref_kind}` is `tag`), the "
+                  "source's version is that tag's name, `{target_ref}`",
+                  "the call below reads `v1.4.0` as 1.4.0, and exits 1 for a name that is no version, such as "
+                  "`cocoindex-v1.4.0`",
+                  "Otherwise compare the source's version with the metadata.json `version`"):
+        assert token in six_c, token
+    # the tag rule comes after the version file read and before the comparison it feeds
+    order = [six_c.index(t) for t in ("read the source's version from `{source_root}`", "§6b read a tag",
+                                      "§6b read no tag", "Otherwise compare the source's version")]
+    assert order == sorted(order)
+    order_call = _fence(six_c, "uv run {skillInventoryHelper} version order")
+    inventory = _module(INVENTORY_HELPER, "skf_skill_inventory_tag_version")
+
+    def run(values: dict) -> tuple[int, dict]:
+        code = inventory.main(_argv(order_call, "skillInventoryHelper", values))
+        return code, json.loads(capsys.readouterr().out)
+
+    code, out = run({"the source's version": "v1.4.0", "version": "1.0.0"})
+    assert code == 0 and (out["order"], out["a"]["normalized"]) == ("higher", "1.4.0")
+    code, out = run({"the source's version": "1.4.0", "version": "1.0.0"})
+    assert code == 0 and (out["order"], out["a"]["normalized"]) == ("higher", "1.4.0")
+    code, out = run({"the source's version": "cocoindex-v1.4.0", "version": "1.0.0"})
+    assert code == 1 and out["code"] == "NOT_A_VERSION"  # the Exit 1 bullet: the next patch, as before
+
+
 def test_versions_come_from_the_inventory_helper(capsys):
     """init §6c orders the source's version against the skill's, merge §6b takes the next patch (#597)."""
     for path in (INIT, LOAD_BASELINE, MERGE_WRITE):
@@ -1322,7 +1358,7 @@ def test_versions_come_from_the_inventory_helper(capsys):
     order = _fence(six_c, "uv run {skillInventoryHelper} version order")
     for token in ("bind `{source_version_detected}` ← `a.normalized`", "When `major_minor` is `lower`",
                   "reads {a.normalized}, older than {version}", "Never compare the two by hand", "`NOT_A_VERSION`",
-                  "When no version file gives one, leave `{source_version_detected}` unset"):
+                  "When no version file gives one and §6b read no tag, leave `{source_version_detected}` unset"):
         assert token in six_c, token
     assert "strip build metadata as" not in six_c
     choose = _slice(_read(MERGE_WRITE), "**Choose the version this update writes**", "**Create the version folder**")
