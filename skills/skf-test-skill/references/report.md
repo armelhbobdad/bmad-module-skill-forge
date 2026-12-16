@@ -9,6 +9,8 @@ publishedReportFile: '{forge_version}/test-report-{skill_name}-{run_id}.md'
 # discovery outcome, and §4c renders the Gap Report from it.
 ledgerFile: '{forge_version}/test-findings-{run_id}.json'
 gapLedgerScript: 'scripts/gap-ledger.py'
+# §4c runs the advisory claim checks with it, after the Gap Report.
+claimCheckScript: 'scripts/check-claims.py'
 # §4c builds the shared emitter's payload from the run's records with it.
 resultContextScript: 'scripts/build-result-context.py'
 scoringRulesFile: 'references/scoring-rules.md'
@@ -32,7 +34,7 @@ resolveCustomizationHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-custom
 
 ## STEP GOAL:
 
-Publish the run. Every run that reaches this step, a blocked one included, ends through one sequence, and a check that fails stops it before anything is published: §4b records the discovery outcome in the gap ledger (a run the hard gate blocked comes here straight from step 4c and skips it), §4c renders the Gap Report from the ledger, checks that every stage ran and wrote its section and that the health check is installed, then builds the result payload, publishes the report, writes the result contract and runs the on_complete hook, §6 presents the result, §6b keeps the headless envelope for the run's last line, and §7 releases the run lock and hands over to the health check. Do not recalculate scores (step 5 ran them) or classify the stages' gaps again (each stage recorded its own).
+Publish the run. Every run that reaches this step, a blocked one included, ends through one sequence, and a check that fails stops it before anything is published: §4b records the discovery outcome in the gap ledger (a run the hard gate blocked comes here straight from step 4c and skips it), §4c renders the Gap Report from the ledger, runs the advisory claim checks, checks that every stage ran and wrote its section and that the health check is installed, then builds the result payload, publishes the report, writes the result contract and runs the on_complete hook, §6 presents the result, §6b keeps the headless envelope for the run's last line, and §7 releases the run lock and hands over to the health check. Do not recalculate scores (step 5 ran them) or classify the stages' gaps again (each stage recorded its own).
 
 **Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
 
@@ -146,6 +148,20 @@ uv run {gapLedgerScript} summary --ledger "{ledgerFile}"
 ```
 
 Bind `{gap_counts}` ← `counts`, `{total_gaps}` ← `total` and `{blocking_gaps}` ← `blocking`: §6 presents them. Exit 1: HALT with its `error` (`halt_reason: "helper-failed"`, phase `report:gap-report`).
+
+**Run the claim checks (advisory).** Every run that reaches this point runs them, a blocked one included. They read the package alone, with no model and no fetch, for three shapes of wrong claim: a count the package states that its own metadata.json, annotations or lists contradict (package disagrees with itself), a cited documentation URL that cannot be re-read at the pinned version (doc provenance not pinned), and an older changelog fact stated as current behavior that the package's own later note says changed (history stated as present). They are advice: nothing they find is a gap, so they come after the Gap Report and the gap counts, and they change no score, verdict, hard gate, frontmatter field or exit code. Run the script on the `skillDir` in the `{outputFile}` frontmatter (`{claimCheckScript}` resolves relative to the skill root):
+
+```bash
+uv run {claimCheckScript} --skill-dir "{skillDir}" --report "{outputFile}" --warnings-file "{run_dir}/claim-check-warnings.json" --output "{run_dir}/claim-checks.json"
+```
+
+Exit 0: it wrote the `## Claim Checks (advisory)` section at the end of `{outputFile}` (in place of one an earlier pass wrote) and one `claim-check` warning per finding, at most 20 and then one that counts the rest, to `{run_dir}/claim-check-warnings.json`. Record them in the run sink, so the envelope and both result files carry them (an empty list records nothing):
+
+```bash
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/claim-check-warnings.json"
+```
+
+Bind `{claim_check_counts}` ← its `counts` (one count per shape and `total`): §6 presents them. Any other exit, or no JSON, never halts the run: write `## Claim Checks (advisory)` and the line `Not run: {its error, or its first stderr line}.` at the end of `{outputFile}`, write `claim-check: not run: {the same reason}` to `{run_dir}/warning.txt` with a file write, record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, and bind `{claim_check_counts}` to none. A `record` that exits non-zero is shown and the run goes on.
 
 **Enforce step completeness.** Read `stepsCompleted` from the `{outputFile}` frontmatter. Each stage appended its own token when it finished, and `'report'` is appended only once the result files are written, so it is not in the expected set:
 
@@ -262,6 +278,8 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 - Medium: {gap_counts.Medium}
 - Low: {gap_counts.Low}
 - Info: {gap_counts.Info}
+
+**Claim checks (advisory):** {claim_check_counts.total} finding(s): package disagrees with itself {claim_check_counts.self-disagreement}, doc provenance not pinned {claim_check_counts.unpinned-doc-provenance}, history stated as present {claim_check_counts.history-as-present}. They are listed in the report's Claim Checks (advisory) section and change nothing above. {When `{claim_check_counts}` is none, in place of the line above: **Claim checks (advisory):** not run.}
 
 **Report saved to:** `{outputFile}`
 {If the on_complete hook failed:}

@@ -41,6 +41,10 @@ Heading / owning step:
   Completeness Score  → score §6, or step-hard-gate §3 on a blocked run
   Gap Report          → report §4c, rendered from the gap ledger (with the
                         Discovery Quality subsection)
+
+report §4c then adds a "Claim Checks (advisory)" section at the end of the
+report (check-claims.py writes it). It is advice, not one of the headings
+above: no template needs it, and it moves no score or verdict.
 -->
 
 ## Test Summary
