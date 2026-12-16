@@ -18,21 +18,30 @@ shapes of wrong claim that a script can find with no judgment:
     documentation URL that cannot be re-read at the version the skill pins.
     A doc_sources entry of metadata.json, or an [EXT:url] citation, that
     reads a repository at a moving branch (main, master, trunk, develop,
-    HEAD, or any refs/heads/ branch); and an [EXT:url] citation of a docs
-    site whose path names no version and that no doc_sources entry records
-    with a content hash and a fetch date. A URL at a tag or a commit is
-    pinned, and so is a fetched page doc_sources records with its hash and
-    date (how a docs-only skill pins its pages).
+    HEAD, or any refs/heads/ branch on github.com or raw.githubusercontent);
+    and an [EXT:url] citation of a docs site whose URL names no version and
+    that no doc_sources entry records with a content hash and a fetch date.
+    Pinned: a URL at a tag or a commit, a path segment that is a version
+    (1.4.2, v1, 3, 1.x) or ends in @<version> (a package CDN), and a web
+    archive snapshot. A docs-only skill pins each page it fetched by
+    recording its hash and fetch date, so such a page is pinned at any URL,
+    a branch included; a code skill's doc_sources entry on a branch is
+    flagged even with a hash, since its docs can be read at its pin.
 
-  * history-as-present ("history stated as present"): a sentence that gives
-    a changelog or release-notes fact, names a version older than the pinned
-    one and states it as current behavior, while the package's own note for
-    a later version (up to the pin) says that behavior changed. A version
-    label, a "T2-past" or history heading, or a past-tense sentence is
-    history already; a sentence whose change note is in the same paragraph
-    has its correction beside it. Nothing else is flagged: whether an old
-    note still holds without such a note is a judgment, which Claim Check's
-    judged checks (14.2) make.
+  * history-as-present ("history stated as present"): a clause that cites a
+    changelog or release-notes source, names a version older than the
+    pinned one and states it as current behavior, while the package's own
+    note for a later version (up to the pin) says that behavior changed and
+    shares three content words with it. A version label, a "T2-past" or
+    history heading, a past-tense clause and a clause that states a change
+    ("instead of", "no longer") are history already; a clause whose change
+    note is in the same paragraph has its correction beside it. Nothing
+    else is flagged: whether an old note still holds without such a note is
+    a judgment, which Claim Check's judged checks (14.2) make.
+
+  Shapes 2 and 3 do not run on a stack skill: each skill it composes pins
+  its own version. Shape 3 needs a version it can compare (x.y.z or x.y,
+  with an optional prerelease); the result says why a shape did not run.
 
 Every finding is advice. Nothing here reaches the gap ledger, the score, the
 hard gate, the verdict or the exit code: the report gets a section of its
@@ -46,28 +55,34 @@ CLI:
   --report         write the "## Claim Checks (advisory)" section into this
                    report: in place of the section a run already wrote, else
                    at the end
-  --warnings-file  write a JSON array of the envelope warnings, one per
-                   finding (at most MAX_WARNINGS, then one line that counts
-                   the rest), for the emitter's `record --warnings-file`
-  --output         write the result object to this file as well as stdout
+  --warnings-file  write a JSON array of the envelope warnings, one for each
+                   of the first MAX_WARNINGS findings, then one line that
+                   counts the rest, for the emitter's `record --warnings-file`
+  --output         write the result object to this file; stdout then carries
+                   only its summary
 
-Output (stdout, one object):
+Output (one object; with --output it goes to that file, and stdout carries
+only {"advisory", "pin", "counts", "notRun", "output"}):
   {
     "advisory": true,
     "skillDir": "<package>",
     "pin": "<version the package pins, or null>",
     "checked": {"self-disagreement": [...rules], "unpinned-doc-provenance": [...],
                 "history-as-present": [...]},
+    "notRun": {"<shape>": "<why it did not run>"},
     "skipped": ["<files left out>"],
     "counts": {"self-disagreement": N, "unpinned-doc-provenance": N,
                "history-as-present": N, "total": N},
     "findings": [{"shape", "rule", "file", "line", "reason", "excerpt"}, ...]
   }
 
-Exit codes:
+Exit codes (any but 0 means the checks did not run; the error object says
+why in one line):
   0: the checks ran (findings or none)
-  1: an output file could not be written, or the sibling script is missing
-  2: usage error, or the folder holds no SKILL.md
+  1: an output file could not be written, the sibling script is missing, or
+     a check failed (CHECK_FAILED)
+  2: usage error, or the folder holds no SKILL.md the checks can read (none,
+     a symlink, or one over 2 MiB)
 """
 
 from __future__ import annotations
@@ -77,6 +92,7 @@ import importlib.util
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -116,12 +132,19 @@ def coherence():
     return _COHERENCE
 
 
-CITATION_RE = re.compile(r"\[(EXT|QMD|SRC|AST|DOC):([^\]\s]*)\]")
+# A citation, or a stack skill's "[from skill: x]" tag.
+CITATION_RE = re.compile(r"\[(EXT|QMD|SRC|AST|DOC|from skill):[ \t]*([^\]\s]*)[^\]]*\]")
 EXT_RE = re.compile(r"\[EXT:([^\]\s]+)\]")
-HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-BULLET_RE = re.compile(r"^(\s*)(?:[-*+]|\d{1,9}[.)])\s")
+LOCAL_CITATION_RE = re.compile(r"\[(?:AST|SRC)(?:-low)?:|\[from skill:")
+# Linear on any line: the closing hashes are stripped in code, not by the pattern.
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*))?$")
+BULLET_RE = re.compile(r"^( *)(?:[-*+]|\d{1,9}[.)])[ \t]")
 CODE_SPAN_RE = re.compile(r"`[^`\n]*`")
-SEMVER_RE = re.compile(r"(?<![\w.])v?(\d+)\.(\d+)\.(\d+)(?![\w-]|\.\d)")
+SEMVER_RE = re.compile(r"(?<![\w.])v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?![\w-]|\.\d)")
+# A pinned version: x.y.z or x.y, with an optional prerelease or build part.
+PIN_VERSION_RE = re.compile(
+    r"^v?(\d{1,9})\.(\d{1,9})(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]{1,64}))?(?:\+[0-9A-Za-z.-]{1,64})?$"
+)
 
 
 def _excerpt(line: str) -> str:
@@ -139,11 +162,13 @@ def _finding(shape: str, rule: str, rel: str, line_no: int, line: str, reason: s
     }
 
 
-def _semver(text) -> tuple[int, int, int] | None:
-    if not isinstance(text, str):
-        return None
-    match = SEMVER_RE.search(text)
-    return tuple(int(part) for part in match.groups()) if match else None
+def _heading_text(match: re.Match) -> str:
+    """A heading's text without its optional closing hashes."""
+    text = (match.group(2) or "").strip()
+    stripped = text.rstrip("#")
+    if stripped != text and (not stripped or stripped[-1] in " \t"):
+        text = stripped.rstrip()
+    return text
 
 
 def _pin_label(meta: dict) -> str | None:
@@ -162,21 +187,67 @@ def _pin_label(meta: dict) -> str | None:
     return None
 
 
+def _pin_version(meta: dict) -> tuple[tuple[int, int, int, int] | None, str | None]:
+    """The pinned version as a comparable key (major, minor, patch, 1 for a
+    release or 0 for a prerelease, which comes before its release), with its
+    text; (None, reason) when the package names none the rule can compare."""
+    version = meta.get("version")
+    if not isinstance(version, str) or not version.strip():
+        return None, "the package names no version"
+    match = PIN_VERSION_RE.match(version.strip())
+    if not match:
+        return None, f"its version {version.strip()[:40]} is not comparable"
+    major, minor, patch, pre = match.groups()
+    return (int(major), int(minor), int(patch or 0), 0 if pre else 1), version.strip()
+
+
+def _key(version: tuple[int, int, int]) -> tuple[int, int, int, int]:
+    """A release version named in the text, as a key comparable with the pin."""
+    return (*version, 1)
+
+
+def _is_docs_only(package) -> bool:
+    """A docs-only skill: its metadata says so, or it pins no source and
+    cites only documentation ([EXT:]), never source, as Test Skill's
+    citation census decides."""
+    meta = package.metadata
+    if "docs-only" in (meta.get("scope_type"), meta.get("source_type")):
+        return True
+    if meta.get("source_ref") or meta.get("source_commit"):
+        return False
+    ext = local = False
+    for rel in package.ordered_files():
+        for _, line in package.prose(rel):
+            ext = ext or "[EXT:" in line
+            if LOCAL_CITATION_RE.search(line):
+                local = True
+                break
+        if local:
+            return False
+    return ext
+
+
 # --- shape 2: doc provenance not pinned ---------------------------------------
 
 REPO_HOSTS = frozenset({"github.com", "www.github.com", "raw.githubusercontent.com", "gitlab.com",
                         "www.gitlab.com", "bitbucket.org", "codeberg.org"})
-VERSIONED_SEGMENT_RE = re.compile(r"^v?\d+(?:\.\d+)+(?:[-+][\w.]+)?$|^\d+\.x$", re.I)
+# A path segment that names a version: 1.4.2, v1.4, v1, 3, 1.x, v1.x, 2.0.0-rc.1.
+VERSIONED_SEGMENT_RE = re.compile(r"^v?\d{1,9}(?:\.\d{1,9})*(?:\.x)?(?:[-+][\w.]+)?$", re.I)
+# A package CDN path segment pinned to an exact version: pkg@1.4.2, spy@3.2.4.
+AT_VERSION_SEGMENT_RE = re.compile(r"^[^@]+@v?\d{1,9}\.\d{1,9}\.\d{1,9}(?:[-+][\w.]+)?$", re.I)
+# A web archive snapshot: /web/<timestamp>/<url>.
+ARCHIVE_SNAPSHOT_RE = re.compile(r"^/web/\d{8,14}[a-z_]*/", re.I)
 PROVENANCE_RULES = ("moving branch in doc_sources", "moving branch in a citation", "unversioned docs page")
 
 
 def moving_ref(url: str) -> tuple[str, str] | None:
     """(repository, branch) when the URL reads a repository at a moving branch.
 
-    GitHub `blob|tree|raw|edit/<ref>/`, raw.githubusercontent.com
-    `/<owner>/<repo>/<ref>/` (and `refs/heads/<branch>/`, any branch),
-    GitLab `/-/blob|raw|tree/<ref>/`, Bitbucket `src|raw/<ref>/`, Codeberg
-    `src/branch/<branch>/`. A tag or a commit is not a moving ref.
+    GitHub `blob|tree|raw|edit|blame/<ref>/` (and `<kind>/refs/heads/<branch>/`,
+    any branch), raw.githubusercontent.com `/<owner>/<repo>/<ref>/` (and
+    `refs/heads/<branch>/`, any branch), GitLab `/-/blob|raw|tree/<ref>/`,
+    Bitbucket `src|raw/<ref>/`, Codeberg `src/branch/<branch>/`. A tag or a
+    commit is not a moving ref.
     """
     try:
         parts = urlsplit(url)
@@ -187,12 +258,16 @@ def moving_ref(url: str) -> tuple[str, str] | None:
     ref = None
     repo = "/".join(segments[:2])
     if host in ("github.com", "www.github.com"):
-        if len(segments) >= 4 and segments[2] in ("blob", "tree", "raw", "edit"):
+        if len(segments) >= 4 and segments[2] in ("blob", "tree", "raw", "edit", "blame"):
+            if segments[3] == "refs":
+                if len(segments) >= 6 and segments[4] == "heads":
+                    return repo, segments[5]
+                return None
             ref = segments[3]
     elif host == "raw.githubusercontent.com":
         if len(segments) >= 3:
-            if segments[2] == "refs" and len(segments) >= 5:
-                if segments[3] == "heads":
+            if segments[2] == "refs":
+                if len(segments) >= 5 and segments[3] == "heads":
                     return repo, segments[4]
                 return None
             ref = segments[2]
@@ -216,20 +291,32 @@ def moving_ref(url: str) -> tuple[str, str] | None:
 
 
 def _normal_url(url: str) -> str:
-    return url.split("#", 1)[0].rstrip("/")
+    """The page a URL names, for matching a citation with a doc_sources entry:
+    no scheme, query or fragment, the host in lower case, no trailing slash."""
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return url.split("#", 1)[0].rstrip("/")
+    return (parts.netloc.lower() + parts.path).rstrip("/")
 
 
 def _is_docs_page(url: str) -> bool:
-    """An http(s) page off the repository hosts whose path names no version."""
+    """An http(s) page off the repository hosts whose URL names no version:
+    no path segment is a version (1.4.2, v1, 3, 1.x) or ends in @<version>
+    (a package CDN), and it is no web archive snapshot."""
     try:
         parts = urlsplit(url)
     except ValueError:
         return False
     if parts.scheme not in ("http", "https") or not parts.netloc:
         return False
-    if parts.netloc.lower() in REPO_HOSTS:
+    host = parts.netloc.lower()
+    if host in REPO_HOSTS:
         return False
-    return not any(VERSIONED_SEGMENT_RE.match(seg) for seg in parts.path.split("/") if seg)
+    if host.endswith("archive.org") and ARCHIVE_SNAPSHOT_RE.match(parts.path):
+        return False
+    segments = [seg for seg in parts.path.split("/") if seg]
+    return not any(VERSIONED_SEGMENT_RE.match(seg) or AT_VERSION_SEGMENT_RE.match(seg) for seg in segments)
 
 
 def _metadata_line(package, needle: str) -> int:
@@ -241,10 +328,17 @@ def _metadata_line(package, needle: str) -> int:
 
 
 def provenance_findings(package) -> list[dict]:
+    """A code skill's doc_sources entry or citation at a moving branch is
+    flagged, hashed or not: the skill pins a version, and its docs can be
+    read there. A docs-only skill pins each page it fetched by recording the
+    page's content hash and fetch date in doc_sources, so such a page is
+    pinned at any URL, a branch included. An unversioned docs page is pinned
+    the same way for any skill."""
     meta = package.metadata
     pin = _pin_label(meta)
     if pin is None:
         return []
+    docs_only = _is_docs_only(package)
     findings = []
     sources = meta.get("doc_sources") if isinstance(meta.get("doc_sources"), list) else []
     hashed = set()
@@ -253,10 +347,11 @@ def provenance_findings(package) -> list[dict]:
         if not isinstance(entry, dict) or not isinstance(entry.get("url"), str):
             continue
         url = entry["url"]
-        if entry.get("content_hash") and entry.get("recorded_at"):
+        recorded = bool(entry.get("content_hash") and entry.get("recorded_at"))
+        if recorded:
             hashed.add(_normal_url(url))
         moved = moving_ref(url)
-        if moved:
+        if moved and not (docs_only and recorded):
             moving_groups.setdefault(moved, []).append(url)
     for (repo, branch), urls in moving_groups.items():
         line_no = _metadata_line(package, urls[0])
@@ -267,9 +362,9 @@ def provenance_findings(package) -> list[dict]:
             f"doc_sources reads {repo} at the moving branch `{branch}`{more}, while the skill pins "
             f"{pin}: the docs it records cannot be re-read at {pin}; cite the tag or commit URL",
         ))
-    # One finding per page: a citation of the same page at another anchor is
-    # counted with it, and the first citation names the URL.
-    cited: dict[str, list[tuple[str, int, str, str]]] = {}
+    # One finding per page: a citation of the same page at another anchor,
+    # query or scheme is counted with it, and the first citation names the URL.
+    cited: dict[str, list[tuple[str, str, int, str]]] = {}
     for rel in package.ordered_files():
         for line_no, line in package.prose(rel):
             for match in EXT_RE.finditer(line):
@@ -280,6 +375,8 @@ def provenance_findings(package) -> list[dict]:
         times = f" ({len(places)} citations)" if len(places) > 1 else ""
         moved = moving_ref(url)
         if moved:
+            if docs_only and page in hashed:
+                continue
             findings.append(_finding(
                 "unpinned-doc-provenance", "moving branch in a citation", rel, line_no, line,
                 f"[EXT:{url}]{times} reads {moved[0]} at the moving branch `{moved[1]}`, while the "
@@ -301,12 +398,12 @@ HISTORY_RULES = ("older version stated as current, contradicted by a later note"
 CHANGELOG_SOURCE_RE = re.compile(r"changelog|release|news|history|whats-new|what-s-new", re.I)
 HISTORY_HEADING_RE = re.compile(
     r"history|changelog|change log|release|what changed|what's new|earlier|previous|"
-    r"migration|deprecat|breaking|upgrad|\bv?\d+\.\d+\.\d+\b",
+    r"migration|deprecat|breaking|upgrad|\bv?\d{1,9}\.\d{1,9}\.\d{1,9}\b",
     re.I,
 )
 # A sentence already framed as history: a version label, a T2 history tag or
 # a past-tense or bounded verb.
-VERSION_LABEL_RE = re.compile(r"^\s*(?:[-*+]\s+)?\**v?\d+\.\d+\.\d+\**\s*[:)\]|-]")
+VERSION_LABEL_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?\**v?\d{1,9}\.\d{1,9}\.\d{1,9}\**[ \t]*[:)\]|-]")
 HISTORY_TAG_RE = re.compile(r"\bT2[- ](?:past|future|history)\b|\bT2 history\b", re.I)
 PAST_RE = re.compile(
     r"\b(?:was|were|had|did|used to|previously|formerly|until|before|prior to|up to|older|"
@@ -315,7 +412,8 @@ PAST_RE = re.compile(
     re.I,
 )
 # A later note that says an earlier behavior changed: it sets the new
-# behavior against the old one in so many words.
+# behavior against the old one in so many words. A clause that does so is a
+# change note itself, never a candidate.
 CHANGE_MARKER_RE = re.compile(
     r"\b(?:instead of|no longer|older (?:clis?|versions?|releases?|builds?)|where older|"
     r"previously|used to|in place of|rather than|replaces|replaced by|formerly)\b",
@@ -325,6 +423,10 @@ MARKER_WORDS = frozenset({"instead", "longer", "older", "previously", "rather", 
                           "replaced", "formerly", "where"})
 # A note must share this many content words with the sentence it corrects.
 MIN_SHARED_WORDS = 3
+# At most this many candidates and notes are compared, so a package of
+# thousands of version notes cannot stall the pass; the rest are named in
+# `skipped`.
+MAX_HISTORY_ITEMS = 500
 WORD_RE = re.compile(r"[a-z][a-z-]{3,}")
 STOPWORDS = frozenset("""
     about above after again against also always another anything around because been before being
@@ -335,7 +437,7 @@ STOPWORDS = frozenset("""
     would your yours also given gives uses used using unless whether across along among whose
     command commands flag flags option options value values default defaults file files print
     prints printed output outputs json version versions release releases changelog note notes
-    every run runs running call calls called time times line lines
+    every run runs running call calls called time times line lines skill skills
     exit exits exited non-zero zero error errors message messages status fail fails failed
     failing failure failures success succeed return returns
 """.split())
@@ -358,7 +460,7 @@ def _blocks(package, rel: str):
         if h:
             yield from flush()
             current = []
-            heading = h.group(2)
+            heading = _heading_text(h)
             continue
         if not line.strip():
             yield from flush()
@@ -379,7 +481,7 @@ def _blocks(package, rel: str):
 
 
 def _versions(text: str) -> list[tuple[int, int, int]]:
-    """The x.y.z versions a text names outside code spans and citations."""
+    """The x.y.z release versions a text names outside code spans and citations."""
     plain = CITATION_RE.sub(" ", CODE_SPAN_RE.sub(" ", text))
     return [tuple(int(p) for p in m.groups()) for m in SEMVER_RE.finditer(plain)]
 
@@ -397,53 +499,74 @@ def _content_words(text: str, ignore: frozenset = frozenset()) -> set[str]:
     return words
 
 
-def _fmt(version: tuple[int, int, int]) -> str:
-    return ".".join(str(part) for part in version)
+def _fmt(version: tuple[int, ...]) -> str:
+    return ".".join(str(part) for part in version[:3])
 
 
-def history_findings(package) -> list[dict]:
-    pin = _semver(package.metadata.get("version"))
+def history_findings(package, skipped: list[str] | None = None) -> list[dict]:
+    pin, pin_text = _pin_version(package.metadata)
     if pin is None:
         return []
     name = package.metadata.get("name") if isinstance(package.metadata.get("name"), str) else ""
     ignore = frozenset(part for part in re.split(r"[-_\s]+", (name or package.root.name).lower()) if part)
     candidates = []
-    notes = []  # (file, block line, block index, sentence, versions up to the pin)
+    notes = []  # (file, block line, block index, sentence, release versions up to the pin)
+    over = 0
     for rel in package.ordered_files():
         for block_no, (line_no, text, heading) in enumerate(_blocks(package, rel)):
-            if not [v for v in _versions(text) if v <= pin]:
+            if not [v for v in _versions(text) if _key(v) <= pin]:
                 continue
             for sentence in SENTENCE_SPLIT_RE.split(text):
-                in_pin = [v for v in _versions(sentence) if v <= pin]
+                in_pin = [v for v in _versions(sentence) if _key(v) <= pin]
                 if in_pin and CHANGE_MARKER_RE.search(CITATION_RE.sub(" ", sentence)):
-                    notes.append((rel, line_no, block_no, sentence, in_pin))
+                    if len(notes) < MAX_HISTORY_ITEMS:
+                        notes.append((rel, line_no, block_no, sentence, in_pin))
+                    else:
+                        over += 1
             if HISTORY_HEADING_RE.search(heading) or HISTORY_TAG_RE.search(text):
                 continue
             sources = [m.group(2) for m in CITATION_RE.finditer(text)]
             if not any(CHANGELOG_SOURCE_RE.search(src) for src in sources):
                 continue
             for clause in CLAUSE_SPLIT_RE.split(text):
-                older = [v for v in _versions(clause) if v < pin]
-                if not older or VERSION_LABEL_RE.match(clause) or PAST_RE.search(
-                        CITATION_RE.sub(" ", CODE_SPAN_RE.sub(" ", clause))):
+                older = [v for v in _versions(clause) if _key(v) < pin]
+                plain = CITATION_RE.sub(" ", CODE_SPAN_RE.sub(" ", clause))
+                if not older or VERSION_LABEL_RE.match(clause) or PAST_RE.search(plain) \
+                        or CHANGE_MARKER_RE.search(plain):
                     continue
-                candidates.append((rel, line_no, block_no, clause, min(older)))
+                if len(candidates) < MAX_HISTORY_ITEMS:
+                    candidates.append((rel, line_no, block_no, clause, min(older)))
+                else:
+                    over += 1
+    if over and skipped is not None:
+        skipped.append(f"history-as-present: {over} sentence(s) past the {MAX_HISTORY_ITEMS} it compares")
+    # Index the notes by content word, so each candidate meets only the notes
+    # that share a word with it.
+    by_word: dict[str, list[int]] = {}
+    note_words = []
+    for i, (_, _, _, note_text, _) in enumerate(notes):
+        words = _content_words(note_text, ignore)
+        note_words.append(words)
+        for word in words:
+            by_word.setdefault(word, []).append(i)
     findings = []
     for rel, line_no, block_no, clause, old in candidates:
         words = _content_words(clause, ignore)
+        tally: dict[int, int] = {}
+        for word in words:
+            for i in by_word.get(word, ()):
+                tally[i] = tally.get(i, 0) + 1
         beside, elsewhere = False, None
-        for note_rel, note_line, note_block, note_text, note_versions in notes:
-            later = [v for v in note_versions if old < v <= pin]
+        for i in sorted(n for n, shared in tally.items() if shared >= MIN_SHARED_WORDS):
+            note_rel, note_line, note_block, note_text, note_versions = notes[i]
+            later = [v for v in note_versions if _key(old) < _key(v) <= pin]
             if not later or note_text.strip() == clause.strip():
-                continue
-            shared = words & _content_words(note_text, ignore)
-            if len(shared) < MIN_SHARED_WORDS:
                 continue
             if note_rel == rel and note_block == block_no:
                 beside = True  # the correction sits in the same paragraph
                 break
             if elsewhere is None:
-                elsewhere = (note_rel, note_line, max(later), shared)
+                elsewhere = (note_rel, note_line, max(later), words & note_words[i])
         if beside or elsewhere is None:
             continue
         note_rel, note_line, later, shared = elsewhere
@@ -451,39 +574,54 @@ def history_findings(package) -> list[dict]:
             "history-as-present", HISTORY_RULES[0], rel, line_no, clause,
             f"states a {_fmt(old)} changelog fact as current behavior, but the package's own "
             f"{_fmt(later)} note at {note_rel}:{note_line} says it changed (shared terms: "
-            f"{', '.join(sorted(shared)[:5])}); the skill pins {_fmt(pin)}",
+            f"{', '.join(sorted(shared)[:5])}); the skill pins {pin_text}",
         ))
     return findings
 
 
 # --- orchestration and output -------------------------------------------------
 
+STACK_NOT_RUN = "a stack skill: each skill it composes pins its own version"
+
 
 def run_checks(skill_dir) -> dict:
     """Run every claim check on one package. Raises ValueError when the folder
-    holds no SKILL.md."""
+    holds no SKILL.md the checks can read."""
     cmc = coherence()
     package = cmc.load_package(skill_dir)
     prose = cmc.prose_count_findings(package)
+    skipped = list(prose.get("skipped", []))
+    if package.metadata_error:
+        skipped.append(package.metadata_error)
     findings = list(prose["findings"])
-    findings += provenance_findings(package)
-    findings += history_findings(package)
+    checked = {"self-disagreement": prose["checked"]}
+    not_run: dict[str, str] = {}
+    pin = _pin_label(package.metadata)
+    if package.is_stack():
+        not_run["unpinned-doc-provenance"] = STACK_NOT_RUN
+        not_run["history-as-present"] = STACK_NOT_RUN
+    else:
+        if pin is None:
+            not_run["unpinned-doc-provenance"] = "the package pins no version"
+        else:
+            findings += provenance_findings(package)
+        version, reason = _pin_version(package.metadata)
+        if version is None:
+            not_run["history-as-present"] = reason
+        else:
+            findings += history_findings(package, skipped)
+    checked["unpinned-doc-provenance"] = [] if "unpinned-doc-provenance" in not_run else list(PROVENANCE_RULES)
+    checked["history-as-present"] = [] if "history-as-present" in not_run else list(HISTORY_RULES)
     order = {shape: i for i, shape in enumerate(SHAPES)}
     findings.sort(key=lambda f: (order[f["shape"]], f["file"] != "SKILL.md", f["file"], f["line"]))
     counts = {shape: sum(1 for f in findings if f["shape"] == shape) for shape in SHAPES}
     counts["total"] = len(findings)
-    skipped = list(prose.get("skipped", []))
-    if package.metadata_error:
-        skipped.append(package.metadata_error)
     return {
         "advisory": True,
         "skillDir": str(skill_dir),
-        "pin": _pin_label(package.metadata),
-        "checked": {
-            "self-disagreement": prose["checked"],
-            "unpinned-doc-provenance": list(PROVENANCE_RULES) if _pin_label(package.metadata) else [],
-            "history-as-present": list(HISTORY_RULES) if _semver(package.metadata.get("version")) else [],
-        },
+        "pin": pin,
+        "checked": checked,
+        "notRun": not_run,
         "skipped": skipped,
         "counts": counts,
         "findings": findings,
@@ -505,8 +643,12 @@ def render_section(result: dict) -> str:
         "",
     ]
     checked = result.get("checked", {})
-    ran = [f"{SHAPE_TITLES[s]} ({', '.join(checked.get(s) or []) or 'not run: the package pins no version'})"
-           for s in SHAPES]
+    not_run = result.get("notRun", {})
+    ran = []
+    for shape in SHAPES:
+        rules = checked.get(shape) or []
+        what = ", ".join(rules) if rules else f"not run: {not_run.get(shape, 'no rule applies')}"
+        ran.append(f"{SHAPE_TITLES[shape]} ({what})")
     lines.append("- **Checked:** " + "; ".join(ran))
     if result.get("skipped"):
         lines.append("- **Left out:** " + ", ".join(_cell(s) for s in result["skipped"]))
@@ -525,7 +667,7 @@ def render_section(result: dict) -> str:
 
 
 def warnings_for(result: dict) -> list[str]:
-    """One envelope warning per finding, at most MAX_WARNINGS, then one that counts the rest."""
+    """One envelope warning for each of the first MAX_WARNINGS findings, then one that counts the rest."""
     findings = result.get("findings") or []
     out = [
         f"{WARNING_CODE}: {f['shape']} at {f['file']}:{f['line']}: {' '.join(f['reason'].split())}"
@@ -538,11 +680,20 @@ def warnings_for(result: dict) -> list[str]:
 
 
 def _write_atomic(path: Path, text: str) -> None:
+    """Write through a temporary file and a rename. The file keeps the mode it
+    had (mkstemp creates its file as 0600); a new file gets the umask's."""
     path = Path(path)
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent or Path(".")))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
+        os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -569,6 +720,18 @@ def write_section(report: Path, section: str) -> None:
     _write_atomic(Path(report), new)
 
 
+def summary_of(result: dict, output: str | None) -> dict:
+    """What stdout carries when the full result went to --output: the counts
+    report.md §4c binds, the pin and the shapes that did not run."""
+    return {
+        "advisory": True,
+        "pin": result.get("pin"),
+        "counts": result.get("counts"),
+        "notRun": result.get("notRun"),
+        "output": output,
+    }
+
+
 def _build_parser():
     parser = argparse.ArgumentParser(
         prog="check-claims",
@@ -584,8 +747,13 @@ def _build_parser():
     parser.add_argument("--report", metavar="FILE", help="Write the Claim Checks (advisory) section into this report.")
     parser.add_argument("--warnings-file", metavar="FILE",
                         help="Write the envelope warnings, a JSON array, to this file.")
-    parser.add_argument("--output", metavar="FILE", help="Also write the result object to this file.")
+    parser.add_argument("--output", metavar="FILE",
+                        help="Write the result object to this file; stdout then carries only its summary.")
     return parser
+
+
+def _one_line(exc: BaseException) -> str:
+    return " ".join(f"{type(exc).__name__}: {exc}".split())[:300]
 
 
 def main(argv=None) -> int:
@@ -596,8 +764,11 @@ def main(argv=None) -> int:
         print(json.dumps({"error": str(exc), "code": "HELPER_MISSING"}, indent=2))
         return 1
     except ValueError as exc:
-        print(json.dumps({"error": str(exc), "code": "INVALID_INPUT"}, indent=2))
+        print(json.dumps({"error": " ".join(str(exc).split()), "code": "INVALID_INPUT"}, indent=2))
         return 2
+    except Exception as exc:  # advisory: a failed check is reported in one line, never a traceback
+        print(json.dumps({"error": f"a claim check failed: {_one_line(exc)}", "code": "CHECK_FAILED"}, indent=2))
+        return 1
     text = json.dumps(result, indent=2, ensure_ascii=False)
     try:
         if args.output:
@@ -607,9 +778,9 @@ def main(argv=None) -> int:
         if args.report:
             write_section(Path(args.report), render_section(result))
     except (OSError, UnicodeDecodeError) as exc:
-        print(json.dumps({"error": f"cannot write an output file: {exc}", "code": "WRITE_FAILED"}, indent=2))
+        print(json.dumps({"error": f"cannot write an output file: {_one_line(exc)}", "code": "WRITE_FAILED"}, indent=2))
         return 1
-    print(text)
+    print(json.dumps(summary_of(result, args.output), indent=2) if args.output else text)
     return 0
 
 

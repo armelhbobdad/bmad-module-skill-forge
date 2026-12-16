@@ -10,6 +10,7 @@ step keeps the checks out of the gap ledger.
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -111,6 +112,10 @@ def test_labeled_set_holds_no_em_dash_or_local_path():
     ("https://github.com/thedaviddias/skill-check/blob/main/docs/x.md", ("thedaviddias/skill-check", "main")),
     ("https://github.com/o/r/tree/master/docs", ("o/r", "master")),
     ("https://github.com/o/r/blob/v1.2.0/docs/x.md", None),
+    ("https://github.com/o/r/blob/refs/heads/main/x.md", ("o/r", "main")),
+    ("https://github.com/o/r/blob/refs/heads/release-1/x.md", ("o/r", "release-1")),
+    ("https://github.com/o/r/blob/refs/tags/v1.0.0/x.md", None),
+    ("https://github.com/o/r/blame/master/x.md", ("o/r", "master")),
     ("https://github.com/o/r/issues/12", None),
     ("https://gitlab.com/g/sub/r/-/blob/develop/README.md", ("g/sub/r", "develop")),
     ("https://gitlab.com/g/r/-/raw/1.4.0/README.md", None),
@@ -253,7 +258,181 @@ def test_no_semver_pin_no_history_rule(tmp_path):
     root = history_package(tmp_path, [OLD_CLAIM], version="main")
     result = cc.run_checks(root)
     assert result["checked"]["history-as-present"] == []
+    assert result["notRun"]["history-as-present"] == "its version main is not comparable"
     assert [f for f in result["findings"] if f["shape"] == "history-as-present"] == []
+    assert "history stated as present (not run: its version main is not comparable)" in cc.render_section(result)
+
+
+@pytest.mark.parametrize("version, flagged", [("2.1.0-rc.1", True), ("2.1", True), ("v2.1.0", True),
+                                              ("2.0.0-rc.1", False)])
+def test_a_prerelease_or_two_part_pin_is_compared(tmp_path, version, flagged):
+    """2.0.0-rc.1 comes before 2.0.0, so the 2.0.0 note is no later note up to that pin."""
+    root = history_package(tmp_path, [OLD_CLAIM], version=version)
+    result = cc.run_checks(root)
+    assert result["notRun"] == {}
+    assert bool(result["counts"]["history-as-present"]) is flagged
+
+
+def test_a_change_note_is_no_candidate(tmp_path):
+    """Two correct change notes on different behaviors: the older one states a
+    change, not current behavior, so it is never flagged."""
+    notes = ("- From 0.110.0 `tessl review run` sends its score document to stdout instead of stderr "
+             "[EXT:https://docs.example.dev/changelog.md]",
+             "- From 0.129.0 `--json` failures send an error document to stdout instead of stderr "
+             "[EXT:https://docs.example.dev/changelog.md]")
+    root = history_package(tmp_path, ["Nothing here."], note_lines=notes, version="0.129.0")
+    assert findings_of(root, "history-as-present") == []
+
+
+def test_many_history_notes_stay_fast(tmp_path):
+    import time
+    claims = [f"- Since 1.{i}.0 `cmd{i}` routes warnings and errors to stderr so stdout stays parseable "
+              "[EXT:https://docs.example.dev/changelog.md]" for i in range(1500)]
+    notes = [f"- From 2.0.{i} `cmd{i}` failures print a document on stdout instead of stderr "
+             "[EXT:https://docs.example.dev/changelog.md]" for i in range(1500)]
+    root = history_package(tmp_path, claims, note_lines=notes, version="2.1.0")
+    start = time.perf_counter()
+    result = cc.run_checks(root)
+    assert time.perf_counter() - start < 10
+    assert any("past the 500 it compares" in s for s in result["skipped"])
+
+
+def test_a_long_heading_is_read_in_linear_time(tmp_path):
+    import time
+    root = make_package(tmp_path / "p", {"name": "pkg", "version": "1.0.0"},
+                        {"SKILL.md": skill_md(["## Notes" + " " * 30_000 + "x", "",
+                                               "### Title ###", "", "text 0.9.0 [EXT:https://x.dev/changelog]"])})
+    start = time.perf_counter()
+    cc.run_checks(root)
+    assert time.perf_counter() - start < 3
+    assert cc._heading_text(cc.HEADING_RE.match("### Title ###")) == "Title"
+    assert cc._heading_text(cc.HEADING_RE.match("## C#")) == "C#"
+    assert cc._heading_text(cc.HEADING_RE.match("##")) == ""
+
+
+# --------------------------------------------------------------------------
+# Round 1: versioned URLs, docs-only pages, stack skills
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("url, docs_page", [
+    ("https://unpkg.com/@vitest/spy@3.2.4/dist/index.d.ts", False),
+    ("https://cdn.jsdelivr.net/npm/pkg@1.4.2/README.md", False),
+    ("https://docs.site.io/v1/guide", False),
+    ("https://docs.site.io/v1.x/guide", False),
+    ("https://docs.site.io/1.x/guide", False),
+    ("https://docs.python.org/3/library/json.html", False),
+    ("https://docs.site.io/v2.0.0-rc.1/guide", False),
+    ("https://web.archive.org/web/20240101000000/https://docs.site.io/guide", False),
+    ("https://unpkg.com/pkg@latest/README.md", True),
+    ("https://docs.site.io/guide", True),
+    ("https://storybook.js.org/docs/api", True),
+])
+def test_is_docs_page(url, docs_page):
+    assert cc._is_docs_page(url) is docs_page
+
+
+def test_a_hashed_page_matches_its_citation_across_scheme_query_and_anchor(tmp_path):
+    entry = {"url": "https://docs.site.io/guide", "content_hash": "sha256:0", "recorded_at": "2026-12-16T00:00:00Z"}
+    body = ["- a [EXT:http://docs.site.io/guide]", "- b [EXT:https://DOCS.site.io/guide/?tab=1]",
+            "- c [EXT:https://docs.site.io/guide#part]"]
+    root = make_package(tmp_path / "p", {"name": "pkg", "version": "1.0.0", "doc_sources": [entry]},
+                        {"SKILL.md": skill_md(body)})
+    assert findings_of(root) == []
+
+
+BRANCH_PAGE = "https://raw.githubusercontent.com/o/r/main/docs/guide.md"
+
+
+@pytest.mark.parametrize("meta_extra, cited_as, flagged", [
+    # a docs-only skill pins the pages it fetched by their hash and date, a branch included
+    ({"scope_type": "docs-only"}, "EXT", []),
+    ({"source_type": "docs-only"}, "EXT", []),
+    ({}, "EXT", []),  # no source pinned and only [EXT:] citations: the citation census says docs-only
+    # a code skill's docs can be read at its pin: a branch is flagged, hashed or not
+    ({"source_ref": "v3.1.0"}, "EXT", ["moving branch in doc_sources", "moving branch in a citation"]),
+    ({}, "SRC", ["moving branch in doc_sources", "moving branch in a citation"]),
+])
+def test_doc_sources_on_a_branch(tmp_path, meta_extra, cited_as, flagged):
+    entry = {"url": BRANCH_PAGE, "content_hash": "sha256:0", "recorded_at": "2026-12-16T00:00:00Z"}
+    body = [f"- guide [EXT:{BRANCH_PAGE}]"]
+    if cited_as == "SRC":
+        body.append("- `run()` [SRC:src/run.py:L3]")
+    root = make_package(tmp_path / "p", {"name": "pkg", "version": "3.1.0", "doc_sources": [entry], **meta_extra},
+                        {"SKILL.md": skill_md(body)})
+    assert sorted(f["rule"] for f in findings_of(root)) == sorted(flagged)
+
+
+def test_an_unhashed_branch_page_of_a_docs_only_skill_is_flagged(tmp_path):
+    entry = {"url": BRANCH_PAGE, "content_hash": None, "recorded_at": "2026-12-16T00:00:00Z"}
+    root = make_package(tmp_path / "p", {"name": "pkg", "version": "3.1.0", "scope_type": "docs-only",
+                                         "doc_sources": [entry]},
+                        {"SKILL.md": skill_md([f"- guide [EXT:{BRANCH_PAGE}]"])})
+    assert sorted(f["rule"] for f in findings_of(root)) == ["moving branch in a citation", "moving branch in doc_sources"]
+
+
+def test_a_stack_skill_runs_no_version_rule(tmp_path):
+    body = ["- since 0.40.0 `--json` match output goes to stdout and progress lines go to stderr "
+            "[EXT:https://github.com/ast-grep/ast-grep/releases] [from skill: ast-grep-cli]",
+            "- from 0.129.0 `--json` match failures send progress to stdout instead of stderr "
+            "[EXT:https://docs.tessl.io/changelog-cli.md] [from skill: tessl-cli]",
+            "- page [EXT:https://github.com/o/r/blob/main/x.md]"]
+    root = make_package(tmp_path / "p", {"name": "stack", "version": "1.0.0", "skill_type": "stack"},
+                        {"SKILL.md": skill_md(body)})
+    result = cc.run_checks(root)
+    assert result["findings"] == []
+    assert result["notRun"] == {"unpinned-doc-provenance": cc.STACK_NOT_RUN, "history-as-present": cc.STACK_NOT_RUN}
+    assert "skill" not in cc._content_words(body[0])
+
+
+# --------------------------------------------------------------------------
+# Round 1: never raise on package content, keep the report's mode
+# --------------------------------------------------------------------------
+
+
+def test_a_symlinked_skill_md_is_a_one_line_not_run(tmp_path):
+    real = make_package(tmp_path / "real", {"name": "pkg"}, {"SKILL.md": skill_md(["x"])})
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / "SKILL.md").symlink_to(real / "SKILL.md")
+    proc = _run("--skill-dir", str(linked))
+    assert proc.returncode == 2 and "Traceback" not in proc.stderr
+    error = json.loads(proc.stdout)["error"]
+    assert "symlink" in error and "\n" not in error
+
+
+def test_a_failing_check_is_a_one_line_not_run(tmp_path, monkeypatch, capsys):
+    root = make_package(tmp_path / "p", {"name": "pkg", "version": "1.0.0"}, {"SKILL.md": skill_md(["x"])})
+
+    def boom(package):
+        raise KeyError("SKILL.md")
+
+    monkeypatch.setattr(cc, "provenance_findings", boom)
+    assert cc.main(["--skill-dir", str(root)]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"error": "a claim check failed: KeyError: 'SKILL.md'", "code": "CHECK_FAILED"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_writing_the_section_keeps_the_report_mode(tmp_path):
+    report = tmp_path / "report.md"
+    report.write_text("# T\n", encoding="utf-8")
+    report.chmod(0o644)
+    cc.write_section(report, "## Claim Checks (advisory)\n\nx\n")
+    assert (report.stat().st_mode & 0o777) == 0o644
+    report.chmod(0o640)
+    cc.write_section(report, "## Claim Checks (advisory)\n\ny\n")
+    assert (report.stat().st_mode & 0o777) == 0o640
+    fresh = tmp_path / "fresh.json"
+    cc._write_atomic(fresh, "[]\n")
+    umask = os.umask(0)
+    os.umask(umask)
+    assert (fresh.stat().st_mode & 0o777) == 0o666 & ~umask
+
+
+# --------------------------------------------------------------------------
+# Report section, warnings, CLI
+# --------------------------------------------------------------------------
 
 
 # --------------------------------------------------------------------------
@@ -331,9 +510,12 @@ def test_cli_writes_the_section_the_warnings_and_the_result(tmp_path):
     proc = _run("--skill-dir", str(root), "--report", str(report), "--warnings-file", str(warnings),
                 "--output", str(output))
     assert proc.returncode == 0, proc.stderr
-    result = json.loads(proc.stdout)
-    assert result["advisory"] is True and result["counts"]["total"] == 3
-    assert json.loads(output.read_text(encoding="utf-8")) == result
+    summary = json.loads(proc.stdout)
+    result = json.loads(output.read_text(encoding="utf-8"))
+    # stdout carries only what report.md §4c binds; the full result is in --output
+    assert summary == {"advisory": True, "pin": "v1.0.0", "counts": result["counts"], "notRun": {},
+                       "output": str(output)}
+    assert result["advisory"] is True and result["counts"]["total"] == 3 and len(result["findings"]) == 3
     assert len(json.loads(warnings.read_text(encoding="utf-8"))) == 3
     assert "## Claim Checks (advisory)" in report.read_text(encoding="utf-8")
 
@@ -397,25 +579,76 @@ def test_the_claim_check_heading_is_not_a_checked_report_heading():
     assert "<!-- Populated by" not in cc.render_section({"checked": {}, "counts": {}, "findings": []})
 
 
-def test_the_warnings_file_reaches_the_envelope_through_the_emitter(tmp_path):
-    """report.md §4c records the warnings file with the shared emitter: each
-    finding becomes one `claim-check` warning of the envelope, and nothing else
-    in the envelope moves."""
-    emitter = REPO / "skills" / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
-    root = _three_findings(tmp_path)
-    run_dir = tmp_path / "_bmad-output" / ".skf-run" / "skf-test-skill-20260101T000000Z-abcdef12"
+EMITTER = REPO / "skills" / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+RESULT_CONTEXT = TEST_SKILL / "scripts" / "build-result-context.py"
+GAP_LEDGER = TEST_SKILL / "scripts" / "gap-ledger.py"
+RUN_ID = "20260601T120000Z-ab12cd34"
+LEDGER_RECORD = [{"severity": "Low", "category": "broken-reference", "title": "a reference names a missing file",
+                  "source": "references/api.md:4", "issue": "references/old.md is gone", "remediation": "Fix."}]
+
+
+def _py(*args, stdin=None):
+    return subprocess.run([sys.executable, *map(str, args)], input=stdin, capture_output=True, text=True,
+                          encoding="utf-8", check=False)
+
+
+def _finished_run(base: Path, package: Path | None) -> tuple[dict, dict, bytes, str]:
+    """One Test Skill run's report step, from the gap counts to the emitted envelope,
+    with report.md §4c's claim-check commands when `package` is given."""
+    forge = base / "forge" / "demo" / "1.0.0"
+    run_dir = base / "_bmad-output" / ".skf-run" / f"skf-test-skill-{RUN_ID}"
+    forge.mkdir(parents=True)
     run_dir.mkdir(parents=True)
-    warnings = run_dir / "claim-check-warnings.json"
-    assert _run("--skill-dir", str(root), "--warnings-file", str(warnings)).returncode == 0
-    proc = subprocess.run([sys.executable, str(emitter), "record", "--run-dir", str(run_dir),
-                           "--warnings-file", str(warnings)], capture_output=True, text=True, check=False)
-    assert proc.returncode == 0, proc.stderr
-    halt = subprocess.run([sys.executable, str(emitter), "emit-halt", "--workflow", "skf-test-skill", "--run-dir",
-                           str(run_dir), "--target", "stderr"],
-                          input=json.dumps({"phase": "test:record", "reason": "r", "halt_reason": "helper-failed",
-                                            "skill_name": "demo"}),
-                          capture_output=True, text=True, encoding="utf-8", check=False)
-    assert halt.returncode == 0, halt.stderr
-    envelope = json.loads(halt.stderr.strip().split(": ", 1)[1])
-    assert envelope["warnings"] == json.loads(warnings.read_text(encoding="utf-8"))
-    assert len(envelope["warnings"]) == 3 and all(w.startswith("claim-check: ") for w in envelope["warnings"])
+    report = forge / f"test-report-demo-{RUN_ID}.md"
+    report.write_text("---\nworkflowType: 'test-skill'\nskillName: 'demo'\nrunId: '" + RUN_ID + "'\n"
+                      "testMode: 'naive'\nhardGate: 'passed'\nanalysisConfidence: 'full'\ntestResult: 'pass'\n"
+                      "score: '84%'\nthreshold: '80%'\nstepsCompleted: ['init']\n---\n# R\n\n## Gap Report\n\nx\n",
+                      encoding="utf-8")
+    ledger = forge / f"test-findings-{RUN_ID}.json"
+    assert _py(GAP_LEDGER, "append", "--ledger", ledger, "--stage", "coverage-check",
+               stdin=json.dumps(LEDGER_RECORD)).returncode == 0
+    summary_before = _py(GAP_LEDGER, "summary", "--ledger", ledger).stdout
+    ledger_before = ledger.read_bytes()
+    (run_dir / "score.json").write_text(json.dumps({"result": "PASS", "totalScore": 84, "threshold": 80,
+                                                    "activeCategories": ["exportCoverage"]}), encoding="utf-8")
+    if package is not None:
+        ran = _py(SCRIPT, "--skill-dir", package, "--report", report, "--warnings-file",
+                  run_dir / "claim-check-warnings.json", "--output", run_dir / "claim-checks.json")
+        assert ran.returncode == 0, ran.stdout
+        assert _py(EMITTER, "record", "--run-dir", run_dir, "--warnings-file",
+                   run_dir / "claim-check-warnings.json").returncode == 0
+    # the claim checks touched neither the gap ledger nor its counts
+    assert ledger.read_bytes() == ledger_before
+    assert _py(GAP_LEDGER, "summary", "--ledger", ledger).stdout == summary_before
+    built = _py(RESULT_CONTEXT, "--report", report, "--ledger", ledger, "--score", run_dir / "score.json",
+                "--output", run_dir / "result-context.json")
+    assert built.returncode == 0, built.stdout
+    emitted = _py(EMITTER, "emit", "--workflow", "skf-test-skill", "--run-dir", run_dir, "--result-dir", forge,
+                  "--target", "stdout", stdin=(run_dir / "result-context.json").read_text(encoding="utf-8"))
+    assert emitted.returncode == 0, emitted.stderr
+    line = next(x for x in emitted.stdout.splitlines() if x.startswith("SKF_TEST_RESULT_JSON: "))
+    envelope = json.loads(line.split(": ", 1)[1])
+    latest = json.loads((forge / "skf-test-skill-result-latest.json").read_text(encoding="utf-8"))
+    return envelope, latest, ledger.read_bytes(), report.read_text(encoding="utf-8")
+
+
+def test_claim_check_findings_move_nothing_in_a_finished_run(tmp_path):
+    """The advisory guarantee, end to end: the same run with and without claim-check
+    findings emits the same status, verdict, score, threshold, exit code and route,
+    writes the same gap ledger and the same result-file summary; only `warnings`
+    differs, and the report gains its advisory section after the Gap Report."""
+    package = _three_findings(tmp_path / "pkg")
+    plain_env, plain_latest, plain_ledger, plain_report = _finished_run(tmp_path / "plain", None)
+    claim_env, claim_latest, claim_ledger, claim_report = _finished_run(tmp_path / "claims", package)
+
+    volatile = {"warnings", "report_path", "result_path"}
+    assert {k: v for k, v in claim_env.items() if k not in volatile} == \
+        {k: v for k, v in plain_env.items() if k not in volatile}
+    assert (claim_env["status"], claim_env["verdict"], claim_env["exit_code"], claim_env["score"]) == \
+        ("success", "PASS", 0, 84)
+    assert "warnings" not in plain_env
+    assert len(claim_env["warnings"]) == 3 and all(w.startswith("claim-check: ") for w in claim_env["warnings"])
+    assert claim_latest["summary"] == plain_latest["summary"]
+    assert json.loads(claim_ledger) == json.loads(plain_ledger)
+    assert claim_report.index("## Gap Report") < claim_report.index("## Claim Checks (advisory)")
+    assert "## Claim Checks (advisory)" not in plain_report

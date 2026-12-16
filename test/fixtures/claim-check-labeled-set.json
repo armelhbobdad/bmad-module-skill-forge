@@ -460,7 +460,16 @@
           ]
         },
         "files": {
-          "SKILL.md": ["---", "name: gh-cli", "description: GitHub CLI 2.107.0 for automation.", "---", "", "# gh 2.107.0", "", "Commands."]
+          "SKILL.md": [
+            "---",
+            "name: gh-cli",
+            "description: GitHub CLI 2.107.0 for automation.",
+            "---",
+            "",
+            "# gh 2.107.0",
+            "",
+            "Commands."
+          ]
         }
       },
       "expect": [
@@ -704,6 +713,43 @@
             "## init",
             "",
             "T2 history: auto-init since v0.2.38 (PR #213); no auto-init of the user settings folder since v0.2.43 (PR #297) [QMD:cocoindex-code-cli-temporal:releases.md]. Open issue #276 proposes watcher-driven refresh [QMD:cocoindex-code-cli-temporal:issues.md]."
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "id": "oms-storybook-react-vite-10.3.5-unpkg",
+      "ledger": "oh-my-skills oms-storybook-react-vite 10.3.5, PR #1379 review round 1 (1379-detectors-1): two false findings",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "note": "A package CDN URL at an exact version (pkg@x.y.z) names its version and cannot change, so it is pinned.",
+      "package": {
+        "metadata": {
+          "name": "oms-storybook-react-vite",
+          "version": "10.3.5",
+          "source_ref": "v10.3.5",
+          "skill_type": "single"
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: oms-storybook-react-vite",
+            "description: Storybook 10.3.5 for React and Vite.",
+            "---",
+            "",
+            "# Storybook",
+            "",
+            "See references/core-api.md."
+          ],
+          "references/core-api.md": [
+            "# Core API",
+            "",
+            "This row's type and the five below are `@vitest/spy` 3.2.4's, which `spy.ts` re-exports with `export type * from '@vitest/spy'` (with that package's other exported types); `Procedure` is that package's `(...args: any[]) => any`, which it does not export | `[SRC:code/core/src/test/spy.ts:L15]` `[SRC:code/core/src/test/spy.ts:L1]` `[EXT:https://unpkg.com/@vitest/spy@3.2.4/dist/index.d.ts]`.",
+            "",
+            "Every name below so keeps the type `@testing-library/dom` gives it: the signatures are those of `@testing-library/dom` 10.4.1, the version the repository's `yarn.lock` resolves `[EXT:https://unpkg.com/@testing-library/dom@10.4.1/types/index.d.ts]`."
           ]
         }
       },

@@ -49,25 +49,33 @@ the hard gate or the verdict, and this mode prints a different object from
 the count-drift check above. The rules:
 
   * tier count: a SKILL.md line that gives "N T1", "N T1-low", "N T2" or
-    "N T3" for the extracted items, or "all T1" after a total, disagrees with
+    "N T3" for the extracted items, or "N <items>, all T1", disagrees with
     metadata.json's `confidence_distribution` (not checked for a stack skill,
-    whose distribution bins its constituents' items).
-  * item total: the total such a line gives ("N exports", "N definitions",
-    "N documented items" and the like) is none of the counts metadata.json
-    records (the `stats` counts, `exports[]`, `ast_node_count` or the
-    `confidence_distribution` sum).
-  * T2 annotations: a line says the package carries N T2 annotations, or
-    none, while it carries fewer `[QMD:...]` citations than N, or carries
-    some. Each T2 annotation carries one. N is not compared with
-    `confidence_distribution.t2`, which bins the extracted items by tier and
-    leaves annotations out.
+    whose distribution bins its constituents' items). A tier count followed
+    by "annotations" counts annotations, not items, and is left to the T2
+    rule.
+  * item total: the first total such a line gives before its tier counts
+    ("N exports", "N definitions", "N documented items" and the like) is none
+    of the counts metadata.json records (the `stats` counts, `exports[]`,
+    `ast_node_count` or the `confidence_distribution` sum). A later count on
+    the line counts a subset and is not checked.
+  * T2 annotations: a line says the package carries N T2 annotations while
+    it carries fewer `[QMD:...]` citations than N. Each T2 annotation carries
+    one. N is not compared with `confidence_distribution.t2`, which bins the
+    extracted items by tier and leaves annotations out.
   * list count: "N <items>:" heads a list or a table, or "N <items>:" and
     "N <items> (...)" introduce a list of code spans written out in full,
-    and the list holds a different number of items.
-  * description count: the SKILL.md description gives "N <things>" and the
-    body gives the same <things> only with other numbers.
+    and the list holds a different number of items. A number after a word
+    such as step, section, rule, HTTP, port, Node or version is no count.
   * corrected count: the package says "N <things>, not M" (a correction)
-    and still says "M <things>" elsewhere.
+    and still says "M <things>" on another line that shares a code span with
+    the correction.
+
+Dropped for precision (each gave false findings no narrowing removed): a
+description count set against the body's counts of the same noun (a body
+count often counts a subset), and "no T2 annotations" set against the
+`[QMD:]` citations (a documentation-collection citation is not always a T2
+annotation).
 
 CLI usage:
   uv run check-metadata-coherence.py --inputs <coverage-inputs.json>  # a file
@@ -122,9 +130,10 @@ Output (stdout, one object):
 
 Exit codes:
   0: cross-check emitted successfully (findings may be empty)
-  1: no input / input could not be parsed as JSON
+  1: no input / input could not be parsed as JSON; with --skill-dir, a check
+     failed (error object with a one-line reason)
   2: input parsed but schema/semantics invalid (error object emitted as JSON);
-     with --skill-dir, a folder that holds no SKILL.md
+     with --skill-dir, a folder with no SKILL.md the checks can read
 """
 
 from __future__ import annotations
@@ -341,14 +350,19 @@ def check(inp):
 # with.
 
 PROSE_SHAPE = "self-disagreement"
-PROSE_RULES = ("tier count", "item total", "T2 annotations", "list count", "description count",
-               "corrected count")
+PROSE_RULES = ("tier count", "item total", "T2 annotations", "list count", "corrected count")
 
 # A package file larger than this is left out (and named in `skipped`): SKF
-# writes nothing near it, and a check must not read an unbounded file.
+# writes nothing near it, and a check must not read an unbounded file. A line
+# longer than MAX_LINE_CHARS is not read by any rule (SKF's longest real line
+# is about 20,000 characters), which keeps every rule's run time bounded.
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_FILES = 400
+MAX_LINE_CHARS = 32_000
 EXCERPT_CAP = 200
+# At most this many corrections are followed up, so a package of thousands of
+# "N things, not M" lines cannot stall the pass.
+MAX_CORRECTIONS = 200
 
 NUMBER_WORDS = {
     "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -356,71 +370,78 @@ NUMBER_WORDS = {
     "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
     "twenty": 20,
 }
-NUMBER = r"(?:\d+|" + "|".join(NUMBER_WORDS) + r")"
+# At most nine digits: a longer digit run is no count, and int() never sees it.
+DIGITS = r"\d{1,9}(?!\d)"
+NUMBER = r"(?:" + DIGITS + "|" + "|".join(NUMBER_WORDS) + r")"
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
-HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s")
-BULLET_RE = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s")
+HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
+LIST_ITEM_RE = re.compile(r"^( *)([-*+]|\d{1,9}[.)])(?:[ \t]|$)")
 TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
-CITATION_RE = re.compile(r"\s*\[(?:SRC|AST|EXT|QMD|DOC|AST-low|SRC-low)[:\]][^\]]*\]")
+# A citation, or a stack skill's "[from skill: x]" tag. No leading-space part:
+# one would rescan a long run of spaces from every position.
+CITATION_RE = re.compile(r"\[(?:(?:SRC|AST|EXT|QMD|DOC|AST-low|SRC-low)[:\]]|from skill:)[^\]]*\]")
 QMD_TAG_RE = re.compile(r"\[QMD:[^\]\s]+\]")
+CODE_SPAN_RE = re.compile(r"`[^`\n]+`")
 
 # The tier labels of an extracted item; "T1-low" before "T1".
 TIER_KEYS = (("T1-low", "t1_low"), ("T1", "t1"), ("T2", "t2"), ("T3", "t3"))
-TIER_COUNT_RE = re.compile(r"(?<![\w.])(\d+)\s+(T1-low|T1|T2|T3)(?![\w-])")
-# What follows a tier count when it counts annotations, not extracted items.
+TIER = r"(?:T1-low|T1|T2|T3)(?![\w-])"
+TIER_COUNT_RE = re.compile(r"(?<![\w.])(" + DIGITS + r")[ \t]+(T1-low|T1|T2|T3)(?![\w-])")
+# What follows a tier count when it counts annotations, not extracted items:
+# more tier counts, then at most two words, then "annotations" (or notes, tags).
 ANNOTATION_TAIL_RE = re.compile(
-    r"^(?:\s*(?:,|and)\s*\d+\s+(?:T1-low|T1|T2|T3)(?![\w-]))*"
-    r"(?:\s+[\w-]+){0,2}?\s+(?:annotations?|notes?|tags?|enrichments?)\b",
+    r"(?:[ \t]*(?:,|and)[ \t]*" + DIGITS + r"[ \t]+" + TIER + r")*"
+    r"(?:[ \t]+[\w-]+){0,2}?[ \t]+(?:annotations?|notes?|tags?|enrichments?)\b",
     re.I,
 )
-ALL_TIER_RE = re.compile(r"\ball\s+(T1-low|T1|T3)(?![\w-])")
+ALL_TIER_RE = re.compile(r"\ball[ \t]+(T1-low|T1|T3)(?![\w-])")
 TOTAL_NOUNS = r"(?:exports?|definitions?|items?|functions?|symbols?|entries)"
 TOTAL_RE = re.compile(
-    r"(?<![\w.])(\d+)\s+(?:(?:documented|extracted|public|exported)\s+)?" + TOTAL_NOUNS + r"\b",
+    r"(?<![\w.])(" + DIGITS + r")[ \t]+(?:(?:documented|extracted|public|exported)[ \t]+)?"
+    + TOTAL_NOUNS + r"\b",
     re.I,
 )
 T2_ANNOTATIONS_RE = re.compile(
-    r"(?<![\w.])(\d+|no)\s+T2(?:\s*(?:,|and)\s*\d+\s+(?:T1-low|T1|T3)(?![\w-]))*"
-    r"(?:\s+[\w-]+){0,2}?\s+annotations?\b",
+    r"(?<![\w.])(" + DIGITS + r")[ \t]+T2(?:[ \t]*(?:,|and)[ \t]*" + DIGITS + r"[ \t]+(?:T1-low|T1|T3)(?![\w-]))*"
+    r"(?:[ \t]+[\w-]+){0,2}?[ \t]+annotations?\b",
     re.I,
 )
 
 # "N <things>:" at the end of a lead-in line (citations stripped), and the
-# words that, just before N, make it count something else (an exit code, a
-# bound, a range).
+# words that, just before N, make it no count: an exit code, a bound, a range,
+# a step or section number, a protocol or runtime version.
 LEAD_IN_RE = re.compile(
-    r"(?:^|[\s(,])(?P<n>" + NUMBER + r")\s+(?P<np>(?:[\w`.()-]+\s+){0,2}[\w`.()-]+)\s*:\s*$",
+    r"(?:^|[\s(,])(?P<n>" + NUMBER + r")[ \t]+(?P<np>(?:[\w`.()-]+[ \t]+){0,2}[\w`.()-]+)[ \t]*:[ \t]*$",
     re.I,
 )
 NOT_A_COUNT_BEFORE_RE = re.compile(
     r"\b(?:exit|exits|exited|code|codes|status|return|returns|from|to|than|least|most|up|over|"
-    r"under|or|and|of|in|at|by|per|every|each|top|first|last|within|after|before|version)\s*$",
+    r"under|or|and|of|in|at|by|per|every|each|top|first|last|within|after|before|"
+    r"step|steps|stage|stages|phase|phases|section|sections|rule|rules|part|parts|chapter|"
+    r"item|items|line|lines|row|rows|page|pages|table|figure|example|case|level|tier|option|"
+    r"priority|issue|issues|pr|number|no|http|https|port|tls|rfc|pep|cve|utf|iso|api|"
+    r"node|python|py|go|java|rust|ruby|php|perl|lua|es|ecmascript|typescript|ubuntu|debian|"
+    r"windows|macos|ios|android|version|versions|release|releases|v)[ \t]*$|[§#][ \t]*$",
     re.I,
 )
 INLINE_LIST_RE = re.compile(
-    r"(?:^|[\s(,])(?P<n>" + NUMBER + r")\s+(?P<np>[a-z][\w-]*(?:\s+[a-z][\w-]*){0,2})"
-    r"\s*(?::\s*(?P<colon>[^.;\n]*)|\((?P<paren>[^()\n]*)\))",
+    r"(?:^|[\s(,])(?P<n>" + NUMBER + r")[ \t]+(?P<np>[a-z][\w-]*(?:[ \t]+[a-z][\w-]*){0,2})"
+    r"[ \t]*(?::[ \t]*(?P<colon>[^.;\n]*)|\((?P<paren>[^()\n]*)\))",
     re.I,
 )
 CODE_ITEM_RE = re.compile(r"^`[^`]+`$")
 LIST_SPLIT_RE = re.compile(r",\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+")
 NOT_A_LIST_RE = re.compile(r"\b(?:e\.g|such as|including|for example|among|like)\b|\.\.\.|…|\betc\b", re.I)
 
-# "N <things>" in the description; the units and words that count something
-# other than a set of named things are left out.
-COUNTED_RE = re.compile(r"(?<![\w.:/-])(" + NUMBER + r")\s+([a-z][a-z-]{3,}s)\b", re.I)
-UNIT_NOUNS = frozenset({
-    "seconds", "minutes", "hours", "days", "weeks", "months", "years", "bytes",
-    "characters", "chars", "tokens", "lines", "percent", "points", "times", "steps",
-    "levels", "words", "kilobytes", "megabytes", "milliseconds",
-})
-
-
 CORRECTION_RE = re.compile(
-    r"(?<![\w.])(?P<n>" + NUMBER + r")\s+(?P<noun>[a-z][a-z-]{2,})\s*,?\s*\(?not\s+(?P<m>" + NUMBER + r")\b",
+    r"(?<![\w.])(?P<n>" + NUMBER + r")[ \t]+(?P<noun>[a-z][a-z-]{2,})[ \t]*,?[ \t]*\(?not[ \t]+(?P<m>"
+    + NUMBER + r")\b",
     re.I,
 )
+# "N <noun>" anywhere, for the corrected-count index; a count the line itself
+# corrects ("60 globs, not 58") is not a stale one.
+COUNT_NOUN_RE = re.compile(r"(?<![\w.])(" + NUMBER + r")[ \t]+([a-z][a-z-]{2,})\b(?![ \t]*,?[ \t]*\(?not\b)", re.I)
 
 
 def _number(text: str) -> int:
@@ -429,7 +450,7 @@ def _number(text: str) -> int:
 
 
 def _excerpt(line: str) -> str:
-    text = " ".join(line.split())
+    text = " ".join(line[: EXCERPT_CAP * 4].split())
     return text if len(text) <= EXCERPT_CAP else text[: EXCERPT_CAP - 3] + "..."
 
 
@@ -437,7 +458,8 @@ class Package:
     """A skill package as the claim checks read it: metadata.json and every
     markdown file, each as its lines, with the lines inside code fences
     marked (no rule reads a fenced line: a fence quotes a tool's output or a
-    file, not the package's own prose)."""
+    file, not the package's own prose). A line over MAX_LINE_CHARS is marked
+    the same way."""
 
     def __init__(self, root: Path):
         self.root = root
@@ -450,7 +472,7 @@ class Package:
 
     def prose(self, rel: str):
         """Yield (line number, line) for each line of a file outside code fences."""
-        for i, (line, fenced) in enumerate(zip(self.files[rel], self.fenced[rel]), 1):
+        for i, (line, fenced) in enumerate(zip(self.files.get(rel, []), self.fenced.get(rel, [])), 1):
             if not fenced:
                 yield i, line
 
@@ -459,39 +481,45 @@ class Package:
         rest = sorted(name for name in self.files if name != "SKILL.md")
         return (["SKILL.md"] if "SKILL.md" in self.files else []) + rest
 
-    def description_and_body(self) -> tuple[str, int, list[tuple[int, str]]]:
-        """The SKILL.md frontmatter description (folded), its first line and the body lines."""
-        lines = self.files.get("SKILL.md", [])
-        if not lines or lines[0].strip() != "---":
-            return "", 0, list(self.prose("SKILL.md")) if lines else []
-        end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-        if end is None:
-            return "", 0, []
-        description, first, inside = [], 0, False
-        for i in range(1, end):
-            line = lines[i]
-            if re.match(r"^description\s*:", line):
-                inside, first = True, i + 1
-                value = line.split(":", 1)[1].strip()
-                if value and value not in (">", "|", ">-", "|-"):
-                    description.append(value.strip("'\""))
+    def is_stack(self) -> bool:
+        return self.metadata.get("skill_type") == "stack"
+
+
+def _mark_fences(lines: list[str]) -> tuple[list[bool], int]:
+    """Which lines no rule reads (inside a fence, or too long), and how many are too long."""
+    fenced, marker, long_lines = [], None, 0
+    for line in lines:
+        if len(line) > MAX_LINE_CHARS:
+            fenced.append(True)
+            long_lines += 1
+            continue
+        match = FENCE_RE.match(line)
+        if marker is None:
+            if match:
+                marker = match.group(1)[0] * 3
+                fenced.append(True)
                 continue
-            if inside:
-                if line[:1] in (" ", "\t") or not line.strip():
-                    description.append(line.strip())
-                else:
-                    inside = False
-        body = [(i, line) for i, line in self.prose("SKILL.md") if i > end + 1]
-        return " ".join(part for part in description if part), first, body
+            fenced.append(False)
+        else:
+            fenced.append(True)
+            if match and match.group(1).startswith(marker):
+                marker = None
+    return fenced, long_lines
 
 
 def load_package(skill_dir) -> Package:
-    """Read a skill package for the claim checks. Raises ValueError when the
-    folder holds no SKILL.md. Symlinks are not followed, and an oversized file
-    is left out and named in `skipped`."""
+    """Read a skill package for the claim checks. Raises ValueError, with a
+    one-line reason, when the folder holds no SKILL.md the checks can read
+    (none, a symlink, or one over MAX_FILE_BYTES). Symlinks are not followed,
+    and any other oversized file is left out and named in `skipped`."""
     root = Path(skill_dir)
-    if not (root / "SKILL.md").is_file():
+    skill_md = root / "SKILL.md"
+    if skill_md.is_symlink():
+        raise ValueError(f"{skill_md} is a symlink, and the claim checks follow no link")
+    if not skill_md.is_file():
         raise ValueError(f"{root} holds no SKILL.md")
+    if skill_md.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError(f"{skill_md} is over {MAX_FILE_BYTES // (1024 * 1024)} MiB, so the claim checks leave it unread")
     package = Package(root)
     meta = root / "metadata.json"
     if meta.is_file() and not meta.is_symlink():
@@ -505,12 +533,9 @@ def load_package(skill_dir) -> Package:
                     package.metadata = loaded
                 else:
                     package.metadata_error = "metadata.json is not a JSON object"
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-                package.metadata_error = f"metadata.json does not load: {exc}"
-    candidates = [root / "SKILL.md"]
-    for sub in sorted(root.rglob("*.md")):
-        if sub != root / "SKILL.md":
-            candidates.append(sub)
+            except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+                package.metadata_error = f"metadata.json does not load: {' '.join(str(exc).split())[:200]}"
+    candidates = [skill_md] + [sub for sub in sorted(root.rglob("*.md")) if sub != skill_md]
     for path in candidates:
         rel = path.relative_to(root).as_posix()
         if any(part.startswith(".") for part in path.relative_to(root).parts):
@@ -526,19 +551,9 @@ def load_package(skill_dir) -> Package:
             package.skipped.append(rel)
             continue
         lines = text.splitlines()
-        fenced, marker = [], None
-        for line in lines:
-            match = FENCE_RE.match(line)
-            if marker is None:
-                if match:
-                    marker = match.group(1)[0] * 3
-                    fenced.append(True)
-                    continue
-                fenced.append(False)
-            else:
-                fenced.append(True)
-                if match and match.group(1).startswith(marker):
-                    marker = None
+        fenced, long_lines = _mark_fences(lines)
+        if long_lines:
+            package.skipped.append(f"{rel} ({long_lines} line(s) over {MAX_LINE_CHARS} characters)")
         package.files[rel] = lines
         package.fenced[rel] = fenced
     return package
@@ -593,18 +608,20 @@ def _metadata_counts(meta: dict, dist: dict | None) -> set[int]:
 
 
 def _tier_line_findings(package: Package, dist: dict, totals: set[int]) -> list[dict]:
-    """The tier count and item total rules, on SKILL.md's own lines."""
+    """The tier count and item total rules, on SKILL.md's own lines. Only the
+    line's first total before its tier list is the item total: a later count
+    on the line ("7 functions are async") counts a subset."""
     findings = []
     keys = dict(TIER_KEYS)
     for line_no, line in package.prose("SKILL.md"):
         text = CITATION_RE.sub("", line)
-        counted = list(TIER_COUNT_RE.finditer(text))
+        counted = [m for m in TIER_COUNT_RE.finditer(text) if not ANNOTATION_TAIL_RE.match(text, m.end())]
         all_tier = ALL_TIER_RE.search(text)
         if not counted and not all_tier:
             continue
+        tier_start = min([m.start() for m in counted] + ([all_tier.start()] if all_tier else []))
+        total = next((m for m in TOTAL_RE.finditer(text, 0, tier_start)), None)
         for match in counted:
-            if ANNOTATION_TAIL_RE.match(text[match.end():]):
-                continue
             stated, tier = int(match.group(1)), match.group(2)
             recorded = dist[keys[tier]]
             if stated != recorded:
@@ -613,37 +630,33 @@ def _tier_line_findings(package: Package, dist: dict, totals: set[int]) -> list[
                     f"says {stated} {tier}, but metadata.json confidence_distribution."
                     f"{keys[tier]} is {recorded}",
                 ))
-        totals_here = [m for m in TOTAL_RE.finditer(text)]
-        if all_tier:
+        if all_tier and total is not None and not counted:
             tier = all_tier.group(1)
-            before = [m for m in totals_here if m.start() < all_tier.start()]
-            others = sum(v for k, v in dist.items() if k != keys[tier])
+            others = {k: v for k, v in dist.items() if k != keys[tier] and v}
             if others:
                 findings.append(_finding(
                     "tier count", "SKILL.md", line_no, line,
-                    f"says all {tier}, but metadata.json confidence_distribution holds "
-                    + ", ".join(f"{k} {v}" for k, v in dist.items() if k != keys[tier] and v),
+                    f"says {total.group(0).strip()}, all {tier}, but metadata.json "
+                    f"confidence_distribution also holds " + ", ".join(f"{k} {v}" for k, v in others.items()),
                 ))
-            elif before and int(before[-1].group(1)) != dist[keys[tier]]:
-                stated = int(before[-1].group(1))
+            elif int(total.group(1)) != dist[keys[tier]]:
                 findings.append(_finding(
                     "tier count", "SKILL.md", line_no, line,
-                    f"says {stated}, all {tier}, but metadata.json confidence_distribution."
-                    f"{keys[tier]} is {dist[keys[tier]]}",
+                    f"says {total.group(0).strip()}, all {tier}, but metadata.json "
+                    f"confidence_distribution.{keys[tier]} is {dist[keys[tier]]}",
                 ))
-        for match in totals_here:
-            stated = int(match.group(1))
-            if stated not in totals:
-                findings.append(_finding(
-                    "item total", "SKILL.md", line_no, line,
-                    f"says {match.group(0).strip()}, a number none of metadata.json's counts "
-                    "(stats, exports[], ast_node_count, confidence_distribution) records",
-                ))
+        if total is not None and int(total.group(1)) not in totals:
+            findings.append(_finding(
+                "item total", "SKILL.md", line_no, line,
+                f"says {total.group(0).strip()}, a number none of metadata.json's counts "
+                "(stats, exports[], ast_node_count, confidence_distribution) records",
+            ))
     return findings
 
 
 def _t2_annotation_findings(package: Package) -> list[dict]:
-    """A stated T2 annotation count the package's own [QMD:] citations rule out."""
+    """A stated T2 annotation count higher than the [QMD:] citations the
+    package carries: each T2 annotation carries one, so fewer settle it."""
     carried = sum(
         len(QMD_TAG_RE.findall(line))
         for rel in package.files
@@ -652,44 +665,71 @@ def _t2_annotation_findings(package: Package) -> list[dict]:
     findings = []
     for line_no, line in package.prose("SKILL.md"):
         for match in T2_ANNOTATIONS_RE.finditer(line):
-            word = match.group(1).lower()
-            if word == "no":
-                if carried:
-                    findings.append(_finding(
-                        "T2 annotations", "SKILL.md", line_no, line,
-                        f"says no T2 annotations, but the package carries {carried} "
-                        "[QMD:...] citations, the citation each T2 annotation carries",
-                    ))
-            elif int(word) > carried:
+            stated = int(match.group(1))
+            if stated > carried:
                 findings.append(_finding(
                     "T2 annotations", "SKILL.md", line_no, line,
-                    f"says {word} T2 annotations, but the package carries only {carried} "
+                    f"says {stated} T2 annotations, but the package carries only {carried} "
                     "[QMD:...] citations, and each T2 annotation carries one",
                 ))
     return findings
 
 
+def _not_a_count(text: str, at: int) -> bool:
+    """Whether the words just before the number at `at` make it no count."""
+    return bool(NOT_A_COUNT_BEFORE_RE.search(text[max(0, at - 40):at]))
+
+
 def _list_after(lines: list[str], fenced: list[bool], start: int) -> tuple[str | None, int]:
     """The list or table that starts after line index `start` (blank lines
-    skipped): its kind and the number of top-level items or data rows."""
+    skipped): its kind and the number of top-level items or data rows. A list
+    runs on over blank lines and indented content (a continuation paragraph,
+    a nested list, an indented fence) while its next item has the first
+    item's indent and marker."""
     j = start + 1
-    while j < len(lines) and not lines[j].strip() and not fenced[j]:
+    while j < len(lines) and not fenced[j] and not lines[j].strip():
         j += 1
-    kind, items = None, 0
-    while j < len(lines) and lines[j].strip() and not fenced[j] and not HEADING_RE.match(lines[j]):
+    if j >= len(lines) or fenced[j] or HEADING_RE.match(lines[j]):
+        return None, 0
+    if lines[j].lstrip().startswith("|"):
+        rows = 0
+        while j < len(lines) and not fenced[j] and lines[j].lstrip().startswith("|"):
+            if not TABLE_SEP_RE.match(lines[j]):
+                rows += 1
+            j += 1
+        return "table", rows - 1  # the header row
+    first = LIST_ITEM_RE.match(lines[j])
+    if not first:
+        return None, 0
+    indent = len(first.group(1))
+
+    def marker(m: re.Match) -> str:
+        mark = m.group(2)
+        return mark[-1] if mark[0].isdigit() else mark
+
+    kind = marker(first)
+    items, blank_before = 0, False
+    while j < len(lines):
         line = lines[j]
-        if BULLET_RE.match(line) and kind in (None, "list"):
-            kind, items = "list", items + 1
-        elif line.lstrip().startswith("|") and kind in (None, "table"):
-            kind = "table"
-            if not TABLE_SEP_RE.match(line):
-                items += 1
-        elif kind is None or kind == "table":
+        if not line.strip():
+            if not fenced[j]:  # a blank line inside a fence ends nothing
+                blank_before = True
+            j += 1
+            continue
+        lead = len(line) - len(line.lstrip(" "))
+        item = None if fenced[j] else LIST_ITEM_RE.match(line)
+        if item and len(item.group(1)) == indent:
+            if marker(item) != kind:
+                break
+            items += 1
+        elif lead > indent:
+            pass  # continuation, nested list or indented fence of the item
+        elif fenced[j] or blank_before or HEADING_RE.match(line) or line.lstrip().startswith("|"):
             break
+        # else: a lazy continuation line of the item
+        blank_before = False
         j += 1
-    if kind == "table":
-        items -= 1  # the header row
-    return kind, items
+    return "list", items
 
 
 def _list_count_findings(package: Package) -> list[dict]:
@@ -701,7 +741,7 @@ def _list_count_findings(package: Package) -> list[dict]:
                 continue
             text = CITATION_RE.sub("", line).rstrip()
             lead = LEAD_IN_RE.search(text) if text.endswith(":") else None
-            if lead and not NOT_A_COUNT_BEFORE_RE.search(text[: lead.start("n")]):
+            if lead and not _not_a_count(text, lead.start("n")):
                 stated = _number(lead.group("n"))
                 kind, items = _list_after(lines, fenced, idx)
                 if kind and stated >= 2 and items >= 1 and items != stated:
@@ -713,7 +753,7 @@ def _list_count_findings(package: Package) -> list[dict]:
                     ))
                 continue
             for match in INLINE_LIST_RE.finditer(text):
-                if NOT_A_COUNT_BEFORE_RE.search(text[: match.start("n")]):
+                if _not_a_count(text, match.start("n")):
                     continue
                 listed = match.group("colon") if match.group("colon") is not None else match.group("paren")
                 listed = listed.strip().rstrip(".")
@@ -732,64 +772,43 @@ def _list_count_findings(package: Package) -> list[dict]:
     return findings
 
 
-def _description_count_findings(package: Package) -> list[dict]:
-    description, first, body = package.description_and_body()
-    if not description:
-        return []
-    body_counts: dict[str, set[int]] = {}
-    for _, line in body:
-        for match in COUNTED_RE.finditer(CITATION_RE.sub("", line)):
-            body_counts.setdefault(match.group(2).lower(), set()).add(_number(match.group(1)))
-    findings = []
-    seen = set()
-    for match in COUNTED_RE.finditer(description):
-        noun = match.group(2).lower()
-        stated = _number(match.group(1))
-        if noun in UNIT_NOUNS or (noun, stated) in seen:
-            continue
-        seen.add((noun, stated))
-        others = body_counts.get(noun)
-        if others and stated not in others:
-            findings.append(_finding(
-                "description count", "SKILL.md", first, f"description: {description}",
-                f"the description says {match.group(0)}, but the body gives {noun} only as "
-                + ", ".join(str(n) for n in sorted(others)),
-            ))
-    return findings
-
-
 def _singular(noun: str) -> str:
     noun = noun.lower()
     return noun[:-1] if noun.endswith("s") and len(noun) > 3 else noun
 
 
+def _code_spans(line: str) -> set[str]:
+    return {span.strip("`").strip() for span in CODE_SPAN_RE.findall(line)} - {""}
+
+
 def _corrected_count_findings(package: Package) -> list[dict]:
     """A count the package corrects in so many words ("58 globs, not 60") and
-    still states the old way elsewhere."""
+    still states the old way on a line about the same thing: one that shares
+    a code span with the correction. One pass indexes every "N <noun>"."""
     corrections = []
+    index: dict[tuple[str, int], list[tuple[str, int, str]]] = {}
     for rel in package.ordered_files():
         for line_no, line in package.prose(rel):
             for match in CORRECTION_RE.finditer(line):
                 right, wrong = _number(match.group("n")), _number(match.group("m"))
-                if right != wrong:
-                    corrections.append((rel, line_no, _singular(match.group("noun")), wrong,
+                if right != wrong and len(corrections) < MAX_CORRECTIONS:
+                    corrections.append((rel, line_no, line, _singular(match.group("noun")), wrong,
                                         match.group(0)))
+            for match in COUNT_NOUN_RE.finditer(line):
+                key = (_singular(match.group(2)), _number(match.group(1)))
+                index.setdefault(key, []).append((rel, line_no, line, match.group(0)))
     findings = []
-    for rel_c, line_c, noun, wrong, said in corrections:
-        stale = re.compile(
-            r"(?<![\w.])(" + NUMBER + r")\s+(" + re.escape(noun) + r"s?)\b(?!\s*,?\s*\(?not\b)", re.I
-        )
-        for rel in package.ordered_files():
-            for line_no, line in package.prose(rel):
-                if (rel, line_no) == (rel_c, line_c):
-                    continue
-                for match in stale.finditer(line):
-                    if _number(match.group(1)) == wrong:
-                        findings.append(_finding(
-                            "corrected count", rel, line_no, line,
-                            f"says {match.group(0)}, but the package's own correction at "
-                            f"{rel_c}:{line_c} says {said}",
-                        ))
+    for rel_c, line_c, line_text, noun, wrong, said in corrections:
+        spans = _code_spans(line_text)
+        if not spans:
+            continue
+        for rel, line_no, line, stated in index.get((noun, wrong), []):
+            if (rel, line_no) == (rel_c, line_c) or not spans & _code_spans(line):
+                continue
+            findings.append(_finding(
+                "corrected count", rel, line_no, line,
+                f"says {stated}, but the package's own correction at {rel_c}:{line_c} says {said}",
+            ))
     return findings
 
 
@@ -801,15 +820,13 @@ def prose_count_findings(package: Package) -> dict:
     checked, findings = [], []
     # A stack skill bins its constituents' items, not its own, so its stated
     # tier counts are not checked against its distribution (as check() skips it).
-    if dist is not None and meta.get("skill_type") != "stack":
+    if dist is not None and not package.is_stack():
         checked += ["tier count", "item total"]
         findings += _tier_line_findings(package, dist, _metadata_counts(meta, dist))
     checked.append("T2 annotations")
     findings += _t2_annotation_findings(package)
     checked.append("list count")
     findings += _list_count_findings(package)
-    checked.append("description count")
-    findings += _description_count_findings(package)
     checked.append("corrected count")
     findings += _corrected_count_findings(package)
     findings.sort(key=lambda f: (f["file"] != "SKILL.md", f["file"], f["line"], f["rule"]))
@@ -895,7 +912,13 @@ def main(argv=None):
         except ValueError as exc:
             print(json.dumps(make_error(str(exc)), indent=2))
             return 2
-        print(json.dumps(prose_count_findings(package), indent=2, ensure_ascii=False))
+        try:
+            result = prose_count_findings(package)
+        except Exception as exc:  # advisory: a failed check is reported, never a traceback
+            reason = " ".join(f"{type(exc).__name__}: {exc}".split())[:300]
+            print(json.dumps({"error": f"the prose-count checks failed: {reason}", "code": "CHECK_FAILED"}, indent=2))
+            return 1
+        print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
     try:
         raw = _resolve_input(args)
