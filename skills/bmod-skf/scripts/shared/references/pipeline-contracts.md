@@ -50,12 +50,13 @@ Pipeline-level arguments (e.g., `--pin <version>`) are passed to the first workf
 
 ## Sessions
 
-A context window holds one large workflow, not a chain of them: a Create Skill session alone reaches auto-compaction, and Create Skill plus Test Skill in one session ends a few percent short of it. So the forger runs a chain under one of two session policies, which `pipeline-journal.py start` and `reopen` take with `--sessions` and the journal keeps as `sessions`:
+A context window holds one large workflow, not a chain of them: a Create Skill session alone reaches auto-compaction, and Create Skill plus Test Skill in one session ends a few percent short of it. So the forger runs a chain under one of three session policies, which `pipeline-journal.py start` and `reopen` take with `--sessions` and the journal keeps as `sessions`:
 
 | Policy | When | How the chain runs |
 | --- | --- | --- |
 | `split` | a headless start (`--headless`, `-H`, or `headless_mode: true`) | one workflow per session: after each step that leaves a next one, the `step` call parks the journal (`status` `handoff`) and the session ends on the handoff line; a new session resumes the chain from the journal, with no context carried over |
-| `single` | an interactive start, or an invocation that carries `--one-session` | every workflow in this session, as SKF 14.0 ran every chain |
+| `offer` | an interactive start | every workflow in this session, but after a Create Skill whose next step is Test Skill, the forger offers to go on in a fresh session: the user's yes parks the chain (`pipeline-journal.py handoff`) and gives the line to paste, `/skf-forger resume`; a no, the default, goes on here |
+| `single` | an invocation that carries `--one-session` | every workflow in this session, as SKF 14.0 ran every chain |
 
 The split is static: it never depends on how full the context is, which a workflow cannot read. A parked session's last line is the handoff line `pipeline-journal.py` builds, which names the prompt that resumes the chain:
 
@@ -130,7 +131,7 @@ The forger keeps a chain's state on disk, never only in the conversation, so a c
 | `data` | each value a workflow handed the next, by its Data Flow name (`skill_name`, `brief_path` ...); a name one call gave twice holds a list |
 | `outputs` | each result or report path a workflow's envelope named, with its code |
 | `history` | each halt a resume or repair picked up again: its code, reason, repair and time |
-| `sessions` | the session policy (Sessions) the current session runs the chain under: `split` or `single` |
+| `sessions` | the session policy (Sessions) the current session runs the chain under: `split`, `offer` or `single` |
 | `one_session` | true when the invocation carried `--one-session`, which keeps `single` at every resume |
 | `handoffs` | each session boundary the chain crossed: the step it parked at (`index`, `code`) and when (`at`) |
 

@@ -93,8 +93,8 @@ Subcommands:
            the steps a gate `skipped` (a list, empty when none), the `gate`
            decision it recorded (null for a code with no gate), the
            `next` entry, null after a halt or the last step, and the session
-           `boundary` the step reached (Sessions, below): null, or `handoff`
-           with the `handoff` the journal recorded.
+           `boundary` the step reached (Sessions, below): null, `handoff`
+           with the `handoff` the journal recorded, or `offer`.
   finish   Write the pipeline result from the journal to --result-dir:
            `pipeline-result-<YYYYMMDD-HHmmss>.json` (UTC; -2, -3 ... when a
            run already took that second's name), then its copy
@@ -128,9 +128,12 @@ Subcommands:
            Prints the steps still to `run`, each with its `skill` and
            `description`, the `sessions` policy, and the `next` entry, the
            first of them.
+  handoff  Park a running chain at a session boundary the user accepted
+           (an `offer` boundary): the journal is `handoff` until a new
+           session reopens it. Prints the `handoff` (Sessions, below).
   discard  Delete a stopped chain's run folder, so its offer is made no more.
 
-Sessions. A chain runs under one of two session policies, which `start`
+Sessions. A chain runs under one of three session policies, which `start`
 and `reopen` take with --sessions (default `single`) and the journal keeps
 as `sessions`:
 
@@ -140,13 +143,17 @@ as `sessions`:
            `step` parks the journal (`status` `handoff`) and reports the
            boundary `handoff`, so the session ends and a new one resumes
            the chain from the journal, with no context carried over
+  offer    the steps run in one session, but after a CS whose next step
+           is TS, `step` reports the boundary `offer`: the session asks
+           whether to go on in a fresh session (`handoff`) or here
 
 An invocation that carries `--one-session` runs `single` whatever --sessions
 names, at `start` and at every `reopen` (the journal keeps `one_session`).
 Each boundary a chain crossed is in the journal's `handoffs`: the step it
 parked at (`index`, `code`) and when (`at`). The `handoff` a parked chain
 prints holds the `prompt` that resumes it in a new session
-(`/skf-forger resume --headless`), where it resumes (`resume_at`), the codes still to run
+(`/skf-forger resume --headless` under `split`, `/skf-forger resume` under
+`offer`), where it resumes (`resume_at`), the codes still to run
 (`remaining`), and `line`: one `SKF_PIPELINE_HANDOFF_JSON: {...}` line, the
 last line a parked session displays, for a caller to run the `prompt` in a
 new session.
@@ -226,7 +233,7 @@ tests/skf-forger/test_pipeline_journal.py checks that they name the same files f
 the same clock.
 
 CLI usage (from the skf-forger skill root):
-  uv run scripts/pipeline-journal.py start --run-root <dir> [--sessions single|split] <<'SKF_PIPELINE'
+  uv run scripts/pipeline-journal.py start --run-root <dir> [--sessions single|split|offer] <<'SKF_PIPELINE'
   forge-auto https://github.com/honojs/hono --pin v4.6.0
   SKF_PIPELINE
   uv run scripts/pipeline-journal.py step --journal <file> --code CS --envelope <<'SKF_RESULT'
@@ -250,11 +257,12 @@ CLI usage (from the skf-forger skill root):
   uv run scripts/pipeline-journal.py finish --result-dir <dir> --halt-reason <reason>
   uv run scripts/pipeline-journal.py resume --run-root <dir> --result-dir <dir> \\
       [--forge-data-folder <dir>] [--skills-output-folder <dir>]
-  uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split]
+  uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split|offer]
+  uv run scripts/pipeline-journal.py handoff --journal <file>
   uv run scripts/pipeline-journal.py discard --journal <file>
 
 Output (stdout): one JSON object. `status` is `ok` (start, step, finish,
-reopen, discard), `offer` or `none` (resume), or `error`, with `error`
+reopen, handoff, discard), `offer` or `none` (resume), or `error`, with `error`
 naming the problem, `message` saying it in one line, and `retry` true when
 the call itself lacked what the message names (a handoff value, a reason,
 the gate's decision): the same call with it goes through.
@@ -297,7 +305,7 @@ JOURNAL_VERSION = 1
 
 STEP_STATUSES = ("pending", "completed", "skipped", "halted")
 # How a chain spreads over sessions (SESSION_POLICIES below); `start` and `reopen` take one with --sessions.
-SESSION_POLICIES = ("single", "split")
+SESSION_POLICIES = ("single", "split", "offer")
 STATUS_CHOICES = ("completed", "halted")  # what `step --status` records; a skip comes from a gate
 DECISIONS = ("continue", "skip", "halt")  # pipeline-gate.py's `decision`
 
@@ -788,7 +796,7 @@ def next_action(journal: dict) -> dict:
 
 HANDOFF_PREFIX = "SKF_PIPELINE_HANDOFF_JSON"
 # The prompt that resumes a parked chain in a new session, by the policy that parked it.
-RESUME_PROMPTS = {"split": "/skf-forger resume --headless"}
+RESUME_PROMPTS = {"split": "/skf-forger resume --headless", "offer": "/skf-forger resume"}
 
 
 def _policy(journal: dict) -> str:
@@ -805,10 +813,11 @@ def _session_policy(requested: str | None, one_session: bool) -> str:
 
 
 def boundary_after(journal: dict, index: int, following: int | None) -> str | None:
-    """The session boundary a chain reaches once the step at `index` completed: None or `handoff`.
+    """The session boundary a chain reaches once the step at `index` completed: None, `handoff` or `offer`.
 
-    `split` parks the chain after every step that leaves a next one; `single`
-    runs on.
+    `split` parks the chain after every step that leaves a next one; `offer`
+    asks after a CS whose next step is TS, since Create Skill alone fills a
+    context window; `single` runs on.
     """
     steps = journal["steps"]
     if following is None or steps[index]["status"] == "halted":
@@ -816,6 +825,8 @@ def boundary_after(journal: dict, index: int, following: int | None) -> str | No
     policy = _policy(journal)
     if policy == "split":
         return "handoff"
+    if policy == "offer" and steps[index]["code"] == "CS" and steps[following]["code"] == "TS":
+        return "offer"
     return None
 
 
@@ -831,7 +842,7 @@ def park(journal: dict, now: datetime) -> dict:
     handoffs = journal.get("handoffs")
     journal["handoffs"] = [*(handoffs if isinstance(handoffs, list) else []),
                            {"index": at, "code": steps[at]["code"], "at": _stamp(now)}]
-    prompt = RESUME_PROMPTS["split"]
+    prompt = RESUME_PROMPTS.get(_policy(journal), RESUME_PROMPTS["offer"])
     remaining = [s["code"] for s in steps[at:] if s["status"] == "pending"]
     line = {"status": "handoff", "run_id": journal["run_id"], "resume_at": steps[at]["code"],
             "remaining": remaining, "prompt": prompt}
@@ -1495,6 +1506,22 @@ def cmd_reopen(args) -> dict:
             "args": journal["args"], "data": journal["data"]}
 
 
+def cmd_handoff(args) -> dict:
+    path = Path(args.journal)
+    journal = load_journal(path)
+    if journal.get("status") != "running":
+        raise JournalError("not-running", f"The journal is {journal.get('status')}, not running: only a running "
+                                          "chain parks at a session boundary.")
+    steps = journal["steps"]
+    if _first(steps, "halted") is not None or _first(steps, "pending") is None:
+        raise JournalError("nothing-to-park", "The chain has no step left to run in a new session.")
+    if _first(steps, "completed") is None:
+        raise JournalError("nothing-to-park", "No step of the chain has run yet: start it in the new session.")
+    handoff = park(journal, _now())
+    _save(path, journal)
+    return {"status": "ok", "journal": str(path), "handoff": handoff}
+
+
 def cmd_discard(args) -> dict:
     path = Path(args.journal)
     try:
@@ -1577,6 +1604,10 @@ def _build_parser() -> argparse.ArgumentParser:
     reopen.add_argument("--sessions", choices=SESSION_POLICIES, default="single",
                         help="How this session runs the rest of the chain (Sessions in the module docstring).")
     reopen.set_defaults(func=cmd_reopen)
+
+    handoff = sub.add_parser("handoff", help="Park a running chain at a session boundary the user accepted.")
+    handoff.add_argument("--journal", required=True, help="The journal `start` created.")
+    handoff.set_defaults(func=cmd_handoff)
 
     discard = sub.add_parser("discard", help="Delete a stopped chain's run folder, so its offer is made no more.")
     discard.add_argument("--journal", required=True, help="The journal the offer named.")

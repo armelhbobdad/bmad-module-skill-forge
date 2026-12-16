@@ -2554,8 +2554,8 @@ def test_the_handoff_line_is_no_workflow_result_line(chain):
 def test_the_contracts_and_the_run_procedure_document_the_session_policies():
     contracts = _read(CONTRACTS)
     rows = _table(_section(contracts, "## Sessions"))
-    assert [re.findall(r"`([a-z]+)`", row[0])[0] for row in rows] == ["split", "single"]
-    assert sorted(mod.SESSION_POLICIES) == sorted(["split", "single"])
+    assert [re.findall(r"`([a-z]+)`", row[0])[0] for row in rows] == ["split", "offer", "single"]
+    assert sorted(mod.SESSION_POLICIES) == sorted(["split", "offer", "single"])
     assert "SKF_PIPELINE_HANDOFF_JSON: " in _section(contracts, "## Sessions")
     assert "The forger never starts a session itself" in contracts
     text = _read(PIPELINE_MODE)
@@ -2566,3 +2566,88 @@ def test_the_contracts_and_the_run_procedure_document_the_session_policies():
                   "display the `handoff`'s `line` verbatim as the very last line"):
         assert token in hand_off, token
     assert "When the call's `boundary` is `handoff`" in _step_d()
+
+
+# --------------------------------------------------------------------------
+# Sessions: an interactive chain offers a fresh session at the CS-to-TS boundary (#N12, D8)
+# --------------------------------------------------------------------------
+
+FORGE = f"forge {HONO} hono"
+
+
+def test_an_interactive_chain_is_offered_a_fresh_session_after_create_skill_only(chain):
+    """Under `offer` the chain runs on in this session; only a CS whose next step is TS reports `offer`, and the
+    step call parks nothing: the user decides."""
+    assert _start_split(chain, FORGE, sessions="offer")["sessions"] == "offer"
+    assert chain.ran("BS")["boundary"] is None
+    cs = chain.ran("CS")
+    assert (cs["boundary"], cs["handoff"], cs["next"]["code"]) == ("offer", None, "TS")
+    assert chain.data()["status"] == "running"
+    # Declining is going on here: the next step records as in any chain.
+    assert chain.ran("TS")["boundary"] is None
+    assert chain.step("EX")["boundary"] is None
+    assert chain.finish()["pipeline_status"] == "success"
+
+
+def test_accepting_the_offer_parks_the_chain_for_the_line_the_user_pastes(chain):
+    _start_split(chain, FORGE, sessions="offer")
+    chain.ran("BS")
+    chain.ran("CS")
+    chain.clock.tick()
+    parked = chain.cli("handoff", "--journal", chain.journal)
+    handoff = parked["handoff"]
+    assert (handoff["prompt"], handoff["resume_at"]["code"], handoff["remaining"]) == ("/skf-forger resume", "TS",
+                                                                                      ["TS", "EX"])
+    assert _handoff_line(handoff)["prompt"] == "/skf-forger resume"
+    assert chain.data()["status"] == "handoff"
+    assert [h["code"] for h in chain.data()["handoffs"]] == ["TS"]
+    offer = chain.resume()
+    assert (offer["kind"], offer["route"]) == ("handoff", "resume at TS: TS EX")
+    reopened = _reopen(chain, sessions="offer")
+    assert reopened["next"]["inputs"] == {"skill_name": "hono"}
+    assert chain.ran("TS")["boundary"] is None
+
+
+def test_quick_skill_and_one_session_chains_are_offered_nothing(chain, tmp_path, cli, clock):
+    _start_split(chain, "forge-quick cognee", sessions="offer")
+    assert chain.ran("QS")["boundary"] is None
+    other = Chain(tmp_path / "one", cli, clock)
+    _start_split(other, FORGE + " --one-session", sessions="offer")
+    other.ran("BS")
+    assert other.ran("CS")["boundary"] is None
+
+
+def test_handoff_parks_only_a_running_chain_with_a_step_done_and_one_left(chain):
+    _start_split(chain, FORGE, sessions="offer")
+    early = chain.cli("handoff", "--journal", chain.journal, code=1)
+    assert early["error"] == "nothing-to-park"
+    chain.ran("BS")
+    chain.ran("CS")
+    chain.cli("handoff", "--journal", chain.journal)
+    again = chain.cli("handoff", "--journal", chain.journal, code=1)
+    assert again["error"] == "not-running"
+    _reopen(chain, sessions="offer")
+    chain.halt("TS", "FAIL")
+    assert chain.cli("handoff", "--journal", chain.journal, code=1)["error"] == "not-running"
+
+
+def test_the_run_procedure_offers_the_split_and_never_forces_it(chain):
+    """Step f gives the reason, asks once with C (go on here) as the default, and parks the chain only on F,
+    with the documented call, which runs as written."""
+    text = _read(PIPELINE_MODE)
+    offer = text.split("   - f. **Offer a fresh session**", 1)[1].split("\n4. ", 1)[0].split("\n5. ", 1)[0]
+    for token in ("Create Skill alone fills most of a context window", "**[F]** go on in a fresh session",
+                  "**[C]** go on here", "The default is C, so this never forces a split",
+                  "On C, or any other answer, go on with the `next` entry in this session"):
+        assert token in offer, token
+    assert "When it is `offer`, go on with e, then with f." in _step_d()
+    [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" handoff .+)$", text, re.M)
+    _start_split(chain, FORGE, sessions="offer")
+    chain.ran("BS")
+    chain.ran("CS")
+    out = chain.cli(*_argv(call, {"<journal>": str(chain.journal)}))
+    assert out["handoff"]["prompt"] == "/skf-forger resume"
+    hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    assert "or the F answer to f" in hand_off
+    assert "end instead on the `prompt` in a code block of its own" in hand_off
+    assert "`{pipeline_sessions}` is `split`, display the `handoff`'s `line` verbatim" in hand_off
