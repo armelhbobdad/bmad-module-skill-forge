@@ -864,6 +864,8 @@ def _blocks(code: str, offsets: list[int]) -> dict[int, tuple[int, int]]:
     """The innermost `{...}` around each offset in masked code, as (open, close); (-1, len(code)) at the top
     level."""
     wanted = sorted(set(offsets))
+    if not wanted:
+        return {}
     found, stack, pairs, k = {}, [], {}, 0
     for i, ch in enumerate(code):
         while k < len(wanted) and wanted[k] == i:
