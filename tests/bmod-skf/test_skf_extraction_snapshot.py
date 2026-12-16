@@ -693,8 +693,9 @@ def _no_surface(case: str) -> dict | None:
     elif case == "errors":
         runner["errors"] = [error]
     else:
-        runner["entry_points"]["unresolved"] = [{"entry": "pkg/__init__.py", "name": "gone", "from": ".gone",
-                                                 "file": None}]
+        # a star import of a module no file here holds: which names it passes on is unknown
+        runner["entry_points"]["unresolved"] = [{"entry": "pkg/__init__.py", "name": "*", "from": ".gone",
+                                                 "file": "pkg/__init__.py"}]
     return runner
 
 
@@ -710,6 +711,18 @@ def test_with_no_surface_nothing_is_marked_and_the_rule_says_why(tmp_path, case)
     assert problem and snap["public_surface"] == {"problem": problem, "marked_not_public": 0}
     if case in ("quick", "no-ast-grep"):
         assert problem.startswith("the recipe runner gave no entry-point diff")
+
+
+def test_one_untraced_name_leaves_the_rest_of_the_surface_marked(tmp_path):
+    """A name an entry point re-exports from a module no file here holds (a compiled module, another package)
+    blocks nothing: the snapshot marks the rest as it would with no unresolved item."""
+    plain = _surface_build(tmp_path / "plain", runner=SURFACE_RUNNER, tier="Forge")
+    runner = json.loads(json.dumps(SURFACE_RUNNER))
+    runner["entry_points"]["unresolved"] = [{"entry": "pkg/__init__.py", "name": "GPUPool", "from": "._core",
+                                             "file": "pkg/__init__.py"}]
+    snap = _surface_build(tmp_path / "untraced", runner=runner, tier="Forge")
+    assert snap["public_surface"] == plain["public_surface"] == {"problem": None, "marked_not_public": 3}
+    assert [e.get("public") for e in snap["exports"]] == [e.get("public") for e in plain["exports"]]
 
 
 def test_the_build_line_carries_the_public_surface(tmp_path):

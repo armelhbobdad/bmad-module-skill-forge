@@ -82,8 +82,10 @@ build
   lists an export marked false that pairs with no map entry under
   `not_public[]`, not `added[]`. With no surface the rule can read (no
   runner JSON, as at Quick tier, a runner that could not run, an
-  incomplete run, one with errors, or an entry point the runner could not
-  trace) nothing is marked, and `public_surface.problem` says why. Any
+  incomplete run, one with errors, or an entry point item the runner could
+  not trace that hides which names a module passes on, such as a star
+  import; one that names one name blocks nothing) nothing is marked, and
+  `public_surface.problem` says why. Any
   other scope type, and no flag, mark nothing and give `public_surface`
   null; only --scope-type public-api loads skf-extraction-inventory.py,
   from beside this script.

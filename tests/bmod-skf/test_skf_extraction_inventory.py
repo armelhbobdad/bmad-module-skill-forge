@@ -926,6 +926,84 @@ def test_a_public_api_skill_keeps_every_in_scope_definition_of_a_name(tmp_path):
     assert {("composeStories", CORE_PORTABLE), ("composeStories", REACT_PORTABLE)} <= _update_marks_public(extraction)
 
 
+# cocoindex v1.4.0's shape: the package barrel re-exports a name its module imports from a compiled module no
+# file here holds, a connector barrel a name its module imports from another package, and another connector barrel
+# a name it imports across the connectors from a private module; a non-public module and an examples folder are
+# in scope too.
+COCO_TREE = {
+    "pyproject.toml": '[project]\nname = "cocopkg"\ndynamic = ["version"]\n',
+    "python/cocopkg/__init__.py": ('from ._internal.api import App, mount\n'
+                                   'from ._internal.api import AlreadyDeclaredError\n\n'
+                                   '__all__ = ["App", "mount", "AlreadyDeclaredError"]\n'),
+    "python/cocopkg/_internal/__init__.py": "",
+    "python/cocopkg/_internal/api.py": ("from ._core import AlreadyDeclaredError\n\n\n"
+                                        "class App:\n    pass\n\n\n"
+                                        "def mount(app):\n    return app\n\n\n"
+                                        "def run_pending():\n    pass\n"),
+    "python/cocopkg/connectors/valkey/__init__.py": ('from ._target import ValkeyTarget, GlideClient\n\n'
+                                                     '__all__ = ["ValkeyTarget", "GlideClient"]\n'),
+    "python/cocopkg/connectors/valkey/_target.py": ("from glide import GlideClient\n\n\n"
+                                                    "class ValkeyTarget:\n    pass\n\n\n"
+                                                    "def build_client():\n    pass\n"),
+    "python/cocopkg/connectors/google_drive/__init__.py": ('from ._source import DriveSource\n\n'
+                                                           '__all__ = ["DriveSource"]\n'),
+    "python/cocopkg/connectors/google_drive/_source.py": "class DriveSource:\n    pass\n",
+    "python/cocopkg/connectors/google_drive/_oauth.py": "class SignInError(Exception):\n    pass\n",
+    "python/cocopkg/connectors/google_docs/__init__.py": (
+        'from ._reader import DocsReader\n'
+        'from cocopkg.connectors.google_drive._oauth import SignInError as SignInError\n\n'
+        '__all__ = ["DocsReader", "SignInError"]\n'),
+    "python/cocopkg/connectors/google_docs/_reader.py": "class DocsReader:\n    pass\n",
+    "python/cocopkg/cli.py": "def main():\n    pass\n",
+    "examples/text_embedding/main.py": "class DocEmbedding:\n    pass\n\n\ndef main():\n    pass\n",
+}
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+def test_a_cocoindex_shaped_package_marks_what_its_barrels_reach(tmp_path):
+    """cocoindex v1.4.0: three names its barrels re-export do not resolve to a file here. Before, the whole surface
+    was dropped: create's init marked nothing and its map took all 11 exports, examples and internals included,
+    and update's records did the same. Now the 6 the barrels reach are public, the other 5 are left out, and one
+    warning names the 3 untraced names."""
+    source = tmp_path / "src"
+    for rel, text in COCO_TREE.items():
+        (source / rel).parent.mkdir(parents=True, exist_ok=True)
+        (source / rel).write_bytes(text.encode("utf-8"))
+    (source / "python/cocopkg/_internal/_core.abi3.so").write_bytes(b"\x7fELF\x02\x01\x01\x00")  # compiled
+    runner_json = tmp_path / "demo.extraction.json"
+    ran = subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(source),
+                          "--include", "python/cocopkg/**", "--include", "examples/**", "--scope-type",
+                          "public-api", "--tier", "Forge", "-o", str(runner_json)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=600, check=False)
+    assert ran.returncode == 0, ran.stderr
+    extraction = _load(runner_json)
+    entry = "python/cocopkg/__init__.py"
+    docs = "python/cocopkg/connectors/google_docs/__init__.py"
+    valkey = "python/cocopkg/connectors/valkey/__init__.py"
+    assert extraction["entry_points"]["unresolved"] == [
+        {"entry": entry, "name": "AlreadyDeclaredError", "from": "._internal.api", "file": entry},
+        {"entry": docs, "name": "SignInError", "from": "cocopkg.connectors.google_drive._oauth", "file": docs},
+        {"entry": valkey, "name": "GlideClient", "from": "._target", "file": valkey}]
+    (tmp_path / "inventory").mkdir()
+    path = _init_from(tmp_path / "inventory", extraction)
+    data = _load(path)
+    public = {"App": "_internal/api.py", "mount": "_internal/api.py",
+              "DocsReader": "connectors/google_docs/_reader.py", "SignInError": "connectors/google_drive/_oauth.py",
+              "DriveSource": "connectors/google_drive/_source.py", "ValkeyTarget": "connectors/valkey/_target.py"}
+    off = {("run_pending", "python/cocopkg/_internal/api.py"), ("main", "python/cocopkg/cli.py"),
+           ("build_client", "python/cocopkg/connectors/valkey/_target.py"),
+           ("DocEmbedding", "examples/text_embedding/main.py"), ("main", "examples/text_embedding/main.py")}
+    marks = {(e["export_name"], e["source_file"]): e.get("public") for e in data["exports"]}
+    assert marks == {**{(name, f"python/cocopkg/{rel}"): True for name, rel in public.items()},
+                     **dict.fromkeys(off, False)}
+    assert not any(w.startswith("The public surface") for w in data["warnings"])
+    [untraced] = [w for w in data["warnings"] if w.startswith("Not traced to a file here: 3 public name(s) ")]
+    for name in ("AlreadyDeclaredError", "SignInError", "GlideClient"):
+        assert f"{name} (" in untraced
+    assert _provenance(path, tmp_path / "provenance-map.json")["entries"] == 6
+    assert _update_marks_public(extraction) == {(name, f"python/cocopkg/{rel}") for name, rel in public.items()}
+
+
 def test_an_aliased_other_definition_is_public_by_its_local_name(tmp_path):
     """#830 review 2: react's root entry point re-exports `composeReact as composeStories`, an other definition
     of the name core's entry point holds: init marks composeReact public at react's file by its `local` name,
@@ -970,8 +1048,13 @@ def _break(extraction: dict, change: str) -> None:
     if change == "errors":
         extraction["errors"] = [{"reason": "ast-grep-timeout", "files": 1, "first_file": "pkg/a.py", "detail": "x"}]
     if change == "unresolved":
-        extraction["entry_points"]["unresolved"] = [{"entry": "pkg/__init__.py", "name": "x", "from": ".gone",
+        # a star import of a module no file here holds: which names it passes on is unknown
+        extraction["entry_points"]["unresolved"] = [{"entry": "pkg/__init__.py", "name": "*", "from": ".gone",
                                                      "file": "pkg/__init__.py"}]
+
+
+HIDDEN_WHY = ("an entry point passes on names from a module the runner could not trace, so which names it gives is "
+              "unknown (entry_points.unresolved: {})")
 
 
 @pytest.mark.parametrize("change, why", [
@@ -979,7 +1062,7 @@ def _break(extraction: dict, change: str) -> None:
                             "the tree)"),
     ("incomplete", "the recipe runner's run is incomplete"),
     ("errors", "the recipe runner's run is incomplete"),
-    ("unresolved", "an entry point names a module the runner could not trace (entry_points.unresolved)"),
+    ("unresolved", HIDDEN_WHY.format("* (pkg/__init__.py, from .gone)")),
 ])
 def test_a_surface_the_rule_cannot_read_keeps_every_export_with_one_warning(tmp_path, change, why):
     extraction = _fixture_run()
@@ -996,6 +1079,75 @@ def test_a_surface_the_rule_cannot_read_keeps_every_export_with_one_warning(tmp_
     out = _ok(_run("add", "--inventory", str(path), "--field", "exports",
                    stdin=json.dumps([{"export_name": "qux", "export_type": "function", "source_file": "pkg/q.py"}])))
     assert out["counts"]["not_public"] == 0 and "public" not in _load(path)["exports"][-1]
+
+
+@pytest.mark.parametrize("item, namespace, named", [
+    ({"package": "pkg", "subpath": "./extra", "targets": ["./dist/extra.js"]}, None,
+     "pkg subpath ./extra"),  # a package entry point no file answers
+    ({"entry": "pkg/__init__.py", "name": "*", "from": "._core", "file": "pkg/__init__.py"}, None,
+     "* (pkg/__init__.py, from ._core)"),  # a star import
+    ({"entry": "src/lib.rs", "name": "inner", "from": "crate::outer::inner", "file": "src/outer.rs"}, None,
+     "inner (src/lib.rs, from crate::outer::inner)"),  # a Rust `pub mod` no file of its own holds
+    ({"entry": "pkg/__init__.py", "name": "gen", "from": "./gen", "file": "pkg/__init__.py"}, "gen",
+     "gen (pkg/__init__.py, from ./gen)"),  # a namespace whose module the trace could not read
+], ids=["package-subpath", "star", "rust-module", "unread-namespace"])
+def test_an_unresolved_item_that_hides_names_keeps_every_export(tmp_path, item, namespace, named):
+    """Where the names an unresolved item passes on are unknown, an export reachable through it cannot be told from
+    an internal one: nothing is marked, as before, and the warning names the item."""
+    extraction = _fixture_run()
+    extraction["entry_points"]["unresolved"] = [item]
+    if namespace:
+        extraction["entry_point_diff"]["public"].append(
+            {"name": namespace, "entry": "pkg/__init__.py", "via": "namespace", "from": "./gen", "local": None,
+             "file": None, "line": None, "language": "python", "members": None})
+    data = _load(_init_from(tmp_path, extraction))
+    assert all("public" not in e for e in data["exports"]) and data["public_surface"] is None
+    assert [w for w in data["warnings"] if w.startswith("The public surface")] == [
+        f"The public surface of this public-api skill could not be applied ({HIDDEN_WHY.format(named)}): no export "
+        "is marked `public: false`, so every export found is documented"]
+
+
+def test_an_unresolved_name_blocks_nothing_else(tmp_path):
+    """cocoindex v1.4.0: an entry point re-exports names from a compiled module, another package and a module the
+    trace does not follow. Each stays public, every other export is marked by the surface, and one warning names
+    them; before, the whole surface was dropped and every export documented."""
+    extraction = _fixture_run()
+    extraction["exports"].append(_fixture_export("SignInError", "pkg/_oauth.py", 3))
+    extraction["entry_points"]["unresolved"] = [
+        {"entry": "pkg/__init__.py", "name": "GPUPool", "from": "._core", "file": "pkg/__init__.py"},
+        {"entry": "pkg/__init__.py", "name": "GlideClient", "from": "glide", "file": "pkg/__init__.py"},
+        {"entry": "pkg/__init__.py", "name": "SignInError", "from": "pkg.drive._oauth", "file": "pkg/__init__.py"}]
+    extraction["entry_point_diff"]["public"] += [
+        {"name": name, "entry": "pkg/__init__.py", "via": "re-export", "from": source, "local": None, "file": None,
+         "line": None, "language": "python"}
+        for name, source in (("GPUPool", "._core"), ("GlideClient", "glide"), ("SignInError", "pkg.drive._oauth"))]
+    data = _load(_init_from(tmp_path, extraction))
+    assert {(e["export_name"], e["source_file"]): e.get("public") for e in data["exports"]} == {
+        ("foo", "pkg/a.py"): True, ("bar", "pkg/a.py"): False, ("helper", "pkg/helpers.py"): False,
+        ("baz", "pkg/sub.py"): True, ("SignInError", "pkg/_oauth.py"): True}
+    assert data["public_surface"] is not None
+    assert not any(w.startswith("The public surface") for w in data["warnings"])
+    [untraced] = [w for w in data["warnings"] if w.startswith("Not traced to a file here: ")]
+    assert untraced == (
+        "Not traced to a file here: 3 public name(s) an entry point re-exports from a module no file here holds (a "
+        "compiled module, another package, or a module the runner does not follow from that entry point): GPUPool "
+        "(pkg/__init__.py, from ._core), GlideClient (pkg/__init__.py, from glide), SignInError (pkg/__init__.py, "
+        "from pkg.drive._oauth). Each stays public (an export of its name is marked public where the runner gives "
+        "it no file), and every other export is marked by the public surface as usual")
+    assert sum(w.startswith("Off the public surface: 2 export(s)") for w in data["warnings"]) == 1
+    # update-skill's records keeps to the same surface
+    assert _update_marks_public(extraction) == {("foo", "pkg/a.py"), ("baz", "pkg/sub.py"),
+                                                ("SignInError", "pkg/_oauth.py")}
+
+
+def test_the_untraced_warning_names_ten_then_how_many_more(tmp_path):
+    extraction = _fixture_run()
+    extraction["entry_points"]["unresolved"] = [
+        {"entry": "pkg/__init__.py", "name": f"N{i}", "from": "._core", "file": "pkg/__init__.py"} for i in range(12)]
+    data = _load(_init_from(tmp_path, extraction))
+    [untraced] = [w for w in data["warnings"] if w.startswith("Not traced to a file here: ")]
+    assert untraced.startswith("Not traced to a file here: 12 public name(s) ")
+    assert "N9 (pkg/__init__.py, from ._core) and 2 more. Each stays public" in untraced and "N10 " not in untraced
 
 
 def test_an_export_read_by_eye_is_marked_by_the_same_rule(tmp_path):

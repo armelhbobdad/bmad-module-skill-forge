@@ -330,8 +330,8 @@ Apply (update-skill write.md §3):
   {name, file}, with one warning for them all; an entry the map holds is
   updated whatever its mark, and no entry is removed for it. A public-api
   --extraction the rule cannot read (no entry_point_diff, an incomplete
-  run or one with errors, an unresolved entry point) adds every name, with
-  one warning. A docs-only
+  run or one with errors, an unresolved entry point item that hides which
+  names a module passes on) adds every name, with one warning. A docs-only
   run's records ({"mode": "docs-only", "changed_urls": [...], "exports":
   [{name, type, params, return_type, url, ...}]}) replace the entries of
   each changed URL (one changed_urls lists twice is applied once, the
@@ -644,8 +644,13 @@ it scans):
   does not hold, and apply adds none; gap-records drops the mark, and a
   full (degraded) apply adds every record. Any other scope type, a family
   with no barrel, and a run with no entry_point_diff, an incomplete one,
-  one with errors or one whose entry_points.unresolved is not empty mark
-  nothing.
+  one with errors or one whose entry_points.unresolved holds an item that
+  hides which names a module passes on (a package entry point no file
+  answers, a star or glob, a namespace or Rust `pub mod` whose module the
+  trace could not read) mark nothing. An unresolved item that names one
+  name (a re-export from a compiled module, another package, or a module
+  the trace does not follow) blocks nothing: the rest is marked, and the
+  summary's warnings name each such item.
 
 Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
 
@@ -846,8 +851,9 @@ Gap records (update-skill gap-spot-check.md §3b, §4 and §4a):
      `local`, a namespace item's `members` in its place) or a `public`
      item of its name and family has no file, by skf-extraction-
      inventory.py's pair rule with no barrel or scope-type gate; else no
-     answer when entry_points.unresolved is not empty, the pair is an
-     extraction_gaps row, or the file is not in files_in_scope_list or is
+     answer when entry_points.unresolved holds an item that hides which
+     names a module passes on (as that rule reads it; one that names one
+     name does not count), the pair is an extraction_gaps row, or the file is not in files_in_scope_list or is
      in files_without_recipes_list; else `internal-unreachable` when the
      diff's `internal` holds the pair; else no answer. A pre-answer wins
      over a --judgments one; the rest are asked, as without --extraction.
@@ -3026,6 +3032,9 @@ def build_records(extraction: dict | None, details: dict | None, files: list | N
         mark = surface.public(key[0], key[1], languages.get(key))
         if mark is not None:
             seeded[key]["public"] = mark
+    untraced = _inventory().untraced_warning(surface)
+    if untraced:
+        warnings.append(f"re-extract: {untraced[0].lower()}{untraced[1:]}")
     paths = list(dict.fromkeys([p for p in (_norm_path(f) for f in files or []) if p]
                                + sorted({key[1] for key in seeded})))
     blocks = [{"file_path": path, "exports": [seeded[key] for key in sorted(seeded) if key[1] == path]}
@@ -3588,7 +3597,8 @@ class _Reachability:
         self.surface = inventory._PublicSurface({k: diff.get(k) for k in ("public", "other_definitions")}, {})
         self.families = inventory._FAMILY_OF_EXTENSION
         self.gaps = inventory._PublicSurface({"extraction_gaps": diff.get("extraction_gaps")}, {}).pairs
-        self.unresolved = bool(points.get("unresolved"))
+        # an unresolved item that names one name answers nothing about any other pair (public_surface's rule)
+        self.unresolved = bool(inventory.unresolved_items(extraction)[0])
         self.internal = {(item.get("name"), _norm_path(item.get("source_file")))
                          for item in diff.get("internal") or [] if isinstance(item, dict)}
         self.in_scope = {_norm_path(f) for f in extraction.get("files_in_scope_list") or []}

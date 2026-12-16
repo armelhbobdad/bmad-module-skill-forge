@@ -3850,8 +3850,9 @@ def test_gap_driven_answers_reachability_from_one_runner_run():
     gate = _slice(text, "     - **Public-reachability gate (`NEW_EXPORT` only):**", "\n")
     for token in ("that `--extraction` did not answer",
                   "the call asks only where that diff cannot decide: no `--extraction` (Quick tier, a runner exit 2 "
-                  "or 3), an incomplete run or one with errors, an entry point the runner could not trace "
-                  "(`entry_points.unresolved`), a name it lists in `extraction_gaps`, or a file outside its "
+                  "or 3), an incomplete run or one with errors, an entry point item the runner could not trace "
+                  "that hides which names a module passes on (`entry_points.unresolved`, a star or a module, not "
+                  "one that names one name), a name it lists in `extraction_gaps`, or a file outside its "
                   "`files_in_scope_list` or in a language no recipe reads"):
         assert token in gate, token
     for gone in ("resolve the symbol's module path", "re-exported from the package entry-point barrel",

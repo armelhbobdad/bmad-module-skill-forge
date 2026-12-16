@@ -1992,7 +1992,8 @@ def _break_surface(extraction: dict, change: str) -> None:
     if change == "errors":
         extraction["errors"] = [{"reason": "ast-grep-timeout", "files": 1, "first_file": COGNIFY, "detail": "x"}]
     if change == "unresolved":
-        extraction["entry_points"]["unresolved"] = [{"entry": "cognee/__init__.py", "name": "x", "from": ".gone",
+        # a star import of a module no file here holds: which names it passes on is unknown
+        extraction["entry_points"]["unresolved"] = [{"entry": "cognee/__init__.py", "name": "*", "from": ".gone",
                                                      "file": "cognee/__init__.py"}]
 
 
@@ -2050,6 +2051,24 @@ class TestPublicSurface:
         records, summary = mod.build_records(extraction, None, None, [])
         assert all("public" not in r for b in records["files"] for r in b["exports"])
         assert summary["marked_not_public"] == 0 and summary["warnings"] == []  # apply gives the one warning
+
+    def test_records_marks_the_rest_when_one_name_does_not_resolve(self) -> None:
+        """cocoindex v1.4.0: a name the barrel re-exports from a compiled module blocks nothing else; the summary
+        names it."""
+        extraction = _public_api_run([_runner("cognify", COGNIFY, 44), _runner("get_default_tasks", COGNIFY, 20)],
+                                     SURFACE)
+        extraction["entry_points"]["unresolved"] = [{"entry": "cognee/__init__.py", "name": "GPUPool",
+                                                     "from": "._core", "file": "cognee/__init__.py"}]
+        records, summary = mod.build_records(extraction, None, None, [])
+        marks = {r["name"]: r.get("public") for b in records["files"] for r in b["exports"]}
+        assert marks == {"cognify": True, "get_default_tasks": False}
+        assert summary["marked_not_public"] == 1
+        assert summary["warnings"] == [
+            "re-extract: not traced to a file here: 1 public name(s) an entry point re-exports from a module no file "
+            "here holds (a compiled module, another package, or a module the runner does not follow from that "
+            "entry point): GPUPool (cognee/__init__.py, from ._core). Each stays public (an export of its name is "
+            "marked public where the runner gives it no file), and every other export is marked by the public "
+            "surface as usual"]
 
     def _inputs(self, scope_type: str = "public-api") -> tuple[dict, dict]:
         """A map whose `old_helper` is an internal entry create-skill kept, a modified file with a public and an
@@ -4451,11 +4470,20 @@ class TestGapRecordsReachability:
         assert [n["gap_id"] for n in summary["needs_judgment"]] == [f"GAP-00{i}" for i in range(1, 6)]
 
     def test_an_untraced_entry_point_asks_all_but_the_public_pairs(self, tmp_path: Path) -> None:
+        # a star import of a module no file here holds: any internal pair could be public through it
         unresolved = _surface_runner(entry_points={"status": "barrel", "by_language": {"python": "barrel"},
-                                           "unresolved": [{"entry": "pkg/__init__.py", "name": "x", "from": ".gone",
+                                           "unresolved": [{"entry": "pkg/__init__.py", "name": "*", "from": ".gone",
                                                            "file": "pkg/__init__.py"}]})
         _, summary = self._records(tmp_path, unresolved, remediation=SURFACE_REMEDIATION)
         assert [n["gap_id"] for n in summary["needs_judgment"]] == ["GAP-002", "GAP-003", "GAP-004", "GAP-005"]
+
+    def test_an_untraced_name_answers_the_rest_as_before(self, tmp_path: Path) -> None:
+        # one name re-exported from a compiled module: helper is still internal-unreachable, asked nothing
+        unresolved = _surface_runner(entry_points={"status": "barrel", "by_language": {"python": "barrel"},
+                                           "unresolved": [{"entry": "pkg/__init__.py", "name": "GPUPool",
+                                                           "from": "._core", "file": "pkg/__init__.py"}]})
+        _, summary = self._records(tmp_path, unresolved, remediation=SURFACE_REMEDIATION)
+        assert [n["gap_id"] for n in summary["needs_judgment"]] == ["GAP-003", "GAP-004", "GAP-005"]
 
     def test_an_internal_pair_outside_the_scope_list_is_asked(self, tmp_path: Path) -> None:
         _, summary = self._records(tmp_path, _surface_runner(files_in_scope_list=[]), remediation=SURFACE_REMEDIATION)
