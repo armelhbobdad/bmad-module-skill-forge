@@ -5441,9 +5441,11 @@ def test_headless_skips_are_deferred_for_a_person(tmp_path):
     call = _fence(_slice(detect, "### 1c.", "This step auto-proceeds"), "uv run {provenanceGapDispatchHelper} dispatch")
     code, out = _run_script(SRC / "bmod-skf" / "scripts" / "skf-provenance-gap-dispatch.py", _cmd_args(
         call, "provenanceGapDispatchHelper", {"skill_name": "lib", "baseline_version": "1.0.0",
-                                              "forge_data_folder": str(forge), "brief_path": str(brief)}))
+                                              "forge_data_folder": str(forge), "brief_path": str(brief),
+                                              "run_dir": str(run_dir)}))
     assert code == 0 and {(c["status"], c["prior_action"]) for c in out["classified"]} == {
         ("unresolved", "deferred-headless")}
+    assert out["covered_amendments"] is None  # no include takes them: nothing to record
 
 
 def test_scope_reconciliation_skips_a_skill_with_no_brief(tmp_path):
@@ -5460,8 +5462,8 @@ def test_scope_reconciliation_skips_a_skill_with_no_brief(tmp_path):
         assert f'Display `"{label}: skipped (no skill brief)."`' in skips[section], section
     one_c = _slice(detect, "### 1c.", "This step auto-proceeds")
     halt = _slice(one_c, "   On exit 1 (", "\n")
-    assert ("a forge folder it cannot read, a brief that exists but cannot be read, or a helper beside it that "
-            "cannot be loaded") in halt
+    assert ("a forge folder it cannot read, a brief that exists but cannot be read, a helper beside it that cannot "
+            "be loaded, or a `--covered-amendments` file it cannot write") in halt
     # the brief is the halt's path only when it is at fault, never for a helper that cannot be loaded
     assert '`path: "{brief_path}"` only when its stderr names the brief' in halt
     assert "If §1c was skipped entirely (a docs-only skill, no skill brief or no drift report): omit this line" \
@@ -5473,7 +5475,8 @@ def test_scope_reconciliation_skips_a_skill_with_no_brief(tmp_path):
     proc = subprocess.run([sys.executable, str(SRC / "bmod-skf" / "scripts" / "skf-provenance-gap-dispatch.py"),
                            *_cmd_args(call, "provenanceGapDispatchHelper", {
                                "skill_name": "lib", "baseline_version": "1.0.0", "forge_data_folder": str(forge),
-                               "brief_path": str(forge / "lib" / "skill-brief.yaml")})],
+                               "brief_path": str(forge / "lib" / "skill-brief.yaml"),
+                               "run_dir": str(tmp_path / "run")})],
                           capture_output=True, encoding="utf-8")
     assert proc.returncode == 1 and "brief not found" in proc.stderr
 
@@ -6642,7 +6645,13 @@ def test_scope_reconciliation_asks_only_what_a_promotion_can_change():
                    "in: only narrowing the exclude with skf-brief-skill can.",
                    "{E} left out by a scope.exclude glob.\"`",
                    "`{E}` `summary.excluded_count`",
-                   "covered: C, excluded: E, decisions:",
+                   "covered: C, excluded: E, covered_paths: [{path, glob}], excluded_paths: [{path, glob}], "
+                   "decisions:",
+                   # 1377 review: a covered file that did not change is extracted only through a promotion
+                   '--covered-amendments "{run_dir}/covered-amendments.json"',
+                   'uv run {writeSkillBriefHelper} amend --target "{brief_path}" < "{run_dir}/covered-amendments.json"',
+                   "Write it in every mode, headless included: it adds no file to the scope, which already takes each.",
+                   "and step 1 recorded its promotion.",
                    "§1c does not call `amend` once per decision, as §1b does.",
                    "Once every unresolved candidate is decided, headless deferrals included, write them all with one "
                    "`amend` call",

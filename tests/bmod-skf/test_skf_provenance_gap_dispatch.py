@@ -653,6 +653,67 @@ class TestCli:
         assert payload["status"] == "candidates-found"
         assert payload["candidates_total"] == 1
 
+    def test_a_covered_file_that_did_not_change_is_still_extracted(self, tmp_path: Path) -> None:
+        """1377 review M2, cocoindex's localfs/_common.py: the same bytes at v1.0.0 and v1.4.0, but its FilePath is
+        newly re-exported. An include glob takes it, so §1c asks nothing; Category A still adds an untracked file
+        only when it changed or a promoted scope-expansion amendment names it. --covered-amendments writes that
+        amendment, `amend` takes the file as written, and Category A then adds the file; without it, it does not."""
+        root = tmp_path / "src"
+        for rel in ("pkg/a.py", "pkg/localfs/_common.py"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(b"def f():\n    pass\n")
+        brief_path = tmp_path / "skill-brief.yaml"
+        brief_path.write_bytes(b"name: x\nversion: 1.0.0\nscope:\n  type: public-api\n  include:\n  - pkg/**/*.py\n")
+        forge = tmp_path / "forge"
+        _write_report(_make_report_dir(forge, "x", "1.0.0"), "drift-report-A.md", """
+            # Report
+
+            ## Out-of-Scope Observations
+            - `pkg/localfs/_common.py` - exports `FilePath` through `pkg/localfs/__init__.py`
+            - `pkg/other.py` - 1 export
+        """)
+        out = tmp_path / "run" / "covered-amendments.json"
+        result = _run_cli("dispatch", "--skill-name", "x", "--baseline-version", "1.0.0",
+                          "--forge-data-folder", str(forge), "--brief", str(brief_path),
+                          "--covered-amendments", str(out), "--date", "2026-12-17")
+        assert result.returncode == 0, result.stderr
+        payload = json.loads(result.stdout)
+        assert payload["covered_amendments"] == str(out) and payload["summary"]["covered_count"] == 2
+        assert json.loads(out.read_bytes()) == {"amendments": [
+            {"path": path, "action": "promoted", "category": "scope-expansion", "evidence": evidence,
+             "date": "2026-12-17", "workflow": "skf-update-skill",
+             "reason": "in scope through scope.include glob pkg/**/*.py: recorded so detect-changes extracts it"}
+            for path, evidence in (("pkg/localfs/_common.py", "exports `FilePath` through `pkg/localfs/__init__.py`"),
+                                   ("pkg/other.py", "1 export"))]}
+
+        spec = importlib.util.spec_from_file_location(
+            "skf_classify_for_dispatch", SCRIPT_PATH.parent / "skf-classify-changed-files.py")
+        classify = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(classify)
+
+        def added() -> list[str]:
+            brief = yaml.safe_load(brief_path.read_bytes())
+            provenance = {"provenance_version": "2.0", "source_commit": "a", "generated_at": "2026-01-01T00:00:00Z",
+                          "entries": [{"export_name": "f", "source_file": "pkg/a.py"}], "file_entries": []}
+            changed = {"base": "b" * 40, "target": "c" * 40, "files": [{"status": "M", "path": "pkg/a.py"}]}
+            r = classify.classify(root, provenance, brief, diff_status="ok", changed=changed)
+            return sorted(r["category_a"]["added"])
+
+        assert added() == []  # the include alone: the unchanged file is never extracted
+        amended = subprocess.run([sys.executable, str(SCRIPT_PATH.parent / "skf-write-skill-brief.py"), "amend",
+                                  "--target", str(brief_path)], input=out.read_text(encoding="utf-8"),
+                                 capture_output=True, text=True, check=False)
+        assert amended.returncode == 0, amended.stderr
+        assert json.loads(amended.stdout)["appended"] == 2 and json.loads(amended.stdout)["included"] == []
+        assert added() == ["pkg/localfs/_common.py"]  # pkg/other.py is no file here
+        # the next run's dispatch reads them as decided, and writes none again
+        result = _run_cli("dispatch", "--skill-name", "x", "--baseline-version", "1.0.0",
+                          "--forge-data-folder", str(forge), "--brief", str(brief_path),
+                          "--covered-amendments", str(tmp_path / "again.json"))
+        again = json.loads(result.stdout)
+        assert (again["covered_amendments"], again["summary"]["pre_decided_count"]) == (None, 2)
+        assert not (tmp_path / "again.json").exists()
+
     def test_missing_forge_dir_exits_1(self, tmp_path: Path) -> None:
         brief_path = _write_brief(tmp_path, [])
         result = _run_cli(

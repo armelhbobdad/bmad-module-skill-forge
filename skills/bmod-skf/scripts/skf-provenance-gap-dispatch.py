@@ -26,10 +26,16 @@ deterministic operations before the LLM can prompt the user:
 
      An unresolved candidate that is a plain path (no `*` or `?`) a
      `scope.include` glob already takes, and no `scope.exclude` glob takes,
-     is `already-in-scope` instead, with that glob as `covered_by`: Category
-     A's in-scope test (an exclude wins over an include) already extracts
-     it, so there is nothing to ask, and a promotion would only repeat the
-     glob. An unresolved plain path a `scope.exclude` glob takes is
+     is `already-in-scope` instead, with that glob as `covered_by`: it is in
+     scope by Category A's in-scope test (an exclude wins over an include),
+     so there is nothing to ask. Category A still adds a file the provenance
+     map does not track only when it changed or a promoted scope-expansion
+     amendment names it, and a candidate is such a file, often unchanged
+     (a new re-export of an old definition). So each covered candidate
+     still needs that amendment, with no `scope.include` entry, which would
+     only repeat the glob: with --covered-amendments, dispatch writes them
+     to that file as `skf-write-skill-brief.py amend` reads them, for one
+     call. An unresolved plain path a `scope.exclude` glob takes is
      `pre-decided-skipped` instead, with that glob as `excluded_by`: the
      brief already leaves it out, and a promotion could not bring it in,
      since the exclude still wins over the `scope.include` entry [P]
@@ -50,7 +56,16 @@ discovery and classification one bash call.
 
 Subcommand:
   dispatch --skill-name <name> --baseline-version <ver> \\
-           --forge-data-folder <path> --brief <brief.yaml-path>
+           --forge-data-folder <path> --brief <brief.yaml-path> \\
+           [--covered-amendments <path> [--date <YYYY-MM-DD>]]
+
+  --covered-amendments writes {"amendments": [...]} there, one per
+  `already-in-scope` candidate with `covered_by` set: {path, action
+  "promoted", category "scope-expansion", evidence, reason "in scope through
+  scope.include glob <glob>: recorded so detect-changes extracts it", date
+  (--date, else today, UTC), workflow "skf-update-skill"}. It writes the
+  file only when there is one, and `covered_amendments` in the output names
+  it (null otherwise).
 
 Output JSON (stdout):
 
@@ -73,6 +88,7 @@ Output JSON (stdout):
         "excluded_by": "<scope.exclude glob>" | null
       }, ...
     ],
+    "covered_amendments": "<path>" | null,
     "summary": {
       "pre_decided_count": N,
       "covered_count":     N,
@@ -105,6 +121,7 @@ A helper beside this script that cannot be loaded also exits 1.
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib.util
 import json
 import re
@@ -557,6 +574,15 @@ def dispatch(
 # --------------------------------------------------------------------------
 
 
+def covered_amendments(classified: list[dict], date: str) -> list[dict]:
+    """The promoted scope-expansion amendment of each candidate a scope.include glob takes (covered_by set), which
+    makes detect-changes' Category A add the file though it did not change; no scope.include entry goes with it."""
+    return [{"path": c["path"], "action": "promoted", "category": "scope-expansion",
+             "evidence": c.get("evidence") or "", "date": date, "workflow": "skf-update-skill",
+             "reason": f"in scope through scope.include glob {c['covered_by']}: recorded so detect-changes extracts it"}
+            for c in classified if c.get("covered_by")]
+
+
 def _cmd_dispatch(args: argparse.Namespace) -> int:
     forge = Path(args.forge_data_folder)
     if not forge.is_dir():
@@ -578,6 +604,19 @@ def _cmd_dispatch(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    result["covered_amendments"] = None
+    if args.covered_amendments:
+        date = (args.date or datetime.datetime.now(datetime.timezone.utc).date()).isoformat()
+        amendments = covered_amendments(result["classified"], date)
+        if amendments:
+            out = Path(args.covered_amendments)
+            try:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(json.dumps({"amendments": amendments}, indent=2) + "\n", encoding="utf-8")
+            except OSError as exc:
+                print(f"error: cannot write {out}: {exc}", file=sys.stderr)
+                return 1
+            result["covered_amendments"] = str(out)
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
@@ -598,6 +637,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--baseline-version", required=True)
     p.add_argument("--forge-data-folder", required=True)
     p.add_argument("--brief", required=True, help="path to skill-brief.yaml")
+    p.add_argument("--covered-amendments", help="write the covered candidates' promoted amendments to this file")
+    p.add_argument("--date", type=datetime.date.fromisoformat,
+                   help="the amendments' date (YYYY-MM-DD); default: today, UTC")
     p.set_defaults(func=_cmd_dispatch)
 
     return parser
