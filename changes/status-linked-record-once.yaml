@@ -2,3 +2,4 @@ type: fixed
 scope: helper-cli
 summary: |
   `status` now lists the Skill Forge record once when the skills CLI linked it. `npx skills add` installs into `.agents/skills/` and, by default, makes `.claude/skills/bmod-skf` a link to `.agents/skills/bmod-skf`, and `status` printed a `Record:` line for each path. Each record now appears once, under the path with no link in it, and two separate copies still show as two. `install`, `update` and `uninstall` name the record the same way.
+prs: [1371]
