@@ -164,6 +164,19 @@ Operations:
                     the completed and failed counts of the state (0 when it
                     cannot be read) and the decision log beside it (null
                     before the campaign workspace exists).
+  finish-payload    Print the payload of the line a finished campaign ends
+                    with, for skf-emit-result-envelope.py emit (read-only),
+                    so a resume that finds nothing left gives that line
+                    again: the --context-file step-11 wrote, when the state
+                    is at stage 10 (step-11 writes it before it records
+                    stage 10, so a payload an archived campaign left is
+                    never read) and the file holds a JSON object. Otherwise
+                    it builds one from the state: status success with the
+                    completed and failed counts and the decision log
+                    beside the state, or, when the state records
+                    fail_on_skill_failure and a skill failed, the
+                    skills-failed finish (status error, halt_reason
+                    skills-failed).
   resume            Compute the resume point (read-only): the stage and step
                     file to chain to, from the state and --from.
 
@@ -203,6 +216,7 @@ CLI:
   uv run campaign-state.py archive --state-file <p> --brief-file <p>
   uv run campaign-state.py log --log-file <p> --type <decision|auto|event> --text <entry> [--once]
   uv run campaign-state.py halt-payload --state-file <p> --phase <slug> --halt-reason <class> < <message>
+  uv run campaign-state.py finish-payload --state-file <p> [--context-file <p>]
   uv run campaign-state.py resume --state-file <p> [--from <skill>] [--next]
 
 The backup is always <state-file>.bak.
@@ -226,6 +240,9 @@ Output (one JSON object on stdout):
   halt-payload:
             {"phase", "reason", "halt_reason", "skills_completed",
              "skills_failed", "decision_log"}
+  finish-payload:
+            the --context-file's object, else {"status", ["halt_reason"],
+             "skills_completed", "skills_failed", "decision_log"}
   resume:   {"complete", "stage", "step_file", "reason", "skill",
              "needs_choice", "from_status", "active_other"}
 Errors: {"error", "code", "errors": [...]} on stderr.
@@ -1255,6 +1272,31 @@ def op_halt_payload(args: argparse.Namespace) -> dict:
     }
 
 
+def op_finish_payload(args: argparse.Namespace) -> dict:
+    path = Path(args.state_file)
+    state, _raw = read_state(path)
+    campaign = state["campaign"]
+    context = Path(args.context_file) if args.context_file else None
+    if context is not None and campaign.get("current_stage") == FINAL_STAGE and context.is_file():
+        try:
+            stored = json.loads(context.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            stored = None
+        if isinstance(stored, dict):
+            return stored
+    skills = state.get("skills", [])
+    failed = sum(1 for s in skills if s.get("status") == "failed")
+    # --fail-on-skill-failure: the finish step-11 would have written, never a success line over failed skills.
+    flagged = campaign.get("fail_on_skill_failure") is True and failed > 0
+    return {
+        "status": "error" if flagged else "success",
+        **({"halt_reason": "skills-failed"} if flagged else {}),
+        "skills_completed": sum(1 for s in skills if s.get("status") == "completed"),
+        "skills_failed": failed,
+        "decision_log": (path.parent / DECISION_LOG).as_posix(),
+    }
+
+
 def resume_point(state: dict, from_skill: str | None = None, take_next: bool = False) -> dict:
     """Where a resumed campaign continues (see the module docstring)."""
     campaign = state["campaign"]
@@ -1436,6 +1478,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--phase", required=True, help="the kebab slug of the step that halts")
     p.add_argument("--halt-reason", required=True, help="the Exit Codes meaning, such as circular-deps")
 
+    p = command("finish-payload", "print the payload of the line a finished campaign ends with (read-only)",
+                stage=None)
+    p.add_argument("--context-file", help="the _result-context.json step-11 wrote (read at stage 10 only)")
+
     p = command("resume", "compute the resume point (read-only)", stage=None)
     p.add_argument("--from", dest="from_skill", help="resume at this skill")
     p.add_argument("--next", action="store_true", help="with --from at a finished skill: take the next open one")
@@ -1456,6 +1502,7 @@ OPERATIONS = {
     "archive": op_archive,
     "log": op_log,
     "halt-payload": op_halt_payload,
+    "finish-payload": op_finish_payload,
     "resume": op_resume,
 }
 

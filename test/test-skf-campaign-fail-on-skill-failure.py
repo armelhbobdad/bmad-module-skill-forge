@@ -201,6 +201,65 @@ def test_the_state_schema_takes_it_and_an_older_state_needs_none():
 
 
 # ---------------------------------------------------------------------------
+# A resume of a finished campaign gives the line it finished with
+# ---------------------------------------------------------------------------
+
+def _emit(payload: dict) -> dict:
+    context = pathlib.Path(payload.pop("_path"))
+    context.write_text(json.dumps(payload), encoding="utf-8")
+    return _envelope(context)
+
+
+def _finish(capsys, state_file: pathlib.Path, context: pathlib.Path) -> dict:
+    rc, payload = _run(capsys, "finish-payload", "--state-file", str(state_file), "--context-file", str(context))
+    assert rc == 0
+    return payload
+
+
+@pytest.mark.parametrize("flag, expected", [(True, ("error", 14, "skills-failed")), (None, ("success", 0, None))],
+                         ids=["flag", "no-flag"])
+def test_a_from_resume_that_finds_nothing_open_keeps_the_finish(tmp_path, capsys, flag, expected):
+    # The review's case: skill a completed, b failed, `resume --from b --next` finds nothing after b, and no
+    # payload from step-11 is on disk.
+    path = _write_state(tmp_path, _state(failed=True, flag=flag))
+    rc, point = _run(capsys, "resume", "--state-file", str(path), "--from", "web", "--next")
+    assert rc == 0 and (point["complete"], point["reason"]) == (True, "nothing-after-from")
+    payload = _finish(capsys, path, tmp_path / "_result-context.json")
+    envelope = _emit({**payload, "_path": str(tmp_path / "probe.json")})
+    assert (envelope["status"], envelope["exit_code"], envelope["halt_reason"]) == expected
+    assert (envelope["skills_completed"], envelope["skills_failed"]) == (1, 1)
+    assert envelope["decision_log"] == (tmp_path / "_campaign-decision-log.md").as_posix()
+
+
+def test_the_payload_step_11_wrote_is_replayed_at_stage_10(tmp_path, capsys):
+    state = _state(failed=True, flag=True)
+    _result, written = _report(tmp_path, capsys, state)
+    path = tmp_path / "_campaign-state.yaml"
+    payload = _finish(capsys, path, tmp_path / "_result-context.json")
+    assert payload == json.loads((tmp_path / "_result-context.json").read_text(encoding="utf-8"))
+    assert _emit({**payload, "_path": str(tmp_path / "probe.json")}) == written
+
+
+def test_a_payload_an_earlier_campaign_left_is_not_replayed(tmp_path, capsys):
+    # Before stage 10 this campaign's step-11 has not run, so a payload on disk is an archived campaign's.
+    state = _state(failed=True, flag=True)
+    state["campaign"]["current_stage"] = 4
+    path = _write_state(tmp_path, state)
+    context = tmp_path / "_result-context.json"
+    context.write_text('{"status": "success", "skills_completed": 9, "skills_failed": 0}', encoding="utf-8")
+    assert _finish(capsys, path, context)["halt_reason"] == "skills-failed"
+
+
+def test_a_payload_that_does_not_parse_falls_back_to_the_state(tmp_path, capsys):
+    path = _write_state(tmp_path, _state(failed=False, flag=True))
+    context = tmp_path / "_result-context.json"
+    context.write_text("[half", encoding="utf-8")
+    assert _finish(capsys, path, context) == {
+        "status": "success", "skills_completed": 2, "skills_failed": 0,
+        "decision_log": (tmp_path / "_campaign-decision-log.md").as_posix()}
+
+
+# ---------------------------------------------------------------------------
 # Where the flag is named
 # ---------------------------------------------------------------------------
 

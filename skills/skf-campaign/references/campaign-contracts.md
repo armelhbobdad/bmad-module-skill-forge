@@ -25,7 +25,7 @@ Every HARD HALT exits with one of these codes:
 
 ## Result Contract on HARD HALT
 
-`schemas/skf-campaign-result-envelope.v1.json` (in the SKF module root: {project-root}/_bmad/skf/scripts/) is the one definition of the `SKF_CAMPAIGN_RESULT_JSON` envelope, and the shared emitter, `{emitEnvelopeHelper}`, is the only thing that prints it. That helper is {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py. Exit code 0 is never an error halt: step-11 builds the success line, and step-resume prints it again for a campaign already complete. Every HARD HALT in headless mode emits the error variant, so automators don't silently break:
+`schemas/skf-campaign-result-envelope.v1.json` (in the SKF module root: {project-root}/_bmad/skf/scripts/) is the one definition of the `SKF_CAMPAIGN_RESULT_JSON` envelope, and the shared emitter, `{emitEnvelopeHelper}`, is the only thing that prints it. That helper is {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py. Exit code 0 is never an error halt: step-11 builds the success line, or the report-failure or skills-failed finish (neither is a halt either), and step-resume prints the line the campaign finished with again for a campaign already complete. Every HARD HALT in headless mode emits the error variant, so automators don't silently break:
 
 ```bash
 uv run "{skill-root}/scripts/campaign-state.py" halt-payload --state-file {campaignWorkspacePath}/_campaign-state.yaml --phase <step slug> --halt-reason <class> <<'SKF_CAMPAIGN_HALT' | uv run {emitEnvelopeHelper} emit-halt --workflow skf-campaign --target stderr

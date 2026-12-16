@@ -712,12 +712,19 @@ def test_halt_payload_comes_from_the_helper() -> None:
     assert (halt.phase, halt.halt_reason) == ("setup", "invalid-input")
 
 
-def test_a_finished_campaign_resumes_to_its_success_line() -> None:
+def test_a_finished_campaign_resumes_to_the_line_it_finished_with() -> None:
     point = _section(_step("step-resume.md"), 3)
     complete = next(line for line in point.splitlines() if line.startswith("- **`complete: true`:**"))
-    assert "which is no error halt: stop with exit code 0" in complete
-    assert "uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}" in complete
-    assert '{"status": "success", "skills_completed": <completed>, "skills_failed": <failed>' in complete
+    assert "which is no error halt: stop and display" in complete
+    # Whatever the reason: a `--from` resume that finds nothing open replays the finish too, and the
+    # payload comes from the state helper, never a success line typed over failed skills.
+    assert "whatever the `reason` (`complete`, or `nothing-after-from` after `--from`)" in complete
+    call = ("uv run {stateScript} finish-payload --state-file {stateFile} --context-file {resultContextFile} | "
+            "uv run {emitEnvelopeHelper} emit --workflow skf-campaign")
+    assert call in complete
+    finish = _state_parser().parse_args(["finish-payload", "--state-file", "s", "--context-file", "c"])
+    assert (finish.op, finish.context_file) == ("finish-payload", "c")
+    assert '{"status": "success"' not in complete and "{campaignStatusHelper}" not in complete
     assert "verbatim as the run's last line" in complete
     assert "emit-halt" not in complete
     row = next(m.group(3) for m in EXIT_ROW_RE.finditer(_step("campaign-contracts.md")) if m.group(1) == "0")
