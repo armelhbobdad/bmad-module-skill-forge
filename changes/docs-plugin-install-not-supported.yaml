@@ -1,3 +1,4 @@
 type: docs
 summary: |
   The docs no longer say a Claude Code plugin install is "not supported in 13.0.0", which could read as if a later release supports it. Installing Skill Forge from the repository's `.claude-plugin/marketplace.json` is still not supported: add it with the skills CLI and set it up with `bmad setup skf`. The upgrade guide's section is now "Not supported". The README, Getting Started, Troubleshooting and the upgrade guide also say that BMAD v6's installer stops on Skill Forge 13 or later, not on 13 alone.
+prs: [1361]
