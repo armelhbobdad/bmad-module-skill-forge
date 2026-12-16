@@ -17,7 +17,9 @@ It covers the four branches §2c enumerates:
   * "barrel"  (enumerated path): intersect documented_set against the source
     barrel_set: Documented = |documented_set ∩ barrel_set|,
     Missing = barrel_set − documented_set, Export Coverage = |Documented| /
-    |barrel_set| * 100, Stale = documented_set − (barrel_set ∪ `allSet`).
+    |barrel_set| * 100, Stale = documented_set − (barrel_set ∪ `allSet`),
+    a name the inventory documents only as a `command` or a `tool` left out
+    (an interface, not an export: interface_names).
     `allSet` is the whole public surface: the `all` set and every name on
     the surface's export records, since a nested Python entry's names leave
     `all` but keep their records. So a documented name the counted set
@@ -41,7 +43,8 @@ It covers the four branches §2c enumerates:
     `guards.deflation.applicable`, or a counted set), documented_set − (S ∪
     `allSet`, the whole public surface, as on the barrel branch), so a
     documented name outside S that the source exports is neither counted
-    nor stale; else not enumerable (empty).
+    nor stale, nor is a documented command or tool; else not enumerable
+    (empty).
 
   * "stack"   (skill_type == "stack", empty source barrel): look each
     composition-surface name (provenance-map cited contracts, ::-excluded, or
@@ -279,6 +282,8 @@ VALID_SOURCES = ("barrel", "scalar", "stack", "docsOnly")
 # load-coverage-inputs.py metadata's `stack.basis`: the provenance map's cited export names, or the libraries
 # and integration pairs the stack composes.
 STACK_BASES = ("provenance", "composition")
+# validate-inventory.py's INTERFACE_KINDS: the inventory kinds that document a command or a tool, not an export.
+INTERFACE_KINDS = ("command", "tool")
 # The grades score-signatures.py gives a caller-invisible signature difference, most severe first.
 NON_BLOCKING_MISMATCH = ("Low", "Info")
 
@@ -327,6 +332,30 @@ def build_documented_set(exports):
         if isinstance(name, str) and name:
             names.add(name)
     return names
+
+
+def interface_names(exports):
+    """The names every §1 inventory entry of which documents an interface, not an export: a `command` (a
+    command-line command) or a `tool` (a tool a server exposes to an agent), validate-inventory.py's
+    INTERFACE_KINDS. The source declares no export for one, so the export reconciliation never finds one stale: a
+    command the skill documents is no stale documentation of an export. A name another entry gives an
+    export kind (a `function` `scan` beside the command `scan`) is not one.
+
+    >>> sorted(interface_names([{"name": "qmd search", "kind": "command"}, {"name": "query", "kind": "tool"},
+    ...                         {"name": "scan", "kind": "command"}, {"name": "scan", "kind": "function"}]))
+    ['qmd search', 'query']
+    """
+    interface, other = set(), set()
+    for entry in exports or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str) or not entry["name"]:
+            continue
+        (interface if entry.get("kind") in INTERFACE_KINDS else other).add(entry["name"])
+    return interface - other
+
+
+def build_stale_candidates(exports):
+    """The documented names the export reconciliation can find stale: build_documented_set less interface_names."""
+    return build_documented_set(exports) - interface_names(exports)
 
 
 def build_barrel_set(inp):
@@ -457,7 +486,8 @@ def _scalar_surface(inp, denominator):
         # An empty set would read 0% by construction: the lookup counts instead.
         warnings.append(f"the `{set_name}` set names no export: the numerator is looked up in the skill instead")
         counted = False
-    out = {"counted": counted, "stale": sorted(documented_set - whole), "warnings": warnings}
+    stale = build_stale_candidates(inp.get("exports")) - whole
+    out = {"counted": counted, "stale": sorted(stale), "warnings": warnings}
     if counted:
         if len(named) != denominator:
             warnings.append(
@@ -522,8 +552,9 @@ def _reconcile(inp, doc_text=None):
             )
         documented_names = documented_set & barrel_set
         missing = sorted(barrel_set - documented_set)
-        # A documented name the counted set leaves out but the whole surface holds is neither counted nor stale.
-        stale = sorted(documented_set - _whole(inp, barrel_set))
+        # A documented name the counted set leaves out but the whole surface holds is neither counted nor stale,
+        # and neither is a documented command or tool, which declares no export (build_stale_candidates).
+        stale = sorted(build_stale_candidates(inp.get("exports")) - _whole(inp, barrel_set))
         denominator = len(barrel_set)
         documented = len(documented_names)
         return {

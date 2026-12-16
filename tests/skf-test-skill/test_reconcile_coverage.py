@@ -352,6 +352,59 @@ def test_a_nested_package_name_in_the_set_is_not_stale():
 
 
 # --------------------------------------------------------------------------
+# A documented command or tool is no stale export (14.0.2 re-baseline, bug 1)
+# --------------------------------------------------------------------------
+
+# The 14.0.2 re-baseline's qmd-cli shape: the CLI commands and the MCP tools the skill documents, beside the SDK
+# barrel it counts. Before, each command and tool was a Medium `stale-documentation` gap telling the user to remove
+# the documentation of a real command (42 of them on qmd-cli, 8 on skill-check-rules).
+QMD_INTERFACE = ([{"name": n, "kind": "command"} for n in ("qmd search", "qmd collection add", "qmd --version")]
+                 + [{"name": n, "kind": "tool"} for n in ("query", "multi_get")])
+
+
+def test_barrel_a_documented_command_or_tool_is_not_stale():
+    out = reconcile({"denominatorSource": "barrel", "barrelSet": ["getDefaultDbPath", "Collection"],
+                     "allSet": ["getDefaultDbPath", "Collection"],
+                     "exports": QMD_INTERFACE + [{"name": "getDefaultDbPath", "kind": "function"},
+                                                 {"name": "OutputFormat", "kind": "type"}]})
+    assert (out["stale"], out["staleCount"]) == (["OutputFormat"], 1)
+    # The numerator and the denominator are what they were: only the stale list changes.
+    assert (out["documented"], out["denominator"], out["exportCoverage"]) == (1, 2, 50.0)
+    assert out["missing"] == ["Collection"]
+
+
+def test_a_name_documented_as_a_command_and_as_an_export_is_still_reconciled():
+    """`scan` documented both as a command and as a function stays a stale candidate when the source lacks it."""
+    out = reconcile({"denominatorSource": "barrel", "barrelSet": ["alpha"],
+                     "exports": [{"name": "scan", "kind": "command"}, {"name": "scan", "kind": "function"},
+                                 {"name": "alpha", "kind": "function"}]})
+    assert out["stale"] == ["scan"]
+
+
+def test_a_command_named_like_an_export_still_counts_in_the_numerator():
+    """Only the stale list leaves interfaces out: a barrel name the skill documents as a command counts as it did,
+    so no score moves."""
+    out = reconcile({"denominatorSource": "barrel", "barrelSet": ["check", "beta"],
+                     "exports": [{"name": "check", "kind": "command"}]})
+    assert (out["documented"], out["documentedNames"], out["stale"]) == (1, ["check"], [])
+
+
+def test_scalar_a_documented_command_or_tool_is_not_stale():
+    out = _scalar_over_set(exports=[{"name": n, "kind": "function"} for n in DOCUMENTED] + QMD_INTERFACE)
+    assert out["stale"] == ["phantomOne", "phantomTwo"]
+    assert (out["documented"], out["exportCoverage"]) == (3, 60.0)
+
+
+def test_scalar_lookup_numerator_is_unchanged_by_the_interface_rule():
+    """The scalar lookup still counts every documented name the text writes, a command's included: the fix moves
+    the stale list only, never a numerator (14.x is additive)."""
+    exports = [{"name": "alpha", "kind": "function"}, {"name": "deploy", "kind": "command"}]
+    out = reconcile({"denominatorSource": "scalar", "denominatorValue": 4, "skillPackagePath": "/unused",
+                     "exports": exports}, doc_text="alpha deploy")
+    assert (out["documented"], out["numeratorSource"]) == (2, "lookup")
+
+
+# --------------------------------------------------------------------------
 # A stale name is one the whole surface lacks, on both branches (#912)
 # --------------------------------------------------------------------------
 

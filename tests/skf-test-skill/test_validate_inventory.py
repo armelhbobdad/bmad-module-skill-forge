@@ -697,6 +697,32 @@ def test_a_command_s_return_type_is_named_and_a_bare_name_is_no_synopsis():
             "arguments;") in contract
 
 
+@pytest.mark.parametrize("fields, missing", [
+    ({"params": "query: string, limit?: number", "return_type": "SearchResult[]"}, []),
+    ({"params": "query: string"}, []),
+    ({"usage_signature": "query({ searches, limit })"}, []),
+    ({"params": ""}, []),
+    ({}, ["params"]),
+], ids=["inputs-and-result", "inputs-alone", "a-call", "no-inputs", "neither"])
+def test_an_mcp_tool_is_complete_with_its_inputs_and_is_never_compared(fields, missing):
+    """14.0.2 re-baseline (qmd-cli): with no kind for an MCP tool, the reader recorded `query`, `get` and `status`
+    as `function` entries, so the signature check could compare their inputs with an unrelated same-named source
+    function, and the export reconciliation called each one stale documentation. A `tool` is complete with its
+    description and its inputs or its call, its result optional and never warned about, and no source declaration
+    is compared with it."""
+    tool = {"name": "query", "kind": "tool", "description": "Runs a hybrid search.", **fields}
+    assert mod.missing_fields(tool) == missing
+    assert mod.compared_form(tool) is False
+    assert "tool" in mod.VALID_KINDS and mod.INTERFACE_KINDS == ("command", "tool")
+    r = mod.validate_inventory(json.dumps({"exports": [tool], "cross_check_mismatches": []}))
+    assert r["valid"] is True and r["warnings"] == []
+    assert (r["completeness"]["total"], r["completeness"]["complete"]) == (1, 0 if missing else 1)
+    contract = " ".join((SCRIPT.parent.parent / "references" / "inventory-contract.md").read_text(
+        encoding="utf-8").split())
+    assert ("a `tool` is a tool a server the skill documents exposes to an agent, such as an MCP tool (`query`)"
+            in contract)
+
+
 def test_no_completeness_for_an_invalid_inventory():
     assert "completeness" not in mod.validate_inventory("not json")
 

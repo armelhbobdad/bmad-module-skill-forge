@@ -73,7 +73,7 @@ Write `analysisConfidence: 'docs-only'` to the frontmatter of `{report_file}` at
 uv run {reconcileScript} --denominator-source docsOnly --inventory "{run_dir}/inventory.json" --output "{run_dir}/coverage.json"
 ```
 
-A `command` item (a command-line command) is complete with its description and its synopsis or its arguments: it has no return type to lack.
+A `command` item (a command-line command) is complete with its description and its synopsis or its arguments: it has no return type to lack. A `tool` item (a tool a server exposes to an agent, such as an MCP tool) is complete with its description and its inputs or its call; its result is optional.
 
 ## Split-Body Sources
 

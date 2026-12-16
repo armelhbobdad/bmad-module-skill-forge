@@ -5895,6 +5895,16 @@ def test_a_cli_command_entry_is_never_compared_with_a_declaration(tmp_path):
 
 
 
+def test_an_mcp_tool_entry_is_never_compared_with_a_declaration(tmp_path):
+    """14.0.2 re-baseline (qmd-cli): an MCP tool recorded as a `function` could be compared with an unrelated
+    same-named source function. A `tool` entry gets no check, as a `command` does."""
+    tool = {"name": "search", "kind": "tool", "description": "Searches.", "params": "query: string",
+            "return_type": "Result[]"}
+    tree = {"SKILL.md": "# Demo\n\n| Tool | Inputs |\n|---|---|\n| `search` | `query: string` |\n"}
+    plan = _plan_in(tmp_path, tree, [tool], MCP_EXPORTS, names=["search"])
+    assert (plan["files"], plan["notCompared"]) == ([], [])
+
+
 # provenance-fold (13.0.0 dogfood): §2 plans over surface.json, then §2b's provenance-fold rerun writes surface.json
 # again, from the provenance map alone, and score reads that one.
 FOLD_FORMS = [{"name": n, "kind": "function", "params": "x: int", "return_type": "int", "description": n.upper(),

@@ -206,7 +206,9 @@ or a list, empty when the function takes none) or a non-blank
 `usage_signature` (#916: the contract records a call there whole; a list
 with a non-blank usage), and a non-empty `return_type`; for a `command` (a
 command-line command a CLI skill documents), `params` or a non-blank
-`usage_signature`, its synopsis, and no `return_type`. A missing
+`usage_signature`, its synopsis, and no `return_type`; for a `tool` (a
+tool a server exposes to an agent, such as an MCP tool), `params` or a
+non-blank `usage_signature`, a `return_type` optional. A missing
 description makes an item incomplete; it never makes the inventory
 invalid. reconcile-coverage.py's docsOnly branch scores with the same rule.
 
@@ -358,9 +360,11 @@ sys.dont_write_bytecode = True
 # Fixed enum for exports[].kind: the constructs SKF documents across languages
 # and skill types: JS/TS (function/class/type/constant/hook/interface/method),
 # Rust public-API items (struct/enum/trait/macro, alongside the shared
-# type/constant/function), stack-composition scaffolds (adapter) and the
+# type/constant/function), stack-composition scaffolds (adapter), the
 # command-line commands a CLI skill documents (command: no source declaration is
-# compared with one, COMMAND_KIND). Mirrors the enum inventory-contract.md lists.
+# compared with one, COMMAND_KIND) and the tools a server exposes to an agent,
+# such as MCP tools (tool, TOOL_KIND, compared with none either). Mirrors the
+# enum inventory-contract.md lists.
 VALID_KINDS = (
     "function",
     "class",
@@ -375,12 +379,21 @@ VALID_KINDS = (
     "macro",
     "adapter",
     "command",
+    "tool",
 )
 # A command-line command (`ccc search`): complete with a description and its
 # synopsis (`usage_signature`) or its arguments and flags (`params`), never a
 # `return_type`, and never a form score-signatures.py plan compares with a
 # source declaration (compared_form, its _has_signature), which a command is not.
 COMMAND_KIND = "command"
+# A tool a server the skill documents exposes to an agent, such as an MCP tool (`query`): complete, as a command
+# is, with a description and its inputs (`params`) or its call (`usage_signature`); the result it returns may be
+# given as `return_type` and is never required. No source declaration is compared with it either: a tool is named
+# by the server that registers it, not declared as an export.
+TOOL_KIND = "tool"
+# The kinds that document an interface rather than a source export: the signature check compares no form of one,
+# and reconcile-coverage.py never reconciles one against the export surface.
+INTERFACE_KINDS = (COMMAND_KIND, TOOL_KIND)
 
 # The optional exports[].signature_form: `partial` only when the skill labels
 # the documented form partial, else `full` (or the key left out).
@@ -709,13 +722,13 @@ def compared_form(entry: dict) -> bool:
     function or a method, whose `params` is a string (`""`, the form of one
     that takes none). A `method` counts only when its `owner` is a non-empty
     string: plan compares it as `{owner}.{name}` with its owner's member
-    (#1088), and never one with no owner. A `command` never counts: no
-    source declaration is its form (COMMAND_KIND). plan also compares a form that
+    (#1088), and never one with no owner. A `command` or a `tool` never
+    counts: no source declaration is its form (INTERFACE_KINDS). plan also compares a form that
     writes only a `return_type`; that one carries no `at`, so it is never
     bound."""
     if entry.get("kind") == "method" and not (isinstance(entry.get("owner"), str) and entry["owner"]):
         return False
-    if entry.get("kind") == COMMAND_KIND:
+    if entry.get("kind") in INTERFACE_KINDS:
         return False
     if entry.get("kind") in SIGNATURE_KINDS and isinstance(entry.get("params"), str):
         return True
@@ -1377,13 +1390,13 @@ def missing_fields(entry):
     missing = []
     if not _filled(entry.get("description")):
         missing.append("description")
-    if entry.get("kind") in (*SIGNATURE_KINDS, COMMAND_KIND):
+    if entry.get("kind") in (*SIGNATURE_KINDS, *INTERFACE_KINDS):
         usage = entry.get("usage_signature")
         if not isinstance(entry.get("params"), (str, list)) and not any(
                 map(_filled, usage if isinstance(usage, list) else [usage])):
             missing.append("params")
-        # A command returns no value its skill types: its exit codes are prose.
-        if entry.get("kind") != COMMAND_KIND and not _filled(entry.get("return_type")):
+        # A command returns no value its skill types: its exit codes are prose. A tool's result is optional.
+        if entry.get("kind") not in INTERFACE_KINDS and not _filled(entry.get("return_type")):
             missing.append("return_type")
     return missing
 
