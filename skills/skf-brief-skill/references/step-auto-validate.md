@@ -70,6 +70,8 @@ Where `{N}` is the count of `scope_include` patterns and `{M}` is the count of `
 
 **QMD registration.** When the run's forge tier (step 0 §1) is Deep and QMD is available, load `{qmdRegistrationFile}` and follow it, then come back here: it indexes the brief, and a warning it raises is recorded in the run sink before the envelope below is built. Otherwise skip this.
 
+**On-complete disclosure.** When `{onCompleteCommand}` is non-empty, name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file show it.
+
 Build the `SKF_BRIEF_RESULT_JSON` envelope with `mode: "auto"`, through the `{emitEnvelopeHelper}` SKILL.md On Activation step 4 resolved (`references/invocation-contract.md` defines each field), which folds in the warnings the run recorded. Bind `{result_envelope_line}` to the line it prints, and do not display it here: the shared health check displays it verbatim as the run's last line, the final message the pipeline reads:
 
 ```bash
@@ -87,6 +89,8 @@ Where `{brief_path}` is `{forge_data_folder}/{skill_name}/skill-brief.yaml`. If 
 ```
 
 A hook error never fails the run: on a non-zero exit or a process error, display one line, `on_complete hook failed (exit {code}): {first line of its stderr}`, and continue. The envelope is already bound, so it does not carry this line. When `{onCompleteCommand}` is empty, skip the hook. If step-auto-brief.md could not write the brief, the run halted there, so the hook never names a missing file.
+
+**Say that it ran.** Once the hook has run, display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives.
 
 **Remove the run folder.** The brief is written, so the folder step 0 §1 created has done its job; remove it (the guard keeps the command to that folder):
 

@@ -59,6 +59,8 @@ On exit 3, HALT (exit code 3, `invalid-state`) with its `errors[]`.
 
 Skip this section when `{onComplete}` (resolved in On Activation) is empty. Otherwise run it now, after the final state write, so a hook that archives or commits the workspace captures the finished campaign. When §2 wrote the report, run `{onComplete} --report-path="{reportFile}"`; when §2 degraded, run `{onComplete}` without `--report-path`, since there is no report to read. Either way, run it from `{project-root}`. Log the outcome (type `event`): a hook failure is recorded but never fails the campaign.
 
+**Say that it ran.** Then display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives. When `{headless_mode}` is true, also name the hook among the envelope's warnings as its section 1 says, with `{campaignWorkspacePath}/_on-complete` as its run folder `{run_dir}`: create that folder first with `mkdir -p`, and §5 hands it to the emitter.
+
 ### §5: Result Envelope
 
 When `{headless_mode}` is true, build the campaign's result envelope from the payload §2 wrote:
@@ -66,6 +68,8 @@ When `{headless_mode}` is true, build the campaign's result envelope from the pa
 ```
 uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}
 ```
+
+When §4 named the on_complete hook, add `--run-dir "{campaignWorkspacePath}/_on-complete"` to this command, and to the degraded one below, so the line's `warnings` name the hook, then delete that folder once the line is built: `rm -rf "{campaignWorkspacePath}/_on-complete"`.
 
 `{emitEnvelopeHelper}` is the shared emitter (its path is in the Result Contract of `references/campaign-contracts.md`). It checks the line against `schemas/skf-campaign-result-envelope.v1.json` (in the SKF module root: {project-root}/_bmad/skf/scripts/), the one definition of the envelope: the success line, the skills-failed line when §2's `failed_run` is true, or the degraded one when §2 failed. Bind `{result_envelope_line}` to the `SKF_CAMPAIGN_RESULT_JSON:` line it prints, and do not display it here: the health check displays it verbatim as the run's last line, the final message a `claude -p` caller reads. If `{resultContextFile}` is missing (the report script could not write it), give the same command `{"status": "error", "halt_reason": "report-failure", "decision_log": "{decisionLogFile}"}` on stdin instead. If the emitter exits non-zero, log its error (type `event`) and leave `{result_envelope_line}` empty.
 

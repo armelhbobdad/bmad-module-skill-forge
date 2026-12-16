@@ -544,6 +544,7 @@ async function runTests() {
     'extraction-patterns-tracing.md',
     'extraction-patterns.md',
     'managed-section-format.md',
+    'on-complete-disclosure.md',
     'relabel-rule.md',
     'skill-brief-schema.md',
     'skill-sections.md',

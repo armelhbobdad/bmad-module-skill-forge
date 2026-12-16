@@ -87,6 +87,8 @@ Show no count table: the step 5 review showed every count, and a headless run's 
 
 ### 4. Result Contract
 
+**On-complete disclosure.** When `{onCompleteCommand}` is not bound, bind it first as this step's hook does. When it is non-empty, name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file show it.
+
 The shared emitter writes the result contract (per `shared/references/output-contract-schema.md`, which resolves relative to the SKF module root: {project-root}/_bmad/skf/scripts/) and prints the envelope from the payload §1 staged, every count from `{applyResult}`. Run, in every mode:
 
 ```bash
@@ -110,6 +112,8 @@ When `{onCompleteCommand}` is not empty and `{result_path}` is not null, invoke 
 ```
 
 Run it with a bounded timeout. On success, continue. On a non-zero exit, a timeout or any other failure, display "**Warning:** on_complete failed: {reason}" (for example `exit {N}: {stderr_first_line}`) on its own line of this report, in headless too, and continue: the hook never fails the workflow, since the refined document and its result contract are already written. The warning is in neither the envelope nor the result file: the hook reads the result file, so both are written before it runs. When `{onCompleteCommand}` is empty (bundled default), skip the invocation entirely. When `{result_path}` is null, skip it too, with one line saying no result file was written for the hook to read.
+
+**Say that it ran.** Once the hook has run, display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives.
 
 ### 6. Hand Off to the Health Check
 

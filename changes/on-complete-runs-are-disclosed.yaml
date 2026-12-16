@@ -1,0 +1,5 @@
+type: changed
+scope: skf-analyze-source, skf-audit-skill, skf-brief-skill, skf-campaign, skf-create-skill, skf-create-stack-skill, skf-drop-skill, skf-export-skill, skf-init-forge, skf-quick-skill, skf-refine-architecture, skf-rename-skill, skf-test-skill, skf-update-skill, skf-verify-stack
+summary: |
+  A workflow now says when it runs your `on_complete` customization. Once the hook has run, it displays `Ran the on_complete instruction from your customization:` and the value's first 80 characters, and a headless run's result line and result file carry an `on_complete:` entry in `warnings` that names it. A quiet Setup Forge run, which displays only its result line, shows the hook there. The hook itself is unchanged: it runs, or is skipped, exactly where it did before, a failing hook still never fails the run, and the new warning changes no `status`, exit code or other envelope key. No verdict moves.
+issues: [1315]

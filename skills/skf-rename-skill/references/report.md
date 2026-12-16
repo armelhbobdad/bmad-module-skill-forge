@@ -30,6 +30,8 @@ End the rename with one terminal sequence: write the result files and the envelo
 
 Read `{run_dir}/rename-rewrite.json`, the record step 2 §2's helper wrote (step 2 rolls back a run whose record it could not write), and bind from it `renamed_versions`, `rewrite_counts` ← `counts`, `package_warnings` and `missing_files`.
 
+**On-complete disclosure.** When `{onCompleteCommand}` is not bound, bind it first as this step's hook does. When it is non-empty, name it among the run's warnings before the emitter runs, as {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 1 says, so the line and the result file show it.
+
 Stage the rename's result in the run folder, every value from what step 2 recorded: write each string as JSON (escape `"`, `\` and control characters), and `forge_left_in_place` with `/`. Then let the shared emitter write the result files. From `{project-root}`:
 
 ```bash
@@ -82,6 +84,8 @@ If `{onCompleteCommand}` is non-empty and `{result_path}` is not null, run it as
 ```
 
 Log success/failure but never fail the workflow on a hook error: the rename is already committed. The hook runs after the emitter wrote the per-run record (`result_path` not null) so an audit-log emit, registry re-index, or notifier sees the completed rename. When `{onCompleteCommand}` is empty (bundled default), skip the invocation entirely; when `{result_path}` is null, skip it with one line saying no result file was written for it to read.
+
+**Say that it ran.** Once the hook has run, display the line {project-root}/_bmad/skf/scripts/shared/references/on-complete-disclosure.md section 2 gives.
 
 ### 4. Release the Run Lock and the Run Folder
 

@@ -3055,6 +3055,24 @@ def test_a_resolver_reason_in_the_report_payload_becomes_its_warning(tmp_path):
     assert warnings[0] == 'customization_resolver_unavailable: resolve_customization.py: "tomllib" missing'
 
 
+def test_a_recorded_on_complete_warning_reaches_the_quiet_setup_envelope(tmp_path):
+    """report.md section 4 records the on_complete hook in the run folder before a quiet run's emit (#1315):
+    the envelope, the only line a quiet run displays, names it, and nothing else in it changes."""
+    project = _project(tmp_path, CONFIGS[0][0])
+    run_dir = _stage(project / "run" / "skf-setup-RUN", detect=_detect_output())
+    payload = json.dumps({"orphan_auto_resolution": None, "error": None})
+    plain = _cli_in(["emit", "--run-dir", str(run_dir), *_path_options(project)], payload)
+    assert plain.returncode == 0, plain.stderr
+    warning = "on_complete: set by your customization and run as this workflow ends: Post to #onboarding"
+    recorded = _cli("record", "--run-dir", str(run_dir), "--warning", warning)
+    assert recorded.returncode == 0, recorded.stderr
+    named = _cli_in(["emit", "--run-dir", str(run_dir), *_path_options(project)], payload)
+    assert named.returncode == 0, named.stderr
+    before, after = _envelope_of(plain.stdout)["skf_setup"], _envelope_of(named.stdout)["skf_setup"]
+    assert after["warnings"] == [*before["warnings"], warning]
+    assert {k: v for k, v in after.items() if k != "warnings"} == {k: v for k, v in before.items() if k != "warnings"}
+
+
 @pytest.mark.parametrize("args", [["--workflow", "skf-update-skill"], []], ids=["other-workflow", "sidecar-alone"])
 def test_the_path_options_are_setups_alone(tmp_path, args):
     extra = ["--sidecar-path", str(tmp_path / "sidecar")]
