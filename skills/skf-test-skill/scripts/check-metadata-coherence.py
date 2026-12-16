@@ -49,7 +49,9 @@ the hard gate or the verdict, and this mode prints a different object from
 the count-drift check above. The rules:
 
   * tier count: a SKILL.md line that gives "N T1", "N T1-low", "N T2" or
-    "N T3" for the extracted items, or "N <items>, all T1", disagrees with
+    "N T3" for the extracted items (or "T1 (N)", "T1 (N entries)": the
+    parentheses hold the count alone or with an item noun), or
+    "N <items>, all T1", disagrees with
     metadata.json's `confidence_distribution` (not checked for a stack skill,
     whose distribution bins its constituents' items). A tier count followed
     by "annotations" counts annotations, not items, and is left to the T2
@@ -388,6 +390,12 @@ CODE_SPAN_RE = re.compile(r"`[^`\n]+`")
 TIER_KEYS = (("T1-low", "t1_low"), ("T1", "t1"), ("T2", "t2"), ("T3", "t3"))
 TIER = r"(?:T1-low|T1|T2|T3)(?![\w-])"
 TIER_COUNT_RE = re.compile(r"(?<![\w.])(" + DIGITS + r")[ \t]+(T1-low|T1|T2|T3)(?![\w-])")
+# The same count written after its tier, in parentheses that hold nothing else
+# but an item noun: "T1 (36 entries)", "T1-low (50)".
+TIER_PAREN_COUNT_RE = re.compile(
+    r"(?<![\w-])(T1-low|T1|T2|T3)[ \t]*\((" + DIGITS + r")"
+    r"(?:[ \t]+(?:entries|entry|items?|exports?|names?|symbols?|definitions?|functions?))?\)(?![\w-])"
+)
 # What follows a tier count when it counts annotations, not extracted items:
 # more tier counts, then at most two words, then "annotations" (or notes, tags).
 ANNOTATION_TAIL_RE = re.compile(
@@ -615,19 +623,24 @@ def _tier_line_findings(package: Package, dist: dict, totals: set[int]) -> list[
     keys = dict(TIER_KEYS)
     for line_no, line in package.prose("SKILL.md"):
         text = CITATION_RE.sub("", line)
-        counted = [m for m in TIER_COUNT_RE.finditer(text) if not ANNOTATION_TAIL_RE.match(text, m.end())]
+        # (start, stated, tier, as written) for "36 T1" and for "T1 (36 entries)"
+        counted = sorted(
+            [(m.start(), int(m.group(1)), m.group(2), m.group(0)) for m in TIER_COUNT_RE.finditer(text)
+             if not ANNOTATION_TAIL_RE.match(text, m.end())]
+            + [(m.start(), int(m.group(2)), m.group(1), m.group(0)) for m in TIER_PAREN_COUNT_RE.finditer(text)
+               if not ANNOTATION_TAIL_RE.match(text, m.end())]
+        )
         all_tier = ALL_TIER_RE.search(text)
         if not counted and not all_tier:
             continue
-        tier_start = min([m.start() for m in counted] + ([all_tier.start()] if all_tier else []))
+        tier_start = min([start for start, *_ in counted] + ([all_tier.start()] if all_tier else []))
         total = next((m for m in TOTAL_RE.finditer(text, 0, tier_start)), None)
-        for match in counted:
-            stated, tier = int(match.group(1)), match.group(2)
+        for _, stated, tier, written in counted:
             recorded = dist[keys[tier]]
             if stated != recorded:
                 findings.append(_finding(
                     "tier count", "SKILL.md", line_no, line,
-                    f"says {stated} {tier}, but metadata.json confidence_distribution."
+                    f"says {written}, but metadata.json confidence_distribution."
                     f"{keys[tier]} is {recorded}",
                 ))
         if all_tier and total is not None and not counted:

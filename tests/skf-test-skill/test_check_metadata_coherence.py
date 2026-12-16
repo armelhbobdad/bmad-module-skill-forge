@@ -524,3 +524,31 @@ def test_many_corrections_stay_fast(tmp_path):
     result = _prose(root)
     assert time.perf_counter() - start < 5
     assert len(result["findings"]) == cmc.MAX_CORRECTIONS
+
+
+def test_a_tier_count_after_its_tier_in_parentheses(tmp_path):
+    """oh-my-skills oms-cognee 1.6.14 kept 1.6.2's tier line after its metadata was recounted."""
+    meta = {"name": "pkg", "confidence_distribution": {"t1": 78, "t1_low": 32, "t2": 0, "t3": 0},
+            "stats": {"exports_documented": 110}}
+    line = "- **Confidence:** T1 (36 entries) where a recipe extracted it; T1-low (50) where it was read by eye."
+    found = _prose(_package(tmp_path, [line], meta))["findings"]
+    assert [(f["rule"], f["line"]) for f in found] == [("tier count", 8), ("tier count", 8)]
+    assert [f["reason"] for f in found] == [
+        "says T1 (36 entries), but metadata.json confidence_distribution.t1 is 78",
+        "says T1-low (50), but metadata.json confidence_distribution.t1_low is 32",
+    ]
+    meta["confidence_distribution"] = {"t1": 36, "t1_low": 50, "t2": 0, "t3": 0}
+    assert _rules(_package(tmp_path / "agrees", [line], meta)) == []
+
+
+@pytest.mark.parametrize("line", [
+    "- T2 (3 annotations) come from the changelog.",
+    "- T1 (36 of 50) were read from source.",
+    "- T1 (100%) of the API.",
+    "- T1 (36 entries, 2 deprecated).",
+    "- T1(36)T2 is not a tier line.",
+])
+def test_a_parenthesized_tier_count_holds_only_a_count(tmp_path, line):
+    meta = {"name": "pkg", "confidence_distribution": {"t1": 78, "t1_low": 32, "t2": 0, "t3": 0},
+            "stats": {"exports_documented": 110}}
+    assert _rules(_package(tmp_path, [line], meta)) == []

@@ -754,6 +754,93 @@
         }
       },
       "expect": []
+    },
+    {
+      "id": "oms-cognee-1.6.14-tier-line",
+      "ledger": "oh-my-skills oms-cognee 1.6.14, PR #1379 review",
+      "label": {
+        "verdict": "refuted",
+        "shape": "self-disagreement"
+      },
+      "note": "The tier line kept 1.6.2's counts (T1 36, T1-low 50) after metadata.json was recounted to t1 78, t1_low 32.",
+      "package": {
+        "metadata": {
+          "name": "oms-cognee",
+          "version": "1.6.14",
+          "source_ref": "v1.6.14",
+          "skill_type": "single",
+          "confidence_distribution": {
+            "t1": 78,
+            "t1_low": 32,
+            "t2": 0,
+            "t3": 0
+          },
+          "stats": {
+            "exports_documented": 110,
+            "exports_public_api": 110
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: oms-cognee",
+            "description: Cognee 1.6.14 memory API.",
+            "---",
+            "",
+            "# Cognee",
+            "",
+            "- **Confidence:** T1 (36 entries) where an ast-grep recipe extracted the signature from the source tree; T1-low (50) where it was read by eye."
+          ]
+        }
+      },
+      "expect": [
+        {
+          "shape": "self-disagreement",
+          "rule": "tier count",
+          "file": "SKILL.md",
+          "contains": "T1 (36 entries)"
+        }
+      ]
+    },
+    {
+      "id": "oms-cognee-1.6.2-tier-line",
+      "ledger": "oh-my-skills oms-cognee 1.6.2, PR #1379 review",
+      "label": {
+        "verdict": "confirmed",
+        "shape": "none"
+      },
+      "note": "The same tier line where metadata.json agrees with it: the control for the 1.6.14 row.",
+      "package": {
+        "metadata": {
+          "name": "oms-cognee",
+          "version": "1.6.2",
+          "source_ref": "v1.6.2",
+          "skill_type": "single",
+          "confidence_distribution": {
+            "t1": 36,
+            "t1_low": 50,
+            "t2": 0,
+            "t3": 0
+          },
+          "stats": {
+            "exports_documented": 86,
+            "exports_public_api": 86
+          }
+        },
+        "files": {
+          "SKILL.md": [
+            "---",
+            "name: oms-cognee",
+            "description: Cognee 1.6.2 memory API.",
+            "---",
+            "",
+            "# Cognee",
+            "",
+            "- **Confidence:** T1 (36 entries) where an ast-grep recipe extracted the signature from the source tree; T1-low (50) where it was read by eye."
+          ]
+        }
+      },
+      "expect": []
     }
   ]
 }

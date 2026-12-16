@@ -258,7 +258,7 @@ The report also records `analysisConfidence`, how Test Skill read the source (`f
 After its other checks, Test Skill runs three claim checks on the package itself. They are scripts: no model runs and nothing is fetched, and the step reads only their counts, so they cost a run almost no tokens. Each looks for one shape of wrong claim that the package can settle on its own:
 
 - **Package disagrees with itself.** A count the package states in prose that its own files contradict:
-  - a `SKILL.md` tier line whose `N T1`, `N T1-low`, `N T3` or `N items, all T1` disagrees with `metadata.json`'s `confidence_distribution`, or whose first total no count in `metadata.json` records;
+  - a `SKILL.md` tier line whose `N T1`, `T1 (N entries)`, `N T1-low`, `N T3` or `N items, all T1` disagrees with `metadata.json`'s `confidence_distribution`, or whose first total no count in `metadata.json` records;
   - `N T2 annotations` when the package carries fewer `[QMD:...]` citations than N (each T2 annotation carries one);
   - `N <things>:` above a list or table that holds another number of items;
   - a count the package corrects elsewhere ("58 globs, not 60") that it still states the old way, on a line that shares a code span with the correction.
