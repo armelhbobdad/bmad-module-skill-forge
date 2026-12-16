@@ -966,6 +966,68 @@ def _quick(capsys, *argv: str) -> tuple[int, dict | None]:
     return code, json.loads(out) if out.strip() else None
 
 
+# tinydate 1.3.0's index.d.ts, verbatim (N08): its API is declared in an ambient module of its own name
+TINYDATE_DTS = (
+    "declare module 'tinydate' {\n"
+    "\ttype Defaults = 'YYYY' | 'YY' | 'MM' | 'DD' | 'HH' | 'mm' | 'ss' | 'fff';\n"
+    "\texport type Formatter = (date: Date) => string | number;\n"
+    "\texport type Dictionary = Record<Defaults | string, Formatter>;\n"
+    "\n"
+    "\tfunction tinydate(template: string, dict?: Dictionary): (date?: Date) => string;\n"
+    "\texport = tinydate;\n"
+    "}\n"
+)
+
+
+class TestQuickAmbientModule:
+    def test_the_packages_own_ambient_module_gives_its_names(self, tmp_path, capsys):
+        root = _stage(tmp_path, {"package.json": '{"name": "tinydate", "version": "1.3.0"}',
+                                 "index.d.ts": TINYDATE_DTS})
+        code, out = _quick(capsys, "--language", "typescript", "--source-root", str(root),
+                           "--manifest-file", "package.json", "--entry-file", "index.d.ts")
+        assert code == 0
+        assert [(e["name"], e["type"], e["source_file"]) for e in out["exports"]] == [
+            ("Formatter", "type", "index.d.ts"), ("Dictionary", "type", "index.d.ts"),
+            ("tinydate", "function", "index.d.ts")]
+        assert out["warnings"] == []
+
+    def test_only_top_level_statements_of_the_block_count(self):
+        src = ("export const top = 1;\n"
+               "declare module \"pkg\" {\n"
+               "  export function run(): void;\n"
+               "  namespace inner {\n"
+               "    export const hidden: number;\n"
+               "  }\n"
+               "  export interface Options { a: string }\n"
+               "  export { run as start };\n"
+               "}\n"
+               "declare module 'pkg/sub' {\n"
+               "  export const sub: number;\n"
+               "}\n"
+               "declare module 'other' {\n"
+               "  export const augmented: number;\n"
+               "}\n"
+               "declare module 'shorthand';\n")
+        warnings: list[str] = []
+        exports = mod.scan_exports_js(src, "index.d.ts", warnings, package="pkg")
+        assert [(e["name"], e["type"]) for e in exports] == [
+            ("top", "const"), ("run", "function"), ("Options", "interface"), ("start", "re-export")]
+        assert warnings == []
+        # with no package name, only the column-0 statements are read, and each block is named
+        warnings = []
+        exports = mod.scan_exports_js(src, "index.d.ts", warnings)
+        assert [e["name"] for e in exports] == ["top"]
+        assert warnings == [
+            f"index.d.ts line {line}: `declare module '{name}'` declares a module's names, and no manifest names "
+            "the package, so quick mode does not read them: read them by eye"
+            for line, name in ((2, "pkg"), (10, "pkg/sub"), (13, "other"))]
+
+    def test_a_block_without_a_closing_brace_reads_to_the_end(self):
+        src = "declare module 'pkg' {\n  export const a: number;\n"
+        exports = mod.scan_exports_js(src, "index.d.ts", [], package="pkg")
+        assert [e["name"] for e in exports] == ["a"]
+
+
 class TestQuickFiles:
     def test_a_destructuring_export_is_still_read_by_eye(self, tmp_path, capsys):
         """#786: full mode reads the names a destructuring export binds; quick mode still leaves them to the eye."""

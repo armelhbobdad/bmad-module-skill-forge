@@ -3679,3 +3679,47 @@ def test_compile_writes_a_description_skf_skill_check_scores_in_full(tmp_path, d
     report = json.loads(done.stdout)
     assert sorted(d["ruleId"] for d in report["diagnostics"] if d["ruleId"].startswith("description.")) == missed
     assert report["scores"][0]["breakdown"]["description"] == points
+
+
+# --------------------------------------------------------------------------
+# N08: a skill that documents no export says so in its result, and its score stays
+# --------------------------------------------------------------------------
+
+ZERO_EXPORTS_RECORD = ("**Once no write above failed and the `stats.exports_documented` of "
+                       "`{skill_package}/metadata.json` is 0**")
+ZERO_EXPORTS_NOTE = '"no exports documented: SKILL.md describes the package from its README alone"'
+
+
+def _zero_exports_rule() -> str:
+    return _section(_read(WRITE_AND_VALIDATE), ZERO_EXPORTS_RECORD, "### 3. ")
+
+
+def test_a_skill_with_no_exports_warns_after_its_files_are_written():
+    """After the files and the tag-pin record, before validation: the warning goes to the run's result, the note to
+    §6's report, and neither counts as an issue or moves the score."""
+    write = _section(_read(WRITE_AND_VALIDATE), "### 2. Write Deliverables", "### 3. ")
+    assert write.index(WRITE_FAILURE_HALT) < write.index(TAG_PIN_RECORD) < write.index(ZERO_EXPORTS_RECORD)
+    rule = _flat(_zero_exports_rule())
+    assert "with a file write, never `echo`" in rule
+    assert f"Record the validation note {ZERO_EXPORTS_NOTE} too, which §6 lists." in rule
+    assert ("The warning and the note count nothing: validation, the quality score and the run's status are what they "
+            "would be without them.") in rule
+    report = _section(_read(WRITE_AND_VALIDATE), "### 6. Report Validation Results", "### 7. ")
+    assert "{the §2 note " + ZERO_EXPORTS_NOTE + ", only when §2 recorded it}" in report
+    assert "List §2's \"no exports documented\" note there too, when §2 recorded it." in report
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the step's commands through a POSIX shell")
+def test_the_zero_exports_warning_reaches_the_run_sink_as_worded(tmp_path):
+    """The documented command records the warning the rule words, quotes and all, in the run's warnings."""
+    _, run_dir, run = _tag_pin_scene(tmp_path)
+    m = re.search(r"Write `(zero-exports: [^`]*)` to `\{run_dir\}/zero-exports-warning\.txt` with a file write",
+                  _flat(_zero_exports_rule()))
+    assert m, _zero_exports_rule()
+    warning = m.group(1).replace("{repo_name}", "tinydate").replace("{version}", "1.3.0")
+    (run_dir / "zero-exports-warning.txt").write_text(warning, encoding="utf-8")
+    run(_nested_bash_block(_zero_exports_rule(), "zero-exports-warning.txt"))
+    recorded = [json.loads(line) for line in (run_dir / "warnings.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert recorded == ["zero-exports: Quick Skill documented no exports of tinydate 1.3.0, so SKILL.md describes the "
+                        "package from its README alone; check the API it names against the package, or brief it with "
+                        "@Ferris BS and compile it with @Ferris CS, which read every source file"]

@@ -85,6 +85,14 @@ assignment inside a block).
       that destructures, and a `module.exports`, `exports` or
       `exports.<name>` assignment that does not open its line (in an `if`, a
       block or a function, so which one runs the file alone cannot tell).
+      The same forms are read at the top level of a column-0 ambient
+      `declare module '<name>' { ... }` block whose name is the package's
+      own (the manifest's `name`), each statement without its indent, so a
+      `.d.ts` that declares the package's API in such a block gives its
+      names (`export = <name>` included, typed by the block's own
+      declaration of it); a block that names another module (an
+      augmentation) gives none, and with no manifest name a warning names
+      each block.
   Python  with `__all__` (literal lists and tuples, however the module
       builds it, read as full mode reads it), every public name it lists,
       typed by what binds it in the file: `def` (async def included),
@@ -1339,13 +1347,76 @@ def _js_more_declarators(code: str, pos: int) -> list[tuple[int, str]]:
     return names
 
 
+# A column-0 ambient module declaration, `declare module 'name'`: its
+# quote opens the module's name.
+_JS_AMBIENT_MODULE_RE = re.compile(r"^declare\s+module\s+(['\"])", re.MULTILINE)
+
+
+def _ambient_module_blocks(content: str, code: str, package: str | None, source_file: str,
+                           warnings: list[str] | None) -> list[tuple[str, str]]:
+    """(text, blanked text) of each column-0 `declare module '<package>' {
+    ... }` block of a file, the module's own name: the lines at the block's
+    top level, each without its indent, and every other line empty, so the
+    column-0 readers read the block's statements at the lines they hold. A
+    block that names another module adds nothing (it augments that module);
+    with no package name, a warning names each block."""
+    blocks: list[tuple[str, str]] = []
+    for m in _JS_AMBIENT_MODULE_RE.finditer(code):
+        quote = m.end(1) - 1
+        close = code.find(code[quote], quote + 1)
+        brace = _JS_SPACE_RE.match(code, close + 1).end() if close >= 0 else -1
+        if brace < 0 or not code.startswith("{", brace):
+            continue  # `declare module 'x';`, a shorthand that declares no name
+        name = _js_string(content, code, quote)
+        if package is None:
+            _note(warnings, f"{source_file} line {_line_of(code, m.start())}: `declare module '{name}'` declares "
+                            "a module's names, and no manifest names the package, so quick mode does not read "
+                            "them: read them by eye")
+            continue
+        if name != package:
+            continue
+        end = _close(code, brace, angle=False)
+        end = len(code) if end is None else end
+        texts: list[str] = []
+        codes: list[str] = []
+        depth, start = 0, brace + 1
+        for code_line in code[start:end].split("\n"):
+            text_line = content[start:start + len(code_line)]
+            if depth == 0:
+                lead = len(code_line) - len(code_line.lstrip())
+                texts.append(text_line[lead:])
+                codes.append(code_line[lead:])
+            else:
+                texts.append("")
+                codes.append("")
+            depth += code_line.count("{") - code_line.count("}")
+            start += len(code_line) + 1
+        before = "\n" * code.count("\n", 0, brace)
+        blocks.append((before + "\n".join(texts), before + "\n".join(codes)))
+    return blocks
+
+
 def scan_exports_js(content: str, source_file: str, warnings: list[str] | None = None,
-                    unlisted: list[dict] | None = None, defaults: bool = True) -> list[dict]:
+                    unlisted: list[dict] | None = None, defaults: bool = True,
+                    package: str | None = None) -> list[dict]:
     """The names a JS/TS entry file exports (see "Quick mode" above), read
     from its text with comments, string contents and regular expressions
-    blanked. Without `defaults` (a module reached through `export *`) its
-    `export default` is left out, unread and unwarned."""
+    blanked: its column-0 statements, then those at the top level of each
+    ambient `declare module '<package>' { ... }` block that names the
+    package itself (a `.d.ts` that declares its API that way). Without
+    `defaults` (a module reached through `export *`) its `export default`
+    is left out, unread and unwarned."""
     code = _blank(content, "js")
+    found = _js_found(content, code, source_file, warnings, unlisted, defaults)
+    for block_text, block_code in _ambient_module_blocks(content, code, package, source_file, warnings):
+        found.extend(_js_found(block_text, block_code, source_file, warnings, unlisted, defaults))
+    return _exports(found, source_file)
+
+
+def _js_found(content: str, code: str, source_file: str, warnings: list[str] | None,
+              unlisted: list[dict] | None, defaults: bool) -> list[tuple[int, str, str]]:
+    """(offset, name, type) of each name the column-0 statements of `code`
+    (`content` blanked) export: scan_exports_js's reading of one text."""
     declared: dict[str, str] = {}
     found: list[tuple[int, str, str]] = []
     read_defaults: set[int] = set()  # the `export default` statements a name was read from
@@ -1423,7 +1494,7 @@ def scan_exports_js(content: str, source_file: str, warnings: list[str] | None =
         else:
             _note(warnings, f"{source_file} line {line}: `{target}` is assigned inside a block or a condition: "
                             "read the names it exports by eye")
-    return _exports(found, source_file)
+    return found
 
 
 def _py_export_type(binding: dict | None) -> str:
@@ -1759,6 +1830,7 @@ def extract(payload: dict) -> dict:
     parsed["version"] = _literal_version(parsed.get("version"), warnings)
 
     _, scanner = LANGUAGE_DISPATCH[language]
+    package = parsed.get("name") if isinstance(parsed.get("name"), str) and parsed.get("name") else None
     exports: list[dict] = []
     unlisted: list[dict] = []
     entry_paths: set[str] = set()
@@ -1771,9 +1843,11 @@ def extract(payload: dict) -> dict:
         if not content:
             continue
         try:
-            if entry.get("followed") and scanner is scan_exports_js:
-                # `export *` passes on no default export
-                exports.extend(scan_exports_js(content, path, warnings, unlisted, defaults=False))
+            if scanner is scan_exports_js:
+                # `export *` passes on no default export; a `declare module` block of the package's own name
+                # declares its names
+                exports.extend(scan_exports_js(content, path, warnings, unlisted,
+                                               defaults=not entry.get("followed"), package=package))
             else:
                 exports.extend(scanner(content, path, warnings, unlisted))
         except Exception as e:  # noqa: BLE001 (best-effort: scanner errors are warnings, not fatal)
