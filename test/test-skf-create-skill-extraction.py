@@ -464,6 +464,34 @@ def test_tool_resolution_names_the_runner_where_a_step_gives_it() -> None:
             "them all in one call; otherwise, and when the runner cannot run, the protocol's decision tree") in note
 
 
+def test_tool_resolution_names_the_qmd_tool_qmd_registers() -> None:
+    """qmd 2.9.0's MCP server registers `query`, `get`, `multi_get`, `status` and `metadata`: no `search` or
+    `vector_search` tool, and the Claude Code prefix of a tool depends on how the server was added, so SKF names
+    the tool `query` and never a prefixed name."""
+    resolution = _read(KNOWLEDGE / "tool-resolution.md")
+    rows = [line for line in resolution.splitlines() if line.startswith("| `qmd_bridge` |")]
+    ops = [row.split("|")[2].strip() for row in rows]
+    assert ops == ["`query(searches, collections)`", "`search(query)`", "`vsearch(query)`", "`version()`"]
+    assert "| `query` with one `lex` search " in rows[1] and "`qmd search \"{query}\"`" in rows[1]
+    assert "| `query` with one `vec` search " in rows[2] and "`qmd vsearch \"{query}\"`" in rows[2]
+    assert ("qmd 2.9.0 registers `query`, `get`, `multi_get`, `status` and `metadata`, and no `search`, "
+            "`vector_search` or `deep_search` tool") in resolution
+    assert ("`npx skills add cocoindex-io/cocoindex-code` installs it as `/ccc`, and the Claude Code plugin as "
+            "`/cocoindex-code:ccc`") in resolution
+    # No file SKF ships or documents names a prefixed qmd tool, or a qmd tool or subcommand qmd lacks; enrich.md's
+    # tool probe names `vector_search` only to say it is gone.
+    for path in sorted([*SRC.rglob("*.md"), *(REPO_ROOT / "docs").rglob("*.md")]):
+        text = _read(path)
+        assert "mcp__plugin_qmd" not in text, path
+        assert "qmd vector_search" not in text and "qmd vector-search" not in text, path
+        if path not in (KNOWLEDGE / "tool-resolution.md", REFS / "enrich.md"):
+            assert "vector_search" not in text and "deep_search" not in text, path
+    assert "Claude Code: the `query` tool of the qmd MCP server, under the prefix its install gives it." in _read(
+        REFS / "enrich.md")
+    assert ("`qmd_bridge` → the `query` tool of the qmd MCP server, or the `qmd` CLI (`qmd search`, `qmd vsearch`)."
+            in _read(SRC / "skf-update-skill" / "references" / "re-extract.md"))
+
+
 def test_filtered_list_is_built_by_the_runner_where_a_step_reads_it() -> None:
     """v4.0.0 quality gate run 1 (create-skill determinism-2): the list Quick tier and the runner's fallback read
     was built by matching the globs by eye; the runner builds it by its own rule, with no recipe run."""
