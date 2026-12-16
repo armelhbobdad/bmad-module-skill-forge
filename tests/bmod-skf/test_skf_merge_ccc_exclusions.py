@@ -32,6 +32,11 @@ Highest-value tests:
   threshold (10 chunks, or 5% of a smaller index), a running pass is waited
   for up to CCC_INDEX_RERUNS times, a failed ccc command is unverified, and
   the mode never runs ccc init or writes a file.
+- Embedder mode (`--embedder`, create-skill step 2b): a remote embedder gives
+  Setup Forge's own `ccc_embedder_remote` warning and FORGE STATUS Embedder
+  line, a local or unreadable one neither, the emitter's `record
+  --warnings-file` reads the result file as it stands, and the step calls
+  it once per run, before ccc runs.
 
 No test runs a real `ccc`: subprocess CLI tests always pass --no-ccc-init
 (and run --build-index only where index_action is fail), and in-process
@@ -4371,6 +4376,106 @@ def test_clone_and_check_results_name_the_embedder_too(tmp_path, monkeypatch, fa
     check, ccc = _check(monkeypatch, clone, [_languages_status({"python": 40}, project=clone.as_posix())])
     assert ccc.calls == [("status",)], "a faked ccc status: the test never runs ccc"
     assert check["embedder"] == expected and SECRET not in json.dumps(check)
+
+
+# ─── --embedder: Create Skill names a remote embedder in Setup Forge's words ───
+
+
+CCC_DISCOVER_STEP = REPO_ROOT / "skills" / "skf-create-skill" / "references" / "ccc-discover.md"
+
+
+def _embedder_cli(tmp_path, monkeypatch, capsys, *extra: str) -> tuple[dict, Path]:
+    """Embedder mode through main(), with --result-to; ccc must never run."""
+    monkeypatch.setattr(mod, "_run_ccc", _no_ccc)
+    monkeypatch.setattr(mod, "run_ccc_init", lambda root: (_ for _ in ()).throw(AssertionError("ccc init")))
+    result_to = tmp_path / "run" / "ccc-embedder.json"
+    out = _cli(monkeypatch, capsys, "--embedder", "--result-to", str(result_to), *extra)
+    assert out == json.loads(result_to.read_text(encoding="utf-8"))
+    return out, result_to
+
+
+@pytest.mark.parametrize("embedding", [
+    {"provider": "litellm", "model": "voyage/voyage-4-large"},
+    {"model": "text-embedding-3-small"},
+    {"provider": "ollama"},
+], ids=["hosted", "provider-left-out", "model-left-out"])
+def test_embedder_mode_says_what_setup_says_for_a_remote_embedder(tmp_path, monkeypatch, capsys, embedding):
+    """Create Skill reports a remote embedder in Setup Forge's words: its envelope warning and its banner line."""
+    _global_settings(tmp_path, monkeypatch, embedding)
+    out, _ = _embedder_cli(tmp_path, monkeypatch, capsys)
+    embedder = mod.read_embedder()
+    assert (out["status"], out["version"], out["embedder"]) == ("ok", "v2", embedder)
+    assert SECRET not in json.dumps(out)
+    setup_warnings = [w for w in emit._assemble_warnings({"ccc_embedder": embedder})
+                      if w.startswith("ccc_embedder_remote:")]
+    assert out["warnings"] == setup_warnings and len(setup_warnings) == 1
+    banner = [line.strip() for line in _setup_banner(ccc_embedder=embedder) if line.strip().startswith("Embedder:")]
+    assert [out["notice"]] == banner
+
+
+@pytest.mark.parametrize("embedding", [
+    {"provider": "sentence-transformers", "model": "Snowflake/snowflake-arctic-embed-xs"},
+    None,
+], ids=["local", "no-embedding-block"])
+def test_embedder_mode_says_nothing_for_a_local_or_unread_embedder(tmp_path, monkeypatch, capsys, embedding):
+    """As in setup: a local embedder, and settings with no embedding block, give no warning and no line."""
+    _global_settings(tmp_path, monkeypatch, embedding)
+    out, _ = _embedder_cli(tmp_path, monkeypatch, capsys)
+    assert (out["warnings"], out["notice"]) == ([], None)
+    assert not [w for w in emit._assemble_warnings({"ccc_embedder": out["embedder"]})
+                if w.startswith("ccc_embedder_remote:")]
+    assert not [line for line in _setup_banner(ccc_embedder=out["embedder"]) if "Embedder:" in line]
+
+
+@pytest.mark.parametrize("extra", [
+    ["--include-ext", "py"], ["--no-ccc-init"], ["--tier", "Deep"], ["--from-config"], ["--language", "Python"],
+    ["--project-root", "/p"], ["--clone-root", "/p"],
+], ids=["include-ext", "no-ccc-init", "tier", "from-config", "language", "project-root", "clone-root"])
+def test_embedder_mode_takes_only_result_to(tmp_path, monkeypatch, capsys, extra):
+    monkeypatch.setattr(sys, "argv", ["merge", "--embedder", *extra])
+    with pytest.raises(SystemExit) as exc:
+        mod.main()
+    assert exc.value.code == 2
+    assert json.loads(capsys.readouterr().err.strip().splitlines()[-1])["status"] == "error"
+
+
+@pytest.mark.parametrize("embedding,recorded", [
+    ({"provider": "litellm", "model": "voyage/voyage-4-large"}, ["ccc_embedder_remote: litellm voyage/voyage-4-large"]),
+    ({"provider": "sentence-transformers", "model": "m"}, []),
+], ids=["remote", "local"])
+def test_the_emitter_records_the_result_file_as_it_stands(tmp_path, monkeypatch, capsys, embedding, recorded):
+    """Step 2b records the --result-to file with `record --warnings-file`: one warning for a remote embedder,
+    none (and exit 0) for a local one."""
+    _global_settings(tmp_path, monkeypatch, embedding)
+    _, result_to = _embedder_cli(tmp_path, monkeypatch, capsys)
+    run_dir = tmp_path / "run"
+    proc = subprocess.run([sys.executable, str(EMIT_HELPER), "record", "--run-dir", str(run_dir),
+                           "--warnings-file", str(result_to)], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    sink = run_dir / "warnings.jsonl"
+    lines = sink.read_text(encoding="utf-8").splitlines() if sink.exists() else []
+    assert [json.loads(line) for line in lines] == recorded
+
+
+def test_create_skill_names_the_embedder_once_per_run_before_ccc_runs():
+    """ccc-discover.md checks the embedder inside the `tools.ccc` branch, before the remote source guard (so a
+    remote source, whose ccc work comes in step 3, is covered too), once per run (once per batch), and records
+    the warning in every brief's sink."""
+    text = CCC_DISCOVER_STEP.read_text(encoding="utf-8")
+    front = yaml.safe_load(text.split("---\n")[1])
+    assert front["mergeCccExclusionsHelper"] == "{project-root}/_bmad/skf/scripts/skf-merge-ccc-exclusions.py"
+    assert front["emitEnvelopeHelper"] == "{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py"
+    section = text[text.index("### 1. Check Tier Eligibility"):text.index("### 2. Check CCC Index State")]
+    check = section.index("**Embedder, once per run:**")
+    assert section.index("If `tools.ccc` is false") < check < section.index("**Remote source guard:**")
+    for needle in ("Bind `{embedder_file}` ← `{batch_dir}/ccc-embedder.json` under `--batch`, else "
+                   "`{run_dir}/ccc-embedder.json`. When that file does not exist yet",
+                   'uv run {mergeCccExclusionsHelper} --embedder --result-to "{embedder_file}"',
+                   "display its `notice` verbatim when it is not null",
+                   'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{embedder_file}"',
+                   "`ccc_embedder_remote: <provider> <model>`",
+                   "this check never blocks"):
+        assert needle in section, needle
 
 
 # ─── --hold-first-index and --build-from: the first index waits for the question ───
