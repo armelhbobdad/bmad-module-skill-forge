@@ -108,7 +108,18 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
   const leftovers = moves.map((move) => `${move.path}${move.type === 'folder' ? '/' : ''}`);
   const covered = (signal) => moves.some((move) => signal === move.path || signal.startsWith(`${move.path}/`));
   const inModule = (signal) => signal.startsWith(`${posix(V12_MODULE_DIR)}/`);
-  leftovers.push(...state.v12Signals.filter((signal) => !covered(signal) && !(unreadable && inModule(signal))));
+  // A signal in a shared/ or knowledge/ folder with no copy of Skill Forge's files to compare it with names the folder:
+  // migrate cannot tell which of its files Skill Forge installed, so it leaves it.
+  const unreferenced = [];
+  for (const signal of state.v12Signals.filter((signal) => !covered(signal) && !(unreadable && inModule(signal)))) {
+    const folder = (planned.unreferenced ?? []).find((entry) => signal.startsWith(`${entry}/`));
+    if (!folder) {
+      leftovers.push(signal);
+    } else if (!unreferenced.includes(`${folder}/`)) {
+      unreferenced.push(`${folder}/`);
+      leftovers.push(`${folder}/`);
+    }
+  }
 
   return {
     projectDir: root,
@@ -122,6 +133,7 @@ async function getStatus(projectDir, { resolve = true, homeDir } = {}) {
     tier: forgeTier?.tier ?? null,
     tierDetectedAt: forgeTier?.tier_detected_at ?? null,
     leftovers,
+    unreferenced,
     warnings: planned.warnings,
     // The code of the error that kept _bmad/skf/ from being read (EACCES, for one), or null.
     unreadable,
@@ -240,18 +252,26 @@ function leftoverLines(status) {
   const c = commands();
   const lines = [chalk.white.bold('  Files of Skill Forge 12 or earlier'), ...status.leftovers.map((entry) => `    ${entry}`)];
   for (const warning of warnings) lines.push(chalk.yellow(`    Warning: ${warning}`));
+  const unreferenced = status.unreferenced ?? [];
+  if (unreferenced.length > 0 && !status.unreadable)
+    lines.push(
+      chalk.dim(
+        `    migrate has no copy of the files Skill Forge installed in ${unreferenced.join(', ')} to compare with, so it leaves ${unreferenced.length > 1 ? 'those folders' : 'that folder'}: move or delete ${unreferenced.length > 1 ? 'each' : 'it'} yourself if it holds nothing of yours.`,
+      ),
+    );
   // The next step: the folder's permissions when _bmad/skf/ cannot be read (setup and migrate cannot go on until then),
   // else migrate when there is something listed to move.
   if (status.unreadable) {
     lines.push(chalk.yellow(`    ${unreadableModuleText(status.unreadable)}, then run ${c.helperStatus} again.`));
   } else if (status.leftovers.length > 0 && status.kind === 'both' && !status.state.v6Only) {
-    lines.push(
-      chalk.dim(
-        status.state.setUp
-          ? `    Move them into a backup: ${c.migrateByHand}`
-          : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateByHand}`,
-      ),
-    );
+    if (status.leftovers.some((entry) => !unreferenced.includes(entry)))
+      lines.push(
+        chalk.dim(
+          status.state.setUp
+            ? `    Move them into a backup: ${c.migrateByHand}`
+            : `    Ask the bmad skill to run "bmad setup skf", then run ${c.migrateByHand}`,
+        ),
+      );
   } else if (status.leftovers.length > 0) {
     lines.push(chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge 13 or later (or to stay on 12 in a BMAD v6 project).`));
   }

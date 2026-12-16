@@ -5150,19 +5150,82 @@ async function testMigrateLeftoversAndUserFiles() {
       "SKF 10's knowledge/: a second run has nothing to do",
       v10Again.output,
     );
-    // A project an earlier migrate left knowledge/ in (it moved _bmad/skf/ and the manifest, which say what SKF
-    // installed, into the backup): the knowledge index is a signal, so migrate and status name it, never nothing-to-do.
+    // A project a migrate of 14.0.2 or earlier left knowledge/ in: it moved _bmad/skf/ and the manifest into the
+    // backup, so migrate compares the folder with the backup's _bmad/skf/knowledge/ and moves it as before.
+    const { getStatus: statusOf } = require('../tools/cli/commands/status');
+    const cursorFiles = [...knowledgeBytes].filter(([file]) => file.startsWith('.cursor/'));
     await fs.copy(path.join(v10, v10Applied.backup, '.cursor', 'skills', 'knowledge'), cursorKnowledge);
+    const cursorMove = JSON.stringify([{ path: '.cursor/skills/knowledge', kind: 'ide-knowledge', type: 'folder' }]);
     const leftBehind = runCli(preload, ['migrate', '--dry-run', '--json'], v10);
     const leftBehindJson = migrateJson(leftBehind);
-    const leftBehindStatus = await require('../tools/cli/commands/status').getStatus(v10, { resolve: false });
+    const leftBehindStatus = await statusOf(v10, { resolve: false });
     assert(
-      leftBehind.status === 1 &&
-        leftBehindJson?.status === 'leftovers' &&
-        JSON.stringify(leftBehindJson.leftovers) === '[".cursor/skills/knowledge/skf-knowledge-index.csv"]' &&
-        leftBehindStatus.leftovers.includes('.cursor/skills/knowledge/skf-knowledge-index.csv'),
-      'knowledge/ an earlier migrate left: migrate reports leftovers, naming its index, and status lists it',
+      leftBehind.status === 0 &&
+        leftBehindJson?.status === 'planned' &&
+        JSON.stringify(leftBehindJson.moves) === cursorMove &&
+        JSON.stringify(leftBehindStatus.leftovers) === '[".cursor/skills/knowledge/"]',
+      'knowledge/ an earlier migrate left: migrate plans its move, compared with the backup, and status lists the folder',
       `${leftBehind.output}\n${leftBehindStatus.leftovers.join(', ')}`,
+    );
+    const leftBehindRun = runCli(preload, ['migrate', '--yes', '--json'], v10);
+    const leftBehindApplied = migrateJson(leftBehindRun);
+    const movedAgain = [];
+    for (const [file, bytes] of cursorFiles) {
+      movedAgain.push((await fs.readFile(path.join(v10, leftBehindApplied?.backup ?? '-', file)).catch(() => null))?.equals(bytes));
+    }
+    assert(
+      leftBehindRun.status === 0 &&
+        leftBehindApplied?.status === 'migrated' &&
+        leftBehindApplied.checks.no_ide_leftovers === true &&
+        leftBehindApplied.backup !== v10Applied.backup &&
+        movedAgain.length > 0 &&
+        movedAgain.every(Boolean) &&
+        !(await fs.pathExists(cursorKnowledge)) &&
+        (await fs.readFile(knowledgeNote, 'utf8')) === 'my own knowledge notes\n',
+      'knowledge/ an earlier migrate left, --yes: it moves into a new backup, byte for byte, the checks pass and the note stays',
+      leftBehindRun.output,
+    );
+    // The reference is the newest backup that holds _bmad/skf/knowledge/: the run above made a newer one without it.
+    await fs.copy(path.join(v10, leftBehindApplied.backup, '.cursor', 'skills', 'knowledge'), cursorKnowledge);
+    const fromOlder = migrateJson(runCli(preload, ['migrate', '--dry-run', '--json'], v10));
+    assert(
+      fromOlder?.status === 'planned' && JSON.stringify(fromOlder.moves) === cursorMove,
+      'knowledge/ an earlier migrate left: the newest backup without _bmad/skf/knowledge/ is passed over for one with it',
+      JSON.stringify(fromOlder),
+    );
+    // With no copy of _bmad/skf/knowledge/ left (the backups deleted), nothing says which files there Skill Forge
+    // installed: migrate and status name the whole folder and say why migrate leaves it, never that bytes differ.
+    await fs.remove(path.join(v10, v10Applied.backup));
+    await fs.remove(path.join(v10, leftBehindApplied.backup));
+    const noCopyReason =
+      'migrate has no copy of the files Skill Forge installed in .cursor/skills/knowledge/ to compare with, so it leaves that folder: move or delete it yourself if it holds nothing of yours.';
+    const noCopy = runCli(preload, ['migrate', '--dry-run', '--json'], v10);
+    const noCopyText = runCli(preload, ['migrate', '--dry-run'], v10);
+    assert(
+      noCopy.status === 1 &&
+        migrateJson(noCopy)?.status === 'leftovers' &&
+        JSON.stringify(migrateJson(noCopy).leftovers) === '[".cursor/skills/knowledge/"]',
+      'knowledge/ with no copy to compare with: migrate reports leftovers naming the folder, not its index alone',
+      noCopy.output,
+    );
+    assert(
+      noCopyText.status === 1 &&
+        noCopyText.stdout.includes('\n  .cursor/skills/knowledge/\n') &&
+        noCopyText.stdout.includes(noCopyReason) &&
+        noCopyText.stdout.includes('Until none is left, bmad migrate skf keeps offering this migration.') &&
+        !noCopyText.stdout.includes('bytes differ'),
+      'knowledge/ with no copy to compare with, as text: migrate names the folder and the reason it leaves it',
+      noCopyText.output,
+    );
+    const noCopyStatus = runCli(preload, ['status'], v10);
+    assert(
+      noCopyStatus.status === 0 &&
+        noCopyStatus.stdout.includes('\n    .cursor/skills/knowledge/\n') &&
+        noCopyStatus.stdout.includes(`    ${noCopyReason}`) &&
+        !noCopyStatus.stdout.includes('skf-knowledge-index.csv') &&
+        !noCopyStatus.stdout.includes('Move them into a backup'),
+      'knowledge/ with no copy to compare with: status lists the folder with the same reason, and does not send the user to migrate',
+      noCopyStatus.output,
     );
 
     // An older SKF 12 copy no manifest lists, with other bytes: it stays, the checks say so, and the run exits 1.

@@ -8,7 +8,8 @@
  *
  * Statuses (--json `status`): refused, nothing-to-do, leftovers (nothing to
  * move, but a detect signal of migration-1.toml is left: a file that differs
- * from what SKF 12 installed, named in `leftovers`), config-error (nothing to
+ * from what SKF 12 installed, or a shared/ or knowledge/ folder with no copy
+ * of SKF's files to compare it with, named in `leftovers`), config-error (nothing to
  * migrate, but skf-preflight.py --config-only halts, as `preflight` says, so
  * no SKF 13 workflow can start), planned (--dry-run), needs-yes, cancelled,
  * failed and migrated.
@@ -59,12 +60,28 @@ function planLines(plan, { preview = false } = {}) {
     return lines;
   }
   if (plan.leftovers.length > 0) {
+    // A folder with nothing to compare it with has its own reason: its files' bytes were never compared.
+    const unreferenced = plan.unreferenced ?? [];
+    const differ = plan.leftovers.some((entry) => !unreferenced.includes(entry));
     lines.push(
       chalk.yellow('Nothing left to move, but these Skill Forge 12 files are still here:'),
       ...plan.leftovers.map((entry) => chalk.yellow(`  ${entry}`)),
+    );
+    if (differ)
+      lines.push(
+        chalk.dim(
+          `${unreferenced.length > 0 ? 'The bytes of the other files listed' : 'Their bytes'} differ from what Skill Forge 12 installed (an edited copy, or one an older SKF 12 left), so migrate leaves them.`,
+        ),
+      );
+    if (unreferenced.length > 0)
+      lines.push(
+        chalk.dim(
+          `migrate has no copy of the files Skill Forge installed in ${unreferenced.join(', ')} to compare with, so it leaves ${unreferenced.length > 1 ? 'those folders' : 'that folder'}: move or delete ${unreferenced.length > 1 ? 'each' : 'it'} yourself if it holds nothing of yours.`,
+        ),
+      );
+    lines.push(
       chalk.dim(
-        'Their bytes differ from what Skill Forge 12 installed (an edited copy, or one an older SKF 12 left), so migrate leaves them. ' +
-          'Move each aside or delete it yourself; until none is left, bmad migrate skf keeps offering this migration.',
+        `${differ ? 'Move each aside or delete it yourself; until' : 'Until'} none is left, bmad migrate skf keeps offering this migration.`,
       ),
     );
     for (const warning of plan.warnings) lines.push(chalk.yellow(`Warning: ${warning}`));

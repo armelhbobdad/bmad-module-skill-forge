@@ -432,6 +432,7 @@ module.exports = {
   V13_SCRIPTS,
   V6_MANIFEST,
   definesModuleTable,
+  isDirectory,
   isFile,
   isUnfilled,
   isUnusable,

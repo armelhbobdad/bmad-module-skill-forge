@@ -54,6 +54,7 @@ const {
   V12_MODULE_DIR,
   V13_PREFLIGHT,
   V13_SCRIPTS,
+  isDirectory,
   isFile,
   isUnusable,
   posix,
@@ -115,6 +116,30 @@ async function backupName(projectDir, now) {
     const name = index === 1 ? base : `${base}-${index}`;
     if (!(await fs.pathExists(path.join(projectDir, name)))) return name;
   }
+}
+
+/**
+ * What a skills folder's `<name>/` (shared/ or knowledge/) is compared with: the folder holding `<name>/` as
+ * Skill Forge installed it. That is _bmad/skf/ while _bmad/skf/<name>/ is there, else the _bmad/skf/ of the newest
+ * backup an earlier migrate left that holds `<name>/` (a migrate of 14.0.2 or earlier moved _bmad/skf/knowledge/
+ * there and left the skills folders' knowledge/), else null. A _bmad/skf/ that is a link is null: its entries are
+ * left where they are.
+ */
+async function supportReference(projectDir, moduleStat, name) {
+  const moduleDir = path.join(projectDir, V12_MODULE_DIR);
+  if (moduleStat?.isSymbolicLink()) return null;
+  if (moduleStat?.isDirectory() && (await isDirectory(path.join(moduleDir, name)))) return moduleDir;
+  const order = (entry) => /^\.skf-v12-backup-(\d{8}-\d{4})(?:-(\d+))?$/.exec(entry);
+  const backups = (await fs.readdir(projectDir).catch(() => []))
+    .map((entry) => ({ entry, match: order(entry) }))
+    .filter(({ match }) => match)
+    // Newest first: by the minute, then by the -2, -3 a folder of the same minute takes.
+    .sort((a, b) => b.match[1].localeCompare(a.match[1]) || Number(b.match[2] ?? 1) - Number(a.match[2] ?? 1));
+  for (const { entry } of backups) {
+    const dir = path.join(projectDir, entry, V12_MODULE_DIR);
+    if (await isDirectory(path.join(dir, name))) return dir;
+  }
+  return null;
 }
 
 /**
@@ -266,7 +291,9 @@ function platformsByCode() {
  * and every IDE skills folder's SKF 12 entries, each as a move, plus the
  * entries kept in the shared/ and knowledge/ folders SKF files move out of. `unlisted` is
  * the code of the error that kept _bmad/skf/ from being listed (EACCES, for
- * one), else null: then none of its entries is planned.
+ * one), else null: then none of its entries is planned. `unreferenced` names
+ * each shared/ or knowledge/ folder nothing moves from because there is no
+ * copy of what Skill Forge installed in it to compare it with.
  */
 async function planMoves(projectDir, manifest) {
   const moves = [];
@@ -277,7 +304,11 @@ async function planMoves(projectDir, manifest) {
   const moduleStat = await fs.lstat(moduleDir).catch(() => null);
 
   // Classify the IDE shared/ and knowledge/ folders first, while _bmad/skf/shared/ and _bmad/skf/knowledge/ are there
-  // to compare with.
+  // to compare with, or a backup's copy of them when they are gone.
+  const references = {};
+  for (const name of SUPPORT_FOLDERS) references[name] = await supportReference(projectDir, moduleStat, name);
+  // The support folders nothing is planned from because nothing tells what in them Skill Forge installed.
+  const unreferenced = [];
   const listed = new Set(
     (Array.isArray(manifest?.files?.ide_skills) ? manifest.files.ide_skills : [])
       .filter((entry) => typeof entry === 'string')
@@ -309,10 +340,8 @@ async function planMoves(projectDir, manifest) {
     // _bmad/skf/knowledge/), each classified as uninstall classifies it.
     for (const name of SUPPORT_FOLDERS) {
       if (!names.includes(name)) continue;
-      const support = await classifySupportFolder(projectDir, folder, name, {
-        moduleDir: moduleStat?.isDirectory() ? moduleDir : null,
-        listed,
-      });
+      const support = await classifySupportFolder(projectDir, folder, name, { moduleDir: references[name], listed });
+      if (support && support.remove.length === 0 && !references[name]) unreferenced.push(posix(support.folder));
       if (!support || support.remove.length === 0) continue;
       const kind = `ide-${name}`;
       if (support.kept.length === 0) {
@@ -349,7 +378,7 @@ async function planMoves(projectDir, manifest) {
   }
   if (await fs.lstat(path.join(projectDir, V12_MANIFEST)).catch(() => null))
     moves.push({ path: posix(V12_MANIFEST), kind: 'manifest', type: 'file' });
-  return { moves, kept, warnings, unlisted };
+  return { moves, kept, warnings, unlisted, unreferenced };
 }
 
 /**
@@ -664,8 +693,12 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   const changes = restores.length > 0 || planned.moves.length > 0;
   // A detect signal migrate does not move, such as an IDE shared/ or
   // knowledge/ file whose bytes differ from SKF 12's: bmad migrate skf would keep offering this
-  // migration, so it is no "nothing to do".
-  const leftovers = changes || gitignore ? [] : (await readProjectState(root, { homeDir: null })).v12Signals;
+  // migration, so it is no "nothing to do". A signal in a folder with nothing to compare it with names the folder:
+  // which of its files Skill Forge installed is not known.
+  const signals = changes || gitignore ? [] : (await readProjectState(root, { homeDir: null })).v12Signals;
+  const folderOf = (signal) => planned.unreferenced.find((folder) => signal.startsWith(`${folder}/`));
+  const leftovers = [...new Set(signals.map((signal) => (folderOf(signal) ? `${folderOf(signal)}/` : signal)))];
+  const unreferenced = leftovers.filter((entry) => planned.unreferenced.includes(entry.slice(0, -1)));
   // Nothing to migrate: say so only when SKF 13 can start, as its preflight decides.
   const preflight = changes || gitignore || leftovers.length > 0 ? null : preflightConfig(python, root, { env });
   return {
@@ -687,6 +720,8 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     gitignore: { add: gitignore, entry: GITIGNORE_ENTRY },
     hasTableInCustom: lookup(parsed[CUSTOM_CONFIG], ['modules', MODULE_CODE]) !== undefined,
     leftovers,
+    // The leftovers that are folders migrate has nothing to compare with, so the text gives their own reason.
+    unreferenced,
     preflight,
     nothingToDo: !changes && !gitignore && leftovers.length === 0 && preflight?.ok === true,
     date: now.toISOString().slice(0, 10),
