@@ -13,7 +13,6 @@
 const path = require('node:path');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
-const { version: PACKAGE_VERSION } = require('../../../package.json');
 const { commands } = require('./steps');
 
 const PLATFORM_CODES_PATH = path.join(__dirname, 'platform-codes.yaml');
@@ -251,7 +250,7 @@ class SkillsCliInstallError extends Error {
       message =
         `Skill Forge 13 or later is installed for the user, in the home folder:\n${listed}\n` +
         'The Skill Forge 12 uninstall would not touch it, but it would delete the Skill Forge 12 settings, which moving ' +
-        `this project to Skill Forge ${PACKAGE_VERSION} keeps: "${c.helperInstall}" prints those steps, whose "${c.migrate}" step moves ` +
+        `this project to Skill Forge 13 or later keeps: "${c.helperInstall}" prints those steps, whose "${c.migrate}" step moves ` +
         'the Skill Forge 12 files into a backup and restores those settings. To remove Skill Forge 12 alone, run ' +
         `"${c.stayOn12Uninstall}". Nothing was changed.`;
     } else {

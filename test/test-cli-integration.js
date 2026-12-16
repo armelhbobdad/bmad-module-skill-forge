@@ -1044,6 +1044,15 @@ async function testInstallAndUpdateSteps() {
         `BMAD v6 project, Skill Forge 13 in the home folder: ${command} says to stay on Skill Forge 12, not to update 13`,
         output,
       );
+      // After the move to BMAD v7, install prints the home record's steps (13.0.0 here), not an add at this helper's
+      // version: the advice names the generation, and this helper's version only in its pinned command.
+      assert(
+        output.includes('To move to Skill Forge 13 or later, upgrade the project to BMAD v7 first:') &&
+          output.includes(`Then run npx bmad-module-skill-forge@${version} install again: it prints the Skill Forge steps from there`) &&
+          !output.includes(`Skill Forge ${version} steps`),
+        `BMAD v6 project, Skill Forge 13 in the home folder: ${command} names no Skill Forge version it may not move to`,
+        output,
+      );
     }
     // Skill Forge 12 as a custom module of BMAD v6's installer: staying on 12 means pinning that source to
     // v12.0.1, non-interactively (-y), with every other module the BMAD v6 manifest records in --modules, since
@@ -1484,7 +1493,7 @@ async function testStatus() {
       v12Text.output,
     );
     assert(
-      v12Text.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge ${PACKAGE_VERSION}`),
+      v12Text.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13 or later`),
       'the fixture: status names this release in the install command it prints',
       v12Text.stdout,
     );
@@ -1519,9 +1528,7 @@ async function testStatus() {
         v6CustomText.status === 0 &&
         /State: +Skill Forge 12 \(BMAD v6 custom module\)/.test(v6CustomText.stdout) &&
         !v6CustomText.stdout.includes('npm installer') &&
-        v6CustomText.stdout.includes(
-          `npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge ${PACKAGE_VERSION}`,
-        ),
+        v6CustomText.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13 or later`),
       'a BMAD v6 custom module: status says Skill Forge 12 (BMAD v6 custom module), not npm installer, and points to install',
       v6CustomText.output,
     );
@@ -1570,7 +1577,7 @@ async function testStatus() {
           run.stdout.includes('not set up') &&
           !run.stdout.includes('bmad setup skf') &&
           run.stdout.includes(
-            v7 ? `install Skill Forge ${PACKAGE_VERSION} first: ${install}` : `Skill Forge 13 or later needs BMAD v7: ${install}`,
+            v7 ? `install Skill Forge 13 or later first: ${install}` : `Skill Forge 13 or later needs BMAD v7: ${install}`,
           ),
         `${label}: status does not say to run bmad setup skf, it points to install`,
         run.stdout,
@@ -1670,7 +1677,10 @@ async function testMigrateRefuses() {
       assert(parsed?.status === 'refused' && parsed?.reason === reason, `${label}: the JSON says refused, ${reason}`, json.stdout);
       const text = runCli(preload, ['migrate', ...args], dir, env);
       assert(
-        text.status === 1 && text.output.includes(says) && text.output.includes('Nothing was changed.') && !/\n\s+at /.test(text.output),
+        text.status === 1 &&
+          [says].flat().every((part) => text.output.includes(part)) &&
+          text.output.includes('Nothing was changed.') &&
+          !/\n\s+at /.test(text.output),
         `${label}: migrate says why and that nothing was changed, with no stack trace`,
         text.output,
       );
@@ -1692,7 +1702,13 @@ async function testMigrateRefuses() {
         await fs.outputFile(path.join(dir, '_bmad', 'scripts', 'resolve_config.py'), STUB_RESOLVER);
         await fs.outputFile(path.join(dir, '_bmad', 'config.toml'), SETUP_CONFIG);
       },
-      { reason: 'bmad-v6', says: 'Stay on Skill Forge 12 ("npx bmad-module-skill-forge@12 update"), or move the project to BMAD v7 first' },
+      {
+        reason: 'bmad-v6',
+        says: [
+          'Stay on Skill Forge 12 ("npx bmad-module-skill-forge@12 update"), or move the project to BMAD v7 first',
+          `Then "npx bmad-module-skill-forge@${PACKAGE_VERSION} install" prints the Skill Forge steps from there.`,
+        ],
+      },
     );
     // A Skill Forge 12 custom module of BMAD v6's installer: the refusal says to pin that source, with -y and the
     // project's other modules and IDEs.
@@ -4294,6 +4310,7 @@ async function testUninstallWithSkillsCliInstall() {
         [
           'Skill Forge 13 or later is installed for the user, in the home folder:',
           'The Skill Forge 12 uninstall would not touch it, but it would delete the Skill Forge 12 settings',
+          `which moving this project to Skill Forge 13 or later keeps: "npx bmad-module-skill-forge@${PACKAGE_VERSION} install" prints those steps`,
           `"npx bmad-module-skill-forge@${PACKAGE_VERSION} install" prints those steps, whose "bmad migrate skf" step moves`,
           'To remove Skill Forge 12 alone, run "npx bmad-module-skill-forge@12 uninstall".',
         ],

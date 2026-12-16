@@ -14,7 +14,6 @@ const path = require('node:path');
 const chalk = require('chalk');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
-const { version: PACKAGE_VERSION } = require('../../../package.json');
 const { readManifest } = require('../lib/manifest');
 const { planMoves } = require('../lib/migrate');
 const { resolveProjectFolder } = require('../lib/project-folders');
@@ -147,7 +146,7 @@ function setupAdvice(state, unreadable) {
   const install = commands().helperInstall;
   return state.v6Only
     ? `Skill Forge 13 or later needs BMAD v7: ${install} prints the steps (or to stay on Skill Forge 12)`
-    : `install Skill Forge ${PACKAGE_VERSION} first: ${install} prints the steps`;
+    : `install Skill Forge 13 or later first: ${install} prints the steps`;
 }
 
 function statusLines(status) {
@@ -250,9 +249,7 @@ function leftoverLines(status) {
       ),
     );
   } else if (status.leftovers.length > 0) {
-    lines.push(
-      chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge ${PACKAGE_VERSION} (or to stay on 12 in a BMAD v6 project).`),
-    );
+    lines.push(chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge 13 or later (or to stay on 12 in a BMAD v6 project).`));
   }
   lines.push('');
   return lines;
@@ -271,10 +268,11 @@ module.exports = {
     // The probes run while the status is read.
     const printToolReport = startToolCheck({ projectDir });
     try {
+      const version = require('../../../package.json').version;
       const status = await getStatus(projectDir);
       console.log('');
       console.log(chalk.hex('#F59E0B').bold('  Skill Forge: Status'));
-      console.log(chalk.dim(`  this package: v${PACKAGE_VERSION}`));
+      console.log(chalk.dim(`  this package: v${version}`));
       console.log('');
       for (const line of statusLines(status)) console.log(line);
       await printToolReport();
