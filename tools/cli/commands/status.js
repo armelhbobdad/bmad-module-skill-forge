@@ -145,17 +145,17 @@ function setupAdvice(state, unreadable) {
   if (state.v13 && !state.v6Only) return 'ask the bmad skill to run "bmad setup skf"';
   const install = commands().helperInstall;
   return state.v6Only
-    ? `Skill Forge 13 needs BMAD v7: ${install} prints the steps (or to stay on Skill Forge 12)`
-    : `install Skill Forge 13 first: ${install} prints the steps`;
+    ? `Skill Forge 13 or later needs BMAD v7: ${install} prints the steps (or to stay on Skill Forge 12)`
+    : `install Skill Forge 13 or later first: ${install} prints the steps`;
 }
 
 function statusLines(status) {
   const { state } = status;
   const lines = [chalk.white.bold('  Installation')];
   const kinds = {
-    v13: chalk.green('Skill Forge 13 (skills CLI)'),
+    v13: chalk.green('Skill Forge 13 or later (skills CLI)'),
     v12: chalk.yellow(state.v6Install?.customSkf ? 'Skill Forge 12 (BMAD v6 custom module)' : 'Skill Forge 12 (npm installer)'),
-    both: chalk.yellow('Skill Forge 13 (skills CLI), with Skill Forge 12 files left'),
+    both: chalk.yellow('Skill Forge 13 or later (skills CLI), with Skill Forge 12 files left'),
     none: chalk.dim('not installed'),
   };
   lines.push(`${label('State:')}${kinds[status.kind]}`);
@@ -194,7 +194,7 @@ function statusLines(status) {
       const unusable = [];
       for (const key of Object.keys(MODULE_DEFAULTS)) {
         if (!(key in status.config)) continue;
-        const why = isUnfilled(status.config[key]) ? 'a template BMAD v6 left unfilled' : 'a value Skill Forge 13 cannot use';
+        const why = isUnfilled(status.config[key]) ? 'a template BMAD v6 left unfilled' : 'a value Skill Forge 13 or later cannot use';
         const mark = isUnusable(key, status.config[key]) ? chalk.dim(`  (${why}: read as unset)`) : '';
         if (mark !== '') unusable.push(key);
         lines.push(`    ${`${key}:`.padEnd(width)}${JSON.stringify(status.config[key])}${mark}`);
@@ -249,7 +249,7 @@ function leftoverLines(status) {
       ),
     );
   } else if (status.leftovers.length > 0) {
-    lines.push(chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge 13 (or to stay on 12 in a BMAD v6 project).`));
+    lines.push(chalk.dim(`    ${c.helperInstall} prints the steps to Skill Forge 13 or later (or to stay on 12 in a BMAD v6 project).`));
   }
   lines.push('');
   return lines;

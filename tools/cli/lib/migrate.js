@@ -80,12 +80,12 @@ const GITIGNORE_COVERS = new Set([
 const REPORT_FILE = 'skf-migrate-report.json';
 
 const SETUP_REMEDY = 'Ask the bmad skill to run "bmad setup skf" first, then run migrate again.';
-const SETUP_FIRST = `Skill Forge 13 is not set up in this project: no [modules.skf] table in _bmad/config.toml or _bmad/custom/config*.toml. ${SETUP_REMEDY}`;
-const NO_RESOLVER = `Skill Forge 13 is not set up in this project: BMAD v7's config resolver _bmad/scripts/resolve_config.py, which bmad setup installs, is missing. ${SETUP_REMEDY}`;
+const SETUP_FIRST = `Skill Forge 13 or later is not set up in this project: no [modules.skf] table in _bmad/config.toml or _bmad/custom/config*.toml. ${SETUP_REMEDY}`;
+const NO_RESOLVER = `Skill Forge 13 or later is not set up in this project: BMAD v7's config resolver _bmad/scripts/resolve_config.py, which bmad setup installs, is missing. ${SETUP_REMEDY}`;
 // The keys only `bmad setup skf` writes: the record's config defaults alone are no setup (skf-preflight.py's rule).
 const SETUP_KEYS = Object.keys(CONFIG_QUESTIONS);
-const NO_SETUP_KEYS = `Skill Forge 13 is not set up in this project: [modules.skf] holds none of the answers bmad setup skf writes (${SETUP_KEYS.join(', ')}). ${SETUP_REMEDY}`;
-const NO_SCRIPTS = `Skill Forge 13 is not set up in this project: ${posix(V13_PREFLIGHT)}, which bmad setup skf installs, is missing (a [modules.skf] table that BMAD v6 wrote for Skill Forge 12 is no setup). ${SETUP_REMEDY}`;
+const NO_SETUP_KEYS = `Skill Forge 13 or later is not set up in this project: [modules.skf] holds none of the answers bmad setup skf writes (${SETUP_KEYS.join(', ')}). ${SETUP_REMEDY}`;
+const NO_SCRIPTS = `Skill Forge 13 or later is not set up in this project: ${posix(V13_PREFLIGHT)}, which bmad setup skf installs, is missing (a [modules.skf] table that BMAD v6 wrote for Skill Forge 12 is no setup). ${SETUP_REMEDY}`;
 /** The refusal for a _bmad/skf/ that is there but cannot be read, by the error's code. */
 const unreadableRefusal = (code) => new MigrateRefusal('module-unreadable', `${unreadableModuleText(code)}, then run migrate again.`);
 // SKF 12's health check turned autosubmit on only for this key's plain, lowercase `true`.
@@ -176,8 +176,8 @@ const TABLE_HEADER = new RegExp(
 function tableComment(date, sources) {
   const by = `by npx bmad-module-skill-forge migrate (${date}).`;
   if (!sources.has('default')) return `# Skill Forge 12 values restored ${by}`;
-  if (!sources.has('v12')) return `# Values Skill Forge 13 cannot use replaced with its defaults ${by}`;
-  return `# Skill Forge 12 values restored, and values Skill Forge 13 cannot use replaced with its defaults, ${by}`;
+  if (!sources.has('v12')) return `# Values Skill Forge 13 or later cannot use replaced with its defaults ${by}`;
+  return `# Skill Forge 12 values restored, and values Skill Forge 13 or later cannot use replaced with its defaults, ${by}`;
 }
 
 /**
@@ -416,7 +416,7 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
       const usable12 = has12 && !isUnusable(key, old[key]) && !(FOLDER_KEYS.includes(key) && normalized(projectDir, key, old[key]) === '');
       if (inUserLayer(key)) {
         notes.push(
-          `modules.${MODULE_CODE}.${key} is ${JSON.stringify(effective[key] ?? '')} in _bmad/custom/config.user.toml, a value Skill Forge 13 cannot use: ` +
+          `modules.${MODULE_CODE}.${key} is ${JSON.stringify(effective[key] ?? '')} in _bmad/custom/config.user.toml, a value Skill Forge 13 or later cannot use: ` +
             `set it there (the default is ${JSON.stringify(fallback)}).`,
         );
         continue;
@@ -437,7 +437,7 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
       notes.push(
         FOLDER_KEYS.includes(key) && normalized(projectDir, key, old[key]) === ''
           ? `${key} is empty in Skill Forge 12's config.yaml, so it is not restored: the default ${JSON.stringify(fallback)} stays.`
-          : `${key} in Skill Forge 12's config.yaml is ${JSON.stringify(old[key])}, a value Skill Forge 13 cannot use, so it is not restored.`,
+          : `${key} in Skill Forge 12's config.yaml is ${JSON.stringify(old[key])}, a value Skill Forge 13 or later cannot use, so it is not restored.`,
       );
       continue;
     }
@@ -483,7 +483,7 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
     }
   }
   if (Object.hasOwn(v12, 'user_name'))
-    notes.push('user_name is not read any more: Skill Forge 13 takes the author name from git config user.name.');
+    notes.push('user_name is not read any more: Skill Forge 13 or later takes the author name from git config user.name.');
   for (const key of ['communication_language', 'document_output_language']) {
     if (Object.hasOwn(v12, key) && v12[key] !== null && String(v12[key]).toLowerCase() !== 'en') {
       notes.push(`${key} (${JSON.stringify(v12[key])}) is not read any more: write language rules in _bmad/custom/rules.toml.`);
@@ -501,7 +501,7 @@ function planRestores(projectDir, v12, effective, core, { inUserLayer = () => fa
     'install_learning',
   ]);
   for (const key of Object.keys(v12)) {
-    if (!known.has(key)) notes.push(`${key} is not a Skill Forge 13 setting: it stays in the backup copy of config.yaml.`);
+    if (!known.has(key)) notes.push(`${key} is not a setting of Skill Forge 13 or later: it stays in the backup copy of config.yaml.`);
   }
   return { restores, notes };
 }

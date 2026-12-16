@@ -256,7 +256,7 @@ async function removeOutputScaffolding(projectDir, manifest) {
 
 module.exports = {
   command: 'uninstall',
-  description: 'Remove a Skill Forge 12 install (for Skill Forge 13, print the bmad and skills CLI steps)',
+  description: 'Remove a Skill Forge 12 install (for Skill Forge 13 or later, print the bmad and skills CLI steps)',
   options: [],
   removeOutputScaffolding,
   action: async () => {
@@ -297,7 +297,7 @@ module.exports = {
             'No manifest found: uninstall removes a Skill Forge 12 install by its manifest.\n' +
               'In a BMAD v6 project, reinstall to write one, then run uninstall again:\n' +
               'npx bmad-module-skill-forge@12 install\n' +
-              'In a BMAD v7 project, install Skill Forge 13, then move these files into a backup. Run:\n' +
+              'In a BMAD v7 project, install Skill Forge 13 or later, then move these files into a backup. Run:\n' +
               commands().migrateByHand,
           );
         } else {

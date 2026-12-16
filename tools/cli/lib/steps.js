@@ -240,10 +240,10 @@ function v6UpgradeText(version = PACKAGE_VERSION, v6Install = null) {
     ? `Stay on Skill Forge 12 by pinning its BMAD v6 custom source to ${LAST_V12_TAG}: "${v6PinCommand(v6Install)}" (${v6PinNotes(v6Install).join(' ')})`
     : `Stay on Skill Forge 12 ("${c.stayOn12Update}")`;
   return (
-    'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), and Skill Forge 13 is a BMAD v7 module, ' +
+    'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), and Skill Forge 13 or later is a BMAD v7 module, ' +
     `so it cannot be set up here. ${stay}, or move the project to BMAD v7 first: ` +
     `back up _bmad/ and _bmad-output/ (or commit them), run "${c.bmadV7Install}", then ask your agent to run "${c.setupAll}", ` +
-    `which cleans up what BMAD v6 left. Then "${c.helperInstall}" prints the Skill Forge 13 steps, from installing Skill Forge on.`
+    `which cleans up what BMAD v6 left. Then "${c.helperInstall}" prints the Skill Forge steps from there.`
   );
 }
 
@@ -258,22 +258,22 @@ function stayOn12Lines({ command, version = PACKAGE_VERSION, v6Install = null })
   const c = commands('0');
   const stay = v6Install?.customSkf
     ? [
-        `Skill Forge 13 is a BMAD v7 module. Skill Forge 12 is a custom module of BMAD v6's installer here: stay on it by pinning that source to ${LAST_V12_TAG}:`,
+        `Skill Forge 13 or later is a BMAD v7 module. Skill Forge 12 is a custom module of BMAD v6's installer here: stay on it by pinning that source to ${LAST_V12_TAG}:`,
         `    ${cmd(v6PinCommand(v6Install))}`,
         ...v6PinNotes(v6Install).map((note) => chalk.dim(`    ${note}`)),
       ]
     : [
-        'Skill Forge 13 is a BMAD v7 module. Stay on Skill Forge 12:',
+        'Skill Forge 13 or later is a BMAD v7 module. Stay on Skill Forge 12:',
         `    ${cmd(command === 'update' ? c.stayOn12Update : c.stayOn12Install)}`,
       ];
   return [
     'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools).',
     ...stay,
     '',
-    'To move to Skill Forge 13, upgrade the project to BMAD v7 first:',
+    'To move to Skill Forge 13 or later, upgrade the project to BMAD v7 first:',
     ...v6UpgradeSteps(),
     chalk.dim(
-      `Then run ${commands(version).helperInstall} again: it prints the Skill Forge 13 steps, from installing Skill Forge on (the bmad skill is in place by then).`,
+      `Then run ${commands(version).helperInstall} again: it prints the Skill Forge steps from there (the bmad skill is in place by then).`,
     ),
   ];
 }

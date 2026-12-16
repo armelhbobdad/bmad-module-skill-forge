@@ -237,11 +237,11 @@ class SkillsCliInstallError extends Error {
     let message;
     if (v6) {
       message =
-        `Skill Forge 13 files are in this project:\n${listed}\n` +
-        'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), where Skill Forge 13 ' +
+        `Files of Skill Forge 13 or later are in this project:\n${listed}\n` +
+        'This project uses BMAD v6 (_bmad/_config/manifest.yaml, and no BMAD v7 core tools), where Skill Forge 13 or later ' +
         'cannot run and migrate cannot move Skill Forge 12 aside. To remove Skill Forge 12, ' +
         (records.some((record) => record.endsWith('bmod.toml'))
-          ? `first remove the Skill Forge 13 skills with "${c.skillsRemove}" (pick bmod-skf and the skf-* skills), then `
+          ? `first remove the skills of Skill Forge 13 or later with "${c.skillsRemove}" (pick bmod-skf and the skf-* skills), then `
           : '') +
         `run "${c.stayOn12Uninstall}"` +
         (scripts ? ', which removes _bmad/skf/ whole, its scripts/ folder included' : '') +
@@ -250,14 +250,14 @@ class SkillsCliInstallError extends Error {
       message =
         `Skill Forge 13 or later is installed for the user, in the home folder:\n${listed}\n` +
         'The Skill Forge 12 uninstall would not touch it, but it would delete the Skill Forge 12 settings, which moving ' +
-        `this project to Skill Forge 13 keeps: "${c.helperInstall}" prints those steps, whose "${c.migrate}" step moves ` +
+        `this project to Skill Forge 13 or later keeps: "${c.helperInstall}" prints those steps, whose "${c.migrate}" step moves ` +
         'the Skill Forge 12 files into a backup and restores those settings. To remove Skill Forge 12 alone, run ' +
         `"${c.stayOn12Uninstall}". Nothing was changed.`;
     } else {
       message =
         `Skill Forge 13 or later is installed or set up for this project:\n${listed}\n` +
-        `The Skill Forge 12 uninstall would delete what Skill Forge 13 uses: ${atRiskText}. ` +
-        `Move the Skill Forge 12 files into a backup instead: run ${c.migrateByHand}. To remove Skill Forge 13, ` +
+        `The Skill Forge 12 uninstall would delete what Skill Forge 13 or later uses: ${atRiskText}. ` +
+        `Move the Skill Forge 12 files into a backup instead: run ${c.migrateByHand}. To remove Skill Forge 13 or later, ` +
         'ask the bmad skill to remove module skf, then run "npx skills remove". Nothing was changed.';
     }
     super(message);

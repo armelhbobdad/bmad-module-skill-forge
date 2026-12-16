@@ -45,7 +45,7 @@ function installLines(state, version) {
 
 module.exports = {
   command: 'install',
-  description: 'Print the steps that install Skill Forge 13 (skills CLI and bmad setup); changes nothing',
+  description: 'Print the steps that install Skill Forge 13 or later (skills CLI and bmad setup); changes nothing',
   options: [],
   installLines,
   // Returns rather than exiting, so skf-cli.js prints the update notice after it.

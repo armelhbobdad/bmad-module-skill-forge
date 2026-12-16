@@ -39,7 +39,7 @@ Skill Forge 14 is the same module, set up and migrated the same way, so these st
   - BMAD's clean-up leaves a second backup, `.v6-v7-migration-backup-<datetime>/`, a full copy of `_bmad/`. [Rolling back](#rolling-back) puts Skill Forge 12 back on the BMAD v7 project; BMAD v6's own files come back only from BMAD's backup.
 - **A project with no Skill Forge yet:** there is nothing to migrate. Follow [Getting Started → Install](/docs/getting-started.md#install).
 
-Not sure which one you have? `npx bmad-module-skill-forge status` reports which Skill Forge the project holds (13, 12, both or none) and the Skill Forge 12 files a migration would move.
+Not sure which one you have? `npx bmad-module-skill-forge status` reports which Skill Forge the project holds (13 or later, 12, both or none) and the Skill Forge 12 files a migration would move.
 
 ## Before you start
 
@@ -204,6 +204,6 @@ Your skills, your forge workspace and Ferris's memory were never moved. Once you
 
 These steps put back Skill Forge 12's own install, on a BMAD v7 project. Skill Forge 12 added as a custom module of BMAD v6's installer runs only on BMAD v6, so going back means going back to BMAD v6 too, from the `.v6-v7-migration-backup-<datetime>/` folder BMAD's clean-up made.
 
-## Not supported in 13.0.0
+## Not supported
 
-Installing Skill Forge 13 from the repository's `.claude-plugin/marketplace.json` is not supported in 13.0.0: install it with the skills CLI and set it up with `bmad setup skf`. That covers a Claude Code plugin install, which is not verified, of the plugin now named `skf` (`skill-forge` before 13.0.0), and BMAD v6's custom-module installer (`npx bmad-method@6 install` with this repository as a custom source), which reads that file and stops on Skill Forge 13 before it changes the project. To keep Skill Forge 12 through BMAD v6, pin that source to `@v12.0.1` with the command `npx bmad-module-skill-forge@13 update` prints for the project, as [Who upgrades](#who-upgrades) says.
+Installing Skill Forge 13 or later from the repository's `.claude-plugin/marketplace.json` is not supported: install it with the skills CLI and set it up with `bmad setup skf`. That covers a Claude Code plugin install, which is not verified, of the plugin now named `skf` (`skill-forge` before 13.0.0), and BMAD v6's custom-module installer (`npx bmad-method@6 install` with this repository as a custom source), which reads that file and stops on Skill Forge 13 or later before it changes the project. To keep Skill Forge 12 through BMAD v6, pin that source to `@v12.0.1` with the command `npx bmad-module-skill-forge@13 update` prints for the project, as [Who upgrades](#who-upgrades) says.

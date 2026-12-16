@@ -51,7 +51,7 @@ function planLines(plan, { preview = false } = {}) {
   }
   if (plan.preflight && !plan.preflight.ok) {
     lines.push(
-      chalk.yellow('Nothing left to migrate, but Skill Forge 13 cannot start: skf-preflight.py --config-only halts with'),
+      chalk.yellow('Nothing left to migrate, but Skill Forge 13 or later cannot start: skf-preflight.py --config-only halts with'),
       chalk.yellow(`  ${plan.preflight.code ?? plan.preflight.status}: ${plan.preflight.error}`),
     );
     for (const note of plan.notes) lines.push(chalk.dim(`Note: ${note}`));
@@ -80,7 +80,7 @@ function planLines(plan, { preview = false } = {}) {
   if (restored.length > 0) {
     lines.push('', `Restore these Skill Forge 12 settings under [modules.skf] in ${plan.configFile}:`);
     for (const restore of restored) {
-      const now = restore.unusable ? 'which Skill Forge 13 cannot use' : 'the default';
+      const now = restore.unusable ? 'which Skill Forge 13 or later cannot use' : 'the default';
       lines.push(`  ${restore.key} = ${JSON.stringify(restore.value)}  ${chalk.dim(`(now ${JSON.stringify(restore.effective)}, ${now})`)}`);
     }
   } else {
@@ -94,7 +94,7 @@ function planLines(plan, { preview = false } = {}) {
     lines.push('', settings[plan.v12Config] ?? settings.none);
   }
   if (replaced.length > 0) {
-    lines.push('', `Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf] in ${plan.configFile}:`);
+    lines.push('', `Replace these values Skill Forge 13 or later cannot use with its defaults, under [modules.skf] in ${plan.configFile}:`);
     for (const restore of replaced) {
       lines.push(`  ${restore.key} = ${JSON.stringify(restore.value)}  ${chalk.dim(`(now ${JSON.stringify(restore.effective)})`)}`);
     }
@@ -122,11 +122,12 @@ function planLines(plan, { preview = false } = {}) {
  */
 function agentLines(plan, version) {
   if (plan.agentsLeft.length === 0) return [];
-  const c = commands(plan.installedVersion ?? version);
+  const at = plan.installedVersion ?? version;
+  const c = commands(at);
   return [
-    chalk.yellow('These IDEs had Skill Forge 12 and have no Skill Forge 13 skills in their skills folder:'),
+    chalk.yellow('These IDEs had Skill Forge 12 and have no skills of Skill Forge 13 or later in their skills folder:'),
     ...plan.agentsLeft.map((agent) => chalk.yellow(`  ${agent.name} (${agent.folder}/)`)),
-    chalk.dim(`Install Skill Forge 13 for them with ${c.skf} and pick those agents.`),
+    chalk.dim(`Install Skill Forge ${at} for them with ${c.skf} and pick those agents.`),
   ];
 }
 
@@ -141,8 +142,8 @@ function restoredLine(restores) {
     parts.push(
       count(
         defaults,
-        'value Skill Forge 13 cannot use replaced with its default',
-        'values Skill Forge 13 cannot use replaced with their defaults',
+        'value Skill Forge 13 or later cannot use replaced with its default',
+        'values Skill Forge 13 or later cannot use replaced with their defaults',
       ),
     );
   return parts.join(' and ');
@@ -179,7 +180,7 @@ async function confirmApply() {
 
 module.exports = {
   command: 'migrate',
-  description: 'Move a Skill Forge 12 install into a backup and restore its settings, once Skill Forge 13 is set up',
+  description: 'Move a Skill Forge 12 install into a backup and restore its settings, once Skill Forge 13 or later is set up',
   options: [
     ['--project-root <path>', 'the project folder (default: the current folder)'],
     ['--dry-run', 'print the plan and change nothing'],

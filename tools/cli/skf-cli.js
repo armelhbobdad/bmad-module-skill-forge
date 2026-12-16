@@ -27,7 +27,7 @@ const printUpdateNotice = startVersionCheck(packageJson.version);
 program
   .version(packageJson.version)
   .description(
-    'Skill Forge helper CLI. Skill Forge 13 installs through the skills CLI and bmad setup: install and update print the steps, migrate converts a Skill Forge 12 install, status reports.',
+    'Skill Forge helper CLI. Skill Forge 13 or later installs through the skills CLI and bmad setup: install and update print the steps, migrate converts a Skill Forge 12 install, status reports.',
   );
 
 for (const command of [installCommand, updateCommand, migrateCommand, statusCommand, uninstallCommand]) {
