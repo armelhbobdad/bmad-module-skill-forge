@@ -2796,9 +2796,10 @@ def test_step_5_tells_a_fix_from_the_file_hash():
     unguarded = _section(four, "**If `{descriptionGuardHelper}` is missing**", "\n")
     assert "hash" not in unguarded
     report = _section(text, "### 6. Report Validation Results", "### 7. ")
-    assert ("{list the auto-fixed issues: the §3 rewrite note when `{skill_md_changed}` is true, and the §3 "
-            "description-guard note when the guard restored the description}") in report
-    assert ('List beside them the notes §3 recorded, which count nothing: the rewrite note, the guard note, '
+    assert ("{list the auto-fixed issues: the §3 rebuild note when the frontmatter was rebuilt, the §3 rewrite note "
+            "when `{skill_md_changed}` is true, and the §3 description-guard note when the guard restored the "
+            "description}") in report
+    assert ('List beside them the notes §3 recorded, which count nothing: the rebuild notes, the rewrite note, the guard note, '
             '"SKF Skill Check failed", "description guard unavailable" and the guard\'s high-severity issues.') in report
 
 

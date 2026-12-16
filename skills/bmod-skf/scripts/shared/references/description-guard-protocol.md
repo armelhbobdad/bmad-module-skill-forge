@@ -86,6 +86,19 @@ Splitting on whitespace and comparing token lists catches replaced words, trunca
 - **`whitespace-only`**: token streams match but raw strings differ (**not** divergence; do not restore)
 - **`none`**: byte-identical (**not** divergence)
 
+## Rebuild a Frontmatter That Does Not Parse
+
+`capture` cannot read a frontmatter that does not parse, and SKF Skill Check keeps one as it is (its `--fix` refuses to replace it) and scores the skill 70. Where the step that wrote SKILL.md also wrote a `metadata.json` whose `name` and `description` are all its frontmatter holds, it runs, before the capture:
+
+```bash
+uv run {descriptionGuardHelper} \
+    rebuild <skill-md-path> --metadata <metadata.json>
+```
+
+A frontmatter that parses is left alone (`{"rebuilt": false, ...}`, exit 0). One that does not is written again from those two fields, in the file's line ending, and the helper prints `{"rebuilt": true, "cause": "...", "note": "..."}`, the note one line that says what was wrong. That covers a SKILL.md that starts with a byte order mark, has no frontmatter, has one after blank lines, opens it with `--- ` or `----` or closes it with `--- `, `----` or `...`, has no closing line before the body's first Markdown heading, or holds one that is not valid YAML to PyYAML or to SKF Skill Check, which also refuses a repeated key, or one with no keys at all.
+
+The helper reads the frontmatter line by line and keeps the body as written, though a line indented under the frontmatter's keys is read as YAML, even after a blank line. The frontmatter ends at a closing line, with a `#` comment just above it read as YAML, or at a Markdown heading at column 0, where the body of a frontmatter with no closing line starts (SKF Skill Check would close it at the body's first `---` thematic break). It exits 1 and leaves the file as it was when a line it would replace could be body text (a code fence, a line that is neither YAML nor a heading, as in a frontmatter that is a YAML list or a single value, a `key:` line after a blank line, a `#` line that could be a comment or a heading), when text other than blank lines, and no heading, comes before the frontmatter, when nothing tells where the body starts, or when `metadata.json` cannot be read or holds no non-empty `name` and `description`. It exits 2 with `rebuild_error` in its JSON when the rewrite does not read back or cannot be written. Quick Skill is the one caller: Create Skill reads the frontmatter when it sanitizes the description, before its `metadata.json` exists, and has one that does not parse fixed or stops there, and Update Skill keeps the frontmatter of the version it updates.
+
 ## Post-Restore Re-Validation (Optional)
 
 Skills that run frontmatter compliance checks (e.g. `skf-create-skill validate.md`) should additionally re-validate the restored description against the frontmatter contract after restore: a restored value must still satisfy the length limit and required-field shape. (create-skill also checks the final description for angle brackets, in its validate §6, after every tool has run.) Run the frontmatter validator the calling step resolves (create-skill resolves `{frontmatterValidator}` from its `frontmatterValidatorHelper`):
@@ -104,4 +117,4 @@ Previously, each tool invocation in each calling stage carried its own copy of t
 
 - skills/skf-create-skill/references/validate.md: wraps SKF Skill Check's `check --fix` (§2) and the `skf-shard-body.py` body split (§4). Runs the optional post-restore re-validation.
 - skills/skf-update-skill/references/verify-publish.md: wraps SKF Skill Check's `check --fix` in §7 and the `skf-shard-body.py` body split in the `body-split.md` §7 loads, then re-checks the [MANUAL] blocks. Does not run post-restore re-validation.
-- skills/skf-quick-skill/references/write-and-validate.md: wraps SKF Skill Check's `check --fix` in §3, which also states the restore and empty-snapshot rules. With no guard helper it runs SKF Skill Check without `--fix`. Does not run post-restore re-validation.
+- skills/skf-quick-skill/references/write-and-validate.md: wraps SKF Skill Check's `check --fix` in §3, which also states the restore and empty-snapshot rules, and first rebuilds a frontmatter that does not parse from the package's `metadata.json`. With no guard helper it runs SKF Skill Check without `--fix`. Does not run post-restore re-validation.
