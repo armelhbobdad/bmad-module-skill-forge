@@ -557,9 +557,11 @@ def test_provenance_writes_the_maps_header(tmp_path):
     target = tmp_path / "provenance-map.json"
     _provenance(path, target, {"source_repo": "https://github.com/o/r", "source_commit": None})
     written = _load(target)
-    assert list(written) == ["provenance_version", "skill_name", "skill_type", "source_repo", "source_commit",
-                             "source_ref", "generated_at", "entries"]
+    assert list(written) == ["provenance_version", "signature_format", "skill_name", "skill_type", "source_repo",
+                             "source_commit", "source_ref", "generated_at", "entries"]
     assert (written["provenance_version"], written["skill_name"], written["skill_type"]) == ("2.0", "demo", "single")
+    # the shape of its signatures, which the structural diff reads to tell an older map (N08)
+    assert written["signature_format"] == 2
     assert (written["source_commit"], written["source_ref"]) == (None, None)
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", written["generated_at"])
     _provenance(path, target)

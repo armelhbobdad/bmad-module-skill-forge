@@ -776,6 +776,36 @@ class TestRenameCandidates:
         out = mod.rename_candidates(_classify([], []), diff, {"entries": []}, None, None, "Forge+")
         assert out["category_c"]["renamed_exports"] == []
 
+    @pytest.mark.parametrize(("signature_format", "paired"), [(None, True), (2, False)],
+                             ids=["older-map", "todays-map"])
+    def test_an_older_maps_signatures_pair_with_todays_runner(self, signature_format, paired) -> None:
+        """N08: a map written before the markers and the body cut holds `close(client, timeout)` and `void {}`
+        where today's runner reads `close(client, *, timeout)` and `void`; at Forge the files still pair, as
+        Category B's diff of that map reads them alike. A map in today's format is taken at its word."""
+        entries = [
+            {"export_name": "close", "export_type": "function", "source_file": "pkg/old.py", "source_line": 1,
+             "params": ["client: Client", "timeout: float = 5.0"], "return_type": "None"},
+            {"export_name": "reset", "export_type": "function", "source_file": "pkg/old.py", "source_line": 5,
+             "params": ["force: bool = False"], "return_type": "None"},
+            {"export_name": "noop", "export_type": "function", "source_file": "src/old.ts", "source_line": 1,
+             "params": [], "return_type": "void {}"}]
+        today = {"close": ["client: Client", "*", "timeout: float = 5.0"], "reset": ["*", "force: bool = False"]}
+        runner = {"exports": [
+            {"export_name": name, "export_type": "function", "source_file": "pkg/new.py", "source_line": i + 1,
+             "params": params, "return_type": "None", "language": "python", "confidence": "T1",
+             "extraction_method": "ast-grep"} for i, (name, params) in enumerate(today.items())] + [
+            {"export_name": "noop", "export_type": "function", "source_file": "src/new.ts", "source_line": 1,
+             "params": [], "return_type": "void", "language": "typescript", "confidence": "T1",
+             "extraction_method": "ast-grep"}]}
+        provenance = {"provenance_version": "2.0", "entries": entries}
+        if signature_format is not None:
+            provenance["signature_format"] = signature_format
+        out = mod.rename_candidates(_classify(["pkg/old.py", "src/old.ts"], ["pkg/new.py", "src/new.ts"]), None,
+                                    provenance, runner, None, "Forge")
+        pairs = [{"old_path": "pkg/old.py", "new_path": "pkg/new.py"},
+                 {"old_path": "src/old.ts", "new_path": "src/new.ts"}]
+        assert out["category_c"]["renamed_files"] == (pairs if paired else [])
+
     def test_an_export_moved_to_an_added_file_names_its_old_file(self) -> None:
         diff = {"removed": [{"name": "search", "type": "function", "file": "pkg/api.py", "line": 5,
                              "params": ["q"], "return_type": None}], "added": []}

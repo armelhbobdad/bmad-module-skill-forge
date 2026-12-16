@@ -129,6 +129,23 @@ Canonicalization (applied symmetrically to BOTH sides before matching):
   (skf-extraction-inventory.py typed_param: `name: type`, `name?: type`,
   ` = default`), so a runner's export compares with the map's entry.
 
+  Signature format (keyed on the baseline's header): a provenance map that
+  skf-extraction-inventory.py writes carries `signature_format: 2`, the
+  shape whose params keep Python's `/` and bare `*` markers and whose
+  return_type holds no one-line body. A baseline with no such stamp (a map
+  written before it, or any other inventory), or a smaller number, predates
+  that shape, so a difference between an older map and today's extractor is
+  the extractor's, not the source's. Both sides then take the older shape
+  first, two more transforms:
+    - legacy-parameter-markers : drop a bare `/` or `*` item from params.
+    - legacy-return-type-body  : cut a one-line body from a TS, JS, Rust or
+                                 Go return type (by the entry's language,
+                                 else its file's extension), by
+                                 skf-extract-public-api.py's rule, so
+                                 `void {}` == `void`.
+  A stamped baseline is compared as it is. An entry's `async` key is never
+  compared, so a map written before it reports none.
+
 Change detection:
   The diffed fields are type (compared through export-type, below),
   signature, params, return_type and line. A field is only compared when
@@ -282,6 +299,75 @@ def _typed_params(params: object, language: object) -> object:
         spec.loader.exec_module(_INVENTORY)
     lang = language if isinstance(language, str) else None
     return [s for s in (_INVENTORY.typed_param(p, lang) for p in params) if s is not None]
+
+
+# The signature_format of a provenance map whose signatures keep Python's
+# `/` and bare `*` markers and no one-line body in a return type: the
+# skf-extraction-inventory.py that writes them stamps it in the map's
+# header. An older map has no stamp.
+SIGNATURE_FORMAT = 2
+_LEGACY_MARKERS = frozenset({"/", "*"})
+# The languages whose one-line bodies an older extractor left in a return
+# type, by file extension for an entry that names no language.
+_BODY_LANGUAGES = {".ts": "typescript", ".tsx": "typescript", ".mts": "typescript", ".cts": "typescript",
+                   ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+                   ".rs": "rust", ".go": "go"}
+_EXTRACTOR = None
+
+
+def legacy_signatures(signature_format: object) -> bool:
+    """True when a map's signature_format predates SIGNATURE_FORMAT (no
+    stamp, or a smaller number): its signatures are in the older shape."""
+    if isinstance(signature_format, bool) or not isinstance(signature_format, int):
+        return True
+    return signature_format < SIGNATURE_FORMAT
+
+
+def _body_language(language: object, file: object) -> str | None:
+    if isinstance(language, str) and language in ("typescript", "tsx", "javascript", "jsx", "rust", "go"):
+        return language
+    if isinstance(file, str):
+        return _BODY_LANGUAGES.get(Path(file).suffix.lower())
+    return None
+
+
+def _without_body(return_type: object, language: str) -> object:
+    """A return type less the one-line body an older extractor left in it
+    (`void {}` -> `void`), by skf-extract-public-api.py's rule (loaded once
+    from this folder); a type with no body as it is."""
+    global _EXTRACTOR
+    if not isinstance(return_type, str):
+        return return_type
+    if _EXTRACTOR is None:
+        path = Path(__file__).resolve().parent / "skf-extract-public-api.py"
+        spec = importlib.util.spec_from_file_location("skf_extract_public_api", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        _EXTRACTOR = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_EXTRACTOR)
+    cut = _EXTRACTOR._return_without_body(return_type, language)
+    if cut is None:
+        return return_type
+    return cut or None
+
+
+def legacy_shape(params: object, return_type: object, language: object, file: object,
+                 transform_counts: collections.Counter | None = None) -> tuple[object, object]:
+    """params (in the map's typed form) and return_type in the shape both
+    sides of a diff against an older map share: no bare `/` or `*` item in
+    params, no one-line body in a TS, JS, Rust or Go return type. Counts
+    each transform that fires in transform_counts."""
+    counts = transform_counts if transform_counts is not None else collections.Counter()
+    if isinstance(params, (list, tuple)) and any(isinstance(p, str) and p.strip() in _LEGACY_MARKERS for p in params):
+        params = type(params)(p for p in params if not (isinstance(p, str) and p.strip() in _LEGACY_MARKERS))
+        counts["legacy-parameter-markers"] += 1
+    body_language = _body_language(language, file)
+    if body_language is not None:
+        cut = _without_body(return_type, body_language)
+        if cut != return_type:
+            return_type = cut
+            counts["legacy-return-type-body"] += 1
+    return params, return_type
 
 
 # Fields compared for change detection (in order).
@@ -597,11 +683,14 @@ def _normalize_entries(
     entries: list[dict],
     reexport_map: dict[str, str],
     transform_counts: collections.Counter,
+    legacy: bool = False,
 ) -> dict[tuple, dict]:
     """Build a dict of canonicalized records keyed by (name, file).
 
     Applies field-name aliasing, signature canonicalization, and re-export
-    name resolution. Accumulates fired-transform counts into transform_counts.
+    name resolution; with legacy (a baseline map older than
+    SIGNATURE_FORMAT), legacy_shape's params and return_type. Accumulates
+    fired-transform counts into transform_counts.
     Nameless entries are skipped. The key holds the file in _file_key's form;
     the record keeps it as written. When one (name, file) repeats, the entry
     on the first line wins, whatever order the inventory lists them in (an
@@ -623,13 +712,18 @@ def _normalize_entries(
         # Normalized record: also the public entry shape emitted in
         # added[]/removed[], so both sides render into one consistent table
         # regardless of the input shape they came from.
+        file = _first(entry, "file", "source_file")
+        params = _typed_params(entry.get("params"), entry.get("language"))
+        return_type = entry.get("return_type")
+        if legacy:
+            params, return_type = legacy_shape(params, return_type, entry.get("language"), file, transform_counts)
         record = {
             "name": name,
             "type": _first(entry, "type", "export_type"),
             "signature": _canon_value(entry.get("signature"), transform_counts),
-            "params": _canon_value(_typed_params(entry.get("params"), entry.get("language")), transform_counts),
-            "return_type": _canon_value(entry.get("return_type"), transform_counts),
-            "file": _first(entry, "file", "source_file"),
+            "params": _canon_value(params, transform_counts),
+            "return_type": _canon_value(return_type, transform_counts),
+            "file": file,
             "line": _first(entry, "line", "source_line"),
             "confidence": entry.get("confidence"),
             "extraction_method": entry.get("extraction_method"),
@@ -925,6 +1019,7 @@ def diff_inventories(
     group_by: str | None = None,
     sources: tuple[str, str] = ("the baseline inventory", "the current inventory"),
     files: list[str] | None = None,
+    signature_format: object = None,
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
@@ -933,7 +1028,10 @@ def diff_inventories(
     unchanged_count, applied_transforms; with group_by, group_by and
     groups; and with files, file_scope (see the module docstring). files
     limits the diff to the exports of those files, and every other export
-    is taken as unchanged.
+    is taken as unchanged. signature_format is the baseline map's (the
+    CLI reads it from the baseline's header): below SIGNATURE_FORMAT, or
+    None, both sides' signatures take the older shape (see the module
+    docstring).
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
@@ -951,6 +1049,7 @@ def diff_inventories(
     reexport_map = reexport_map or {}
     transform_counts: collections.Counter = collections.Counter()
     scope = None if files is None else {key for key in map(_file_key, files) if key}
+    legacy = legacy_signatures(signature_format)
 
     base_groups: dict[str | None, list] = collections.defaultdict(list)
     curr_groups: dict[str | None, list] = collections.defaultdict(list)
@@ -973,7 +1072,7 @@ def diff_inventories(
             # they need is not reported: they are in no list and no count.
             outside = {
                 side: _normalize_entries(
-                    [e for e in entries if not _in_scope(e, scope)], reexport_map, collections.Counter()
+                    [e for e in entries if not _in_scope(e, scope)], reexport_map, collections.Counter(), legacy
                 )
                 for side, entries in (("baseline", base_part), ("current", curr_part))
             }
@@ -983,8 +1082,8 @@ def diff_inventories(
             base_part = [e for e in base_part if _in_scope(e, scope)]
             curr_part = [e for e in curr_part if _in_scope(e, scope)]
         part = _diff_records(
-            _normalize_entries(base_part, reexport_map, transform_counts),
-            _normalize_entries(curr_part, reexport_map, transform_counts),
+            _normalize_entries(base_part, reexport_map, transform_counts, legacy),
+            _normalize_entries(curr_part, reexport_map, transform_counts, legacy),
             unchanged_names,
             transform_counts,
         )
@@ -1142,6 +1241,7 @@ def main(argv: list[str] | None = None) -> int:
             baseline_entries, current_entries, reexport_map, args.group_by,
             sources=(str(baseline_path), str(current_path)),
             files=files,
+            signature_format=baseline_data.get("signature_format") if isinstance(baseline_data, dict) else None,
         )
     except ValueError as exc:
         return _fail(str(exc))

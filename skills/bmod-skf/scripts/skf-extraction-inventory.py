@@ -124,7 +124,12 @@ Subcommands:
            else null), provenance_version (default
            "2.0"), skill_name (default the inventory's), skill_type
            (default "single") and generated_at (default now, ISO-8601
-           UTC); any other key is refused. entries[] holds the entry of
+           UTC); any other key is refused. The header also carries
+           signature_format 2, after provenance_version: the shape of the
+           signatures the entries hold (Python's `/` and bare `*` markers
+           kept, no one-line body in a return type), which
+           skf-structural-diff.py reads to tell a map written before it
+           from one written after. entries[] holds the entry of
            every export of the inventory, in its order, but one marked
            `public: false` (off a public-api skill's public surface, which
            neither entries[] nor `unsigned` lists): export_name,
@@ -962,10 +967,21 @@ def map_header(data: dict, given) -> dict:
     return {key: given[key] if key in given else defaults.get(key, default) for key, default in MAP_HEADER.items()}
 
 
+# The shape of the signatures a map this writes holds: Python's `/` and bare `*` markers kept, no one-line body in a
+# return type. skf-structural-diff.py reads a map without it (or with a smaller one) as older, and compares its
+# signatures in the older shape.
+SIGNATURE_FORMAT = 2
+
+
 def provenance_map(data: dict, header) -> tuple[dict, list[str]]:
     """(the provenance map of the inventory, the functions with no params)."""
     entries, unsigned = provenance_entries(data)
-    return {**map_header(data, header), "entries": entries}, unsigned
+    doc: dict = {}
+    for key, value in map_header(data, header).items():
+        doc[key] = value
+        if key == "provenance_version":
+            doc["signature_format"] = SIGNATURE_FORMAT
+    return {**doc, "entries": entries}, unsigned
 
 
 def add_map_entries(provenance: dict, payload, off: frozenset = frozenset()) -> tuple[int, int, list[dict]]:

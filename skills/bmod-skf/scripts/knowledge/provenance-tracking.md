@@ -37,6 +37,7 @@ With provenance tracking:
 ```json
 {
   "provenance_version": "2.0",
+  "signature_format": 2,
   "skill_name": "express-skill",
   "skill_type": "single",
   "source_repo": "https://github.com/expressjs/express",

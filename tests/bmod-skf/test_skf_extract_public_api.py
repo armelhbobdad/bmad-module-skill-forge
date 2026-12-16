@@ -3459,6 +3459,7 @@ _INVENTORY_SPEC = importlib.util.spec_from_file_location(
     "skf_extraction_inventory_for_shapes", SCRIPTS / "skf-extraction-inventory.py")
 inventory = importlib.util.module_from_spec(_INVENTORY_SPEC)
 _INVENTORY_SPEC.loader.exec_module(inventory)
+DIFF_PATH = SCRIPTS / "skf-structural-diff.py"
 
 # D2: two public modules with one basename in two packages. Skill Seekers named
 # each API page by basename, so one overwrote the other.
@@ -3519,6 +3520,28 @@ ONE_LINE_BODIES = {
                      "export function plain(x: number) { return x; }\n"),
     "src/lib.rs": "pub fn one() -> u8 { 1 }\npub fn unit() {}\n",
     "cmd/main.go": "package cmd\n\nfunc One() int { return 1 }\n\nfunc Run() { start() }\n",
+}
+
+
+# N08: one source, and the provenance map origin/main's extractor (before the markers, async and the body cut)
+# wrote of it, value for value
+SIGNATURE_FORMATS = {
+    "pyproject.toml": '[project]\nname = "pkg"\nversion = "1.0.0"\n',
+    "pkg/__init__.py": "from .kinds import split, fetch\n",
+    "pkg/kinds.py": ("def split(a, b=1, /, c=2, *, d) -> None:\n    pass\n\n\n"
+                     "async def fetch(url: str, *, timeout: float = 5.0) -> bytes:\n    pass\n"),
+    **ONE_LINE_BODIES,
+}
+OLDER_MAP_SIGNATURES = {
+    ("One", "cmd/main.go"): ([], "int { return 1 }"),
+    ("Run", "cmd/main.go"): ([], "{ start() }"),
+    ("split", "pkg/kinds.py"): (["a", "b = 1", "c = 2", "d"], "None"),
+    ("fetch", "pkg/kinds.py"): (["url: str", "timeout: float = 5.0"], "bytes"),
+    ("noop", "src/index.ts"): ([], "void {}"),
+    ("shape", "src/index.ts"): ([], "{ a: number } { return { a: 1 }; }"),
+    ("plain", "src/index.ts"): (["x: number"], None),
+    ("one", "src/lib.rs"): ([], "u8 { 1 }"),
+    ("unit", "src/lib.rs"): ([], None),
 }
 
 
@@ -3624,6 +3647,41 @@ class TestSkillSeekersShapes:
         assert {e["export_name"]: e["return_type"] for e in entries} == {
             "noop": "void", "shape": "{ a: number }", "plain": None, "one": "u8", "unit": None, "One": "int",
             "Run": None}
+
+    def test_an_older_map_and_a_new_one_of_one_source_show_no_drift(self, tmp_path, capsys) -> None:
+        """N08: the extractor's change is not the source's. Against today's runner, the map written before it
+        (no signature_format) and the one written now (signature_format 2) both diff clean, by the CLI Update
+        Skill's Category B runs, where the older diff read six signatures as changed."""
+        root = _tree(tmp_path, SIGNATURE_FORMATS)
+        list_file = _tree(tmp_path / "lists", {"files.json": json.dumps(sorted(SIGNATURE_FORMATS))})
+        code, out = _full(capsys, root, "--files-from", str(list_file / "files.json"), "--head-cap", "0")
+        assert (code, out["status"]) == (0, "ok")
+        new_map, _ = inventory.provenance_map(_seeded(out), {"source_repo": None, "source_commit": None})
+        assert new_map["signature_format"] == 2
+        older = {k: v for k, v in new_map.items() if k != "signature_format"}
+        older["entries"] = [{key: value for key, value in e.items() if key != "async"} for e in new_map["entries"]]
+        for entry in older["entries"]:
+            entry["params"], entry["return_type"] = OLDER_MAP_SIGNATURES[(entry["export_name"],
+                                                                          entry["source_file"])]
+        assert len(older["entries"]) == len(OLDER_MAP_SIGNATURES)
+        runner = tmp_path / "extraction.json"
+        runner.write_text(json.dumps(out), encoding="utf-8")
+        for name, doc in (("older", older), ("new", new_map)):
+            path = tmp_path / f"{name}-map.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            done = subprocess.run([sys.executable, str(DIFF_PATH), str(path), str(runner)], capture_output=True,
+                                  text=True, timeout=60, check=False)
+            diff = json.loads(done.stdout)
+            assert (done.returncode, diff["summary"]["changed"], diff["unchanged_count"]) == (0, 0, 9), name
+        # the same older map, taken for one in today's format, shows what the version stamp keeps out
+        stamped = tmp_path / "stamped-older-map.json"
+        stamped.write_text(json.dumps({**older, "signature_format": 2}), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(DIFF_PATH), str(stamped), str(runner)], capture_output=True,
+                              text=True, timeout=60, check=False)
+        assert done.returncode == 1
+        assert sorted((c["name"], c["field"]) for c in json.loads(done.stdout)["changed"]) == [
+            ("One", "return_type"), ("fetch", "params"), ("noop", "return_type"), ("one", "return_type"),
+            ("shape", "return_type"), ("split", "params")]
 
     def test_more_defaults_than_plain_positional_parameters(self, tmp_path, capsys) -> None:
         code, out = _full(capsys, _tree(tmp_path, PARAM_KINDS))

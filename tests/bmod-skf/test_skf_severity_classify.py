@@ -670,9 +670,11 @@ CHANGED = [
 ]
 
 
-def _changed_diff(file, base_fields, curr_fields):
+def _changed_diff(file, base_fields, curr_fields, signature_format=2):
+    """The diff of a map in today's signature format (or `signature_format`'s) with one changed export."""
     name = "add" if file == "add.py" else "f"
-    return _diff([_export(name, file, 3, **base_fields)], [_export(name, file, 3, **curr_fields)])
+    return _diff([_export(name, file, 3, **base_fields)], [_export(name, file, 3, **curr_fields)],
+                 signature_format=signature_format)
 
 
 class TestChangedCategory:
@@ -688,6 +690,18 @@ class TestChangedCategory:
         assert (finding["type"], finding["category"]) == ("changed", category)
         assert finding.get("category_choices") == choices
         assert classify_all(first)["findings"][0]["severity"] == severity
+
+    @pytest.mark.parametrize("signature_format", [None, 1])
+    def test_an_older_map_grades_without_the_markers(self, signature_format):
+        """A map written before the markers (no signature_format, or an older one) lists none, so the diff drops
+        them on both sides: a marker alone is no change, and the rest grades as it did before them."""
+        same = _changed_diff("a.py", {"params": ["a", "b = 1"]}, {"params": ["a", "*", "b = 1"]}, signature_format)
+        assert (same["changed"], same["unchanged_count"]) == ([], 1)
+        assert {"transform": "legacy-parameter-markers", "count": 1} in same["applied_transforms"]
+        grown = _changed_diff("a.py", {"params": ["a"]}, {"params": ["a", "/", "*", "b = 1"]}, signature_format)
+        (finding,) = mod.project_diff(grown)
+        assert (finding["category"], classify_all([finding])["findings"][0]["severity"]) == (
+            "optional_parameter", "MEDIUM")
 
     def test_a_signature_python_warns_on_leaves_stderr_empty(self, tmp_path):
         """#1131 review 3: a default such as '\\s+' makes Python's parser
@@ -718,7 +732,7 @@ class TestChangedCategory:
             name = "add" if file == "add.py" else "f"
             base.append(_export(name, f"x{i}/{file}", 3, **base_fields))
             curr.append(_export(name, f"x{i}/{file}", 3, **curr_fields))
-        diff = _diff(base, curr)
+        diff = _diff(base, curr, signature_format=2)
         runs = [classify_all(mod.project_diff(json.loads(json.dumps(diff)))) for _ in range(2)]
         assert runs[0] == runs[1]
         graded = {f["file"]: (f["category"], f["severity"]) for f in runs[0]["findings"]}

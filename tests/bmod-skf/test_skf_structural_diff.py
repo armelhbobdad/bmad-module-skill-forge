@@ -757,6 +757,99 @@ class TestParamsAndReturnType:
             ("params", ["query: str", "limit: int = 10"])]
 
 
+def _marker(name):
+    return {"name": name, "type": None, "default": None, "optional": False}
+
+
+# N08: one source, as an older extractor wrote its map (no `/` or bare `*`, a one-line body in the return type) and
+# as today's runner records it
+OLD_SHAPE = [
+    {"export_name": "split", "export_type": "function", "source_file": "pkg/kinds.py", "source_line": 1,
+     "params": ["a", "b = 1", "c = 2", "d"], "return_type": "None"},
+    {"export_name": "noop", "export_type": "function", "source_file": "src/index.ts", "source_line": 1,
+     "params": [], "return_type": "void {}"},
+    {"export_name": "one", "export_type": "function", "source_file": "src/lib.rs", "source_line": 1,
+     "params": [], "return_type": "u8 { 1 }"},
+    {"export_name": "Run", "export_type": "function", "source_file": "cmd/main.go", "source_line": 3,
+     "params": [], "return_type": "{ start() }"},
+    {"export_name": "shape", "export_type": "function", "source_file": "src/index.ts", "source_line": 2,
+     "params": [], "return_type": "{ a: number }"},
+]
+RUNNER_NOW = [
+    {"export_name": "split", "export_type": "function", "source_file": "pkg/kinds.py", "source_line": 1,
+     "language": "python", "return_type": "None",
+     "params": [{"name": "a", "type": None, "default": None, "optional": False},
+                {"name": "b", "type": None, "default": "1", "optional": True}, _marker("/"),
+                {"name": "c", "type": None, "default": "2", "optional": True}, _marker("*"),
+                {"name": "d", "type": None, "default": None, "optional": False}]},
+    {"export_name": "noop", "export_type": "function", "source_file": "src/index.ts", "source_line": 1,
+     "language": "typescript", "params": [], "return_type": "void"},
+    {"export_name": "one", "export_type": "function", "source_file": "src/lib.rs", "source_line": 1,
+     "language": "rust", "params": [], "return_type": "u8"},
+    {"export_name": "Run", "export_type": "function", "source_file": "cmd/main.go", "source_line": 3,
+     "language": "go", "params": [], "return_type": None},
+    {"export_name": "shape", "export_type": "function", "source_file": "src/index.ts", "source_line": 2,
+     "language": "typescript", "params": [], "return_type": "{ a: number }"},
+]
+NEW_SHAPE = [
+    {**OLD_SHAPE[0], "params": ["a", "b = 1", "/", "c = 2", "*", "d"]},
+    {**OLD_SHAPE[1], "return_type": "void"},
+    {**OLD_SHAPE[2], "return_type": "u8"},
+    {**OLD_SHAPE[3], "return_type": None},
+    OLD_SHAPE[4],
+]
+
+
+class TestSignatureFormat:
+    """N08: today's extractor keeps Python's `/` and `*` and leaves a one-line body out of a return type. A map
+    written before (no signature_format) is compared in its older shape, so the extractor's change is no drift."""
+
+    def test_an_older_map_and_todays_runner_show_no_drift(self):
+        r = diff_inventories(OLD_SHAPE, RUNNER_NOW)
+        assert (r["changed"], r["added"], r["removed"], r["unchanged_count"]) == ([], [], [], 5)
+        assert _transform_count(r, "legacy-parameter-markers") == 1
+        assert _transform_count(r, "legacy-return-type-body") == 3  # void {}, u8 { 1 }, { start() }
+
+    def test_a_map_in_todays_format_and_todays_runner_show_no_drift(self):
+        r = diff_inventories(NEW_SHAPE, RUNNER_NOW, signature_format=2)
+        assert (r["changed"], r["added"], r["removed"], r["unchanged_count"]) == ([], [], [], 5)
+        assert not any(t["transform"].startswith("legacy-") for t in r["applied_transforms"])
+
+    def test_a_stamped_map_is_taken_at_its_word(self):
+        """A map in today's format that lacks a marker lacks it in the source too: that is drift."""
+        r = diff_inventories(OLD_SHAPE[:1], RUNNER_NOW[:1], signature_format=2)
+        assert [(c["field"], c["current_value"]) for c in r["changed"]] == [
+            ("params", ["a", "b = 1", "/", "c = 2", "*", "d"])]
+
+    def test_an_older_map_still_reports_a_real_change(self):
+        grown = [{**RUNNER_NOW[0], "params": RUNNER_NOW[0]["params"] + [_marker("e")]},
+                 {**RUNNER_NOW[1], "return_type": "number"}]
+        r = diff_inventories(OLD_SHAPE[:2], grown)
+        assert [(c["name"], c["field"], c["current_value"]) for c in r["changed"]] == [
+            ("noop", "return_type", "number"), ("split", "params", ["a", "b = 1", "c = 2", "d", "e"])]
+
+    @pytest.mark.parametrize("stamp", [None, 1, "2", True])
+    def test_what_reads_as_older(self, stamp):
+        assert mod.legacy_signatures(stamp) is True
+
+    @pytest.mark.parametrize("stamp", [2, 3])
+    def test_what_reads_as_todays(self, stamp):
+        assert mod.legacy_signatures(stamp) is False
+
+    def test_the_cli_reads_the_stamp_from_the_baselines_header(self, tmp_path):
+        current = _write(tmp_path / "extraction.json", {"exports": RUNNER_NOW})
+        old = _write(tmp_path / "old-map.json", {"provenance_version": "2.0", "entries": OLD_SHAPE})
+        new = _write(tmp_path / "new-map.json", {"provenance_version": "2.0", "signature_format": 2,
+                                                 "entries": NEW_SHAPE})
+        stamped_old = _write(tmp_path / "stamped-old.json", {"provenance_version": "2.0", "signature_format": 2,
+                                                             "entries": OLD_SHAPE})
+        assert _run([str(old), str(current)]).returncode == 0
+        assert _run([str(new), str(current)]).returncode == 0
+        res = _run([str(stamped_old), str(current)])
+        assert res.returncode == 1
+        assert sorted(c["name"] for c in json.loads(res.stdout)["changed"]) == ["noop", "one", "split"]
+
+
 class TestSignatureUnverified:
     """A provenance map holds a signature as params and return_type, an
     audit snapshot as signature text. No field holds it on both sides, so
