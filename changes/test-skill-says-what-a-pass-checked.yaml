@@ -1,0 +1,5 @@
+type: changed
+scope: skf-test-skill
+summary: |
+  A Test Skill report now says what its score measured. The Completeness Score section's Result block gains a `**Checked:**` line, which names each category the score weighed and the export surface Export Coverage was counted against (the Coverage Analysis section's `**Denominator:**` line), and a `**Not checked:**` line: claims the prose makes about behavior, and examples, which no step runs. The run's closing summary repeats both lines. This is wording only: no verdict, score, threshold, exit code or result-file key changes.
+issues: [1315]

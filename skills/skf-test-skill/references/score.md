@@ -119,7 +119,7 @@ When `thresholdFallback` is true, the script accepted a FAIL at the 80% floor: `
 Recommend the next workflow by the **settled verdict** (§3b); §6's settle writes the `nextWorkflow` that matches it.
 
 **IF PASS:**
-- Recommend export-skill: the skill is ready for export.
+- Recommend export-skill: the skill passed the checks the Completeness Score section's **Checked:** line names, so it is ready for export.
 - **Drift override:** if the `{outputFile}` frontmatter's `workspaceDrift`
   is `overridden` (init.md §5b wrote it when the user passed
   `--allow-workspace-drift` AND the workspace HEAD did not match
@@ -168,7 +168,7 @@ If the `analysisConfidence` §3a read is not `full`, add a degradation notice at
 
 ### 8. Report Score
 
-Report the completeness score to the user: the total percentage and PASS/FAIL verdict, the per-category weighted breakdown (already appended to the report in §6), the threshold on the section's **Threshold:** line (80 after a threshold fallback), and the next workflow §5 recommends. On a capped FAIL (§5's **IF FAIL with a cap** branch), show `capReason` and recommend restoring the tooling it names and testing again, not update-skill alone: `nextWorkflow` stays `update-skill`, but no skill edit lifts a cap, and update-skill is needed as well only when the script's `result` is `FAIL` too. When `threshold_fallback` is true, include the fallback notice:
+Report the completeness score to the user: the total percentage and PASS/FAIL verdict, the section's **Checked:** and **Not checked:** lines (what the score measured and what no step checks), the per-category weighted breakdown (already appended to the report in §6), the threshold on the section's **Threshold:** line (80 after a threshold fallback), and the next workflow §5 recommends. On a capped FAIL (§5's **IF FAIL with a cap** branch), show `capReason` and recommend restoring the tooling it names and testing again, not update-skill alone: `nextWorkflow` stays `update-skill`, but no skill edit lifts a cap, and update-skill is needed as well only when the script's `result` is `FAIL` too. When `threshold_fallback` is true, include the fallback notice:
 
 **Threshold fallback:** scored {totalScore}% against {original_threshold}% target: accepted at 80% floor (the Completeness Score section's Threshold Fallback subsection has the details)
 

@@ -247,6 +247,10 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 {If `{run_dir}/score.json` holds a non-null `capReason`:}
 **Cap:** {capReason}
 
+{For a scored run, the Completeness Score section's two lines, unchanged:}
+**Checked:** {its Checked line}
+**Not checked:** {its Not checked line}
+
 {If `thresholdFallback` is present in output frontmatter:}
 **Threshold fallback:** scored {score}% against {originalThreshold} target: accepted at 80% floor (the Completeness Score section's Threshold Fallback subsection has the details)
 
@@ -266,7 +270,7 @@ Run it from `{project-root}` with a bounded timeout (default 60s). On success: l
 **Recommended next step:**
 
 {IF PASS:}
-**export-skill**: This skill is ready for export. Run the export-skill workflow to package it for distribution.
+**export-skill**: This skill passed the checks its Checked line names, so it is ready for export. Run the export-skill workflow to package it for distribution.
 
 {IF PASS_WITH_DRIFT:}
 **update-skill**: The skill scored above threshold, but `--allow-workspace-drift` was in effect: the test ran against workspace HEAD, not `metadata.source_commit`. A conditional PASS is not trustworthy enough to export. Re-sync the source tree to the pinned commit (or re-extract against current HEAD) and re-run test-skill without the drift override before exporting. For a skill built from a folder of your project, prefer re-extracting: checking out the pinned commit moves the whole repository the folder is in.
