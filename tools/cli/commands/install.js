@@ -11,6 +11,7 @@
  */
 
 const chalk = require('chalk');
+const { version: PACKAGE_VERSION } = require('../../../package.json');
 const { bannerLines, brand } = require('../lib/banner');
 const { readProjectState } = require('../lib/project-state');
 const { commands, installSteps, stayOn12Lines, updateSteps } = require('../lib/steps');
@@ -45,18 +46,17 @@ function installLines(state, version) {
 
 module.exports = {
   command: 'install',
-  description: 'Print the steps that install Skill Forge 13 (skills CLI and bmad setup); changes nothing',
+  description: `Print the steps that install Skill Forge ${PACKAGE_VERSION} (skills CLI and bmad setup); changes nothing`,
   options: [],
   installLines,
   // Returns rather than exiting, so skf-cli.js prints the update notice after it.
   action: async () => {
-    const version = require('../../../package.json').version;
     const state = await readProjectState(process.cwd());
-    for (const line of bannerLines(version)) console.log(line);
-    for (const line of installLines(state, version)) console.log(line);
+    for (const line of bannerLines(PACKAGE_VERSION)) console.log(line);
+    for (const line of installLines(state, PACKAGE_VERSION)) console.log(line);
     console.log('');
     console.log(
-      chalk.dim(`  This command installed nothing. ${brand.amber(commands(version).helperStatus)} shows what the project holds.`),
+      chalk.dim(`  This command installed nothing. ${brand.amber(commands(PACKAGE_VERSION).helperStatus)} shows what the project holds.`),
     );
     console.log('');
   },

@@ -1,0 +1,4 @@
+type: fixed
+scope: helper-cli
+summary: |
+  The helper no longer calls a Skill Forge 14 install "Skill Forge 13". On a 14.0.0 install, `npx bmad-module-skill-forge@14 status` printed "State: Skill Forge 13 (skills CLI)" one line above the record's "(version 14.0.0)"; it now prints "Skill Forge 13 or later (skills CLI)". The help text, `migrate`, `uninstall` and the BMAD v6 advice of `install` and `update` name the skills CLI generation the same way, and so does the comment `migrate` writes above a `[modules.skf]` table it adds. A line that names the steps this helper prints names the helper's own version instead, such as "Print the steps that install Skill Forge 14.0.0" in `install --help`. No command, flag, exit code or `migrate --json` key changed.

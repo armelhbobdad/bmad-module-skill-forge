@@ -39,7 +39,7 @@ Skill Forge 14 is the same module, set up and migrated the same way, so these st
   - BMAD's clean-up leaves a second backup, `.v6-v7-migration-backup-<datetime>/`, a full copy of `_bmad/`. [Rolling back](#rolling-back) puts Skill Forge 12 back on the BMAD v7 project; BMAD v6's own files come back only from BMAD's backup.
 - **A project with no Skill Forge yet:** there is nothing to migrate. Follow [Getting Started → Install](/docs/getting-started.md#install).
 
-Not sure which one you have? `npx bmad-module-skill-forge status` reports which Skill Forge the project holds (13, 12, both or none) and the Skill Forge 12 files a migration would move.
+Not sure which one you have? `npx bmad-module-skill-forge status` reports which Skill Forge the project holds (13 or later, 12, both or none) and the Skill Forge 12 files a migration would move.
 
 ## Before you start
 

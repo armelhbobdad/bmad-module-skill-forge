@@ -1484,7 +1484,7 @@ async function testStatus() {
       v12Text.output,
     );
     assert(
-      v12Text.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13`),
+      v12Text.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge ${PACKAGE_VERSION}`),
       'the fixture: status names this release in the install command it prints',
       v12Text.stdout,
     );
@@ -1519,7 +1519,9 @@ async function testStatus() {
         v6CustomText.status === 0 &&
         /State: +Skill Forge 12 \(BMAD v6 custom module\)/.test(v6CustomText.stdout) &&
         !v6CustomText.stdout.includes('npm installer') &&
-        v6CustomText.stdout.includes(`npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge 13`),
+        v6CustomText.stdout.includes(
+          `npx bmad-module-skill-forge@${PACKAGE_VERSION} install prints the steps to Skill Forge ${PACKAGE_VERSION}`,
+        ),
       'a BMAD v6 custom module: status says Skill Forge 12 (BMAD v6 custom module), not npm installer, and points to install',
       v6CustomText.output,
     );
@@ -1567,7 +1569,9 @@ async function testStatus() {
         run.status === 0 &&
           run.stdout.includes('not set up') &&
           !run.stdout.includes('bmad setup skf') &&
-          run.stdout.includes(v7 ? `install Skill Forge 13 first: ${install}` : `Skill Forge 13 needs BMAD v7: ${install}`),
+          run.stdout.includes(
+            v7 ? `install Skill Forge ${PACKAGE_VERSION} first: ${install}` : `Skill Forge 13 or later needs BMAD v7: ${install}`,
+          ),
         `${label}: status does not say to run bmad setup skf, it points to install`,
         run.stdout,
       );
@@ -1896,7 +1900,7 @@ async function testMigrateRuns() {
     );
     const homeEnv = { ...process.env, HOME: recordHome, USERPROFILE: recordHome };
     const addFor = (version) =>
-      `Install Skill Forge 13 for them with npx skills add armelhbobdad/bmad-module-skill-forge#v${version} --skill "*"`;
+      `Install Skill Forge ${version} for them with npx skills add armelhbobdad/bmad-module-skill-forge#v${version} --skill "*"`;
     await setRecord('version = "13.0.7"');
     const recordedText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
     assert(
@@ -2077,7 +2081,7 @@ async function testMigrateRuns() {
     );
     const statusAfter = runCli(preload, ['status'], project, envWithPath(path.join(root, 'nowhere')));
     assert(
-      statusAfter.stdout.includes('Skill Forge 13 (skills CLI)') && !statusAfter.stdout.includes('Skill Forge 12 files'),
+      statusAfter.stdout.includes('Skill Forge 13 or later (skills CLI)') && !statusAfter.stdout.includes('Skill Forge 12 files'),
       'after the migration: status says Skill Forge 13 with no Skill Forge 12 files',
       statusAfter.stdout,
     );
@@ -2168,11 +2172,11 @@ async function testMigrateConfigLayers() {
   const by = `by npx bmad-module-skill-forge migrate (${date}).`;
   for (const [label, sources, expected] of [
     ['Skill Forge 12 values only', ['v12', 'v12'], `# Skill Forge 12 values restored ${by}`],
-    ['defaults only', ['default'], `# Values Skill Forge 13 cannot use replaced with its defaults ${by}`],
+    ['defaults only', ['default'], `# Values Skill Forge 13 or later cannot use replaced with its defaults ${by}`],
     [
       'both',
       ['v12', 'default'],
-      `# Skill Forge 12 values restored, and values Skill Forge 13 cannot use replaced with its defaults, ${by}`,
+      `# Skill Forge 12 values restored, and values Skill Forge 13 or later cannot use replaced with its defaults, ${by}`,
     ],
   ]) {
     const entries = sources.map((source, index) => [index === 0 ? 'sidecar_path' : 'health_check_repo', 'x', source]);
@@ -2372,7 +2376,7 @@ async function testMigrateConfigLayers() {
     assert(
       !('forge_data_folder' in oddRestores) &&
         oddPlan?.notes.some(
-          (note) => note.startsWith('forge_data_folder in Skill Forge 12') && note.includes('a value Skill Forge 13 cannot use'),
+          (note) => note.startsWith('forge_data_folder in Skill Forge 12') && note.includes('a value Skill Forge 13 or later cannot use'),
         ),
       'an SKF 12 folder holding the unfilled {value} template is not restored, with a note',
       JSON.stringify(oddPlan),
@@ -3155,7 +3159,7 @@ async function testUninstallCleansUp() {
     assert(
       run.output.includes('No manifest found') &&
         run.output.includes('npx bmad-module-skill-forge@12 install') &&
-        run.output.includes('In a BMAD v7 project, install Skill Forge 13, then move these files into a backup. Run:') &&
+        run.output.includes('In a BMAD v7 project, install Skill Forge 13 or later, then move these files into a backup. Run:') &&
         run.output.includes(MIGRATE_BY_HAND),
       'no manifest, SKF folder: the action says no manifest was found, how to reinstall on BMAD v6 and how to migrate on v7',
       run.output,
@@ -4225,7 +4229,7 @@ async function testUninstallWithSkillsCliInstall() {
     // root the project does not have.
     assert(
       refused.output.includes(
-        'would delete what Skill Forge 13 uses: its skf-* skill folders and the sidecar _bmad/_memory/forger-sidecar/.',
+        'would delete what Skill Forge 13 or later uses: its skf-* skill folders and the sidecar _bmad/_memory/forger-sidecar/.',
       ) && !refused.output.includes('module root'),
       'Skill Forge 12 beside a 13 record: the refusal names the skill folders and the sidecar, and no module root',
       refused.output,
@@ -4293,14 +4297,14 @@ async function testUninstallWithSkillsCliInstall() {
           `"npx bmad-module-skill-forge@${PACKAGE_VERSION} install" prints those steps, whose "bmad migrate skf" step moves`,
           'To remove Skill Forge 12 alone, run "npx bmad-module-skill-forge@12 uninstall".',
         ],
-        ['would delete what Skill Forge 13 uses', 'skill folders', 'module root', 'sidecar', migrateInstead],
+        ['would delete what Skill Forge 13 or later uses', 'skill folders', 'module root', 'sidecar', migrateInstead],
       ],
       [
         'a [modules.skf] table',
         (dir) => fs.outputFile(path.join(dir, '_bmad', 'config.toml'), SETUP_CONFIG),
         '  [modules.skf] in _bmad/config.toml',
         env,
-        ['would delete what Skill Forge 13 uses: the sidecar _bmad/_memory/forger-sidecar/.', migrateInstead],
+        ['would delete what Skill Forge 13 or later uses: the sidecar _bmad/_memory/forger-sidecar/.', migrateInstead],
         ['skill folders', 'module root', '@12 uninstall'],
       ],
       [
@@ -4309,7 +4313,7 @@ async function testUninstallWithSkillsCliInstall() {
         '  _bmad/skf/scripts/',
         env,
         [
-          'would delete what Skill Forge 13 uses: its module root _bmad/skf/scripts/ and the sidecar _bmad/_memory/forger-sidecar/.',
+          'would delete what Skill Forge 13 or later uses: its module root _bmad/skf/scripts/ and the sidecar _bmad/_memory/forger-sidecar/.',
           migrateInstead,
         ],
         ['skill folders', '@12 uninstall'],
@@ -4409,7 +4413,7 @@ async function testUninstallWithSkillsCliInstall() {
           await fs.outputFile(path.join(dir, '.agents', 'skills', 'skf-forger', 'bmod.toml'), '[skill]\nbmod = "skf"\n');
         },
         '  .agents/skills/bmod-skf/bmod.toml',
-        'first remove the Skill Forge 13 skills with "npx skills remove" (pick bmod-skf and the skf-* skills), then run "npx bmad-module-skill-forge@12 uninstall".',
+        'first remove the skills of Skill Forge 13 or later with "npx skills remove" (pick bmod-skf and the skf-* skills), then run "npx bmad-module-skill-forge@12 uninstall".',
       ],
       [
         "SKF 13's module root",
@@ -5128,7 +5132,7 @@ async function testMigrateLeftoversAndUserFiles() {
     const setUpText = runCli(preload, ['migrate', '--dry-run'], setUp);
     assert(
       setUpText.stdout.includes(
-        'Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf] in _bmad/custom/config.toml:\n' +
+        'Replace these values Skill Forge 13 or later cannot use with its defaults, under [modules.skf] in _bmad/custom/config.toml:\n' +
           '  sidecar_path = "{project-root}/_bmad/_memory/forger-sidecar"  (now "{project-root}/{value}")',
       ) && !setUpText.stdout.includes('Restore these Skill Forge 12 settings'),
       'after setup, as text: the default in place of the template is a value replaced, not a Skill Forge 12 setting restored',
@@ -5153,8 +5157,9 @@ async function testMigrateLeftoversAndUserFiles() {
     );
     const custom6 = await fs.readFile(path.join(setUp, '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => '');
     assert(
-      custom6.startsWith('# Values Skill Forge 13 cannot use replaced with its defaults by npx bmad-module-skill-forge migrate (') &&
-        !custom6.includes('Skill Forge 12 values restored'),
+      custom6.startsWith(
+        '# Values Skill Forge 13 or later cannot use replaced with its defaults by npx bmad-module-skill-forge migrate (',
+      ) && !custom6.includes('Skill Forge 12 values restored'),
       'after setup, applied: the comment in _bmad/custom/config.toml says a default replaced a value, not that SKF 12 values were restored',
       custom6,
     );
@@ -5259,7 +5264,7 @@ async function testMigrateLeftoversAndUserFiles() {
     assert(
       templatePlan.status === 0 &&
         templatePlan.stdout.includes('Settings: none to restore, as there is no Skill Forge 12 _bmad/skf/config.yaml to read.') &&
-        templatePlan.stdout.includes('Replace these values Skill Forge 13 cannot use with its defaults, under [modules.skf]') &&
+        templatePlan.stdout.includes('Replace these values Skill Forge 13 or later cannot use with its defaults, under [modules.skf]') &&
         !templatePlan.stdout.includes('Restore these Skill Forge 12 settings'),
       'no SKF 12 config.yaml, the template sidecar: the plan replaces it with the default and restores no Skill Forge 12 setting',
       templatePlan.stdout,
@@ -5268,7 +5273,7 @@ async function testMigrateLeftoversAndUserFiles() {
     assert(
       templateRun.status === 0 &&
         templateRun.stdout.includes(
-          '1 value Skill Forge 13 cannot use replaced with its default in _bmad/custom/config.toml, read back through resolve_config.py.',
+          '1 value Skill Forge 13 or later cannot use replaced with its default in _bmad/custom/config.toml, read back through resolve_config.py.',
         ) &&
         !templateRun.stdout.includes('settings restored'),
       'no SKF 12 config.yaml, the template sidecar, applied: the done line says a value was replaced, not settings restored',
@@ -5276,7 +5281,9 @@ async function testMigrateLeftoversAndUserFiles() {
     );
     const templateConfig = await fs.readFile(path.join(templateOnly, '_bmad', 'custom', 'config.toml'), 'utf8').catch(() => '');
     assert(
-      templateConfig.startsWith('# Values Skill Forge 13 cannot use replaced with its defaults by npx bmad-module-skill-forge migrate ('),
+      templateConfig.startsWith(
+        '# Values Skill Forge 13 or later cannot use replaced with its defaults by npx bmad-module-skill-forge migrate (',
+      ),
       'no SKF 12 config.yaml, the template sidecar, applied: the comment it writes names a replacement',
       templateConfig,
     );
@@ -5292,14 +5299,16 @@ async function testMigrateLeftoversAndUserFiles() {
         userJson?.status === 'config-error' &&
         userJson.preflight?.code === 'SIDECAR_UNDEFINED' &&
         userJson.restores.length === 0 &&
-        userJson.notes.some((note) => note.includes('in _bmad/custom/config.user.toml, a value Skill Forge 13 cannot use: set it there')),
+        userJson.notes.some((note) =>
+          note.includes('in _bmad/custom/config.user.toml, a value Skill Forge 13 or later cannot use: set it there'),
+        ),
       'an empty sidecar_path in config.user.toml: config-error, exit 1, preflight code, and a note to fix it there, not nothing-to-do',
       userRun.output,
     );
     const userText = runCli(preload, ['migrate', '--dry-run'], userLayer);
     assert(
       userText.status === 1 &&
-        userText.stdout.includes('Nothing left to migrate, but Skill Forge 13 cannot start') &&
+        userText.stdout.includes('Nothing left to migrate, but Skill Forge 13 or later cannot start') &&
         userText.stdout.includes('SIDECAR_UNDEFINED: Cannot initialize.'),
       'config-error, as text: it says SKF cannot start and gives the preflight code and message',
       userText.output,
