@@ -2007,16 +2007,55 @@ class TestQueue:
 
     def test_a_taken_name_gets_the_next_number_and_nothing_is_overwritten(self, tmp_path, monkeypatch):
         monkeypatch.setattr(_mod(), "_queue_stamp", lambda: STAMP)
-        body = _draft(tmp_path)
+        # two findings of one workflow, queued in the same second
+        drafts = [(_draft(tmp_path), TITLE_PREFIX + DESCRIPTION),
+                  (_draft(tmp_path, header=SAMPLE_HEADER.replace(FP_A, FP_B), name=f"{FP_B}-{STAMP}.md"),
+                   TITLE_PREFIX.replace(FP_A, FP_B) + DESCRIPTION)]
         queue_dir = tmp_path / "q"
         queue_dir.mkdir()
         taken = queue_dir / f"hc-skf-test-skill-{STAMP}.md"
         taken.write_text("an earlier finding\n", encoding="utf-8")
-        paths = [_mod().queue(queue_dir, body, TITLE_PREFIX + DESCRIPTION, HEALTH_CHECK_REPO)["path"]
-                 for _ in range(2)]
+        paths = [_mod().queue(queue_dir, body, title, HEALTH_CHECK_REPO)["path"] for body, title in drafts]
         assert [Path(path).name for path in paths] == [f"hc-skf-test-skill-{STAMP}-2.md",
                                                        f"hc-skf-test-skill-{STAMP}-3.md"]
         assert taken.read_text(encoding="utf-8") == "an earlier finding\n"
+
+    def test_a_finding_already_queued_is_not_queued_again(self, tmp_path):
+        """The dogfood run's 77 queued findings were 62 defects: a fingerprint already in the queue writes nothing."""
+        queue_dir = tmp_path / "q"
+        code, out, err = _queue(queue_dir, _draft(tmp_path))
+        assert code == 0, err
+        first = json.loads(out)
+        assert first["already_queued"] is False
+        # the same defect found again by a later run, its draft worded otherwise below the header
+        again = _draft(tmp_path, rest="\n## Finding\nThe same defect, seen again.\n", name=f"{FP_A}-later.md")
+        code, out, err = _queue(queue_dir, again)
+        assert code == 0, err
+        second = json.loads(out)
+        assert second == {"path": first["path"], "commands": first["commands"], "already_queued": True}
+        assert [entry.name for entry in queue_dir.iterdir()] == [Path(first["path"]).name]
+        assert Path(first["path"]).read_bytes() == (tmp_path / "bodies" / f"{FP_A}-{STAMP}.md").read_bytes()
+        # another fingerprint is queued
+        other = _draft(tmp_path, header=SAMPLE_HEADER.replace(FP_A, FP_B), name=f"{FP_B}-{STAMP}.md")
+        code, out, err = _queue(queue_dir, other, title=TITLE_PREFIX.replace(FP_A, FP_B) + DESCRIPTION)
+        assert code == 0, err
+        assert json.loads(out)["already_queued"] is False and len(list(queue_dir.iterdir())) == 2
+
+    def test_only_a_queue_file_that_opens_with_the_fingerprint_matches(self, tmp_path):
+        queue_dir = tmp_path / "q"
+        queue_dir.mkdir()
+        # a file that only mentions the fingerprint, a section fingerprint equal to it, a draft that is no queue file
+        (queue_dir / "hc-skf-test-skill-mention.md").write_text(f"Duplicate of `{FP_A}`.\n", encoding="utf-8")
+        (queue_dir / "hc-skf-test-skill-section.md").write_text(
+            SAMPLE_HEADER.replace(f"`{FP_A}`", f"`{FP_B}`").replace(f"`{LEGACY}`", f"`{FP_A}`"), encoding="utf-8")
+        (queue_dir / "bodies").mkdir()
+        (queue_dir / "bodies" / f"{FP_A}-{STAMP}.md").write_text(SAMPLE_HEADER, encoding="utf-8")
+        (queue_dir / "hc-skf-test-skill-folder.md").mkdir()
+        code, out, err = _queue(queue_dir, _draft(tmp_path))
+        assert code == 0, err
+        payload = json.loads(out)
+        assert payload["already_queued"] is False
+        assert re.fullmatch(r"hc-skf-test-skill-\d{8}-\d{6}\.md", Path(payload["path"]).name)
 
     def test_the_commands_quote_every_argument_and_put_the_repo_first(self, tmp_path):
         title = TITLE_PREFIX + "the reader's own code rule"

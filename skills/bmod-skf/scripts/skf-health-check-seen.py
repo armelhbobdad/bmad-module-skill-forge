@@ -327,14 +327,19 @@ longer than TITLE_MAX or holding a character a short_description may not;
 a --repo that is not [HOST/]OWNER/REPO. A --body-file that cannot be read
 exits 1.
 
-Creates --queue-dir when absent and writes the draft's bytes, unchanged
+A finding already in the queue is not queued again: when an
+hc-*.md file of --queue-dir opens with a body_header of the same
+fingerprint, the fp-XXXXXXX the dedup Action keys issues on, nothing is
+written and that file is printed, with already_queued true. Otherwise it
+creates --queue-dir when absent and writes the draft's bytes, unchanged
 and with no frontmatter, to <queue-dir>/hc-<workflow>-<UTC
 YYYYMMDD-HHmmss>.md, opened with O_CREAT|O_EXCL so no file is ever
 overwritten: a taken name gets -2, -3 and so on before `.md`. A folder or a
 file that cannot be created or written exits 1, and a file half written is
 removed.
 
-  Output: {"path": <the absolute path written>, "commands": [L, C, B]}
+  Output: {"path": <the absolute path written, or of the file already
+           queued>, "commands": [L, C, B], "already_queued": bool}
 
 L, C and B submit it: the label create and the create, run in that order (a
 failed L, the label there already or no push access, is no error), and B,
@@ -1382,6 +1387,30 @@ def _create_new(queue_dir: Path, stem: str) -> tuple[int, Path]:
             n += 1
 
 
+# The bytes of a queue file read for its body_header: the header is a few hundred bytes.
+QUEUE_HEAD_BYTES = 8192
+
+
+def _queued_with(queue_dir: Path, fp: str) -> Path | None:
+    """The queue file whose draft opens with a body_header of this fingerprint, or None.
+
+    A file that cannot be read, or opens with no body_header, holds no finding to match.
+    """
+    try:
+        entries = sorted(queue_dir.glob("hc-*.md"))
+    except OSError:
+        return None
+    for entry in entries:
+        try:
+            with entry.open("rb") as handle:
+                keys = _draft_keys(handle.read(QUEUE_HEAD_BYTES))
+        except OSError:
+            continue
+        if keys is not None and keys[2] == fp:
+            return entry
+    return None
+
+
 def queue(queue_dir: Path, body_file: Path, title: str, repo: str) -> dict:
     """Write a draft into the local queue under a free name. Raises UsageError or WriteError."""
     if not REPO_RE.fullmatch(repo):
@@ -1404,6 +1433,10 @@ def queue(queue_dir: Path, body_file: Path, title: str, repo: str) -> dict:
     if _title_unsafe(title):
         raise UsageError(f"--title {title!r} holds a backtick, `$`, double quote, backslash, `!` or a character that "
                          f"is not printable (a tab or a line break included)")
+    queued = _queued_with(queue_dir, fp)
+    if queued is not None:
+        path = os.path.abspath(queued)
+        return {"path": path, "commands": submit_commands(repo, title, severity, fp, path), "already_queued": True}
     try:
         queue_dir.mkdir(parents=True, exist_ok=True)
         fd, target = _create_new(queue_dir, f"hc-{workflow}-{_queue_stamp()}")
@@ -1423,7 +1456,7 @@ def queue(queue_dir: Path, body_file: Path, title: str, repo: str) -> dict:
             pass
         raise WriteError(f"cannot write {target}: {exc}. Nothing was queued.") from None
     path = os.path.abspath(target)
-    return {"path": path, "commands": submit_commands(repo, title, severity, fp, path)}
+    return {"path": path, "commands": submit_commands(repo, title, severity, fp, path), "already_queued": False}
 
 
 # --------------------------------------------------------------------------
