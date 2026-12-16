@@ -2853,9 +2853,9 @@ def test_getting_started_says_when_uninstall_refuses_and_what_to_run():
     Started says so, and names migrate and the Skill Forge 12 package's uninstall, as the refusal does."""
     [bullet] = [line for line in _read(GETTING_STARTED).splitlines()
                 if line.startswith("- `npx bmad-module-skill-forge uninstall`")]
-    for token in ("with Skill Forge 13 there too, it exits 1 and changes nothing",
+    for token in ("with Skill Forge 13 or later there too, it exits 1 and changes nothing",
                   "`migrate`, or `npx bmad-module-skill-forge@12 uninstall` in a BMAD v6 project",
-                  "when Skill Forge 13 is installed only in the home folder"):
+                  "when Skill Forge 13 or later is installed only in the home folder"):
         assert token in bullet, token
 
 
