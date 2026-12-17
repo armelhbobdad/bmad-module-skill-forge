@@ -2751,13 +2751,15 @@ def project_relative(value, root):
 
 
 def project_root_of(run_file):
-    """The project root of a file in a run folder, `{project-root}/_bmad-output/.skf-run/<run>/<file>`, else None,
-    read as project_root_of in skf-emit-result-envelope.py reads the run folder itself."""
+    """The project root of a file in a run folder, `{project-root}/_bmad-output/.skf-run/<run>/<file>` (or a
+    run folder nested deeper, as a `--batch` target's is), else None: the folder that holds the nearest
+    `_bmad-output/.skf-run` above the file's folder, as project_root_of in skf-emit-result-envelope.py reads
+    the run folder itself."""
     if not run_file:
         return None
-    run = Path(os.path.abspath(run_file)).parent
-    if run.parent.name == ".skf-run" and run.parent.parent.name == "_bmad-output":
-        return run.parent.parent.parent
+    for folder in Path(os.path.abspath(run_file)).parent.parents:
+        if folder.name == ".skf-run" and folder.parent.name == "_bmad-output":
+            return folder.parent.parent
     return None
 
 

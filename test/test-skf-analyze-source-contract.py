@@ -257,7 +257,12 @@ def test_the_contract_template_has_the_required_fields_in_order():
     line = next(line for line in _read(HEADLESS).splitlines() if line.startswith(PREFIX))
     template = json.loads(line[len(PREFIX):].replace("…", "x").replace("N", "0"))
     assert list(template) == SCHEMA["required"]
-    assert list(SCHEMA["properties"])[:len(SCHEMA["required"])] == SCHEMA["required"]
+    # The properties open with the required fields in order, `report_path_relative` (optional, 14.1) right after
+    # `report_path`, where the emitter puts it on the line.
+    required = SCHEMA["required"]
+    at = required.index("report_path") + 1
+    expected = [*required[:at], "report_path_relative", *required[at:]]
+    assert list(SCHEMA["properties"])[:len(expected)] == expected
 
 
 def test_the_exit_code_table_lists_the_schema_codes():

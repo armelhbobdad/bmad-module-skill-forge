@@ -38,6 +38,10 @@
       "default": null,
       "description": "Absolute path of the analysis report. Null on a redirect, a skip and a HALT before the report was written."
     },
+    "report_path_relative": {
+      "type": ["string", "null"],
+      "description": "report_path as a path relative to the project root, written with `/`; the absolute path when report_path is outside the project root, and null when report_path is null. The emitter adds it when the run folder sits under the project's _bmad-output/.skf-run/."
+    },
     "brief_paths": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
@@ -83,10 +87,6 @@
     "result_path": {
       "type": ["string", "null"],
       "description": "The per-run result file the emitter wrote, {forge_data_folder}/analyze-source-result-<YYYYMMDD-HHmmss>.json (UTC), beside its analyze-source-result-latest.json copy. Stamped by the emitter, never typed. Null for a HALT, which writes no result file, when --result-dir names no folder (nothing is written, and no warning is added), and when the per-run record could not be written (a result_file_write_failed warning says why); a -latest copy that could not be written leaves it set, and a result_file_write_failed warning names the copy."
-    },
-    "report_path_relative": {
-      "type": ["string", "null"],
-      "description": "report_path as a path relative to the project root, written with `/`; the absolute path when report_path is outside the project root, and null when report_path is null. The emitter adds it when the run folder sits under the project's _bmad-output/.skf-run/."
     },
     "error": {
       "oneOf": [
