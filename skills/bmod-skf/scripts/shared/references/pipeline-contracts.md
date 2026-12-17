@@ -55,7 +55,7 @@ A context window holds one large workflow, not a chain of them: a Create Skill s
 | Policy | When | How the chain runs |
 | --- | --- | --- |
 | `split` | an invocation that carries `--split` | one workflow per session: after each step that leaves a next one, the `step` call parks the journal (`status` `handoff`) and the session ends on the handoff line; a new session resumes the chain from the journal, with no context carried over |
-| `advice` | an interactive start (the default) | every workflow in this session; after a Create Skill whose next step is Test Skill, the forger says in two sentences why a fresh session helps and how to get one next time (start the chain with `--split`, or set `offer_fresh_session: true` to be asked there), then goes on without waiting, so the chain never stops there |
+| `advice` | an interactive start (the default) | every workflow in this session; after a Create Skill whose next step is Test Skill, the forger says in two sentences why a fresh session helps and how to get one next time (set `offer_fresh_session: true` to be offered one there, or, for a script, start the chain with `--split`), then goes on without waiting, so the chain never stops there |
 | `offer` | an interactive start with `offer_fresh_session: true` in `preferences.yaml` (opt-in) | every workflow in this session, but after a Create Skill whose next step is Test Skill, the forger offers to go on in a fresh session: the user's yes parks the chain (`pipeline-journal.py handoff`) and gives the line to paste, `/skf-forger resume`; a no, the default, goes on here |
 | `single` | a headless start (`--headless`, `-H`, or `headless_mode: true`), or an invocation that carries `--one-session` | every workflow in this session, as SKF 14.0 ran every chain |
 

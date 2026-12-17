@@ -2921,8 +2921,10 @@ def test_the_advice_asks_nothing_and_names_how_to_get_a_fresh_session():
     no [F]/[C], no wait, and nothing to do now, since Test Skill is already running when the user reads it."""
     advice = _step_f().split("\n     - **`advice`**, the default:", 1)[1].split("\n     - **`offer`**", 1)[0]
     for token in ("say in two sentences why a fresh session helps and how to get one next time",
-                  "Create Skill alone fills most of a context window", "next time, start the chain with `--split`",
-                  "`offer_fresh_session: true`", "Name nothing to do now", "Ask nothing and do not wait",
+                  "Create Skill alone fills most of a context window",
+                  "next time, set `offer_fresh_session: true` in `preferences.yaml`, which has Ferris offer one fresh "
+                  "session at this point, or, for a script, start the chain with `--split`",
+                  "Name nothing to do now", "Ask nothing and do not wait",
                   "go on with the `next` entry in this session, so the chain never stops here"):
         assert token in advice, token
     for token in ("**[F]**", "**[C]**", "ask once", "handoff --journal", "`/skf-forger resume`", "stop this",
@@ -2955,6 +2957,25 @@ def test_the_docs_say_a_chain_asks_nothing_by_default_and_name_the_preference():
         assert "how to get one next time" in text, page
         for phrase in ("stop the session there", "stop there and run", "stop and run", "stop this session"):
             assert phrase not in text, (page, phrase)
+    # 1389 round 1: the preference leads the advice and `--split` is named for scripts; the pages that state the
+    # advice give its condition; a `claude -p` chain must still pass `--headless`, since a chain started without it
+    # can ask before it starts.
+    for page in (REPO / "docs" / "workflows.md", CONTRACTS, fragment):
+        text = _read(page)
+        tail = text.split("how to get one next time", 1)[1]
+        split_at = tail.index("`--split`")
+        preference_at = min(tail.index(name) for name in ("offer_fresh_session", "the new preference") if name in tail)
+        assert preference_at < split_at, page
+        assert "for a script" in tail[:split_at] or "A script can instead" in tail[:split_at], page
+    for page in (REPO / "docs" / "agents.md", REPO / "docs" / "architecture.md"):
+        text = _read(page)
+        assert ("In a chain started without `--headless`, after Create Skill, with Test Skill next, Ferris says why a "
+                "fresh session helps") in text, page
+        assert "(`--one-session` skips this)" in text, page
+    workflows = _read(REPO / "docs" / "workflows.md")
+    assert "A script that runs a chain with `claude -p` must pass `--headless`." in workflows
+    assert "it can still ask before it starts" in workflows
+    assert "offer the same split" not in _read(REPO / "ROADMAP.md")
 
 
 def test_handoff_parks_only_a_running_chain_with_a_step_done_and_one_left(chain):
