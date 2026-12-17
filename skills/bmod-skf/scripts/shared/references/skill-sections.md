@@ -139,6 +139,10 @@ Indexed pipe-delimited format for CLAUDE.md managed section (~80-120 tokens per 
   // scripts[] and assets[]: include ONLY when inventories are non-empty; omit entirely otherwise
   // "scripts": [{ "file": "scripts/{name}", "purpose": "{description}", "source_file": "{source-path}", "confidence": "T1-low" }],
   // "assets": [{ "file": "assets/{name}", "purpose": "{description}", "source_file": "{source-path}", "confidence": "T1-low" }],
+  // upstream_files: written by skf-upstream-license.py (create-skill step 7 §3a, update-skill write.md §3b, by write-metadata.md) ONLY when scripts[] or assets[] lists a file; never typed
+  // "upstream_files": { "license_status": "shipped|partial|none-found", "source_repo": "{github-url}", "source_commit": "{commit-hash}",
+  //   "licenses": [{ "file": "LICENSE-upstream", "source_file": "{upstream license path}" }],
+  //   "files": [{ "file": "scripts/{name}", "source_file": "{source-path}", "source_commit": "{commit-hash}", "licenses": ["LICENSE-upstream"] }] },
   // doc_sources[]: include ONLY when doc detection ran; omit if detection was skipped entirely
   // "doc_sources": [{ "url": "https://...", "detected_via": "homepageUrl|readme_link|pages_api|docs_folder|readme_always|brief_doc_urls", "content_hash": "sha256:{hex}|null", "recorded_at": "ISO-8601" }],
   // detected_via "brief_doc_urls" = docs-only skills: the brief's doc_urls (plus subpages step 3c fetched, and each document an update-skill run cited that the skill did not track), hashed by `skf-detect-docs.py hash-urls`

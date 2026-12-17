@@ -21,7 +21,7 @@ The Run log rule of SKILL.md's Workflow Rules records each warning a step displa
 - `unknown_ide`: load-skill §1, each `resolve-targets` warning
 - `test_report_fail`, `test_report_pass_with_drift`, `test_report_inconclusive`, `test_report_no_verdict`, `test_report_halted`, `test_report_not_found`, `test_report_unchecked` and `test_report_warning`: load-skill §4b
 - `export_gate_warnings`: load-skill §5
-- `gotchas_left_off`, `gotchas_carried` and `gotchas_dropped_stale`: generate-snippet §3a
+- `gotchas_left_off`, `gotchas_carried`, `gotchas_dropped_stale`, `gotchas_dropped_refuted` and `gotchas_refutation_unread`: generate-snippet §3a
 - `snippet_trimmed`: generate-snippet §4
 - `orphan_context_malformed`: update-context §3b
 - `managed_section_skipped_integrity`, `managed_section_skipped_deprecated`, `managed_section_skipped_missing_snippet`, `managed_section_skipped_malformed_snippet` and `managed_section_warning`: update-context §4c

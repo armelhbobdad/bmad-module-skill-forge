@@ -10,6 +10,7 @@ qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfoli
 mergeCccExclusionsHelper: '{project-root}/_bmad/skf/scripts/skf-merge-ccc-exclusions.py'
 extractionInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-extraction-inventory.py'
 promoteStagedHelper: '{project-root}/_bmad/skf/scripts/skf-promote-staged.py'
+upstreamLicenseHelper: '{project-root}/_bmad/skf/scripts/skf-upstream-license.py'
 # Advisory: if `{securityScanHelper}` is missing, §4b records the scan as skipped and continues.
 securityScanHelper: '{project-root}/_bmad/skf/scripts/skf-security-scan.py'
 sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
@@ -24,7 +25,7 @@ To publish the staged skill byte for byte: the deliverables to `{skill_package}`
 
 ## Rules
 
-- Generate only `extraction-rules.yaml` (§2): every other file is promoted as steps 5 to 6 left it in the staging folder, never written again from what context holds, except the Security row and the security findings §4b writes into the promoted `{forge_version}/evidence-report.md`
+- Generate only `extraction-rules.yaml` (§2): every other file is promoted as steps 5 to 6 left it in the staging folder, never written again from what context holds, except the Security row and the security findings §4b writes into the promoted `{forge_version}/evidence-report.md` (with the warnings §3a kept), and the upstream license files and the `upstream_files` record of `metadata.json` that §3a writes into the promoted package
 - All base artifact types must be written (3 deliverables + N reference files + 3 workspace files)
 - A HARD HALT, once step 3 §2a has bound `{source_tree}`, first runs `uv run {sourceTreeHelper} close --tree "{source_tree}"` from `{project-root}` and goes on whatever it prints, and emits through `{emitEnvelopeHelper}`, read again from the frontmatter when it is not bound: it stages `{"phase": "<phase>", "halt_reason": "<halt_reason>", "reason": "<the halt message, one line>", "summary": {"halt_reason": "<halt_reason>", "evidence_report": null}}`, plus `"path"` when the HALT names a file or folder, as `{run_dir}/halt.json`, runs `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"` (for every HARD HALT after §3's `promote` call has run, its exit 1 and exit 2, §4's `active-link-blocked` and §5's `references-missing`: `uv run {emitEnvelopeHelper} emit-halt --workflow skf-create-skill --run-dir "{run_dir}" --result-dir "{forge_version}" --target stderr < "{run_dir}/halt.json"`, so the emitter also writes the halt's result file in `{forge_version}`), displays the line it prints (the halt message alone when the emitter is missing) and stops with the HALT's exit code. A HARD HALT that stages `"skill_package"` and `"outputs"` (the package was promoted) also sets `summary.evidence_report` to `{forge_version}/evidence-report.md`. After its envelope, under `--batch` it ends only this brief: return to `references/batch-mode.md` §3, even when the halt reads as the end of the run.
 
@@ -91,6 +92,20 @@ Bind `{promotion}` ← its JSON: `files[]` (each promoted file's `path`, `kind`,
 - **1** (a staged file it needs is missing, the inventory names a script or asset it cannot copy, or the earlier package cannot be read; nothing was written): **HARD HALT** (exit code 4, `staging-unreadable`, phase `generate-artifacts`), with the message the helper printed on stderr.
 - **2** (a write failed; the earlier package stays in place when the swap itself failed): **HARD HALT** (exit code 4, `write-failed`, phase `generate-artifacts`): "Artifact generation failed: {the message the helper printed on stderr}. Check permissions and disk space." Once the swap succeeded, stage `"skill_package"` and `"outputs"` as the Workflow Rules say.
 
+### 3a. Ship the Upstream License
+
+When `{promotion}`'s `counts.scripts` or `counts.assets` is above 0, the package now holds files §3 copied verbatim from the source, and a license such as MIT asks that its notice go with every copy. Otherwise skip to §4. Use `{upstreamLicenseHelper}` (SKF's `skf-upstream-license.py` helper under the module root); if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `generate-artifacts`), with `"skill_package"` and `"outputs"`: "Cannot ship the upstream license with the copied scripts and assets: skf-upstream-license.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill." From `{project-root}`, run:
+
+```bash
+uv run {upstreamLicenseHelper} ship --package "{skill_package}" --source-root "{source_root}"
+```
+
+For each script and asset `metadata.json` lists, it finds the nearest upstream license or notice file (in the copied file's folder, else the first folder above it, up to `{source_root}`, that holds one), copies it to the package root as `LICENSE-upstream` (`LICENSE-MIT-upstream`, `NOTICE-upstream` and so on), and records in `metadata.json`, as `upstream_files`, each copied file's upstream path and commit and the license files that go with it. Display each of its `warnings` and keep them for §4b, which writes them into the evidence report: a copied file with no upstream license ships without one, and the warning names it so the user can check the upstream's terms before publishing. Act on its exit code:
+
+- **0:** continue to §4.
+- **1** (the package's `metadata.json` cannot be read, or `{source_root}` is not a folder; nothing was written): keep the warning "upstream license not shipped: {the message the helper printed on stderr}" for §4b, display it, and continue to §4.
+- **2** (a write failed): **HARD HALT** (exit code 4, `write-failed`, phase `generate-artifacts`), with `"skill_package"` and `"outputs"`: "Cannot ship the upstream license: {the message the helper printed on stderr}. Check permissions and disk space."
+
 ### 4. Create Active Symlink (atomic flip)
 
 Create or update the `active` symlink at `{skill_group}/active` pointing to `{version}` with the shared atomic-flip helper:
@@ -119,7 +134,7 @@ uv run {securityScanHelper} run --package "{skill_package}"
 
 It runs SKF's built-in security checks, which need no account or token, so every run scans the package; rely on the JSON it prints, never on an exit code. Bind `{security_result}` ← its `security_result` (`pass`, `warn` or `skipped`) and `{security_note}` ← its `note`. When `{securityScanHelper}` is missing, bind `{security_result}` ← `skipped` and `{security_note}` ← `skf-security-scan.py missing`; when the call prints no JSON object, bind `skipped` and `skf-security-scan.py printed no result`.
 
-**Security row.** Read `{forge_version}/evidence-report.md` and write it back with `uv run {atomicWriteHelper} write --target "{forge_version}/evidence-report.md"`, changing two things only. It writes the `- Security:` row in place of `[PENDING: populated by step 7]`: `{security_result}`, then `{security_note}` in parentheses, such as `skipped (skf-security-scan.py missing)`, with each finding after the note for `warn`. At the end of `## Remaining Warnings`, in place of its `none` line when that is its only line, it adds each `findings[]` entry's `text` as an advisory warning: security findings never halt the run; for `skipped`, "security scan skipped: {security_note}". Step 8 takes the row's first word as `security_result`. When the write fails, display "The security result was not written to `{forge_version}/evidence-report.md`: {the helper's message}." and go on: step 8 then leaves `security_result` out of the result.
+**Security row.** Read `{forge_version}/evidence-report.md` and write it back with `uv run {atomicWriteHelper} write --target "{forge_version}/evidence-report.md"`, changing two things only. It writes the `- Security:` row in place of `[PENDING: populated by step 7]`: `{security_result}`, then `{security_note}` in parentheses, such as `skipped (skf-security-scan.py missing)`, with each finding after the note for `warn`. At the end of `## Remaining Warnings`, in place of its `none` line when that is its only line, it adds each `findings[]` entry's `text` as an advisory warning: security findings never halt the run; for `skipped`, "security scan skipped: {security_note}". After them it adds each warning §3a kept. Step 8 takes the row's first word as `security_result`. When the write fails, display "The security result was not written to `{forge_version}/evidence-report.md`: {the helper's message}." and go on: step 8 then leaves `security_result` out of the result.
 
 **A skipped scan goes to the run log too**, so a headless caller reads why `security_result` is `skipped`, as Quick Skill's does: write `security-scan-skipped: {security_note}` to `{run_dir}/security-warning.txt` with a file write, never `echo` (the note can hold quotes or a path), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/security-warning.txt")"`.
 
@@ -140,6 +155,7 @@ Display brief confirmation:
 - metadata.json
 {if scripts: - scripts/ ({scripts_count} files)}
 {if assets: - assets/ ({assets_count} files)}
+{if §3a shipped a license: - {each `licenses[].file` §3a printed} (the upstream license of the copied files)}
 - references/ ({reference_count} files)
 
 **Workspace ({forge_version}):**
