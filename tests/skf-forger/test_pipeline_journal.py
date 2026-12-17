@@ -2993,8 +2993,8 @@ def test_the_docs_say_a_chain_asks_nothing_by_default_and_name_the_preference():
         assert "With that preference set, a script" not in text
         assert "with it set must pass" not in text
         assert "With `offer_fresh_session: true`, a script" not in text
-    # 1390 round 1: the other pages that state the advice, and the preferences template that sets it, give
-    # that whole condition too; forge-auto's headless branch names the preference beside `--headless`.
+    # 1390 round 1: the user docs and the fragment that state the advice, and the preferences template that
+    # sets it, give that whole condition too; forge-auto's headless branch names the preference beside `--headless`.
     neither = "neither with `--headless` nor with `headless_mode: true`"
     assert f"A chain you start {neither} in your preferences runs in your session" in workflows
     assert f"Started {neither} in your preferences, it runs in your session" in forge_auto
