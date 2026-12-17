@@ -163,7 +163,7 @@ class TestPreflightHappyPath:
         result = run_preflight(str(root))
         assert result["status"] == "ok"
         assert result["derived"] == {"tier": "Forge+", "tier_source": "detected", "headless_mode": False,
-                                     "is_first_run": False}
+                                     "offer_fresh_session": False, "is_first_run": False}
         for path in (FORGER_SKILL, SCRIPT, REPO / "skills" / "bmod-skf" / "scripts" / "forger" / "preferences.yaml",
                      REPO / "docs" / "agents.md", REPO / "docs" / "getting-started.md"):
             assert "compact_greeting" not in _read(path), path
@@ -392,6 +392,7 @@ class TestPreflightAllowMissingSidecar:
             "tier": None,
             "tier_source": None,
             "headless_mode": False,
+            "offer_fresh_session": False,
             "is_first_run": True,
         }
 
@@ -449,6 +450,7 @@ class TestPreflightProjectRootPlaceholder:
             "tier": "Forge",
             "tier_source": "detected",
             "headless_mode": True,
+            "offer_fresh_session": False,
             "is_first_run": False,
         }
 
@@ -643,6 +645,28 @@ class TestPreflightHeadlessMode:
         assert result["sidecar"]["preferences"] == {}
         assert "preferences_error" not in result["sidecar"]
         assert result["derived"]["headless_mode"] is False
+
+
+class TestPreflightOfferFreshSession:
+    """Suite 8b: derived.offer_fresh_session, the opt-in to the forger's fresh-session question in a chain
+    (14.x release policy: a question that can stop a chain ships opt-in), mirrors preferences.yaml."""
+
+    @pytest.mark.parametrize(("preferences", "expected"), [
+        ({"offer_fresh_session": True}, True),
+        ({"offer_fresh_session": False}, False),
+        # Only a YAML boolean counts, and the key alone turns it on: headless_mode does not.
+        ({"offer_fresh_session": "true"}, False),
+        ({"headless_mode": True}, False),
+    ])
+    def test_offer_fresh_session(self, tmp_path, preferences, expected):
+        root = make_project(tmp_path, preferences=preferences, forge_tier={"tier": "Forge"})
+        assert run_preflight(str(root))["derived"]["offer_fresh_session"] is expected
+
+    def test_off_without_a_preferences_file_and_in_the_shipped_defaults(self, tmp_path):
+        root = make_project(tmp_path, forge_tier={"tier": "Forge"})
+        assert run_preflight(str(root))["derived"]["offer_fresh_session"] is False
+        template = _read(REPO / "skills" / "bmod-skf" / "scripts" / "forger" / "preferences.yaml")
+        assert re.search(r"^offer_fresh_session: false$", template, re.M)
 
 
 class TestPreflightUnreadableSidecarFiles:

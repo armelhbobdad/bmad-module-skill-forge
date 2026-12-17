@@ -983,12 +983,23 @@ def _resume_section() -> str:
     return _read(PIPELINE_MODE).split("## Resume", 1)[1].split("\n## ", 1)[0]
 
 
-def _resume_binding(headless: bool) -> str:
-    """The `{pipeline_sessions}` the Resume paragraph binds before its `reopen` call: headless, else interactive."""
-    m = re.search(r"bind `\{pipeline_sessions\}` as step 3 does \(`(\w+)` for a headless start, else `(\w+)`",
-                  _resume_section())
+def _resume_binding(headless: bool, offer_fresh_session: bool = False) -> str:
+    """The `{pipeline_sessions}` the Resume paragraph binds before its `reopen` call: headless, else interactive
+    with the `offer_fresh_session` preference, else interactive (the default)."""
+    m = re.search(r"bind `\{pipeline_sessions\}` as step 3 does \(`(\w+)` for a headless start, else `(\w+)` when "
+                  r"`derived\.offer_fresh_session` is true, else `(\w+)`;", _resume_section())
     assert m, "the Resume paragraph binds no session policy"
-    return m.group(1 if headless else 2)
+    return m.group(1 if headless else 2 if offer_fresh_session else 3)
+
+
+def _start_binding(headless: bool, offer_fresh_session: bool = False) -> str:
+    """The `{pipeline_sessions}` step 3 binds before step 4's `start` call, read from pipeline-mode.md."""
+    step3 = _read(PIPELINE_MODE).split("3. **Force `{headless_mode}` = true**", 1)[1].split("\n4. ", 1)[0]
+    m = re.search(r"First bind `\{pipeline_sessions\}`, how the chain spreads over sessions: `(\w+)` when the "
+                  r"`\{headless_mode\}` On Activation step 4 resolved is true \([^)]*\); else `(\w+)` when On "
+                  r"Activation step 2's `derived\.offer_fresh_session` is true \([^)]*\); else `(\w+)` \(", step3)
+    assert m, "step 3 binds no session policy"
+    return m.group(1 if headless else 2 if offer_fresh_session else 3)
 
 
 def test_a_headless_resume_the_user_must_act_on_first_leaves_the_offer(chain):
@@ -2528,7 +2539,8 @@ def test_a_headless_resume_of_a_chain_started_without_split_runs_to_its_end_in_o
     """1381-split-journal-1: a headless resume binds what step 3 binds for a headless start, `single`, so a chain
     started without `--split` and cut off, then resumed with `claude -p "/skf-forger resume --headless"`, reaches no
     boundary and writes its pipeline result, as on 14.0.2. That holds for a journal 14.0.2's script wrote too."""
-    assert (_resume_binding(headless=True), _resume_binding(headless=False)) == ("single", "offer")
+    assert (_resume_binding(headless=True), _resume_binding(headless=False)) == ("single", "advice")
+    assert _resume_binding(headless=False, offer_fresh_session=True) == "offer"
     _start_split(chain, FORGE_AUTO, sessions="single")
     chain.ran("AN")
     if written_by == "14.0.2":
@@ -2765,8 +2777,8 @@ def test_the_handoff_line_is_no_workflow_result_line(chain):
 def test_the_contracts_and_the_run_procedure_document_the_session_policies():
     contracts = _read(CONTRACTS)
     rows = _table(_section(contracts, "## Sessions"))
-    assert [re.findall(r"`([a-z]+)`", row[0])[0] for row in rows] == ["split", "offer", "single"]
-    assert sorted(mod.SESSION_POLICIES) == sorted(["split", "offer", "single"])
+    assert [re.findall(r"`([a-z]+)`", row[0])[0] for row in rows] == ["split", "advice", "offer", "single"]
+    assert sorted(mod.SESSION_POLICIES) == sorted(["split", "advice", "offer", "single"])
     assert "SKF_PIPELINE_HANDOFF_JSON: " in _section(contracts, "## Sessions")
     assert "The forger never starts a session itself" in contracts
     text = _read(PIPELINE_MODE)
@@ -2784,7 +2796,9 @@ def test_the_split_is_opt_in_and_a_headless_chain_runs_in_one_session_by_default
     `--split` runs one workflow per session, and every page that says so names 15.0's planned flip."""
     step3 = _read(PIPELINE_MODE).split("3. **Force `{headless_mode}` = true**", 1)[1].split("\n4. ", 1)[0]
     assert "`single` when the `{headless_mode}` On Activation step 4 resolved is true" in step3
-    assert "else `offer`" in step3 and "`split` when" not in step3
+    assert (_start_binding(headless=True), _start_binding(headless=False)) == ("single", "advice")
+    assert _start_binding(headless=False, offer_fresh_session=True) == "offer"
+    assert "`split` when" not in step3
     assert "An invocation that carries `--split` (the parse's `split`) runs one workflow per session" in step3
     rows = {re.findall(r"`([a-z]+)`", row[0])[0]: row[1] for row in _table(_section(_read(CONTRACTS), "## Sessions"))}
     assert rows["split"] == "an invocation that carries `--split`"
@@ -2843,6 +2857,106 @@ def test_quick_skill_and_one_session_chains_are_offered_nothing(chain, tmp_path,
     assert other.ran("CS")["boundary"] is None
 
 
+def _step_f() -> str:
+    """pipeline-mode.md step 4f: what a session does at an `advice` or `offer` boundary."""
+    return _read(PIPELINE_MODE).split("   - f. **A fresh session after Create Skill**", 1)[1].split("\n5. ", 1)[0]
+
+
+def test_a_chain_started_without_headless_reaches_no_blocking_boundary_by_default(chain, tmp_path, cli, clock):
+    """Release policy (audit-runs-exits-1): a 14.0.2 chain started without `--headless` ran to its end, so in 14.x
+    the fresh-session question is opt-in. By default step 3 binds `advice`: after CS, with TS next, the step call
+    reports `advice`, parks nothing and the chain runs on to its pipeline result, as a `claude -p` session without
+    `--headless` needs. A resume binds the same, and so does a chain cut off before the boundary."""
+    sessions = _start_binding(headless=False)
+    assert sessions == "advice"
+    assert _start_split(chain, FORGE_AUTO, sessions=sessions)["sessions"] == "advice"
+    for code in ("AN", "BS"):
+        assert chain.ran(code)["boundary"] is None
+    cs = chain.ran("CS")
+    assert (cs["boundary"], cs["handoff"], cs["next"]["code"]) == ("advice", None, "TS")
+    assert chain.data()["status"] == "running" and chain.data()["handoffs"] == []
+    for code in ("TS", "EX"):
+        assert chain.ran(code)["boundary"] is None
+    assert chain.finish()["pipeline_status"] == "success"
+    written = json.loads(_read(chain.sidecar / "pipeline-result-latest.json"))
+    assert [(s["code"], s["status"]) for s in written["summary"]["steps"]] == [
+        (code, "completed") for code in ("AN", "BS", "CS", "TS", "EX")]
+    # An interactive resume of a chain cut off before CS binds `advice` too, and reaches the same boundary.
+    cut = Chain(tmp_path / "cut", cli, clock)
+    _start_split(cut, FORGE, sessions=sessions)
+    cut.ran("BS")
+    assert cut.resume()["kind"] == "interrupted"
+    assert _reopen(cut, sessions=_resume_binding(headless=False))["sessions"] == "advice"
+    assert cut.ran("CS")["boundary"] == "advice" and cut.data()["status"] == "running"
+    # A headless start binds `single`, as on 14.0.2: no boundary at all.
+    headless = Chain(tmp_path / "headless", cli, clock)
+    _start_split(headless, FORGE, sessions=_start_binding(headless=True))
+    headless.ran("BS")
+    assert headless.ran("CS")["boundary"] is None
+
+
+def test_the_offer_appears_only_with_the_preference_as_built(chain, tmp_path, cli, clock):
+    """With `offer_fresh_session: true` (preflight's `derived.offer_fresh_session`) step 3 binds `offer`, and the
+    chain reaches the question #1381 built: boundary `offer` after CS, with TS next, and nothing parked until F."""
+    sessions = _start_binding(headless=False, offer_fresh_session=True)
+    assert sessions == "offer"
+    _start_split(chain, FORGE, sessions=sessions)
+    chain.ran("BS")
+    cs = chain.ran("CS")
+    assert (cs["boundary"], cs["handoff"], cs["next"]["code"]) == ("offer", None, "TS")
+    assert chain.data()["status"] == "running"
+    parked = chain.cli("handoff", "--journal", chain.journal)
+    assert parked["handoff"]["prompt"] == "/skf-forger resume"
+    # `--one-session` skips the advice and the question alike, and a Quick Skill chain reaches neither.
+    for name, invocation, codes in (("one", FORGE + " --one-session", ("BS", "CS")),
+                                    ("quick", "forge-quick cognee", ("QS",))):
+        for policy in ("advice", "offer"):
+            other = Chain(tmp_path / f"{name}-{policy}", cli, clock)
+            _start_split(other, invocation, sessions=policy)
+            assert [other.ran(code)["boundary"] for code in codes] == [None] * len(codes), (name, policy)
+
+
+def test_the_advice_asks_nothing_and_names_how_to_get_a_fresh_session():
+    """Step f's default branch says why and how to get a fresh session next time in two sentences, and goes on:
+    no [F]/[C], no wait, and nothing to do now, since Test Skill is already running when the user reads it."""
+    advice = _step_f().split("\n     - **`advice`**, the default:", 1)[1].split("\n     - **`offer`**", 1)[0]
+    for token in ("say in two sentences why a fresh session helps and how to get one next time",
+                  "Create Skill alone fills most of a context window", "next time, start the chain with `--split`",
+                  "`offer_fresh_session: true`", "Name nothing to do now", "Ask nothing and do not wait",
+                  "go on with the `next` entry in this session, so the chain never stops here"):
+        assert token in advice, token
+    for token in ("**[F]**", "**[C]**", "ask once", "handoff --journal", "`/skf-forger resume`", "stop this",
+                  "stop here"):
+        assert token not in advice, token
+    assert "\n     - **`offer`**, which the user opted in to:" in _step_f()
+
+
+def test_the_docs_say_a_chain_asks_nothing_by_default_and_name_the_preference():
+    """forge-auto.md and index.md say again what 14.0.2 promised; the preference is in the shipped template, the
+    preferences table, the workflows guide and the contracts, each with its default."""
+    forge_auto = _read(REPO / "docs" / "forge-auto.md")
+    assert "so no stage stops to ask you anything" in forge_auto
+    assert "asks one question between stages" not in forge_auto
+    assert "takes one command and asks you nothing along the way." in _read(REPO / "docs" / "index.md")
+    template = _read(SRC / "bmod-skf" / "scripts" / "forger" / "preferences.yaml")
+    assert re.search(r"^offer_fresh_session: false$", template, re.M)
+    rows = [line for line in _read(REPO / "docs" / "getting-started.md").splitlines()
+            if line.startswith("| `offer_fresh_session`")]
+    assert len(rows) == 1 and rows[0].rstrip(" |").endswith("`false`")
+    for page in (REPO / "docs" / "workflows.md", REPO / "docs" / "agents.md", REPO / "docs" / "architecture.md",
+                 CONTRACTS):
+        assert "`offer_fresh_session: true`" in _read(page), page
+    assert "as it should already" not in _read(REPO / "docs" / "workflows.md")
+    # The advice names only what works next time: by the time the user reads it, Test Skill is already running.
+    fragment = REPO / "changes" / "forger-offer-fresh-session-after-create-skill.yaml"
+    for page in (REPO / "docs" / "workflows.md", REPO / "docs" / "forge-auto.md", REPO / "docs" / "agents.md",
+                 CONTRACTS, fragment):
+        text = _read(page)
+        assert "how to get one next time" in text, page
+        for phrase in ("stop the session there", "stop there and run", "stop and run", "stop this session"):
+            assert phrase not in text, (page, phrase)
+
+
 def test_handoff_parks_only_a_running_chain_with_a_step_done_and_one_left(chain):
     _start_split(chain, FORGE, sessions="offer")
     early = chain.cli("handoff", "--journal", chain.journal, code=1)
@@ -2861,12 +2975,12 @@ def test_the_run_procedure_offers_the_split_and_never_forces_it(chain):
     """Step f gives the reason, asks once with C (go on here) as the default, and parks the chain only on F,
     with the documented call, which runs as written."""
     text = _read(PIPELINE_MODE)
-    offer = text.split("   - f. **Offer a fresh session**", 1)[1].split("\n4. ", 1)[0].split("\n5. ", 1)[0]
+    offer = _step_f().split("\n     - **`offer`**", 1)[1]
     for token in ("Create Skill alone fills most of a context window", "**[F]** go on in a fresh session",
                   "**[C]** go on here", "The default is C, so this never forces a split",
                   "On C, or any other answer, go on with the `next` entry in this session"):
         assert token in offer, token
-    assert "When it is `offer`, go on with e, then with f." in _step_d()
+    assert "When it is `offer` or `advice`, go on with e, then with f." in _step_d()
     [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" handoff .+)$", text, re.M)
     _start_split(chain, FORGE, sessions="offer")
     chain.ran("BS")
@@ -2879,7 +2993,7 @@ def test_the_run_procedure_offers_the_split_and_never_forces_it(chain):
 
 
 def test_the_hand_off_ends_by_what_parked_the_chain_not_by_the_session_binding(tmp_path, cli, clock):
-    """1381-split-journal-2: a session binds `{pipeline_sessions}` only to `single` or `offer`, so step 7 ends by
+    """1381-split-journal-2: a session binds `{pipeline_sessions}` only to `single`, `advice` or `offer`, so step 7 ends by
     what parked the chain: a `handoff` boundary (a `--split` chain) ends on the `handoff`'s line, which the script
     reads, and the F answer to f ends on the `prompt` in a code block, a prompt that never carries `--headless`."""
     hand_off = _read(PIPELINE_MODE).split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
