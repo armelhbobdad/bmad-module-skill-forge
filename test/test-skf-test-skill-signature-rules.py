@@ -440,6 +440,18 @@ def test_a_call_an_ellipsis_and_bare_names_claim_no_complete_list():
     assert ("An ellipsis (`...` or `\u2026`) in a list stands for members it does not show and claims nothing about "
             "them") in reading
     assert "`(...)` and `(tasks, data, dataset, ...)` leave out no parameter." in reading
+    # OMS cognee 1.6.14: `search(node_name=...)` flipped judges between an elision and a value missing `query_text`
+    [ellipsis] = [line for line in _read(RULES).splitlines() if line.startswith("- An ellipsis (")]
+    assert ("A bare ellipsis is never a value, in a call or in a signature. Written as an argument's value "
+            "(`name=...`), it stands for that value and for the arguments the call does not show, as an ellipsis "
+            "member does: the call passes `name`, which the source must take, and leaves out no parameter, a "
+            "required one included.") in ellipsis
+    assert ("So `search(node_name=...)` matches `async def search(query_text: str, node_name: list[str] | None = "
+            "None)`, though it does not show the required `query_text`, while `search(node_type=...)` against the "
+            "same source is a mismatch: the source takes no `node_type`.") in ellipsis
+    assert ellipsis.endswith("Written as a parameter's default in a signature (`node_name: list[str] = ...`, as a "
+                             "stub writes one), it is a default the form does not show: it marks the parameter "
+                             "optional, as any default does.")
     assert ("A list of bare names, with no type, default or `?` (`connect(host, port)`, `({ themes, defaultTheme })`), "
             "names parameters without claiming the list is complete") in reading
     [bare] = [line for line in _read(RULES).splitlines() if line.startswith("- A list of bare names")]

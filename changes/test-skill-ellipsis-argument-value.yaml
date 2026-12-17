@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  Test Skill no longer reads a bare `...` written as an argument's value as a real value. A call such as `search(node_name=...)` in a skill was read by one run as an elision and by the next as a call that passes `node_name` and leaves out the required `query_text`, so unchanged text gave Critical and High signature gaps on one run and none on another. The signature comparison rules now say that a bare `...` or `…` is never a value: written as an argument's value it stands for that value and for the arguments the call does not show, so the call must name a parameter the source takes and leaves out no parameter, while as a parameter's default in a signature (`node_name: list[str] = ...`) it marks the parameter optional. The check `score-signatures.py` runs before it lowers an annotation-contradicted mismatch to Info reads such a call the same way.

@@ -1545,6 +1545,28 @@ def test_a_ts_js_literal_default_has_its_literal_s_type(documented_sig, source_s
     _check_parameters(documented_sig, source_sig, extension, reason)
 
 
+SEARCH = "async def search(query_text: str, node_name: list[str] | None = None, top_k: int = 10) -> list"
+
+
+@pytest.mark.parametrize("documented_sig, reason", [
+    ("search(node_name=...) -> X", None),
+    ("search(node_name=\u2026) -> X", None),
+    ("search(query_text, node_name=...) -> X", None),
+    ("search(top_k=..., node_name=...) -> X", None),
+    ("search(node_type=...) -> X", "`node_type` is not a source parameter"),
+    ("search(node_name=x) -> X", "the documented list writes 1 parameter, the source 3 parameters"),
+    ("search(query_text: str, node_name: list[str] = ...) -> X",
+     "the documented list writes 2 parameters, the source 3 parameters"),
+], ids=["an-ellipsis-value", "a-unicode-ellipsis-value", "beside-a-positional-argument", "two-in-another-order",
+        "a-name-the-source-lacks", "a-real-value-is-still-a-default", "a-typed-default-is-a-default"])
+def test_an_ellipsis_written_as_an_argument_s_value_is_never_a_value(documented_sig, reason):
+    """OMS cognee 1.6.14: `search(node_name=...)` flipped judges, read once as an elision and once as the value of
+    `node_name` in a call that leaves out the required `query_text` (2 Critical and 2 High on unchanged text). A
+    bare ellipsis is never a value: in a list with no type, a call's, the member is passed by name and the list
+    claims nothing about the parameters it does not show. In a typed signature `= ...` stays a default."""
+    assert mod._parameter_difference(documented_sig, SEARCH, ".py") == reason
+
+
 @pytest.mark.parametrize("documented_sig, source_sig, extension, reason", [
     ("(a) -> X", "(a, b=1) -> Y", ".py", None),
     ("(a) -> X", "(a, b) -> Y", ".py", "the required source parameter `b` is left out"),
