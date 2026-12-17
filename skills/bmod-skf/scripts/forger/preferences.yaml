@@ -13,8 +13,9 @@ passive_context: true
 headless_mode: false
 
 # Fresh-session question in a chain (set to true to have Ferris ask, once Create Skill
-# finishes with Test Skill next in a chain started without --headless, whether to go on
-# in a fresh session; by default he only says why one helps and goes on)
+# finishes with Test Skill next in a chain started neither with --headless nor with
+# headless_mode: true above, whether to go on in a fresh session; by default he only
+# says why one helps and goes on)
 offer_fresh_session: false
 
 # Tessl Review (off unless set). Set to the name of your Tessl workspace to have

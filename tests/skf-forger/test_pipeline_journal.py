@@ -2993,18 +2993,25 @@ def test_the_docs_say_a_chain_asks_nothing_by_default_and_name_the_preference():
         assert "With that preference set, a script" not in text
         assert "with it set must pass" not in text
         assert "With `offer_fresh_session: true`, a script" not in text
-    # 1390 round 1: every other page that states the advice gives that whole condition too.
+    # 1390 round 1: the user docs and the fragment that state the advice, and the preferences template that
+    # sets it, give that whole condition too; forge-auto's headless branch names the preference beside `--headless`.
     neither = "neither with `--headless` nor with `headless_mode: true`"
     assert f"A chain you start {neither} in your preferences runs in your session" in workflows
     assert f"Started {neither} in your preferences, it runs in your session" in forge_auto
+    assert ("Started headless itself (`--headless`, or `headless_mode: true` in your preferences), forge-auto "
+            "runs all five stages in one session") in forge_auto
     assert f"| In a chain started {neither}, ask once Create Skill finishes" in rows[0]
     assert f"A chain started {neither} in your preferences, such as `@Ferris forge-auto" in _read(fragment)
-    for page in (REPO / "docs" / "agents.md", REPO / "docs" / "architecture.md", REPO / "docs" / "workflows.md",
-                 REPO / "docs" / "forge-auto.md", REPO / "docs" / "getting-started.md", fragment):
-        text = _read(page)
-        for phrase in ("started without `--headless`", "start without `--headless`", "started interactively",
-                       "(or `headless_mode: true` in your preferences)"):
-            assert phrase not in text.lower(), (page, phrase)
+    comments = " ".join(line.lstrip("#").strip() for line in template.splitlines() if line.startswith("#"))
+    assert ("in a chain started neither with --headless nor with headless_mode: true above, whether to go on in a "
+            "fresh session") in comments
+    pages = (REPO / "docs" / "agents.md", REPO / "docs" / "architecture.md", REPO / "docs" / "workflows.md",
+             REPO / "docs" / "forge-auto.md", REPO / "docs" / "getting-started.md", fragment)
+    for page, text in [(page, _read(page)) for page in pages] + [("preferences.yaml", comments)]:
+        text = text.lower().replace("`", "")
+        for phrase in ("started without --headless", "start without --headless", "started interactively",
+                       "(or headless_mode: true in your preferences)"):
+            assert phrase not in text, (page, phrase)
 
 
 def test_handoff_parks_only_a_running_chain_with_a_step_done_and_one_left(chain):
