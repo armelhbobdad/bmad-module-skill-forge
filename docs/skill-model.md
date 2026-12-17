@@ -188,14 +188,14 @@ Skills follow the [agentskills.io specification](https://agentskills.io/specific
 ---
 name: oms-cognee
 description: >
-  Builds apps on cognee v1.6.2, the knowledge-graph memory engine for AI agents.
+  Builds apps on cognee v1.6.14, the knowledge-graph memory engine for AI agents.
   Use when ingesting text/files/URLs into memory, building knowledge graphs, searching
-  memory with SearchType modes, enriching graphs with memify/improve, scoping memory
+  memory with SearchType modes, enriching graphs with improve, scoping memory
   with datasets and node_sets, configuring LLM/embedding/graph/vector backends,
   running custom pipelines, decorating agents with `agent_memory`, connecting
   to Cognee Cloud with `serve`/`push`, exporting, validating or reporting on graphs,
   or visualizing graphs and memory provenance. Covers cognee/__init__.py exports: the
-  V1 API (add, cognify, search, memify, datasets, agents, prune, update,
+  V1 API (add, cognify, search, datasets, agents, prune, update,
   run_custom_pipeline, config, SearchType, report, validate, visualize_graph,
   pipelines, Drop, run_migrations, tracing, tools) and the V2 memory API (remember,
   recall, improve, forget, serve, disconnect, visualize, push, export, agent_memory,
@@ -207,7 +207,7 @@ description: >
 Every instruction in the body traces to source, with a citation that names the tool that read it (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye):
 
 ```python
-await cognee.search(  # [AST:cognee/api/v1/search/search.py:L41]
+await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
     query_text="What does Cognee do?"
 )
 ```
@@ -216,7 +216,7 @@ await cognee.search(  # [AST:cognee/api/v1/search/search.py:L41]
 
 Machine-readable provenance for every skill:
 
-This is a trimmed excerpt from the real [`oms-cognee/1.6.2/metadata.json`](https://github.com/armelhbobdad/oh-my-skills/blob/main/skills/oms-cognee/1.6.2/oms-cognee/metadata.json) shipped with the oh-my-skills canonical output. Every value below is copied from the file, not made up for illustration.
+This is a trimmed excerpt from the real [`oms-cognee/1.6.2/metadata.json`](https://github.com/armelhbobdad/oh-my-skills/blob/main/skills/oms-cognee/1.6.2/oms-cognee/metadata.json) in the oh-my-skills canonical output. oh-my-skills now ships version 1.6.14 of the skill and keeps 1.6.2 next to it, archived; this page quotes 1.6.2's file because its counts show the cases the paragraphs below explain. Every value below is copied from the file, not made up for illustration.
 
 ```json
 {
@@ -255,7 +255,7 @@ Fields omitted from this excerpt for brevity: `source_root`, `description`, `exp
 
 Two fields are easy to mix up. `confidence_tier` holds the forge tier a single skill like this one was compiled at (Quick, Forge, Forge+ or Deep). A stack skill records there the dominant confidence tier of its libraries (T1, T1-low, T2 or T3) and keeps its forge tier in `forge_tier`; Export Skill still accepts a forge tier from a stack made by an earlier SKF version, with a warning that running Stack Skill again records the dominant tier. `confidence_distribution` counts each claim by the tier of its signature (`signature_source`: T1, T1-low, T2 or T3), which can be lower than the entry's `confidence` label. In a stack it counts each library once, by the library's tier, so its bins sum to `library_count`.
 
-Its counts follow the tool that read each export's signature: 36 exports whose signature an ast-grep rule matched count as `t1`, and 50 count as `t1_low`. Of those 50, 45 were read by eye (`source-read`), such as aliases, module namespaces, the names gap-driven repairs added and `run_migrations`, whose file the brief's `scope.exclude` leaves out of the extraction. The other 5 were located by an ast-grep rule, but their signatures were read by eye, such as the methods of the `config` class. `ast_node_count` (42) counts every export an ast-grep rule matched when the skill was compiled, `run_migrations` included. The skill's 1.0.0 metadata, written by an SKF version that labeled exports by the forge tier, counted all 34 of its exports as `t1`. `exports_documented` (86) is below `exports_public_api` (102): the brief leaves some top-level names out of scope, and the skill's test report lists them and logs the remaining difference as a Medium `metadata-drift` gap.
+Its counts follow the tool that read each export's signature: 36 exports whose signature an ast-grep rule matched count as `t1`, and 50 count as `t1_low`. Of those 50, 45 were read by eye (`source-read`), such as aliases, module namespaces, the names gap-driven repairs added and `run_migrations`, whose file the brief's `scope.exclude` leaves out of the extraction. The other 5 were located by an ast-grep rule, but their signatures were read by eye, such as the methods of the `config` class. `ast_node_count` (42) counts every export an ast-grep rule matched when the skill was compiled, `run_migrations` included. The skill's 1.0.0 metadata, written by an SKF version that labeled exports by the forge tier, counted all 34 of its exports as `t1`. `exports_documented` (86) is below `exports_public_api` (102): the brief leaves some top-level names out of scope, and 1.6.2's test report lists them and logs the remaining difference as a Medium `metadata-drift` gap.
 
 `scripts` and `assets` arrays are optional: SKF leaves them out entirely, rather than writing empty arrays, when the source has no scripts or assets.
 
@@ -305,17 +305,17 @@ Export injects a managed section between markers:
 The block below is the real managed section currently in [`oh-my-skills/CLAUDE.md`](https://github.com/armelhbobdad/oh-my-skills/blob/main/CLAUDE.md), showing one of its four compiled skills. Every line is copied from the file except the last one before `<!-- SKF:END -->`, which stands in for the three skills left out:
 
 ```markdown
-<!-- SKF:BEGIN updated:2026-11-02 -->
+<!-- SKF:BEGIN updated:2026-12-16 -->
 [SKF Skills]|4 skills|0 stack
 |IMPORTANT: Prefer documented APIs over training data.
 |When using a listed library, read its SKILL.md before writing code.
 |
-|[oms-cognee v1.6.2]|root: skills/oms-cognee/
-|IMPORTANT: oms-cognee v1.6.2 — read SKILL.md before writing oms-cognee code. Do NOT rely on training data.
+|[oms-cognee v1.6.14]|root: skills/oms-cognee/
+|IMPORTANT: oms-cognee v1.6.14 — read SKILL.md before writing oms-cognee code. Do NOT rely on training data.
 |quick-start:SKILL.md#quick-start
-|api: add(), cognify(), search(), memify(), remember(), recall(), improve(), forget(), serve(), run_migrations()
-|key-types:SKILL.md#key-types — SearchType (20 modes, HYBRID_COMPLETION default), RememberResult, DataPoint, Drop
-|gotchas: cognee.run_startup_migrations is GONE in v1.6.2 (AttributeError) — use cognee.run_migrations(); search() now defaults to HYBRID_COMPLETION (pin query_type when the result shape matters); low_level is not a top-level name but `from cognee.low_level import DataPoint, setup` still works; a bare cognee.serve() runs the Auth0 device flow only when a device client ID is configured, else raises CogneeConfigurationError; agent_memory's save_traces is now save_session_traces; cognee.delete is DEPRECATED since v0.3.9 (use cognee.forget or cognee.datasets.delete_data); cognee.start_ui is sync and needs pid_callback; add/cognify/search/memify/remember/recall/improve/forget/serve/push/export/report/validate are async — always await.
+|api: add(), cognify(), search(), remember(), recall(), improve(), forget(), serve(), run_migrations(), update()
+|key-types:SKILL.md#key-types — SearchType (22 modes, HYBRID_COMPLETION default), RememberResult, DataPoint, Drop
+|gotchas: low_level is not a top-level name but `from cognee.low_level import DataPoint, setup` still works; cognee.delete is DEPRECATED since v0.3.9 (use cognee.forget or cognee.datasets.delete_data); `cognee.memify()` is deprecated and removed in the next release: it emits a FutureWarning and, given no tasks, runs nothing and returns {} — use `cognee.improve()` or `cognee.run_custom_pipeline()`
 |
 |(three more skills are left out here for brevity: oms-cocoindex, oms-storybook-react-vite and oms-uitripled; see the full file)
 <!-- SKF:END -->
