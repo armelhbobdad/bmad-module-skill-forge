@@ -2595,6 +2595,67 @@ def test_split_runs_one_workflow_per_session_whatever_the_session_asks_and_one_s
     assert plain.data()["split"] is False and plain.ran("AN")["boundary"] is None
 
 
+HANDOFF_TEXT = ('Pipeline [1/5]: AN complete.\nSKF_PIPELINE_HANDOFF_JSON: {"status": "handoff", "run_id": "r1", '
+                '"resume_at": "BS", "remaining": ["BS", "CS", "TS", "EX"], "prompt": "/skf-forger resume --headless"}')
+STUB_CLAUDE = r"""
+import json, os, pathlib, sys
+plan = json.loads(os.environ["STUB_PLAN"])
+log = pathlib.Path(os.environ["STUB_LOG"])
+calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+log.write_text("".join(f"{c}\n" for c in [*calls, sys.argv[2]]), encoding="utf-8")
+session = plan[len(calls)]
+if session.get("write"):
+    outcome = pathlib.Path("_bmad/_memory/forger-sidecar/pipeline-result-latest.json")
+    outcome.parent.mkdir(parents=True, exist_ok=True)
+    outcome.write_text(json.dumps({"status": session["write"], "run_id": "r1"}), encoding="utf-8")
+print(json.dumps({"result": session.get("text", "Pipeline summary."), "total_cost_usd": 0.25}))
+sys.exit(session.get("exit", 0))
+"""
+
+
+def _documented_loop() -> str:
+    text = _read(REPO / "docs" / "workflows.md")
+    [script] = re.findall(r"```bash\n(prompt='/skf-forger forge-auto [^\n]+--split'\n.*?)```", text, re.S)
+    return script
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash") or not shutil.which("jq"),
+                    reason="the documented loop is a bash script that reads JSON with jq")
+@pytest.mark.parametrize(("plan", "code", "message"), [
+    pytest.param([{"text": HANDOFF_TEXT}, {"write": "success"}], 0, "", id="handoff-then-success"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"exit": 1}], 1, "claude -p failed", id="claude-fails"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"text": "Pipeline [2/5]: Starting BS..."}], 1,
+                 "the last session wrote no pipeline result", id="cut-off"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"write": "partial"}], 1, "", id="chain-halted"),
+    pytest.param([{"text": "cut off before any step"}], 1, "the last session wrote no pipeline result",
+                 id="stale-result-from-an-earlier-chain"),
+])
+def test_the_documented_split_loop_fails_unless_the_chain_succeeded(tmp_path, plan, code, message):
+    """1381-split-journal-5: the docs' `claude -p` loop runs a session per handoff line, and exits non-zero when
+    `claude -p` fails, when the last session wrote no pipeline result, or when the chain did not succeed; `.result`
+    is only the final message, so the outcome comes from the pipeline result file."""
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "stub.py").write_text(STUB_CLAUDE, encoding="utf-8")
+    (stub / "claude").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{stub / "stub.py"}" "$@"\n', encoding="utf-8")
+    (stub / "claude").chmod(0o755)
+    project = tmp_path / "project"
+    earlier = project / "_bmad" / "_memory" / "forger-sidecar" / "pipeline-result-latest.json"
+    earlier.parent.mkdir(parents=True)
+    earlier.write_text(json.dumps({"status": "success", "run_id": "r0"}), encoding="utf-8")
+    os.utime(earlier, (1, 1))  # an earlier chain's success, which the loop must not read as this chain's
+    env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", "STUB_PLAN": json.dumps(plan),
+           "STUB_LOG": str(tmp_path / "prompts.log")}
+    done = subprocess.run(["bash", "-c", _documented_loop()], cwd=project, env=env, capture_output=True, text=True,
+                          timeout=60)
+    assert done.returncode == code, done.stdout + done.stderr
+    assert message in done.stderr
+    prompts = _read(tmp_path / "prompts.log").splitlines()
+    assert prompts == ["/skf-forger forge-auto https://github.com/honojs/hono --headless --split",
+                       "/skf-forger resume --headless"][:len(plan)]
+    assert done.stderr.count("session cost (USD): 0.25") == len(plan) - (plan[-1].get("exit", 0) != 0)
+
+
 def test_a_parse_reads_split_as_a_switch_and_keeps_it_in_the_form_to_parse_again():
     parsed = PARSER.parse_pipeline("QS TS EX --split --pin 1.2.0")
     assert (parsed["valid"], parsed["split"], parsed["one_session"]) == (True, True, False)
