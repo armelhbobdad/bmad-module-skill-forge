@@ -17,7 +17,9 @@ Subcommand:
   ship --package <skill_package> [--source-root <dir>]
 
 For each row it finds the nearest license: the first folder, from the
-source file's own folder up to --source-root, that holds a license or
+source file's own folder up to --source-root, and never above it (a
+folder above may be the project that vendors the source, whose license is
+not the upstream's), that holds a license or
 notice file (a regular file, not a link, of at most 1 MiB, whose name is
 LICENSE, LICENCE, COPYING, COPYRIGHT, NOTICE or UNLICENSE in any letter
 case, alone or followed by `-` or `_` and more, as in LICENSE-MIT, and
@@ -296,8 +298,10 @@ def ship(package: Path, source_root: Path | None) -> dict:
     if unlicensed:
         shown = ", ".join(unlicensed[:5]) + (f" and {len(unlicensed) - 5} more" if len(unlicensed) > 5 else "")
         warnings.append(f"upstream license: no license or notice file was found for {len(unlicensed)} copied "
-                        f"file(s) ({shown}), in its folder or any folder above it up to the source root; they "
-                        f"ship without one. Check the upstream's license terms before you publish this skill.")
+                        f"file(s) ({shown}), in its folder or any folder above it up to the source folder "
+                        f"{source_root.as_posix()}, which is as far as the search goes (a license above it, such as "
+                        f"a monorepo's root LICENSE, is not read); they ship without one. Check the upstream's "
+                        f"license terms before you publish this skill.")
 
     written: list[str] = []
     for key, path in sorted(sources.items(), key=lambda item: names[item[0]]):
