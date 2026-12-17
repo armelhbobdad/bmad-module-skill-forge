@@ -515,7 +515,7 @@ def test_the_run_folder_lists_every_code_the_steps_name_at_its_site():
         "unknown_ide", "test_report_fail", "test_report_pass_with_drift", "test_report_inconclusive",
         "test_report_no_verdict", "test_report_halted", "test_report_not_found", "test_report_unchecked", "test_report_warning", "export_gate_warnings",
         "gotchas_left_off", "gotchas_carried", "gotchas_dropped_stale", "gotchas_dropped_refuted",
-        "gotchas_refutation_unread", "snippet_trimmed", "snippet_over_budget", "orphan_context_malformed",
+        "gotchas_refutation_unread", "snippet_trimmed", "snippet_oversized", "orphan_context_malformed",
         "managed_section_skipped_integrity", "managed_section_skipped_deprecated",
         "managed_section_skipped_missing_snippet", "managed_section_skipped_malformed_snippet",
         "managed_section_warning", "claude_md_imports_agents_md", "security_rescan"}

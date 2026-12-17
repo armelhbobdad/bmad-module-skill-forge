@@ -694,4 +694,4 @@ class TestSnippetBudget:
         report = TOKEN_REPORT.read_text(encoding="utf-8")
         assert ("It is a warning only: the snippet and the managed section are written as they are, and nothing is "
                 "trimmed for it.") in report
-        assert "display warning (code `snippet_over_budget`)" in report
+        assert "display warning (code `snippet_oversized`)" in report
