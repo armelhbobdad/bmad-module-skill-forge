@@ -2637,7 +2637,8 @@ def test_each_tool_below_its_minimum_is_a_warning_and_no_envelope_field_changes(
     assert env["skf_setup"]["warnings"] == ["tool_below_minimum: ast-grep 0.42.2 (minimum 0.45.3)",
                                             "tool_below_minimum: git 2.10.0 (minimum 2.15)"]
     assert mod._validate_against_schema(env, _schema()) == []
-    assert set(env["skf_setup"]) == set(_schema()["properties"]["skf_setup"]["properties"])
+    # `cost` is the one field the run stamps (run_emit), never setup's own payload.
+    assert set(env["skf_setup"]) == set(_schema()["properties"]["skf_setup"]["properties"]) - {"cost"}
 
 
 def test_a_tier_tool_below_its_minimum_reads_false_in_the_envelope(tmp_path):
@@ -3180,6 +3181,8 @@ def _rename_line(done: subprocess.CompletedProcess) -> dict:
     envelope = json.loads(line.removeprefix("SKF_RENAME_SKILL_RESULT_JSON: "))
     schema, _ = mod.load_workflow_schema("skf-rename-skill")
     assert mod.contract_errors(schema, envelope) == []
+    # The emitter's clock sets `cost.wall_time_s`, so two calls a second apart differ there alone.
+    assert envelope.pop("cost")["started_at"] == "2026-10-01T00:00:00Z"
     return envelope
 
 
@@ -4026,3 +4029,147 @@ def test_fold_staged_takes_the_embedder_and_the_estimate_from_the_ccc_result():
     assert (failed["ccc_embedder"], failed["ccc_index_estimate"]) == (None, None)
     older = mod.fold_staged({}, {mod.STAGED_CCC: CCC_RESULT})
     assert (older["ccc_embedder"], older["ccc_index_estimate"]) == (None, None), "a result with neither key"
+
+
+# ─── cost: what a run can know of its cost, never estimated (N12) ───────────────
+
+COST_SCHEMAS = sorted((ROOT / "skills" / "bmod-skf" / "scripts" / "schemas").glob("*-result-envelope.v1.json"))
+
+
+@pytest.mark.parametrize("run_id,start", [
+    ("20261001T120000Z-0123abcd", "2026-10-01T12:00:00Z"),  # skf-run-lock.py's run id (TS, RS)
+    ("20261001-120000", "2026-10-01T12:00:00Z"),  # a {timestamp} run folder (AS, VS, RA)
+    ("20240229T235959Z-ffffffff", "2024-02-29T23:59:59Z"),
+    ("19991231-000000", "1999-12-31T00:00:00Z"),
+])
+def test_a_run_id_with_a_clock_stamp_names_the_run_start(run_id, start):
+    assert mod._stamps(mod.run_start(run_id))[0] == start
+
+
+@pytest.mark.parametrize("run_id", [
+    None, "", "aB3dE6gH", "Xz1Q9k2L", "20261001", "20261301T120000Z-0123abcd", "20260231-120000",
+    "20261001T250000Z-0123abcd", "20261001-1200001", "202610011-20000", "x20261001-120000",
+])
+def test_a_run_id_without_a_clock_stamp_names_no_start(run_id):
+    """A mktemp run folder's suffix, and anything that is not a real UTC time, records no start."""
+    assert mod.run_start(run_id) is None
+
+
+def test_run_cost_holds_only_what_its_sources_give():
+    start = mod.run_start("20261001T120000Z-0123abcd")
+    assert mod.run_cost("20261001T120000Z-0123abcd", start + 1690, {}) == {
+        "started_at": "2026-10-01T12:00:00Z", "wall_time_s": 1690}
+    assert mod.run_cost("aB3dE6gH", start, {"CLAUDE_EFFORT": "xhigh"}) == {"effort": "xhigh"}
+    assert mod.run_cost("aB3dE6gH", start, {}) == {}
+    # A clock that reads before the start gives no wall time rather than a negative one.
+    assert mod.run_cost("20261001T120000Z-0123abcd", start - 5, {}) == {}
+    for odd in ("", "  ", "High", "x" * 40, "high effort", "$(id)"):
+        assert mod.run_cost("aB3dE6gH", start, {"CLAUDE_EFFORT": odd}) == {}, odd
+
+
+def _ts_halt(tmp_path: Path, run_dir: str, env: dict) -> dict:
+    run = tmp_path / run_dir
+    run.mkdir()
+    done = subprocess.run([sys.executable, str(SCRIPT_PATH), "emit-halt", "--workflow", "skf-test-skill",
+                           "--run-dir", str(run), "--target", "stderr", "--phase", "init:resolve",
+                           "--halt-reason", "helper-failed", "--skill-name", "demo", "--reason", "x"],
+                          capture_output=True, timeout=10, cwd=tmp_path, env=env)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    [line] = done.stderr.decode("utf-8").splitlines()
+    return json.loads(line.removeprefix("SKF_TEST_RESULT_JSON: "))
+
+
+def test_an_envelope_carries_the_cost_its_run_can_know(tmp_path):
+    """The run id's clock stamp gives the start and the wall time up to the line, CLAUDE_EFFORT the effort;
+    the key comes last, as the schema orders it."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_EFFORT"}
+    before = int(time.time())
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(before - 90))
+    envelope = _ts_halt(tmp_path, f"skf-test-skill-{stamp}-0123abcd", {**env, "CLAUDE_EFFORT": "high"})
+    cost = envelope["cost"]
+    assert list(envelope)[-1] == "cost" and list(cost) == ["started_at", "wall_time_s", "effort"]
+    assert cost["started_at"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(before - 90))
+    assert 90 <= cost["wall_time_s"] <= 90 + int(time.time()) - before
+    assert cost["effort"] == "high"
+    # A mktemp run folder records no start, and with no effort set there is no cost at all.
+    assert "cost" not in _ts_halt(tmp_path, "skf-test-skill-aB3dE6gH", env)
+
+
+def _timestamp_bindings() -> dict[str, str]:
+    """Each workflow whose run folder is named `<workflow>-{timestamp}`, with the binding its SKILL.md gives the stamp."""
+    out = {}
+    for skill_md in sorted((ROOT / "skills").glob("skf-*/SKILL.md")):
+        text = skill_md.read_text(encoding="utf-8")
+        if re.search(r"^\s*- `run_dir` ← `[^`]*-\{timestamp\}`", text, re.M):
+            [binding] = re.findall(r"^\s*- `timestamp` ← (.+)$", text, re.M)
+            out[skill_md.parent.name] = binding
+    return out
+
+
+def test_every_run_folder_named_for_its_start_is_stamped_in_utc():
+    """1381-cost-envelope-1: the emitter reads a `YYYYMMDD-HHmmss` run id as UTC, so each workflow whose run folder
+    carries one stamps it in UTC. Audit Skill bound `now`, which runs stamped in local time: east of UTC its cost lost
+    the start, west of UTC the wall time grew by the zone's offset."""
+    bindings = _timestamp_bindings()
+    assert sorted(bindings) == ["skf-audit-skill", "skf-refine-architecture", "skf-verify-stack"]
+    for workflow, binding in bindings.items():
+        assert "date -u +%Y%m%d-%H%M%S" in binding or binding.startswith("UTC `YYYYMMDD-HHmmss`"), (workflow, binding)
+    assert bindings["skf-audit-skill"].startswith("the output of `date -u +%Y%m%d-%H%M%S`")
+
+
+@pytest.mark.parametrize("tz", ["GST-4", "EST5", "UTC0"], ids=["east-of-utc", "west-of-utc", "utc"])
+def test_a_run_stamped_as_audit_skill_binds_it_gives_its_start_in_every_time_zone(tmp_path, tz):
+    """1381-cost-envelope-1: an Audit Skill run folder stamped as SKILL.md binds it (`date -u`) gives the same
+    start and a wall time of seconds east of UTC, west of UTC and at UTC: the emitter reads the stamp as UTC, never
+    in the machine's zone, and an explicit `Z` stamp reads the same."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_EFFORT"}
+    env["TZ"] = tz
+    before = int(time.time())
+    for run_dir, prefix in ((f"skf-audit-skill-{time.strftime('%Y%m%d-%H%M%S', time.gmtime(before - 30))}",
+                             "SKF_AUDIT_RESULT_JSON: "),
+                            (f"skf-test-skill-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(before - 30))}-0123abcd",
+                             "SKF_TEST_RESULT_JSON: ")):
+        run = tmp_path / run_dir
+        run.mkdir()
+        workflow = "skf-audit-skill" if run_dir.startswith("skf-audit-skill-") else "skf-test-skill"
+        done = subprocess.run([sys.executable, str(SCRIPT_PATH), "emit-halt", "--workflow", workflow,
+                               "--run-dir", str(run), "--target", "stderr", "--phase", "init:resolve",
+                               "--halt-reason", "helper-missing" if workflow == "skf-audit-skill" else "helper-failed",
+                               "--skill-name", "demo", "--reason", "x"],
+                              capture_output=True, timeout=10, cwd=tmp_path, env=env)
+        assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+        [line] = done.stderr.decode("utf-8").splitlines()
+        cost = json.loads(line.removeprefix(prefix))["cost"]
+        assert cost["started_at"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(before - 30)), (tz, workflow)
+        assert 30 <= cost["wall_time_s"] <= 30 + int(time.time()) - before, (tz, workflow)
+
+
+def test_a_typed_cost_is_dropped_for_the_stamped_one():
+    schema, _ = mod.load_workflow_schema("skf-audit-skill")
+    payload = {"status": "success", "skill_name": "demo", "drift_score": "CLEAN", "report_path": "/r.md",
+               "next_workflow": None, "audit_ref": "v1", "upstream_moved": False, "upstream_ref": None,
+               "cost": {"wall_time_s": 1, "effort": "max"}}
+    assert "cost" not in mod.build_envelope(schema, payload, halt=False, stamps={})
+    stamped = mod.build_envelope(schema, payload, halt=False, stamps={"cost": {"effort": "low"}})
+    assert stamped["cost"] == {"effort": "low"}
+    setup, _ = mod.load_workflow_schema("skf-init-forge")
+    inner = mod.build_envelope(setup, _baseline_payload(), halt=False, stamps={"cost": {"effort": "low"}})
+    assert inner["skf_setup"]["cost"] == {"effort": "low"}
+    assert mod._validate_against_schema(inner, setup) == []
+
+
+@pytest.mark.parametrize("path", COST_SCHEMAS, ids=lambda p: p.name)
+def test_every_envelope_schema_declares_the_same_optional_cost_last(path):
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    wrapper = schema["$defs"]["skf-envelope"]["const"]["wrapper"]
+    inner = schema["properties"][wrapper] if wrapper else schema
+    assert list(inner["properties"])[-1] == "cost"
+    assert "cost" not in inner.get("required", [])
+    cost = inner["properties"]["cost"]
+    reference = json.loads(COST_SCHEMAS[0].read_text(encoding="utf-8"))["properties"]["cost"]
+    assert cost == reference
+    assert (cost["type"], cost["additionalProperties"], list(cost["properties"])) == (
+        "object", False, ["started_at", "wall_time_s", "effort"])
+    # The emitter's own validator reads every keyword the definition uses.
+    assert mod._validate_against_schema({"cost": {"wall_time_s": -1}}, {"properties": {"cost": cost}}) != []
+    assert mod._validate_against_schema({"cost": {"tokens": 1}}, {"properties": {"cost": cost}}) != []

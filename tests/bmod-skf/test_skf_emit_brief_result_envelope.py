@@ -469,7 +469,7 @@ class TestWarnings:
     def test_schema_keeps_warnings_optional(self):
         schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
         assert schema["required"] == V1_KEYS
-        assert list(schema["properties"]) == [*V1_KEYS, "warnings"]
+        assert list(schema["properties"]) == [*V1_KEYS, "warnings", "cost"]
         assert schema["properties"]["warnings"]["type"] == "array"
         assert "customization_resolver_unavailable" in schema["properties"]["warnings"]["description"]
 

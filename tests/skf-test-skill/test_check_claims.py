@@ -641,7 +641,8 @@ def test_claim_check_findings_move_nothing_in_a_finished_run(tmp_path):
     plain_env, plain_latest, plain_ledger, plain_report = _finished_run(tmp_path / "plain", None)
     claim_env, claim_latest, claim_ledger, claim_report = _finished_run(tmp_path / "claims", package)
 
-    volatile = {"warnings", "report_path", "result_path"}
+    # `cost` carries the wall time since the run started, which moves between the two emits.
+    volatile = {"warnings", "report_path", "result_path", "cost"}
     assert {k: v for k, v in claim_env.items() if k not in volatile} == \
         {k: v for k, v in plain_env.items() if k not in volatile}
     assert (claim_env["status"], claim_env["verdict"], claim_env["exit_code"], claim_env["score"]) == \

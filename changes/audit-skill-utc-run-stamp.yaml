@@ -1,0 +1,5 @@
+type: changed
+scope: skf-audit-skill
+summary: |
+  Audit Skill now stamps its run with the UTC clock (`date -u`), as Verify Stack and Refine Architecture do, where it used the local time: its run folder, its drift report (`drift-report-{timestamp}.md`) and its audit-data folder (`.skf-audit/{timestamp}`) carry the UTC time the run started, so the start and wall time in its result line's `cost` are right in every time zone. One transition edge: east of UTC, for up to the zone's offset after upgrading, a drift report stamped in local time before the upgrade can sort after a newer one in the newest-by-name pick that finds a skill version's latest drift report.
+prs: [1381]

@@ -46,6 +46,26 @@ An alias takes its arguments after it, and they go, in order, to the inputs of t
 
 Pipeline-level arguments (e.g., `--pin <version>`) are passed to the first workflow's data context. The workflow decides how to consume them. For the `forge-auto` pipeline, `--pin` flows to AN, where `step-auto-scope.md §0b` uses it for pin resolution.
 
+`--split` and `--one-session` are switches, not inputs: no workflow takes them. `--split` runs one workflow per session (Sessions, below). `--one-session` runs the whole chain in the session that starts it, which every chain already does unless it carries `--split`, and skips the fresh-session offer of an interactive chain; it wins when both are given. `parse-pipeline.py` returns them as `split` and `one_session`, never in `args`.
+
+## Sessions
+
+A context window holds one large workflow, not a chain of them: a Create Skill session alone reaches auto-compaction, and Create Skill plus Test Skill in one session ends a few percent short of it. So the forger runs a chain under one of three session policies, which `pipeline-journal.py start` and `reopen` take with `--sessions` and the journal keeps as `sessions`:
+
+| Policy | When | How the chain runs |
+| --- | --- | --- |
+| `split` | an invocation that carries `--split` | one workflow per session: after each step that leaves a next one, the `step` call parks the journal (`status` `handoff`) and the session ends on the handoff line; a new session resumes the chain from the journal, with no context carried over |
+| `offer` | an interactive start | every workflow in this session, but after a Create Skill whose next step is Test Skill, the forger offers to go on in a fresh session: the user's yes parks the chain (`pipeline-journal.py handoff`) and gives the line to paste, `/skf-forger resume`; a no, the default, goes on here |
+| `single` | a headless start (`--headless`, `-H`, or `headless_mode: true`), or an invocation that carries `--one-session` | every workflow in this session, as SKF 14.0 ran every chain |
+
+A headless chain runs `single` through 14.x, so a caller that runs a whole chain in one `claude -p` call gets the whole chain and its pipeline result; Skill Forge 15.0 plans to make `split` the headless default. The split is static: it never depends on how full the context is, which a workflow cannot read. A parked session's last line is the handoff line `pipeline-journal.py` builds, which names the prompt that resumes the chain:
+
+```text
+SKF_PIPELINE_HANDOFF_JSON: {"status": "handoff", "run_id": "20261001T120000Z-3f9a1c2e", "resume_at": "TS", "remaining": ["TS", "EX"], "prompt": "/skf-forger resume --headless"}
+```
+
+The forger never starts a session itself: the caller runs `prompt` in a new session (for example `claude -p "/skf-forger resume --headless"`), and does so again after each handoff line until a session ends without one. The chain's last session writes the pipeline result as a chain in one session does, with the same keys and statuses.
+
 ## Data Flow
 
 How outputs from one workflow become inputs to the next:
@@ -102,7 +122,7 @@ The forger keeps a chain's state on disk, never only in the conversation, so a c
 | --- | --- |
 | `journal_version` | `1` |
 | `run_id` | the UTC time the chain started and a random suffix (`20261001T120000Z-3f9a1c2e`), also the run folder's suffix |
-| `status` | `running` from the start, `halted` once a step halted; a chain cut off mid-step stays `running` |
+| `status` | `running` from the start, `halted` once a step halted, `handoff` while the chain waits at a session boundary for a new session; a chain cut off mid-step stays `running` |
 | `started_at`, `updated_at` | the UTC times of the journal's first and last write |
 | `invocation` | the whole invocation the chain started from |
 | `alias` | the pipeline alias name (`forge-auto`, `forge`, `forge-quick`, `maintain`), or null for an ad-hoc sequence |
@@ -111,6 +131,10 @@ The forger keeps a chain's state on disk, never only in the conversation, so a c
 | `data` | each value a workflow handed the next, by its Data Flow name (`skill_name`, `brief_path` ...); a name one call gave twice holds a list |
 | `outputs` | each result or report path a workflow's envelope named, with its code |
 | `history` | each halt a resume or repair picked up again: its code, reason, repair and time |
+| `sessions` | the session policy (Sessions) the current session runs the chain under: `split`, `offer` or `single` |
+| `one_session` | true when the invocation carried `--one-session`, which keeps `single` at every resume |
+| `split` | true when the invocation carried `--split`, which keeps `split` at every resume unless `one_session` is true |
+| `handoffs` | each session boundary the chain crossed: the step it parked at (`index`, `code`) and when (`at`) |
 
 Each entry of `steps` has one shape, in the journal and in the pipeline result alike:
 
@@ -153,7 +177,7 @@ Every chained workflow's data context carries `pipeline_mode: true`, which marks
 
 At activation the forger runs `pipeline-journal.py resume`, which reads the newest journal a stopped chain left. It offers nothing when no journal is left, when a later chain recorded a result with a step in it (any pipeline result in the sidecar, the per-run records included: a record with no step, such as a parse halt's, supersedes nothing), or when the journal's skill was tested or exported after the journal's last write: a test result record or an export manifest entry, which WS reads too, dated after it. The manifest dates an export by its day only, so an export that same day counts when the manifest was written after the journal, whichever skill that write was for. Otherwise it offers one of two things:
 
-- **Resume** after an interruption (the journal is still `running`) or a halt the table below does not list, such as a workflow that hard-halted or a result the gate could not read: the chain re-runs the step it stopped on, then the rest of the plan, with the recorded alias, bracket values and arguments.
+- **Resume** after an interruption (the journal is still `running`), at a session boundary (the journal is `handoff`: kind `handoff`, the step it parked at) or after a halt the table below does not list, such as a workflow that hard-halted or a result the gate could not read: the chain re-runs the step it stopped on, then the rest of the plan, with the recorded alias, bracket values and arguments.
 - **Repair** after a halt the table lists (a quality verdict, a skill compiled with no exports, or a step that named no value to hand on, which running the step again does not change): the repair the table gives, then the chain picks up where the table says, still with the recorded alias and threshold.
 
 `finish` prints the same next action when the chain stops, and both print it with its `route`, the next action in one line (`US hono --from-test-report, then TS EX at the recorded threshold of 90`), and its `user_action`, what the user does before the chain picks up again (null when the chain does it all). `pipeline-journal.py reopen` applies the offer the user accepts (the Resume procedure in the forger's pipeline-mode.md), and `discard` deletes a stopped chain's run folder, so its offer is made no more.

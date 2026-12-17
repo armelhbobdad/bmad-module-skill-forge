@@ -1,0 +1,5 @@
+type: added
+scope: all workflows
+summary: |
+  Every headless result line (`SKF_*_RESULT_JSON`) can now carry a `cost` object that holds only what the workflow can read for itself: `started_at` and `wall_time_s` when the run's id starts with the time it started (Test Skill, Rename Skill, Audit Skill, Verify Stack and Refine Architecture), and `effort` from the `CLAUDE_EFFORT` variable Claude Code sets. A value with no source is left out, and a line with none has no `cost`. Tokens and dollars are not estimated: read them from `claude -p --output-format json` (`total_cost_usd`). Every result envelope schema accepts the new optional property.
+prs: [1381]

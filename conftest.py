@@ -67,7 +67,13 @@ SCRUBBED_IDENTITY_VARS = (
     "GIT_COMMITTER_DATE",
 )
 
-for _var in (*SCRUBBED_GIT_VARS, *SCRUBBED_IDENTITY_VARS):
+# The effort level Claude Code exports to its Bash tool, which the result
+# emitter stamps into an envelope's `cost`: a suite started from a Claude
+# Code session would otherwise find the session's level in every envelope a
+# test compares whole. A test of that stamp sets the variable itself.
+SCRUBBED_SESSION_VARS = ("CLAUDE_EFFORT",)
+
+for _var in (*SCRUBBED_GIT_VARS, *SCRUBBED_IDENTITY_VARS, *SCRUBBED_SESSION_VARS):
     os.environ.pop(_var, None)
 
 

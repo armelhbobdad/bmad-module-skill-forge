@@ -983,6 +983,14 @@ def _resume_section() -> str:
     return _read(PIPELINE_MODE).split("## Resume", 1)[1].split("\n## ", 1)[0]
 
 
+def _resume_binding(headless: bool) -> str:
+    """The `{pipeline_sessions}` the Resume paragraph binds before its `reopen` call: headless, else interactive."""
+    m = re.search(r"bind `\{pipeline_sessions\}` as step 3 does \(`(\w+)` for a headless start, else `(\w+)`",
+                  _resume_section())
+    assert m, "the Resume paragraph binds no session policy"
+    return m.group(1 if headless else 2)
+
+
 def test_a_headless_resume_the_user_must_act_on_first_leaves_the_offer(chain):
     """#1169: `/skf-forger resume --headless` on an offer with a `user_action` writes the failed pipeline result
     as step 1 does, with no journal and no step, so the offer stands for the next start."""
@@ -1023,7 +1031,7 @@ def test_a_headless_resume_whose_reopen_fails_writes_its_failed_result(chain):
     chain.ran("AN")
     offer = chain.resume()
     chain.cli("discard", "--journal", offer["journal"])
-    failed = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], {"<journal>": offer["journal"]}), code=1)
+    failed = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)}), code=1)
     assert failed["status"] == "error" and failed["message"]
     out = chain.cli(*_argv(_pipeline_mode_calls()["parse-halt"], {"{sidecar_path}": str(chain.sidecar)}),
                     stdin=failed["message"] + "\n")
@@ -1040,7 +1048,7 @@ def test_a_headless_resume_with_no_user_action_reopens_the_chain(chain):
     chain.ran("BS")
     offer = chain.resume()
     assert (offer["kind"], offer["user_action"]) == ("interrupted", None)
-    out = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], {"<journal>": offer["journal"]}))
+    out = chain.cli(*_argv(_pipeline_mode_calls()["reopen"], {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)}))
     assert [entry["code"] for entry in out["run"]] == ["CS", "TS", "EX"]
 
 
@@ -2086,7 +2094,8 @@ def _pipeline_mode_calls() -> dict[str, str]:
 def _documented_values(root: Path) -> dict[str, str]:
     """The placeholders pipeline-mode.md's calls take, filled with the folders a project under `root` keeps."""
     return {"{project-root}": str(root), "{sidecar_path}": str(root / "sidecar"),
-            "{forge_data_folder}": str(root / "forge-data"), "{skills_output_folder}": str(root / "skills")}
+            "{forge_data_folder}": str(root / "forge-data"), "{skills_output_folder}": str(root / "skills"),
+            "{pipeline_sessions}": "single"}
 
 
 def test_the_activation_call_runs_as_written(tmp_path):
@@ -2417,3 +2426,405 @@ def test_pipeline_mode_leaves_the_contracts_to_the_contracts_file():
         assert gone not in text, gone
     assert "tracks pipeline state in memory" not in _read(CONTRACTS)
     assert "Only the alias names need recognizing here" not in _read(FORGER_SKILL)
+
+
+# --------------------------------------------------------------------------
+# Sessions: a headless chain runs one workflow per session (#N12, D8)
+# --------------------------------------------------------------------------
+
+
+def _start_split(chain: Chain, invocation: str = FORGE_AUTO, sessions: str = "split") -> dict:
+    out = chain.cli("start", "--run-root", chain.run_root, "--sessions", sessions, stdin=invocation + "\n")
+    chain.journal = Path(out["journal"])
+    return out
+
+
+def _reopen(chain: Chain, sessions: str = "split") -> dict:
+    chain.clock.tick()
+    return chain.cli("reopen", "--journal", chain.journal, "--sessions", sessions)
+
+
+def _handoff_line(handoff: dict) -> dict:
+    prefix, _, body = handoff["line"].partition(": ")
+    assert prefix == "SKF_PIPELINE_HANDOFF_JSON"
+    return json.loads(body)
+
+
+def test_a_chain_started_with_no_policy_runs_in_one_session_as_before(chain):
+    """`start` without --sessions keeps SKF 14.0's chaining: no step reaches a session boundary."""
+    out = chain.start(FORGE_AUTO)
+    assert out["sessions"] == "single"
+    assert (chain.data()["sessions"], chain.data()["one_session"], chain.data()["handoffs"]) == ("single", False, [])
+    for code in ("AN", "BS", "CS", "TS"):
+        step = chain.ran(code)
+        assert (step["boundary"], step["handoff"]) == (None, None), code
+        assert step["next"] is not None
+    assert chain.data()["status"] == "running"
+
+
+def test_a_split_chain_parks_after_each_workflow_and_resumes_in_a_new_session(chain):
+    """D8: under `split` the step call parks the journal in the write that records the step, and prints the
+    handoff line whose prompt a new session runs; that session reopens the journal and runs the next workflow
+    with the value the last one handed on, never with context carried over."""
+    started = _start_split(chain)
+    assert started["sessions"] == "split"
+    cs = None
+    for code in ("AN", "BS", "CS"):
+        cs = chain.ran(code)
+        assert cs["boundary"] == "handoff", code
+        assert chain.data()["status"] == "handoff"
+        chain.cli("step", "--journal", chain.journal, "--code", "BS", "--status", "completed", code=1)
+        offer = chain.resume()
+        assert (offer["status"], offer["offer"], offer["kind"], offer["user_action"]) == ("offer", "resume", "handoff",
+                                                                                         None)
+        reopened = _reopen(chain)
+        assert (reopened["status"], reopened["sessions"]) == ("ok", "split")
+        assert chain.data()["status"] == "running"
+    handoff = cs["handoff"]
+    assert handoff["prompt"] == "/skf-forger resume --headless"
+    assert handoff["resume_at"] == {"index": 3, "code": "TS"}
+    assert handoff["remaining"] == ["TS", "EX"]
+    assert _handoff_line(handoff) == {"status": "handoff", "run_id": started["run_id"], "resume_at": "TS",
+                                      "remaining": ["TS", "EX"], "prompt": "/skf-forger resume --headless"}
+    assert reopened["next"]["code"] == "TS"
+    assert reopened["next"]["inputs"] == {"skill_name": "hono", "threshold": 90}
+    assert [(h["index"], h["code"]) for h in chain.data()["handoffs"]] == [(1, "BS"), (2, "CS"), (3, "TS")]
+
+
+def test_a_split_chain_ends_with_the_pipeline_result_a_single_session_writes(chain, tmp_path, cli, clock):
+    """D1: the last session writes the pipeline result with the same keys and statuses as a chain run in one
+    session; only the journal knows the chain crossed session boundaries."""
+    _start_split(chain, "forge-quick cognee")
+    for code in ("QS", "TS"):
+        assert chain.ran(code)["boundary"] == "handoff"
+        _reopen(chain)
+    last = chain.step("EX")
+    assert (last["boundary"], last["handoff"], last["next"]) == (None, None, None)
+    out = chain.finish()
+    assert (out["pipeline_status"], out["offer"]) == ("success", None)
+    split_result = _latest(chain)
+
+    other = Chain(tmp_path / "one", cli, clock)
+    other.start("forge-quick cognee")
+    for code in ("QS", "TS"):
+        other.ran(code)
+    other.step("EX")
+    other.finish()
+    single_result = _latest(other)
+    assert list(split_result) == list(single_result)
+    assert list(split_result["summary"]) == list(single_result["summary"])
+    assert split_result["status"] == single_result["status"] == "success"
+    assert [s["status"] for s in split_result["summary"]["steps"]] == ["completed"] * 3
+
+
+# The keys a journal written by Skill Forge 14.0.2's pipeline-journal.py holds: none of `sessions`, `one_session`,
+# `split` or `handoffs`, which a 14.1 journal adds.
+JOURNAL_14_0_KEYS = {"journal_version", "run_id", "status", "started_at", "updated_at", "invocation", "alias", "args",
+                     "steps", "data", "outputs", "history"}
+
+
+@pytest.mark.parametrize("written_by", ["14.1", "14.0.2"])
+def test_a_headless_resume_of_a_chain_started_without_split_runs_to_its_end_in_one_session(chain, written_by):
+    """1381-split-journal-1: a headless resume binds what step 3 binds for a headless start, `single`, so a chain
+    started without `--split` and cut off, then resumed with `claude -p "/skf-forger resume --headless"`, reaches no
+    boundary and writes its pipeline result, as on 14.0.2. That holds for a journal 14.0.2's script wrote too."""
+    assert (_resume_binding(headless=True), _resume_binding(headless=False)) == ("single", "offer")
+    _start_split(chain, FORGE_AUTO, sessions="single")
+    chain.ran("AN")
+    if written_by == "14.0.2":
+        data = chain.data()
+        for key in ("sessions", "one_session", "split", "handoffs"):
+            del data[key]
+        assert set(data) == JOURNAL_14_0_KEYS
+        chain.journal.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    offer = chain.resume()
+    assert (offer["kind"], offer["user_action"], offer["resume_at"]["code"]) == ("interrupted", None, "BS")
+    chain.clock.tick()
+    out = chain.cli(*_argv(_pipeline_mode_calls()["reopen"],
+                           {"<journal>": offer["journal"], "{pipeline_sessions}": _resume_binding(headless=True)}))
+    assert (out["sessions"], [entry["code"] for entry in out["run"]]) == ("single", ["BS", "CS", "TS", "EX"])
+    for code in ("BS", "CS", "TS", "EX"):
+        assert chain.ran(code)["boundary"] is None
+    assert chain.data()["status"] == "running"
+    assert chain.finish()["pipeline_status"] == "success"
+    written = json.loads(_read(chain.sidecar / "pipeline-result-latest.json"))
+    assert [(s["code"], s["status"]) for s in written["summary"]["steps"]] == [
+        (code, "completed") for code in ("AN", "BS", "CS", "TS", "EX")]
+
+
+def test_a_halt_in_a_split_chain_reaches_no_boundary(chain):
+    _start_split(chain)
+    chain.ran("AN")
+    _reopen(chain)
+    out = chain.halt("BS", "brief-invalid")
+    assert (out["boundary"], out["handoff"]) == (None, None)
+    assert chain.data()["status"] == "halted"
+    assert chain.resume()["kind"] == "error"
+
+
+def test_one_session_keeps_the_whole_chain_in_one_session_at_start_and_at_every_resume(chain):
+    """`--one-session` keeps a whole chain in one session whatever the session asks for (here `split`): the
+    journal keeps `single`, at `start` and at a `reopen` after an interruption."""
+    out = _start_split(chain, FORGE_AUTO + " --one-session")
+    assert out["sessions"] == "single"
+    assert out["args"] == {"project_path": HONO, "pin": "v4.6.0"}
+    assert (chain.data()["sessions"], chain.data()["one_session"]) == ("single", True)
+    assert chain.ran("AN")["boundary"] is None
+    offer = chain.resume()
+    assert offer["kind"] == "interrupted"
+    assert _reopen(chain)["sessions"] == "single"
+    assert chain.ran("BS")["boundary"] is None
+
+
+def test_split_runs_one_workflow_per_session_whatever_the_session_asks_and_one_session_wins(chain, tmp_path, cli,
+                                                                                              clock):
+    """`--split` is the opt-in: the journal keeps it, so a headless session that binds `single` still splits, at
+    `start` and at every `reopen`; with `--one-session` too, the chain stays in one session."""
+    out = _start_split(chain, FORGE_AUTO + " --split", sessions="single")
+    assert out["sessions"] == "split"
+    assert out["args"] == {"project_path": HONO, "pin": "v4.6.0"}
+    assert (chain.data()["sessions"], chain.data()["split"], chain.data()["one_session"]) == ("split", True, False)
+    assert chain.ran("AN")["handoff"]["resume_at"] == {"index": 1, "code": "BS"}
+    assert chain.resume()["kind"] == "handoff"
+    assert _reopen(chain, sessions="single")["sessions"] == "split"
+    both = Chain(tmp_path / "both", cli, clock)
+    assert _start_split(both, FORGE_AUTO + " --split --one-session", sessions="offer")["sessions"] == "single"
+    assert both.data()["split"] is True and both.ran("AN")["boundary"] is None
+    plain = Chain(tmp_path / "plain", cli, clock)
+    assert _start_split(plain, FORGE_AUTO, sessions="single")["sessions"] == "single"
+    assert plain.data()["split"] is False and plain.ran("AN")["boundary"] is None
+
+
+HANDOFF_TEXT = ('Pipeline [1/5]: AN complete.\nSKF_PIPELINE_HANDOFF_JSON: {"status": "handoff", "run_id": "r1", '
+                '"resume_at": "BS", "remaining": ["BS", "CS", "TS", "EX"], "prompt": "/skf-forger resume --headless"}')
+STUB_CLAUDE = r"""
+import json, os, pathlib, sys
+plan = json.loads(os.environ["STUB_PLAN"])
+log = pathlib.Path(os.environ["STUB_LOG"])
+calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+log.write_text("".join(f"{c}\n" for c in [*calls, sys.argv[2]]), encoding="utf-8")
+session = plan[len(calls)]
+if session.get("write"):
+    outcome = pathlib.Path("_bmad/_memory/forger-sidecar/pipeline-result-latest.json")
+    outcome.parent.mkdir(parents=True, exist_ok=True)
+    outcome.write_text(json.dumps({"status": session["write"], "run_id": "r1"}), encoding="utf-8")
+print(json.dumps({"result": session.get("text", "Pipeline summary."), "total_cost_usd": 0.25}))
+sys.exit(session.get("exit", 0))
+"""
+
+
+def _documented_loop() -> str:
+    text = _read(REPO / "docs" / "workflows.md")
+    [script] = re.findall(r"```bash\n(prompt='/skf-forger forge-auto [^\n]+--split'\n.*?)```", text, re.S)
+    return script
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash") or not shutil.which("jq"),
+                    reason="the documented loop is a bash script that reads JSON with jq")
+@pytest.mark.parametrize(("plan", "code", "message"), [
+    pytest.param([{"text": HANDOFF_TEXT}, {"write": "success"}], 0, "", id="handoff-then-success"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"exit": 1}], 1, "claude -p failed", id="claude-fails"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"text": "Pipeline [2/5]: Starting BS..."}], 1,
+                 "the last session wrote no pipeline result", id="cut-off"),
+    pytest.param([{"text": HANDOFF_TEXT}, {"write": "partial"}], 1, "", id="chain-halted"),
+    pytest.param([{"text": "cut off before any step"}], 1, "the last session wrote no pipeline result",
+                 id="stale-result-from-an-earlier-chain"),
+])
+def test_the_documented_split_loop_fails_unless_the_chain_succeeded(tmp_path, plan, code, message):
+    """1381-split-journal-5: the docs' `claude -p` loop runs a session per handoff line, and exits non-zero when
+    `claude -p` fails, when the last session wrote no pipeline result, or when the chain did not succeed; `.result`
+    is only the final message, so the outcome comes from the pipeline result file."""
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "stub.py").write_text(STUB_CLAUDE, encoding="utf-8")
+    (stub / "claude").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{stub / "stub.py"}" "$@"\n', encoding="utf-8")
+    (stub / "claude").chmod(0o755)
+    project = tmp_path / "project"
+    earlier = project / "_bmad" / "_memory" / "forger-sidecar" / "pipeline-result-latest.json"
+    earlier.parent.mkdir(parents=True)
+    earlier.write_text(json.dumps({"status": "success", "run_id": "r0"}), encoding="utf-8")
+    os.utime(earlier, (1, 1))  # an earlier chain's success, which the loop must not read as this chain's
+    env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", "STUB_PLAN": json.dumps(plan),
+           "STUB_LOG": str(tmp_path / "prompts.log")}
+    done = subprocess.run(["bash", "-c", _documented_loop()], cwd=project, env=env, capture_output=True, text=True,
+                          timeout=60)
+    assert done.returncode == code, done.stdout + done.stderr
+    assert message in done.stderr
+    prompts = _read(tmp_path / "prompts.log").splitlines()
+    assert prompts == ["/skf-forger forge-auto https://github.com/honojs/hono --headless --split",
+                       "/skf-forger resume --headless"][:len(plan)]
+    assert done.stderr.count("session cost (USD): 0.25") == len(plan) - (plan[-1].get("exit", 0) != 0)
+
+
+def test_a_parse_reads_split_as_a_switch_and_keeps_it_in_the_form_to_parse_again():
+    parsed = PARSER.parse_pipeline("QS TS EX --split --pin 1.2.0")
+    assert (parsed["valid"], parsed["split"], parsed["one_session"]) == (True, True, False)
+    assert parsed["args"] == {"pin": "1.2.0"}
+    assert parsed["first_input"]["form"] == "QS[<target>] TS EX --pin 1.2.0 --split"
+    assert PARSER.parse_pipeline("forge-quick cognee")["split"] is False
+    both = PARSER.parse_pipeline("QS TS --one-session --split")
+    assert (both["one_session"], both["split"]) == (True, True)
+    assert both["first_input"]["form"] == "QS[<target>] TS --one-session --split"
+
+
+def test_a_parse_reads_one_session_as_a_switch_and_keeps_it_in_the_form_to_parse_again():
+    parsed = PARSER.parse_pipeline("QS TS EX --one-session --pin 1.2.0")
+    assert (parsed["valid"], parsed["one_session"]) == (True, True)
+    assert parsed["args"] == {"pin": "1.2.0"}
+    assert parsed["first_input"]["form"] == "QS[<target>] TS EX --pin 1.2.0 --one-session"
+    assert PARSER.parse_pipeline("forge-quick cognee")["one_session"] is False
+    assert PARSER.parse_pipeline("forge-quick cognee --one-session --one-session")["valid"] is True
+
+
+def test_the_handoff_line_is_no_workflow_result_line(chain):
+    """The parked session's last line never reads as a workflow's envelope line (SKF_<NAME>_RESULT_JSON), so no
+    `step --envelope` takes it for a workflow's outcome."""
+    _start_split(chain, "forge-quick cognee")
+    line = chain.ran("QS")["handoff"]["line"]
+    assert mod._ENVELOPE_RE.search(line) is None
+    assert "\n" not in line and line.isascii()
+
+
+def test_the_contracts_and_the_run_procedure_document_the_session_policies():
+    contracts = _read(CONTRACTS)
+    rows = _table(_section(contracts, "## Sessions"))
+    assert [re.findall(r"`([a-z]+)`", row[0])[0] for row in rows] == ["split", "offer", "single"]
+    assert sorted(mod.SESSION_POLICIES) == sorted(["split", "offer", "single"])
+    assert "SKF_PIPELINE_HANDOFF_JSON: " in _section(contracts, "## Sessions")
+    assert "The forger never starts a session itself" in contracts
+    text = _read(PIPELINE_MODE)
+    assert '--sessions {pipeline_sessions} <<\'SKF_PIPELINE\'' in text
+    assert 'reopen --journal "<journal>" --sessions {pipeline_sessions}' in text
+    hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    for token in ("writes no pipeline result", "`prompt`", "`--split`",
+                  "display the `handoff`'s `line` verbatim as the very last line"):
+        assert token in hand_off, token
+    assert "When the call's `boundary` is `handoff`" in _step_d()
+
+
+def test_the_split_is_opt_in_and_a_headless_chain_runs_in_one_session_by_default():
+    """D1: through 14.x a headless chain is one session, so one `claude -p` call still runs a whole chain; only
+    `--split` runs one workflow per session, and every page that says so names 15.0's planned flip."""
+    step3 = _read(PIPELINE_MODE).split("3. **Force `{headless_mode}` = true**", 1)[1].split("\n4. ", 1)[0]
+    assert "`single` when the `{headless_mode}` On Activation step 4 resolved is true" in step3
+    assert "else `offer`" in step3 and "`split` when" not in step3
+    assert "An invocation that carries `--split` (the parse's `split`) runs one workflow per session" in step3
+    rows = {re.findall(r"`([a-z]+)`", row[0])[0]: row[1] for row in _table(_section(_read(CONTRACTS), "## Sessions"))}
+    assert rows["split"] == "an invocation that carries `--split`"
+    assert rows["single"].startswith("a headless start")
+    for page in (CONTRACTS, REPO / "docs" / "workflows.md", REPO / "docs" / "forge-auto.md"):
+        assert "15.0 plans to make" in _read(page), page
+    assert "--headless --split'" in _read(REPO / "docs" / "workflows.md")
+
+
+# --------------------------------------------------------------------------
+# Sessions: an interactive chain offers a fresh session at the CS-to-TS boundary (#N12, D8)
+# --------------------------------------------------------------------------
+
+FORGE = f"forge {HONO} hono"
+
+
+def test_an_interactive_chain_is_offered_a_fresh_session_after_create_skill_only(chain):
+    """Under `offer` the chain runs on in this session; only a CS whose next step is TS reports `offer`, and the
+    step call parks nothing: the user decides."""
+    assert _start_split(chain, FORGE, sessions="offer")["sessions"] == "offer"
+    assert chain.ran("BS")["boundary"] is None
+    cs = chain.ran("CS")
+    assert (cs["boundary"], cs["handoff"], cs["next"]["code"]) == ("offer", None, "TS")
+    assert chain.data()["status"] == "running"
+    # Declining is going on here: the next step records as in any chain.
+    assert chain.ran("TS")["boundary"] is None
+    assert chain.step("EX")["boundary"] is None
+    assert chain.finish()["pipeline_status"] == "success"
+
+
+def test_accepting_the_offer_parks_the_chain_for_the_line_the_user_pastes(chain):
+    _start_split(chain, FORGE, sessions="offer")
+    chain.ran("BS")
+    chain.ran("CS")
+    chain.clock.tick()
+    parked = chain.cli("handoff", "--journal", chain.journal)
+    handoff = parked["handoff"]
+    assert (handoff["prompt"], handoff["resume_at"]["code"], handoff["remaining"]) == ("/skf-forger resume", "TS",
+                                                                                      ["TS", "EX"])
+    assert _handoff_line(handoff)["prompt"] == "/skf-forger resume"
+    assert chain.data()["status"] == "handoff"
+    assert [h["code"] for h in chain.data()["handoffs"]] == ["TS"]
+    offer = chain.resume()
+    assert (offer["kind"], offer["route"]) == ("handoff", "resume at TS: TS EX")
+    reopened = _reopen(chain, sessions="offer")
+    assert reopened["next"]["inputs"] == {"skill_name": "hono"}
+    assert chain.ran("TS")["boundary"] is None
+
+
+def test_quick_skill_and_one_session_chains_are_offered_nothing(chain, tmp_path, cli, clock):
+    _start_split(chain, "forge-quick cognee", sessions="offer")
+    assert chain.ran("QS")["boundary"] is None
+    other = Chain(tmp_path / "one", cli, clock)
+    _start_split(other, FORGE + " --one-session", sessions="offer")
+    other.ran("BS")
+    assert other.ran("CS")["boundary"] is None
+
+
+def test_handoff_parks_only_a_running_chain_with_a_step_done_and_one_left(chain):
+    _start_split(chain, FORGE, sessions="offer")
+    early = chain.cli("handoff", "--journal", chain.journal, code=1)
+    assert early["error"] == "nothing-to-park"
+    chain.ran("BS")
+    chain.ran("CS")
+    chain.cli("handoff", "--journal", chain.journal)
+    again = chain.cli("handoff", "--journal", chain.journal, code=1)
+    assert again["error"] == "not-running"
+    _reopen(chain, sessions="offer")
+    chain.halt("TS", "FAIL")
+    assert chain.cli("handoff", "--journal", chain.journal, code=1)["error"] == "not-running"
+
+
+def test_the_run_procedure_offers_the_split_and_never_forces_it(chain):
+    """Step f gives the reason, asks once with C (go on here) as the default, and parks the chain only on F,
+    with the documented call, which runs as written."""
+    text = _read(PIPELINE_MODE)
+    offer = text.split("   - f. **Offer a fresh session**", 1)[1].split("\n4. ", 1)[0].split("\n5. ", 1)[0]
+    for token in ("Create Skill alone fills most of a context window", "**[F]** go on in a fresh session",
+                  "**[C]** go on here", "The default is C, so this never forces a split",
+                  "On C, or any other answer, go on with the `next` entry in this session"):
+        assert token in offer, token
+    assert "When it is `offer`, go on with e, then with f." in _step_d()
+    [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" handoff .+)$", text, re.M)
+    _start_split(chain, FORGE, sessions="offer")
+    chain.ran("BS")
+    chain.ran("CS")
+    out = chain.cli(*_argv(call, {"<journal>": str(chain.journal)}))
+    assert out["handoff"]["prompt"] == "/skf-forger resume"
+    hand_off = text.split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    assert "or the F answer to f" in hand_off
+    assert "end instead on the `prompt` in a code block of its own" in hand_off
+
+
+def test_the_hand_off_ends_by_what_parked_the_chain_not_by_the_session_binding(tmp_path, cli, clock):
+    """1381-split-journal-2: a session binds `{pipeline_sessions}` only to `single` or `offer`, so step 7 ends by
+    what parked the chain: a `handoff` boundary (a `--split` chain) ends on the `handoff`'s line, which the script
+    reads, and the F answer to f ends on the `prompt` in a code block, a prompt that never carries `--headless`."""
+    hand_off = _read(PIPELINE_MODE).split("7. **Hand off.**", 1)[1].split("\n## ", 1)[0]
+    assert "{pipeline_sessions}" not in hand_off
+    boundary, answer = hand_off.split("\n   - **A `handoff` boundary**", 1)[1].split("\n   - **The F answer to f**", 1)
+    assert "display the `handoff`'s `line` verbatim as the very last line, and print nothing after it" in boundary
+    assert "Its `prompt` carries `--headless` because `--split`" in boundary and "code block" not in boundary
+    assert "end instead on the `prompt` in a code block of its own" in answer
+    assert "This `prompt` never carries `--headless`" in answer and "`line`" not in answer
+    # A `--split` chain started at the keyboard (bound `offer`) still parks at a `handoff` boundary, with the
+    # `--headless` prompt the first branch explains, in the line it prints.
+    split = Chain(tmp_path / "split", cli, clock)
+    _start_split(split, FORGE + " --split", sessions="offer")
+    parked = split.ran("BS")
+    assert (parked["boundary"], parked["handoff"]["prompt"]) == ("handoff", "/skf-forger resume --headless")
+    assert _handoff_line(parked["handoff"])["prompt"] == "/skf-forger resume --headless"
+    # Every chain that reaches the offer parks on F with the prompt to paste, never with `--headless`.
+    for name, invocation, before in (("forge", FORGE, ["BS"]), ("forge-auto", FORGE_AUTO, ["AN", "BS"])):
+        chain = Chain(tmp_path / name, cli, clock)
+        _start_split(chain, invocation, sessions="offer")
+        for code in before:
+            assert chain.ran(code)["boundary"] is None
+        assert chain.ran("CS")["boundary"] == "offer"
+        out = chain.cli("handoff", "--journal", chain.journal)
+        assert out["handoff"]["prompt"] == "/skf-forger resume", name
