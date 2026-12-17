@@ -1542,7 +1542,9 @@ SPLIT_BODY_CATEGORY = "split-body-mismatch"
 REFUTING_SHAPES = ("history stated as present",)
 CLAIM_CHECKS_HEADING = "## Claim Checks (advisory)"
 SPLIT_BODY_HEADING = "### Reference Consistency (split-body)"
-SPLIT_BODY_COLUMNS = ["#", "Reference File", "Export", "Issue", "Other Side", "Reference Line", "Contradicted Side"]
+# The columns a Reference Consistency table must name for its rows to settle a side; **Other Side** is read when the
+# header names it (SKF 5.0 to 13 wrote `SKILL.md Line` in its place, and earlier versions no Contradicted Side).
+SPLIT_BODY_COLUMNS = ("Reference File", "Reference Line", "Contradicted Side")
 # A finding's file:line (or file:start-end) citation of a markdown file of the package.
 CITED_LINE_RE = re.compile(r"`?(?P<file>[\w./-]+\.md):(?P<start>\d+)(?:-(?P<end>\d+))?`?")
 # Keep identical to CITATION_RE in skf-test-skill/scripts/check-metadata-coherence.py.
@@ -1594,12 +1596,12 @@ def _instant(text, latest):
             day = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
             return day + (timedelta(days=1, hours=12) if latest else -timedelta(hours=14))
         moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
+        if moment.tzinfo is None:
+            shift = timedelta(hours=12) if latest else -timedelta(hours=14)
+            return moment.replace(tzinfo=timezone.utc) + shift
+        return moment.astimezone(timezone.utc)
+    except (ValueError, OverflowError):  # out of range at year 1 or 9999 once shifted: unreadable
         return None
-    if moment.tzinfo is None:
-        shift = timedelta(hours=12) if latest else -timedelta(hours=14)
-        return moment.replace(tzinfo=timezone.utc) + shift
-    return moment.astimezone(timezone.utc)
 
 
 def report_standing(report, content, run_id, package):
@@ -1623,7 +1625,7 @@ def report_standing(report, content, run_id, package):
         return f"it is not in the forge data folder of version {version.strip()}, the package's"
     changed = _instant(meta.get("generation_date"), latest=True)
     if changed is None:
-        return "the package's metadata.json records no `generation_date` to date its last change"
+        return "the package's metadata.json records no readable `generation_date` to date its last change"
     test_date = REPORT_TEST_DATE_RE.search(content.split("\n---", 1)[0]) if content.startswith("---") else None
     times = [t for t in (_instant(run_id, latest=False), _instant(test_date and test_date.group(1), latest=False))
              if t is not None]
@@ -1653,7 +1655,9 @@ def _claim_check_findings(content, name):
 
 def _contradicted_sides(content):
     """The Source of each split-body row whose **Contradicted Side** names one file: `{Reference File}:{Reference
-    Line}` or **Other Side**, whichever that file is. A row whose side is `none` or `not settled` gives none."""
+    Line}` or **Other Side**, whichever that file is. A row whose side is `none` or `not settled` gives none, and so
+    does every row of a table whose header does not name SPLIT_BODY_COLUMNS, or a row whose cell count is not the
+    header's (an unescaped `|` in a cell)."""
     sides, inside, columns = set(), False, None
     for line in content.splitlines():
         if line.startswith("#"):
@@ -1663,15 +1667,15 @@ def _contradicted_sides(content):
             continue
         cells = [cell.strip("`").strip() for cell in _table_cells(line)]
         if columns is None:
-            columns = cells if cells == SPLIT_BODY_COLUMNS else []
+            columns = cells if all(name in cells for name in SPLIT_BODY_COLUMNS) else []
             continue
-        if len(cells) != len(SPLIT_BODY_COLUMNS) or set(cells[0]) <= set("-: "):
+        if not columns or len(cells) != len(columns) or set(cells[0]) <= set("-: "):
             continue
         row = dict(zip(columns, cells))
         side = row["Contradicted Side"]
-        if side == row["Reference File"]:
+        if side and side == row["Reference File"]:
             sides.add(f"{side}:{row['Reference Line']}")
-        elif side and side == row["Other Side"].rsplit(":", 1)[0]:
+        elif side and side == row.get("Other Side", "").rsplit(":", 1)[0]:
             sides.add(row["Other Side"])
     return sides
 
@@ -1864,7 +1868,12 @@ def cmd_gotchas_resolve(snippet, skills_folder, skill, judgments_file, skill_md=
         if err:
             return {"status": "error", "error": f"cannot read SKILL.md {skill_md}: {err}"}
     if test_report is not None:
-        refutations, warnings = read_refutations(test_report, skill, Path(snippet).parent)
+        try:
+            refutations, warnings = read_refutations(test_report, skill, Path(snippet).parent)
+        except Exception as e:  # noqa: BLE001 - a report or ledger no reader foresaw must not halt the export
+            refutations = None
+            warnings = [f"the test report {Path(test_report).name} refutes no gotcha: reading it failed "
+                        f"({type(e).__name__}: {e})"]
     placed = resolve_gotchas(
         prior["prior_gotchas"], judgments["backed"], judgments["new_gotchas"], prior["is_first_export"],
         refutations=refutations, skill_md=skill_text,

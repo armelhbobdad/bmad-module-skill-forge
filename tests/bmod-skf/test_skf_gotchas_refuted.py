@@ -6,7 +6,8 @@ model judged the prior pitfall backed. `gotchas resolve --test-report` now reads
 and Claim Checks table and drops, before any slot is given, each pitfall a refuting finding cites; `--skill-md` drops
 a backed prior pitfall naming what SKILL.md no longer holds. Neither is left to the model's judgment. The reports
 here are written for the tests: tessl-cli's real 14.0.2 report records no finding against that pitfall, so it
-refutes nothing there (test_the_real_n06_split_body_gaps_refute_nothing reads its records).
+refutes nothing there (test_the_real_n06_split_body_gaps_refute_nothing uses that report's GAP-008 record, as
+copied into GAP_008, with a table row written for the test).
 """
 
 from __future__ import annotations
@@ -105,7 +106,7 @@ class Forge:
             lines += ["## Claim Checks (advisory)", "", "| # | Where | Shape | Finding |", "|---|---|---|---|"]
             lines += [f"| {n} | `{where}` | {shape} | {finding} |" for n, (where, shape, finding)
                       in enumerate(claim_rows, start=1)]
-            lines += ["", "## After", "", "| 9 | `SKILL.md:9` | package disagrees with itself | out of the section |"]
+            lines += ["", "## After", "", "| 9 | `SKILL.md:9` | history stated as present | out of the section |"]
         return _put((folder or self.forge) / REPORT_NAME, "\n".join(lines) + "\n")
 
     def ledger(self, records: list[dict], folder: Path | None = None) -> Path:
@@ -201,7 +202,7 @@ class TestRefutedByTheTestReport:
     def test_a_row_outside_the_claim_checks_section_refutes_nothing(self, tmp_path):
         forge = Forge(tmp_path)
         report = forge.report([("SKILL.md:8", "doc provenance not pinned", "the page is not pinned")])
-        assert "| 9 | `SKILL.md:9` | package disagrees with itself |" in report.read_text(encoding="utf-8")
+        assert "| 9 | `SKILL.md:9` | history stated as present |" in report.read_text(encoding="utf-8")
         placed = forge.export([True, True, True], report=report)
         assert placed["line"] == f"{REVIEW}; {ERROR_DOC}; {WORKSPACE}" and placed["dropped"] == []
 
@@ -318,7 +319,7 @@ class TestTheReportMustBeTheOneOfThisPackage:
 
     @pytest.mark.parametrize("meta, reason", [
         pytest.param(None, "the package has no metadata.json", id="no-metadata"),
-        pytest.param({"name": "tessl-cli", "version": "0.129.0"}, "records no `generation_date`", id="no-date"),
+        pytest.param({"name": "tessl-cli", "version": "0.129.0"}, "records no readable `generation_date`", id="no-date"),
         pytest.param({"name": "tessl-cli", "generation_date": GENERATED}, "records no version", id="no-version"),
         pytest.param({"name": "tessl-cli", "version": "0.129.0", "generation_date": "2026-12-17"},
                      "older than the package's last change", id="a-date-alone-is-read-as-its-end"),
@@ -341,6 +342,12 @@ class TestTheReportMustBeTheOneOfThisPackage:
         ("2026-12-16", False, "2026-12-15T10:00:00+00:00"),
         ("2026-12-16T14:03:43", True, "2026-12-17T02:03:43+00:00"),
         ("yesterday", True, None),
+        ("9999-12-31", True, None),
+        ("0001-01-01", False, None),
+        ("9999-12-31T23:00:00", True, None),
+        ("0001-01-01T01:00:00", False, None),
+        ("9999-12-31T23:00:00-05:00", True, None),
+        ("0001-01-01T00:00:00+05:00", False, None),
     ])
     def test_times_are_read_cautiously(self, text, latest, expected):
         moment = rms._instant(text, latest)
@@ -353,7 +360,8 @@ class TestTwoPlacesThatDisagree:
     def _forge(self, tmp_path: Path) -> Forge:
         forge = Forge(tmp_path, line=f"{REVIEW}; {REGION}; {HELP}")
         lines = forge.skill_md.read_text(encoding="utf-8").splitlines()
-        lines += ["- `--region` takes precedence over `TESSL_REGION`"]  # the real SKILL.md names both
+        # added so the names rule does not drop REGION: the real SKILL.md names `--region` but not `TESSL_REGION`
+        lines += ["- `--region` takes precedence over `TESSL_REGION`"]
         lines += [""] * (131 - len(lines)) + [f"| {HELP} | Every command and flag |"]
         _put(forge.skill_md, "\n".join(lines) + "\n")
         _put(forge.package / "references" / "auth-and-install.md", "\n" * 62 + REGION_LINE + "\n")
@@ -396,6 +404,79 @@ class TestTwoPlacesThatDisagree:
                                 f"SKILL.md:8 says {REVIEW}; SKILL.md:9 says {WORKSPACE}")])
         placed = forge.export([True, True, True], report=report)
         assert placed["dropped"] == []
+
+
+V5_HEADER = "| # | Reference File | Export | Issue | SKILL.md Line | Reference Line | Contradicted Side |"
+OLD_HEADER = "| # | Reference File | Export | Issue | SKILL.md Line | Reference Line |"
+
+
+class TestAReportNoReaderForesawNeverHaltsTheExport:
+    """resolve exits 0 with its JSON and places the gotchas, whatever the report holds (fails on 7c7405d0c, which
+    raised KeyError or OverflowError, so Export halted where 14.0 finished)."""
+
+    def _report(self, forge: Forge, table: list[str], **front) -> Path:
+        report = forge.report(**front)
+        text = report.read_text(encoding="utf-8").replace(
+            "## Gap Report", "\n".join(["### Reference Consistency (split-body)", "", *table, "", "## Gap Report"]), 1)
+        return _put(report, text)
+
+    @pytest.mark.parametrize("table", [
+        pytest.param([V5_HEADER, "|---|---|---|---|---|---|---|",
+                      "| 1 | references/auth.md | `tessl` | differs | 132 | 63 | SKILL.md |"], id="skf-5-header"),
+        pytest.param([OLD_HEADER, "|---|---|---|---|---|---|",
+                      "| 1 | references/auth.md | `tessl` | `--region us|eu` differs | 132 | 63 |"],
+                     id="pre-14-header-and-an-unescaped-pipe"),
+        pytest.param([V5_HEADER.replace("Contradicted Side", "Contradicted side"), "|---|---|---|---|---|---|---|",
+                      "| 1 | references/auth.md | `tessl` | differs | SKILL.md:132 | 63 | references/auth.md |"],
+                     id="a-header-word-changed"),
+    ])
+    def test_a_split_body_table_it_cannot_read_settles_nothing(self, tmp_path, table):
+        forge = Forge(tmp_path)
+        forge.ledger([_gap(f"SKILL.md:{WORKSPACE_LINE}"),
+                      {**GAP_008, "source": "references/auth.md:63"}])
+        placed = forge.export([True, True, True], report=self._report(forge, table))
+        assert placed["status"] == "ok" and placed["warnings"] == []
+        assert placed["line"] == f"{REVIEW}; {ERROR_DOC}", "the rest of the report still refutes"
+        assert [d["text"] for d in placed["dropped"]] == [WORKSPACE]
+
+    def test_a_v5_row_settling_the_reference_side_still_settles_it(self):
+        report = "\n".join(["### Reference Consistency (split-body)", "", V5_HEADER, "|---|---|---|---|---|---|---|",
+                            "| 1 | references/auth.md | `tessl` | differs | 132 | 63 | references/auth.md |"])
+        assert rms._contradicted_sides(report) == {"references/auth.md:63"}
+
+    def test_a_generation_date_out_of_range_sets_the_report_aside(self, tmp_path):
+        forge = Forge(tmp_path, generated="9999-12-31")
+        forge.ledger([_gap(f"SKILL.md:{WORKSPACE_LINE}")])
+        placed = forge.export([True, True, True], report=forge.report())
+        assert placed["status"] == "ok" and placed["dropped"] == []
+        assert placed["line"] == f"{REVIEW}; {ERROR_DOC}; {WORKSPACE}"
+        assert placed["warnings"] == [f"the test report {REPORT_NAME} refutes no gotcha: the package's metadata.json "
+                                      "records no readable `generation_date` to date its last change"]
+
+    def test_a_test_date_out_of_range_is_left_for_the_run_id_s_time(self, tmp_path):
+        forge = Forge(tmp_path)
+        forge.ledger([_gap(f"SKILL.md:{WORKSPACE_LINE}")])
+        placed = forge.export([True, True, True], report=forge.report(test_date="0001-01-01"))
+        assert placed["status"] == "ok" and placed["warnings"] == []
+        assert [d["text"] for d in placed["dropped"]] == [WORKSPACE]
+
+    def test_any_other_failure_to_read_the_report_refutes_nothing_and_says_why(self, tmp_path, monkeypatch):
+        forge = Forge(tmp_path)
+        forge.ledger([_gap(f"SKILL.md:{WORKSPACE_LINE}")])
+        report = forge.report()
+        judgments = _put(tmp_path / "stage" / "gotchas" / "tessl-cli.json",
+                         json.dumps({"backed": [True, True, True], "new_gotchas": []}))
+
+        def broken(*_args):
+            raise RecursionError("a table nested past any limit")
+
+        monkeypatch.setattr(rms, "read_refutations", broken)
+        placed = rms.cmd_gotchas_resolve(str(forge.snippet), str(forge.skills), "tessl-cli", str(judgments),
+                                         skill_md=str(forge.skill_md), test_report=str(report))
+        assert placed["status"] == "ok" and placed["dropped"] == []
+        assert placed["line"] == f"{REVIEW}; {ERROR_DOC}; {WORKSPACE}"
+        assert placed["warnings"] == [f"the test report {REPORT_NAME} refutes no gotcha: reading it failed "
+                                      "(RecursionError: a table nested past any limit)"]
 
 
 class TestNotStatedTheSameWay:
