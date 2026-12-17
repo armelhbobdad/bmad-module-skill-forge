@@ -668,7 +668,7 @@ When the per-batch summary file cannot be written, `summary_path` is null and `b
 | EX | `SKF_EXPORT_RESULT_JSON` | `context_files_updated` |
 | VS | `SKF_VERIFY_STACK_RESULT_JSON` | `overall_verdict`, `coverage_percentage` |
 
-**What a run cost.** Every result line can end with a `cost` object, which holds only what the workflow can read for itself, never an estimate, and leaves out what it cannot:
+**What a run cost.** Every result line can now carry a `cost` object, which holds only what the workflow can read for itself, never an estimate, and leaves out what it cannot:
 
 | Field | Where it comes from | When it is there |
 | --- | --- | --- |
