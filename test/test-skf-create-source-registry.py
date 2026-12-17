@@ -594,14 +594,14 @@ def test_cache_and_embed_checks_read_the_helper_freshness():
 
 def test_a_failed_add_rolls_the_registry_back_and_registers_nothing():
     temporal = _slice(_read(FETCH_TEMPORAL), "### 4. Index Into QMD", "**Keep `{temporal_feeder}`.**")
-    fence = _fences(temporal)[0]
+    fence = next(fence for fence in _fences(temporal) if "qmd collection add" in fence)
     assert fence.index("if ! qmd collection add") < fence.index("remove-qmd-collection") < fence.index("else")
     assert "**Register the collection** only when `qmd collection add` succeeded" in temporal
     docs = _slice(_read(FETCH_DOCS), "### 5b.", "### 6.")
     assert "**If `qmd collection add` fails after a successful `remove`:** remove the registry entry too" in docs
     assert "4. Register the collection in the `qmd_collections` array (only if step 2 `add` succeeded)" in docs
     extraction = _slice(_read(GENERATE), "### 6. ", "### 6b.")
-    fence = _fences(extraction)[0]
+    fence = next(fence for fence in _fences(extraction) if "qmd collection add" in fence)
     assert fence.index("if qmd collection add") < fence.index("else") < fence.index("remove-qmd-collection")
     assert "**Registry update:** only when `qmd collection add` succeeded" in extraction
 
@@ -645,12 +645,51 @@ def test_a_skipped_embed_registers_the_collection_as_pending(site):
         "register-qmd-collection"), path.name
 
 
+@pytest.mark.parametrize("site", EMBED_SITES, ids=lambda site: site[3])
+def test_a_collection_another_checkout_holds_is_never_replaced(site):
+    """N06 phase 1: QMD's index is shared by every checkout on the machine, and Create Skill's remove-then-add
+    pointed another checkout's same-named collection at this one. Each site asks whose folder the collection
+    indexes before its `qmd collection remove`; another checkout's is left as it is, this project's registry
+    entry of that name is dropped and the run warns, and nothing is indexed, embedded or registered."""
+    path, bounds, name, _label = site
+    text = _slice(_read(path), *bounds)
+    owner = (f'uv run {{qmdPortfolioSimilarityHelper}} owner {name} --project-root "{{project-root}}" '
+             '--own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"')
+    assert text.count(owner) == 1, path.name
+    assert text.index(owner) < text.index("qmd collection remove"), path.name
+    fences = _fences(text)
+    other = next(fence for fence in fences if "--warning" in fence and "another checkout" in fence)
+    assert text.index(other) < text.index("qmd collection add"), path.name
+    assert (f'uv run {{forgeTierRwHelper}} remove-qmd-collection --target "{{forgeTierConfig}}" --name {name}'
+            in other), path.name
+    assert (f'uv run {{emitEnvelopeHelper}} record --run-dir "{{run_dir}}" --warning "QMD collection {name} '
+            "indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. "
+            f"qmd collection show {name} names that folder: remove the collection once that checkout no longer "
+            'needs it, then re-run Create Skill."') in other, path.name
+    assert "qmd collection" not in other.replace(f"qmd collection show {name}", ""), path.name
+    flat = " ".join(text.split())
+    # PR 1383 round 1: a configured folder outside the root is this project's, so `other` means another checkout.
+    assert ('When it prints `"state": "other"`, the collection indexes a folder in another checkout: one that '
+            "exists in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` "
+            "and `{forge_data_folder}`), or one in a git worktree nested in them.") in flat, path.name
+    assert "(no `remove`, `add`, embed or registration" in flat, path.name
+    assert ("Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of "
+            "which shows another checkout's folder) indexes the collection as below.") in flat, path.name
+
+
 def test_step_6_carries_the_skipped_embed_warnings_into_the_evidence_report():
+    """Steps 3b and 3c keep two QMD warnings for the evidence report: an embed that did not run, and (PR 1383
+    round 1) a collection left as it is because another checkout indexes it. Step 6 names both."""
     validate = _read(REFS / "validate.md")
-    assert ("the QMD embed warnings steps 3b and 3c recorded (a collection registered as `pending`)"
-            in validate)
+    assert ("the QMD warnings steps 3b and 3c recorded (an embed warning, for a collection registered as "
+            "`pending`, and the warning that a collection indexes another checkout's folder, for one they left as "
+            "it is)") in validate
     for path in (FETCH_TEMPORAL, FETCH_DOCS):
-        assert "keep it for the evidence report's Remaining Warnings (step 6 adds it there)" in _read(path)
+        text = " ".join(_read(path).split())
+        assert text.count("keep it for the evidence report's Remaining Warnings (step 6 adds it there)") == 2, path
+        other = text.index("indexes another checkout's folder, so this run left it as it is")
+        kept = text.index("keep it for the evidence report's Remaining Warnings (step 6 adds it there)")
+        assert kept < other, path
     assert ("emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'"
             in _read(FETCH_TEMPORAL))
 

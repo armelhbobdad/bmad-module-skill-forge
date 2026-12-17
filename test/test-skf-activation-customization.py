@@ -232,11 +232,11 @@ BIND_SITES = {
     "skf-quick-skill": (REFERENCES["skf-quick-skill"] / "batch-mode.md", '- **`"status": "next"`**',
                         '- **`"status": "record"`**', "Bind `{run_dir}` ← its `run_dir`"),
     "skf-refine-architecture": (REFERENCES["skf-refine-architecture"] / "init.md", "### 0. ", "### 1. ",
-                                'mkdir "{run_dir}"'),
+                                'claim-run --run-root'),
     "skf-rename-skill": (REFERENCES["skf-rename-skill"] / "select.md", "### 1. Start the Run", "### 2. ",
                          'for dir in "{run_dir}"'),
     "skf-verify-stack": (REFERENCES["skf-verify-stack"] / "init.md", "**Pre-flight: run folder and write probe.**",
-                         "Then check that `forge_data_folder`", 'mkdir "{run_dir}"'),
+                         "Then check that `forge_data_folder`", 'claim-run --run-root'),
 }
 HOSTILE_REASON = "customization_resolver_unavailable: No module named 'tomllib' \"x\" $(touch pwned) `touch pwned2`"
 

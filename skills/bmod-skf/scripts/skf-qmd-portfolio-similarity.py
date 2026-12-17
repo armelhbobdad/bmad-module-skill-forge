@@ -3,7 +3,8 @@
 # dependencies = ["pyyaml"]
 # ///
 """SKF QMD Portfolio Similarity: compare a proposed brief with the briefs
-QMD has indexed, and check that a brief's collection holds its file.
+QMD has indexed, check that a brief's collection holds its file, and say
+whose folder a collection indexes before a step replaces it.
 
 Brief Skill registers each brief it writes at Deep tier as a QMD collection
 named `<name>-brief` (references/qmd-collection-registration.md). Step 1
@@ -18,6 +19,8 @@ CLI:
       [--concurrency 4] [--timeout 20] [--min-score 0.6] [--top 3]
   uv run skf-qmd-portfolio-similarity.py verify-collection <collection> \\
       [--embed-log <file>]
+  uv run skf-qmd-portfolio-similarity.py owner <collection> \\
+      --project-root <path> [--own-folder <path>]...
 
 similar
 -------
@@ -71,6 +74,40 @@ embed.`) and no line saying chunks still failed; and null otherwise (an
 empty log, an embed that stopped on an error, which qmd prints on stderr)
 and without --embed-log. Only true confirms the embed.
 
+owner
+-----
+Says whose folder a collection indexes, so a step that replaces a
+collection (`qmd collection remove`, then `add`) never repoints another
+project's: QMD's index is shared by every project and every checkout on
+the machine, and each one names a skill's collections alike. It runs
+`qmd collection show <collection>` and prints
+
+  {"name": "<collection>", "state": "absent" | "ours" | "other" | "unknown",
+   "path": "<the Path qmd shows>" | null, "error": "<why>" | null}
+
+  absent   QMD holds no collection of that name (`Collection not found:`)
+  other    its Path lies inside another checkout, which the step leaves
+           as it is: the Path is a folder that exists, in none of this
+           project's folders (below), and inside a git checkout (some
+           folder from the Path up holds `.git`), or it lies in a git
+           worktree nested in one of this project's folders
+  ours     any other Path: inside one of this project's folders and in
+           no worktree nested in it, gone (a project moved or renamed
+           leaves its old Path behind), or in no git checkout at all,
+           which the step replaced before this check and still does
+  unknown  qmd timed out, exited non-zero with no `Collection not found:`
+           line, or showed no Path line: `error` says which
+
+This project's folders are --project-root and each --own-folder (a step
+passes its configured skills_output_folder and forge_data_folder, which
+may lie outside the root), each read with the Path through realpath and
+normcase, as skf-qmd-classify-collections.py's is_inside reads them, so
+a symlinked folder matches the folder qmd stored. A git worktree is a
+folder whose `.git` is a file naming, on its `gitdir:` line, a folder in
+a repository's `worktrees/` folder: a submodule's `.git` file (which names
+one in `modules/`) or a nested clone's `.git` folder leaves the folders
+below it this project's.
+
 qmd is found on PATH with skf-qmd-classify-collections.py's
 _resolve_outside_cwd (a qmd shim in the current folder is never run), and
 the listing is read with its parse_collection_list_output (the names) and
@@ -79,9 +116,10 @@ script is loaded from this folder when a command runs, so --help needs no
 dependency.
 
 Exit codes:
-  0  the command ran (the listing was read)
-  1  qmd is not on PATH, or `qmd collection list` failed (one line on
-     stderr)
+  0  the command ran (the listing was read; for owner, qmd ran or timed
+     out, whatever state it found)
+  1  qmd is not on PATH, `qmd collection list` failed, or `qmd collection
+     show` could not start (one line on stderr)
   2  usage: a bad argument, or a --text-file or --embed-log that cannot
      be read
 """
@@ -329,6 +367,77 @@ def verify_collection(name: str, embed_log: str | None = None) -> dict:
             "embedded": None if embed_log is None else embed_state(embed_log)}
 
 
+NOT_FOUND = "Collection not found: "
+
+
+def _is_worktree(folder: str) -> bool:
+    """True when `folder` is a git worktree's: its `.git` is a file whose `gitdir:` line names a folder in a
+    repository's `worktrees/` folder. A submodule's `.git` file names one in `modules/`, and a clone's `.git` is a
+    folder: neither is a worktree."""
+    git = os.path.join(folder, ".git")
+    if not os.path.isfile(git):
+        return False
+    try:
+        with open(git, "rb") as handle:
+            first = handle.read(4096).decode("utf-8", errors="replace").splitlines()[:1]
+    except OSError:
+        return False
+    if not first or not first[0].startswith("gitdir:"):
+        return False
+    target = os.path.normpath(os.path.join(folder, first[0][len("gitdir:"):].strip()))
+    return os.path.basename(os.path.dirname(target)) == "worktrees"
+
+
+def _ancestors(path: str, stop: str | None = None):
+    """The folders from `path` (resolved) up, `path` included, to the filesystem root, or to `stop` (resolved,
+    left out) when `path` lies inside it."""
+    base = os.path.normcase(os.path.realpath(stop)) if stop is not None else None
+    current = os.path.realpath(path)
+    while os.path.normcase(current) != base:
+        yield current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return
+        current = parent
+
+
+def collection_owner(name: str, project_root: str, own_folders: list[str] | None = None) -> dict:
+    """Whose folder the collection `name` indexes (see "owner"), with `project_root` and `own_folders` this
+    project's folders. QmdUnavailable when qmd cannot start."""
+    result = {"name": name, "state": "unknown", "path": None, "error": None}
+    qmd = find_qmd()
+    try:
+        returncode, stdout, stderr = _run([qmd, "collection", "show", name], LIST_TIMEOUT)
+    except OSError as exc:
+        raise QmdUnavailable(f"qmd collection show failed: {_one_line(str(exc))}") from None
+    if returncode is None:
+        result["error"] = f"qmd collection show timed out after {LIST_TIMEOUT}s"
+        return result
+    if returncode != 0:
+        if any(line.strip() == f"{NOT_FOUND}{name}" for line in (stdout + "\n" + stderr).splitlines()):
+            result["state"] = "absent"
+        else:
+            detail = _first_line(stderr) or _first_line(stdout) or "<no output>"
+            result["error"] = f"qmd collection show exited {returncode}: {detail}"
+        return result
+    classify = _load(CLASSIFY)
+    path = classify.parse_collection_path(stdout)
+    if path is None:
+        result["error"] = "qmd collection show printed no Path line"
+        return result
+    result["path"] = path
+    result["state"] = "ours"
+    if not os.path.exists(path):
+        return result
+    for place in [project_root, *(own_folders or [])]:
+        if place and classify.is_inside(path, place):
+            if not any(_is_worktree(folder) for folder in _ancestors(path, place)):
+                return result
+    if any(os.path.lexists(os.path.join(folder, ".git")) for folder in _ancestors(path)):
+        result["state"] = "other"
+    return result
+
+
 def _read_text(name: str) -> str:
     """The --text-file text as UTF-8, stdin for `-`."""
     if name == "-":
@@ -357,8 +466,9 @@ def _positive_float(value: str) -> float:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="skf-qmd-portfolio-similarity",
-        description="Compare a proposed brief with the briefs QMD has indexed (similar), or print the "
-                    "document count of one collection and whether its embed ran (verify-collection).",
+        description="Compare a proposed brief with the briefs QMD has indexed (similar), print the "
+                    "document count of one collection and whether its embed ran (verify-collection), or say "
+                    "whose folder a collection indexes (owner).",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
     near = sub.add_parser("similar", help="print {hits, skipped}: the briefs that look close to a proposed one")
@@ -381,6 +491,14 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="a file holding the stdout of the `qmd embed` run: embedded is false when it holds "
                              "qmd's skip line (another embed was running), true when it holds a line qmd ends a "
                              "finished embed on, null otherwise and without it")
+    owner = sub.add_parser("owner", help="print {name, state, path, error}: whose folder a collection indexes")
+    owner.add_argument("name", help="the collection name, such as <skill>-extraction")
+    owner.add_argument("--project-root", required=True,
+                       help="this project: a collection whose Path lies inside it, in no worktree nested in it, "
+                            "is ours")
+    owner.add_argument("--own-folder", action="append", default=[], metavar="PATH",
+                       help="another folder of this project, such as a configured skills_output_folder or "
+                            "forge_data_folder outside the root (repeatable)")
     return parser
 
 
@@ -397,6 +515,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             result = similar(args.name, text, args.suffix, args.cap, args.concurrency, args.timeout,
                              args.min_score, args.top)
+        elif args.cmd == "owner":
+            result = collection_owner(args.name, args.project_root, args.own_folder)
         else:
             embed_log = None
             if args.embed_log is not None:

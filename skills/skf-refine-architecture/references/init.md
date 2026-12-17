@@ -62,10 +62,10 @@ On any non-zero exit: HALT (exit code 4, `halt_reason: "write-failed"`) at phase
 **Run folder (exit 4).**
 
 ```bash
-mkdir -p "{project-root}/_bmad-output/.skf-run" && mkdir "{run_dir}"
+uv run {emitEnvelopeHelper} claim-run --run-root "{project-root}/_bmad-output/.skf-run" --prefix skf-refine-architecture- --stamp "{timestamp}"
 ```
 
-If the command fails, HALT (exit code 4, `halt_reason: "write-failed"`) at phase `on-activation:run-folder`: "Cannot create the run folder `{run_dir}`: {the first stderr line}." Once it exists and `{customization_resolver_unavailable}` is set, record the reason in the run sink: write `customization_resolver_unavailable: {customization_resolver_unavailable}` to `{run_dir}/resolver-warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/resolver-warning.txt")"`.
+It makes the folder with one `mkdir`, so two runs that start in the same second never share it: when another run already holds `skf-refine-architecture-{timestamp}`, it takes the next second's free name. Bind `{timestamp}` ← its `timestamp` and `{run_dir}` ← its `run_dir`, which the state file (§3c) then records. If the command fails, HALT (exit code 4, `halt_reason: "write-failed"`) at phase `on-activation:run-folder`: "Cannot create the run folder `{run_dir}`: {the `message` of its JSON error, else its first stderr line}." Once it exists and `{customization_resolver_unavailable}` is set, record the reason in the run sink: write `customization_resolver_unavailable: {customization_resolver_unavailable}` to `{run_dir}/resolver-warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/resolver-warning.txt")"`.
 
 Every halting pre-flight check has now passed: run each entry in `workflow.activation_steps_append` in order, then go on to §1.
 

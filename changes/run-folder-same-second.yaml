@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-audit-skill, skf-verify-stack, skf-refine-architecture
+summary: |
+  Two Audit Skill, Verify Stack or Refine Architecture runs started in the same second no longer share one run folder. These workflows name their run folder, `_bmad-output/.skf-run/<workflow>-<YYYYMMDD-HHmmss>`, after the second the run started, and a second run that found the name taken could carry on in the first run's folder. Each now makes its folder with the emitter's new `claim-run` subcommand, which creates it with one `mkdir` and, when another run already holds that second's name, takes the next free second instead, so each run gets a folder of its own rather than a refusal. The run's timestamp moves with it, so the drift report, the `.skf-audit/<timestamp>/` stage data, the feasibility report and Verify Stack's result file of each run keep names of their own too. The folder name keeps its `<workflow>-<YYYYMMDD-HHmmss>` shape.
+prs: [1383]

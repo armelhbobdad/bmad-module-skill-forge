@@ -662,7 +662,9 @@ def test_skill_md_states_the_latest_timing_and_the_run_folder():
     # first prompt, so a halt there stages its payload in the folder.
     init = _read(REFERENCES / "init.md")
     preflight = _section(init, "**Pre-flight: run folder and write probe.**", "**Bind `{project_slug}`.**")
-    assert 'mkdir -p "{project-root}/_bmad-output/.skf-run" && mkdir "{run_dir}"' in preflight
+    assert ('uv run {emitEnvelopeHelper} claim-run --run-root "{project-root}/_bmad-output/.skf-run" '
+            '--prefix skf-verify-stack- --stamp "{timestamp}"') in preflight
+    assert "Bind `{timestamp}` ← its `timestamp` and `{run_dir}` ← its `run_dir`" in preflight
     assert 'printf \'probe\' > "{outputFolderPath}/.skf-write-probe"' in preflight
     assert init.index("**Pre-flight: run folder and write probe.**") < init.index("### 1. Accept Input Documents")
     assert "mkdir" not in skill

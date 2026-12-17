@@ -271,7 +271,12 @@ documentation errors a Deep-tier judge returns.
              write before the group. A list of bare names need not write an
              optional parameter (unless leaving it out shifts a caller's
              positions in a POSITIONAL_EXTENSIONS file), and one holding an
-             ellipsis claims nothing about what it stands for. A keyword or
+             ellipsis claims nothing about what it stands for, an ellipsis
+             written as the value of a member with no type in a list that
+             writes no type (`search(node_name=...)`) included: a bare
+             ellipsis is never a value, so that member is passed, the list
+             leaves out no parameter, and no member's optionality is
+             compared (a call's `name=value` claims none). A keyword or
              name before the group, a default's value, a `*` or `/` marker,
              the names of `*args` and `**kwargs`, and a leading receiver the
              source writes (`self`, `cls`, `&self`, `&'a self`, `&mut self`,
@@ -290,7 +295,8 @@ documentation errors a Deep-tier judge returns.
              read as one text (a callable's arrow), a `typing.`,
              `collections.abc.` or `React.` prefix aside, or written with
              `::` (Rust's `std::path::PathBuf`), a call example's `name=value`
-             (read as a default, so its list claims to be complete) or
+             (read as a default, so its list claims to be complete; a
+             `name=...` aside, above) or
              positional literal (`RecursiveSplitter(512)`, read as a name),
              a call's `*items` or `**mapping` argument (read as a `*args`
              or `**kwargs` the source must declare, so `Settings(**config)`
@@ -2545,7 +2551,10 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
     name and the group (_type_parameters) must be one text; in a TS/JS file (TS_JS_EXTENSIONS) a source parameter
     with no type and a literal default has that literal's type (_literal_type); a list of bare names (no type,
     default or `?` for any member) or one holding an ellipsis need not write every parameter
-    (_partial_difference), and any other list claims to be complete (_complete_difference). A keyword or name
+    (_partial_difference), an ellipsis written as a member's value in a list with no type (`name=...`, a call's)
+    included, which marks that member passed by name and compares no member's optionality, since a call's
+    `name=value` claims none; any other list claims to be complete
+    (_complete_difference). A keyword or name
     before the group, a type only one side writes, a default's value, a `*` or `/` marker and the names of `*args`
     and `**kwargs` are never compared. The reason names the count, or the parameter (by position or by name) and
     the fact that differs: its name, its order, its type, its optionality, or the type parameters."""
@@ -2565,11 +2574,19 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
         return f"the type parameters differ: documented `{written}`, source `{other}`"
     if extension in TS_JS_EXTENSIONS:
         source = [{**p, "type": _literal_type(p["default"])} if not p["type"] else p for p in source]
-    stated = any(p["optional"] for p in documented if not p["variadic"])
+    # A bare ellipsis is never a value (signature-comparison-rules.md): in a list that writes no type, a call's,
+    # `node_name=...` passes `node_name`, by name, and stands for the arguments the call does not show. A call's
+    # `name=value` passes a value and claims no optionality, so no member's optionality is compared there.
+    elided = not any(p["type"] for p in documented) and any(p["default"] in ELLIPSES for p in documented)
+    if elided:
+        documented = [{**p, "default": None, "optional": False, "by_name": True} if p["default"] in ELLIPSES else p
+                      for p in documented]
+    stated = not elided and any(p["optional"] for p in documented if not p["variadic"])
     members = [p for p in documented if not p["ellipsis"]]
     bare = not any(p["type"] or p["optional"] for p in documented)
-    if bare or len(members) < len(documented):
-        return _partial_difference(members, source, stated, bare and len(members) == len(documented), extension)
+    if bare or elided or len(members) < len(documented):
+        complete_names = bare and not elided and len(members) == len(documented)
+        return _partial_difference(members, source, stated, complete_names, extension)
     return _complete_difference(documented, source, stated, extension)
 
 

@@ -570,7 +570,9 @@ def test_activation_resolves_the_emitter_and_creates_the_run_folder():
     assert ("resolve `{emitEnvelopeHelper}` ← {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py. If it is "
             "missing, HALT (exit code 3, `halt_reason: \"helper-missing\"`)") in activation
     assert "skills/bmod-skf/" not in activation and "else `{project-root}" not in activation
-    assert 'mkdir -p "{project-root}/_bmad-output/.skf-run" && mkdir "{run_dir}"' in activation
+    assert ('uv run {emitEnvelopeHelper} claim-run --run-root "{project-root}/_bmad-output/.skf-run" '
+            '--prefix skf-audit-skill- --stamp "{timestamp}"') in activation
+    assert "Bind `{timestamp}` ← its `timestamp` and `{run_dir}` ← its `run_dir`" in activation
     assert "rm -rf \"{run_dir}\"" in _read(REPORT)
 
 
