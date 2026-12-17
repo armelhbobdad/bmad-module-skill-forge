@@ -678,11 +678,18 @@ def test_a_collection_another_checkout_holds_is_never_replaced(site):
 
 
 def test_step_6_carries_the_skipped_embed_warnings_into_the_evidence_report():
+    """Steps 3b and 3c keep two QMD warnings for the evidence report: an embed that did not run, and (PR 1383
+    round 1) a collection left as it is because another checkout indexes it. Step 6 names both."""
     validate = _read(REFS / "validate.md")
-    assert ("the QMD embed warnings steps 3b and 3c recorded (a collection registered as `pending`)"
-            in validate)
+    assert ("the QMD warnings steps 3b and 3c recorded (an embed warning, for a collection registered as "
+            "`pending`, and the warning that a collection indexes another checkout's folder, for one they left as "
+            "it is)") in validate
     for path in (FETCH_TEMPORAL, FETCH_DOCS):
-        assert "keep it for the evidence report's Remaining Warnings (step 6 adds it there)" in _read(path)
+        text = " ".join(_read(path).split())
+        assert text.count("keep it for the evidence report's Remaining Warnings (step 6 adds it there)") == 2, path
+        other = text.index("indexes another checkout's folder, so this run left it as it is")
+        kept = text.index("keep it for the evidence report's Remaining Warnings (step 6 adds it there)")
+        assert kept < other, path
     assert ("emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'"
             in _read(FETCH_TEMPORAL))
 
