@@ -250,6 +250,10 @@ def test_update_skill_runs_it_after_the_metadata_write():
     assert metadata_step.index("uv run {buildChangeManifestHelper} metadata") \
         < metadata_step.index('uv run {syncTierCountsHelper} sync --skill-md "{skill_package}/SKILL.md" '
                               '--metadata "{skill_package}/metadata.json"')
+    # what the step says the helper changes and warns about matches what it does
+    assert ("it also rewrites an item total (\"86 exports extracted (36 T1, 50 T1-low)\") that equalled the line's "
+            "old tier sum to the new sum, and changes nothing else") in metadata_step
+    assert "or an item total beside rewritten counts that did not equal their old sum)" in metadata_step
     write = (REPO / "skills/skf-update-skill/references/write.md").read_text(encoding="utf-8")
     assert "§3b's tier count sync (outside `[MANUAL]` blocks) and verify-publish.md §6 and §7 make the only " \
            "edits after the merge" in write
