@@ -2,3 +2,4 @@ type: added
 scope: helper-cli
 summary: |
   New `pin` command: `npx bmad-module-skill-forge@14 pin` prints the `npx skills add` command that moves a Skill Forge install pinned to a release tag to the newest stable release of its major, read from npm (prereleases and deprecated versions left out), and `pin --yes` runs it. It never moves across a major, adds `-g` for an install in the home folder, and has nothing to move for an install that `skills-lock.json` records from the default branch or a local folder. When the registry cannot be read, it says so, points to the releases page and exits 1.
+prs: [1382]

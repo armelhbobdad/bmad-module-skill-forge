@@ -1,3 +1,4 @@
 type: docs
 summary: |
   Platform support in Getting Started now says that every pull request runs SKF's Python tests on macOS as well as on Linux and Windows. The Node tests, which cover the helper CLI, still run on Linux and Windows only.
+prs: [1382]
