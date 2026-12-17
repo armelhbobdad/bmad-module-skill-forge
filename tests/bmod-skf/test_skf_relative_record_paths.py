@@ -262,7 +262,8 @@ class TestTheGapLedger:
 
     def test_without_the_project_root_a_record_cites_the_path_as_given(self, tmp_path):
         records = self._append(tmp_path)
-        assert all(r["source"].startswith((tmp_path / "project").as_posix()) for r in records)
+        given = str(tmp_path / "project" / "skills" / "zod" / "1.0.0" / "zod" / "metadata.json")
+        assert records and {r["source"] for r in records} == {given}, "as given: with `\\` on Windows"
 
     def test_the_gap_reader_routes_both_forms_alike(self, tmp_path):
         """skf-parse-gaps.py reads a metadata.json Source the same way, absolute or relative."""
