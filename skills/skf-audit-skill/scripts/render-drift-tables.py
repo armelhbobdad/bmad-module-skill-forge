@@ -140,7 +140,7 @@ constituents FRESHNESS
   else its path, with its reason, or none) and the **Not compared (no compose-time hash):** line
   (each skipped_null_hash[] entry, or none). The counts come from stats.
 
-provenance REPORT --stage-data DIR
+provenance REPORT --stage-data DIR [--project-root ROOT]
   REPORT is the drift report, whose frontmatter holds the run context
   steps 1 to 3 wrote (read with yaml's safe loader, a value other than
   true, false or null kept as written, so a ref such as 1.10 stays 1.10; a
@@ -154,7 +154,10 @@ provenance REPORT --stage-data DIR
   Baseline Ref / Commit, Audit Ref / Commit, Upstream Latest, Upstream
   Moved (and the ref, when true) and Stage Data (DIR/). A commit shows its
   first 7 characters, and a value the frontmatter leaves null or empty
-  reads n/a.
+  reads n/a. With --project-root, Source Path, the private tree, Skill
+  Path, Provenance Map and Stage Data are written relative to ROOT when
+  they sit inside it, an older report's absolute value included; a path
+  outside ROOT stays absolute.
 
 Rollup (structural and severity, mechanical):
   10 or more rows of one table that share a file roll up into one row, so a
@@ -196,6 +199,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import posixpath
 import re
 import sys
@@ -212,6 +216,8 @@ NOT_PUBLIC_NAMED = 10
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 NONE = "(none)"
 NA = "n/a"
+# The drift report frontmatter's paths, which the Provenance table writes project-relative when it can.
+PATH_FIELDS = ("source_path", "source_tree", "skill_path", "provenance_map")
 # Characters a plain table cell escapes, so text renders as written.
 _MARKDOWN = "\\`*_[]<>|"
 # Step 4's semantic categories, in the order semantic-diff.md section 4 maps
@@ -951,9 +957,37 @@ def _transform(entry) -> str:
     return code(entry)
 
 
-def render_provenance(front: dict, stage_data: str) -> str:
+def project_relative(value, root):
+    """`value` as a project-relative path written with `/` when it is an absolute path inside `root`.
+
+    A relative value, a value that is not a string and every value when
+    `root` is None come back unchanged; an absolute path outside the project
+    stays absolute (written with `/`), never a `../` chain. Keep identical to
+    project_relative in skf-emit-result-envelope.py.
+    """
+    if not isinstance(value, str) or not value or root is None:
+        return value
+    path = Path(value)
+    if not path.is_absolute():
+        return value
+    for candidate, base in ((Path(os.path.normpath(path)), Path(os.path.normpath(root))),
+                            (path.resolve(), Path(root).resolve())):
+        try:
+            relative = candidate.relative_to(base)
+        except ValueError:
+            continue
+        return relative.as_posix() or "."
+    return path.as_posix()
+
+
+def render_provenance(front: dict, stage_data: str, project_root: str | None = None) -> str:
     """Step 6's Provenance table of the drift report's frontmatter; `stage_data`
-    is the run's stage data folder."""
+    is the run's stage data folder. With `project_root`, each path the table
+    names inside the project is written relative to it, an older report's
+    absolute frontmatter value included."""
+    front = {**front, **{key: project_relative(front.get(key), project_root)
+                         for key in PATH_FIELDS if key in front}}
+    stage_data = project_relative(stage_data, project_root)
     source = _or_na(front.get("source_path"))
     if _set(front.get("source_tree")):
         source += f"; read from the private tree {code(front['source_tree'])}"
@@ -1056,7 +1090,7 @@ def _constituents(args) -> str:
 def _provenance(args) -> str:
     path = Path(args.report)
     front = _named(path, read_frontmatter, load_text(path, "the drift report"))
-    return render_provenance(front, args.stage_data)
+    return render_provenance(front, args.stage_data, args.project_root)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -1097,6 +1131,8 @@ def _build_parser() -> argparse.ArgumentParser:
                                                    "frontmatter")
     provenance.add_argument("report", help="the drift report, whose frontmatter holds the run context")
     provenance.add_argument("--stage-data", required=True, help="the run's stage data folder, for the Stage Data row")
+    provenance.add_argument("--project-root", default=None,
+                            help="the project root: each path the table names inside it is written relative to it")
     provenance.set_defaults(func=_provenance)
     return parser
 

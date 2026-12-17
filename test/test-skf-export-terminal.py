@@ -379,7 +379,7 @@ def test_a_headless_envelope_carries_the_displayed_warnings_and_the_test_results
         skills.mkdir()
         manifest = (skills / ".export-manifest.json").as_posix()
         values = {"emitEnvelopeHelper": EMITTER.as_posix(), "run_dir": run_dir.as_posix(),
-                  "skills_output_folder": skills.as_posix()}
+                  "skills_output_folder": skills.as_posix(), "project-root": tmp_path.as_posix()}
         proc = _run(_argv(command, values, keep=("--result-dir", "--run-dir")), _success_payload(skills, manifest))
         envelope = _envelope(proc)
     else:
@@ -520,7 +520,7 @@ def test_the_documented_success_emit_writes_both_result_files(tmp_path, headless
         keep += ("--run-dir",)
     manifest = (skills / ".export-manifest.json").as_posix()
     values = {"emitEnvelopeHelper": EMITTER.as_posix(), "run_dir": run_dir.as_posix(),
-              "skills_output_folder": skills.as_posix()}
+              "skills_output_folder": skills.as_posix(), "project-root": tmp_path.as_posix()}
     before = int(time.time())
     proc = _run(_argv(command, values, keep=keep), _success_payload(skills, manifest))
     assert proc.returncode == 0, proc.stderr
@@ -542,7 +542,8 @@ def test_the_documented_success_emit_writes_both_result_files(tmp_path, headless
         assert record["headless_decisions"] == []
     stamped = calendar.timegm(time.strptime(record["timestamp"], "%Y-%m-%dT%H:%M:%SZ"))
     assert before - 5 <= stamped <= time.time() + 5, "the timestamp is the clock's"
-    assert record["outputs"][2] == {"type": "manifest", "path": manifest}
+    # The envelope line keeps the absolute path; the committed record names it relative to the project root.
+    assert record["outputs"][2] == {"type": "manifest", "path": "skills/.export-manifest.json"}
     result = _section(_read(SUMMARY), "### 6. Result Contract and Envelope", "### 6b. ")
     assert "The emitter derives `exit_code` (0) and `halt_reason` (null) and sets `result_path`" in result
     assert "the emitter adds `timestamp`, `headless_decisions` and `warnings` to the record it writes, " \
@@ -559,7 +560,7 @@ def test_the_documented_dry_run_emit_writes_no_result_file(tmp_path):
     payload = json.dumps({"status": "dry-run", "skills": ["zod"], "context_files_updated": [],
                           "manifest_path": None})
     values = {"emitEnvelopeHelper": EMITTER.as_posix(), "run_dir": run_dir.as_posix(),
-              "skills_output_folder": skills.as_posix()}
+              "skills_output_folder": skills.as_posix(), "project-root": tmp_path.as_posix()}
     proc = _run(_argv(command, values, keep=("--run-dir",)), payload)
     assert proc.returncode == 0, proc.stderr
     envelope = _envelope(proc)

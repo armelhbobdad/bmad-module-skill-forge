@@ -56,6 +56,10 @@
       "default": null,
       "description": "The run's timestamped feasibility report, feasibility-report-<slug>-<timestamp>.md. On a halt it names the partial report the run wrote so far (step 1 writes it, and steps 2 to 5 fill it in); null when the run halted before step 1 wrote it."
     },
+    "report_path_relative": {
+      "type": ["string", "null"],
+      "description": "report_path as a path relative to the project root, written with `/`; the absolute path when report_path is outside the project root, and null when report_path is null. The emitter adds it when the run folder sits under the project's _bmad-output/.skf-run/."
+    },
     "report_latest_path": {
       "type": ["string", "null"],
       "minLength": 1,

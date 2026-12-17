@@ -681,7 +681,8 @@ def test_the_documented_pipeline_runs_end_to_end(tmp_path):
     assert len(per_run) == 1 and Path(envelope["result_path"]).as_posix() == per_run[0].as_posix()
     latest = json.loads((docs / "refine-architecture-result-latest.json").read_text(encoding="utf-8"))
     assert latest["skill"] == WORKFLOW and latest["summary"]["gap_count"] == 1
-    assert latest["outputs"] == [{"type": "report", "path": output.as_posix()}]
+    # The result file names its output relative to the project root (14.1).
+    assert latest["outputs"] == [{"type": "report", "path": output.relative_to(tmp_path).as_posix()}]
 
 
 # --- Draft then promote --------------------------------------------------------------------

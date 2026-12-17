@@ -440,7 +440,10 @@ def test_the_documented_success_payload_writes_the_result_files(tmp_path):
     assert latest["skill"] == "skf-verify-stack" and latest["run_id"] == RUN_STAMP
     assert latest["summary"] == {"overallVerdict": "CONDITIONALLY_FEASIBLE", "coveragePercentage": 83,
                                  "recommendationCount": 4}
-    assert [o["path"] for o in latest["outputs"]] == [payload["report_path"], payload["report_latest_path"]]
+    # The result file under the forge data folder names its outputs relative to the project root (14.1).
+    assert [o["path"] for o in latest["outputs"]] == [
+        Path(payload[key]).relative_to(tmp_path).as_posix() for key in ("report_path", "report_latest_path")]
+    assert latest["outputs"] != [{"type": "report", "path": payload["report_path"]}]
     # The forger's circuit breaker reads the line as a finished VS run.
     gate = _run([PIPELINE_GATE, "--code", "VS"], stdin=proc.stdout)
     assert json.loads(gate.stdout)["decision"] == "continue"

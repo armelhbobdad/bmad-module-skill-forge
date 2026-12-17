@@ -16,7 +16,7 @@ CLI:
 
   uv run skf-extraction-snapshot.py scan-list <provenance-map> -o <files.json>
   uv run skf-extraction-snapshot.py build --source-root <dir> --tier <tier> \\
-      --date <timestamp> [--source-path <recorded root>] \\
+      --date <timestamp> [--source-path <recorded root>] [--project-root <dir>] \\
       [--provenance-map <map>] [--extraction <runner.json>] \\
       [--details <by-eye.json>]... [--scope-type <type>] \\
       -o <extraction-snapshot.json>
@@ -98,7 +98,8 @@ build
     {
       "extraction_date": "<--date>",
       "confidence_tier": "<--tier>",
-      "source_root": "<--source-path, else --source-root>",
+      "source_root": "<--source-path, else --source-root; relative to
+                      --project-root, with /, when it sits inside it>",
       "bounded_scan": true | false,
       "bounded_scan_source": "provenance-map" | "source-tree-fallback",
       "runner_status": "ok" | "incomplete" | "no-ast-grep" | null,
@@ -225,6 +226,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -507,6 +509,29 @@ def _counts(exports: list[dict]) -> dict:
     t1 = sum(1 for e in exports if e.get("confidence") == "T1")
     return {"exports": len(exports), "by_type": dict(sorted(by_type.items())), "t1": t1,
             "t1_low": len(exports) - t1}
+
+
+def project_relative(value, root):
+    """`value` as a project-relative path written with `/` when it is an absolute path inside `root`.
+
+    A relative value, a value that is not a string and every value when
+    `root` is None come back unchanged; an absolute path outside the project
+    stays absolute (written with `/`), never a `../` chain. Keep identical to
+    project_relative in skf-emit-result-envelope.py.
+    """
+    if not isinstance(value, str) or not value or root is None:
+        return value
+    path = Path(value)
+    if not path.is_absolute():
+        return value
+    for candidate, base in ((Path(os.path.normpath(path)), Path(os.path.normpath(root))),
+                            (path.resolve(), Path(root).resolve())):
+        try:
+            relative = candidate.relative_to(base)
+        except ValueError:
+            continue
+        return relative.as_posix() or "."
+    return path.as_posix()
 
 
 def build(source_root: Path, tier: str, date: str, provenance: dict | None, runner: dict | None,
@@ -796,8 +821,9 @@ def _cmd_build(args: argparse.Namespace) -> dict:
         files, exports = _details(Path(path))
         details_files += files
         details_exports += exports
+    root_text = project_relative(args.source_path or args.source_root, args.project_root)
     snapshot = build(root, args.tier, args.date, provenance, runner, details_files, details_exports,
-                     root_text=args.source_path or args.source_root, scope_type=args.scope_type)
+                     root_text=root_text, scope_type=args.scope_type)
     _write(Path(args.output), snapshot)
     return {"status": "ok", "output": args.output, "runner_status": snapshot["runner_status"],
             "complete": snapshot["complete"],
@@ -849,6 +875,9 @@ def _build_parser() -> argparse.ArgumentParser:
     snap.add_argument("--source-path",
                       help="the source root the provenance map records, written as the snapshot's source_root "
                            "(default: --source-root)")
+    snap.add_argument("--project-root", default=None,
+                      help="the project root: the recorded source_root is written relative to it when it sits "
+                           "inside it (the snapshot is committed with the forge data)")
     snap.add_argument("--tier", required=True, help="the forge tier the re-index ran at")
     snap.add_argument("--date", required=True, help="the run's timestamp, recorded as extraction_date")
     snap.add_argument("--provenance-map", help="the provenance map: its files are the files in scope")

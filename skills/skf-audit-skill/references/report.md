@@ -120,7 +120,7 @@ Append to {outputFile}:
 Render the section's table from the frontmatter of {outputFile}, where step 1 §6, step 2 §5 and step 3 §6 recorded each value as it was known, never from values held in the conversation or by hand. From `{project-root}`, run:
 
 ```bash
-uv run {renderDriftTablesScript} provenance "{outputFile}" --stage-data "{auditDataFolder}"
+uv run {renderDriftTablesScript} provenance "{outputFile}" --stage-data "{auditDataFolder}" --project-root "{project-root}"
 ```
 
 It prints the Field and Value table (`--help` lists its rows). Append to {outputFile}:

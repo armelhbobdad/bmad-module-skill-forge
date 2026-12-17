@@ -561,9 +561,11 @@ def test_init_migrates_through_the_helper_not_the_version_paths_knowledge():
 
 
 def test_report_skill_dir_is_the_package_init_bound():
-    """The architecture-4 handoff: external-validators and coherence-check read `skillDir`."""
+    """The architecture-4 handoff: external-validators and coherence-check read `skillDir`. From 14.1 init writes it
+    relative to the project root when the package sits inside it, and external-validators joins it back."""
     template = _fence(_read(INIT), "workflowType: 'test-skill'")
-    assert "skillDir: '{resolved_skill_package}'" in template
+    assert "skillDir: '{skill_dir_record}'" in template
+    assert "`{skill_dir_record}` is `{resolved_skill_package}` relative to `{project-root}`" in _read(INIT)
     for path in sorted(TEST_SKILL.rglob("*.md")):
         assert "{skill_path}" not in _read(path), path.name
     assert "`skillDir`" in _slice(_read(EXTERNAL), "### 1. Resolve Skill Directory", "### 2.")

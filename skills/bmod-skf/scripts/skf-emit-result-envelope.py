@@ -256,6 +256,19 @@ A write that fails adds the warning `result_file_write_failed: <path>:
 workflow whose `result_file` is null writes none: it ignores --result-dir
 with the warning `result_dir_ignored: <workflow> writes no result file`.
 
+Paths in the result files. The files are committed with the forge data,
+so they name a path inside the project relative to the project root. That
+root is the folder holding the `_bmad-output/.skf-run` the run folder sits
+in (a `--batch` target's folder one level deeper included), else the
+--project-root given (Export Skill's interactive runs make no run folder).
+With it, each `outputs[].path` that is an absolute path inside the project
+is written relative to the root with `/`; a path outside the project stays
+absolute, and an item with no `path` string is kept as it is. A
+`report_path` the record holds keeps its absolute value and gains
+`report_path_relative`, its relative form, right after it; the envelope
+line gains it too when the workflow's schema declares it. With no root,
+every path is written as given.
+
 Cost. The `cost` object holds only values a workflow can read, never an
 estimate:
 
@@ -2368,11 +2381,83 @@ def _write_json_atomic(path: Path, value) -> None:
         raise
 
 
-def _result_record(payload: dict, envelope: dict, timestamp, run_id, decisions: list, warnings: list):
-    """The result file's content: the stamped result contract, or the envelope."""
+def project_root_of(run_path: Path | None) -> Path | None:
+    """The project a run folder sits in: the folder that holds the nearest `_bmad-output/.skf-run` above it.
+
+    A run folder is {project-root}/_bmad-output/.skf-run/<workflow>-<run_id>/, or one level deeper for a
+    `--batch` target (<batch>/<target>/, as skf-quick-batch.py names it). None for no run folder or one
+    elsewhere.
+    """
+    if run_path is None:
+        return None
+    for folder in Path(os.path.abspath(run_path)).parents:
+        if folder.name == ".skf-run" and folder.parent.name == "_bmad-output":
+            return folder.parent.parent
+    return None
+
+
+def project_relative(value, root: Path | None):
+    """`value` as a project-relative path written with `/` when it is an absolute path inside `root`.
+
+    A relative value, a value that is not a string and every value when
+    `root` is None come back unchanged; an absolute path outside the project
+    stays absolute (written with `/`), never a `../` chain.
+    """
+    if not isinstance(value, str) or not value or root is None:
+        return value
+    path = Path(value)
+    if not path.is_absolute():
+        return value
+    for candidate, base in ((Path(os.path.normpath(path)), Path(os.path.normpath(root))),
+                            (path.resolve(), Path(root).resolve())):
+        try:
+            relative = candidate.relative_to(base)
+        except ValueError:
+            continue
+        return relative.as_posix() or "."
+    return path.as_posix()
+
+
+def with_relative_report_path(record: dict, root: Path | None) -> dict:
+    """`record` with `report_path_relative`, project_relative's form of `report_path`, right after it (null
+    for a null report_path). Unchanged without `report_path` or with no project root."""
+    if root is None or "report_path" not in record:
+        return record
+    value = record["report_path"]
+    out = {}
+    for key, item in record.items():
+        if key == "report_path_relative":
+            continue
+        out[key] = item
+        if key == "report_path":
+            out["report_path_relative"] = project_relative(value, root) if isinstance(value, str) else None
+    return out
+
+
+def _relative_outputs(record: dict, root: Path | None) -> dict:
+    """`record` with each `outputs[].path` the result contract lists as project_relative writes it.
+
+    An item that is not an object, or holds no `path` string, is kept as it is: the record is still written.
+    """
+    outputs = record.get("outputs")
+    if root is None or not isinstance(outputs, list):
+        return record
+    rewritten = [{**item, "path": project_relative(item["path"], root)}
+                 if isinstance(item, dict) and isinstance(item.get("path"), str) else item
+                 for item in outputs]
+    return {**record, "outputs": rewritten}
+
+
+def _result_record(payload: dict, envelope: dict, timestamp, run_id, decisions: list, warnings: list,
+                   root: Path | None = None):
+    """The result file's content: the stamped result contract, or the envelope.
+
+    With the project root, each `outputs[].path` is written project-relative
+    and a `report_path` gains its `report_path_relative` sibling.
+    """
     contract = payload.get("result_contract")
     if contract is None:
-        return envelope
+        return with_relative_report_path(envelope, root)
     record = dict(contract)
     for key in CONTRACT_DEFAULTS:
         if key not in record and key in payload:
@@ -2382,7 +2467,7 @@ def _result_record(payload: dict, envelope: dict, timestamp, run_id, decisions: 
         record["run_id"] = run_id
     record["headless_decisions"] = list(decisions)
     record["warnings"] = list(warnings)
-    return record
+    return with_relative_report_path(_relative_outputs(record, root), root)
 
 
 def fold_rename_record(payload: dict, run_dir: Path | None, label: str) -> dict:
@@ -2441,8 +2526,10 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
     caller that keeps an older helper's tolerance. A `payload` given here
     is used instead of stdin (emit-blocked's and emit-halt's options).
     `project_root`, `sidecar_path` and `forge_data_folder` give skf-init-forge's
-    paths (setup_paths()); `orphan_action`, `headless` and `quiet` its
-    orphan decision (orphan_decision()). `resolver_from` names the file
+    paths (setup_paths()); `project_root` is also, for any workflow, the root
+    the result files' paths are written relative to when no run folder under
+    `_bmad-output/.skf-run` gives one (project_root_of()); `orphan_action`,
+    `headless` and `quiet` its orphan decision (orphan_decision()). `resolver_from` names the file
     that holds the resolver's failure reason (resolver_reason_from()). A
     halt reads the run's halt state first (read_halt_state()): an
     interactive run prints nothing, and the state fills what the payload
@@ -2452,14 +2539,16 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
     meta = _meta_of(schema)
     workflow = meta["workflow"]
     finished_setup = workflow == SETUP_WORKFLOW and not halt
-    if (project_root, sidecar_path, forge_data_folder) != (None, None, None) and not finished_setup:
-        _die(1, f"{label}: --project-root, --sidecar-path and --forge-data-folder give the paths of a "
-                "finished skf-init-forge run")
+    if (sidecar_path, forge_data_folder) != (None, None) and not finished_setup:
+        _die(1, f"{label}: --sidecar-path and --forge-data-folder give the paths of a finished skf-init-forge "
+                "run")
     orphan_flags = orphan_action is not None or headless or quiet
     if orphan_flags and not finished_setup:
         _die(1, f"{label}: --orphan-action, --headless and --quiet give the orphan decision of a finished "
                 "skf-init-forge run")
     run_path = Path(run_dir) if run_dir else None
+    # The root the result files' paths are written relative to: a run folder's project wins over --project-root.
+    root = project_root_of(run_path) or (Path(os.path.abspath(project_root)) if project_root else None)
     props = _inner_schema(schema).get("properties", {})
     state_fields: dict = {}
     state_problems: list[str] = []
@@ -2536,6 +2625,8 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
                   "result_path": per_run.as_posix() if per_run else None, "cost": cost}
         envelope = build_envelope(schema, payload, halt=halt, stamps=stamps,
                                   decisions=decisions, warnings=warnings)
+        if "report_path_relative" in _inner_schema(schema).get("properties", {}):
+            envelope = with_relative_report_path(envelope, root)
         errors = contract_errors(schema, envelope)
         if errors:
             if per_run is not None:
@@ -2549,7 +2640,7 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
 
     envelope, warnings = assemble()
     if per_run is not None:
-        record = _result_record(payload, envelope, timestamp, run_id, decisions, warnings)
+        record = _result_record(payload, envelope, timestamp, run_id, decisions, warnings, root)
         latest = result_path_dir / f"{stem}-latest.json"
         for path in (per_run, latest):
             try:
@@ -3085,7 +3176,11 @@ def main() -> None:
     p_render.add_argument("--tier-rules", default=None,
                           help="The tier-rules.md to read (default: shared/references/tier-rules.md beside this script's folder).")
     for p in (p_emit, p_render):
-        p.add_argument("--project-root", default=None, help="skf-init-forge: the project root (project_root).")
+        p.add_argument("--project-root", default=None,
+                       help="The project root: skf-init-forge's project_root, and for any workflow the root its "
+                            "result files' paths are written relative to when the run folder (--run-dir) is not "
+                            "under {project-root}/_bmad-output/.skf-run, as in an interactive Export Skill run. A "
+                            "run folder there wins.")
         p.add_argument("--sidecar-path", default=None,
                        help="skf-init-forge: the sidecar folder activation bound (needs --project-root); "
                             "config_path is the forge-tier.yaml in it.")

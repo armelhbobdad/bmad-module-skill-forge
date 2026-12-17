@@ -86,6 +86,10 @@
       "default": null,
       "description": "The test report. A finished or blocked run names its published report, test-report-<skill>-<run_id>.md. A halt after the report was created names the in-progress copy, .skf-test-report-<skill>-<run_id>.md, which no consumer reads; null on a halt before it exists."
     },
+    "report_path_relative": {
+      "type": ["string", "null"],
+      "description": "report_path as a path relative to the project root, written with `/`; the absolute path when report_path is outside the project root, and null when report_path is null. The emitter adds it when the run folder sits under the project's _bmad-output/.skf-run/."
+    },
     "next_workflow": {
       "type": ["string", "null"],
       "enum": ["export-skill", "update-skill", null],

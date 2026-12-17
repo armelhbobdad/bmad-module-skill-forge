@@ -369,13 +369,22 @@ def _report_from_outputs(outputs: object) -> str | None:
 
 
 def resolve_output_path(recorded: str, result_file: Path) -> Path | None:
-    """Where a path from outputs[] points: absolute as written; a relative one
-    beside the result file (the report is written in the same folder), then as
-    written from the working directory."""
+    """Where a path from outputs[] points.
+
+    An absolute path as written, else (a checkout moved since the run wrote
+    it) its file name beside the result file. A relative one, which the
+    emitter writes relative to the project root since Skill Forge 14.1:
+    beside the result file (the report is written in the same folder), its
+    file name there, under each folder above the result file (the project
+    root among them), then from the working directory.
+    """
     path = Path(recorded)
     if path.is_absolute():
-        return path if path.is_file() else None
-    for candidate in (result_file.parent / path, result_file.parent / path.name, Path.cwd() / path):
+        candidates = (path, result_file.parent / path.name)
+    else:
+        candidates = (result_file.parent / path, result_file.parent / path.name,
+                      *(folder / path for folder in result_file.parent.parents), Path.cwd() / path)
+    for candidate in candidates:
         if candidate.is_file():
             return candidate
     return None

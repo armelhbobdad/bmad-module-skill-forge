@@ -70,6 +70,10 @@
       "default": null,
       "description": "The drift report, drift-report-<timestamp>.md in the audited version's forge folder. Null when the run halted before step 1 wrote it, or when the report write failed."
     },
+    "report_path_relative": {
+      "type": ["string", "null"],
+      "description": "report_path as a path relative to the project root, written with `/`; the absolute path when report_path is outside the project root, and null when report_path is null. The emitter adds it when the run folder sits under the project's _bmad-output/.skf-run/."
+    },
     "next_workflow": {
       "type": ["string", "null"],
       "enum": ["update-skill", null],
