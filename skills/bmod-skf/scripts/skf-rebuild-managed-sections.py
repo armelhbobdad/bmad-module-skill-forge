@@ -148,6 +148,7 @@ Action-first actions (the action name comes first):
                 context files no target names.
   gotchas prior <snippet> --skills-folder DIR --skill NAME
   gotchas resolve <snippet> --skills-folder DIR --skill NAME --judgments FILE
+          [--skill-md FILE] [--test-report FILE]
                 Read and write a skill's `|gotchas:` line, so no caller
                 splits, marks or counts it. prior reads the snippet's first
                 `|gotchas:` line into `prior_gotchas`, each pitfall {text,
@@ -172,6 +173,23 @@ Action-first actions (the action name comes first):
                 span written as `, `; line is null when it writes none. A
                 snippet that is a folder or not UTF-8, a manifest it cannot
                 read and a judgments file it cannot use are errors.
+                With --test-report (the skill's latest test report), resolve
+                first drops each prior pitfall and new gotcha a finding of
+                that report shows wrong: a gap of its ledger
+                (test-findings-<run id>.json beside it) of a category in
+                REFUTING_CATEGORIES, above Info, or a row of its Claim Checks
+                (advisory) table of a shape in REFUTING_SHAPES, when the
+                package line the finding cites (other than a context-snippet
+                line, which holds every pitfall) or the finding's own text
+                holds the pitfall, compared as normal_claim folds them. With
+                --skill-md (the current SKILL.md) it drops each backed prior
+                pitfall that names, in a code span, a name SKILL.md no longer
+                holds. Each is in `dropped` with the reason `refuted` and the
+                finding (`by`), or `not-stated` and the names (`missing`),
+                ahead of the other drops, and never carried. With either
+                option the result also holds `warnings`: a report, ledger or
+                cited file it cannot read gives one and refutes nothing; a
+                SKILL.md it cannot read is an error.
   rebuild --project-root DIR --ides a,b --skills-folder DIR [--dropped NAME]...
           [--skill-root-override PREFIX]
                 Rebuild the managed section of every context file
@@ -1504,7 +1522,153 @@ def read_judgments(path, prior_count):
     return {"backed": backed, "new_gotchas": new}, None
 
 
-def resolve_gotchas(prior_gotchas, backed, new_gotchas, is_first_export):
+# A finding of the latest test report shows the claim it cites wrong when it is a gap of one of these categories,
+# above Info, or a Claim Checks (advisory) row of one of these shapes (its title, as check-claims.py's SHAPE_TITLES
+# writes it). A gap that says a claim is missing, unverified, uncited or a style point refutes nothing, nor does a
+# documentation URL left unpinned; stale-documentation is left out too, since it flags real documented commands.
+REFUTING_CATEGORIES = (
+    "signature-mismatch", "fabricated-signature", "inaccurate-reference", "split-body-mismatch", "migration-section"
+)
+REFUTING_SHAPES = ("package disagrees with itself", "history stated as present")
+CLAIM_CHECKS_HEADING = "## Claim Checks (advisory)"
+# A finding's file:line (or file:start-end) citation of a markdown file of the package.
+CITED_LINE_RE = re.compile(r"`?(?P<file>[\w./-]+\.md):(?P<start>\d+)(?:-(?P<end>\d+))?`?")
+# Keep identical to CITATION_RE in skf-test-skill/scripts/check-metadata-coherence.py.
+CITATION_RE = re.compile(r"\[(?:(?:SRC|AST|EXT|QMD|DOC|AST-low|SRC-low)[:\]]|from skill:)[^\]]*\]")
+CODE_SPAN_RE = re.compile(r"`([^`]+)`")
+SNIPPET_NAME = "context-snippet.md"
+# The most lines of one citation read (a range past it is read to this many lines).
+MAX_CITED_LINES = 50
+REPORT_RUN_ID_RE = re.compile(r"^runId:\s*['\"]?([^'\"\s]+)", re.MULTILINE)
+
+
+def normal_claim(text):
+    """A claim as refutation compares it: citations, `[CARRIED]`, backticks and `*` removed, each `;` read as `,`,
+    case and whitespace runs folded, and end punctuation stripped."""
+    text = CITATION_RE.sub(" ", text).replace(CARRIED_MARK, " ")
+    text = text.replace("`", "").replace("*", "").replace(";", ",")
+    return " ".join(text.lower().split()).strip(" .,:")
+
+
+def _table_cells(row):
+    """The cells of a markdown table row, `\\|` read as `|` inside a cell."""
+    cells = re.split(r"(?<!\\)\|", row.strip())
+    return [cell.strip().replace("\\|", "|") for cell in cells[1:-1]]
+
+
+def _report_run_id(content, report, skill):
+    match = REPORT_RUN_ID_RE.search(content.split("\n---", 1)[0]) if content.startswith("---") else None
+    if match:
+        return match.group(1)
+    prefix = f"test-report-{skill}-"
+    name = Path(report).name
+    return name[len(prefix):-len(".md")] if name.startswith(prefix) and name.endswith(".md") else None
+
+
+def _claim_check_findings(content, name):
+    """Each Claim Checks (advisory) row of a refuting shape, as (citation, label, text)."""
+    found, inside = [], False
+    for line in content.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == CLAIM_CHECKS_HEADING
+            continue
+        if not inside or not line.lstrip().startswith("|"):
+            continue
+        cells = _table_cells(line)
+        if len(cells) == 4 and cells[2] in REFUTING_SHAPES:
+            found.append((cells[1], f"{name} claim check, {cells[2]}", cells[3]))
+    return found
+
+
+def _ledger_findings(ledger, name):
+    """(each refuting gap of the ledger as (citation, label, text), warning or None)."""
+    try:
+        data = json.loads(Path(ledger).read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return [], None
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        return [], f"cannot read the gap ledger {ledger} ({e}): its gaps refute no gotcha"
+    records = data.get("records") if isinstance(data, dict) else None
+    if not isinstance(records, list):
+        return [], f"the gap ledger {ledger} holds no `records` list: its gaps refute no gotcha"
+    found = []
+    for record in records:
+        if not isinstance(record, dict) or record.get("category") not in REFUTING_CATEGORIES:
+            continue
+        if record.get("severity") == "Info" or not isinstance(record.get("source"), str):
+            continue
+        text = " ".join(str(record.get(key) or "") for key in ("title", "issue"))
+        label = f"{name} {record.get('id') or 'gap'}, {record['category']}"
+        found.append((record["source"], label, text))
+    return found, None
+
+
+def read_refutations(report, skill, package):
+    """(refutations, warnings) from the latest test report: each finding that shows a claim wrong, as
+    {by, cited, text}: `cited` the folded text of the package lines it cites (empty for a context-snippet line,
+    which holds every pitfall, or a citation outside the package), `text` the finding's own, folded."""
+    content, err = read_context_file(report)
+    if err:
+        return [], [f"cannot read the test report {report} ({err}): it refutes no gotcha"]
+    name = Path(report).name
+    found, warnings = _claim_check_findings(content, name), []
+    run_id = _report_run_id(content, report, skill)
+    if run_id:
+        gaps, warning = _ledger_findings(Path(report).parent / f"test-findings-{run_id}.json", name)
+        found += gaps
+        warnings += [warning] if warning else []
+    root = Path(package).resolve()
+    refutations, files = [], {}
+    for citation, label, text in found:
+        match = CITED_LINE_RE.match(citation.strip())
+        cited = ""
+        if match and Path(match["file"]).name != SNIPPET_NAME:
+            path = (root / match["file"]).resolve()
+            if path.is_relative_to(root):
+                if path not in files:
+                    body, err = read_context_file(path)
+                    files[path] = None if err else body.splitlines()
+                    if err and not is_missing(err):
+                        warnings.append(f"cannot read {match['file']}, which {label} cites ({err})")
+                lines = files[path] or []
+                start = int(match["start"])
+                end = min(max(int(match["end"] or start), start), start + MAX_CITED_LINES - 1)
+                cited = normal_claim(" ".join(lines[start - 1:end]))
+        where = match.group(0).strip("`") if match else citation.strip()
+        refutations.append({"by": f"{label} at {where}: {' '.join(text.split())}".rstrip(": "),
+                            "cited": cited, "text": normal_claim(text)})
+    return refutations, warnings
+
+
+def refuted_by(text, refutations):
+    """The `by` of the first refutation whose cited lines or own text hold the claim, or None."""
+    claim = normal_claim(text)
+    if len(claim.split()) < 2:
+        return None
+    for refutation in refutations:
+        if claim in refutation["cited"] or claim in refutation["text"]:
+            return refutation["by"]
+    return None
+
+
+def missing_names(text, skill_md):
+    """The code spans of a pitfall SKILL.md no longer holds: a span (its trailing `()` aside) is held when SKILL.md
+    holds it, or holds each of its dotted parts (`QueryInfo.similarity_metric` in a `QueryInfo` row that names
+    `similarity_metric`)."""
+    missing = []
+    for span in CODE_SPAN_RE.findall(text):
+        name = span.strip()
+        bare = name[:-2].strip() if name.endswith("()") else name
+        if not bare or bare in skill_md:
+            continue
+        parts = [part.strip().removesuffix("()") for part in bare.split(".")]
+        if len(parts) > 1 and all(part and part in skill_md for part in parts):
+            continue
+        missing.append(name)
+    return missing
+
+
+def resolve_gotchas(prior_gotchas, backed, new_gotchas, is_first_export, *, refutations=None, skill_md=None):
     """Place the judgments on the `|gotchas:` line: {line, left_off, carried, dropped}.
 
     `prior_gotchas` is read_gotchas's list (None for none), `backed` one bool
@@ -1518,6 +1682,13 @@ def resolve_gotchas(prior_gotchas, backed, new_gotchas, is_first_export):
     (`already-carried`); with no free slot, dropped (`no-slot`); else written,
     `[CARRIED]` and in `carried` on a re-export, unmarked on a first export.
     `line` is null when nothing is written.
+
+    With `refutations` (read_refutations's list), a prior pitfall or new gotcha
+    one of them refutes is dropped first (`refuted`, with its `by`), whatever
+    its judgment; with `skill_md` (the current SKILL.md's text), so is a
+    backed prior pitfall naming a code span SKILL.md no longer holds
+    (`not-stated`, with the `missing` names). Neither takes a slot or is
+    carried.
     """
     prior = list(prior_gotchas or [])
     backed = list(backed)
@@ -1533,11 +1704,26 @@ def resolve_gotchas(prior_gotchas, backed, new_gotchas, is_first_export):
         elif form not in seen:
             seen.add(form)
             new.append((text, gotcha))
-    ordered = [(pitfall["text"], None) for pitfall, b in zip(prior, backed) if b] + new
+    removed, kept = [], []
+    for pitfall, b in zip(prior, backed):
+        by = refuted_by(pitfall["text"], refutations) if refutations else None
+        missing = missing_names(pitfall["text"], skill_md) if b and skill_md is not None and not by else []
+        if by:
+            removed.append({"text": pitfall["text"], "reason": "refuted", "by": by})
+        elif missing:
+            removed.append({"text": pitfall["text"], "reason": "not-stated", "missing": missing})
+        else:
+            kept.append((pitfall, b))
+    for text, given in list(new):
+        by = refuted_by(text, refutations) if refutations else None
+        if by:
+            new.remove((text, given))
+            removed.append({"text": text, "reason": "refuted", "by": by})
+    ordered = [(pitfall["text"], None) for pitfall, b in kept if b] + new
     line = [(text, False) for text, _ in ordered[:GOTCHA_SLOTS]]
     left_off = [text if given is None else given for text, given in ordered[GOTCHA_SLOTS:]]
-    carried, dropped = [], []
-    for pitfall, b in zip(prior, backed):
+    carried, dropped = [], removed
+    for pitfall, b in kept:
         if b:
             continue
         if pitfall["already_carried"] and not is_first_export:
@@ -1558,17 +1744,25 @@ def cmd_gotchas_prior(snippet, skills_folder, skill):
     return {"status": "ok", **prior}
 
 
-def cmd_gotchas_resolve(snippet, skills_folder, skill, judgments_file):
+def cmd_gotchas_resolve(snippet, skills_folder, skill, judgments_file, skill_md=None, test_report=None):
     prior, err = read_prior(snippet, skills_folder, skill)
     if err:
         return {"status": "error", "error": err}
     judgments, err = read_judgments(judgments_file, len(prior["prior_gotchas"] or []))
     if err:
         return {"status": "error", "error": err}
+    skill_text, refutations, warnings = None, None, []
+    if skill_md is not None:
+        skill_text, err = read_context_file(skill_md)
+        if err:
+            return {"status": "error", "error": f"cannot read SKILL.md {skill_md}: {err}"}
+    if test_report is not None:
+        refutations, warnings = read_refutations(test_report, skill, Path(snippet).parent)
     placed = resolve_gotchas(
-        prior["prior_gotchas"], judgments["backed"], judgments["new_gotchas"], prior["is_first_export"]
+        prior["prior_gotchas"], judgments["backed"], judgments["new_gotchas"], prior["is_first_export"],
+        refutations=refutations, skill_md=skill_text,
     )
-    return {
+    result = {
         "status": "ok",
         "line": placed["line"],
         "is_first_export": prior["is_first_export"],
@@ -1576,6 +1770,9 @@ def cmd_gotchas_resolve(snippet, skills_folder, skill, judgments_file):
         "carried": placed["carried"],
         "dropped": placed["dropped"],
     }
+    if skill_md is not None or test_report is not None:
+        result["warnings"] = warnings
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1816,6 +2013,16 @@ def _action_parser(action):
             metavar="FILE",
             help='resolve only: a JSON file {"backed": [one boolean per prior pitfall], "new_gotchas": [...]}',
         )
+        parser.add_argument(
+            "--skill-md",
+            metavar="FILE",
+            help="resolve only: the current SKILL.md, to drop a backed prior pitfall naming what it no longer holds",
+        )
+        parser.add_argument(
+            "--test-report",
+            metavar="FILE",
+            help="resolve only: the skill's latest test report, to drop each gotcha a finding of it shows wrong",
+        )
     elif action == "rebuild":
         parser = argparse.ArgumentParser(
             prog=prog,
@@ -1898,10 +2105,18 @@ def _run_action_first(argv):
             parser.error("gotchas resolve needs --judgments FILE")
         if args.mode == "prior" and args.judgments is not None:
             parser.error("gotchas prior takes no --judgments")
+        for option, value in (("--skill-md", args.skill_md), ("--test-report", args.test_report)):
+            if args.mode == "prior" and value is not None:
+                parser.error(f"gotchas prior takes no {option}")
+            if value == "":
+                parser.error(f"{option} needs a file")
         if args.mode == "prior":
             result = cmd_gotchas_prior(args.snippet, args.skills_folder, args.skill)
         else:
-            result = cmd_gotchas_resolve(args.snippet, args.skills_folder, args.skill, args.judgments)
+            result = cmd_gotchas_resolve(
+                args.snippet, args.skills_folder, args.skill, args.judgments,
+                skill_md=args.skill_md, test_report=args.test_report,
+            )
     elif action == "rebuild":
         result = cmd_rebuild(
             args.project_root,

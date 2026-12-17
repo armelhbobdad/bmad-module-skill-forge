@@ -1220,7 +1220,8 @@ PRIOR_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas prior "{resolved_sk
               '--skills-folder "{skills_output_folder}" --skill {skill-name}')
 RESOLVE_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas resolve "{resolved_skill_package}/context-snippet.md" '
                 '--skills-folder "{skills_output_folder}" --skill {skill-name} '
-                '--judgments "{export_stage_dir}/gotchas/{skill-name}.json"')
+                '--judgments "{export_stage_dir}/gotchas/{skill-name}.json" --skill-md "{resolved_skill_package}/SKILL.md" '
+                '[--test-report "{test_report_path}"]')
 FILL_GOTCHAS = "`gotchas` from `{gotchas_line}` (omit the line when it is null)"
 
 
@@ -2066,7 +2067,9 @@ def _gotchas_calls(text: str) -> dict[str, str]:
 
 
 def _helper_argv(call: str, values: dict[str, str]) -> list[str]:
-    """The argv of a documented `python3 {helper} ...` or `uv run {helper} ...` call, run with this Python."""
+    """The argv of a documented `python3 {helper} ...` or `uv run {helper} ...` call, run with this Python, an
+    optional `[...]` option left out."""
+    call = re.sub(r" \[[^\[\]]*\]", "", call)
     words = shlex.split(re.sub(r"\{([A-Za-z_][\w-]*)\}", lambda m: values[m.group(1)], call))
     runner = 2 if words[:2] == ["uv", "run"] else 1
     assert words[:runner] in (["uv", "run"], ["python3"]), call
@@ -2107,6 +2110,8 @@ def test_the_documented_gotchas_calls_rerun_an_oms_uitripled_export(tmp_path, wo
     manifest = {"schema_version": "2", "exports": {"oms-uitripled": {"active_version": "0.1.0", "versions": {
         "0.1.0": {"ides": ["claude-code"], "last_exported": "2026-09-01", "status": "active"}}}}}
     (skills / ".export-manifest.json").write_bytes(json.dumps(manifest).encode("utf-8"))
+    # Export's resolve reads the current SKILL.md for the names a backed pitfall gives: each place states its own.
+    (package / "SKILL.md").write_bytes("".join(f"- {pitfall}\n" for _, pitfall in skill_md).encode("utf-8"))
     values = {"rebuildManagedSectionsHelper": REBUILD.as_posix(), "skills_output_folder": skills.as_posix(),
               "resolved_skill_package": package.as_posix(), "skill_package": package.as_posix(),
               "skill-name": "oms-uitripled", "skill_name": "oms-uitripled",
