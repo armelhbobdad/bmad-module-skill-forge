@@ -76,6 +76,21 @@ Show each of its `warnings`. Then:
 
 **Index `{temporal_feeder}`:**
 
+**Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a skill's collections alike, so first check whose folder `{skill-name}-temporal` indexes, from `{project-root}`:
+
+```bash
+uv run {qmdPortfolioSimilarityHelper} owner {skill-name}-temporal --project-root "{project-root}"
+```
+
+When it prints `"state": "other"`, the collection indexes a folder outside this project, or in another checkout inside it (a git worktree): it is another checkout's, and replacing it would point that checkout's collection at this one. Leave it as it is: run nothing else in this section (no `remove`, `add`, embed or registration; `{temporal_feeder}` is kept as below), and go on to section 5. Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning, and keep it for the evidence report's Remaining Warnings (step 6 adds it there):
+
+```bash
+uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-temporal
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD collection {skill-name}-temporal indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. qmd collection show {skill-name}-temporal names that folder: remove the collection once that checkout no longer needs it, then re-run Create Skill."
+```
+
+Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of which shows another checkout's folder) indexes the collection as below.
+
 If a `{skill-name}-temporal` collection already exists, remove and recreate for atomic replace. **Wrap the remove + add pair with rollback on `add` failure:** a `remove` that succeeds followed by an `add` that fails must not leave the registry claiming a collection that no longer exists in QMD. The registry changes below go through `{forgeTierRwHelper}` (resolved in section 2), which holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write, so no step takes a lock of its own:
 
 ```bash

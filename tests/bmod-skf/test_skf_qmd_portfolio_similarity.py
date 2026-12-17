@@ -53,6 +53,8 @@ if args[:2] == ["collection", "list"]:
     reply = fixture["list"]
 elif args[:1] == ["query"] and "-c" in args:
     reply = fixture["query"].get(args[args.index("-c") + 1], {"stdout": "[]\\n"})
+elif args[:2] == ["collection", "show"] and len(args) == 3:
+    reply = fixture["show"].get(args[2], {"stderr": "Collection not found: " + args[2] + "\\n", "exit": 1})
 else:
     reply = {"stderr": "unexpected call\\n", "exit": 9}
 if reply.get("grandchild"):
@@ -97,7 +99,8 @@ def _hit(score: float, body: str | None = None) -> dict:
 class Qmd:
     """A stand-in qmd in its own folder: the fixture it answers from and the calls it logged."""
 
-    def __init__(self, root: Path, listing: str = "", list_exit: int = 0, queries: dict | None = None):
+    def __init__(self, root: Path, listing: str = "", list_exit: int = 0, queries: dict | None = None,
+                 shows: dict | None = None):
         self.bin = root / "bin"
         self.logs = root / "calls"
         self.project = root / "project"
@@ -108,6 +111,7 @@ class Qmd:
             "log": str(self.logs),
             "list": {"stdout": listing, "exit": list_exit, "stderr": "database is locked\n" if list_exit else ""},
             "query": queries or {},
+            "show": shows or {},
             "grandchild": GRANDCHILD,
         }), encoding="utf-8")
         stub = root / "qmd_stub.py"
@@ -426,3 +430,84 @@ def test_brief_description_reads_the_first_yaml_document():
     assert mod.brief_description("name: x\ndescription: Closed by SKF 1.x.\n---\n") == "Closed by SKF 1.x."
     for body in (None, "", "name: x\n", "- a list\n", "description: [1, 2]\n", "a: [unclosed\n"):
         assert mod.brief_description(body) is None, body
+
+
+# --------------------------------------------------------------------------
+# owner
+# --------------------------------------------------------------------------
+
+
+def _show(path: str, name: str = "demo-extraction") -> dict:
+    """`qmd collection show` output as qmd 2.9.0 prints it."""
+    return {"stdout": f"Collection: {name}\n  Path:     {path}\n  Pattern:  **/*\n  Include:  yes (default)\n"
+                      "  Metadata: none\n"}
+
+
+def test_a_collection_qmd_does_not_hold_is_absent(tmp_path):
+    """qmd 2.9.0 prints `Collection not found: <name>` on stderr and exits 1."""
+    qmd = Qmd(tmp_path)
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project)))
+    assert out == {"name": "demo-extraction", "state": "absent", "path": None, "error": None}
+    assert qmd.calls() == [["collection", "show", "demo-extraction"]]
+
+
+@pytest.mark.parametrize("where", ["skills/demo/1.0.0/demo", "gone/folder", ""], ids=["folder", "gone", "root"])
+def test_a_collection_of_a_folder_in_this_project_is_ours(tmp_path, where):
+    """A re-run replaces its own collection, a new version's folder or one since deleted included."""
+    qmd = Qmd(tmp_path)
+    folder = qmd.project / where
+    if where != "gone/folder":
+        folder.mkdir(parents=True, exist_ok=True)
+    qmd = Qmd(tmp_path, shows={"demo-extraction": _show(str(folder))})
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project)))
+    assert out == {"name": "demo-extraction", "state": "ours", "path": str(folder), "error": None}
+
+
+def test_a_collection_of_another_checkout_is_left_to_it(tmp_path):
+    """N06 phase 1: a qmd index shared across checkouts held `<skill>-temporal` for another checkout of the same
+    project, and Create Skill's remove-then-add pointed it at this one."""
+    other = tmp_path / "other-checkout" / "forge-data" / "demo" / ".skf-temporal"
+    other.mkdir(parents=True)
+    qmd = Qmd(tmp_path, shows={"demo-temporal": _show(str(other), "demo-temporal")})
+    out = _json(qmd.run("owner", "demo-temporal", "--project-root", str(qmd.project)))
+    assert out == {"name": "demo-temporal", "state": "other", "path": str(other), "error": None}
+    assert qmd.calls() == [["collection", "show", "demo-temporal"]]
+
+
+@pytest.mark.parametrize("git", ["file", "folder"])
+def test_a_collection_of_a_checkout_nested_in_the_project_is_not_ours(tmp_path, git):
+    """A git worktree inside the project (a `.git` file) or a clone there (a `.git` folder) is another checkout."""
+    qmd = Qmd(tmp_path)
+    worktree = qmd.project / ".claude" / "worktrees" / "lane"
+    folder = worktree / "skills" / "demo" / "1.0.0" / "demo"
+    folder.mkdir(parents=True)
+    if git == "file":
+        (worktree / ".git").write_text("gitdir: ../../.git/worktrees/lane\n", encoding="utf-8")
+    else:
+        (worktree / ".git").mkdir()
+    (qmd.project / ".git").mkdir()  # the project's own checkout never counts
+    qmd = Qmd(tmp_path, shows={"demo-extraction": _show(str(folder))})
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project)))
+    assert out["state"] == "other"
+    # From the nested checkout itself, the same collection is its own.
+    assert _json(qmd.run("owner", "demo-extraction", "--project-root", str(worktree)))["state"] == "ours"
+
+
+@pytest.mark.parametrize("reply,error", [
+    ({"stderr": "database is locked\n", "exit": 2}, "qmd collection show exited 2: database is locked"),
+    ({"stdout": "Collection: demo-extraction\n  Pattern:  **/*\n"}, "qmd collection show printed no Path line"),
+    ({"stderr": "Collection not found: demo-extraction-old\n", "exit": 1},
+     "qmd collection show exited 1: Collection not found: demo-extraction-old"),
+], ids=["error", "no-path", "another-name"])
+def test_a_show_that_names_no_folder_is_unknown(tmp_path, reply, error):
+    """The step then replaces the collection as it did before the check."""
+    qmd = Qmd(tmp_path, shows={"demo-extraction": reply})
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project)))
+    assert out == {"name": "demo-extraction", "state": "unknown", "path": None, "error": error}
+
+
+def test_owner_with_no_qmd_on_path_exits_1(tmp_path):
+    qmd = Qmd(tmp_path)
+    done = qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project), path=tmp_path / "empty")
+    assert done.returncode == 1 and done.stdout == b""
+    assert b"qmd not found on PATH" in done.stderr

@@ -188,6 +188,22 @@ SKF_T3
 **If tier is Deep and at least one URL was fetched successfully:**
 
 1. The fetched pages are already in `{docs_staging}` (section 3), which this section indexes.
+
+   **Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a skill's collections alike, so first check whose folder `{skill-name}-docs` indexes, from `{project-root}`:
+
+   ```bash
+   uv run {qmdPortfolioSimilarityHelper} owner {skill-name}-docs --project-root "{project-root}"
+   ```
+
+   When it prints `"state": "other"`, the collection indexes a folder outside this project, or in another checkout inside it (a git worktree): it is another checkout's, and replacing it would point that checkout's collection at this one. Leave it as it is: skip steps 2 to 4 (no `remove`, `add`, embed or registration). Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning, and keep it for the evidence report's Remaining Warnings (step 6 adds it there):
+
+   ```bash
+   uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-docs
+   uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD collection {skill-name}-docs indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. qmd collection show {skill-name}-docs names that folder: remove the collection once that checkout no longer needs it, then re-run Create Skill."
+   ```
+
+   Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of which shows another checkout's folder) indexes the collection as below.
+
 2. Index into QMD with atomic replace + rollback: if a `{skill-name}-docs` collection already exists, run `qmd collection remove {skill-name}-docs` first, then `qmd collection add "{project-root}/_bmad-output/{skill-name}-docs/" --name {skill-name}-docs --mask "*.md"`. `{forgeTierRwHelper}` is SKF's `skf-forge-tier-rw.py` helper under the module root: every registry change of this section goes through it, and it holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write, so no step takes a lock of its own. **If `qmd collection add` fails after a successful `remove`:** remove the registry entry too, so the registry matches QMD's actual state, warn in evidence-report, and skip steps 3 and 4, since docs enrichment degrades gracefully:
 
    ```bash

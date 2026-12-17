@@ -159,6 +159,21 @@ Index the generated skill artifacts into a QMD collection so that audit-skill an
 
 `{forgeTierRwHelper}` is SKF's `skf-forge-tier-rw.py` helper under the module root. Every registry change below goes through it: it holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write of `{forgeTierConfig}`, so no step takes a lock of its own. If the helper is missing, warn "forge-tier.yaml registry not updated: skf-forge-tier-rw.py is missing; ask the bmad skill to run bmad setup skf from the project root" and leave out every registry command below.
 
+**Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a skill's collections alike, so first check whose folder `{name}-extraction` indexes, from `{project-root}`:
+
+```bash
+uv run {qmdPortfolioSimilarityHelper} owner {name}-extraction --project-root "{project-root}"
+```
+
+When it prints `"state": "other"`, the collection indexes a folder outside this project, or in another checkout inside it (a git worktree): it is another checkout's, and replacing it would point that checkout's collection at this one. Leave it as it is: run nothing else in this section (no `remove`, `add`, embed or registration), and go on to §6b. Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning: step 8 lists it with the run's other warnings:
+
+```bash
+uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {name}-extraction
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD collection {name}-extraction indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. qmd collection show {name}-extraction names that folder: remove the collection once that checkout no longer needs it, then re-run Create Skill."
+```
+
+Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of which shows another checkout's folder) indexes the collection as below.
+
 **Collection creation:** Create (or replace) a QMD collection from the skill artifacts. When `qmd collection add` fails after the `remove`, the collection is gone from QMD, so its registry entry goes too:
 
 ```bash
