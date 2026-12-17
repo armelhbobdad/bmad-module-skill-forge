@@ -2,3 +2,4 @@ type: added
 scope: skf-analyze-source, skf-audit-skill, skf-test-skill, skf-verify-stack
 summary: |
   The result envelopes of Analyze Source, Audit Skill, Test Skill and Verify Stack gain `report_path_relative`: their `report_path`, the report the run wrote, as a path relative to the project root, written with `/`. It is the absolute path when the report sits outside the project, and null when `report_path` is null. The envelope line holds it, and so do the result files under the forge data folder (`*-result-<stamp>.json` and `*-result-latest.json`), so a committed result file can name its report without naming a folder of the machine that ran the workflow. `report_path` itself keeps its absolute value; Skill Forge 15.0 is planned to write the relative value into `report_path` in the result files.
+prs: [1385]
