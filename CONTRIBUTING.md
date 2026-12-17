@@ -141,6 +141,8 @@ Release notes are written from change fragments, not from commit subjects. A pul
 - `fixed`: the behaviour now matches the docs.
 - `docs`: a change to the user docs worth announcing.
 
+In 14.x, a change that would move a verdict, a score or a halt ships opt-in, in shadow or as advice, and the fragment of a fix that moves a result says so plainly, as the [release policy](docs/_internal/STABILITY.md#release-policy) says.
+
 `lead` is a sixth type for the paragraph that opens a release's notes, usually added when the release is prepared.
 
 ```yaml

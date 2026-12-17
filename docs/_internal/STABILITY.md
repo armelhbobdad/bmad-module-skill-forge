@@ -3,7 +3,7 @@ title: SKF Stability & Public API Contract
 description: Which SKF surfaces SemVer covers, so that downstream consumers can pin against them, and which surfaces it excludes.
 ---
 
-> **Status:** Stable. This contract took effect at v1.0.0 and was last amended at v13.0.0. Amendments follow [§ Changes to This Contract](#changes-to-this-contract), which also records what each one changed.
+> **Status:** Stable. This contract took effect at v1.0.0 and was last amended at v14.1.0. Amendments follow [§ Changes to This Contract](#changes-to-this-contract), which also records what each one changed.
 
 This document is the public API contract for `bmad-module-skill-forge`. It enumerates exactly which SKF surfaces [Semantic Versioning 2.0.0](https://semver.org/) covers and which are explicitly `@internal`. The goal is that a downstream consumer pinning one major version of SKF (a skills CLI install at a release tag such as `#v14.0.0`, or the helper CLI as `npx bmad-module-skill-forge@14`) can identify, unambiguously, whether a given SKF change is breaking, additive, or internal. Breaking changes to covered surfaces require a major-version bump; additive changes to covered surfaces are minor bumps; changes to `@internal` surfaces are free to land in any release, apart from the parts the release check reviews (see [§ @internal: Not Covered by SemVer](#internal--not-covered-by-semver)).
 
@@ -116,6 +116,19 @@ Within one major version, releases bring additive changes and internal refactors
 
 If a surface you depend on is not explicitly enumerated in [§ Covered Surfaces](#covered-surfaces), treat it as `@internal`: if in doubt, it is `@internal`. If you believe a surface should be promoted from `@internal` to covered, open an issue with a use-case description; promotion is additive and can land in a minor release.
 
+## Release Policy
+
+From 14.0.0 on, releases follow this policy on top of the rules above. [ROADMAP.md](https://github.com/armelhbobdad/bmad-module-skill-forge/blob/main/ROADMAP.md#release-policy) says why.
+
+- **14.x is additive.** A 14.x release adds features and fixes bugs. It removes and renames nothing this contract covers.
+- **A change that would move a verdict ships opt-in.** A change that could turn a PASS into a FAIL, move a score or halt a run that used to finish ships in 14.x behind a flag or a preference, runs in shadow beside the current behavior, or shows as advice. The default stays as it was.
+- **A bug fix may move a result** only when its change fragment says so plainly: what moves, and for which input.
+- **One 15.0 collects the default changes.** The opt-in behaviors that are to become defaults become defaults together in 15.0.0, which ships no sooner than about March 2027. Each one comes with a migration: a `breaking` fragment whose `migration` says what to do.
+
+**What enforces it today.** On each pull request, `npm run changes:pr` (run by the required `em-dash` check) fails a branch that removes a covered item no `breaking` fragment on it names, or adds one with no `added` or `breaking` fragment, and `npm run validate:changes` refuses a `breaking` fragment with no `migration`. At release, the gate (`node tools/changes.js gate`, in `release.yaml`) refuses a bump below the minimum the fragments and the covered-surface diff set. A `breaking` fragment, a removed covered item or a raised tool minimum sets that minimum to major, so no 14.x release can carry one, and a major with no `breaking` fragment is refused too. A stable release comes only from `main`, and before the gate the release-state guard (`node tools/release-state.js guard`) refuses a stable version that is not above npm's `latest`: 14.x gets no stable release after 15.0.0, as 12.x got none after 13.0.0.
+
+**What only review checks.** These checks read names, fragments and versions, not verdicts. Review decides whether a change can move a verdict, a score or a halt, and so must ship opt-in, in shadow or as advice; whether a `fixed` or `changed` fragment that moves a result says so plainly; and whether a changed default waits for 15.0: a `changed` fragment needs only a minor bump, so the gate lets a 14.x minor change a default. At 15.0, review also decides whether each default change has its `breaking` fragment and whether its migration works: the bot PR's **Review before approving** checklist asks that each breaking change give a migration a user can follow.
+
 ## Changes to This Contract
 
 Shrinking the covered surface (removing a commitment) is a breaking change and requires a major-version bump. Expanding the covered surface (promoting an `@internal` surface to covered, or adding a new commitment) is additive and ships in a minor release. This document is versioned alongside the package; historical versions are visible via `git log -- docs/STABILITY.md docs/_internal/STABILITY.md`.
@@ -127,6 +140,7 @@ What each version changed in this contract:
 - **v13.0.0**: SKF became a BMAD v7 module, installed by the skills CLI and set up by the `bmad` skill, so this major release removes covered surface and adds the module's own:
   - **Removed (breaking):** the `_bmad/skf/` tree as SKF's module files (only the module root `_bmad/skf/scripts/` remains) and `_bmad/skf/config.yaml`, which SKF no longer reads: a project that holds it and no `[modules.skf]` halts with `config-legacy`; the install manifest `_bmad/_config/skf-manifest.yaml` and the `_skf-learn/` learning material; the `platforms.<ide>.installer.target_dir` mapping of `tools/cli/lib/platform-codes.yaml`, since the skills CLI picks the skills folder; the `bmad-skill-manifest.yaml` schema; the write semantics of `install` and `update`, which now print the steps and change nothing; the tool-minimum report of `skf install` and `skf update` (only `skf status` reports the tools now); the workflow-skill count among what `skf status` conveys; and the name `skf-setup`, now `skf-init-forge` (its envelope schema `skf-setup-result-envelope.v1.json`, the `skf_setup` key, the `SKF_SETUP_RESULT_JSON:` prefix and the menu code `SF` keep their names). The `{communication_language}` and `{document_output_language}` settings left the `@internal` list with the settings themselves.
   - **Added (covered):** the module code `skf`, the record `skills/bmod-skf` and its `update_source`; the member names, renamed only through `retired.toml`; the seven `[modules.skf]` keys (removing one is major, adding one is minor); the `bmad` minimum version 7.2.1 (raising it is major); the order of the migration files; `migrate`, its flags, the statuses and keys of its `--json` object, and `npm run skf:migrate`; the schemas at `_bmad/skf/scripts/schemas/`, with their `$id` unchanged; the sidecar, the output folders and the `.gitignore` entry in the new layout; the `.skf-v12-backup-<YYYYMMDD-HHMM>/` (with `-2`, `-3` and so on appended when that minute's folder already exists) folder `migrate` writes; and the `halt_reason` `config-legacy`.
+- **v14.1.0**: added [§ Release Policy](#release-policy): 14.x is additive, a change that would move a verdict ships opt-in, a bug fix that moves a result says so in its change fragment, and one 15.0 collects the default changes, each with a migration. The section names what enforces each rule and what only review checks.
 
 ## References
 

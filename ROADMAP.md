@@ -23,6 +23,8 @@ Skill Forge shipped ten major versions between 4 November and 15 December 2026. 
 - **There is one 15.0.** It collects those default changes into one major release. It ships no sooner than about March 2027, and only once 14.2's shadow runs have shown in advance what each verdict change will do.
 - **Each breaking change gets a migration.** The 15.0 release notes will say, for each change, what to do.
 
+The [stability contract](docs/_internal/STABILITY.md#release-policy) states this policy as the rule releases follow, with what enforces each part today and what only review checks.
+
 A project that pins a release tag still moves to a new tag for each 14.x release, because the skills CLI installs from a tag. A helper that moves a tag-pinned install to the newest 14.x comes with this policy.
 
 ---
