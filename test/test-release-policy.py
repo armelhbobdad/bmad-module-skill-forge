@@ -110,6 +110,12 @@ def test_the_section_says_what_enforces_it_and_what_only_review_checks():
     for surface in ("`pin` included", "`pin --yes` included", "`npm run skf:*` script", "`migrate --json` status or key",
                     "installation layout", "`[modules.skf]` config key"):
         assert surface in review, surface
+    # And the module record's items: the code, name and update_source, a removed member, the bmad minimum, the
+    # migration files. The programmatic API is @internal, not a covered surface, so the list leaves it out.
+    for surface in ("module code, record name or `update_source`", "member skill removed", "minimum `bmad` version",
+                    "migration file renumbered or removed"):
+        assert surface in review, surface
+    assert "programmatic API" not in review
     # The gap the section must not hide: a changed default passes the gate in a 14.x minor.
     assert "a `changed` fragment needs only a minor bump" in review
 
