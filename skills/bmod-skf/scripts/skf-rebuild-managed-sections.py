@@ -181,14 +181,22 @@ Action-first actions (the action name comes first):
                 (advisory) table of a shape in REFUTING_SHAPES, when the
                 package line the finding cites (other than a context-snippet
                 line, which holds every pitfall) or the finding's own text
-                holds the pitfall, compared as normal_claim folds them. With
+                holds the pitfall, compared as normal_claim folds them. A
+                split-body gap refutes by its cited line alone, and only when
+                the report's Reference Consistency table names that file as
+                the side the source contradicts. A report outside the forge
+                data folder of the package's version, or older than its
+                metadata.json `generation_date` (an update since the test,
+                such as an in-place repair, moved the lines it cites),
+                refutes nothing and gives a warning. With
                 --skill-md (the current SKILL.md) it drops each backed prior
                 pitfall that names, in a code span, a name SKILL.md no longer
                 holds. Each is in `dropped` with the reason `refuted` and the
                 finding (`by`), or `not-stated` and the names (`missing`),
                 ahead of the other drops, and never carried. With either
                 option the result also holds `warnings`: a report, ledger or
-                cited file it cannot read gives one and refutes nothing; a
+                cited file it cannot read, or a report it sets aside, gives
+                one and refutes nothing; a
                 SKILL.md it cannot read is an error.
   rebuild --project-root DIR --ides a,b --skills-folder DIR [--dropped NAME]...
           [--skill-root-override PREFIX]
@@ -223,7 +231,7 @@ import re
 import shutil
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -1526,11 +1534,15 @@ def read_judgments(path, prior_count):
 # above Info, or a Claim Checks (advisory) row of one of these shapes (its title, as check-claims.py's SHAPE_TITLES
 # writes it). A gap that says a claim is missing, unverified, uncited or a style point refutes nothing, nor does a
 # documentation URL left unpinned; stale-documentation is left out too, since it flags real documented commands.
-REFUTING_CATEGORIES = (
-    "signature-mismatch", "fabricated-signature", "inaccurate-reference", "split-body-mismatch", "migration-section"
-)
-REFUTING_SHAPES = ("package disagrees with itself", "history stated as present")
+# A split-body mismatch, or a "package disagrees with itself" row, says two places disagree, not which one is wrong,
+# and its text quotes both: a split-body gap refutes only the line it cites, and only when the report's Reference
+# Consistency table names that file as the side the pinned source contradicts.
+REFUTING_CATEGORIES = ("signature-mismatch", "fabricated-signature", "inaccurate-reference", "migration-section")
+SPLIT_BODY_CATEGORY = "split-body-mismatch"
+REFUTING_SHAPES = ("history stated as present",)
 CLAIM_CHECKS_HEADING = "## Claim Checks (advisory)"
+SPLIT_BODY_HEADING = "### Reference Consistency (split-body)"
+SPLIT_BODY_COLUMNS = ["#", "Reference File", "Export", "Issue", "Other Side", "Reference Line", "Contradicted Side"]
 # A finding's file:line (or file:start-end) citation of a markdown file of the package.
 CITED_LINE_RE = re.compile(r"`?(?P<file>[\w./-]+\.md):(?P<start>\d+)(?:-(?P<end>\d+))?`?")
 # Keep identical to CITATION_RE in skf-test-skill/scripts/check-metadata-coherence.py.
@@ -1540,6 +1552,8 @@ SNIPPET_NAME = "context-snippet.md"
 # The most lines of one citation read (a range past it is read to this many lines).
 MAX_CITED_LINES = 50
 REPORT_RUN_ID_RE = re.compile(r"^runId:\s*['\"]?([^'\"\s]+)", re.MULTILINE)
+REPORT_TEST_DATE_RE = re.compile(r"^testDate:\s*['\"]?([^'\"\s]+)", re.MULTILINE)
+RUN_ID_TIME_RE = re.compile(r"(\d{8}T\d{6}Z)")
 
 
 def normal_claim(text):
@@ -1565,8 +1579,65 @@ def _report_run_id(content, report, skill):
     return name[len(prefix):-len(".md")] if name.startswith(prefix) and name.endswith(".md") else None
 
 
+def _instant(text, latest):
+    """An ISO-8601 date or date-time, or a run id's leading `YYYYMMDDTHHMMSSZ`, as an aware UTC datetime, else None.
+    A date alone, or a time without a zone, is the latest (`latest`) or the earliest instant it can name: its UTC
+    reading 12 hours later or 14 hours earlier, since the day ends last at UTC-12 and starts first at UTC+14."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = text.strip()
+    stamp = RUN_ID_TIME_RE.match(text)
+    try:
+        if stamp:
+            return datetime.strptime(stamp.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            day = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+            return day + (timedelta(days=1, hours=12) if latest else -timedelta(hours=14))
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        shift = timedelta(hours=12) if latest else -timedelta(hours=14)
+        return moment.replace(tzinfo=timezone.utc) + shift
+    return moment.astimezone(timezone.utc)
+
+
+def report_standing(report, content, run_id, package):
+    """Why the report may not refute the package's pitfalls, or None when it may. It may when it sits in the forge
+    data folder of the package's version (never a flat report of another version) and was written no earlier than
+    the package's last write: metadata.json's `generation_date`, which create-skill writes and every update-skill
+    write stamps, an in-place repair from that report included. The report's time is the later of its run id's
+    stamp and its `testDate`."""
+    meta_path = Path(package) / "metadata.json"
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return "the package has no metadata.json to date its last change"
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        return f"cannot read {meta_path} ({e}) to date the package's last change"
+    meta = meta if isinstance(meta, dict) else {}
+    version = meta.get("version")
+    if not isinstance(version, str) or not version.strip():
+        return "the package's metadata.json records no version to match the report against"
+    if Path(report).parent.name != version.strip():
+        return f"it is not in the forge data folder of version {version.strip()}, the package's"
+    changed = _instant(meta.get("generation_date"), latest=True)
+    if changed is None:
+        return "the package's metadata.json records no `generation_date` to date its last change"
+    test_date = REPORT_TEST_DATE_RE.search(content.split("\n---", 1)[0]) if content.startswith("---") else None
+    times = [t for t in (_instant(run_id, latest=False), _instant(test_date and test_date.group(1), latest=False))
+             if t is not None]
+    if not times:
+        return "it records no test time (`testDate` or a run id stamp) to compare with the package's last change"
+    if max(times) < changed:
+        return (f"it is older than the package's last change (metadata.json `generation_date` "
+                f"{meta.get('generation_date')}), so the lines it cites may hold other text now: run "
+                "`@Ferris TS` again, then re-run export")
+    return None
+
+
 def _claim_check_findings(content, name):
-    """Each Claim Checks (advisory) row of a refuting shape, as (citation, label, text)."""
+    """Each Claim Checks (advisory) row of a refuting shape, as (citation, label, text, quotes)."""
     found, inside = [], False
     for line in content.splitlines():
         if line.startswith("## "):
@@ -1576,12 +1647,38 @@ def _claim_check_findings(content, name):
             continue
         cells = _table_cells(line)
         if len(cells) == 4 and cells[2] in REFUTING_SHAPES:
-            found.append((cells[1], f"{name} claim check, {cells[2]}", cells[3]))
+            found.append((cells[1], f"{name} claim check, {cells[2]}", cells[3], True))
     return found
 
 
-def _ledger_findings(ledger, name):
-    """(each refuting gap of the ledger as (citation, label, text), warning or None)."""
+def _contradicted_sides(content):
+    """The Source of each split-body row whose **Contradicted Side** names one file: `{Reference File}:{Reference
+    Line}` or **Other Side**, whichever that file is. A row whose side is `none` or `not settled` gives none."""
+    sides, inside, columns = set(), False, None
+    for line in content.splitlines():
+        if line.startswith("#"):
+            inside, columns = line.strip() == SPLIT_BODY_HEADING, None
+            continue
+        if not inside or not line.lstrip().startswith("|"):
+            continue
+        cells = [cell.strip("`").strip() for cell in _table_cells(line)]
+        if columns is None:
+            columns = cells if cells == SPLIT_BODY_COLUMNS else []
+            continue
+        if len(cells) != len(SPLIT_BODY_COLUMNS) or set(cells[0]) <= set("-: "):
+            continue
+        row = dict(zip(columns, cells))
+        side = row["Contradicted Side"]
+        if side == row["Reference File"]:
+            sides.add(f"{side}:{row['Reference Line']}")
+        elif side and side == row["Other Side"].rsplit(":", 1)[0]:
+            sides.add(row["Other Side"])
+    return sides
+
+
+def _ledger_findings(ledger, name, contradicted=frozenset()):
+    """(each refuting gap of the ledger as (citation, label, text, quotes), warning or None). A split-body gap is one
+    only when `contradicted` holds its Source, and its text, which quotes both sides, refutes nothing."""
     try:
         data = json.loads(Path(ledger).read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
@@ -1593,33 +1690,43 @@ def _ledger_findings(ledger, name):
         return [], f"the gap ledger {ledger} holds no `records` list: its gaps refute no gotcha"
     found = []
     for record in records:
-        if not isinstance(record, dict) or record.get("category") not in REFUTING_CATEGORIES:
+        if not isinstance(record, dict) or not isinstance(record.get("source"), str):
             continue
-        if record.get("severity") == "Info" or not isinstance(record.get("source"), str):
+        split_body = record.get("category") == SPLIT_BODY_CATEGORY
+        if split_body and record["source"].strip().strip("`") not in contradicted:
+            continue
+        if not split_body and record.get("category") not in REFUTING_CATEGORIES:
+            continue
+        if record.get("severity") == "Info":
             continue
         text = " ".join(str(record.get(key) or "") for key in ("title", "issue"))
         label = f"{name} {record.get('id') or 'gap'}, {record['category']}"
-        found.append((record["source"], label, text))
+        found.append((record["source"], label, text, not split_body))
     return found, None
 
 
 def read_refutations(report, skill, package):
     """(refutations, warnings) from the latest test report: each finding that shows a claim wrong, as
     {by, cited, text}: `cited` the folded text of the package lines it cites (empty for a context-snippet line,
-    which holds every pitfall, or a citation outside the package), `text` the finding's own, folded."""
+    which holds every pitfall, or a citation outside the package), `text` the finding's own, folded (empty for a
+    split-body gap, whose text quotes both sides). A report report_standing sets aside refutes nothing."""
     content, err = read_context_file(report)
     if err:
         return [], [f"cannot read the test report {report} ({err}): it refutes no gotcha"]
     name = Path(report).name
-    found, warnings = _claim_check_findings(content, name), []
     run_id = _report_run_id(content, report, skill)
+    reason = report_standing(report, content, run_id, package)
+    if reason:
+        return [], [f"the test report {name} refutes no gotcha: {reason}"]
+    found, warnings = _claim_check_findings(content, name), []
     if run_id:
-        gaps, warning = _ledger_findings(Path(report).parent / f"test-findings-{run_id}.json", name)
+        gaps, warning = _ledger_findings(Path(report).parent / f"test-findings-{run_id}.json", name,
+                                         _contradicted_sides(content))
         found += gaps
         warnings += [warning] if warning else []
     root = Path(package).resolve()
     refutations, files = [], {}
-    for citation, label, text in found:
+    for citation, label, text, quotes in found:
         match = CITED_LINE_RE.match(citation.strip())
         cited = ""
         if match and Path(match["file"]).name != SNIPPET_NAME:
@@ -1636,7 +1743,7 @@ def read_refutations(report, skill, package):
                 cited = normal_claim(" ".join(lines[start - 1:end]))
         where = match.group(0).strip("`") if match else citation.strip()
         refutations.append({"by": f"{label} at {where}: {' '.join(text.split())}".rstrip(": "),
-                            "cited": cited, "text": normal_claim(text)})
+                            "cited": cited, "text": normal_claim(text) if quotes else ""})
     return refutations, warnings
 
 
