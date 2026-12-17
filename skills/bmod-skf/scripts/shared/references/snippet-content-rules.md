@@ -45,7 +45,7 @@ The helper reads `prior_gotchas` and `is_first_export` again and applies the slo
 - **When `dropped` holds a pitfall of the reason `refuted` or `not-stated`**, emit warning: "**Gotchas dropped as wrong:** {each such pitfall, with why: for `refuted`, the finding its `by` names; for `not-stated`, that SKILL.md no longer names {its `missing` names}}. A finding of the skill's latest test report shows a `refuted` one wrong, and SKILL.md no longer names what a `not-stated` one names, so neither took a slot or was carried forward. If one is right after all, correct the SKILL.md line the finding cites, or restate the pitfall in SKILL.md with the names it gives, run `@Ferris TS` again, then re-run export: a pitfall a bullet of a gotchas place states comes back as a new gotcha."
 - **For each line of its `warnings`** (a test report, gap ledger or cited file it could not read, or a report it set aside, so it refuted nothing from it), emit that line as the warning.
 
-In the run log, these warnings take the codes `gotchas_left_off`, `gotchas_carried`, `gotchas_dropped_stale`, `gotchas_dropped_refuted` and `gotchas_refutation_unread`, in the order of the bullets.
+In the run log, these warnings take the codes `gotchas_left_off`, `gotchas_carried`, `gotchas_dropped_stale`, `gotchas_dropped_wrong` and `gotchas_refutation_unread`, in the order of the bullets.
 
 When it exits non-zero, correct the judgments file as its `error` says and run it once more. When it fails again, delete the `{export_stage_dir}` folder and HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `generate-snippet §3a`): "SKF cannot place the gotchas of {skill-name}: {its error}. Re-run the export."
 

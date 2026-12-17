@@ -541,7 +541,7 @@ class TestTheExportReadsThem:
         four_b = load[load.index("### 4b."):load.index("Continue to §5 regardless")]
         assert 'Bind `{test_report_path}` ← its `path` when `status` is `"found"`, else null' in four_b
         assert "- **When `dropped` holds a pitfall of the reason `refuted` or `not-stated`**" in rules
-        assert "`gotchas_dropped_refuted` and `gotchas_refutation_unread`" in rules
+        assert "`gotchas_dropped_wrong` and `gotchas_refutation_unread`" in rules
 
     def test_update_skill_passes_neither_option(self):
         """Update Skill rewrites SKILL.md first, so the report's line numbers name the lines it replaced."""
