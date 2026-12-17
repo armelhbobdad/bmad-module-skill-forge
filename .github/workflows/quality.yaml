@@ -381,9 +381,11 @@ jobs:
     # compared with the Default ruleset by tools/check-required-checks.js.
     # python (macos-latest) is required once a maintainer adds it to the
     # ruleset after its pull request merges; an open pull request whose
-    # last run predates that merge then waits on it until its branch gets
-    # a new run (RELEASING.md, Coupling with quality.yaml, gives the order
-    # and how to start those runs).
+    # last run predates that merge then waits on it until a new
+    # pull_request run reports it: a push, an update from main, or closing
+    # and reopening the pull request. A workflow_dispatch run of the branch
+    # does not, since it runs the branch's own quality.yaml (RELEASING.md,
+    # Coupling with quality.yaml, gives the order).
     strategy:
       fail-fast: false
       matrix:
