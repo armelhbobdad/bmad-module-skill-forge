@@ -168,6 +168,7 @@ scripts = [
   "scripts/skf-tessl-review.py",
   "scripts/skf-update-active-symlink.py",
   "scripts/skf-update-run-state.py",
+  "scripts/skf-upstream-license.py",
   "scripts/skf-validate-brief-inputs.py",
   "scripts/skf-validate-brief-schema.py",
   "scripts/skf-validate-feasibility-report.py",

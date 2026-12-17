@@ -165,6 +165,7 @@ skills/{name}/
 │       ├── references/           # Progressive disclosure
 │       │   ├── {function-a}.md
 │       │   └── {function-b}.md
+│       ├── LICENSE-upstream      # The upstream license (when scripts/ or assets/ copies source files)
 │       ├── scripts/              # Executable automation (when detected in source)
 │       │   └── {script-name}.sh
 │       └── assets/               # Templates, schemas, configs (when detected in source)
@@ -177,6 +178,8 @@ skills/{name}/
 Multiple versions coexist under the same skill name. The `active` symlink points to the current version. Updating a skill for a new library release creates a new version directory, so users pinned to older versions keep their skill intact. The inner `{name}/` directory is a standalone [agentskills.io](https://agentskills.io) package, directly installable via `npx skills add`.
 
 The `scripts/` and `assets/` directories are optional. SKF creates them only when the source repository contains executable scripts or static assets that match its detection rules. Each file traces to its source via `[SRC:file:L1]` provenance citations with SHA-256 content hashes for drift detection. User-authored files go in `scripts/[MANUAL]/` or `assets/[MANUAL]/` subdirectories and are preserved during updates.
+
+The files in `scripts/` and `assets/` are copies of upstream files, so their license goes with them. Create Skill and Update Skill copy the upstream license or notice file nearest each copied file (in its folder or the first folder above it that has one) to the package root as `LICENSE-upstream` (`LICENSE-MIT-upstream`, `NOTICE-upstream` and so on), and record in `metadata.json`'s `upstream_files` each copied file's upstream path and commit and the license files that go with it. When the upstream has no license file, the run warns and `upstream_files.license_status` says so: check the upstream's terms before you publish the skill.
 
 SKF also keeps workspace files for each version outside the skill package, in `forge-data/{name}/{version}/` by default: `provenance-map.json` (where each documented symbol came from), `evidence-report.md`, `extraction-rules.yaml` and test reports. The brief, `skill-brief.yaml`, sits one level up in `forge-data/{name}/`. These files are not part of the installable package; see [Verifying a Skill](/docs/verifying-a-skill.md) for how to use them.
 

@@ -20,6 +20,9 @@ buildChangeManifestHelper: '{project-root}/_bmad/skf/scripts/skf-build-change-ma
 # HALT if it is missing, or the next update finds the same documents changed
 # again.
 compareDocHashesHelper: '{project-root}/_bmad/skf/scripts/skf-detect-docs.py'
+# `{upstreamLicenseHelper}`: the upstream license of the scripts and assets
+# the package copies from the source. HALT if it is missing.
+upstreamLicenseHelper: '{project-root}/_bmad/skf/scripts/skf-upstream-license.py'
 ---
 
 # Step 5 §3b: Write Updated metadata.json
@@ -106,3 +109,11 @@ uv run {compareDocHashesHelper} refresh-hashes "{skill_package}/metadata.json" -
 ```
 
 It sets the `content_hash` and `recorded_at` of each `doc_sources[]` entry whose URL is in the comparison's `changed[]`, and appends an entry for each URL of the records' `changed_urls` and `exports[].url` that `doc_sources` does not hold, fetched and hashed as create-skill's `hash-urls` does (`detected_via` `brief_doc_urls`, `content_hash` null when it cannot fetch it), so the next update compares it too: detect-changes.md §1 passes `--fetch-null`, which fetches an entry with a null hash again and counts it changed once it can be read. It keeps every other entry and field, and rewrites `metadata.json` through one rename: never edit `doc_sources` by hand. On exit 0, add `doc-source-added: {url}` to `warnings[]` for each URL in its `added`, and `doc-not-hashed: {url} ({reason})` for each entry of its `fetch_failed`, recorded as **Warnings go to the run log** says. On exit 2, no JSON, or the helper is missing: HALT with status `halted-for-write-failure` (halt procedure: `phase: "write:doc-sources"`, `path: "{skill_package}/metadata.json"`, `reason: "<its error, or skf-detect-docs.py is missing; ask the bmad skill to run bmad setup skf from the project root>"`).
+
+**Ship the upstream license**, last, once `metadata.json` lists this version's scripts and assets: they are verbatim copies of upstream files, and a license such as MIT asks that its notice go with every copy. Skip it under the drift override (`{workspace_drift_status}` is `overridden`): `{source_root}` is HEAD, not the pinned commit, so the version keeps the license files and the record it holds. Otherwise use `{upstreamLicenseHelper}` (SKF's `skf-upstream-license.py` helper under the module root) and, from `{project-root}`, run it, passing `--source-root "{source_root}"` when the skill has a source tree (a docs-only skill copies nothing):
+
+```bash
+uv run {upstreamLicenseHelper} ship --package "{skill_package}" [--source-root "{source_root}"] > "{run_dir}/upstream-license.json"
+```
+
+For each script and asset `metadata.json` lists, it finds the nearest upstream license or notice file (in the copied file's folder, else the first folder above it, up to `{source_root}`, that holds one), copies it to the package root as `LICENSE-upstream` (`LICENSE-MIT-upstream`, `NOTICE-upstream` and so on), replacing a copy the earlier version carried when the upstream changed it, and records in `metadata.json`, as `upstream_files`, each copied file's upstream path and commit and the license files that go with it. When the package no longer copies any file, it removes the license files and the record an earlier version left. On exit 0, add each of its `warnings` to `warnings[]`, recorded as **Warnings go to the run log** says (a copied file with no upstream license ships without one, and the warning names it). On exit 1 (the package's `metadata.json` cannot be read, or `{source_root}` is not a folder; nothing was written), add `upstream-license-not-shipped: {the message it printed on stderr}` to `warnings[]`, recorded as **Warnings go to the run log** says. On exit 2, no JSON, or the helper is missing: HALT with status `halted-for-write-failure` (halt procedure: `phase: "write:artifact-write"`, `path: "{skill_package}"`, `reason: "<its stderr, or skf-upstream-license.py is missing; ask the bmad skill to run bmad setup skf from the project root>"`).
