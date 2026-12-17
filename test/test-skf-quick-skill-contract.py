@@ -3658,11 +3658,16 @@ def test_compile_asks_for_a_use_when_clause_and_50_characters():
     assert 'then a "Use when ..." clause, at least 50 characters in all.' in template
     assert "Mention what NOT to use it for only when the README says so." in template
     # The flag table keeps the override as written, unless no skill can carry it; no step halts on it.
+    # #1386 round 1: the one change made to it, each angle bracket written as a curly brace, is said where it is used
     assert ("| `--description \"<string>\"` | Replaces the extracted description in step 4 §2, which uses it as written "
-            "unless it is empty, blank or over 1024 characters. |") in _flat(_read(SKILL))
+            "(each angle bracket written as a curly brace) unless it is empty, blank or over 1024 characters. |") in \
+        _flat(_read(SKILL))
+    assert "used as written, except that each angle bracket becomes a curly brace (`Result<T>` becomes" in override
+    assert "**Description:** kept as you wrote it (any angle bracket now a curly brace), but it" in note
     assert "--description" not in _read(RESOLVE_TARGET)
     [flag] = [_flat(line) for line in _read(DOCS).splitlines() if line.startswith('- `--description "<string>"`: ')]
-    for phrase in ("Quick Skill uses it as written, so give it a `Use when` clause and at least 50 characters",
+    for phrase in ("Quick Skill uses it as written (each angle bracket written as a curly brace, since no skill can "
+                   "carry one), so give it a `Use when` clause and at least 50 characters",
                    "An empty, blank or over-1024-character one is not used: Quick Skill writes the description itself and "
                    "records a warning that says why."):
         assert phrase in flag, (phrase, flag)

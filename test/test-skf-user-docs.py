@@ -3219,7 +3219,9 @@ def test_the_docs_name_the_description_seeds_of_brief_and_analyze_source():
     text = WORKFLOWS.read_text(encoding="utf-8")
     [brief] = [line for line in text.splitlines() if line.startswith("- `description`: one to three sentences")]
     for phrase in ("from `intent`, else from the GitHub repository's description",
-                   "seeds it from a local target's manifest description",
+                   "seeds it from a local target's own manifest description",
+                   "never one marked private or unpublished nor a template's placeholder",
+                   "the run records a warning that names where the description came from",
                    "the first sentence of its README after the title",
                    "`The <name> skill, from <target>. Use when working with code or content from <target>.`",
                    "50 to 1,024 characters counted as SKF Skill Check counts them (in UTF-16 units"):

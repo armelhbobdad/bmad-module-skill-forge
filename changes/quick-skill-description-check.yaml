@@ -1,5 +1,5 @@
 type: changed
 scope: skf-quick-skill
 summary: |
-  Quick Skill now checks the description with the new `skf-compose-description.py` helper before it writes the skill, instead of counting it by eye: the 1024-character limit that drops a `--description` is counted in UTF-16 units, as SKF Skill Check counts it, and an angle bracket, which the Claude platform refuses in a description, is written as a curly brace (`Array<T>` becomes `Array{T}`), in a `--description` too. A description with no angle bracket is written as before.
+  Quick Skill now checks the description with the new `skf-compose-description.py` helper before it writes the skill, instead of counting it by eye: the 1024-character limit that drops a `--description` is counted in UTF-16 units, as SKF Skill Check counts it, and an angle bracket, which the Claude platform refuses in a description, is written as a curly brace (`Array<T>` becomes `Array{T}`). That is the one change made to a description you give, by `--description` or as the `[E]` reply at the compile review: it is otherwise used as written. A description with no angle bracket is written as before.
 prs: [1386]

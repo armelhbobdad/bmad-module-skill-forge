@@ -246,13 +246,24 @@ def test_a_local_target_without_intent_is_seeded_from_its_manifest_then_checked(
     target.mkdir(parents=True)
     (target / "pyproject.toml").write_text(
         '[project]\nname = "tinylib"\ndescription = "Parses durations like 1h30m into seconds"\n', encoding="utf-8")
-    values = {"composeDescriptionHelper": helper, "skill_name": "tinylib", "target_repo": str(target)}
+    # a tooling package.json beside it: `language_hint` names the target's own manifest
+    (target / "package.json").write_text(json.dumps({"name": "hooks", "description": "Commit hooks for the repo"}),
+                                         encoding="utf-8")
+    values = {"composeDescriptionHelper": helper, "skill_name": "tinylib", "target_repo": str(target),
+              "language_hint": "python"}
     out = json.loads(_run_documented(compose, values).stdout)
-    assert (out["seed"], out["description"]) == (
-        "manifest", "Parses durations like 1h30m into seconds. Use when working with tinylib.")
+    assert (out["seed"], out["seed_source"], out["description"]) == (
+        "manifest", "pyproject.toml", "Parses durations like 1h30m into seconds. Use when working with tinylib.")
     (target / "pyproject.toml").unlink()
+    (target / "package.json").unlink()
     out = json.loads(_run_documented(compose, values).stdout)
     assert out["seed"] == "fallback"
+    # #1386 round 1: a seeded description is not the user's words either, so it is recorded as before, naming
+    # the file it came from
+    for seed in ("seeded from {seed_source}.", "narrow registry text."):
+        warning = f'"warn: description synthesized without intent or repo description: {seed}"'
+        assert warning in derive, seed
+    assert 'info: description seeded from {seed_source}' not in derive
     [fallback] = re.findall(r'with neither, or for a URL, its `description` is `"([^`]*)"`', derive)
     assert out["description"] == fallback.replace("{skill_name}", "tinylib").replace("{target_repo}", str(target))
     # the check reads the staged file the prose writes, so a quote or `$` never passes through the shell

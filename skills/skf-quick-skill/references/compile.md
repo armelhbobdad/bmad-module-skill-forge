@@ -37,7 +37,7 @@ Populate the SKILL.md section structure from `{skillTemplateData}` § "SKILL.md 
 - No other frontmatter fields: only `name` and `description` for community skills
 
 **Per-section override wiring:**
-- **Description:** From `{overrides.description}` if set, used as written: the user chose its words and step 5's description guard keeps them, so never reword it, add a `Use when` clause to it or lengthen it, even when it has no such clause or runs under 50 characters (§5 says what that costs). An empty, blank (whitespace only) or over-1024-character override cannot be a skill's description: do not use it, word the description by the `description` rule above, record `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "description-override-dropped: --description was <empty, blank, or N characters long>, so it was not used"` naming which, and §5 says so. Otherwise from extraction_inventory.description (README-derived), worded by the `description` rule above.
+- **Description:** From `{overrides.description}` if set, used as written, except that each angle bracket becomes a curly brace (`Result<T>` becomes `Result{T}`: no skill can carry one, and §2's check below makes the change): the user chose its words and step 5's description guard keeps them, so never reword it, add a `Use when` clause to it or lengthen it, even when it has no such clause or runs under 50 characters (§5 says what that costs). An empty, blank (whitespace only) or over-1024-character override cannot be a skill's description: do not use it, word the description by the `description` rule above, record `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "description-override-dropped: --description was <empty, blank, or N characters long>, so it was not used"` naming which, and §5 says so. Otherwise from extraction_inventory.description (README-derived), worded by the `description` rule above.
 
 **Check the description** before SKILL.md is written. `{composeDescriptionHelper}` is SKF's `skf-compose-description.py` helper under the module root; it counts characters in UTF-16 units, as step 5's SKF Skill Check does, so no length is counted by eye. Stage the description in a file, so no quote, backtick or `$` in it passes through the shell:
 
@@ -142,7 +142,7 @@ Then proceed directly to §6: the GATE default action takes over.
 
 {only in the first preview after §2 dropped `--description`: **Description:** your `--description` was {empty, blank, or N characters long, over the 1024 limit}, so it was not used and Quick Skill wrote this one from the extraction; [E] replaces it.}
 
-{only in the first preview of a description that came from `--description` or [E] and holds no `Use when` clause (in any letter case) or runs under 50 characters: **Description:** kept as you wrote it, but it {has no `Use when` clause, is under 50 characters, or both}, so SKF Skill Check will take 15 points off this skill's quality score for each (85 at most, 70 with both). [C] keeps it; [E] replaces it.}
+{only in the first preview of a description that came from `--description` or [E] and holds no `Use when` clause (in any letter case) or runs under 50 characters: **Description:** kept as you wrote it (any angle bracket now a curly brace), but it {has no `Use when` clause, is under 50 characters, or both}, so SKF Skill Check will take 15 points off this skill's quality score for each (85 at most, 70 with both). [C] keeps it; [E] replaces it.}
 
 **Extraction confidence:** {confidence}"
 

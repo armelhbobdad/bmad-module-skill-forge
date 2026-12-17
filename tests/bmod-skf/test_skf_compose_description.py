@@ -103,7 +103,7 @@ def test_every_manifest_scan_manifests_reads_a_description_from_seeds(tmp_path, 
     assert out["description"].startswith("A fast FASTQ record reader for Rust programs.")
 
 
-def test_package_json_comes_before_pyproject_and_a_manifest_without_one_is_skipped(tmp_path):
+def test_a_manifest_without_a_description_is_skipped(tmp_path):
     (tmp_path / "package.json").write_text(json.dumps({"name": "dual"}), encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "dual"\ndescription = "Python bindings for the dual engine"\n', encoding="utf-8")
@@ -139,6 +139,217 @@ def test_readme_only_target_seeds_from_the_tagline_after_the_title(tmp_path):
 ])
 def test_readme_tagline_is_the_first_plain_sentence(readme, tagline):
     assert mod.lead(mod.readme_tagline(readme)) == tagline
+
+
+# --------------------------------------------------------------------------
+# compose: which manifest is the target's own
+# --------------------------------------------------------------------------
+
+REAL_PYPROJECT = '[project]\nname = "skillspector"\ndescription = "Security scanner for AI agent skills"\n'
+TAGLINE_README = "# widgetry\n\nWidgetry renders reactive widgets for dashboards and admin panels.\n"
+
+
+def write(root: Path, files: dict[str, str]) -> Path:
+    for name, text in files.items():
+        (root / name).write_text(text, encoding="utf-8")
+    return root
+
+
+def test_a_private_package_json_beside_a_real_pyproject_is_skipped(tmp_path):
+    # NVIDIA/SkillSpector and cocoindex-code: a private extension package.json at the root
+    write(tmp_path, {"package.json": json.dumps({"name": "pi-ext", "private": True,
+                                                 "description": "Pi extension exposing the scanner as a local tool."}),
+                     "pyproject.toml": REAL_PYPROJECT, "README.md": TAGLINE_README})
+    out = compose_json("--skill-name", "skillspector", "--target", "x", "--root", str(tmp_path))
+    assert (out["seed"], out["seed_source"]) == ("manifest", "pyproject.toml")
+    assert out["description"] == "Security scanner for AI agent skills. Use when working with skillspector."
+    assert out["skipped"] == [{"seed": "manifest", "source": "package.json",
+                               "reason": 'it marks itself private ("private": true)'}]
+
+
+def test_a_uv_placeholder_description_gives_way_to_the_readme(tmp_path):
+    # ast-grep-mcp: `uv init` writes "Add your description here"
+    write(tmp_path, {"pyproject.toml": '[project]\nname = "w"\ndescription = "Add your description here"\n',
+                     "README.md": TAGLINE_README})
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path))
+    assert (out["seed"], out["seed_source"]) == ("readme", "README.md")
+    assert out["skipped"] == [{"seed": "manifest", "source": "pyproject.toml", "reason": "a placeholder description"}]
+
+
+@pytest.mark.parametrize("value", ["Add your description here", "add your  description here.",
+                                   "Default template for PDM package", "Demo project for Spring Boot", "TODO"])
+def test_template_placeholders_are_never_seeds(value):
+    assert mod.is_placeholder(value)
+
+
+def test_a_real_description_is_not_a_placeholder():
+    assert not mod.is_placeholder("Add your widgets here, one dashboard at a time")
+
+
+@pytest.mark.parametrize("name,content,reason", [
+    ("Cargo.toml", '[package]\nname = "w"\ndescription = "Internal benchmark harness for widgets"\npublish = false\n',
+     "it marks itself unpublished (publish = false)"),
+    ("Cargo.toml", '[package]\nname = "w"\ndescription = "Internal benchmark harness for widgets"\npublish = []\n',
+     "it marks itself unpublished (publish = false)"),
+    ("pyproject.toml", '[project]\nname = "w"\ndescription = "Internal benchmark harness for widgets"\n'
+                       'classifiers = ["Private :: Do Not Upload"]\n',
+     "it marks itself private (Private :: Do Not Upload)"),
+    ("pyproject.toml", '[tool.poetry]\nname = "w"\ndescription = "Internal benchmark harness for widgets"\n'
+                       'package-mode = false\n',
+     "it is not a package ([tool.poetry] package-mode = false)"),
+    ("composer.json", json.dumps({"name": "v/w", "description": "Internal benchmark harness for widgets",
+                                  "abandoned": "v/widgetry"}),
+     'it marks itself abandoned ("abandoned")'),
+])
+def test_a_manifest_that_marks_itself_unpublished_is_never_a_seed(tmp_path, name, content, reason):
+    write(tmp_path, {name: content, "README.md": TAGLINE_README})
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path))
+    assert (out["seed"], out["seed_source"]) == ("readme", "README.md")
+    assert out["skipped"] == [{"seed": "manifest", "source": name, "reason": reason}]
+
+
+def test_a_published_manifest_is_still_a_seed(tmp_path):
+    write(tmp_path, {"package.json": json.dumps({"name": "w", "private": False,
+                                                 "description": "Linter for agent skill files"})})
+    assert compose_json("--skill-name", "w", "--target", "x", "--root", str(tmp_path))["seed_source"] == "package.json"
+
+
+UV_TOOLING = ('[project]\nname = "tooling"\ndescription = "Repository tooling for widgetry, not published"\n'
+              "[tool.uv]\npackage = false\n")
+
+
+def test_a_pyproject_uv_does_not_build_comes_after_the_readme(tmp_path):
+    # BMAD-METHOD: the repository's tooling pyproject, with a README that says what it is
+    write(tmp_path, {"pyproject.toml": UV_TOOLING, "README.md": TAGLINE_README})
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path))
+    assert (out["seed"], out["seed_source"]) == ("readme", "README.md")
+
+
+def test_a_pyproject_uv_does_not_build_is_still_used_with_no_readme_tagline(tmp_path):
+    write(tmp_path, {"pyproject.toml": UV_TOOLING})
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path))
+    assert (out["seed"], out["seed_source"]) == ("manifest", "pyproject.toml")
+
+
+BOTH = {"package.json": json.dumps({"name": "w", "description": "Lint and commit hooks for the widgetry repo"}),
+        "pyproject.toml": '[project]\nname = "w"\ndescription = "Reactive widget toolkit for Python dashboards"\n',
+        "README.md": TAGLINE_README}
+
+
+def test_with_several_manifests_and_no_language_the_readme_comes_first(tmp_path):
+    write(tmp_path, BOTH)
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path))
+    assert (out["seed"], out["seed_source"]) == ("readme", "README.md")
+
+
+@pytest.mark.parametrize("language,source", [("python", "pyproject.toml"), ("Python", "pyproject.toml"),
+                                             ("typescript", "package.json"), ("javascript", "package.json")])
+def test_the_manifest_of_the_language_is_the_targets_own(tmp_path, language, source):
+    write(tmp_path, BOTH)
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path), "--language", language)
+    assert (out["seed"], out["seed_source"]) == ("manifest", source)
+
+
+@pytest.mark.parametrize("language", ["go", "rust"])
+def test_a_language_none_of_the_manifests_belongs_to_puts_the_readme_first(tmp_path, language):
+    write(tmp_path, {"package.json": BOTH["package.json"], "README.md": TAGLINE_README})
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path), "--language", language)
+    assert (out["seed"], out["seed_source"]) == ("readme", "README.md")
+
+
+@pytest.mark.parametrize("language", ["", "unknown"])
+def test_an_unknown_language_is_no_language(tmp_path, language):
+    write(tmp_path, {"package.json": BOTH["package.json"], "README.md": TAGLINE_README})
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path), "--language", language)
+    assert (out["seed"], out["seed_source"]) == ("manifest", "package.json")
+
+
+def test_without_a_readme_the_other_manifests_follow_in_reader_order(tmp_path):
+    write(tmp_path, {"package.json": BOTH["package.json"], "pyproject.toml": BOTH["pyproject.toml"]})
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(tmp_path))
+    assert (out["seed"], out["seed_source"]) == ("manifest", "package.json")
+
+
+# --------------------------------------------------------------------------
+# compose: seed files
+# --------------------------------------------------------------------------
+
+
+def _symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links cannot be made here")
+
+
+@pytest.mark.parametrize("name", ["README.md", "package.json"])
+def test_a_seed_file_linked_outside_the_target_is_never_read(tmp_path, name):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret = outside / name
+    secret.write_text("# T\n\nThe secret token for the staging deploy is hunter2 and nobody must see it.\n"
+                      if name == "README.md" else json.dumps({"description": "The secret token is hunter2, keep it"}),
+                      encoding="utf-8")
+    root = tmp_path / "target"
+    root.mkdir()
+    _symlink(root / name, secret)
+    out = compose_json("--skill-name", "widgetry", "--target", "x", "--root", str(root))
+    assert out["seed"] == "fallback"
+    assert "hunter2" not in json.dumps(out)
+    assert out["skipped"] == [{"seed": "readme" if name == "README.md" else "manifest", "source": name,
+                               "reason": "a symbolic link"}]
+
+
+# --------------------------------------------------------------------------
+# compose: README taglines
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("readme", [
+    # an HTML header (storybook, uitripled), then a section
+    '<div align="center"><h1>Widgetry</h1><p>Reactive widgets</p></div>\n\n## Quick start\n\n'
+    "First, make sure you have Node 18 or newer installed on your development machine.\n",
+    # a level-2 heading is not a title
+    "## Widgetry\n\nWidgetry renders reactive widgets for dashboards and admin panels.\n",
+    "Widgetry\n--------\n\nWidgetry renders reactive widgets for dashboards and admin panels.\n",
+])
+def test_with_no_title_the_first_heading_ends_the_search(readme):
+    assert mod.readme_tagline(readme) is None
+
+
+def test_in_restructuredtext_the_first_heading_is_the_title_whatever_its_underline():
+    assert mod.readme_tagline("Widgetry\n--------\n\nRenders reactive widgets for dashboards.\n", rst=True) == \
+        "Renders reactive widgets for dashboards."
+
+
+def test_a_trailing_colon_is_dropped_not_followed_by_a_full_stop():
+    lead = mod.lead(mod.readme_tagline("# w\n\nWidgetry offers these reactive widgets for your dashboards:\n\n- a\n"))
+    assert lead == "Widgetry offers these reactive widgets for your dashboards."
+
+
+@pytest.mark.parametrize("note", [
+    "> [!WARNING]\n> This repository has moved to the widgetry-org organization on GitHub.",
+    "> [!note]\n> This repository has moved to the widgetry-org organization on GitHub.",
+    "> **Warning**\n> This project is no longer maintained, please use something else instead.",
+    "> **Note:** This project is no longer maintained, please use something else instead.",
+    "> Warning: this project is no longer maintained, please use something else instead.",
+    "> :warning: This project is no longer maintained, please use something else instead.",
+    "> \u26a0\ufe0f This project is no longer maintained, please use something else instead.",
+])
+def test_a_github_alert_or_note_after_the_title_is_not_the_tagline(note):
+    readme = f"# widgetry\n\n{note}\n\nWidgetry renders reactive widgets for dashboards and admin panels.\n"
+    assert mod.readme_tagline(readme) == "Widgetry renders reactive widgets for dashboards and admin panels."
+
+
+def test_a_plain_blockquote_tagline_is_still_taken():
+    assert mod.readme_tagline("# w\n\n> Notable widgets for reactive dashboards.\n") == \
+        "Notable widgets for reactive dashboards."
+
+
+def test_a_bar_of_links_is_not_the_tagline():
+    readme = ("# widgetry\n\n[Deutsch](de.md) | [English](en.md) | [Espanol](es.md) | [Francais](fr.md)\n\n"
+              "Declare *what* should be in your dashboards, and widgetry keeps it in sync.\n")
+    assert mod.readme_tagline(readme) == "Declare what should be in your dashboards, and widgetry keeps it in sync."
 
 
 def test_readme_with_no_prose_before_the_next_heading_gives_no_tagline(tmp_path):
@@ -244,11 +455,38 @@ def test_compose_is_deterministic(tmp_path):
     assert first == second
 
 
-def test_a_huge_readme_is_not_read(tmp_path):
-    (tmp_path / "README.md").write_text("# big\n\n" + "Word " * 300_000, encoding="utf-8")
+def test_only_the_head_of_a_huge_readme_is_read(tmp_path):
+    (tmp_path / "README.md").write_text("# big\n\nBig tables read in constant memory.\n\n" + "Word " * 300_000,
+                                        encoding="utf-8")
     out = compose_json("--skill-name", "big", "--target", "x", "--root", str(tmp_path))
-    assert out["seed"] == "fallback"
-    assert out["skipped"] == [{"seed": "readme", "source": "README.md", "reason": "unreadable or over 1 MiB"}]
+    assert (out["seed"], out["description"]) == ("readme", "Big tables read in constant memory. Use when working with big.")
+
+
+def test_a_readme_cut_inside_a_character_at_its_head_still_reads(tmp_path):
+    head = "# big\n\nBig tables read in constant memory.\n\n"
+    pad = "x" * (mod.README_HEAD_BYTES - len(head.encode("utf-8")) - 1)
+    (tmp_path / "README.md").write_text(head + pad + "\u00e9" * 10, encoding="utf-8")  # a 2-byte character at the cut
+    assert mod.compose("big", "x", tmp_path)["seed"] == "readme"
+
+
+def test_a_paragraph_after_its_head_is_cut_before_the_link_patterns(tmp_path):
+    (tmp_path / "README.md").write_text("# big\n\nWord " + "[" * 40_000 + "\n", encoding="utf-8")
+    assert mod.compose("big", "x", tmp_path)["seed"] == "fallback"
+
+
+@pytest.mark.parametrize("body", [
+    "<!--" * 200_000,  # unclosed comment openers, 800 KB
+    "# big\n\n" + "[" * 200_000,  # unclosed link openers
+    "# big\n\n" + "![x](" * 100_000,  # unclosed image targets
+])
+def test_a_hostile_readme_under_1_mib_is_read_in_seconds_not_minutes(tmp_path, body):
+    import time
+    (tmp_path / "README.md").write_text(body, encoding="utf-8")
+    start = time.monotonic()
+    mod.compose("big", "x", tmp_path)
+    # The quadratic patterns this replaces took minutes on these; a loaded
+    # machine stays far inside this bound.
+    assert time.monotonic() - start < 10
 
 
 # --------------------------------------------------------------------------
