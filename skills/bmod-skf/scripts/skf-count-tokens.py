@@ -42,12 +42,14 @@ context_budget gives the token report's Context Budget Impact values, in tokens:
   - snippet:         context-snippet.md (this skill's share of the managed section)
 
 snippet_budget measures, in UTF-8 bytes, what the snippet adds to every session, against
-SNIPPET_BUDGET_BYTES (600 bytes per skill, the 14.1 target: about 150 tokens). Nothing is
-trimmed for it; export-skill's token report warns about a snippet over it (code
-`snippet_over_budget`):
-  - budget_bytes:    the budget per skill
+SNIPPET_BUDGET_BYTES (600 bytes per skill, the 14.1 target: about 150 tokens), which
+export-skill's token report shows on every export. Nothing is trimmed for it; the token report
+warns (code `snippet_over_budget`) only about a snippet over SNIPPET_WARN_BYTES (1,024 bytes):
+  - budget_bytes:    the target per skill
+  - warn_bytes:      the size above which a snippet is warned about
   - snippet:         the context-snippet row's file: `bytes`, `over` (bytes above the
-                     budget) and `longest_line` (`line`, 1-based, `bytes`, and `field`, the
+                     target), `warn` (true when `bytes` is above warn_bytes) and
+                     `longest_line` (`line`, 1-based, `bytes`, and `field`, the
                      line's key: `api`, `gotchas`, `key-types`, `IMPORTANT`, `quick-start`,
                      `header` for the `[name vX]` line, else null); null when there is no
                      snippet row or its file is absent
@@ -107,10 +109,17 @@ MANAGED_SECTION_RE = re.compile(
 MANAGED_ROW_RE = re.compile(r"^\|?\[(?P<name>[^\]]+?) v(?P<version>[^\]\s]+)\]", re.MULTILINE)
 
 # The snippet's share of the managed section, in UTF-8 bytes per skill: the 14.1 target, an
-# average block of 600 bytes or less. The 14.0.2 re-baseline's snippets measure 837 to 899
-# bytes, this repository's 666 to 959 and oh-my-skills' 717 to 1,398, so the budget names
-# where each one stands; it is a warning only, and nothing is trimmed for it.
+# average block of 600 bytes or less, which the token report shows against each snippet. The
+# 14.0.2 re-baseline's snippets measure 837 to 899 bytes, this repository's 666 to 959 and
+# oh-my-skills' active ones 822 to 1,154: all 17 are over it, and no step of Export can bring
+# one under (the gotchas line, never trimmed, runs to about 600 bytes alone), so it is a target,
+# not a warning.
 SNIPPET_BUDGET_BYTES = 600
+
+# A snippet above this many bytes is an outlier worth a warning (`snippet_over_budget`), naming
+# its longest line; nothing is trimmed for it. Of the 17 snippets above, it flags one,
+# oh-my-skills' storybook-react-vite at 1,154 bytes (an older oh-my-skills cognee ran 1,398).
+SNIPPET_WARN_BYTES = 1024
 
 # A snippet line's key: `|api: ...` gives `api`, `|IMPORTANT: ...` gives `IMPORTANT`.
 SNIPPET_FIELD_RE = re.compile(r"^\|?([A-Za-z][\w-]*):")
@@ -173,15 +182,16 @@ def snippet_line_field(line: str) -> str | None:
     return m.group(1) if m else None
 
 
-def snippet_budget_of(text: str, budget: int = SNIPPET_BUDGET_BYTES) -> dict:
-    """A snippet's size in UTF-8 bytes against the budget, and its longest line (the first of equals)."""
+def snippet_budget_of(text: str, budget: int = SNIPPET_BUDGET_BYTES, warn: int = SNIPPET_WARN_BYTES) -> dict:
+    """A snippet's size in UTF-8 bytes against the target, whether it is over the warning size, and its longest
+    line (the first of equals)."""
     size = utf8_bytes(text)
     best = (0, 0, "")
     for number, line in enumerate(text.split("\n"), start=1):
         if utf8_bytes(line) > best[1]:
             best = (number, utf8_bytes(line), line)
     longest = {"line": best[0], "bytes": best[1], "field": snippet_line_field(best[2])} if best[0] else None
-    return {"bytes": size, "over": max(0, size - budget), "longest_line": longest}
+    return {"bytes": size, "over": max(0, size - budget), "warn": size > warn, "longest_line": longest}
 
 
 def measure_reference_files(references_dir: Path) -> tuple[list[dict], dict]:
@@ -312,13 +322,14 @@ def count_package(
         "snippet": core_by_role["context-snippet"]["tokens"] if "context-snippet" in core_by_role else None,
     }
 
-    # What the snippet adds to every session, in bytes, against the budget per skill.
+    # What the snippet adds to every session, in bytes, against the target per skill.
     section_budget = None
     if measured_section is not None:
         size, skills = utf8_bytes(measured_section), managed_section["skills"]
         section_budget = {"bytes": size, "skills": skills, "bytes_per_skill": size // skills if skills else None}
     snippet_budget = {
         "budget_bytes": SNIPPET_BUDGET_BYTES,
+        "warn_bytes": SNIPPET_WARN_BYTES,
         "snippet": snippet_budget_of(snippet_text) if snippet_text is not None else None,
         "managed_section": section_budget,
     }

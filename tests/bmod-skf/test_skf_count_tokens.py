@@ -317,7 +317,7 @@ class TestTokenReportPlaceholders:
         placeholders = set(re.findall(r"\{[a-z-]+\}", block))
         assert placeholders == {"{n}", "{t}", "{target-file-list}", "{skill-count}", "{count}",
                                 "{managed-section-tokens}", "{measured-file}", "{skill-tokens}", "{total-tokens}",
-                                "{snippet-tokens}", "{skill-name}", "{budget-bytes}", "{snippet-bytes}",
+                                "{snippet-tokens}", "{skill-name}", "{budget-bytes}", "{warn-bytes}", "{snippet-bytes}",
                                 "{over-bytes}", "{longest-line}", "{longest-field}", "{longest-bytes}",
                                 "{section-bytes}", "{bytes-per-skill}"}
         with tempfile.TemporaryDirectory() as tmp:
@@ -595,29 +595,41 @@ BIG_SNIPPET = (
 
 
 class TestSnippetBudget:
-    """N14: Export measures each snippet and the managed section in UTF-8 bytes against a budget per skill, and
-    warns only: nothing is trimmed and nothing it writes changes."""
+    """N14: Export measures each snippet and the managed section in UTF-8 bytes against a target per skill, and
+    warns only about a snippet over the warning size: nothing is trimmed and nothing it writes changes."""
 
     def test_a_snippet_within_the_budget_is_not_over(self):
         with tempfile.TemporaryDirectory() as tmp:
             budget = count_package(make_package(tmp))["snippet_budget"]
         assert budget["budget_bytes"] == mod.SNIPPET_BUDGET_BYTES == 600
-        assert budget["snippet"] == {"bytes": len(SNIPPET.encode("utf-8")), "over": 0,
+        assert budget["warn_bytes"] == mod.SNIPPET_WARN_BYTES == 1024
+        assert budget["snippet"] == {"bytes": len(SNIPPET.encode("utf-8")), "over": 0, "warn": False,
                                      "longest_line": {"line": 2, "bytes": len(SNIPPET.split("\n")[1]),
                                                       "field": "IMPORTANT"}}
         assert budget["managed_section"] is None
 
-    def test_an_over_budget_snippet_names_its_size_and_longest_line_in_bytes(self):
+    def test_a_snippet_over_the_target_names_its_size_and_longest_line_in_bytes_but_is_not_warned_about(self):
         size = len(BIG_SNIPPET.encode("utf-8"))
-        assert size > len(BIG_SNIPPET) and size > 600
+        assert size > len(BIG_SNIPPET) and 600 < size <= 1024
         gotchas = BIG_SNIPPET.split("\n")[5]
         with tempfile.TemporaryDirectory() as tmp:
             pkg = make_package(tmp)
             (pkg / "context-snippet.md").write_text(BIG_SNIPPET, encoding="utf-8")
             budget = count_package(pkg)["snippet_budget"]
-        assert budget["snippet"] == {"bytes": size, "over": size - 600,
+        assert budget["snippet"] == {"bytes": size, "over": size - 600, "warn": False,
                                      "longest_line": {"line": 6, "bytes": len(gotchas.encode("utf-8")),
                                                       "field": "gotchas"}}
+
+    def test_only_a_snippet_over_1024_bytes_is_warned_about(self):
+        """#1386 round 1: the 600-byte target is over every snippet Export writes today, so the warning waits for
+        an outlier: 1,024 bytes, counted in UTF-8 (a non-ASCII snippet under 1,024 characters can pass it)."""
+        at = BIG_SNIPPET + "|" + "x" * (1024 - len(BIG_SNIPPET.encode("utf-8")) - 1)
+        assert len(at.encode("utf-8")) == 1024
+        assert mod.snippet_budget_of(at)["warn"] is False
+        over = at + "\u00e9"  # one character more, two bytes more
+        result = mod.snippet_budget_of(over)
+        assert (result["warn"], result["bytes"], result["over"]) == (True, 1026, 426)
+        assert result["longest_line"]["line"] == 7
 
     def test_each_line_key_is_named(self):
         fields = [mod.snippet_line_field(line) for line in BIG_SNIPPET.split("\n")[:6]]
@@ -657,6 +669,7 @@ class TestSnippetBudget:
         assert list(result) == ["status", "skill_package", "files", "references_total", "managed_section",
                                 "package_total", "context_budget", "snippet_budget"]
         assert result["snippet_budget"]["snippet"]["over"] > 0
+        assert result["snippet_budget"]["snippet"]["warn"] is False
 
     def test_an_over_budget_snippet_reaches_the_managed_section_whole(self):
         """The warning trims nothing: `assemble` writes every line of an over-budget draft into the body, and the

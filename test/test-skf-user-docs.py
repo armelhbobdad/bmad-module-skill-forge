@@ -3205,12 +3205,23 @@ def test_skill_model_says_what_export_writes_and_what_the_snippet_budget_checks(
     bytes); it names the byte budget the token report checks, from skf-count-tokens.py, and says the warning
     trims nothing."""
     text = SKILL_MODEL.read_text(encoding="utf-8")
-    assert "80 to 120" not in text
-    budget = _module("skf-count-tokens.py").SNIPPET_BUDGET_BYTES
-    assert f"against a budget of {budget} bytes per skill" in text
-    assert "warns (`snippet_over_budget`)" in text
+    counter = _module("skf-count-tokens.py")
+    assert f"against a target of {counter.SNIPPET_BUDGET_BYTES} bytes per skill" in text
+    warn = f"{counter.SNIPPET_WARN_BYTES:,}"
+    assert f"Export warns (`snippet_over_budget`) only about a snippet over {warn} bytes" in text
     assert "The warning trims nothing: what Export writes is the same with or without it." in text
     assert "Export trims a snippet only past 300 tokens" in text
+
+
+def test_every_page_gives_the_snippet_the_same_size():
+    """#1386 round 1: README.md, how-it-works.md and skill-model.md no longer promise 80 to 120 tokens, and each
+    gives the size skill-model.md measures."""
+    size = "650 to 1,400 bytes"
+    for path in (REPO_ROOT / "README.md", DOCS / "how-it-works.md", SKILL_MODEL):
+        text = path.read_text(encoding="utf-8")
+        for old in ("80 to 120", "80\u2013120", "80-120"):
+            assert old not in text, (path.name, old)
+        assert size in text and "160 to 350 tokens" in text, path.name
 
 
 def test_the_docs_name_the_description_seeds_of_brief_and_analyze_source():

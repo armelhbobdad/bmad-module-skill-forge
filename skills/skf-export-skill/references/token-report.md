@@ -59,8 +59,9 @@ The Context Budget Impact lines, per skill in multi-skill mode (the always-on co
 
 The Snippet Budget values, in UTF-8 bytes, per skill in multi-skill mode (the managed section's once for the run):
 
-- `{budget-bytes}` ← `snippet_budget.budget_bytes`, the budget per skill: what one skill's snippet should add to every session
-- `{snippet-bytes}` ← `snippet_budget.snippet.bytes`, the snippet's size, and `{over-bytes}` ← `snippet_budget.snippet.over`, the bytes above the budget (0 when within it)
+- `{budget-bytes}` ← `snippet_budget.budget_bytes`, the target per skill: what one skill's snippet should add to every session, shown on every export
+- `{warn-bytes}` ← `snippet_budget.warn_bytes`, the size above which a snippet is warned about
+- `{snippet-bytes}` ← `snippet_budget.snippet.bytes`, the snippet's size, and `{over-bytes}` ← `snippet_budget.snippet.over`, the bytes above the target (0 when within it)
 - `{longest-line}` ← `snippet_budget.snippet.longest_line.line`, `{longest-field}` ← `snippet_budget.snippet.longest_line.field` (the line's key, such as `gotchas` or `api`; `unnamed` when null) and `{longest-bytes}` ← `snippet_budget.snippet.longest_line.bytes`
 - `{section-bytes}` ← `snippet_budget.managed_section.bytes` and `{bytes-per-skill}` ← `snippet_budget.managed_section.bytes_per_skill`, the measured block and its bytes over its skills (N/A when null)
 
@@ -80,7 +81,7 @@ The Snippet Budget values, in UTF-8 bytes, per skill in multi-skill mode (the ma
 - **On-trigger cost:** ~{skill-tokens} tokens (when SKILL.md is loaded)
 - **Full disclosure cost:** ~{total-tokens} tokens (if references/ also loaded)
 
-**Snippet budget:** {budget-bytes} bytes per skill. This snippet: {snippet-bytes} bytes (~{snippet-tokens} tokens). Managed section: {section-bytes} bytes, {bytes-per-skill} per skill."
+**Snippet budget:** a target of {budget-bytes} bytes per skill. This snippet: {snippet-bytes} bytes (~{snippet-tokens} tokens). Managed section: {section-bytes} bytes, {bytes-per-skill} per skill."
 
 **In multi-skill mode**, render the Context Budget Impact and the snippet budget this way instead: the always-on cost once for the run, then one line per skill, each from that skill's own run:
 
@@ -88,9 +89,9 @@ The Snippet Budget values, in UTF-8 bytes, per skill in multi-skill mode (the ma
 - **Always-on cost:** ~{managed-section-tokens} tokens (measured in {measured-file}; the managed section is in {target-file-list})
 - **{skill-name}:** on-trigger ~{skill-tokens} tokens, full disclosure ~{total-tokens} tokens, snippet ~{snippet-tokens} tokens ({snippet-bytes} bytes)
 
-**Snippet budget:** {budget-bytes} bytes per skill. Managed section: {section-bytes} bytes, {bytes-per-skill} per skill."
+**Snippet budget:** a target of {budget-bytes} bytes per skill. Managed section: {section-bytes} bytes, {bytes-per-skill} per skill."
 
-**A snippet over the budget.** For each skill whose `snippet_budget.snippet.over` is above 0, display warning (code `snippet_over_budget`): "**{skill-name}: snippet over budget:** {snippet-bytes} bytes, {over-bytes} above the {budget-bytes}-byte budget per skill; its longest line is line {longest-line} (`{longest-field}`, {longest-bytes} bytes)." It is a warning only: the snippet and the managed section are written as they are, and nothing is trimmed for it. A skill within the budget, a run with passive context off, and a snippet the helper did not find (`snippet_budget.snippet` null) give no warning.
+**A snippet over {warn-bytes} bytes.** The target is a figure to measure against, not a warning: most snippets Export writes today are over it, and no step of Export can bring one under, since the gotchas line is never trimmed. For each skill whose `snippet_budget.snippet.warn` is true (a snippet over `snippet_budget.warn_bytes`, 1,024 bytes, where the outliers start), display warning (code `snippet_over_budget`): "**{skill-name}: snippet over {warn-bytes} bytes:** {snippet-bytes} bytes, {over-bytes} above the {budget-bytes}-byte target per skill; its longest line is line {longest-line} (`{longest-field}`, {longest-bytes} bytes)." It is a warning only: the snippet and the managed section are written as they are, and nothing is trimmed for it. A snippet over the target but not over {warn-bytes} bytes shows only on the Snippet budget line; it, a run with passive context off and a snippet the helper did not find (`snippet_budget.snippet` null) give no warning.
 
 ### 3. Proceed to Summary
 

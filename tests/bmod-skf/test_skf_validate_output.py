@@ -2126,11 +2126,15 @@ class TestSnippetLengthBounds:
 
     def test_only_generate_snippet_states_the_validator_ceiling(self):
         """#1164: the token target and ceiling live in generate-snippet §4 alone; the snippet format states no
-        token number, so no second copy can drift from the validator."""
+        token number, so no second copy can drift from the validator. #1386: the target is the byte figure the
+        token report measures against (skf-count-tokens.py's SNIPPET_BUDGET_BYTES), not 80 to 120 tokens."""
         text = GENERATE_SNIPPET_MD.read_text(encoding="utf-8")
-        [target] = re.findall(r"^- Target: ~(\d+)-(\d+) tokens per skill", text, re.MULTILINE)
-        assert [int(n) for n in target] == [80, 120]
-        assert text.count("80-120") == 1, "the STEP GOAL no longer restates §4's target"
+        [target] = re.findall(r"^- Target: (\d+) bytes per skill", text, re.MULTILINE)
+        counter = (GENERATE_SNIPPET_MD.parents[2] / "bmod-skf" / "scripts" / "skf-count-tokens.py").read_text(
+            encoding="utf-8")
+        [budget] = re.findall(r"^SNIPPET_BUDGET_BYTES = (\d+)$", counter, re.MULTILINE)
+        assert int(target) == int(budget)
+        assert "80-120" not in text, "no second, older target"
         assert "drop api names from the end of the §3b ranking" in text
         fmt = SNIPPET_FORMAT_MD.read_text(encoding="utf-8")
         assert not re.search(r"\btokens?\b|\b\d+-token\b", fmt), "the snippet format states no token budget"
