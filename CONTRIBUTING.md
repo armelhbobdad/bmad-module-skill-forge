@@ -18,7 +18,7 @@ If you're not sure where a change belongs, open an issue and ask before writing 
 
 ## Local Setup
 
-**Platforms:** Linux, Windows, and macOS. Linux and Windows are exercised in CI on every PR (`ubuntu-latest` + `windows-latest` matrix); macOS works in practice (POSIX-equivalent to Linux) but isn't CI-gated. On Windows, SKF transparently falls back to NTFS junctions when symlink privilege isn't held — no Developer Mode or admin rights required. Git Bash (bundled with [Git for Windows](https://git-scm.com/download/win)), PowerShell, and WSL2 all work.
+**Platforms:** Linux, Windows, and macOS. Every PR runs the checks on Linux and Windows (`ubuntu-latest` + `windows-latest`), and the `python` job on macOS too (`python (macos-latest)`): the Python tests and the Toolsmith gate. The `validate` job's Node checks run on Linux and Windows only, since macOS is POSIX-equivalent to Linux for them. On Windows, SKF transparently falls back to NTFS junctions when symlink privilege isn't held, so no Developer Mode or admin rights are required. Git Bash (bundled with [Git for Windows](https://git-scm.com/download/win)), PowerShell, and WSL2 all work.
 
 **Prerequisites** (the [prerequisites table](docs/getting-started.md#prerequisites-full-reference) lists every tool with its minimum and tested versions):
 
@@ -140,6 +140,8 @@ Release notes are written from change fragments, not from commit subjects. A pul
 - `changed`: the output or a default is different, and nothing was removed.
 - `fixed`: the behaviour now matches the docs.
 - `docs`: a change to the user docs worth announcing.
+
+In 14.x, a change that would move a verdict, a score or a halt ships opt-in, in shadow or as advice, and the fragment of a fix that moves a result says so plainly, as the [release policy](docs/_internal/STABILITY.md#release-policy) says.
 
 `lead` is a sixth type for the paragraph that opens a release's notes, usually added when the release is prepared.
 

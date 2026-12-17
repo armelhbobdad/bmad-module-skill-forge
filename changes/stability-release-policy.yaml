@@ -1,0 +1,5 @@
+type: changed
+scope: stability contract
+summary: |
+  The SemVer contract in `docs/_internal/STABILITY.md`, which ships in the npm package, now states the release policy: 14.x is additive; a change that would move a verdict ships in 14.x behind a flag or a preference, in shadow or as advice; a bug fix that moves a result says so in its release note; and one 15.0, no sooner than about March 2027, collects the default changes, each with a migration. It also says which checks enforce the policy today and what only review checks.
+prs: [1382]

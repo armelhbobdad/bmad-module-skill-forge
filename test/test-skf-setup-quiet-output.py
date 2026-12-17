@@ -326,9 +326,12 @@ def test_halt_contract_runs_one_uv_command_for_the_activation_halts():
     assert "The halts of items 1 to 4 can fire before `uv` is proven present" in halt_contract
     assert "try the runners" not in halt_contract and "python3" not in halt_contract
     command = _halt_command()
-    assert command.startswith('line=$(uv run "<helper>" emit-blocked ')
+    assert command.startswith('skf_halt() { uv run "<helper>" emit-blocked ')
     assert f'case "$line" in "{prefix}"*) printf' in command
-    assert command.count("<<'SKF_TEXT'") == 1 and "\nSKF_TEXT\n) && " in command
+    assert command.count("<<'SKF_TEXT'") == 1 and "\nSKF_TEXT\n}\nline=$(skf_halt) && " in command
+    # macOS's /bin/bash (3.2) cannot parse a heredoc inside $( ) whose text holds an unbalanced quote.
+    assert not re.search(r"\$\([^)\n]*<<", command), command
+    assert "macOS's `/bin/bash` (3.2) cannot parse a heredoc inside `$( )`" in _read(HALT_CONTRACT)
     for gone in ("for r in", "python3", "py -3", "break", "done\n"):
         assert gone not in command, gone
 

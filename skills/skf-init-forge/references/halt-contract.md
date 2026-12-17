@@ -3,11 +3,14 @@
 Every halt in this workflow that names a phase, in SKILL.md On Activation and in the step files, follows this contract; the step 4 tier-miss halt names none and displays its `tier_failure` envelope instead. Item numbers name SKILL.md On Activation items. When `{quiet_mode}` is true, run `uv run <helper> emit-blocked --phase '<phase>' --reason '<reason>' --path "<path>"` (`<path>` written with `/`; no `--path` for a halt without one): `<helper>` is `{emitEnvelopeHelper}` once item 4 bound it, and for the halts of items 1 to 4 {project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py, SKF's emitter under the module root. The halts of items 1 to 4 can fire before `uv` is proven present, so they run the command below as written, dropping `--path` or the `--stderr-from -` heredoc as the halt needs: it prints the line the helper prints when that line starts `SKF_SETUP_RESULT_JSON:`. Display that line verbatim, nothing else. If the helper is missing, `uv` is missing, or the command does not exit 0 and print that line, display the reason alone as that one line. Interactive runs display the reason as their diagnostic and emit no envelope. An interactive halt after step 2 seeded the sidecar (phase `step 2:forge-data-dir` or `step 3:helper-missing`; `step 4:helper-missing` comes only from a quiet run, and an interactive run whose FORGE STATUS cannot render shows the same line from `references/report.md`) then displays one more line when `{run_dir}/seed-sidecar.json` holds `"preferences": "created"` or `"gitignore": "added"`, keeping only the parts that happened: `Created {sidecar_path}/preferences.yaml from Skill Forge's defaults. Added _bmad/_memory/ to .gitignore.` FORGE STATUS, which lists those writes otherwise, never shows after a halt. Text from the user or a helper never goes into the single-quoted `--reason`: write `<message>` there and pass the text on stdin with `--stderr-from -` and a quoted `<<'SKF_TEXT'` heredoc, for the emitter to fold to one line and escape. Once item 6 binds `{customization_resolver_unavailable}` to a reason, every later halt also passes `--customization-resolver-unavailable-from "{run_dir}/resolver.err"`, which the emitter folds to one line and escapes.
 
 ```bash
-line=$(uv run "<helper>" emit-blocked --phase '<phase>' --reason '<reason>' --path "<path>" --stderr-from - <<'SKF_TEXT'
+skf_halt() { uv run "<helper>" emit-blocked --phase '<phase>' --reason '<reason>' --path "<path>" --stderr-from - <<'SKF_TEXT'
 <text>
 SKF_TEXT
-) && case "$line" in "SKF_SETUP_RESULT_JSON: "*) printf '%s\n' "$line" ;; esac
+}
+line=$(skf_halt) && case "$line" in "SKF_SETUP_RESULT_JSON: "*) printf '%s\n' "$line" ;; esac
 ```
+
+The heredoc stays in the function, outside `$( )`: macOS's `/bin/bash` (3.2) cannot parse a heredoc inside `$( )` whose text holds an unbalanced quote or parenthesis, such as "it's".
 
 ## On Activation Halts
 

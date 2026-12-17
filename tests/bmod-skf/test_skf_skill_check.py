@@ -638,6 +638,7 @@ def test_name_that_is_not_utf8_is_skipped(tmp_path, profile):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX arguments are bytes")
+@pytest.mark.skipif(sys.platform == "darwin", reason="APFS refuses a file name that is not UTF-8 (EILSEQ)")
 @pytest.mark.parametrize("profile", ["parity", "skf"])
 def test_target_that_is_not_utf8_reads_as_node_reads_it(tmp_path, profile):
     skill(tmp_path / "caf\udce9", "x", f"name: x\ndescription: {GOOD}")  # the folder exists as caf\xe9
@@ -1318,7 +1319,12 @@ CHILD_MEMORY = 2 << 30  # address space a bounded child may use (POSIX)
 def _limit_child_memory() -> None:
     import resource
 
-    resource.setrlimit(resource.RLIMIT_AS, (CHILD_MEMORY, CHILD_MEMORY))
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (CHILD_MEMORY, CHILD_MEMORY))
+    except (ValueError, OSError):
+        # macOS refuses an address-space limit: there the timeout alone bounds the child.
+        if sys.platform != "darwin":
+            raise
 
 
 def _bounded(cmd: list[str], cwd: Path | None, timeout: float) -> subprocess.CompletedProcess:

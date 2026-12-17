@@ -10,6 +10,12 @@ const chalk = require('chalk');
 const PACKAGE_NAME = 'bmad-module-skill-forge';
 const REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`;
 const TIMEOUT_MS = 3000;
+// Every version of the package, in npm's abbreviated form: each with its deprecation, without the readme.
+const RELEASES_URL = `https://registry.npmjs.org/${PACKAGE_NAME}`;
+const ABBREVIATED = 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*';
+const RELEASES_TIMEOUT_MS = 15_000;
+// The abbreviated document was about 95 KB at 14.0.2: a far larger answer is not one.
+const MAX_RELEASES_BYTES = 16 * 1024 * 1024;
 // The first x.y or x.y.z in a string: `0.45`, `v3.0.0-rc.1`, `ast-grep 0.42.2`.
 const VERSION_IN_TEXT = /(\d+)\.(\d+)(?:\.(\d+))?/;
 
@@ -40,6 +46,71 @@ function fetchLatestVersion() {
     req.on('timeout', () => {
       req.destroy();
       resolve(null);
+    });
+  });
+}
+
+/**
+ * Every version npm has of this package, each with its deprecation message
+ * (null when it has none). Resolves `{ versions }`, or `{ error }` with a
+ * short reason when the registry cannot be read (offline, an HTTP error, no
+ * answer within `timeoutMs`, an answer that is no version list); never
+ * rejects.
+ */
+function fetchReleases({ timeoutMs = RELEASES_TIMEOUT_MS } = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let req;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    try {
+      req = https.get(RELEASES_URL, { timeout: timeoutMs, headers: { Accept: ABBREVIATED } }, (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          done({ error: `the registry answered HTTP ${res.statusCode}` });
+          return;
+        }
+        let data = '';
+        res.on('data', (chunk) => {
+          data += chunk;
+          if (data.length > MAX_RELEASES_BYTES) {
+            req.destroy();
+            done({ error: 'the registry answer is too large' });
+          }
+        });
+        res.on('error', (error) => done({ error: error.code || error.message }));
+        res.on('end', () => {
+          let doc;
+          try {
+            doc = JSON.parse(data);
+          } catch {
+            done({ error: 'the registry answer is not JSON' });
+            return;
+          }
+          const versions = doc && typeof doc.versions === 'object' && !Array.isArray(doc.versions) ? doc.versions : null;
+          if (!versions) {
+            done({ error: 'the registry answer lists no versions' });
+            return;
+          }
+          done({
+            versions: Object.entries(versions).map(([version, meta]) => ({
+              version,
+              deprecated: typeof meta?.deprecated === 'string' && meta.deprecated !== '' ? meta.deprecated : null,
+            })),
+          });
+        });
+      });
+    } catch (error) {
+      done({ error: error.code || error.message });
+      return;
+    }
+    req.on('error', (error) => done({ error: error.code || error.message }));
+    req.on('timeout', () => {
+      req.destroy();
+      done({ error: `no answer within ${timeoutMs / 1000} seconds` });
     });
   });
 }
@@ -96,4 +167,4 @@ function startVersionCheck(currentVersion) {
   };
 }
 
-module.exports = { startVersionCheck, compareVersions, findVersion, TIMEOUT_MS };
+module.exports = { startVersionCheck, compareVersions, fetchReleases, findVersion, RELEASES_URL, TIMEOUT_MS };

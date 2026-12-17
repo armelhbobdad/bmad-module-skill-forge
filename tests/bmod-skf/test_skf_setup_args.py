@@ -173,10 +173,12 @@ def test_item_1_runs_the_parser_once_through_uv():
             "root;") in item
     assert "dev path" not in item and "(Conventions)" not in item
     command = _item_1_command()
-    assert command.startswith("out=$(uv run \"<parser>\" <<'SKF_ARGS'\n")
+    assert command.startswith("skf_args() { uv run \"<parser>\" <<'SKF_ARGS'\n")
     for gone in ("for r in", "python3", "python ", "py -3", "done\n"):
         assert gone not in command, gone
-    assert "<<'SKF_ARGS'\n<the arguments>\nSKF_ARGS\n) && " in command
+    assert "<<'SKF_ARGS'\n<the arguments>\nSKF_ARGS\n}\nout=$(skf_args) && " in command
+    # macOS's /bin/bash (3.2) cannot parse a heredoc inside $( ) whose text holds an unbalanced quote.
+    assert not re.search(r"\$\([^)\n]*<<", command), command
     # The parser reads stdin to its end, so a run with no arguments keeps the heredoc rather than
     # leave the parser on a stdin the host may hold open.
     assert "exactly as given (keep the heredoc, empty, when there are none):" in item
@@ -205,13 +207,14 @@ def test_the_item_1_command_prints_the_object_through_uv(tmp_path):
     uv.chmod(0o755)
     env = {"PATH": str(bindir), "HOME": str(tmp_path)}
     bash = shutil.which("bash")
-    arguments = "--require-tier --headless --orphan-action=$(touch${IFS}pwned)`touch${IFS}pwned2`"
+    # The unbalanced quote and parenthesis stop bash 3.2, macOS's /bin/bash, when the heredoc is inside $( ).
+    arguments = "--require-tier --headless --orphan-action=$(touch${IFS}pwned)`touch${IFS}pwned2`it's("
     done = subprocess.run([bash, "-c", _filled(arguments)], capture_output=True, timeout=30, cwd=tmp_path, env=env)
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
     [line] = done.stdout.decode("utf-8").splitlines()
     value = json.loads(line)
     assert {k: value[k] for k in DEFAULTS} == {**DEFAULTS, "headless": True, "quiet": True, "require_tier": "",
-                                               "orphan_action": "$(touch${IFS}pwned)`touch${IFS}pwned2`"}
+                                               "orphan_action": "$(touch${IFS}pwned)`touch${IFS}pwned2`it's("}
     assert value["phase"] == ORPHAN_PHASE
     assert not (tmp_path / "pwned").exists() and not (tmp_path / "pwned2").exists()
     # No arguments: the empty heredoc is the parser's stdin, so a stdin the host holds open is never read.

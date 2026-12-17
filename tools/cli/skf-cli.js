@@ -1,6 +1,7 @@
 const { program } = require('commander');
 const installCommand = require('./commands/install');
 const migrateCommand = require('./commands/migrate');
+const pinCommand = require('./commands/pin');
 const statusCommand = require('./commands/status');
 const uninstallCommand = require('./commands/uninstall');
 const updateCommand = require('./commands/update');
@@ -27,10 +28,10 @@ const printUpdateNotice = startVersionCheck(packageJson.version);
 program
   .version(packageJson.version)
   .description(
-    'Skill Forge helper CLI. Skill Forge 13 or later installs through the skills CLI and bmad setup: install and update print the steps, migrate converts a Skill Forge 12 install, status reports.',
+    'Skill Forge helper CLI. Skill Forge 13 or later installs through the skills CLI and bmad setup: install and update print the steps, pin moves a tag-pinned install to the newest release of its major, migrate converts a Skill Forge 12 install, status reports.',
   );
 
-for (const command of [installCommand, updateCommand, migrateCommand, statusCommand, uninstallCommand]) {
+for (const command of [installCommand, updateCommand, pinCommand, migrateCommand, statusCommand, uninstallCommand]) {
   const cmd = program.command(command.command).description(command.description);
   for (const option of command.options || []) {
     cmd.option(...option);

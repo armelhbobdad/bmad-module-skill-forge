@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  Setup Forge's first activation commands now work in macOS's `/bin/bash`, bash 3.2. The flag parser's command and the halt command run before `uv` is proven passed their text through a heredoc inside `$( )`, which bash 3.2 cannot parse when the text holds an unbalanced quote or parenthesis, such as "it's". A quiet run that halted then showed the reason alone instead of its `SKF_SETUP_RESULT_JSON:` blocked envelope, and an argument with such a quote stopped setup with `on-activation:helper-missing`. Each heredoc now sits in a small shell function, outside `$( )`.
+prs: [1382]
