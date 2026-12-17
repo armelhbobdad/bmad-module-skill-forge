@@ -305,6 +305,32 @@ async function testPrereleaseAndCommitLocks() {
     commitAtNewest.output,
   );
 
+  const commitOffline = await runPin(await project({ version: '14.0.2', lock: tagged(COMMIT) }), { error: 'ENOTFOUND' });
+  assert(
+    commitOffline.status === 1 && commitOffline.output.includes('ENOTFOUND') && commitOffline.output.includes(`#v14.x.y --skill "*"`),
+    'a commit lock offline: exit 1, the reason and the line to fill in',
+    commitOffline.output,
+  );
+  assert(
+    commitOffline.output.includes(`the commit ${COMMIT.slice(0, 12)}`) && commitOffline.output.includes('npx skills update keeps'),
+    'offline too, it names the commit and says npx skills update keeps it there',
+    commitOffline.output,
+  );
+
+  const commitNoVersion = await runPin(await project({ recordText: '[bmod]\ncode = "skf"\n', lock: tagged(COMMIT) }), FAKE);
+  assert(
+    commitNoVersion.status === 1 && commitNoVersion.output.includes('names no release version') && !commitNoVersion.fetched,
+    'a commit lock whose record names no version: exit 1, no registry read',
+    commitNoVersion.output,
+  );
+
+  const newMajorRc = await runPin(await project({ version: '16.0.0-rc.1', lock: tagged('v16.0.0-rc.1') }), FAKE);
+  assert(
+    newMajorRc.status === 0 && addLines(newMajorRc.output).length === 0 && newMajorRc.output.includes('npm has no stable 16.x release'),
+    'a release candidate of a major with no stable release: exit 0, nothing to move',
+    newMajorRc.output,
+  );
+
   const stub = await npxStub(0);
   const yes = await runPin(await project({ version: '14.0.2', lock: tagged(COMMIT) }), FAKE, { args: ['--yes'], env: stub.env });
   const logged = (await fs.pathExists(stub.log)) ? (await fs.readFile(stub.log, 'utf8')).trim() : '';

@@ -1,13 +1,14 @@
 /**
  * SKF Pin Command
  * Prints the skills CLI command that moves a Skill Forge install pinned to a
- * release tag to the newest stable release of its major, and runs it only
- * with --yes. The skills CLI keeps an install pinned to a tag on that tag
- * (`npx skills update` updates only an install from the default branch), so
- * each 14.x release means adding Skill Forge again at its tag.
+ * release tag, a prerelease tag or a commit to the newest stable release of
+ * its major, and runs it only with --yes. The skills CLI keeps such an
+ * install on its commit (`npx skills update` moves only an install from a
+ * branch), so each 14.x release means adding Skill Forge again at its tag.
  *
- * The installed version is the record's `[bmod] version`; its major is the
- * one the command stays in, so it never moves an install across a major.
+ * The installed version is the record's `[bmod] version`, or the lock's tag
+ * when the record names none; its major is the one the command stays in,
+ * so it never moves an install across a major.
  * The project's skills-lock.json, where the skills CLI records each skill's
  * source and ref, says how the install is pinned. `npx skills update`
  * resolves a ref as a branch, then as a tag, so it moves an install from the
@@ -143,6 +144,7 @@ async function pinPlan(state, lock, version, fetch = fetchReleases) {
       exitCode: 1,
       lines: [
         `Skill Forge ${installed} is ${where}${pinned}.`,
+        ...keeps,
         `The npm registry could not be read (${result.error}), so the newest ${major}.x release is not known.`,
         `Check the network and run this again, or take the newest v${major}.x.y tag from https://github.com/${REPOSITORY}/releases and run, from the project folder:`,
         `    ${brand.gold(addCommand(`${major}.x.y`, global))}`,
