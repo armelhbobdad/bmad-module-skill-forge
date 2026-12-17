@@ -2969,15 +2969,42 @@ def test_the_docs_say_a_chain_asks_nothing_by_default_and_name_the_preference():
         preference_at = min(tail.index(name) for name in ("offer_fresh_session", "the new preference") if name in tail)
         assert preference_at < split_at, page
         assert "for a script" in tail[:split_at] or "A script can instead" in tail[:split_at], page
+    # 1389 round 2: the condition also names the preference that makes a chain headless, and `--split` as the
+    # other case with no advice; the advice bullet points up to the `--split` bullet. 1390 round 1: worded so
+    # it cannot read as a second case that gets the advice.
     for page in (REPO / "docs" / "agents.md", REPO / "docs" / "architecture.md"):
         text = _read(page)
-        assert ("In a chain started without `--headless`, after Create Skill, with Test Skill next, Ferris says why a "
-                "fresh session helps") in text, page
-        assert "(`--one-session` skips this)" in text, page
+        assert ("In a chain started neither with `--headless` nor with `headless_mode: true` in your preferences, "
+                "after Create Skill, with Test Skill next, Ferris says why a fresh session helps") in text, page
+        assert ("(`--one-session` skips this, and `--split` parks the chain after every workflow instead)"
+                in text), page
+    assert "then goes on (`--one-session` skips this, and `--split` parks the chain after every workflow " \
+           "instead). Set `offer_fresh_session: true` in your preferences" in _read(REPO / "docs" / "agents.md")
     workflows = _read(REPO / "docs" / "workflows.md")
     assert "A script that runs a chain with `claude -p` must pass `--headless`." in workflows
     assert "it can still ask before it starts" in workflows
+    assert "in a session of its own (see the point above)." in workflows
     assert "offer the same split" not in _read(REPO / "ROADMAP.md")
+    # The other pages state the same rule without the preference as its condition.
+    assert "A script that runs forge-auto with `claude -p` must pass `--headless`: without it," in forge_auto
+    assert "A `claude -p` chain must pass `--headless` either way" in rows[0]
+    assert "A script that runs a chain with `claude -p` must still pass `--headless`: without it," in _read(fragment)
+    for text in (forge_auto, rows[0], _read(fragment)):
+        assert "With that preference set, a script" not in text
+        assert "with it set must pass" not in text
+        assert "With `offer_fresh_session: true`, a script" not in text
+    # 1390 round 1: every other page that states the advice gives that whole condition too.
+    neither = "neither with `--headless` nor with `headless_mode: true`"
+    assert f"A chain you start {neither} in your preferences runs in your session" in workflows
+    assert f"Started {neither} in your preferences, it runs in your session" in forge_auto
+    assert f"| In a chain started {neither}, ask once Create Skill finishes" in rows[0]
+    assert f"A chain started {neither} in your preferences, such as `@Ferris forge-auto" in _read(fragment)
+    for page in (REPO / "docs" / "agents.md", REPO / "docs" / "architecture.md", REPO / "docs" / "workflows.md",
+                 REPO / "docs" / "forge-auto.md", REPO / "docs" / "getting-started.md", fragment):
+        text = _read(page)
+        for phrase in ("started without `--headless`", "start without `--headless`", "started interactively",
+                       "(or `headless_mode: true` in your preferences)"):
+            assert phrase not in text.lower(), (page, phrase)
 
 
 def test_handoff_parks_only_a_running_chain_with_a_step_done_and_one_left(chain):

@@ -2125,9 +2125,11 @@ class TestSnippetLengthBounds:
         assert {int(n) for n in trim} == {mod.SNIPPET_TOKEN_CEILING}
 
     def test_only_generate_snippet_states_the_validator_ceiling(self):
-        """#1164: the token target and ceiling live in generate-snippet §4 alone; the snippet format states no
-        token number, so no second copy can drift from the validator. #1386: the target is the byte figure the
-        token report measures against (skf-count-tokens.py's SNIPPET_BUDGET_BYTES), not 80 to 120 tokens."""
+        """#1164: generate-snippet §4 gives the snippet target and the token ceiling, and the snippet format
+        Export follows states no token number, so no copy there can drift from the validator. #1386: the
+        target is the byte figure the token report measures against (skf-count-tokens.py's
+        SNIPPET_BUDGET_BYTES), not 80 to 120 tokens. #1388 copied that figure into the snippet format
+        references the creating workflows follow; the next test pins each copy to the same constant."""
         text = GENERATE_SNIPPET_MD.read_text(encoding="utf-8")
         [target] = re.findall(r"^- Target: (\d+) bytes per skill", text, re.MULTILINE)
         counter = (GENERATE_SNIPPET_MD.parents[2] / "bmod-skf" / "scripts" / "skf-count-tokens.py").read_text(
@@ -2138,6 +2140,37 @@ class TestSnippetLengthBounds:
         assert "drop api names from the end of the §3b ranking" in text
         fmt = SNIPPET_FORMAT_MD.read_text(encoding="utf-8")
         assert not re.search(r"\btokens?\b|\b\d+-token\b", fmt), "the snippet format states no token budget"
+
+    def test_every_copy_of_the_snippet_target_is_the_counters(self):
+        """#1388 round 1: skill-sections.md (twice), Quick Skill's template and compile step, Stack Skill's
+        template and this validator's comment give the snippet target too. Each still gives it, and every copy
+        under skills/ and docs/ written as "N bytes per skill" or "N-byte target per skill", across a line
+        break or a comment's `#` too, states skf-count-tokens.py's SNIPPET_BUDGET_BYTES. A copy worded
+        otherwise, such as the counter's own "average block of 600 bytes or less", is not read here."""
+        counter = (SCRIPT.parent / "skf-count-tokens.py").read_text(encoding="utf-8")
+        [budget] = re.findall(r"^SNIPPET_BUDGET_BYTES = (\d+)$", counter, re.MULTILINE)
+        gap = r"(?:\s*\n\s*#)?\s+"  # a space, or a line break, with a comment's `#` when there is one
+        figure = re.compile(rf"(?<![\w,-])(\d[\d,]*)(?:{gap}bytes|-byte{gap}target){gap}per{gap}skill")
+        skills = REPO_ROOT / "skills"
+        sections = skills / "bmod-skf" / "scripts" / "shared" / "references" / "skill-sections.md"
+        copies = {
+            SCRIPT: 1,
+            sections: 2,
+            skills / "skf-quick-skill" / "assets" / "skill-template.md": 1,
+            skills / "skf-quick-skill" / "references" / "compile.md": 1,
+            skills / "skf-create-stack-skill" / "assets" / "stack-skill-template.md": 1,
+        }
+        for path, count in copies.items():
+            assert figure.findall(path.read_text(encoding="utf-8")) == [budget] * count, path.name
+        assert f"past its {mod.SNIPPET_TOKEN_CEILING}-token ceiling" in sections.read_text(encoding="utf-8")
+        stated = {}
+        for path in sorted(p for root in (skills, REPO_ROOT / "docs") for p in root.rglob("*") if p.is_file()):
+            data = path.read_bytes()
+            if b"\0" in data:  # a binary file, such as a bytecode cache
+                continue
+            for number in figure.findall(data.decode("utf-8", errors="replace")):
+                stated.setdefault(number, []).append(path.relative_to(REPO_ROOT).as_posix())
+        assert list(stated) == [budget], stated
 
 
 # --- #1166 determinism-1: --snippet-check, the draft check generate-snippet §4 runs ---------

@@ -258,10 +258,14 @@ def validate_body_structure(content):
 
 
 # The context snippet's length bounds, in `len(text)//4` tokens. The ceiling is
-# the hard 300-token ceiling export-skill's generate-snippet.md §4 sets (a Deep
-# snippet may pass the 600-byte target per skill when its gotchas carry
-# load-bearing breaking-change notices), so a snippet that step accepts is never
-# flagged.
+# the hard 300-token ceiling of export-skill's generate-snippet.md §4. That step
+# trims the api line, then the key-types summary, to fit it, but never drops a
+# gotcha, so a snippet it accepts can stay above it, as a Deep-tier snippet whose
+# gotchas carry load-bearing breaking-change notices may: that snippet gets the
+# low length issue below, which fails no check.
+# The 600-byte target per skill is no bound here: Export's token report
+# measures each snippet against it and enforces nothing, and most snippets run
+# over it.
 SNIPPET_TOKEN_FLOOR = 40
 SNIPPET_TOKEN_CEILING = 300
 
