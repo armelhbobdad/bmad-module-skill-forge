@@ -463,34 +463,116 @@ def test_a_collection_of_a_folder_in_this_project_is_ours(tmp_path, where):
     assert out == {"name": "demo-extraction", "state": "ours", "path": str(folder), "error": None}
 
 
-def test_a_collection_of_another_checkout_is_left_to_it(tmp_path):
+@pytest.mark.parametrize("git", ["folder", "worktree"], ids=["a-clone", "a-worktree"])
+def test_a_collection_of_another_checkout_is_left_to_it(tmp_path, git):
     """N06 phase 1: a qmd index shared across checkouts held `<skill>-temporal` for another checkout of the same
-    project, and Create Skill's remove-then-add pointed it at this one."""
-    other = tmp_path / "other-checkout" / "forge-data" / "demo" / ".skf-temporal"
+    project, and Create Skill's remove-then-add pointed it at this one. The other checkout is a clone (a `.git`
+    folder) or a worktree of it (a `.git` file), and this project's own folders do not hold its Path."""
+    checkout = tmp_path / "other-checkout"
+    other = checkout / "forge-data" / "demo" / ".skf-temporal"
     other.mkdir(parents=True)
+    if git == "folder":
+        (checkout / ".git").mkdir()
+    else:
+        (checkout / ".git").write_text(f"gitdir: {tmp_path / 'main' / '.git' / 'worktrees' / 'lane'}\n",
+                                       encoding="utf-8")
     qmd = Qmd(tmp_path, shows={"demo-temporal": _show(str(other), "demo-temporal")})
-    out = _json(qmd.run("owner", "demo-temporal", "--project-root", str(qmd.project)))
+    own = qmd.project / "forge-data"
+    out = _json(qmd.run("owner", "demo-temporal", "--project-root", str(qmd.project), "--own-folder", str(own)))
     assert out == {"name": "demo-temporal", "state": "other", "path": str(other), "error": None}
     assert qmd.calls() == [["collection", "show", "demo-temporal"]]
 
 
-@pytest.mark.parametrize("git", ["file", "folder"])
-def test_a_collection_of_a_checkout_nested_in_the_project_is_not_ours(tmp_path, git):
-    """A git worktree inside the project (a `.git` file) or a clone there (a `.git` folder) is another checkout."""
+@pytest.mark.parametrize("gitdir", ["../../.git/worktrees/lane", "{main}/.git/worktrees/lane"],
+                         ids=["relative", "absolute"])
+def test_a_collection_of_a_worktree_nested_in_the_project_is_not_ours(tmp_path, gitdir):
+    """A git worktree inside the project (`.claude/worktrees/<lane>`, whose `.git` file names a folder in a
+    repository's `worktrees/` folder) is another checkout, though the project root holds it."""
     qmd = Qmd(tmp_path)
     worktree = qmd.project / ".claude" / "worktrees" / "lane"
     folder = worktree / "skills" / "demo" / "1.0.0" / "demo"
     folder.mkdir(parents=True)
-    if git == "file":
-        (worktree / ".git").write_text("gitdir: ../../.git/worktrees/lane\n", encoding="utf-8")
-    else:
-        (worktree / ".git").mkdir()
+    (worktree / ".git").write_text(f"gitdir: {gitdir.format(main=qmd.project)}\n", encoding="utf-8")
     (qmd.project / ".git").mkdir()  # the project's own checkout never counts
     qmd = Qmd(tmp_path, shows={"demo-extraction": _show(str(folder))})
-    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project)))
+    skills = qmd.project / "skills"
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project), "--own-folder", str(skills)))
     assert out["state"] == "other"
-    # From the nested checkout itself, the same collection is its own.
-    assert _json(qmd.run("owner", "demo-extraction", "--project-root", str(worktree)))["state"] == "ours"
+    # From the nested worktree itself, the same collection is its own.
+    assert _json(qmd.run("owner", "demo-extraction", "--project-root", str(worktree), "--own-folder",
+                         str(worktree / "skills")))["state"] == "ours"
+
+
+@pytest.mark.parametrize("git", ["clone", "submodule"])
+def test_a_collection_under_a_nested_clone_or_submodule_is_ours(tmp_path, git):
+    """PR 1383 round 1: `<root>/skills` kept as its own git clone (a `.git` folder) or as a submodule (a `.git`
+    file whose `gitdir:` names a folder in `modules/`) is still this project's skills folder, not another checkout,
+    so its collections are refreshed as they were before the owner check."""
+    qmd = Qmd(tmp_path)
+    skills = qmd.project / "skills"
+    folder = skills / "demo" / "1.0.0" / "demo"
+    folder.mkdir(parents=True)
+    (qmd.project / ".git").mkdir()
+    if git == "clone":
+        (skills / ".git").mkdir()
+    else:
+        (skills / ".git").write_text("gitdir: ../.git/modules/skills\n", encoding="utf-8")
+    qmd = Qmd(tmp_path, shows={"demo-extraction": _show(str(folder))})
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project)))
+    assert out == {"name": "demo-extraction", "state": "ours", "path": str(folder), "error": None}
+
+
+@pytest.mark.parametrize("folder", ["skills", "forge-data"])
+def test_a_collection_of_a_configured_folder_outside_the_root_is_ours(tmp_path, folder):
+    """PR 1383 round 1: setup may place skills_output_folder or forge_data_folder outside the project root, even in
+    a git checkout of its own. The step passes each as --own-folder, so its collections are this project's."""
+    elsewhere = tmp_path / "data"
+    (elsewhere / ".git").mkdir(parents=True)
+    own = elsewhere / folder
+    indexed = own / "demo" / "1.0.0" / "demo"
+    indexed.mkdir(parents=True)
+    qmd = Qmd(tmp_path, shows={"demo-extraction": _show(str(indexed))})
+    args = ("owner", "demo-extraction", "--project-root", str(qmd.project))
+    out = _json(qmd.run(*args, "--own-folder", str(tmp_path / "unused"), "--own-folder", str(own)))
+    assert out == {"name": "demo-extraction", "state": "ours", "path": str(indexed), "error": None}
+    # Without --own-folder that folder is another checkout's.
+    assert _json(qmd.run(*args))["state"] == "other"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a symlink needs a privilege on Windows")
+def test_a_collection_qmd_stored_through_a_symlinked_folder_is_ours(tmp_path):
+    """PR 1383 round 1: `<root>/skills` a symlink to a folder elsewhere, in a git checkout of its own: qmd stores
+    the folder's real path, and the owner check reads the configured folder through realpath too."""
+    real = tmp_path / "real-skills"
+    (real / ".git").mkdir(parents=True)
+    indexed = real / "demo" / "1.0.0" / "demo"
+    indexed.mkdir(parents=True)
+    qmd = Qmd(tmp_path, shows={"demo-extraction": _show(str(indexed))})
+    (qmd.project / "skills").symlink_to(real, target_is_directory=True)
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project), "--own-folder",
+                        str(qmd.project / "skills")))
+    assert out["state"] == "ours"
+
+
+def test_a_collection_of_a_moved_project_is_ours(tmp_path):
+    """PR 1383 round 1: a project moved or renamed leaves its collections' Paths behind, in a git checkout that no
+    longer exists. Nothing indexes there any more, so the step replaces the collection, as before the check."""
+    gone = tmp_path / "old-name" / "skills" / "demo" / "1.0.0" / "demo"
+    qmd = Qmd(tmp_path, shows={"demo-extraction": _show(str(gone))})
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project)))
+    assert out == {"name": "demo-extraction", "state": "ours", "path": str(gone), "error": None}
+
+
+def test_a_collection_outside_any_checkout_is_ours(tmp_path):
+    """A folder outside this project that no git checkout holds is no other checkout's: the step replaces the
+    collection, as it did before the check."""
+    if any((folder / ".git").exists() for folder in tmp_path.parents):
+        pytest.skip("the temporary folder lies in a git checkout")
+    loose = tmp_path / "loose" / "demo"
+    loose.mkdir(parents=True)
+    qmd = Qmd(tmp_path, shows={"demo-extraction": _show(str(loose))})
+    out = _json(qmd.run("owner", "demo-extraction", "--project-root", str(qmd.project)))
+    assert out["state"] == "ours"
 
 
 @pytest.mark.parametrize("reply,error", [

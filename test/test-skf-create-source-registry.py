@@ -653,7 +653,8 @@ def test_a_collection_another_checkout_holds_is_never_replaced(site):
     entry of that name is dropped and the run warns, and nothing is indexed, embedded or registered."""
     path, bounds, name, _label = site
     text = _slice(_read(path), *bounds)
-    owner = f'uv run {{qmdPortfolioSimilarityHelper}} owner {name} --project-root "{{project-root}}"'
+    owner = (f'uv run {{qmdPortfolioSimilarityHelper}} owner {name} --project-root "{{project-root}}" '
+             '--own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"')
     assert text.count(owner) == 1, path.name
     assert text.index(owner) < text.index("qmd collection remove"), path.name
     fences = _fences(text)
@@ -667,7 +668,10 @@ def test_a_collection_another_checkout_holds_is_never_replaced(site):
             'needs it, then re-run Create Skill."') in other, path.name
     assert "qmd collection" not in other.replace(f"qmd collection show {name}", ""), path.name
     flat = " ".join(text.split())
-    assert 'When it prints `"state": "other"`, the collection indexes a folder outside this project' in flat
+    # PR 1383 round 1: a configured folder outside the root is this project's, so `other` means another checkout.
+    assert ('When it prints `"state": "other"`, the collection indexes a folder in another checkout: one that '
+            "exists in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` "
+            "and `{forge_data_folder}`), or one in a git worktree nested in them.") in flat, path.name
     assert "(no `remove`, `add`, embed or registration" in flat, path.name
     assert ("Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of "
             "which shows another checkout's folder) indexes the collection as below.") in flat, path.name

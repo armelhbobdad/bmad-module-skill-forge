@@ -162,10 +162,10 @@ Index the generated skill artifacts into a QMD collection so that audit-skill an
 **Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a skill's collections alike, so first check whose folder `{name}-extraction` indexes, from `{project-root}`:
 
 ```bash
-uv run {qmdPortfolioSimilarityHelper} owner {name}-extraction --project-root "{project-root}"
+uv run {qmdPortfolioSimilarityHelper} owner {name}-extraction --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
 ```
 
-When it prints `"state": "other"`, the collection indexes a folder outside this project, or in another checkout inside it (a git worktree): it is another checkout's, and replacing it would point that checkout's collection at this one. Leave it as it is: run nothing else in this section (no `remove`, `add`, embed or registration), and go on to §6b. Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning: step 8 lists it with the run's other warnings:
+When it prints `"state": "other"`, the collection indexes a folder in another checkout: one that exists in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` and `{forge_data_folder}`), or one in a git worktree nested in them. Replacing it would point that checkout's collection at this one. Leave it as it is: run nothing else in this section (no `remove`, `add`, embed or registration), and go on to §6b. Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning: step 8 lists it with the run's other warnings:
 
 ```bash
 uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {name}-extraction

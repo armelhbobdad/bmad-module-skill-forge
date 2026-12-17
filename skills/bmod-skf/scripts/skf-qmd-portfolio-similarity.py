@@ -20,7 +20,7 @@ CLI:
   uv run skf-qmd-portfolio-similarity.py verify-collection <collection> \\
       [--embed-log <file>]
   uv run skf-qmd-portfolio-similarity.py owner <collection> \\
-      --project-root <path>
+      --project-root <path> [--own-folder <path>]...
 
 similar
 -------
@@ -86,16 +86,27 @@ the machine, and each one names a skill's collections alike. It runs
    "path": "<the Path qmd shows>" | null, "error": "<why>" | null}
 
   absent   QMD holds no collection of that name (`Collection not found:`)
-  ours     its Path lies inside --project-root (both resolved, as
-           skf-qmd-classify-collections.py's is_inside reads them), and
-           in no checkout nested in it: no folder between the root and
-           the Path holds `.git`, as a git worktree under the project
-           does. A folder of this project that is gone still counts.
-  other    its Path lies outside --project-root, or in a checkout nested
-           in it: another project's or checkout's collection, which the
-           step leaves as it is
+  other    its Path lies inside another checkout, which the step leaves
+           as it is: the Path is a folder that exists, in none of this
+           project's folders (below), and inside a git checkout (some
+           folder from the Path up holds `.git`), or it lies in a git
+           worktree nested in one of this project's folders
+  ours     any other Path: inside one of this project's folders and in
+           no worktree nested in it, gone (a project moved or renamed
+           leaves its old Path behind), or in no git checkout at all,
+           which the step replaced before this check and still does
   unknown  qmd timed out, exited non-zero with no `Collection not found:`
            line, or showed no Path line: `error` says which
+
+This project's folders are --project-root and each --own-folder (a step
+passes its configured skills_output_folder and forge_data_folder, which
+may lie outside the root), each read with the Path through realpath and
+normcase, as skf-qmd-classify-collections.py's is_inside reads them, so
+a symlinked folder matches the folder qmd stored. A git worktree is a
+folder whose `.git` is a file naming, on its `gitdir:` line, a folder in
+a repository's `worktrees/` folder: a submodule's `.git` file (which names
+one in `modules/`) or a nested clone's `.git` folder leaves the folders
+below it this project's.
 
 qmd is found on PATH with skf-qmd-classify-collections.py's
 _resolve_outside_cwd (a qmd shim in the current folder is never run), and
@@ -359,22 +370,40 @@ def verify_collection(name: str, embed_log: str | None = None) -> dict:
 NOT_FOUND = "Collection not found: "
 
 
-def _in_nested_checkout(path: str, root: str) -> bool:
-    """True when a folder between `root` (left out) and `path`, which lies inside it, holds `.git`."""
-    base = os.path.normcase(os.path.realpath(root))
+def _is_worktree(folder: str) -> bool:
+    """True when `folder` is a git worktree's: its `.git` is a file whose `gitdir:` line names a folder in a
+    repository's `worktrees/` folder. A submodule's `.git` file names one in `modules/`, and a clone's `.git` is a
+    folder: neither is a worktree."""
+    git = os.path.join(folder, ".git")
+    if not os.path.isfile(git):
+        return False
+    try:
+        with open(git, "rb") as handle:
+            first = handle.read(4096).decode("utf-8", errors="replace").splitlines()[:1]
+    except OSError:
+        return False
+    if not first or not first[0].startswith("gitdir:"):
+        return False
+    target = os.path.normpath(os.path.join(folder, first[0][len("gitdir:"):].strip()))
+    return os.path.basename(os.path.dirname(target)) == "worktrees"
+
+
+def _ancestors(path: str, stop: str | None = None):
+    """The folders from `path` (resolved) up, `path` included, to the filesystem root, or to `stop` (resolved,
+    left out) when `path` lies inside it."""
+    base = os.path.normcase(os.path.realpath(stop)) if stop is not None else None
     current = os.path.realpath(path)
     while os.path.normcase(current) != base:
-        if os.path.lexists(os.path.join(current, ".git")):
-            return True
+        yield current
         parent = os.path.dirname(current)
         if parent == current:
-            return False
+            return
         current = parent
-    return False
 
 
-def collection_owner(name: str, project_root: str) -> dict:
-    """Whose folder the collection `name` indexes (see "owner"). QmdUnavailable when qmd cannot start."""
+def collection_owner(name: str, project_root: str, own_folders: list[str] | None = None) -> dict:
+    """Whose folder the collection `name` indexes (see "owner"), with `project_root` and `own_folders` this
+    project's folders. QmdUnavailable when qmd cannot start."""
     result = {"name": name, "state": "unknown", "path": None, "error": None}
     qmd = find_qmd()
     try:
@@ -397,8 +426,15 @@ def collection_owner(name: str, project_root: str) -> dict:
         result["error"] = "qmd collection show printed no Path line"
         return result
     result["path"] = path
-    inside = classify.is_inside(path, project_root) and not _in_nested_checkout(path, project_root)
-    result["state"] = "ours" if inside else "other"
+    result["state"] = "ours"
+    if not os.path.exists(path):
+        return result
+    for place in [project_root, *(own_folders or [])]:
+        if place and classify.is_inside(path, place):
+            if not any(_is_worktree(folder) for folder in _ancestors(path, place)):
+                return result
+    if any(os.path.lexists(os.path.join(folder, ".git")) for folder in _ancestors(path)):
+        result["state"] = "other"
     return result
 
 
@@ -458,7 +494,11 @@ def _build_parser() -> argparse.ArgumentParser:
     owner = sub.add_parser("owner", help="print {name, state, path, error}: whose folder a collection indexes")
     owner.add_argument("name", help="the collection name, such as <skill>-extraction")
     owner.add_argument("--project-root", required=True,
-                       help="this project: a collection whose Path lies inside it, in no nested checkout, is ours")
+                       help="this project: a collection whose Path lies inside it, in no worktree nested in it, "
+                            "is ours")
+    owner.add_argument("--own-folder", action="append", default=[], metavar="PATH",
+                       help="another folder of this project, such as a configured skills_output_folder or "
+                            "forge_data_folder outside the root (repeatable)")
     return parser
 
 
@@ -476,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
             result = similar(args.name, text, args.suffix, args.cap, args.concurrency, args.timeout,
                              args.min_score, args.top)
         elif args.cmd == "owner":
-            result = collection_owner(args.name, args.project_root)
+            result = collection_owner(args.name, args.project_root, args.own_folder)
         else:
             embed_log = None
             if args.embed_log is not None:
