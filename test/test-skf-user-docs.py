@@ -3190,3 +3190,43 @@ def test_the_score_paragraph_says_what_a_pass_checks_and_what_it_does_not():
             "opt in to Tessl Review.") in paragraph
     assert ("apart from naive mode's check that a description calling an export async or sync agrees with the "
             "examples, no step checks what the prose says a call does, and no step runs an example.") in paragraph
+
+
+def _module(name: str):
+    path = SRC / "bmod-skf" / "scripts" / name
+    spec = importlib.util.spec_from_file_location(name[:-3].replace("-", "_"), path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_skill_model_says_what_export_writes_and_what_the_snippet_budget_checks():
+    """N14: docs/skill-model.md no longer promises 80 to 120 token snippets (exported ones run 650 to 1,400
+    bytes); it names the byte budget the token report checks, from skf-count-tokens.py, and says the warning
+    trims nothing."""
+    text = SKILL_MODEL.read_text(encoding="utf-8")
+    assert "80 to 120" not in text
+    budget = _module("skf-count-tokens.py").SNIPPET_BUDGET_BYTES
+    assert f"against a budget of {budget} bytes per skill" in text
+    assert "warns (`snippet_over_budget`)" in text
+    assert "The warning trims nothing: what Export writes is the same with or without it." in text
+    assert "Export trims a snippet only past 300 tokens" in text
+
+
+def test_the_docs_name_the_description_seeds_of_brief_and_analyze_source():
+    """N14: the brief's `description` field says what a headless run seeds it from and what the helper checks;
+    Analyze Source says its briefs carry a `Use when` clause and are checked."""
+    text = WORKFLOWS.read_text(encoding="utf-8")
+    [brief] = [line for line in text.splitlines() if line.startswith("- `description`: one to three sentences")]
+    for phrase in ("from `intent`, else from the GitHub repository's description",
+                   "seeds it from a local target's manifest description",
+                   "the first sentence of its README after the title",
+                   "`The <name> skill, from <target>. Use when working with code or content from <target>.`",
+                   "50 to 1,024 characters counted as SKF Skill Check counts them (in UTF-16 units"):
+        assert phrase in brief, phrase
+    [analyze] = [line for line in text.splitlines() if line.startswith("**Descriptions:** every brief's")]
+    assert "`skf-compose-description.py` checks it before the brief is written" in analyze
+    fallback = _module("skf-compose-description.py").FALLBACK
+    assert fallback.format(name="<name>", target="<url>") in analyze
+    assert fallback.format(name="<name>", target="<target>") in brief
+

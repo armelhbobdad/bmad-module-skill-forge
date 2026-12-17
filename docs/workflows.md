@@ -54,7 +54,7 @@ Each workflow is also a skill you can run directly, without Ferris: `/skf-init-f
 - `target_version` pins a version. `target_ref` names the exact tag or branch when the tags do not match the version.
 - `scope.type` (`full-library`, `specific-modules`, `public-api`, `component-library`, `reference-app` or `docs-only`), with `scope.include` and `scope.exclude` globs.
 - `scope.coverage_surface: command` has Test Skill score a CLI skill on the commands its source declares instead of its exports (`export` keeps the exports even where they count no name). Leave it out to keep the export score, with the command score shown beside it.
-- `description`: one to three sentences that must contain the words `Use when`.
+- `description`: one to three sentences that must contain the words `Use when`. A headless run composes it from `intent`, else from the GitHub repository's description; without either, `skf-compose-description.py` seeds it from a local target's manifest description (`package.json`, `pyproject.toml`, `Cargo.toml` and the other manifests SKF reads a version from), else the first sentence of its README after the title, and adds `Use when working with <name>.`, else writes `The <name> skill, from <target>. Use when working with code or content from <target>.` with a warning. The same helper then checks the description: the `Use when` clause, 50 to 1,024 characters counted as SKF Skill Check counts them (in UTF-16 units, so an emoji counts two), and no angle brackets.
 - `source_authority`: when you do not name it, Brief Skill picks `official` if your GitHub login matches the repo owner, and `community` otherwise. Set `official` only if you maintain the library, or `internal` for your team's own code.
 - `scripts_intent` and `assets_intent`: `detect` (the default), `none`, or a short description of what you expect.
 
@@ -190,6 +190,8 @@ Each workflow is also a skill you can run directly, without Ferris: `/skf-init-f
 **Key Steps:** Init → Scan project → Identify units → Map exports & detect integrations → Recommend → Generate briefs
 
 **Questions:** Init uses what the invocation already gives (the target path, the goal and the scope) and asks at most one opening question for what is missing. In an interactive run, the map-and-detect and recommend menus also offer `[D]` Discover Additional Source, which adds one more project path to the analysis.
+
+**Descriptions:** every brief's description holds a `Use when` clause. An `AN[auto]` run composes it from the shape, the language and the manifest's name and own description, and `skf-compose-description.py` checks it before the brief is written (the clause, 50 to 1,024 characters counted as SKF Skill Check counts them, and no angle brackets): one still failing after a correction is written with a `description_check` warning. A documentation URL's brief reads `The <name> skill, from <url>. Use when working with code or content from <url>.`
 
 **Note:** Run `@Ferris AN` again after an interruption and an unfinished analysis of the same target resumes where it left off. A finished analysis, an unfinished `AN[auto]` one (interrupted, or ended by a merge or skip choice) unless it switched to the step-by-step analysis, an unfinished one when the new run is `AN[auto]`, one of a different target, and one the new run gives a different `--target-ref`, `--target-refs`, `--scope-hint` or `--intent-hint` are archived in `forge_data_folder` as `analyze-source-report-<project>-<YYYYMMDD-HHmmss>.md`, and a fresh analysis starts.
 
