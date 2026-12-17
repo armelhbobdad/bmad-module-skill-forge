@@ -2,3 +2,4 @@ type: changed
 scope: skf-analyze-source
 summary: |
   Auto mode's brief descriptions now carry a literal `Use when` clause. A single-scope or split brief's description is composed with one (and may draw on the scan-root manifest's own description), and a docs-only brief's description is now `The {skill_name} skill, from {url}. Use when working with code or content from {url}.` in place of `Skill created from documentation at {url}`. Before a brief is written, the new `skf-compose-description.py` helper checks its description, counting its length in UTF-16 units as SKF Skill Check does and refusing angle brackets; one still failing after a correction is written with a `description_check` warning. Interactive briefs are unchanged.
+prs: [1386]
