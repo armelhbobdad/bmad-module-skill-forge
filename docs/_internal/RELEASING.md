@@ -57,6 +57,7 @@ npm profile get "two-factor auth"           # expect auth-and-writes or auth-onl
 - `validate (windows-latest)`
 - `python (ubuntu-latest)`
 - `python (windows-latest)`
+- `python (macos-latest)`
 - `docs-links`
 
 <!-- required-checks:end -->

@@ -206,8 +206,9 @@ jobs:
 
   validate:
     # Matrix Linux + Windows to catch platform-divergence bugs (path handling,
-    # line endings, shell scripts). macOS skipped: POSIX-equivalent to Linux
-    # for SKF's Node + Python surface area — add only if a Mac-only bug surfaces.
+    # line endings, shell scripts). macOS runs the Python tests only, in the
+    # python job below: the Node checks here are POSIX-equivalent to Linux,
+    # so add macOS to this matrix only if a Mac-only Node bug surfaces.
     strategy:
       fail-fast: false
       matrix:
@@ -372,10 +373,15 @@ jobs:
   # tools/tool-requirements.js fails when no workflow runs the minimum or a
   # python-version is not one of Python's tested versions.
   python:
+    # Linux, Windows and macOS: SKF's Python helpers run on every platform
+    # SKF supports, and macOS differs from Linux in ways they can meet (a
+    # case-insensitive file system, BSD tools, /tmp under /private). Each OS
+    # is a check of its own, which the Default ruleset requires by name
+    # (docs/_internal/RELEASING.md, tools/check-required-checks.js).
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -481,8 +487,9 @@ jobs:
         run: npm run toolsmith:gate -- --bmad-root bmad-method
 
       # The Python tests again, on Python 3.15. Steps, not a second matrix
-      # dimension: the job keeps its two checks, python (ubuntu-latest) and
-      # python (windows-latest), which the Default ruleset requires by name
+      # dimension: the job keeps its three checks, python (ubuntu-latest),
+      # python (windows-latest) and python (macos-latest), which the Default
+      # ruleset requires by name
       # (docs/_internal/RELEASING.md, tools/check-required-checks.js).
       # setup-uv's python-version sets UV_PYTHON for every later step, so
       # these come last. They run even when an earlier step failed, so one

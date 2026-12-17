@@ -18,7 +18,7 @@ If you're not sure where a change belongs, open an issue and ask before writing 
 
 ## Local Setup
 
-**Platforms:** Linux, Windows, and macOS. Linux and Windows are exercised in CI on every PR (`ubuntu-latest` + `windows-latest` matrix); macOS works in practice (POSIX-equivalent to Linux) but isn't CI-gated. On Windows, SKF transparently falls back to NTFS junctions when symlink privilege isn't held — no Developer Mode or admin rights required. Git Bash (bundled with [Git for Windows](https://git-scm.com/download/win)), PowerShell, and WSL2 all work.
+**Platforms:** Linux, Windows, and macOS. Every PR runs the checks on Linux and Windows (`ubuntu-latest` + `windows-latest`), and the Python tests on macOS too (`python (macos-latest)`); the Node checks don't run on macOS, which is POSIX-equivalent to Linux for them. On Windows, SKF transparently falls back to NTFS junctions when symlink privilege isn't held, so no Developer Mode or admin rights are required. Git Bash (bundled with [Git for Windows](https://git-scm.com/download/win)), PowerShell, and WSL2 all work.
 
 **Prerequisites** (the [prerequisites table](docs/getting-started.md#prerequisites-full-reference) lists every tool with its minimum and tested versions):
 
