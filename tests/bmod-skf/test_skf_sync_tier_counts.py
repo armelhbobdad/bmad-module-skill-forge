@@ -175,6 +175,38 @@ def test_an_all_tier_line_the_counts_no_longer_bear_out_is_left_with_a_warning(t
     assert out["warnings"][0].endswith(": correct it by hand")
 
 
+def test_an_item_total_that_was_the_tier_sum_becomes_the_new_sum(tmp_path):
+    """The qmd-cli Overview form: the counts alone moved, so the line said 86 exports of 78 + 32."""
+    package = _write(tmp_path, "- 86 exports extracted from 11 files (36 T1 AST, 50 T1-low), 16 T2 annotations\n",
+                     {"t1": 78, "t1_low": 32, "t2": 0, "t3": 0},
+                     stats={"exports_documented": 110, "exports_public_api": 110})
+    out = json.loads(_sync(package).stdout)
+    assert (package / "SKILL.md").read_text(encoding="utf-8") == (
+        "- 110 exports extracted from 11 files (78 T1 AST, 32 T1-low), 16 T2 annotations\n")
+    assert out["rewritten"][0] == {"line": 1, "from": "86 exports", "to": "110 exports"}
+    assert out["left"] == [] and out["warnings"] == []
+    findings = coherence.prose_count_findings(coherence.load_package(package))["findings"]
+    assert [f for f in findings if f["rule"] in ("tier count", "item total")] == []
+
+
+def test_an_item_total_that_was_not_the_tier_sum_is_left_with_a_warning(tmp_path):
+    package = _write(tmp_path, "- 90 exports (36 T1, 50 T1-low)\n", {"t1": 78, "t1_low": 32, "t2": 0, "t3": 0})
+    out = json.loads(_sync(package).stdout)
+    assert (package / "SKILL.md").read_text(encoding="utf-8") == "- 90 exports (78 T1, 32 T1-low)\n"
+    assert [entry["from"] for entry in out["rewritten"]] == ["36 T1", "50 T1-low"]
+    assert out["left"][0]["line"] == 1 and "90 exports" in out["left"][0]["reason"]
+    assert "new sum is 110" in out["left"][0]["reason"]
+    assert out["warnings"][0].endswith(": correct it by hand")
+
+
+def test_a_parenthesized_count_is_not_read_as_a_total(tmp_path):
+    package = _write(tmp_path, "**Confidence:** T1 (36 entries); T1-low (50 entries)\n",
+                     {"t1": 78, "t1_low": 32, "t2": 0, "t3": 0})
+    out = json.loads(_sync(package).stdout)
+    assert (package / "SKILL.md").read_text(encoding="utf-8") == "**Confidence:** T1 (78 entries); T1-low (32 entries)\n"
+    assert out["left"] == [] and len(out["rewritten"]) == 2
+
+
 def test_check_writes_nothing(tmp_path):
     package = _write(tmp_path, SKILL_MD, {"t1": 78, "t1_low": 32, "t2": 0, "t3": 0})
     out = json.loads(_sync(package, "--check").stdout)

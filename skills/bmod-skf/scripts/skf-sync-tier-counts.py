@@ -25,9 +25,14 @@ an item noun), on a line outside the frontmatter and code fences, with the
 citations of the line set aside. A count that "annotations" (or notes,
 tags, enrichments) follows counts annotations, not extracted items, and is
 left alone. Each count that differs from metadata.json's
-`confidence_distribution` (t1, t1_low, t2, t3) is rewritten in place, and
-nothing else on the line changes, so the Test Skill check finds no
-disagreement there afterwards.
+`confidence_distribution` (t1, t1_low, t2, t3) is rewritten in place, so
+the claim check's tier count rule finds no disagreement there afterwards.
+On a line whose counts it rewrites, an item total ("86 exports extracted
+(36 T1, 50 T1-low)", read as the claim check's item total rule reads it)
+that equalled the sum of the line's tier counts is rewritten to their new
+sum; any other total there is left as it is, listed in `left` with a
+warning, since no count of the line says what it should be. Nothing else
+on the line changes.
 
 It never rewrites a line inside a [MANUAL] block (`<!-- [MANUAL:name] -->`
 to `<!-- [/MANUAL:name] -->`), which the user owns, or in the frontmatter,
@@ -230,7 +235,7 @@ def sync_text(text: str, dist: dict) -> tuple[str, list[dict], list[dict]]:
                              f"confidence_distribution.{TIER_KEYS[tier]} is {dist[TIER_KEYS[tier]]}"})
             out.append(raw)
             continue
-        new, at = [], 0
+        edits, kept = [], {c[0]: c[2] for c in counts}
         for start, end, stated, tier, written, form in stale:
             span = _span(index, start, end)
             recorded = dist[TIER_KEYS[tier]]
@@ -238,10 +243,29 @@ def sync_text(text: str, dist: dict) -> tuple[str, list[dict], list[dict]]:
                 left.append({"line": no, "reason": f"says {written}, a count a citation splits, while metadata.json's "
                              f"confidence_distribution.{TIER_KEYS[tier]} is {recorded}"})
                 continue
+            kept[start] = recorded
+            edits.append((span, recorded, {"line": no, "from": written, "to": form.replace("{n}", str(recorded))}))
+        if edits:
+            old_sum, new_sum = sum(c[2] for c in counts), sum(kept.values())
+            for total in TOTAL_RE.finditer(stripped):
+                if total.start(1) in kept:  # the count of "T1 (36 entries)", not a total
+                    continue
+                stated_total, words = int(total.group(1)), total.group(0).strip()
+                span = _span(index, total.start(1), total.end(1))
+                if stated_total == old_sum and span is not None:
+                    written_total = total.group(0).rstrip()
+                    edits.append((span, new_sum, {"line": no, "from": written_total,
+                                                  "to": str(new_sum) + written_total[len(total.group(1)):]}))
+                else:
+                    left.append({"line": no, "reason": f"says {words} beside tier counts it rewrote, a total that "
+                                 f"did not equal their sum ({old_sum}), so it is left as it is; their new sum "
+                                 f"is {new_sum}"})
+        new, at = [], 0
+        for span, number, entry in sorted(edits, key=lambda edit: edit[0][0]):
             new.append(body[at:span[0]])
-            new.append(str(recorded))
+            new.append(str(number))
             at = span[1]
-            rewritten.append({"line": no, "from": written, "to": form.replace("{n}", str(recorded))})
+            rewritten.append(entry)
         new.append(body[at:])
         out.append("".join(new) + ending)
     return "".join(out), rewritten, left
