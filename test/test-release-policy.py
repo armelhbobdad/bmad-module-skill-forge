@@ -99,8 +99,17 @@ def test_the_section_says_what_enforces_it_and_what_only_review_checks():
     enforces = paragraph("What enforces it today.")
     for check in ("`npm run changes:pr`", "`npm run validate:changes`", "`node tools/changes.js gate`", "`node tools/release-state.js guard`"):
         assert check in enforces, check
+    # The machine checks read the Workflow Contract Surfaces bucket alone, through tools/covered-surfaces.js.
+    assert "[§ Workflow Contract Surfaces](#workflow-contract-surfaces)" in enforces
+    assert "tools/covered-surfaces.js" in enforces and (REPO_ROOT / "tools" / "covered-surfaces.js").is_file()
+    assert "removes a covered item" not in enforces and "removed covered item" not in enforces
     review = paragraph("What only review checks.")
     assert "not verdicts" in review
+    # The covered surfaces no machine check reads: the helper CLI (pin included), skf:* scripts, migrate --json,
+    # the installation layout and the [modules.skf] keys.
+    for surface in ("`pin` included", "`pin --yes` included", "`npm run skf:*` script", "`migrate --json` status or key",
+                    "installation layout", "`[modules.skf]` config key"):
+        assert surface in review, surface
     # The gap the section must not hide: a changed default passes the gate in a 14.x minor.
     assert "a `changed` fragment needs only a minor bump" in review
 
@@ -164,6 +173,7 @@ process.stdout.write(JSON.stringify(out));
 
 BREAKING = "type: breaking\nscope: skf-test-skill\nsummary: |\n  `--old` is gone.\nmigration: |\n  Use `--new`.\n"
 CHANGED = "type: changed\nscope: skf-test-skill\nsummary: |\n  The default is different.\n"
+FIXED = "type: fixed\nscope: skf-test-skill\nsummary: |\n  A crash is gone.\n"
 REMOVED = {
     "group": "hard",
     "kind": "flag",
@@ -178,10 +188,11 @@ REMOVED = {
 def verdicts() -> dict:
     cases = {
         "minor-with-breaking": {"next": "14.1.0", "bump": "minor", "fragments": [["changes/a.yaml", BREAKING]]},
+        # A `fixed` fragment needs only a patch, so the removed item alone has to raise the minimum to major.
         "patch-removing-an-item": {
             "next": "14.0.3",
             "bump": "patch",
-            "fragments": [["changes/a.yaml", BREAKING]],
+            "fragments": [["changes/a.yaml", FIXED]],
             "hard": [REMOVED],
         },
         "major-without-breaking": {"next": "15.0.0", "bump": "major", "fragments": [["changes/a.yaml", CHANGED]]},
@@ -209,7 +220,11 @@ def verdicts() -> dict:
 @needs_node
 def test_no_14x_release_carries_a_breaking_change(verdicts):
     assert any("below the minimum major" in refusal for refusal in verdicts["minor-with-breaking"])
-    assert any("below the minimum major" in refusal for refusal in verdicts["patch-removing-an-item"])
+    removing = verdicts["patch-removing-an-item"]
+    assert any("below the minimum major" in refusal and f"hard surface change: {REMOVED['text']}" in refusal
+               for refusal in removing), removing
+    assert not any("fixed fragment" in refusal for refusal in removing), removing
+    assert any("no breaking fragment names `--old`" in refusal for refusal in removing), removing
 
 
 @needs_node
