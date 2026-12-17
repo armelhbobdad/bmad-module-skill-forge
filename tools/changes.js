@@ -62,7 +62,9 @@
  *              its own and no "Changelog: none (<reason>)" line in one of its
  *              commit messages, merge commits included; a covered item it
  *              removes is not named in backticks by a breaking fragment on
- *              the branch; a covered item it adds is not covered by an added
+ *              the branch (an item the last stable tag does not hold was
+ *              never released: removing it needs no breaking fragment, and the output
+ *              lists it apart); a covered item it adds is not covered by an added
  *              or breaking fragment on the branch; a fragment it adds or
  *              edits fails the checks of `check`, or edits, renames or copies
  *              a released fragment. The line covers the whole branch, but
@@ -1716,6 +1718,37 @@ function surfaceMark(group, finding, typed) {
   return covering.length > 0 ? `covered by ${andList(covering)}` : 'NOT COVERED by an added or breaking fragment on this branch';
 }
 
+/**
+ * Split the branch's covered-surface findings (merge base to HEAD) into the
+ * ones it must answer for and the removals no stable release ever shipped.
+ * Removing an item that `tag`, the last stable tag, does not hold (one added
+ * since, even in a prerelease, and removed or renamed again before the next
+ * stable release) breaks no release's users, so it needs no breaking
+ * fragment. Only removals are set aside: a raised tool minimum or a workflow
+ * rename stays hard. An item counts as shipped when `tag` -> HEAD removes the
+ * same kind of item with the same name; the workflow and the path are left
+ * out, so an item a release in another layout holds stays hard. With no tag,
+ * every finding stays.
+ *
+ * @param {string} root
+ * @param {string|null} tag - The last stable tag reachable from the base branch (resolvePrTag)
+ * @param {{hard: object[], additive: object[], review: object[]}|null} surfaces
+ * @returns {{surfaces: object|null, unreleased: object[]}}
+ */
+function setAsideUnreleasedRemovals(root, tag, surfaces) {
+  const removals = surfaces ? surfaces.hard.filter((finding) => finding.change === 'removed') : [];
+  if (!tag || removals.length === 0) return { surfaces, unreleased: [] };
+  const key = (finding) => `${finding.kind}\0${finding.token}`;
+  const shipped = new Set(
+    compareRefs(root, tag, 'HEAD')
+      .hard.filter((finding) => finding.change === 'removed')
+      .map((finding) => key(finding)),
+  );
+  const unreleased = removals.filter((finding) => !shipped.has(key(finding)));
+  if (unreleased.length === 0) return { surfaces, unreleased };
+  return { surfaces: { ...surfaces, hard: surfaces.hard.filter((finding) => !unreleased.includes(finding)) }, unreleased };
+}
+
 const PR_GROUP_TITLES = {
   hard: 'Hard (a breaking fragment on the branch names each one)',
   additive: 'Additive (an added or breaking fragment on the branch covers each one)',
@@ -1742,7 +1775,11 @@ function runPr(root, argv, env) {
   const changed = branchChanges(root, base.mergeBase);
   const touched = changed.map((entry) => entry.file).filter((file) => isShipped(file));
   const { fragments, problems, deleted } = branchFragments(root, changed, tag);
-  const surfaces = changed.some((entry) => SURFACE_ROOTS.test(entry.file)) ? compareRefs(root, base.mergeBase, 'HEAD') : null;
+  const { surfaces, unreleased } = setAsideUnreleasedRemovals(
+    root,
+    tag,
+    changed.some((entry) => SURFACE_ROOTS.test(entry.file)) ? compareRefs(root, base.mergeBase, 'HEAD') : null,
+  );
   const trailers = changelogTrailers(branchCommits(root, base.mergeBase));
   const result = evaluatePullRequest({ touched, fragments, problems, surfaces, trailers });
   const typed = typedFragments(fragments);
@@ -1770,6 +1807,10 @@ function runPr(root, argv, env) {
         const mark = surfaceMark(group, finding, typed);
         out.push(`    - ${finding.text}${mark ? `  [${mark}]` : ''}`);
       }
+    }
+    if (unreleased.length > 0) {
+      out.push(`  never released (${tag} does not hold them, so removing them needs no breaking fragment): ${unreleased.length}`);
+      for (const finding of unreleased) out.push(`    - ${finding.text}`);
     }
   } else {
     out.push('Covered surfaces: not compared (the branch changes nothing under src/ or skills/).');
@@ -1811,6 +1852,14 @@ function runPr(root, argv, env) {
         return `- ${finding.text}${mark ? ` (${mark})` : ''}`;
       });
       summary.push(`${PR_GROUP_TITLES[group]}:`, '', ...(items.length > 0 ? items : ['- none']), '');
+    }
+    if (unreleased.length > 0) {
+      summary.push(
+        `Never released (\`${tag}\` does not hold them, so removing them needs no breaking fragment):`,
+        '',
+        ...unreleased.map((finding) => `- ${finding.text}`),
+        '',
+      );
     }
   } else {
     summary.push('Covered surfaces: not compared (the branch changes nothing under `src/` or `skills/`).', '');
@@ -1916,6 +1965,7 @@ module.exports = {
   renderNotes,
   renderReview,
   selectFragments,
+  setAsideUnreleasedRemovals,
   shortBlock,
   unreleasedProblem,
   validateFragment,

@@ -161,7 +161,7 @@ Write flags, statuses, codes and file names in backticks: a release that removes
 The required `em-dash` check runs `npm run changes:pr` on every pull request. It compares your branch, from its merge base with the base branch to `HEAD`, and fails when:
 
 - the branch changes the code SKF ships (anything under `skills/`, which the skills CLI installs, or under `tools/cli/`, and `tools/skf-npx-wrapper.js`, which the npm package ships) or `.npmignore`, which decides what the package ships, and has no change fragment of its own;
-- a covered item the branch removes (a schema enum value or property, a Ferris menu code, a pipeline alias or a flag), or a tool minimum it raises or gives a tool for the first time, is not named in backticks by a `breaking` fragment on the branch (a tool by its `name`);
+- a covered item the branch removes (a schema enum value or property, a Ferris menu code, a pipeline alias or a flag) that the last stable release holds (one only a later prerelease or no release shipped needs no `breaking` fragment to remove), or a tool minimum it raises or gives a tool for the first time, is not named in backticks by a `breaking` fragment on the branch (a tool by its `name`);
 - a covered item the branch adds (one of those, a preference key or an exit code), or a tool minimum it lowers or removes, has no `added` or `breaking` fragment on the branch;
 - a fragment the branch adds or edits is not valid, or the branch edits, renames or copies a fragment an earlier release shipped.
 
