@@ -206,8 +206,9 @@ jobs:
 
   validate:
     # Matrix Linux + Windows to catch platform-divergence bugs (path handling,
-    # line endings, shell scripts). macOS runs the Python tests only, in the
-    # python job below: the Node checks here are POSIX-equivalent to Linux,
+    # line endings, shell scripts). macOS runs the python job below, not this
+    # one: its Python tests, and the Node steps that job holds (npm ci and
+    # the Toolsmith gate). The Node checks here are POSIX-equivalent to Linux,
     # so add macOS to this matrix only if a Mac-only Node bug surfaces.
     strategy:
       fail-fast: false
@@ -376,8 +377,11 @@ jobs:
     # Linux, Windows and macOS: SKF's Python helpers run on every platform
     # SKF supports, and macOS differs from Linux in ways they can meet (a
     # case-insensitive file system, BSD tools, /tmp under /private). Each OS
-    # is a check of its own, which the Default ruleset requires by name
-    # (docs/_internal/RELEASING.md, tools/check-required-checks.js).
+    # is a check of its own, listed in docs/_internal/RELEASING.md and
+    # compared with the Default ruleset by tools/check-required-checks.js.
+    # python (macos-latest) is required once a maintainer adds it to the
+    # ruleset after its pull request merges (RELEASING.md, Coupling with
+    # quality.yaml, gives the order).
     strategy:
       fail-fast: false
       matrix:
