@@ -54,10 +54,11 @@ On any halt that names a phase, load `references/halt-contract.md` and follow it
 1. **Parse invocation flags first**, so every halt below knows whether to emit. `<parser>` is {project-root}/_bmad/skf/scripts/skf-setup-args.py, SKF's flag parser under the module root; run it on the invocation's arguments exactly as given (keep the heredoc, empty, when there are none):
 
    ```bash
-   out=$(uv run "<parser>" <<'SKF_ARGS'
+   skf_args() { uv run "<parser>" <<'SKF_ARGS'
    <the arguments>
    SKF_ARGS
-   ) && case "$out" in "{"*) printf '%s\n' "$out" ;; esac
+   }
+   out=$(skf_args) && case "$out" in "{"*) printf '%s\n' "$out" ;; esac
    ```
 
    Bind `{headless_mode}`, `{quiet_mode}`, `{require_tier}`, `{orphan_action}` and `{ccc_skip_index}` from the object it prints (`headless`, `quiet`, `require_tier`, `orphan_action`, `ccc_skip_index`), and set both modes true when `{pipeline_mode}` is true. `{pipeline_mode}` is not a flag: it is true only when the forger invokes setup as one step of a pipeline and passes it, and false otherwise, including every direct `/skf-init-forge` run. Step 1's detector rejects a `{require_tier}` that names no tier. When the object has a `phase`, halt with phase `on-activation:orphan-action-invalid`, no `path`, and reason `<message>`, its `reason` passed as the halt contract says. When it prints no object (as when `uv` is missing), `{quiet_mode}` is true when the arguments hold `--headless`, `-H` or `--quiet`, or `{pipeline_mode}` is true.
@@ -68,7 +69,7 @@ On any halt that names a phase, load `references/halt-contract.md` and follow it
 
 4. **Load config and preferences.** `<preflight>` is {project-root}/_bmad/skf/scripts/skf-preflight.py, SKF's preflight helper under the module root (missing: halt with phase `on-activation:helper-missing` for preflight). Run `uv run "<preflight>" --project-root "{project-root}" --allow-missing-sidecar --helpers "{skill-root}"`, which reads SKF's `[modules.skf]` config through BMAD's resolver, and `preferences.yaml`, into one JSON object and resolves the `<stem>Helper` paths of every step file into its `helpers` map:
 
-   - `status` `ok`: bind `{project_name}` and `{author_name}` from `config`, each folder from its absolute path (`{output_folder}`, `{skills_output_folder}`, `{forge_data_folder}` and `{sidecar_path}` from `config.<name>_resolved`), and `{tier_override}` from `sidecar.preferences.tier_override` (null when absent). Bind `{detectToolsHelper}`, `{mergeCccExclusionsHelper}`, `{forgeTierRwHelper}`, `{seedSidecarHelper}`, `{qmdClassifyHelper}`, `{emitEnvelopeHelper}` and `{resolveCustomizationHelper}` from `helpers.<stem>`, the name without `Helper` (`helpers.detectTools` for `{detectToolsHelper}`): the step files run these, and their own `*Helper` paths are only a backstop. With `sidecar.preferences_error`, go on with the defaults and, unless `{quiet_mode}` is true, display that error in one line, as each `warnings` entry is.
+   - `status` `ok`: bind `{project_name}` and `{author_name}` from `config`, each folder from its absolute path (`{output_folder}`, `{skills_output_folder}`, `{forge_data_folder}` and `{sidecar_path}` from `config.<name>_resolved`), and `{tier_override}` from `sidecar.preferences.tier_override` (null when absent). Bind `{detectToolsHelper}`, `{mergeCccExclusionsHelper}`, `{forgeTierRwHelper}`, `{seedSidecarHelper}`, `{qmdClassifyHelper}`, `{emitEnvelopeHelper}` and `{resolveCustomizationHelper}` from `helpers.<stem>` (`helpers.detectTools` for `{detectToolsHelper}`): the step files run these, and their own `*Helper` paths are only a backstop. With `sidecar.preferences_error`, go on with the defaults and, unless `{quiet_mode}` is true, display that error in one line, as each `warnings` entry is.
    - `code` starting `HELPERS_` (a helper of some step is missing, or a step's `*Helper` path cannot be read): halt with phase `on-activation:helper-missing` for the helpers. No step file loads.
    - `code` `CONFIG_MISSING`: halt with phase `on-activation:config-missing`. `code` `CONFIG_LEGACY`: halt with phase `on-activation:config-legacy`. Any other `hard-halt`, or no JSON `status`: halt with phase `on-activation:config-malformed`.
 
