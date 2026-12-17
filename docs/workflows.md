@@ -525,8 +525,12 @@ Add `--headless` or `-H` to any workflow command to skip all confirmation gates.
 
 ```bash
 prompt='/skf-forger forge-auto https://github.com/honojs/hono --headless --split'
-outcome=_bmad/_memory/forger-sidecar/pipeline-result-latest.json
-since=$(mktemp)
+command -v jq >/dev/null || { echo 'this script needs jq' >&2; exit 1; }
+sidecar=$(uv run _bmad/scripts/resolve_config.py --project-root . --key modules.skf.sidecar_path |
+  jq -r '."modules.skf.sidecar_path" // empty | ltrimstr("{project-root}/")')
+[ -n "$sidecar" ] || { echo 'cannot read modules.skf.sidecar_path' >&2; exit 1; }
+outcome="$sidecar/pipeline-result-latest.json"
+before=$(cat "$outcome" 2>/dev/null)
 while [ -n "$prompt" ]; do
   json=$(claude -p "$prompt" --output-format json) || { echo 'claude -p failed' >&2; exit 1; }
   text=$(printf '%s\n' "$json" | jq -r '.result')
@@ -534,11 +538,12 @@ while [ -n "$prompt" ]; do
   printf 'session cost (USD): %s\n' "$(printf '%s\n' "$json" | jq -r '.total_cost_usd')" >&2
   prompt=$(printf '%s\n' "$text" | sed -n 's/^SKF_PIPELINE_HANDOFF_JSON: //p' | tail -n 1 | jq -r '.prompt // empty')
 done
-[ "$outcome" -nt "$since" ] || { echo 'the last session wrote no pipeline result' >&2; exit 1; }
+[ -f "$outcome" ] && [ "$(cat "$outcome")" != "$before" ] ||
+  { echo 'the last session wrote no pipeline result' >&2; exit 1; }
 jq -e '.status == "success"' "$outcome"
 ```
 
-A session that ends without a handoff line ends the chain. `.result` holds only a session's final message, not the result lines its workflows printed: the chain's outcome is the pipeline result file, `pipeline-result-latest.json` in Ferris's sidecar folder, which its last session writes, with a `status` of `success`, `partial` or `failed`, the steps that ran and where the chain stopped. The script exits non-zero when `claude -p` fails, when the last session wrote no pipeline result (it was cut off), and when the chain did not succeed. Without `--split` the same script runs the whole chain in its first `claude -p` call and stops there. A script that runs a chain with `claude -p` must pass `--headless`, as it should already: a chain started without it asks one question once Create Skill finishes with Test Skill next, whether to go on in a fresh session, and a `claude -p` session stops there, with no one to answer.
+A session that ends without a handoff line ends the chain. `.result` holds only a session's final message, not the result lines its workflows printed: the chain's outcome is the pipeline result file, `pipeline-result-latest.json` in Ferris's sidecar folder, which its last session writes, with a `status` of `success`, `partial` or `failed`, the steps that ran and where the chain stopped. Run from the project root, the script finds that folder as Ferris does: from `sidecar_path` in BMAD's config, through BMAD's resolver. It exits non-zero when `jq` is missing or `sidecar_path` does not read, when `claude -p` fails, when the last session wrote no pipeline result (it was cut off, so the file is as it was before the chain), and when the chain did not succeed. Without `--split` the same script runs the whole chain in its first `claude -p` call and stops there. A script that runs a chain with `claude -p` must pass `--headless`, as it should already: a chain started without it asks one question once Create Skill finishes with Test Skill next, whether to go on in a fresh session, and a `claude -p` session stops there, with no one to answer.
 
 You can also set `headless_mode: true` in your forge preferences (`_bmad/_memory/forger-sidecar/preferences.yaml`) to make headless the default for all workflows. For `/skf-init-forge` the preference only answers the orphan question: setup keeps its banner and health check, so a script that reads its envelope line passes `--headless` or `--quiet`. Headless never turns Tessl Review on: create-skill and test-skill send a skill to Tessl only when `tessl_review_workspace` is set in the same file, and then they do so in headless runs too.
 
