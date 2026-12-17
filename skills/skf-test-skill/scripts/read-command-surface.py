@@ -1613,7 +1613,7 @@ def select(commands: dict, surface: dict | None = None, coverage_inputs: dict | 
             out["notes"].append(f"the export surface counts no name, and the {count} commands the static reader "
                                 "found sit in a dispatch switch only, which a program that is no CLI may hold too: "
                                 "the run halts `indeterminate-surface` as it did. If the skill documents a CLI, "
-                                "pass `--surface command` or set `scope.coverage_surface: command` in the brief")
+                                "pass `--surface=command` or set `scope.coverage_surface: command` in the brief")
             return out
         out.update({"verdict": "command", "why": "no-export-surface"})
         out["notes"].append(f"the export surface counts no name, so the {count} commands the source declares decide "

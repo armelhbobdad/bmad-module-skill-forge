@@ -808,7 +808,7 @@ def test_a_dispatch_switch_alone_keeps_the_halt_unless_the_command_surface_is_as
     the run halts `indeterminate-surface` as it did, and the note says how to opt in."""
     out = mod.select(SWITCH_ONLY, EMPTY_BARREL)
     assert (out["verdict"], out["why"], out["shadow"]) == ("export", "default", None)
-    assert "dispatch switch only" in out["notes"][0] and "`--surface command`" in out["notes"][0]
+    assert "dispatch switch only" in out["notes"][0] and "`--surface=command`" in out["notes"][0]
     for kwargs in ({"requested": "command"}, {"brief_value": "command"}):
         asked = mod.select(SWITCH_ONLY, EMPTY_BARREL, **kwargs)
         assert (asked["verdict"], asked["why"]) == ("command", "no-export-surface")
