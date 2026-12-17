@@ -62,7 +62,7 @@ npm profile get "two-factor auth"           # expect auth-and-writes or auth-onl
 
 <!-- required-checks:end -->
 
-`python (macos-latest)`, new in 14.1.0, is required only once a maintainer adds it to the `Default` ruleset after the pull request that adds the job (#1382) merges, and `release-audits/baselines/baseline-ruleset-Default.json` lists it only after the recapture that follows. Until then it gates no merge, and the `--ruleset` check below stops every release from `main`.
+`python (macos-latest)`, new in 14.1.0, is required: a maintainer added it to the `Default` ruleset after the pull request that adds the job (#1382) merged, and `release-audits/baselines/baseline-ruleset-Default.json` lists it since the recapture that followed.
 
 **Coupling with `quality.yaml`:** the jobs of that workflow, this list and the ruleset's `required_status_checks` list must agree. A check the ruleset requires that no job reports blocks every pull request, and keeps a release's bot PR waiting until the `Wait for required status checks` step of `release.yaml` times out, after the release commit is pushed. A job the ruleset does not require gates nothing: a pull request can merge with it red. Two checks keep the lists in step:
 

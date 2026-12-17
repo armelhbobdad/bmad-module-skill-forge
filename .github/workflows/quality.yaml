@@ -379,13 +379,10 @@ jobs:
     # case-insensitive file system, BSD tools, /tmp under /private). Each OS
     # is a check of its own, listed in docs/_internal/RELEASING.md and
     # compared with the Default ruleset by tools/check-required-checks.js.
-    # python (macos-latest) is required once a maintainer adds it to the
-    # ruleset after its pull request merges; an open pull request whose
-    # last run predates that merge then waits on it until a new
-    # pull_request run reports it: a push, an update from main, or closing
-    # and reopening the pull request. A workflow_dispatch run of the branch
-    # does not, since it runs the branch's own quality.yaml (RELEASING.md,
-    # Coupling with quality.yaml, gives the order).
+    # python (macos-latest) is required since 14.1.0: a maintainer added it
+    # to the ruleset after the pull request that adds it (#1382) merged.
+    # RELEASING.md, Coupling with quality.yaml, gives the order in which a
+    # required check is added or removed.
     strategy:
       fail-fast: false
       matrix:
@@ -497,8 +494,8 @@ jobs:
       # The Python tests again, on Python 3.15. Steps, not a second matrix
       # dimension: the job keeps its three checks, python (ubuntu-latest),
       # python (windows-latest) and python (macos-latest), the names the
-      # Default ruleset requires (the macOS one once a maintainer adds it;
-      # docs/_internal/RELEASING.md, tools/check-required-checks.js).
+      # Default ruleset requires (docs/_internal/RELEASING.md,
+      # tools/check-required-checks.js).
       # setup-uv's python-version sets UV_PYTHON for every later step, so
       # these come last. They run even when an earlier step failed, so one
       # run reports both Pythons.

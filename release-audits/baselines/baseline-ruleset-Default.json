@@ -38,6 +38,7 @@
           { "context": "validate (windows-latest)" },
           { "context": "python (ubuntu-latest)" },
           { "context": "python (windows-latest)" },
+          { "context": "python (macos-latest)" },
           { "context": "docs-links" }
         ]
       }
@@ -45,7 +46,7 @@
   ],
   "node_id": "RRS_lACqUmVwb3NpdG9yec5E-jjWzgDTaw8",
   "created_at": "2026-03-13T02:57:39.038+04:00",
-  "updated_at": "2026-09-28T15:41:21.771+04:00",
+  "updated_at": "2026-12-17T21:16:50.193+04:00",
   "bypass_actors": [{ "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }],
   "current_user_can_bypass": "pull_requests_only",
   "_links": {
