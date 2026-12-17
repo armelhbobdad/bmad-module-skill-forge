@@ -274,8 +274,9 @@ documentation errors a Deep-tier judge returns.
              ellipsis claims nothing about what it stands for, an ellipsis
              written as the value of a member with no type in a list that
              writes no type (`search(node_name=...)`) included: a bare
-             ellipsis is never a value, so that member is passed and the
-             list leaves out no parameter. A keyword or
+             ellipsis is never a value, so that member is passed, the list
+             leaves out no parameter, and no member's optionality is
+             compared (a call's `name=value` claims none). A keyword or
              name before the group, a default's value, a `*` or `/` marker,
              the names of `*args` and `**kwargs`, and a leading receiver the
              source writes (`self`, `cls`, `&self`, `&'a self`, `&mut self`,
@@ -2551,7 +2552,8 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
     with no type and a literal default has that literal's type (_literal_type); a list of bare names (no type,
     default or `?` for any member) or one holding an ellipsis need not write every parameter
     (_partial_difference), an ellipsis written as a member's value in a list with no type (`name=...`, a call's)
-    included, which marks that member passed by name, not optional; any other list claims to be complete
+    included, which marks that member passed by name and compares no member's optionality, since a call's
+    `name=value` claims none; any other list claims to be complete
     (_complete_difference). A keyword or name
     before the group, a type only one side writes, a default's value, a `*` or `/` marker and the names of `*args`
     and `**kwargs` are never compared. The reason names the count, or the parameter (by position or by name) and
@@ -2573,12 +2575,13 @@ def _parameter_difference(documented_sig: str, source_sig: str, extension: str =
     if extension in TS_JS_EXTENSIONS:
         source = [{**p, "type": _literal_type(p["default"])} if not p["type"] else p for p in source]
     # A bare ellipsis is never a value (signature-comparison-rules.md): in a list that writes no type, a call's,
-    # `node_name=...` passes `node_name`, by name, and stands for the arguments the call does not show.
+    # `node_name=...` passes `node_name`, by name, and stands for the arguments the call does not show. A call's
+    # `name=value` passes a value and claims no optionality, so no member's optionality is compared there.
     elided = not any(p["type"] for p in documented) and any(p["default"] in ELLIPSES for p in documented)
     if elided:
         documented = [{**p, "default": None, "optional": False, "by_name": True} if p["default"] in ELLIPSES else p
                       for p in documented]
-    stated = any(p["optional"] for p in documented if not p["variadic"])
+    stated = not elided and any(p["optional"] for p in documented if not p["variadic"])
     members = [p for p in documented if not p["ellipsis"]]
     bare = not any(p["type"] or p["optional"] for p in documented)
     if bare or elided or len(members) < len(documented):

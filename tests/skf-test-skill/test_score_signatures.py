@@ -995,6 +995,28 @@ def test_a_return_annotation_the_body_contradicts_is_an_info_observation(tmp_pat
     assert (gate["gate"], gate["counts"]["Critical"], gate["counts"]["Info"]) == ("passed", 0, 1)
 
 
+def test_an_annotation_contradicted_call_with_an_elided_value_stays_an_info_observation(tmp_path):
+    """PR 1383 round 1 (D1): a call that elides one value and passes another real one,
+    `visualization_server(port=..., host='localhost')`, writes the same parameters as the source, as it did before
+    the elision rule. So the annotation-contradicted mismatch on it stays Info and the hard gate passes."""
+    lines = list(VIZ_LINES)
+    lines[11] = "def visualization_server(port: int = 8001, host: str = '0.0.0.0') -> Callable[[], Callable[[], None]]:"
+    lines[18] = "    return start_visualization_server(port, host)"
+    entry = {**VIZ, "params": "port=..., host='localhost'"}
+    mismatch = {**CONTRADICTED, "source_sig": "(port: int = 8001, host: str = '0.0.0.0') -> Callable[[], Callable[[], None]]",
+                "documented_sig": "visualization_server(port=..., host='localhost') -> Callable[[], None]"}
+    surface = [{**VIZ_SURFACE["exports"][0], "signatureLine": lines[11]}]
+    proc, gaps = _contradiction_run(tmp_path, mismatch, text="\n".join(lines) + "\n", entry=entry,
+                                    surface_records=surface)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert [(m["difference"], m["severity"]) for m in out["mismatches"]] == [("annotation-contradicted", "Info")]
+    assert out["signatureAccuracy"] == 100.0
+    assert not any("annotation-contradicted" in w for w in out["warnings"]), out["warnings"]
+    gate = _append_and_gate(tmp_path, gaps)
+    assert (gate["gate"], gate["counts"]["Critical"], gate["counts"]["Info"]) == ("passed", 0, 1)
+
+
 LATER_FUNCTION = {"name": "stop_server", "kind": "function", "file": VIZ_FILE, "line": 16,
                   "signatureLine": "def stop_server():", "origin": "extraction"}
 
@@ -1557,14 +1579,33 @@ SEARCH = "async def search(query_text: str, node_name: list[str] | None = None, 
     ("search(node_name=x) -> X", "the documented list writes 1 parameter, the source 3 parameters"),
     ("search(query_text: str, node_name: list[str] = ...) -> X",
      "the documented list writes 2 parameters, the source 3 parameters"),
+    ("search(query_text, node_name=..., top_k=5) -> X", None),
+    ("search(node_name=..., top_k=5) -> X", None),
 ], ids=["an-ellipsis-value", "a-unicode-ellipsis-value", "beside-a-positional-argument", "two-in-another-order",
-        "a-name-the-source-lacks", "a-real-value-is-still-a-default", "a-typed-default-is-a-default"])
+        "a-name-the-source-lacks", "a-real-value-is-still-a-default", "a-typed-default-is-a-default",
+        "beside-a-real-value", "a-real-value-and-no-required-argument"])
 def test_an_ellipsis_written_as_an_argument_s_value_is_never_a_value(documented_sig, reason):
     """OMS cognee 1.6.14: `search(node_name=...)` flipped judges, read once as an elision and once as the value of
     `node_name` in a call that leaves out the required `query_text` (2 Critical and 2 High on unchanged text). A
     bare ellipsis is never a value: in a list with no type, a call's, the member is passed by name and the list
-    claims nothing about the parameters it does not show. In a typed signature `= ...` stays a default."""
+    claims nothing about the parameters it does not show. A call's `name=value` beside it passes a value and claims
+    no optionality, so no member's optionality is compared (PR 1383 round 1: `node_name` read as required against
+    the source's optional one turned a match into a mismatch). In a typed signature `= ...` stays a default."""
     assert mod._parameter_difference(documented_sig, SEARCH, ".py") == reason
+
+
+@pytest.mark.parametrize("documented_sig, source_sig", [
+    ("f(a, b=..., c=0) -> X", "def f(a, b=None, c=0) -> Y"),
+    ("f(a, b=..., c=0, ...) -> X", "def f(a, b=None, c=0, d=1) -> Y"),
+    ("ChromaDB(collection_name, ..., tenant=..., database=..., hnsw_config=None) -> X",
+     "def __init__(self, collection_name: str, client=None, tenant: str = 'default', database: str = 'default', "
+     "hnsw_config: dict | None = None) -> Y"),
+], ids=["an-elided-value-beside-a-real-one", "and-an-ellipsis-member", "an-oms-chromadb-call"])
+def test_an_elided_value_beside_a_real_one_compares_no_optionality(documented_sig, source_sig):
+    """PR 1383 round 1 (D1): before the elision rule these calls matched, a `name=...` read as a default beside
+    the real one, so a list claiming every member optional matched the source's optional parameters. Read as
+    passed, the elided member must not then be compared as required against the source's optional one."""
+    assert mod._parameter_difference(documented_sig, source_sig, ".py") is None
 
 
 @pytest.mark.parametrize("documented_sig, source_sig, extension, reason", [
