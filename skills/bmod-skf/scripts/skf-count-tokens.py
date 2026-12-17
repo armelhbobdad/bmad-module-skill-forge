@@ -41,6 +41,22 @@ context_budget gives the token report's Context Budget Impact values, in tokens:
                      neither the snippet nor metadata.json, so it is not package_total
   - snippet:         context-snippet.md (this skill's share of the managed section)
 
+snippet_budget measures, in UTF-8 bytes, what the snippet adds to every session, against
+SNIPPET_BUDGET_BYTES (600 bytes per skill, the 14.1 target: about 150 tokens), which
+export-skill's token report shows on every export. Nothing is trimmed for it; the token report
+warns (code `snippet_over_budget`) only about a snippet over SNIPPET_WARN_BYTES (1,024 bytes):
+  - budget_bytes:    the target per skill
+  - warn_bytes:      the size above which a snippet is warned about
+  - snippet:         the context-snippet row's file: `bytes`, `over` (bytes above the
+                     target), `warn` (true when `bytes` is above warn_bytes) and
+                     `longest_line` (`line`, 1-based, `bytes`, and `field`, the
+                     line's key: `api`, `gotchas`, `key-types`, `IMPORTANT`, `quick-start`,
+                     `header` for the `[name vX]` line, else null); null when there is no
+                     snippet row or its file is absent
+  - managed_section: the measured block's `bytes`, `skills` and `bytes_per_skill` (bytes
+                     over skills, rounded down; null with no skill row); null when no block
+                     was measured
+
 What a run has staged but not written, the token report of an export dry run measures
 with these flags (without them the output is unchanged):
   - --snippet PATH:      PATH is the context-snippet row: its `path` is PATH, and it is
@@ -92,6 +108,22 @@ MANAGED_SECTION_RE = re.compile(
 # rows parse_managed_rows returns (test-skf-count-tokens.py keeps them in step).
 MANAGED_ROW_RE = re.compile(r"^\|?\[(?P<name>[^\]]+?) v(?P<version>[^\]\s]+)\]", re.MULTILINE)
 
+# The snippet's share of the managed section, in UTF-8 bytes per skill: the 14.1 target, an
+# average block of 600 bytes or less, which the token report shows against each snippet. The
+# 14.0.2 re-baseline's snippets measure 837 to 899 bytes, this repository's 666 to 959 and
+# oh-my-skills' active ones 822 to 1,154: all 17 are over it, and no step of Export can bring
+# one under (the gotchas line, never trimmed, runs to about 600 bytes alone), so it is a target,
+# not a warning.
+SNIPPET_BUDGET_BYTES = 600
+
+# A snippet above this many bytes is an outlier worth a warning (`snippet_over_budget`), naming
+# its longest line; nothing is trimmed for it. Of the 17 snippets above, it flags one,
+# oh-my-skills' storybook-react-vite at 1,154 bytes (an older oh-my-skills cognee ran 1,398).
+SNIPPET_WARN_BYTES = 1024
+
+# A snippet line's key: `|api: ...` gives `api`, `|IMPORTANT: ...` gives `IMPORTANT`.
+SNIPPET_FIELD_RE = re.compile(r"^\|?([A-Za-z][\w-]*):")
+
 # Core per-skill artifacts, in report order. (references/ is handled separately.)
 CORE_ARTIFACTS = [
     ("context-snippet.md", "context-snippet"),
@@ -136,6 +168,30 @@ def wrap_section(body: str, today: str | None = None) -> str:
 def count_managed_skills(section: str) -> int:
     """The number of skill rows (`[name v...]` row headers) in a managed section."""
     return len(MANAGED_ROW_RE.findall(section))
+
+
+def utf8_bytes(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def snippet_line_field(line: str) -> str | None:
+    """The key a snippet line carries (`api`, `gotchas`, ...), `header` for its `[name vX]` line."""
+    if MANAGED_ROW_RE.match(line):
+        return "header"
+    m = SNIPPET_FIELD_RE.match(line)
+    return m.group(1) if m else None
+
+
+def snippet_budget_of(text: str, budget: int = SNIPPET_BUDGET_BYTES, warn: int = SNIPPET_WARN_BYTES) -> dict:
+    """A snippet's size in UTF-8 bytes against the target, whether it is over the warning size, and its longest
+    line (the first of equals)."""
+    size = utf8_bytes(text)
+    best = (0, 0, "")
+    for number, line in enumerate(text.split("\n"), start=1):
+        if utf8_bytes(line) > best[1]:
+            best = (number, utf8_bytes(line), line)
+    longest = {"line": best[0], "bytes": best[1], "field": snippet_line_field(best[2])} if best[0] else None
+    return {"bytes": size, "over": max(0, size - budget), "warn": size > warn, "longest_line": longest}
 
 
 def measure_reference_files(references_dir: Path) -> tuple[list[dict], dict]:
@@ -185,6 +241,7 @@ def count_package(
     target_files = target_files or []
 
     files: list[dict] = []
+    snippet_text: str | None = None
 
     # Core per-skill artifacts.
     for name, role in CORE_ARTIFACTS:
@@ -196,7 +253,10 @@ def count_package(
                 path = Path(snippet)
                 shown = path.as_posix()
         if path.is_file():
-            metrics = measure(_read_text(path))
+            text = _read_text(path)
+            if role == "context-snippet":
+                snippet_text = text
+            metrics = measure(text)
             files.append({"path": shown, "role": role, "exists": True, **metrics})
         else:
             files.append({"path": shown, "role": role, "exists": False, "words": 0, "tokens": 0})
@@ -216,6 +276,7 @@ def count_package(
     # target_files lists every one that holds a block.
     managed_section = {"present": False, "source_file": None, "target_files": [], "skills": 0,
                        "words": 0, "tokens": 0}
+    measured_section: str | None = None
     seen: set[Path] = set()
     if section is not None:
         # The staged section is measured; the target files are only listed, unread.
@@ -230,6 +291,7 @@ def count_package(
             skills=count_managed_skills(section),
             **measure(section),
         )
+        measured_section = section
         target_files = []
     for tf in target_files:
         tf = Path(tf)
@@ -250,6 +312,7 @@ def count_package(
                 skills=count_managed_skills(section),
                 **measure(section),
             )
+            measured_section = section
 
     # The Context Budget Impact values token-report.md §2 renders.
     context_budget = {
@@ -257,6 +320,18 @@ def count_package(
         "on_trigger": core_by_role["skill-md"]["tokens"],
         "full_disclosure": core_by_role["skill-md"]["tokens"] + references_total["tokens"],
         "snippet": core_by_role["context-snippet"]["tokens"] if "context-snippet" in core_by_role else None,
+    }
+
+    # What the snippet adds to every session, in bytes, against the target per skill.
+    section_budget = None
+    if measured_section is not None:
+        size, skills = utf8_bytes(measured_section), managed_section["skills"]
+        section_budget = {"bytes": size, "skills": skills, "bytes_per_skill": size // skills if skills else None}
+    snippet_budget = {
+        "budget_bytes": SNIPPET_BUDGET_BYTES,
+        "warn_bytes": SNIPPET_WARN_BYTES,
+        "snippet": snippet_budget_of(snippet_text) if snippet_text is not None else None,
+        "managed_section": section_budget,
     }
 
     return {
@@ -267,6 +342,7 @@ def count_package(
         "managed_section": managed_section,
         "package_total": package_total,
         "context_budget": context_budget,
+        "snippet_budget": snippet_budget,
     }
 
 

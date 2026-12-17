@@ -23,6 +23,7 @@ The Run log rule of SKILL.md's Workflow Rules records each warning a step displa
 - `export_gate_warnings`: load-skill §5
 - `gotchas_left_off`, `gotchas_carried`, `gotchas_dropped_stale`, `gotchas_dropped_refuted` and `gotchas_refutation_unread`: generate-snippet §3a
 - `snippet_trimmed`: generate-snippet §4
+- `snippet_over_budget`: token-report §2, a snippet over 1,024 bytes, well above the 600-byte target per skill the report shows for every snippet (advice only: nothing is trimmed, and it never changes `status` or `exit_code`)
 - `orphan_context_malformed`: update-context §3b
 - `managed_section_skipped_integrity`, `managed_section_skipped_deprecated`, `managed_section_skipped_missing_snippet`, `managed_section_skipped_malformed_snippet` and `managed_section_warning`: update-context §4c
 - `claude_md_imports_agents_md`: update-context §8

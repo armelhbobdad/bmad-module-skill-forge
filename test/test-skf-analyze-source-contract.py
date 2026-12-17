@@ -114,6 +114,7 @@ SCRIPTS = SRC / "bmod-skf" / "scripts"
 EMITTER = SCRIPTS / "skf-emit-result-envelope.py"
 WRITER = SCRIPTS / "skf-write-skill-brief.py"
 VALIDATOR = SCRIPTS / "skf-validate-brief-schema.py"
+COMPOSER = SCRIPTS / "skf-compose-description.py"
 SHAPE = SCRIPTS / "skf-shape-detect.py"
 LANGUAGE = SCRIPTS / "skf-detect-language.py"
 WORKSPACES = SCRIPTS / "skf-detect-workspaces.py"
@@ -625,7 +626,7 @@ def _auto_context(notes: str, **over) -> dict:
     values = {"skill_name": "rust-lang", "project_path": "https://github.com/rust-lang/rust",
               "detected_language": "rust", "forge_tier": "Forge", "current_date": "2026-10-01",
               "author_name": "armel", "scope_type": "full-library", "scope.notes": notes,
-              "1-3 sentence description based on shape, language, and manifest name":
+              "1-3 sentence description based on shape, language, and manifest name, with a literal Use when clause":
                   "The Rust language: its guide and standard library. Use when writing Rust.",
               "include_patterns": "compiler/**/*.rs", "exclude_patterns": "**/tests/**",
               "target_version from the pin table, or null": None,
@@ -633,6 +634,28 @@ def _auto_context(notes: str, **over) -> dict:
     context = _fill(template, values)
     context.update(over)
     return context
+
+
+def test_the_auto_descriptions_hold_a_use_when_clause_and_are_checked(tmp_path):
+    """N14: the auto paths' descriptions require a `Use when` clause (only interactive recommend.md
+    did), and §8 checks each brief's description with the helper, which counts UTF-16 units."""
+    auto, split = _read(AUTO), _read(REFS / "step-auto-scope-split.md")
+    assert "contains a literal `Use when` clause" in auto
+    assert "holding a literal `Use when` clause" in split and "§8 checks it" in split
+    assert "composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'\n" in auto
+    run_dir = _run_dir(tmp_path)
+    command = _one_command(auto, "uv run {composeDescriptionHelper} check")
+    values = {"composeDescriptionHelper": str(COMPOSER), "run_dir": str(run_dir), "skill_name": "rust-lang"}
+    for description, codes in (
+        ("The Rust language: its guide and standard library. Use when writing Rust.", []),
+        ("Rust compiler and standard library, written in Rust.", ["no-use-when"]),
+        ("Typed Vec<T>. Use when writing Rust collections code in a project.", ["angle-brackets"]),
+    ):
+        context = _auto_context("Auto-scoped.", description=description)
+        (run_dir / "brief-rust-lang.json").write_bytes(json.dumps(context).encode("utf-8"))
+        proc = _run(command, values)
+        assert proc.returncode == 0, proc.stderr
+        assert [p["code"] for p in json.loads(proc.stdout)["problems"]] == codes, description
 
 
 @pytest.mark.parametrize("seeds", [3, 0], ids=["corpora-seeded", "no-corpora"])
@@ -968,8 +991,15 @@ def test_the_docs_only_brief_is_written_from_its_trimmed_context(tmp_path):
     text = _read(DOCS)
     [template] = _fenced(_section(text, "### 4. Write skill brief via canonical writer", "### 5."), "json")
     url = "https://docs.example.com/guide"
+    compose = _run(_one_command(text, "uv run {composeDescriptionHelper} compose"),
+                   {"composeDescriptionHelper": str(COMPOSER), "skill_name": "example-guide", "url": url})
+    assert compose.returncode == 0, compose.stderr
+    description = json.loads(compose.stdout)["description"]
+    # N14: the helper's fallback, with a Use when clause, in place of "Skill created from documentation at"
+    assert description == (f"The example-guide skill, from {url}. Use when working with code or content "
+                           f"from {url}.")
     context = _fill(template, {"skill_name": "example-guide", "url": url, "forge_tier": "Quick",
-                               "current_date": "2026-11-13", "author_name": "armel"})
+                               "current_date": "2026-11-13", "author_name": "armel", "description": description})
     assert not set(DROPPED_KEYS) & set(context) and "target_ref" not in context, sorted(context)
     run_dir = _run_dir(tmp_path)
     forge = tmp_path / "forge-data"
@@ -984,6 +1014,7 @@ def test_the_docs_only_brief_is_written_from_its_trimmed_context(tmp_path):
     assert (brief["source_type"], brief.get("source_authority", "community"), brief["version"]) == (
         "docs-only", "community", "1.0.0")
     assert brief["doc_urls"][0]["url"] == url
+    assert brief["description"] == description
     verdict = subprocess.run([sys.executable, str(VALIDATOR), str(target)], capture_output=True, timeout=60)
     assert verdict.returncode == 0, verdict.stdout
 

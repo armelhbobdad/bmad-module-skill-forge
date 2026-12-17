@@ -39,7 +39,7 @@ Quick Skill output carries no per-line receipts. Its `metadata.json` counts ever
 
 ### 5. You get a skill package
 
-Ferris writes a `SKILL.md` (the instructions your agent loads on demand) and a `context-snippet.md` (an index of about 80 to 120 tokens) next to it. With the default settings they land in `skills/cognee/<version>/cognee/`, and `skills/cognee/active` points at that version. The snippet is the always-on reminder: it tells your agent the skill exists and to read `SKILL.md` before writing cognee code instead of relying on training data. It isn't wired in automatically. When you run `export-skill` (`@Ferris EX`), the snippet goes into the context file of each IDE you set up (`CLAUDE.md`, `AGENTS.md`, or `.cursorrules`). Both halves are load-bearing; see the [Dual-Output Strategy](/docs/skill-model.md#dual-output-strategy) for why.
+Ferris writes a `SKILL.md` (the instructions your agent loads on demand) and a `context-snippet.md` (an index that usually runs 650 to 1,400 bytes, about 160 to 350 tokens) next to it. With the default settings they land in `skills/cognee/<version>/cognee/`, and `skills/cognee/active` points at that version. The snippet is the always-on reminder: it tells your agent the skill exists and to read `SKILL.md` before writing cognee code instead of relying on training data. It isn't wired in automatically. When you run `export-skill` (`@Ferris EX`), the snippet goes into the context file of each IDE you set up (`CLAUDE.md`, `AGENTS.md`, or `.cursorrules`). Both halves are load-bearing; see the [Dual-Output Strategy](/docs/skill-model.md#dual-output-strategy) for why.
 
 ### 6. The audit trail stays on disk
 

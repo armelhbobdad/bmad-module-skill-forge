@@ -14,6 +14,7 @@ detectWorkspacesHelper: '{project-root}/_bmad/skf/scripts/skf-detect-workspaces.
 writeSkillBriefHelper: '{project-root}/_bmad/skf/scripts/skf-write-skill-brief.py'
 validateBriefSchemaHelper: '{project-root}/_bmad/skf/scripts/skf-validate-brief-schema.py'
 extractPublicApiHelper: '{project-root}/_bmad/skf/scripts/skf-extract-public-api.py'
+composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'
 ---
 
 # Step 1a: Auto-Scope Analysis
@@ -258,7 +259,7 @@ SKF_SKILL_NAME
 
 When `names[0].existing` is not null and names a skill §0c did not present (a skill from another source that already has the name this brief gets), load, read fully, then execute {coexistenceFile} with it as the one `matches[]` entry before §7 writes anything: [M]erge and [S]kip end the run there; [A]longside, the headless choice, sets `{coexistence_suffix}` to `-wiki` and continues here. Then, if `{coexistence_suffix}` is non-empty, append it to the skill name.
 
-The brief's `description` (one to three sentences, from the shape, the language and the manifest name) is worded toward `intent_hint` when it is not empty.
+The brief's `description` (one to three sentences, from the shape, the language, the manifest name and the §2 scan-root manifest's own description, if any) contains a literal `Use when` clause followed by a gerund (`Use when parsing ...`), worded toward `intent_hint` when it is not empty.
 
 ### 7. Write Analysis Report
 
@@ -325,7 +326,7 @@ The brief writer renders, checks and writes every brief, and applies the version
   "source_type": "source",
   "source_repo": "{project_path}",
   "language": "{detected_language}",
-  "description": "{1-3 sentence description based on shape, language, and manifest name}",
+  "description": "{1-3 sentence description based on shape, language, and manifest name, with a literal Use when clause}",
   "forge_tier": "{forge_tier}",
   "created": "{current_date}",
   "created_by": "{author_name}",
@@ -338,6 +339,14 @@ The brief writer renders, checks and writes every brief, and applies the version
 ```
 
 Leave out every other optional key: the writer reads an absent key as unset.
+
+Check each description with `{composeDescriptionHelper}` (SKF's `skf-compose-description.py` helper under the module root, counting UTF-16 units as SKF Skill Check does):
+
+```bash
+uv run {composeDescriptionHelper} check --json-file "{run_dir}/brief-{skill_name}.json"
+```
+
+When `ok` is false, correct `description` in that file once as each `problems[]` message says and check again. When a problem is left, keep the description and record `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'description_check: {skill_name}: <the problem codes>'` (if it fails, go on). Without the helper, skip the check.
 
 Only `description` and `scope_notes` are in your words. Every other value comes from an earlier section:
 

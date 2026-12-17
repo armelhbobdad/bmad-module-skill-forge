@@ -432,7 +432,7 @@ EXPORT_RUN_LOG_RULE = (
     "- **Run log:** in a headless run, record each warning a step displays, under the code the step names: "
     "`uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<code>: <skill>: <detail>'` "
     "(`references/result-envelope.md`, Run Folder). A failed `record` never stops the run.")
-EXPORT_STEP_FILES = ("load-skill", "generate-snippet", "update-context")
+EXPORT_STEP_FILES = ("load-skill", "generate-snippet", "update-context", "token-report")
 # "(code `x`)", "under code `x`" and "the codes `x`, `y` and `z`" at a display site.
 CODE_RE = re.compile(r"\bcodes? ((?:`[a-z_]+`(?:, | and )?)+)")
 EXPORT_SECTION_RE = re.compile(r"^##+ (\d+(?:\.\d+)?[a-z]?)\.", re.M)
@@ -515,7 +515,7 @@ def test_the_run_folder_lists_every_code_the_steps_name_at_its_site():
         "unknown_ide", "test_report_fail", "test_report_pass_with_drift", "test_report_inconclusive",
         "test_report_no_verdict", "test_report_halted", "test_report_not_found", "test_report_unchecked", "test_report_warning", "export_gate_warnings",
         "gotchas_left_off", "gotchas_carried", "gotchas_dropped_stale", "gotchas_dropped_refuted",
-        "gotchas_refutation_unread", "snippet_trimmed", "orphan_context_malformed",
+        "gotchas_refutation_unread", "snippet_trimmed", "snippet_over_budget", "orphan_context_malformed",
         "managed_section_skipped_integrity", "managed_section_skipped_deprecated",
         "managed_section_skipped_missing_snippet", "managed_section_skipped_malformed_snippet",
         "managed_section_warning", "claude_md_imports_agents_md", "security_rescan"}
