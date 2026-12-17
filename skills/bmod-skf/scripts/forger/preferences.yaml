@@ -12,6 +12,11 @@ passive_context: true
 # Headless mode (set to true to skip confirmation gates in all workflows)
 headless_mode: false
 
+# Fresh-session question in a chain (set to true to have Ferris ask, once Create Skill
+# finishes with Test Skill next in a chain started without --headless, whether to go on
+# in a fresh session; by default he only says why one helps and goes on)
+offer_fresh_session: false
+
 # Tessl Review (off unless set). Set to the name of your Tessl workspace to have
 # create-skill and test-skill send each skill's SKILL.md, references/, scripts/
 # and assets/ to Tessl for an AI-judge review, kept in that workspace's review

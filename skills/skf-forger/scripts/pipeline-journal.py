@@ -94,7 +94,7 @@ Subcommands:
            decision it recorded (null for a code with no gate), the
            `next` entry, null after a halt or the last step, and the session
            `boundary` the step reached (Sessions, below): null, `handoff`
-           with the `handoff` the journal recorded, or `offer`.
+           with the `handoff` the journal recorded, `offer` or `advice`.
   finish   Write the pipeline result from the journal to --result-dir:
            `pipeline-result-<YYYYMMDD-HHmmss>.json` (UTC; -2, -3 ... when a
            run already took that second's name), then its copy
@@ -133,7 +133,7 @@ Subcommands:
            session reopens it. Prints the `handoff` (Sessions, below).
   discard  Delete a stopped chain's run folder, so its offer is made no more.
 
-Sessions. A chain runs under one of three session policies, which `start`
+Sessions. A chain runs under one of four session policies, which `start`
 and `reopen` take with --sessions (default `single`) and the journal keeps
 as `sessions`:
 
@@ -143,6 +143,10 @@ as `sessions`:
            `step` parks the journal (`status` `handoff`) and reports the
            boundary `handoff`, so the session ends and a new one resumes
            the chain from the journal, with no context carried over
+  advice   the steps run in one session, and after a CS whose next step
+           is TS, `step` reports the boundary `advice`: the session says
+           why a fresh session helps and how to get one next time, then
+           goes on without waiting, so the chain never stops there
   offer    the steps run in one session, but after a CS whose next step
            is TS, `step` reports the boundary `offer`: the session asks
            whether to go on in a fresh session (`handoff`) or here
@@ -152,12 +156,14 @@ names, at `start` and at every `reopen` (the journal keeps `split`); one
 that carries `--one-session` runs `single` the same way (the journal keeps
 `one_session`), and `--one-session` wins when both are given. So a chain
 runs `split` only when its invocation asked for it: the forger passes
-`single` for a headless session and `offer` for an interactive one.
+`single` for a headless session, and for an interactive one `advice`, or
+`offer` when the user opted in to the question (`offer_fresh_session: true`
+in preferences.yaml).
 Each boundary a chain crossed is in the journal's `handoffs`: the step it
 parked at (`index`, `code`) and when (`at`). The `handoff` a parked chain
 prints holds the `prompt` that resumes it in a new session
-(`/skf-forger resume --headless` under `split`, `/skf-forger resume` under
-`offer`), where it resumes (`resume_at`), the codes still to run
+(`/skf-forger resume --headless` under `split`, `/skf-forger resume`
+otherwise), where it resumes (`resume_at`), the codes still to run
 (`remaining`), and `line`: one `SKF_PIPELINE_HANDOFF_JSON: {...}` line, the
 last line a parked session displays, for a caller to run the `prompt` in a
 new session.
@@ -237,7 +243,7 @@ tests/skf-forger/test_pipeline_journal.py checks that they name the same files f
 the same clock.
 
 CLI usage (from the skf-forger skill root):
-  uv run scripts/pipeline-journal.py start --run-root <dir> [--sessions single|split|offer] <<'SKF_PIPELINE'
+  uv run scripts/pipeline-journal.py start --run-root <dir> [--sessions single|split|offer|advice] <<'SKF_PIPELINE'
   forge-auto https://github.com/honojs/hono --pin v4.6.0
   SKF_PIPELINE
   uv run scripts/pipeline-journal.py step --journal <file> --code CS --envelope <<'SKF_RESULT'
@@ -261,7 +267,7 @@ CLI usage (from the skf-forger skill root):
   uv run scripts/pipeline-journal.py finish --result-dir <dir> --halt-reason <reason>
   uv run scripts/pipeline-journal.py resume --run-root <dir> --result-dir <dir> \\
       [--forge-data-folder <dir>] [--skills-output-folder <dir>]
-  uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split|offer]
+  uv run scripts/pipeline-journal.py reopen --journal <file> [--sessions single|split|offer|advice]
   uv run scripts/pipeline-journal.py handoff --journal <file>
   uv run scripts/pipeline-journal.py discard --journal <file>
 
@@ -309,7 +315,7 @@ JOURNAL_VERSION = 1
 
 STEP_STATUSES = ("pending", "completed", "skipped", "halted")
 # How a chain spreads over sessions (SESSION_POLICIES below); `start` and `reopen` take one with --sessions.
-SESSION_POLICIES = ("single", "split", "offer")
+SESSION_POLICIES = ("single", "split", "offer", "advice")
 STATUS_CHOICES = ("completed", "halted")  # what `step --status` records; a skip comes from a gate
 DECISIONS = ("continue", "skip", "halt")  # pipeline-gate.py's `decision`
 
@@ -820,11 +826,13 @@ def _session_policy(requested: str | None, one_session: bool, split: bool = Fals
 
 
 def boundary_after(journal: dict, index: int, following: int | None) -> str | None:
-    """The session boundary a chain reaches once the step at `index` completed: None, `handoff` or `offer`.
+    """The session boundary a chain reaches once the step at `index` completed: None, `handoff`, `offer`
+    or `advice`.
 
-    `split` parks the chain after every step that leaves a next one; `offer`
-    asks after a CS whose next step is TS, since Create Skill alone fills a
-    context window; `single` runs on.
+    `split` parks the chain after every step that leaves a next one; after a
+    CS whose next step is TS, since Create Skill alone fills a context
+    window, `offer` asks whether to go on in a fresh session and `advice`
+    only says why one helps, then runs on; `single` runs on.
     """
     steps = journal["steps"]
     if following is None or steps[index]["status"] == "halted":
@@ -832,8 +840,8 @@ def boundary_after(journal: dict, index: int, following: int | None) -> str | No
     policy = _policy(journal)
     if policy == "split":
         return "handoff"
-    if policy == "offer" and steps[index]["code"] == "CS" and steps[following]["code"] == "TS":
-        return "offer"
+    if policy in ("offer", "advice") and steps[index]["code"] == "CS" and steps[following]["code"] == "TS":
+        return policy
     return None
 
 

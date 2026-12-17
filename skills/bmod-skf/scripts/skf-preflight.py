@@ -84,7 +84,9 @@ files left beside an SKF 13 config. `sidecar.preferences` and
 `sidecar.preferences_error` or `sidecar.forge_tier_error` appears only for a
 file that is there but did not load. `derived` holds what a greeting needs:
 `tier`, `tier_source`, `headless_mode` (true only for `headless_mode: true`
-in preferences.yaml) and `is_first_run`.
+in preferences.yaml), `offer_fresh_session` (true only for
+`offer_fresh_session: true`, the opt-in to the forger's fresh-session
+question in a chain) and `is_first_run`.
 Exit 0 on success, exit 1 on a hard halt, whose `code` is CONFIG_MISSING
 (SKF is not set up: no BMAD v7 resolver, no `_bmad/config.toml` or no
 `[modules.skf]`, so the error names `bmad setup skf`), CONFIG_LEGACY (SKF
@@ -585,8 +587,10 @@ def load_config_and_sidecar(project_root, allow_missing_sidecar=False):
         tier_value = tier.get("tier")
 
     headless_mode = False
+    offer_fresh_session = False
     if prefs:
         headless_mode = prefs.get("headless_mode", False) is True
+        offer_fresh_session = prefs.get("offer_fresh_session", False) is True
 
     tier_override = None
     if prefs:
@@ -600,6 +604,7 @@ def load_config_and_sidecar(project_root, allow_missing_sidecar=False):
             "tier": tier_override or tier_value,
             "tier_source": "override" if tier_override else ("detected" if tier_value else None),
             "headless_mode": headless_mode,
+            "offer_fresh_session": offer_fresh_session,
             "is_first_run": tier_value is None,
         },
         "warnings": warnings,
