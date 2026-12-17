@@ -1,3 +1,4 @@
 type: docs
 summary: |
   Getting Started now says what a scripted `bmad setup` answers file (`--module-answers`) may hold for Skill Forge: the two folder questions, each as a string. `health_check_autosubmit` and the other seeded settings stay out of it, since BMAD's setup refuses a value that is not a string (`health_check_autosubmit = false` fails with `must be a string`) and a key it did not ask for, and seeds their defaults. Set them afterwards in `_bmad/custom/config.toml`, where `health_check_autosubmit = true` is a TOML boolean.
+prs: [1383]
